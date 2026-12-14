@@ -1,0 +1,50 @@
+
+> magic-engine@ fuzz /home/runner/work/MagicEngine/MagicEngine
+> pnpm --filter @mtg/engine fuzz -- ../../apps/web/public/cards.json.gz --as-is --jobs 4 --games 120 --probe 40 --seed 214 --report-unlisted
+
+
+> @mtg/engine@0.1.0 fuzz /home/runner/work/MagicEngine/MagicEngine/packages/engine
+> tsx scripts/fuzz.ts -- ../../apps/web/public/cards.json.gz --as-is --jobs 4 --games 120 --probe 40 --seed 214 --report-unlisted
+
+--- job 1 of 4
+30 games, 1147 turns, 38536 actions in 209.7 s (5.44 ms/action)
+  slowest action: 25 ms (game 7) 
+  triggers 203, auto-resolved 848, manual 45, fizzled 2, tokens 49
+  X: 0 casts and activations with X above 0 (of 0 tried)
+  crash: 0
+  rejected: 0
+  invariant: 0
+  unlisted: 0 (looked for in 939 states)
+--- job 2 of 4
+30 games, 1207 turns, 39863 actions in 218.2 s (5.47 ms/action)
+  slowest action: 20 ms (game 0) 
+  triggers 191, auto-resolved 827, manual 28, fizzled 6, tokens 40
+  X: 1 casts and activations with X above 0 (of 0 tried)
+  crash: 0
+  rejected: 0
+  invariant: 0
+  unlisted: 0 (looked for in 973 states)
+--- job 3 of 4
+30 games, 1158 turns, 38491 actions in 214.0 s (5.56 ms/action)
+  slowest action: 18 ms (game 1) 
+  triggers 179, auto-resolved 733, manual 12, fizzled 2, tokens 35
+  X: 0 casts and activations with X above 0 (of 0 tried)
+  crash: 0
+  rejected: 0
+  invariant: 0
+  unlisted: 0 (looked for in 941 states)
+--- job 4 of 4
+30 games, 1163 turns, 38334 actions in 212.4 s (5.54 ms/action)
+  slowest action: 18 ms (game 1) 
+  triggers 207, auto-resolved 811, manual 27, fizzled 7, tokens 45
+  X: 5 casts and activations with X above 0 (of 5 tried)
+  crash: 0
+  rejected: 0
+  invariant: 0
+  unlisted: 0 (looked for in 936 states)
+--- all 4 jobs
+120 games, 4675 turns, 155224 actions in 219.5 s (5.50 ms/action in each job)
+  crash: 0
+  rejected: 0
+  invariant: 0
+  unlisted: 0 (looked for in 3789 states)

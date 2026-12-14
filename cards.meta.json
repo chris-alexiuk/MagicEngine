@@ -1,0 +1,16 @@
+{
+  "schema": 2,
+  "builtAt": "2026-12-14T09:30:47.297Z",
+  "sourceUpdatedAt": "2026-12-13T22:02:00.451+00:00",
+  "printingsUpdatedAt": "2026-12-13T22:07:21.105+00:00",
+  "compiler": "c3cc7bc8b7b36b089ee4f59fe78e0cb2",
+  "cardCount": 32979,
+  "tokenCount": 1109,
+  "bytes": 7682110,
+  "sha256": "0de79b258b4b6a2a78bc96c043e7f7af49b7e81b02abc39d6587eab4956ce174",
+  "coverage": {
+    "full": 26442,
+    "partial": 4027,
+    "manual": 2510
+  }
+}
