@@ -4,8 +4,8 @@ import { useBundledArt } from '../art';
 import { useImagesBlocked } from './Card';
 
 /**
- * A playmat: a commander's art under a scrim, over a wash of its colours. Each seat's cards lie on one at the table,
- * and a deck's page opens on its own.
+ * A playmat: a commander's art under a scrim, over a wash of its colours: what a deck's page opens
+ * on. (At the table the light takes a mat's place.)
  */
 
 /** What a seat (or a deck) is dressed in: its commanders' colour identity, and the image its playmat is cut from. */
@@ -32,14 +32,6 @@ export function lookOf(commanders: readonly (CardDef | undefined)[]): SeatLook {
 
 const MANA_HEX: Record<string, string> = { W: '#e6dcae', U: '#3a8fdc', B: '#8d78a3', R: '#dc4f34', G: '#35a060' };
 const NO_COLOR = '#959ba3';
-
-/** A ring in the seat's colours, around its life total. */
-export function ringOf(colors: string[]): string {
-  const list = colors.map((c) => MANA_HEX[c] ?? NO_COLOR);
-  if (list.length <= 1) return list[0] ?? NO_COLOR;
-  const step = 100 / list.length;
-  return `conic-gradient(from -90deg, ${list.map((c, i) => `${c} ${(i * step).toFixed(2)}% ${((i + 1) * step).toFixed(2)}%`).join(', ')})`;
-}
 
 /**
  * The art is shown as it is — scaled, never blurred or recoloured (the image rules of the card data's source); a

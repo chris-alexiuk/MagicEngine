@@ -1,11 +1,16 @@
 /*
  * MagicEngine — visual system
  *
- * A table at night. The room and the table top are warm charcoal, so the cards are the brightest things on screen;
- * each seat's cards lie on its own playmat, cut from its commander's art. One accent, azure, means exactly one
- * thing: "you can act" (a lit card, your priority, the main button). Combat is drawn in ember red, targets in gold.
- * Interface type is Instrument Sans; rules text is Crimson Pro, a nod to the face printed in a card's text box.
- * Mana and card symbols come from the Mana font (SIL OFL 1.1), self-hosted.
+ * A card table under a rose window. The room is dark slate, so the cards are the clearest things on screen; what light
+ * there is falls through stained glass, in the colours of whoever's turn it is (components/Light.tsx draws it on the
+ * table, components/Rose.tsx and play/TurnWindow.tsx are the windows themselves).
+ *
+ * Each colour of light means one thing. Candle gold: you can act (a lit card, the main button). Ember: combat. Ice
+ * blue: a target. Green: life gained. The five mana colours belong to the glass, and to nothing else.
+ *
+ * Titles, turns and life totals are Grenze Gotisch, which is halfway between a missal and a card's title; the interface
+ * is Instrument Sans; rules text is Crimson Pro, a nod to the face printed in a card's text box. Mana and card symbols
+ * come from the Mana font. (All SIL OFL 1.1, self-hosted.)
  */
 
 @font-face {
@@ -17,28 +22,28 @@
 }
 
 :root {
-  --bg: #131110;
-  --felt: #1d1a18;
-  --felt-edge: #0c0b0a;
-  --panel: #1e1b19;
-  --panel-2: #272321;
-  --panel-3: #342f2b;
-  --line: #433d38;
-  --line-soft: #2c2825;
-  --ink: #f2eee8;
-  --ink-2: #b9b0a6;
-  --ink-3: #8e857b;
+  --bg: #0d1118;
+  --felt: #151b26;
+  --felt-edge: #080b11;
+  --panel: #161c27;
+  --panel-2: #1e2633;
+  --panel-3: #2a3444;
+  --line: #3c485c;
+  --line-soft: #242d3b;
+  --ink: #eef1f5;
+  --ink-2: #aeb8c7;
+  --ink-3: #8390a3;
 
-  --act: #4fb3ff;
-  --act-strong: #79c6ff;
-  --act-ink: #04192b;
-  --act-soft: rgba(79, 179, 255, 0.14);
-  --act-ring: 0 0 0 2px var(--act), 0 0 16px 1px rgba(79, 179, 255, 0.5);
+  --act: #ffce73;
+  --act-strong: #ffe3a8;
+  --act-ink: #251802;
+  --act-soft: rgba(255, 206, 115, 0.13);
+  --act-ring: 0 0 0 2px var(--act), 0 0 18px 2px rgba(255, 190, 80, 0.5);
 
-  --atk: #ff6b4f;
-  --atk-soft: rgba(255, 107, 79, 0.16);
-  --tgt: #ffc857;
-  --heal: #5fd39a;
+  --atk: #ff6a45;
+  --atk-soft: rgba(255, 106, 69, 0.18);
+  --tgt: #62d0ff;
+  --heal: #5fe0a0;
   --warn: #f2a24b;
   --danger: #f06a5f;
 
@@ -53,6 +58,7 @@
   --f-artifact: #c2c8cf;
   --f-colorless: #cfd1d4;
 
+  --display: 'Grenze Gotisch Variable', 'Crimson Pro Variable', Georgia, serif;
   --ui: 'Instrument Sans Variable', system-ui, sans-serif;
   --rules: 'Crimson Pro Variable', Georgia, serif;
 
@@ -61,7 +67,8 @@
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
   --radius: 10px;
   --header-h: 0px;
-  --shadow-pop: 0 18px 40px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-pop: 0 22px 50px -14px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(200, 220, 255, 0.07);
+  --lead: #06080d;
 
   color-scheme: dark;
 }
@@ -142,22 +149,32 @@ code {
   line-height: 1.25;
   transition: background-color 120ms, border-color 120ms, box-shadow 120ms;
 }
+a.primary,
+a.secondary {
+  text-decoration: none;
+}
+/* The main button is a lit pane: brightest at the top, deeper where the lead holds it. */
 .primary {
-  background: var(--act);
+  background: linear-gradient(180deg, #fff1cd 0%, #ffd685 34%, #f3ac3a 100%);
   color: var(--act-ink);
-  border: 1px solid var(--act);
-  font-weight: 650;
+  border: 1px solid #5d3c08;
+  font-weight: 680;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -10px 16px -10px rgba(150, 74, 0, 0.65), 0 0 0 2px var(--lead), 0 0 26px -6px rgba(255, 190, 80, 0.75);
 }
 .primary:hover:not(:disabled) {
-  background: var(--act-strong);
+  background: linear-gradient(180deg, #fffaf0 0%, #ffe2a3 34%, #ffbe52 100%);
+}
+.primary:active:not(:disabled) {
+  box-shadow: inset 0 3px 8px rgba(120, 60, 0, 0.6), 0 0 0 2px var(--lead), 0 0 44px -4px rgba(255, 200, 100, 0.95);
 }
 .secondary {
-  background: var(--panel-3);
-  border: 1px solid var(--line);
+  background: linear-gradient(180deg, #2c384b, #212b3a);
+  border: 1px solid #43526a;
+  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.1);
 }
 .secondary:hover:not(:disabled) {
-  border-color: var(--ink-3);
-  background: color-mix(in srgb, var(--panel-3) 82%, #fff);
+  border-color: #6d809d;
+  background: linear-gradient(180deg, #39485f, #2a3648);
 }
 .ghost {
   background: transparent;
@@ -177,7 +194,8 @@ code {
   opacity: 0.45;
   cursor: default;
 }
-.primary.big {
+.primary.big,
+.secondary.big {
   font-size: 16px;
   padding: 11px 26px;
   border-radius: 10px;
@@ -398,51 +416,79 @@ select.text-input {
   position: sticky;
   top: 0;
   z-index: 10;
-  background: #151312;
-  border-bottom: 1px solid var(--line-soft);
-  padding: 12px 22px;
+  background: linear-gradient(180deg, #121823, #0c1018);
+  border-bottom: 1px solid var(--lead);
+  box-shadow: 0 1px 0 rgba(170, 195, 230, 0.1);
+  padding: 10px 22px;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   gap: 12px 22px;
   align-items: center;
 }
 .top.slim {
-  padding: 6px 16px;
-  height: 46px;
+  padding: 0 16px;
+  height: 48px;
   display: flex;
   gap: 16px;
 }
 .brand-wrap {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 20px;
 }
 .brand {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  font-stretch: 88%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.brand-mark {
+  width: 30px;
+}
+.brand-name {
+  font-family: var(--display);
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand-mark {
+    transition: transform 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .brand:hover .brand-mark {
+    transform: rotate(60deg);
+  }
 }
 .tabs {
   display: flex;
-  gap: 2px;
+  gap: 4px;
 }
 .tab {
-  padding: 5px 13px;
-  border-radius: 7px;
+  position: relative;
+  padding: 6px 12px;
   color: var(--ink-2);
   text-decoration: none;
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 550;
 }
 .tab:hover {
   color: var(--ink);
-  background: var(--panel-2);
 }
 .tab.active {
   color: var(--ink);
-  background: var(--panel-3);
+}
+/* Where you are is where the light is. */
+.tab.active::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--act);
+  box-shadow: 0 0 10px 1px rgba(255, 190, 80, 0.8);
 }
 .header-tools {
   flex: 1;
@@ -454,6 +500,16 @@ select.text-input {
   padding: 5px 12px;
   font-size: 13px;
 }
+.filters-btn {
+  display: none;
+}
+
+/* (A page's light lies behind it, and in front of the body's own colour.) */
+.app {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+}
 
 /* Pages (decks, setup) */
 .page {
@@ -463,9 +519,10 @@ select.text-input {
 }
 .page-title {
   margin: 0 0 18px;
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-family: var(--display);
+  font-size: 44px;
+  font-weight: 620;
+  line-height: 1;
 }
 .page-head {
   display: flex;
@@ -521,7 +578,7 @@ select.text-input {
 }
 .sheet::backdrop {
   /* A plain scrim: card images behind a dialog are never blurred. */
-  background: rgba(8, 7, 6, 0.78);
+  background: rgba(6, 9, 14, 0.8);
 }
 .sheet-inner {
   padding: 18px 20px 20px;
@@ -673,24 +730,34 @@ select.text-input {
   color: var(--warn);
 }
 
-@media (max-width: 560px) {
+@media (max-width: 760px) {
+  .top {
+    padding: 8px 12px;
+    gap: 8px 10px;
+  }
   .top.slim {
-    height: auto;
-    flex-wrap: wrap;
-    gap: 6px 10px;
-    padding: 6px 12px;
+    height: 46px;
+    padding: 0 10px;
+    gap: 8px;
   }
   .brand-wrap {
     gap: 8px;
   }
-  .brand {
-    font-size: 15px;
+  .brand-name {
+    display: none;
   }
   .tab {
-    padding: 4px 9px;
+    padding: 6px 9px;
+  }
+  .tab.active::after {
+    left: 9px;
+    right: 9px;
   }
   .page {
     padding: 18px 14px 48px;
+  }
+  .page-title {
+    font-size: 36px;
   }
 }
 

@@ -1,0 +1,119 @@
+/* ======================================================================= */
+/* The way in: the window in its wall, and its light across the floor.       */
+/* ======================================================================= */
+
+.home {
+  position: relative;
+  isolation: isolate;
+  height: 100dvh;
+  min-height: 560px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse 70% 60% at 50% 34%, #1c2433 0%, #10151f 55%, #090c12 100%);
+}
+/* The floor, going away from you to the foot of the wall. */
+.home-floor {
+  position: absolute;
+  z-index: -1;
+  left: -45%;
+  right: -45%;
+  top: 58%;
+  height: 100vh;
+  transform: perspective(700px) rotateX(58deg);
+  transform-origin: 50% 0;
+  mask-image: linear-gradient(180deg, transparent 0, #000 9%);
+}
+.home-in {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 20px max(18px, env(safe-area-inset-left, 0px)) 6vh max(18px, env(safe-area-inset-right, 0px));
+  text-align: center;
+}
+.home-rose {
+  width: min(47vh, 80vw);
+  margin-bottom: calc(min(47vh, 80vw) * -0.055);
+}
+.home-title {
+  position: relative;
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(66px, 11.5vw, 156px);
+  font-weight: 620;
+  line-height: 0.86;
+  color: #fff8e6;
+  text-shadow: 0 0 34px rgba(6, 9, 14, 0.95), 0 3px 12px #05070b, 0 0 90px rgba(255, 205, 110, 0.5);
+}
+.home-line {
+  margin: clamp(6px, 1.6vw, 22px) 0 12px;
+  max-width: 46ch;
+  font-size: 16.5px;
+  color: #d5dce6;
+  text-wrap: balance;
+  text-shadow: 0 1px 6px #05070b, 0 0 20px #05070b;
+}
+.home-ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.home-ways a {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 13px 24px;
+  border-radius: 10px;
+  font-size: 17px;
+}
+.home-ways a span {
+  font-size: 14px;
+  font-weight: 520;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+.home-ways strong {
+  font-weight: 660;
+}
+.home-ways .secondary {
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Once, as you come in: the panes light one after another, and the name comes up. */
+  .home-title,
+  .home-line,
+  .home-ways {
+    animation: fade 900ms ease-out backwards;
+    animation-delay: 500ms;
+  }
+  .home-line,
+  .home-ways {
+    animation-delay: 750ms;
+  }
+}
+@media (max-width: 760px) {
+  .home-ways {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: min(100%, 360px);
+  }
+  .home-ways a {
+    justify-content: center;
+    padding: 13px 12px;
+  }
+  .home-ways a.primary {
+    grid-column: 1 / -1;
+  }
+  .home-ways a:nth-child(2):nth-last-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-height: 560px) {
+  .home {
+    min-height: 0;
+  }
+  .home-rose {
+    display: none;
+  }
+}

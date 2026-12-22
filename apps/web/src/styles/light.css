@@ -1,0 +1,459 @@
+/* ======================================================================= */
+/* Windows and light: the light on the table, rose windows, life roundels,  */
+/* the lancets of the turn, and whatever is in the air over the table.      */
+/* ======================================================================= */
+
+/* The light on the floor (components/Light.tsx). Until it's drawn — or where it can't be — a wash of the same slate. */
+.light {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 900ms ease;
+  pointer-events: none;
+}
+.light.lit {
+  opacity: 1;
+}
+
+/* ---- Rose windows ----------------------------------------------------------- */
+
+.rose {
+  display: block;
+  aspect-ratio: 1;
+  overflow: visible;
+}
+.rose-lead {
+  fill: var(--lead);
+}
+.pane {
+  transition: opacity 500ms ease, fill 500ms ease;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Light going round the panes. */
+  .rose.turning .pane {
+    animation: pass 2.4s linear infinite;
+    animation-delay: calc(var(--i) * -200ms);
+  }
+}
+@keyframes pass {
+  0%,
+  100% {
+    opacity: 0.16;
+  }
+  12% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 0.3;
+  }
+}
+.loading {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  padding: 14vh 20px;
+  color: var(--ink-2);
+}
+.loading .rose {
+  width: 120px;
+}
+.loading p {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 24px;
+  color: var(--ink);
+}
+
+/* The shader's window: its canvas is larger than the window by the glow round it. */
+.window {
+  position: relative;
+  aspect-ratio: 1;
+}
+.window-light {
+  inset: -15% auto auto -15%;
+  width: 130%;
+  height: 130%;
+  transition-duration: 200ms;
+}
+.window:has(.window-light.lit) .rose {
+  visibility: hidden;
+}
+
+/* ---- Life ------------------------------------------------------------------- */
+
+.life {
+  --size: 48px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  cursor: default;
+}
+.life > * {
+  grid-area: 1 / 1;
+}
+.roundel {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 3px 7px rgba(0, 0, 0, 0.75));
+}
+.roundel .pane.out {
+  fill: #1c2430;
+}
+.roundel-eye {
+  fill: #0c111a;
+  transition: fill 300ms ease;
+}
+.life-n {
+  z-index: 1;
+  font-family: var(--display);
+  font-weight: 620;
+  font-size: calc(var(--size) * 0.52);
+  line-height: 1;
+  font-variant-numeric: tabular-nums lining-nums;
+  /* The face sits a little low on its line. */
+  translate: 0 -4%;
+}
+.life-n.long {
+  font-size: calc(var(--size) * 0.36);
+}
+.life::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+/* Whoever the game is waiting for. */
+.plate.deciding .life::before {
+  box-shadow: 0 0 0 2px var(--act), 0 0 22px 3px rgba(255, 190, 80, 0.55);
+}
+.life.pickable {
+  cursor: pointer;
+}
+.life.pickable::before {
+  box-shadow: var(--act-ring);
+}
+.life.picked::before {
+  box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--act), 0 0 24px rgba(255, 190, 80, 0.7);
+}
+.life.targeted::before {
+  box-shadow: 0 0 0 2px var(--tgt), 0 0 22px 3px rgba(98, 208, 255, 0.6);
+}
+.life-delta {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 0;
+  font-family: var(--display);
+  font-size: calc(var(--size) * 0.62);
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 0 0 10px #000, 0 2px 4px #000;
+}
+.life-delta.down {
+  color: #ff8a6b;
+}
+.life-delta.up {
+  color: #9af5c4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .life.hurt .roundel-eye {
+    animation: hurt 800ms ease-out;
+  }
+  .life.healed .roundel-eye {
+    animation: healed 900ms ease-out;
+  }
+  .life.hurt .roundel {
+    animation: struck 460ms ease-out;
+  }
+  .life-delta {
+    animation: rise 1.4s ease-out forwards;
+  }
+}
+@keyframes hurt {
+  0%,
+  25% {
+    fill: #a32612;
+  }
+}
+@keyframes healed {
+  0%,
+  25% {
+    fill: #17774a;
+  }
+}
+@keyframes struck {
+  0% {
+    transform: scale(1.22) rotate(9deg);
+  }
+  40% {
+    transform: scale(0.94) rotate(-4deg);
+  }
+}
+@keyframes rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 20%) scale(0.4);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.3);
+  }
+  28% {
+    transform: translate(-50%, -62%) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -84%);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -130%);
+  }
+}
+
+/* ---- The turn: six lancets ---------------------------------------------------- */
+
+.steps {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: none;
+}
+.step button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 58px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11.5px;
+  line-height: 14px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  cursor: default;
+}
+.lancet {
+  width: 31px;
+  height: 42px;
+  overflow: visible;
+}
+.lancet-lead {
+  fill: var(--lead);
+  stroke: var(--lead);
+  stroke-width: 5;
+  stroke-linejoin: round;
+}
+.lancet-glass {
+  opacity: 0.1;
+  transition: opacity 420ms ease;
+}
+.lancet-came {
+  fill: none;
+  stroke: var(--lead);
+  stroke-width: 2.4;
+}
+.step.later .lancet-glass {
+  opacity: 0.38;
+}
+.step.now .lancet-glass {
+  opacity: 1;
+}
+.step.now .lancet {
+  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--glass, #ffd27a) 80%, transparent));
+}
+.step .step-name {
+  text-shadow: 0 1px 3px #000, 0 0 8px #000;
+}
+.step.later button {
+  color: var(--ink-2);
+}
+.step.now button {
+  color: var(--ink);
+  font-weight: 680;
+}
+.step.later button[aria-disabled='false'] {
+  cursor: pointer;
+}
+.step.later button[aria-disabled='false']:hover {
+  color: var(--act-strong);
+}
+.step.later button[aria-disabled='false']:hover .lancet-glass {
+  opacity: 0.75;
+}
+/* A usual stop: a lamp at the foot of the window. */
+.step.stop .lancet {
+  background: radial-gradient(circle at 50% 100%, var(--act) 0 2.6px, transparent 3.2px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .step.now .lancet-glass {
+    animation: dawn 700ms ease-out;
+  }
+}
+@keyframes dawn {
+  0% {
+    opacity: 0.2;
+  }
+  35% {
+    opacity: 1;
+    filter: brightness(1.7);
+  }
+}
+
+/* ---- In the air: effects, cards in flight, numbers, the turn's name ------------- */
+
+.fx {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+.fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+}
+.flight {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  perspective: 1100px;
+  will-change: transform;
+}
+.flight-in {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.flight-side {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+.flight-side.back {
+  transform: rotateY(180deg);
+}
+.flight-side > * {
+  width: 100%;
+  box-shadow: 0 22px 34px -14px rgba(0, 0, 0, 0.85) !important;
+}
+.fx-num {
+  position: absolute;
+  z-index: 3;
+  padding: 0 7px;
+  font-family: var(--display);
+  font-size: 40px;
+  font-weight: 720;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow: 0 0 12px #000, 0 2px 5px #000, 0 0 2px #000;
+}
+.fx-num.dmg {
+  color: #ff8a6b;
+}
+.fx-num.gain {
+  color: #9af5c4;
+}
+.fx-num.up {
+  color: #fff1c4;
+  font-size: 27px;
+}
+.fx-num.down {
+  color: #d9b4ff;
+  font-size: 27px;
+}
+
+.turn-banner {
+  position: absolute;
+  inset: 0;
+  z-index: 58;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  opacity: 0;
+}
+.turn-banner > * {
+  grid-area: 1 / 1;
+}
+.turn-banner .rose {
+  width: min(58vh, 74vw);
+  opacity: 0.5;
+}
+.turn-banner p {
+  margin: 0;
+  padding: 0 0.6em;
+  font-family: var(--display);
+  font-weight: 640;
+  font-size: clamp(52px, 10vw, 128px);
+  line-height: 1;
+  text-align: center;
+  color: #fff8e6;
+  text-shadow: 0 0 50px rgba(255, 200, 100, 0.65), 0 0 18px #000, 0 4px 10px #000;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .turn-banner {
+    animation: banner 1500ms ease-out;
+  }
+  .turn-banner .rose {
+    animation: banner-rose 1500ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .turn-banner p {
+    animation: banner-text 1500ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+}
+@keyframes banner {
+  0% {
+    opacity: 0;
+  }
+  14%,
+  62% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes banner-rose {
+  from {
+    transform: scale(0.55) rotate(-70deg);
+  }
+  to {
+    transform: scale(1.08) rotate(14deg);
+  }
+}
+@keyframes banner-text {
+  0% {
+    transform: scale(1.5);
+    letter-spacing: 0.12em;
+  }
+  22% {
+    transform: scale(1);
+    letter-spacing: 0;
+  }
+  100% {
+    transform: scale(0.97);
+  }
+}

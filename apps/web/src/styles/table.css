@@ -1,8 +1,7 @@
 /* ======================================================================= */
-/* The table: opponents across the top, the turn bar (whose turn, where in  */
-/* it, the latest event, the stack), your battlefield, then your dock       */
-/* (life, commander, hand, piles, buttons). Each seat's cards lie on its    */
-/* own playmat.                                                             */
+/* The table: opponents across the top, the turn (whose it is, the lancets,  */
+/* the latest event, the stack), your battlefield, then your dock (life,     */
+/* commander, hand, piles, buttons). All of it lies in the light.            */
 /* ======================================================================= */
 
 .app.view-play {
@@ -16,8 +15,11 @@
 }
 .play {
   position: relative;
+  isolation: isolate;
   flex: 1;
   min-height: 0;
+  /* What's seen where the light can't be drawn. */
+  background: radial-gradient(ellipse 80% 70% at 50% 45%, #1a2230 0%, #10151f 55%, #090c12 100%);
   /* The hand shows the upper two thirds of its cards; the rest is below the window's edge. */
   --dock-h: calc(var(--hand-w) * 0.95 + 18px);
   --pile-w: 46px;
@@ -26,15 +28,13 @@
 .table {
   position: absolute;
   inset: 0;
+  z-index: 1;
   user-select: none;
   -webkit-user-select: none;
   display: grid;
   grid-template-rows: minmax(0, 0.8fr) auto minmax(0, 1fr) var(--dock-h);
   /* One column no wider than the table: a long line in the turn bar is cut short there, and doesn't widen the rows. */
   grid-template-columns: minmax(0, 1fr);
-  background:
-    var(--grain),
-    radial-gradient(ellipse 85% 70% at 50% 46%, color-mix(in srgb, var(--felt) 88%, #fff) 0%, var(--felt) 45%, var(--felt-edge) 100%);
   /* Clipped, not scrollable: the hand's lower part is below the edge, and focusing a card mustn't scroll the table. */
   overflow: hidden;
   overflow: clip;
@@ -48,13 +48,17 @@
 .mode-solo .table {
   grid-template-rows: minmax(112px, 0.3fr) auto minmax(0, 1fr) var(--dock-h);
 }
+/* While something is being shown, a click hurries it along. */
+.play.showing .table {
+  cursor: pointer;
+}
 
-/* ---- Seats and their playmats --------------------------------------------- */
+/* ---- Seats: a place at the table, marked off by a line of lead ------------------ */
 
 .opps {
   display: grid;
-  gap: 10px;
-  padding: 10px 12px 0;
+  gap: 8px;
+  padding: 8px 12px 0;
   min-height: 0;
 }
 .opps.n2 {
@@ -63,6 +67,9 @@
 .opps.n3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.opp-tabs {
+  display: none;
+}
 .seat {
   position: relative;
   isolation: isolate;
@@ -70,7 +77,22 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
+  border-radius: 10px;
+}
+.seat::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: rgba(8, 11, 17, 0.34);
+  box-shadow: inset 0 0 0 1px rgba(170, 195, 230, 0.09);
+  transition: background 600ms ease, box-shadow 600ms ease;
+}
+/* The seat whose turn it is stands in the light. */
+.seat.active::before {
+  background: rgba(8, 11, 17, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 226, 170, 0.26), 0 0 40px -14px rgba(255, 210, 130, 0.35);
 }
 .seat.opp {
   padding: 8px 14px 10px;
@@ -82,36 +104,22 @@
   --cmd-w: 46px;
 }
 .seat.opp.lost {
-  opacity: 0.45;
+  opacity: 0.35;
+  transition: opacity 900ms ease;
 }
 .seat.me {
   margin: 0 12px;
   padding: 10px 16px 8px;
 }
-/* The seat whose turn it is: its mat is lit. */
-.seat.active .mat {
-  --scrim: 0.5;
-}
-.seat.active .mat::after {
-  border-color: rgba(255, 255, 255, 0.24);
-}
 .seat-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 48px;
+  gap: 12px;
+  min-height: 50px;
   min-width: 0;
 }
 .seat-bar .grow {
   flex: 1;
-}
-.dummy-chip {
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--panel-3);
-  color: var(--ink-2);
-  white-space: nowrap;
 }
 
 /* ---- Lanes: front (creatures, toward the middle) and back (lands left, the rest right) ---- */
@@ -301,7 +309,7 @@
   color: #fff;
 }
 .perm-chips .chip-ctr {
-  background: rgba(64, 58, 53, 0.94);
+  background: rgba(48, 58, 74, 0.94);
 }
 .perm.sick .perm-chips::before {
   content: 'sick';
@@ -321,8 +329,8 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #f2eee8;
-  color: #1a1715;
+  background: #eef1f5;
+  color: #131820;
   font-size: 10px;
   font-weight: 800;
   line-height: 1;
@@ -336,8 +344,8 @@
   z-index: 2;
   padding: 0 6px;
   border-radius: 4px;
-  background: #f2eee8;
-  color: #1a1715;
+  background: #eef1f5;
+  color: #131820;
   font-size: 10.5px;
   font-weight: 800;
   line-height: 14px;
@@ -398,14 +406,14 @@
   box-shadow: var(--act-ring);
 }
 .tcard.actionable:hover .card {
-  box-shadow: 0 0 0 2px var(--act-strong), 0 0 22px 3px rgba(79, 179, 255, 0.65);
+  box-shadow: 0 0 0 2px var(--act-strong), 0 0 22px 3px rgba(255, 200, 100, 0.65);
 }
 /* Lands that only make mana: clickable to tap them, but not lit up. */
 .tcard.mana-only .card {
   box-shadow: 0 5px 12px -5px rgba(0, 0, 0, 0.85);
 }
 .tcard.mana-only:hover .card {
-  box-shadow: 0 0 0 2px rgba(79, 179, 255, 0.55);
+  box-shadow: 0 0 0 2px rgba(255, 200, 100, 0.55);
 }
 .tcard.will-tap .card {
   outline: 2px dashed var(--act);
@@ -421,142 +429,42 @@
   box-shadow: var(--act-ring);
 }
 .tcard.picked .card {
-  box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--act), 0 0 22px rgba(79, 179, 255, 0.7);
+  box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--act), 0 0 22px rgba(255, 200, 100, 0.7);
 }
 .tcard.targeted .card {
-  box-shadow: 0 0 0 2px var(--tgt), 0 0 18px rgba(255, 200, 87, 0.55);
+  box-shadow: 0 0 0 2px var(--tgt), 0 0 18px rgba(98, 208, 255, 0.55);
 }
 .perm.attacking .tcard:not(.pickable):not(.picked) .card {
-  box-shadow: 0 0 0 2px var(--atk), 0 0 16px rgba(255, 107, 79, 0.55);
+  box-shadow: 0 0 0 2px var(--atk), 0 0 16px rgba(255, 106, 69, 0.55);
 }
 .perm.blocking .tcard:not(.pickable):not(.picked) .card {
   box-shadow: 0 0 0 2px #ffa45c, 0 0 14px rgba(255, 164, 92, 0.45);
 }
 
-/* ---- Plates: life in a ring of the seat's colours, name, status -------------- */
+/* ---- Plates: a player's name and what's true of them (their life is in light.css) -------- */
 
 .plate {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   min-width: 0;
 }
-.life {
-  position: relative;
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 46px;
-  height: 46px;
-  padding: 3px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--ring, #959ba3);
-  color: var(--ink);
-  cursor: default;
-  box-shadow: 0 3px 10px -3px rgba(0, 0, 0, 0.8);
-}
-.life-n {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: #191614;
-  font-size: 19px;
-  font-weight: 760;
-  font-stretch: 88%;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
 .opps:not(.n2):not(.n3) .seat.opp .life {
-  width: 52px;
-  height: 52px;
-}
-.opps:not(.n2):not(.n3) .seat.opp .life-n {
-  font-size: 22px;
-}
-/* Whoever has to decide: the ring glows. */
-.plate.deciding .life {
-  box-shadow: 0 0 0 2px #191614, 0 0 0 4px var(--act), 0 0 18px 2px rgba(79, 179, 255, 0.55);
-}
-.life.pickable {
-  cursor: pointer;
-  box-shadow: 0 0 0 2px #191614, var(--act-ring);
-}
-.life.picked .life-n {
-  background: var(--act);
-  color: var(--act-ink);
-}
-.life.targeted {
-  box-shadow: 0 0 0 2px #191614, 0 0 0 4px var(--tgt), 0 0 16px rgba(255, 200, 87, 0.5);
-}
-.life-delta {
-  position: absolute;
-  top: -10px;
-  right: -18px;
-  font-size: 15px;
-  font-weight: 800;
-  pointer-events: none;
-  text-shadow: 0 1px 3px #000;
-}
-.life-delta.down {
-  color: var(--danger);
-}
-.life-delta.up {
-  color: var(--heal);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .life.hurt .life-n {
-    animation: hurt 700ms ease-out;
-  }
-  .life.healed .life-n {
-    animation: healed 700ms ease-out;
-  }
-  .life-delta {
-    animation: rise 1.4s ease-out forwards;
-  }
-}
-@keyframes hurt {
-  0% {
-    background: #7a2a24;
-  }
-}
-@keyframes healed {
-  0% {
-    background: #1f5a3c;
-  }
-}
-@keyframes rise {
-  0% {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  15% {
-    opacity: 1;
-    transform: none;
-  }
-  80% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
+  --size: 58px;
 }
 .plate-meta {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 2px;
+  gap: 3px;
 }
 .plate-name {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 650;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 1px 3px #000, 0 0 8px rgba(0, 0, 0, 0.8);
 }
 .plate-chips {
   display: flex;
@@ -564,22 +472,22 @@
   gap: 3px;
 }
 .chip {
-  font-size: 10.5px;
-  line-height: 16px;
+  font-size: 11px;
+  line-height: 17px;
   padding: 0 7px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.5);
+  border-radius: 4px;
+  background: rgba(6, 9, 14, 0.72);
   color: var(--ink-2);
   white-space: nowrap;
 }
 .turn-chip {
-  background: var(--ink);
-  color: #1a1715;
+  background: #ffe9bd;
+  color: #2a1c05;
   font-weight: 650;
 }
 .warn-chip {
-  background: rgba(240, 106, 95, 0.22);
-  color: #ffb4ab;
+  background: rgba(150, 36, 18, 0.72);
+  color: #ffd3c6;
 }
 .plate-chips:empty {
   display: none;
@@ -621,7 +529,7 @@ span.pile {
 }
 /* A library with cards under the top one */
 .pile-card.deep .card {
-  box-shadow: 1px -1px 0 #0e0d0c, 2px -2px 0 #3a3531, 3px -3px 0 #0e0d0c, 4px -4px 0 #3a3531, 0 3px 8px -3px rgba(0, 0, 0, 0.8);
+  box-shadow: 1px -1px 0 #0b0f16, 2px -2px 0 #323d4f, 3px -3px 0 #0b0f16, 4px -4px 0 #323d4f, 0 3px 8px -3px rgba(0, 0, 0, 0.8);
 }
 .pile-empty {
   display: block;
@@ -640,8 +548,8 @@ span.pile {
   min-width: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: #f2eee8;
-  color: #1a1715;
+  background: #eef1f5;
+  color: #131820;
   font-size: 11px;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
@@ -714,7 +622,7 @@ button.pile:hover .pile-name {
   gap: 6px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(12, 11, 10, 0.88);
+  background: rgba(11, 15, 22, 0.88);
   border: 1px solid var(--line);
   font-size: 17px;
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.8);
@@ -743,7 +651,7 @@ button.pile:hover .pile-name {
 .pool-for {
   font-size: 11.5px;
   line-height: 1.1;
-  color: var(--ink-2, rgba(242, 238, 232, 0.72));
+  color: var(--ink-2, rgba(238, 241, 245, 0.72));
 }
 .other-hand {
   display: flex;
@@ -779,112 +687,63 @@ button.pile:hover .pile-name {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- The turn bar: whose turn, the steps (a later one is a button), latest event, the stack ---- */
+/* ---- The turn bar: whose turn, the lancets (light.css), latest event, the stack ---- */
 
 .turnbar {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 18px;
-  height: 46px;
-  padding: 0 18px;
+  gap: 20px;
+  height: 66px;
+  padding: 0 20px;
   z-index: 3;
 }
 .turn-now {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: grid;
   flex: none;
-}
-.turn-no {
-  padding: 3px 10px;
-  border-radius: 7px;
-  background: var(--ink);
-  color: #1a1715;
-  font-size: 14px;
-  font-weight: 740;
-  font-stretch: 88%;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+  min-width: 118px;
 }
 .turn-who {
-  font-size: 14px;
-  font-weight: 600;
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 580;
+  line-height: 1;
   color: var(--ink);
   white-space: nowrap;
+  text-shadow: 0 1px 3px #000, 0 0 12px #000;
 }
-.steps {
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  list-style: none;
-  margin: 0;
-  padding: 3px;
-  flex: none;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.42);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-}
-.step button {
-  position: relative;
-  display: block;
-  padding: 5px 12px 6px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  font-size: 12.5px;
-  line-height: 1.2;
-  color: var(--ink-3);
-  white-space: nowrap;
-  cursor: default;
-}
-.step.later button {
+.turn-no {
+  font-size: 12px;
+  line-height: 16px;
   color: var(--ink-2);
-}
-.step.later button[aria-disabled='false'] {
-  cursor: pointer;
-}
-.step.later button[aria-disabled='false']:hover {
-  background: var(--panel-3);
-  color: var(--ink);
-}
-.step.now button {
-  background: var(--panel-3);
-  color: var(--ink);
-  font-weight: 680;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.my-priority .step.now button,
-.my-move .step.now button {
-  background: var(--act);
-  color: var(--act-ink);
-  box-shadow: 0 0 16px -4px var(--act);
-}
-/* A usual stop: a pip under the step's name. */
-.step.stop button::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 1px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  translate: -50% 0;
-  background: currentColor;
-  opacity: 0.75;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px #000;
 }
 .ticker {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 13px;
-  color: var(--ink-2);
+  font-size: 13.5px;
+  color: #cfd7e2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-shadow: 0 1px 3px #000, 0 0 8px #000;
 }
 .ticker .waiting {
   color: var(--ink);
+}
+/* The stack lies over the right of the table, the newest on top; its place is kept so a card can fly there. */
+.stack-place {
+  position: absolute;
+  right: 60px;
+  top: 50%;
+  translate: 0 -50%;
+  width: clamp(92px, 7.6vw, 132px);
+  aspect-ratio: 63 / 88;
+  visibility: hidden;
+  pointer-events: none;
 }
 .stack-zone {
   position: absolute;
@@ -892,13 +751,12 @@ button.pile:hover .pile-name {
   top: 50%;
   translate: 0 -50%;
   z-index: 20;
-  padding: 10px 12px 8px;
-  background: rgba(24, 21, 19, 0.94);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: var(--shadow-pop);
+  padding: 12px 14px 9px;
   max-width: 48vw;
   overflow-x: auto;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 40%, rgba(24, 34, 50, 0.95), rgba(10, 14, 21, 0.94));
+  box-shadow: 0 0 0 1px rgba(150, 200, 255, 0.16), 0 24px 50px -16px #000, 0 0 60px -20px rgba(98, 208, 255, 0.4);
 }
 .stack-cards {
   display: flex;
@@ -911,7 +769,7 @@ button.pile:hover .pile-name {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   width: var(--sw);
   flex: none;
 }
@@ -937,7 +795,7 @@ button.pile:hover .pile-name {
 }
 .stack-top .stack-card .card,
 .stack-top .ability-card {
-  box-shadow: 0 0 0 2px var(--tgt), 0 10px 22px -8px #000;
+  box-shadow: 0 0 0 2px var(--tgt), 0 0 22px 1px rgba(98, 208, 255, 0.45), 0 10px 22px -8px #000;
 }
 .stack-item.pickable .stack-card {
   cursor: pointer;
@@ -952,7 +810,7 @@ button.pile:hover .pile-name {
 }
 .stack-meta {
   max-width: calc(var(--sw) * 1.3);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.25;
   color: var(--ink-2);
   text-align: center;
@@ -966,6 +824,7 @@ button.pile:hover .pile-name {
 .stack-item:hover .stack-meta {
   visibility: visible;
 }
+/* An ability on the stack: a slip of dark glass with its source and what it says. */
 .ability-card {
   display: flex;
   flex-direction: column;
@@ -973,9 +832,9 @@ button.pile:hover .pile-name {
   aspect-ratio: 63 / 88;
   width: 100%;
   padding: 7px;
-  border-radius: 8px;
-  background: linear-gradient(170deg, #3b352f, #26221f);
-  border: 1px solid #4d453f;
+  border-radius: 7px;
+  background: linear-gradient(170deg, #2b3d59, #141c2a);
+  border: 1px solid #4a648c;
   text-align: left;
   font-size: 11px;
   line-height: 1.25;
@@ -992,7 +851,7 @@ button.pile:hover .pile-name {
 .ability-text {
   font-family: var(--rules);
   font-size: 12px;
-  color: var(--ink-2);
+  color: #cdd8e8;
 }
 
 /* ---- The dock: your life, commander, hand, piles and the action bar ------------ */
@@ -1034,12 +893,7 @@ button.pile:hover .pile-name {
   max-width: 150px;
 }
 .dock-left .plate .life {
-  width: 66px;
-  height: 66px;
-  padding: 4px;
-}
-.dock-left .plate .life-n {
-  font-size: 29px;
+  --size: 80px;
 }
 .dock-hand {
   display: flex;
@@ -1089,6 +943,7 @@ button.pile:hover .pile-name {
 .hand-zoom {
   position: absolute;
   bottom: 12px;
+  left: var(--x);
   z-index: 300;
   width: min(calc(var(--hand-w) * 1.9), 300px);
   translate: -50% 0;
@@ -1114,6 +969,21 @@ button.pile:hover .pile-name {
 }
 .hand-card.actionable .card {
   box-shadow: var(--act-ring), 0 8px 18px -10px #000;
+}
+.hand-card.dragged {
+  visibility: hidden;
+}
+.zoom-hint {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 6px);
+  translate: -50% 0;
+  padding: 3px 10px;
+  border-radius: 5px;
+  background: rgba(6, 9, 14, 0.9);
+  color: var(--act-strong);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .drag-ghost {
   position: fixed;
@@ -1256,10 +1126,9 @@ button.pile:hover .pile-name {
 .action-bar .actions .primary {
   order: 2;
   flex: 1 1 100%;
-  padding: 13px 18px;
-  border-radius: 12px;
-  font-size: 16.5px;
-  box-shadow: 0 0 0 1px rgba(79, 179, 255, 0.45), 0 0 26px -6px rgba(79, 179, 255, 0.8);
+  padding: 14px 18px;
+  border-radius: 10px;
+  font-size: 17px;
 }
 .action-bar .actions .secondary,
 .action-bar .actions .ghost {
@@ -1269,11 +1138,6 @@ button.pile:hover .pile-name {
   border-radius: 9px;
   font-size: 13.5px;
   white-space: nowrap;
-  background: rgba(38, 34, 31, 0.92);
-}
-.action-bar .actions .secondary:hover:not(:disabled),
-.action-bar .actions .ghost:hover:not(:disabled) {
-  background: var(--panel-3);
 }
 
 /* ---- The decision panel (bottom right, above the dock) and overlays ------------- */
@@ -1287,7 +1151,7 @@ button.pile:hover .pile-name {
   max-height: 54%;
   overflow: auto;
   padding: 12px 14px;
-  background: rgba(30, 27, 25, 0.97);
+  background: rgba(20, 26, 37, 0.97);
   border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: var(--shadow-pop);
@@ -1389,10 +1253,10 @@ button.pile:hover .pile-name {
   width: 78px;
 }
 .pick-tile:not(:disabled):hover .card {
-  box-shadow: 0 0 0 2px rgba(79, 179, 255, 0.6);
+  box-shadow: 0 0 0 2px rgba(255, 200, 100, 0.6);
 }
 .pick-tile.selected .card {
-  box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--act), 0 0 20px rgba(79, 179, 255, 0.6);
+  box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--act), 0 0 20px rgba(255, 200, 100, 0.6);
 }
 .pick-name {
   max-width: 120px;
@@ -1506,7 +1370,7 @@ button.pile:hover .pile-name {
   place-items: center;
   padding: 18px;
   /* A plain scrim: the cards behind are never blurred. */
-  background: rgba(10, 9, 8, 0.84);
+  background: rgba(8, 11, 17, 0.84);
 }
 .overlay-panel {
   max-width: min(1120px, 100%);
@@ -1519,7 +1383,10 @@ button.pile:hover .pile-name {
   box-shadow: var(--shadow-pop);
 }
 .overlay-panel .flow-title {
-  font-size: 19px;
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.1;
 }
 .overlay .tile-row {
   justify-content: center;
@@ -1661,30 +1528,56 @@ button.pile:hover .pile-name {
   fill: none;
   stroke-width: 4;
   stroke-linecap: round;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.65));
+  filter: drop-shadow(0 0 5px currentColor) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.75));
 }
-.arrow-attack {
-  stroke: var(--atk);
+.arrow-attack,
+.arrow-plan {
+  color: var(--atk);
+}
+.arrow-block {
+  color: #ffb46a;
+}
+.arrow-target {
+  color: var(--tgt);
+}
+.arrow {
+  stroke: currentColor;
+}
+.arrow-plan {
+  stroke-dasharray: 9 8;
 }
 .head-attack,
 .head-plan {
   fill: var(--atk);
 }
-.arrow-plan {
-  stroke: var(--atk);
-  stroke-dasharray: 8 7;
-}
-.arrow-block {
-  stroke: #ffa45c;
-}
 .head-block {
-  fill: #ffa45c;
-}
-.arrow-target {
-  stroke: var(--tgt);
+  fill: #ffb46a;
 }
 .head-target {
   fill: var(--tgt);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* An arrow is drawn from its source to what it points at; a planned one runs. */
+  .arrow:not(.arrow-plan) {
+    stroke-dasharray: 1;
+    animation: draw 380ms cubic-bezier(0.3, 0.6, 0.3, 1) both;
+  }
+  .arrow-plan {
+    animation: run 700ms linear infinite;
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes run {
+  to {
+    stroke-dashoffset: -17;
+  }
 }
 
 /* ---- Header tools, stops, log, curtain, game over ------------------------------ */
@@ -1792,7 +1685,7 @@ button.pile:hover .pile-name {
   width: min(380px, 92vw);
   display: flex;
   flex-direction: column;
-  background: rgba(27, 24, 22, 0.98);
+  background: rgba(20, 26, 37, 0.98);
   border-left: 1px solid var(--line);
   box-shadow: -20px 0 40px -20px #000;
 }
@@ -1847,18 +1740,25 @@ button.pile:hover .pile-name {
   display: grid;
   place-items: center;
   padding: 20px;
-  background: #100e0d;
+  background: radial-gradient(ellipse at 50% 40%, #1a2331, #0a0e15 70%);
 }
 .curtain-inner {
   max-width: 480px;
   text-align: center;
   display: grid;
-  gap: 8px;
+  gap: 10px;
   justify-items: center;
+}
+.curtain-rose {
+  width: 150px;
+  margin-bottom: 8px;
 }
 .curtain-inner h2 {
   margin: 0;
-  font-size: 30px;
+  font-family: var(--display);
+  font-weight: 620;
+  font-size: 48px;
+  line-height: 1;
 }
 .curtain-log {
   list-style: none;
@@ -1866,30 +1766,72 @@ button.pile:hover .pile-name {
   margin: 8px 0 14px;
   font-size: 13px;
   color: var(--ink-2);
-  background: var(--panel);
-  border-radius: 10px;
+  background: rgba(6, 9, 14, 0.5);
+  border-radius: 8px;
   text-align: left;
   width: 100%;
 }
+/* The end: the whole window, alight in the winner's colours. */
 .game-over {
   position: absolute;
-  left: 50%;
-  top: 42%;
-  translate: -50% -50%;
+  inset: 0;
   z-index: 45;
   display: grid;
-  gap: 12px;
+  place-content: center;
   justify-items: center;
-  padding: 22px 30px;
-  background: rgba(27, 24, 22, 0.96);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  box-shadow: var(--shadow-pop);
+  gap: 12px;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 50%, rgba(6, 9, 14, 0.72), rgba(6, 9, 14, 0.9));
+}
+.over-rose {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  z-index: -1;
+  width: min(84vh, 96vw);
+  opacity: 0.62;
 }
 .over-title {
   margin: 0;
-  font-size: 26px;
-  font-weight: 750;
+  font-family: var(--display);
+  font-size: clamp(60px, 11vw, 150px);
+  font-weight: 640;
+  line-height: 0.95;
+  color: #fff8e6;
+  text-shadow: 0 0 60px rgba(255, 200, 100, 0.7), 0 0 22px #000, 0 5px 12px #000;
+}
+.over-sub {
+  margin: 0 0 14px;
+  font-size: 16px;
+  text-shadow: 0 0 8px #000;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .game-over {
+    animation: fade 700ms ease-out;
+  }
+  .over-rose {
+    animation: unfold 1800ms cubic-bezier(0.15, 0.7, 0.2, 1);
+  }
+  .over-title {
+    animation: banner-text-in 900ms 350ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes unfold {
+  from {
+    transform: scale(0.4) rotate(-120deg);
+  }
+}
+@keyframes banner-text-in {
+  from {
+    opacity: 0;
+    transform: scale(1.6);
+  }
 }
 
 /* ---- Card viewer and zone dialog ------------------------------------------------- */
@@ -1938,8 +1880,17 @@ button.pile:hover .pile-name {
 
 /* ---- Game setup ------------------------------------------------------------------ */
 
+.mode-note {
+  display: none;
+  margin: 0 0 4px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--ink-2);
+  text-wrap: balance;
+}
+
 .setup {
-  max-width: 860px;
+  max-width: 1040px;
 }
 .mode-cards {
   display: grid;
@@ -1952,14 +1903,17 @@ button.pile:hover .pile-name {
   gap: 4px;
   align-content: start;
   text-align: left;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--panel);
+  padding: 12px 16px 14px;
+  border-radius: 10px;
+  background: rgba(18, 24, 35, 0.86);
   border: 1px solid var(--line-soft);
   cursor: pointer;
 }
 .mode-card strong {
-  font-size: 15.5px;
+  font-family: var(--display);
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.1;
 }
 .mode-card span {
   font-size: 13px;
@@ -1970,49 +1924,76 @@ button.pile:hover .pile-name {
 }
 .mode-card.on {
   border-color: var(--act);
-  background: linear-gradient(180deg, rgba(79, 179, 255, 0.1), var(--panel));
+  background: linear-gradient(180deg, rgba(255, 206, 115, 0.16), rgba(18, 24, 35, 0.9) 70%);
 }
 .seat-setup {
   list-style: none;
-  margin: 14px 0;
+  margin: 26px 0 22px;
   padding: 0;
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 252px));
+  justify-content: center;
+  gap: 24px;
 }
-.seat-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 10px 12px;
-  background: var(--panel);
-  border: 1px solid var(--line-soft);
-  border-radius: 12px;
+.seat-label {
+  font-family: var(--display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.1;
 }
-.seat-thumb {
-  width: 54px;
-  flex: none;
+.seat-name {
+  text-align: center;
+  font-family: var(--display);
+  font-size: 21px;
+  line-height: 1.1;
 }
-.seat-thumb-empty {
-  display: block;
-  aspect-ratio: 63 / 88;
-  border-radius: 5px;
-  border: 1px dashed var(--line);
-}
-.seat-fields {
+.setup-go {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  min-width: 0;
-  flex: 1;
+  justify-content: center;
+  gap: 14px 26px;
 }
-.seat-label {
-  font-weight: 650;
-  min-width: 110px;
+.setup > .hint {
+  text-align: center;
+  margin-top: 14px;
 }
-.seat-fields select {
-  min-width: 220px;
-  flex: 1;
+@media (max-width: 760px) {
+  .mode-cards {
+    gap: 7px;
+  }
+  .mode-card {
+    padding: 10px;
+    text-align: center;
+    align-content: center;
+  }
+  .mode-card strong {
+    font-size: 19px;
+  }
+  /* What each kind is, for the one that's chosen. */
+  .mode-card span {
+    display: none;
+  }
+  .mode-note {
+    display: block;
+  }
+  .seat-setup {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 12px;
+    margin: 20px 0;
+  }
+  .seat-setup .niche {
+    padding: 34px 9px 12px;
+    border-radius: 50% 50% 12px 12px / 84px 84px 12px 12px;
+  }
+  .seat-setup .text-input {
+    padding: 7px 6px;
+    font-size: 16px;
+  }
+  .setup-go .start {
+    flex: 1 1 100%;
+    padding: 15px;
+  }
 }
 .deck-status {
   display: inline-flex;
@@ -2032,172 +2013,498 @@ button.pile:hover .pile-name {
   gap: 10px;
   color: var(--ink-2);
   font-size: 14px;
-  margin: 4px 0 16px;
-}
-.start {
-  display: block;
 }
 .banner.resume {
   border-color: var(--line);
 }
 
-/* ---- Narrow screens: the table scrolls as one column, the action bar stays at the bottom ---- */
+.tools-toggle {
+  display: none;
+}
+.tools-rest {
+  display: contents;
+}
 
-@media (max-width: 760px) {
-  .app.view-play {
-    height: auto;
-    min-height: 100dvh;
-    overflow: visible;
-  }
-  .view-play .top.slim {
-    height: auto;
-    flex-wrap: wrap;
-    gap: 6px 12px;
-  }
-  .header-tools {
-    flex-basis: 100%;
-    justify-content: flex-start;
-    overflow-x: auto;
-  }
+/* ---- Small screens: the whole table at once, and nothing scrolls ----------------------
+   Portrait: their side, the turn, yours; then your life, commander, piles and the main button in one row, with your
+   hand along the bottom edge. Several opponents: every life total, and one seat at a time. */
+
+@media (max-width: 920px), (max-height: 500px) {
   .play {
     --dock-h: auto;
+    --pile-w: 30px;
   }
-  .table {
-    position: relative;
-    inset: auto;
-    display: flex;
-    flex-direction: column;
-    min-height: calc(100dvh - 90px);
-    overflow: visible;
-    padding-bottom: 124px;
+  .table,
+  .seats-3 .table,
+  .seats-4 .table {
+    grid-template-rows: minmax(0, 0.86fr) auto minmax(0, 1fr) auto;
+  }
+  .mode-solo .table {
+    grid-template-rows: minmax(96px, 0.34fr) auto minmax(0, 1fr) auto;
+  }
+  /* The table keeps the header to the mark, Undo and a menu. */
+  .view-play .header-tools:not(:empty) ~ .storage-btn,
+  .view-play .brand-wrap:has(~ .header-tools:not(:empty)) .tabs {
+    display: none;
+  }
+  .play-tools {
+    gap: 6px;
+  }
+  .play-tools > .tool {
+    padding: 6px 12px;
+    background: var(--panel-2);
+    font-size: 13.5px;
+  }
+  .tools-toggle {
+    display: block;
+  }
+  .tools-rest .tool {
+    display: none;
+  }
+  .tools-rest.open {
+    position: fixed;
+    top: 50px;
+    right: 8px;
+    z-index: 70;
+    display: grid;
+    min-width: 190px;
+    padding: 6px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: var(--shadow-pop);
+  }
+  .tools-rest.open .tool {
+    display: block;
+    width: 100%;
+    padding: 11px 14px;
+    font-size: 15px;
+    text-align: left;
+  }
+  .tools-rest.open .tool-confirm {
+    display: grid;
+    padding: 6px 0 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .tools-rest.open .tool-ask {
+    padding: 4px 14px;
+  }
+  .hover-preview,
+  .lane-other:empty::before,
+  .actions-hint,
+  .ticker,
+  .hold-toggle {
+    display: none;
+  }
+  .seat.opp,
+  .opps:not(.n2):not(.n3) .seat.opp {
+    padding: 4px 8px 6px;
+    --pile-w: 24px;
+    --cmd-w: 28px;
+  }
+  .seat.me {
+    margin: 0 4px;
+    padding: 4px 8px;
   }
   .opps,
   .opps.n2,
   .opps.n3 {
     grid-template-columns: minmax(0, 1fr);
+    padding: 4px 4px 0;
+    gap: 4px;
   }
-  .seat.opp .lanes {
-    height: 190px;
-    flex: none;
+  .opps.n2,
+  .opps.n3 {
+    grid-template-rows: auto minmax(0, 1fr);
   }
-  .mode-solo .seat.opp .lanes {
-    height: 70px;
+  .opps.n2 .seat.opp:not(.watched),
+  .opps.n3 .seat.opp:not(.watched) {
+    display: none;
   }
-  .seat.me .lanes {
-    height: 280px;
-    flex: none;
+  /* Their life is in the row above. */
+  .opps.n2 .seat.opp .plate .life,
+  .opps.n3 .seat.opp .plate .life {
+    display: none;
+  }
+  .opp-tabs {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .opp-tab {
+    min-width: 0;
+    padding: 4px 6px;
+    border-radius: 8px;
+    background: rgba(8, 11, 17, 0.42);
+    cursor: pointer;
+  }
+  .opp-tab.on {
+    background: rgba(48, 62, 86, 0.62);
+    box-shadow: inset 0 0 0 1px rgba(200, 220, 255, 0.24);
+  }
+  .opp-tab.has-picks:not(.on) {
+    box-shadow: inset 0 0 0 1.5px var(--act);
+  }
+  .opp-tab .plate {
+    gap: 7px;
+  }
+  .opp-tab .plate-chips .chip:not(.warn-chip) {
+    display: none;
+  }
+  .opp-tab .life {
+    --size: 36px;
+  }
+  .opp-tab .plate-name {
+    font-size: 12.5px;
   }
   .seat-bar {
-    flex-wrap: wrap;
-  }
-  .turnbar {
-    height: auto;
-    flex-wrap: wrap;
-    padding: 6px 10px;
-    gap: 6px;
-  }
-  .steps {
-    max-width: 100%;
-    overflow-x: auto;
-  }
-  .step button {
-    padding: 5px 8px 6px;
-  }
-  .ticker {
-    flex-basis: 100%;
-    text-align: left;
-  }
-  .stack-zone {
-    position: static;
-    translate: none;
-    max-width: 100%;
-  }
-  .dock {
-    grid-template-columns: minmax(0, 1fr);
+    min-height: 38px;
     gap: 8px;
   }
-  /* On a phone the hand is shown whole: there's no pointer to lift a card with. */
-  .hand {
-    height: calc(var(--hand-w) * 1.397 + 14px);
+  .opps.n2 .seat-bar,
+  .opps.n3 .seat-bar {
+    min-height: 34px;
   }
-  .hand-card {
-    bottom: 6px;
+  .opps:not(.n2):not(.n3) .seat.opp .life {
+    --size: 42px;
+  }
+  .seat-bar .plate {
+    flex-shrink: 0;
+  }
+  .other-hand.open .mini-card {
+    width: 34px;
+    margin-left: -20px;
+  }
+  .plate-name {
+    font-size: 13px;
+  }
+  .other-hand:not(.open) .mini-card:nth-child(n + 5) {
+    display: none;
+  }
+  .lanes {
+    gap: 5px;
+  }
+  .lane,
+  .lane-lands,
+  .lane-other {
+    gap: 5px;
+  }
+  .turnbar {
+    height: 46px;
+    padding: 0 10px;
+    gap: 8px;
+    justify-content: space-between;
+  }
+  .turn-now {
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+  .turn-who {
+    font-size: 21px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .turn-no {
+    font-size: 11px;
+    line-height: 13px;
+  }
+  .steps {
+    gap: 0;
+  }
+  .step button {
+    width: 32px;
+  }
+  .step.now button {
+    width: 54px;
+  }
+  .lancet {
+    width: 21px;
+    height: 29px;
+  }
+  /* The windows are small here: only the one with the light in it is named. */
+  .step .step-name {
+    display: none;
+  }
+  .step.now .step-name {
+    display: block;
+    font-size: 10.5px;
+    line-height: 12px;
+  }
+  .stack-zone {
+    right: 6px;
+    max-width: 78vw;
+    padding: 8px 10px 6px;
+  }
+  .stack-item,
+  .stack-place {
+    --sw: 96px;
+    width: 96px;
+  }
+  .stack-place {
+    right: 16px;
+  }
+  .dock {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: 'plate act' 'hand hand';
+    align-items: center;
+    gap: 6px 10px;
+    padding: 6px 10px 0;
+  }
+  .dock-left {
+    grid-area: plate;
+    align-items: center;
+    gap: 8px;
+    max-width: none;
+    padding: 0;
   }
   .dock-left .plate {
     flex-direction: row;
-    align-items: center;
-  }
-  .dock-left {
-    flex-direction: row;
-    flex-wrap: wrap;
     max-width: none;
   }
+  .dock-left .plate .life {
+    --size: 54px;
+  }
+  .dock-left .plate-name,
+  .dock-left .turn-chip {
+    display: none;
+  }
+  /* What's true of you sits on the shoulder of your life total, and takes no room from the buttons. */
+  .dock-left .plate-meta {
+    position: absolute;
+    z-index: 2;
+    left: 38px;
+    top: -9px;
+  }
+  .dock-left .plate-chips {
+    flex-wrap: nowrap;
+  }
+  .dock-left .command {
+    --cmd-w: 34px;
+  }
+  .dock-left .cmd-tax.plain {
+    display: none;
+  }
+  .dock-left .cmd-tax {
+    position: absolute;
+    margin-top: 48px;
+    font-size: 10px;
+  }
+  .dock-left .pool {
+    bottom: calc(100% + 4px);
+  }
   .dock-right {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 45;
-    justify-content: space-between;
-    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
-    background: rgba(19, 17, 16, 0.96);
-    border-top: 1px solid var(--line);
+    grid-area: act;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .dock-right .piles {
+    gap: 7px;
+  }
+  .dock-right .pile-name {
+    display: none;
   }
   .action-bar {
     width: auto;
     min-width: 0;
     flex: 1;
   }
-  .dock-right {
-    align-items: flex-end;
-    gap: 10px;
+  /* The main button on the right, under the thumb, and the others stacked beside it. */
+  .actions-buttons {
+    display: grid;
+    grid-template-columns: auto minmax(84px, 1fr);
+    grid-auto-flow: row;
+    gap: 5px;
   }
-  .dock-right .piles {
-    --pile-w: 32px;
-    gap: 6px;
+  .action-bar .actions .primary {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    min-width: 0;
+    min-height: 52px;
+    padding: 6px 8px;
+    font-size: 15.5px;
+    line-height: 1.1;
+    border-radius: 9px;
+    white-space: normal;
   }
-  .dock-right .pile-name {
-    display: none;
-  }
-  .prompt-panel {
-    position: fixed;
-    left: 8px;
-    right: 8px;
-    bottom: 116px;
-    width: auto;
-    max-height: 44vh;
+  .actions-buttons > .primary:only-child {
+    grid-column: 1 / -1;
   }
   .action-bar .actions .secondary,
   .action-bar .actions .ghost {
-    padding: 7px 8px;
-    font-size: 12.5px;
-  }
-  .action-bar .actions .primary {
-    padding: 11px 14px;
-    font-size: 15.5px;
+    grid-column: 1;
+    min-width: 0;
+    padding: 4px 9px;
+    font-size: 12px;
+    line-height: 1.1;
     white-space: nowrap;
   }
-  .actions-hint {
-    display: none;
+  /* A choice needs its own row for its buttons, and room for what they say. */
+  .prompting .dock {
+    grid-template-areas: 'plate piles' 'act act' 'hand hand';
+  }
+  .prompting .dock-right {
+    display: contents;
+  }
+  .prompting .dock-right .piles {
+    grid-area: piles;
+    justify-self: end;
+  }
+  .prompting .action-bar {
+    grid-area: act;
+  }
+  .prompting .actions-buttons {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .prompting .action-bar .actions .primary {
+    flex: 1 1 140px;
+    min-height: 46px;
+  }
+  .prompting .action-bar .actions .secondary,
+  .prompting .action-bar .actions .ghost {
+    flex: 1 1 auto;
+    min-height: 40px;
+    font-size: 13.5px;
+  }
+  .dock-hand {
+    grid-area: hand;
+    margin: 0 -6px;
+    height: calc(var(--hand-w) * 1.02 + env(safe-area-inset-bottom));
+  }
+  .hand {
+    margin: 0;
+  }
+  .hand-card {
+    bottom: calc(var(--hand-w) * -0.42);
+    touch-action: none;
+  }
+  .hand-zoom {
+    /* Kept on the screen however near the edge its card is. */
+    left: clamp(calc(var(--zw) / 2 + 4px), var(--x), calc(100% - var(--zw) / 2 - 4px));
+    width: var(--zw);
+    bottom: calc(100% + 34px);
+    --zw: min(58vw, 34vh, 250px);
+  }
+  /* A decision takes a row of its own, so nothing on the table is behind it. */
+  .play.prompting .table {
+    grid-template-rows: minmax(0, 0.86fr) auto minmax(0, 1fr) auto auto;
+  }
+  .prompting .dock {
+    grid-row: 5;
+  }
+  .prompt-panel,
+  .prompting .prompt-panel {
+    position: static;
+    grid-row: 4;
+    margin: 6px 6px 0;
+    width: auto;
+    max-height: 32dvh;
+    padding: 8px 12px;
+  }
+  .prompt-panel .prompt-kind {
+    margin-bottom: 2px;
+  }
+  .prompt-panel .hint {
+    margin: 0;
   }
   .prompting .seat.me .lanes {
     padding-right: 0;
   }
-  .hover-preview {
-    display: none;
+  .overlay {
+    padding: 6px;
   }
-  .mode-cards {
-    grid-template-columns: minmax(0, 1fr);
+  .overlay-panel {
+    padding: 14px 12px 12px;
+    border-radius: 12px;
+  }
+  .overlay-actions {
+    margin: 0 -12px -12px;
+    padding: 0 12px 12px;
+    bottom: -12px;
   }
   .viewer-inner {
     grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+  .viewer-card {
+    width: min(66vw, 290px);
+  }
+  .viewer-text {
+    width: 100%;
   }
   .stops-pop {
     position: fixed;
-    left: 12px;
-    right: 12px;
-    top: 90px;
+    left: 8px;
+    right: 8px;
+    top: 52px;
     width: auto;
+    max-height: calc(100dvh - 70px);
+    overflow: auto;
+  }
+}
+
+/* A phone on its side: the two sides of the table next to each other. */
+@media (max-height: 500px) and (min-width: 600px) {
+  .table,
+  .seats-3 .table,
+  .seats-4 .table,
+  .mode-solo .table {
+    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'turn turn' 'opps me' 'dock dock';
+  }
+  .turnbar {
+    grid-area: turn;
+    height: 40px;
+  }
+  .turn-now {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .step.now .step-name {
+    display: none;
+  }
+  .opps {
+    grid-area: opps;
+    padding-top: 0;
+  }
+  .seat.me {
+    grid-area: me;
+  }
+  .dock,
+  .prompting .dock {
+    grid-area: dock;
+    grid-template-columns: auto minmax(0, 1fr) minmax(250px, 34vw);
+    grid-template-areas: 'plate hand act';
+  }
+  .prompting .dock-right {
+    display: flex;
+  }
+  .dock-hand {
+    margin: 0;
+    height: calc(var(--hand-w) * 0.86);
+  }
+  .hand-zoom {
+    bottom: 8px;
+    --zw: 26vh;
+    --zw: min(200px, 44vh);
+  }
+  .play.prompting .table {
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: 'turn turn' 'opps me' 'ask ask' 'dock dock';
+  }
+  .prompting .dock {
+    grid-row: auto;
+  }
+  .prompt-panel,
+  .prompting .prompt-panel {
+    grid-area: ask;
+    max-height: 30dvh;
   }
 }
 

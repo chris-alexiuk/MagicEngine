@@ -19,6 +19,65 @@
   color: var(--heal);
 }
 
+/* ---- A deck in its niche: an arch lit in the deck's colours ------------------- */
+
+.backlight {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+}
+.niche {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  height: 100%;
+  padding: 52px 18px 18px;
+  border-radius: 50% 50% 12px 12px / 120px 120px 12px 12px;
+  background: radial-gradient(ellipse 90% 60% at 50% 22%, color-mix(in srgb, var(--c) 34%, transparent), transparent 75%), linear-gradient(160deg, color-mix(in srgb, var(--a) 26%, #121823), #0f141e 52%, color-mix(in srgb, var(--b) 24%, #0f141e));
+  box-shadow: 0 0 0 3px var(--lead), 0 0 0 4px rgba(170, 195, 230, 0.13), inset 0 0 0 1.5px color-mix(in srgb, var(--a) 45%, transparent), 0 26px 44px -22px #000, 0 0 60px -22px var(--c);
+  text-align: center;
+  transition: box-shadow 300ms ease;
+}
+.niche-cards {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-bottom: 4px;
+}
+.niche-card {
+  display: block;
+  width: min(162px, 78%);
+  filter: drop-shadow(0 14px 16px rgba(0, 0, 0, 0.6));
+}
+.niche-cards.n2 .niche-card {
+  width: min(120px, 58%);
+}
+.niche-cards.n2 .niche-card + .niche-card {
+  margin-left: -26%;
+  margin-top: 22px;
+}
+.niche-card.empty {
+  aspect-ratio: 63 / 88;
+  border: 1px dashed rgba(200, 220, 255, 0.25);
+  border-radius: 9px;
+  filter: none;
+}
+.niche-card.window {
+  aspect-ratio: 63 / 88;
+  display: grid;
+  place-items: center;
+  opacity: 0.6;
+}
+.niche-card.window .rose {
+  width: 92%;
+}
+.niche .text-input {
+  width: 100%;
+  background: rgba(6, 9, 14, 0.6);
+}
+
 /* ---- Deck list ------------------------------------------------------------ */
 
 .deck-tiles {
@@ -26,70 +85,63 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
-  gap: 14px;
-}
-.deck-tile {
-  position: relative;
-  border-radius: 14px;
-  background: var(--panel);
-  border: 1px solid var(--line-soft);
-  transition: border-color 120ms;
-}
-.deck-tile:hover {
-  border-color: var(--line);
+  grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  gap: 26px 20px;
 }
 .deck-tile-link {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
-  gap: 16px;
-  padding: 14px;
+  gap: 2px;
   color: inherit;
   text-decoration: none;
 }
-.deck-tile-cards {
-  position: relative;
-  display: flex;
+/* The whole niche opens the deck. */
+.deck-tile-link::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
 }
-.deck-tile-card {
-  display: block;
-  width: 100%;
-  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55));
-}
-.deck-tile-cards.n2 .deck-tile-card {
-  width: 78%;
-}
-.deck-tile-cards.n2 .deck-tile-card + .deck-tile-card {
-  margin-left: -56%;
-  margin-top: 14%;
-}
-.deck-tile-card.empty {
-  aspect-ratio: 63 / 88;
-  border: 1px dashed var(--line);
-  border-radius: 8px;
-}
-.deck-tile-info {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  font-size: 13.5px;
+.niche:has(.deck-tile-link:hover) {
+  box-shadow: 0 0 0 3px var(--lead), 0 0 0 4px rgba(255, 226, 170, 0.5), inset 0 0 0 1.5px var(--a), 0 26px 44px -22px #000, 0 0 90px -16px var(--c);
 }
 .deck-tile-name {
-  font-size: 17px;
-  line-height: 1.25;
-  padding-right: 80px;
+  font-family: var(--display);
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 1;
+  text-wrap: balance;
+}
+.deck-tile-cmd {
+  font-size: 13px;
 }
 .deck-tile-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
+  justify-content: center;
+  gap: 4px 11px;
+  font-size: 13.5px;
+}
+.niche .coverage {
+  justify-content: center;
 }
 .playtest {
-  position: absolute;
-  top: 14px;
-  right: 14px;
+  position: relative;
+  align-self: end;
+  margin-top: 4px;
+}
+@media (max-width: 760px) {
+  .deck-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 14px;
+  }
+  .deck-tiles .niche {
+    padding: 34px 10px 14px;
+    border-radius: 50% 50% 12px 12px / 84px 84px 12px 12px;
+  }
+  .deck-tile-name {
+    font-size: 21px;
+  }
 }
 
 /* ---- Editor ---------------------------------------------------------------- */
@@ -171,9 +223,10 @@
   width: 100%;
   margin-left: -7px;
   padding: 2px 6px;
-  font-size: 28px;
-  font-weight: 750;
-  letter-spacing: -0.015em;
+  font-family: var(--display);
+  font-size: 38px;
+  font-weight: 620;
+  line-height: 1.05;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -635,10 +688,12 @@
     --sc-w: 132px;
     grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
   }
-  .deck-tiles {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .banner-charts {
     flex-wrap: wrap;
+  }
+}
+@media (max-width: 760px) {
+  .deck-name {
+    font-size: 29px;
   }
 }

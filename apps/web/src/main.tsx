@@ -1,9 +1,12 @@
+import '@fontsource-variable/grenze-gotisch';
 import '@fontsource-variable/instrument-sans/wdth.css';
 import '@fontsource-variable/crimson-pro';
 import 'mana-font/css/mana.min.css';
 import './styles/base.css';
 import './styles/card.css';
+import './styles/light.css';
 import './styles/browser.css';
+import './styles/home.css';
 import './styles/decks.css';
 import './styles/table.css';
 import { StrictMode } from 'react';

@@ -10,18 +10,24 @@ import { Actions, ActionBarSlot, PlanArrows } from './actionbar';
 import { Arrows, type ArrowSpec } from './Arrows';
 import { abilityCounts, abilityRows } from './abilities';
 import { clickOutcome, dragAction } from './click';
-import { cardClass, Command, Elsewhere, Hand, MySeat, OpponentSeat, Piles, Plate, Pool, type BoardHandlers } from './Board';
+import { cardClass, Command, Elsewhere, Hand, MySeat, OpponentSeat, OpponentTabs, Piles, Plate, Pool, type BoardHandlers } from './Board';
+import { useChoreography } from './choreography';
+import { usePlayback, useTableSettings, type Frame, type Speed, type TableSettings } from './director';
+import { Light, Window } from '../components/Light';
 import { lookOf as matLook, type SeatLook } from '../components/Mat';
+import { Rose } from '../components/Rose';
 import { shownCard } from './cards';
 import { ActionFlow, CHOICE_TITLE, ChoicePanel, needsChoices, type Choosing, type Targeting } from './Choices';
 import { actionLabel, actionObject, manaPreview, previewLabel, targetLabel } from './labels';
 import { spendText } from './mana-text';
 import { asYou, lineFor, narrate, publicName, STEP_NAME, type LogLine } from './log';
-import { useCardMotion } from './motion';
 import type { Pick } from './pick';
+import { touching } from './pointer';
 import { openView, previewTaps } from './preview';
 import { extraCasts, hasXRange } from './probes';
 import { advance, canUndoIn, clearSavedGame, decider, DEFAULT_STOPS, defaultStops, dummiesOf, modeOf, newGame, passUntilDone, peekPass, replay, saveGame, step, TURN_STEPS, type Ctx, type GameSetup, type Mode, type PassUntil, type Stops } from './session';
+import { setSound, sounds } from './sound';
+import { sunAt, TurnWindow } from './TurnWindow';
 import { withPrinting } from '../skins';
 
 
@@ -83,7 +89,13 @@ export function startLive(setup: GameSetup, cards: Record<string, CardDef>): Liv
 
 /** How wide hand cards are: large enough to read their names and art (their lower part sits below the window's edge). */
 function useHandWidth(): number {
-  const calc = () => Math.round(Math.min(164, Math.max(84, window.innerHeight * 0.152, Math.min(window.innerWidth * 0.08, 124))));
+  const calc = () => {
+    const w = window.innerWidth;
+    const tall = window.innerHeight;
+    if (tall < 500) return Math.round(Math.min(96, Math.max(66, tall * 0.2)));
+    if (w <= 920) return Math.round(Math.min(w <= 760 ? 118 : 150, Math.max(78, Math.min(tall * 0.122, w * 0.27))));
+    return Math.round(Math.min(164, Math.max(84, tall * 0.152, Math.min(w * 0.08, 124))));
+  };
   const [w, setW] = useState(calc);
   useEffect(() => {
     const on = () => setW(calc());
@@ -109,7 +121,11 @@ function isOverlay(g: GameState, p: PendingChoice): boolean {
 }
 
 export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive: (l: Live) => void; onLeave: () => void; toolsEl: HTMLElement | null }) {
-  const g = live.state;
+  const [settings, setSettings] = useTableSettings();
+  useEffect(() => setSound(settings.sound), [settings.sound]);
+  // What's on the table: the game — or, while what just happened is being shown, how it stood at that point.
+  const playback = usePlayback(live.state, settings.speed);
+  const { state: g, busy } = playback;
   const mode = modeOf(live.setup);
   const dummies = useMemo(() => dummiesOf(live.setup), [live.setup]);
   const humans = g.order.filter((p) => !dummies.has(p));
@@ -127,11 +143,17 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   const [hover, setHover] = useState<{ id: string; rect: DOMRect; inHand: boolean } | null>(null);
   const [zone, setZone] = useState<{ player: PlayerId; zone: 'graveyard' | 'exile' } | null>(null);
   const [showStops, setShowStops] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  // On a narrow screen the tools are in a menu.
+  const [showTools, setShowTools] = useState(false);
   const [conceding, setConceding] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const [planArrows, setPlanArrows] = useState<ArrowSpec[]>([]);
   const [lastSeat, setLastSeat] = useState<PlayerId>(humans[0] ?? g.order[0]!);
+  // On a narrow screen: the opponent whose side is shown, when the player picked one.
+  const [watching, setWatching] = useState<{ player: PlayerId; turn: number } | null>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
   const setPick = useCallback((p: Pick | null) => setPickState(p), []);
   const tableRef = useRef<HTMLDivElement>(null);
   const handW = useHandWidth();
@@ -154,7 +176,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
       window.removeEventListener('blur', clear);
     };
   }, []);
-  // What each seat is dressed in: its commanders' colours, and its first commander's art for the playmat.
+  // What each seat's glass is coloured with: its commanders' colours.
   const looks = useMemo(() => {
     const out: Record<PlayerId, SeatLook> = {};
     for (const s of live.setup.seats) out[s.id] = matLook(s.commanders.map((n) => live.cards[n] && withPrinting(live.cards[n]!, s.skins?.[n])));
@@ -163,7 +185,8 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   const lookOf = (p: PlayerId): SeatLook => looks[p] ?? { colors: [] };
 
   // Who sits at the bottom, and whose hand and choices the screen shows.
-  const who = decider(g);
+  // (While something is being shown nobody is asked anything, and the table doesn't turn to somebody else.)
+  const who = busy ? null : decider(g);
   const curtained = mode === 'hotseat' && Boolean(who && holder !== who);
   let viewer: PlayerId | null;
   if (mode === 'hotseat') viewer = curtained ? null : holder;
@@ -175,7 +198,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   const seat = viewer ?? (mode === 'hotseat' ? (who ?? lastSeat) : lastSeat);
   const view = useMemo(() => (mode === 'open' ? openView(g, seat) : viewFor(g, seat)), [g, seat, mode]);
 
-  const myPriority = Boolean(viewer && g.priority === viewer && !g.pending && !g.over);
+  const myPriority = Boolean(!busy && viewer && g.priority === viewer && !g.pending && !g.over);
   const legal = useMemo(() => (myPriority ? legalActions(g, viewer!) : []), [g, viewer, myPriority]);
   const byObject = useMemo(() => {
     const m = new Map<string, Action[]>();
@@ -194,16 +217,22 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
     (window as unknown as { magicEngine?: unknown }).magicEngine = { state: g, viewer, legal, mode };
   }, [g, viewer, legal, mode]);
 
-  const pendingMine = viewer && g.pending && g.pending.player === viewer ? (view.pending as PendingChoice) : null;
+  const pendingMine = !busy && viewer && g.pending && g.pending.player === viewer ? (view.pending as PendingChoice) : null;
   const top = g.stack[g.stack.length - 1];
 
   // ---- acting -------------------------------------------------------------
   const commit = (r: ReturnType<typeof step>, extraMark = true, until: PassUntil = passUntil, held: PlayerId | null = holdOnce): boolean => {
     if (!r.ok) return false;
-    const lines = r.applied.steps.flatMap((s) => narrate(s.before, s.after, s.events, nextLogId));
+    const ends: number[] = [];
+    const lines: LogLine[] = [];
+    for (const s of r.applied.steps) {
+      lines.push(...narrate(s.before, s.after, s.events, nextLogId));
+      ends.push(lines.length);
+    }
+    playback.play(r.applied.steps, ends, live.log.length);
     const actions = [...live.actions, ...r.applied.steps.map((s) => s.action)];
     const marks = extraMark ? [...live.marks, live.actions.length] : live.marks;
-    const history = [...live.history, { state: g, actions: live.actions.length, log: live.log.length }].slice(-40);
+    const history = [...live.history, { state: live.state, actions: live.actions.length, log: live.log.length }].slice(-40);
     setLive({ ...live, state: r.applied.state, actions, marks, log: [...live.log, ...lines], history });
     saveGame({ setup: live.setup, actions, marks, savedAt: new Date().toISOString() });
     setError(null);
@@ -220,6 +249,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   };
   /** `hold`: keep priority after this spell or ability goes on the stack, whatever the seat's stops say. */
   const act = (action: Action, fromList = true, hold = false): boolean => {
+    if (busy) return false;
     const held = hold && viewer ? viewer : holdOnce;
     const r = step(g, action, held === holdOnce ? ctx : { ...ctx, holding: held });
     if (!r.ok) {
@@ -253,7 +283,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   const toStep = (s: Step) => viewer && passUntilThen({ player: viewer, turn: g.turn, step: s });
 
   // ---- undo (solo and open hands): back to before the last decision ----------
-  const undoable = canUndoIn(mode) && live.marks.length > 0 && !curtained;
+  const undoable = canUndoIn(mode) && live.marks.length > 0 && !curtained && !busy;
   const undo = () => {
     if (!undoable) return;
     const mark = live.marks[live.marks.length - 1]!;
@@ -268,6 +298,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
       if (state) next = { ...live, state, actions: live.actions.slice(0, mark), marks: live.marks.slice(0, -1), log, history: [] };
     }
     if (!next) return;
+    playback.clear();
     setLive(next);
     saveGame({ setup: live.setup, actions: next.actions, marks: next.marks, savedAt: new Date().toISOString() });
     setFlow(null);
@@ -302,12 +333,17 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
       pick.onPick({ kind: 'object', object: id });
       return;
     }
-    if (pick || flow || pendingMine || !myPriority) return;
+    if (pick || flow || pendingMine || !myPriority) {
+      // A finger can't hover: a tap on a card that has nothing to do shows it.
+      if (touching() && !pick && !busy) setViewing(id);
+      return;
+    }
     const { listed, extra } = optionsFor(id);
     // A permanent with several abilities always shows them all, rather than doing the one that can be paid for now.
     const out = clickOutcome(listed, extra, viewer ? abilityCounts(g, viewer, id) : undefined, (a) => a.type === 'activate_mana' && !manaPreview(g, a));
     if (out.kind === 'act') choose(out.action);
     else if (out.kind === 'menu') setMenu({ id, rect, full: false });
+    else if (touching()) setViewing(id);
   };
   const onDragPlay = (id: string) => {
     if (!myPriority || flow || pendingMine) return;
@@ -344,7 +380,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
       setMenu({ id, rect: el.getBoundingClientRect(), full: true });
     },
     onPlayer: (p) => pick?.players.has(p) && pick.onPick({ kind: 'player', player: p }),
-    onHover: (id, el) => setHover(id && el ? { id, rect: el.getBoundingClientRect(), inHand: el.classList.contains('hand-card') } : null),
+    onHover: (id, el) => !touching() && setHover(id && el ? { id, rect: el.getBoundingClientRect(), inHand: el.classList.contains('hand-card') } : null),
     onZone: (player, z) => setZone({ player, zone: z }),
     onDragPlay,
     chars: (id) => charMap.get(id) ?? chars(g, g.objects[id]!),
@@ -367,7 +403,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
     return [...out, ...planArrows];
   }, [g, focusEntry, planArrows, curtained]);
 
-  useCardMotion(tableRef, g);
+  useChoreography(tableRef, layerRef, playback, g, seat, settings.speed);
 
   // ---- the pass button --------------------------------------------------------
   const peeked = useMemo(() => (myPriority && !top && viewer ? peekPass(g, viewer, ctx) : null), [g, myPriority, top, viewer, stops, passUntil]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -395,8 +431,8 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   const passGoesToEnd = !top && peek?.kind === 'step' && peek.step === 'end';
 
   // ---- keys: Space/Enter primary, Esc cancel, F2 pass, F6 pass to end of turn, Z undo -----
-  const keyState = useRef({ pass, endTurn, toStep, undo, toggleHold, myPriority, flow, menu, step: g.step });
-  keyState.current = { pass, endTurn, toStep, undo, toggleHold, myPriority, flow, menu, step: g.step };
+  const keyState = useRef({ pass, endTurn, toStep, undo, toggleHold, myPriority, flow, menu, step: g.step, busy, skip: playback.skip });
+  keyState.current = { pass, endTurn, toStep, undo, toggleHold, myPriority, flow, menu, step: g.step, busy, skip: playback.skip };
   useEffect(() => {
     // A button clicked with the mouse doesn't keep the keyboard: Space after "Attack with all" is the main button, not
     // that one again. (A button reached with Tab keeps it — `detail` is 0 for a keyboard click.)
@@ -409,8 +445,15 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
       const t = e.target as HTMLElement | null;
       if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
       const k = keyState.current;
+      // Any key that would do something hurries along what's being shown instead.
+      if (k.busy && [' ', 'Enter', 'Escape', 'F2', 'F4', 'F6'].includes(e.key)) {
+        e.preventDefault();
+        if (!e.repeat) k.skip();
+        return;
+      }
       if (e.key === 'Escape') {
         setShowStops(false);
+        setShowSettings(false);
         if (k.menu) setMenu(null);
         else if (k.flow) {
           setFlow(null);
@@ -466,24 +509,34 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   // The largest a battlefield card is drawn; each seat's cards shrink from there to fit its room.
   const oppMax = nOpp === 1 ? 138 : nOpp === 2 ? 112 : 96;
   const myMax = 164;
+  // One opponent's side at a time, where there's no room for more: the one the player picked this turn, whoever's turn
+  // it is, or whoever is attacking or being attacked.
+  const inCombat = Object.values(g.combat?.attackers ?? {}).flatMap((a) => (a.target.kind === 'player' ? [a.target.player] : [])).find((p) => others.includes(p));
+  const watched = watching && watching.turn === g.turn && others.includes(watching.player) ? watching.player : others.includes(g.active) ? g.active : (inCombat ?? others.find((p) => !g.players[p]?.lost) ?? others[0]!);
+  const activeLook = lookOf(g.over && g.winner ? g.winner : g.started ? g.active : seat);
+  const fighting = Object.keys(g.combat?.attackers ?? {}).length > 0;
+  const heat = g.over ? 0 : fighting ? 1 : g.step === 'beginning_of_combat' || g.step === 'declare_attackers' ? 0.45 : 0;
   const beforeEnd = TURN_STEPS.indexOf(g.step) < TURN_STEPS.indexOf('end');
 
   return (
     <PlanArrows.Provider value={setPlanArrows}>
       <ActionBarSlot.Provider value={barEl}>
-        <div className={`play mode-${mode} seats-${g.order.length}${prompt ? ' prompting' : ''}${myPriority ? ' my-priority' : ''}${viewer && who === viewer ? ' my-move' : ''}`} style={{ ['--hand-w' as string]: `${handW}px` }}>
-          <div className="table" ref={tableRef} tabIndex={-1}>
+        <div className={`play mode-${mode} seats-${g.order.length}${prompt ? ' prompting' : ''}${busy ? ' showing' : ''}${myPriority ? ' my-priority' : ''}${viewer && who === viewer ? ' my-move' : ''}`} style={{ ['--hand-w' as string]: `${handW}px` }}>
+          <Light colors={activeLook.colors} sun={g.over ? 0.5 : sunAt(g.step)} heat={heat} power={g.over ? 1.35 : 0.82} size={g.over ? 1.25 : 1.12} at={[0.5, 0.47]} still={settings.speed === 'off'} />
+          <div className="table" ref={tableRef} tabIndex={-1} onPointerDownCapture={() => busy && playback.skip()}>
             <div className={`opps n${nOpp}`}>
+              {nOpp > 1 && <OpponentTabs g={g} players={others} watched={watched} onWatch={(player) => setWatching({ player, turn: g.turn })} h={h} who={who} lookOf={lookOf} />}
               {others.map((p) => (
-                <OpponentSeat key={p} g={g} view={view} player={p} h={h} deciding={who === p && !dummies.has(p)} maxW={oppMax} look={lookOf(p)} />
+                <OpponentSeat key={p} g={g} view={view} player={p} h={h} deciding={who === p && !dummies.has(p)} maxW={oppMax} look={lookOf(p)} watched={p === watched} />
               ))}
             </div>
             <TurnBar
               g={g}
               view={view}
               who={who}
-              log={live.log}
-              viewer={viewer}
+              log={playback.log === null ? live.log : live.log.slice(0, playback.log)}
+              colors={activeLook.colors}
+              viewer={mode === 'open' ? seat : viewer}
               logViewer={mode === 'open' ? null : viewer}
               pick={curtained ? null : pick}
               onFocus={setStackFocus}
@@ -500,10 +553,10 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
                   : null
               }
             />
-            <MySeat g={g} view={view} player={seat} h={h} deciding={who === seat} maxW={myMax} look={lookOf(seat)} />
+            <MySeat g={g} view={view} player={seat} h={h} deciding={who === seat} maxW={myMax} />
             <div className="dock">
               <div className="dock-left">
-                <Plate g={g} player={seat} h={h} deciding={who === seat} me look={lookOf(seat)} />
+                <Plate key={seat} g={g} player={seat} h={h} deciding={who === seat} me look={lookOf(seat)} />
                 <Command g={g} view={view} player={seat} h={h} />
                 <Pool g={g} player={seat} />
               </div>
@@ -625,11 +678,14 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
                 </ActionBarSlot.Provider>
               </div>
             )}
-            {g.over && <GameOver g={g} onNew={() => { clearSavedGame(); onLeave(); }} />}
+            {g.over && !busy && <GameOver g={g} colors={activeLook.colors} lost={mode === 'solo' && g.winner !== humans[0]} onNew={() => { clearSavedGame(); onLeave(); }} />}
           </div>
 
+          <div className="fx" ref={layerRef} aria-hidden="true" />
+          <TurnBanner frame={playback.frame} me={mode === 'open' ? null : (viewer ?? holder)} lookOf={lookOf} />
+
           {showLog && <LogDrawer log={live.log} viewer={mode === 'open' ? null : viewer} onClose={() => setShowLog(false)} all={mode === 'open'} names={mode === 'open' ? Object.fromEntries(g.order.map((p) => [p, g.players[p]!.name])) : null} />}
-          {curtained && who && <Curtain g={g} who={who} log={live.log} onReady={() => setHolder(who)} />}
+          {curtained && who && <Curtain g={g} who={who} colors={lookOf(who).colors} log={live.log} onReady={() => setHolder(who)} />}
           {zone && <ZoneDialog g={g} view={view} player={zone.player} zone={zone.zone} h={h} onClose={() => setZone(null)} />}
           {viewing && <CardViewer view={view} id={viewing} onClose={() => setViewing(null)} />}
           {toolsEl &&
@@ -640,15 +696,25 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
                     Undo
                   </button>
                 )}
+                <button type="button" className={`tool tools-toggle${showTools ? ' on' : ''}`} aria-expanded={showTools} onClick={() => setShowTools(!showTools)}>
+                  Menu
+                </button>
+                <div className={showTools ? 'tools-rest open' : 'tools-rest'}>
                 <span className="tool-wrap">
-                  <button type="button" className={`tool${showStops ? ' on' : ''}`} onClick={() => setShowStops(!showStops)} aria-expanded={showStops} disabled={!viewer && mode !== 'solo'}>
+                  <button type="button" className={`tool${showStops ? ' on' : ''}`} onClick={() => { setShowStops(!showStops); setShowTools(false); }} aria-expanded={showStops} disabled={!viewer && mode !== 'solo'}>
                     Stops
                   </button>
                   {showStops && (viewer ?? humans[0]) && <StopsEditor stops={stops[(viewer ?? humans[0])!] ?? DEFAULT_STOPS} onChange={(s) => setStop((viewer ?? humans[0])!, s)} name={g.players[(viewer ?? humans[0])!]!.name} mode={mode} onClose={() => setShowStops(false)} />}
                 </span>
-                <button type="button" className={`tool${showLog ? ' on' : ''}`} onClick={() => setShowLog(!showLog)} aria-expanded={showLog}>
+                <button type="button" className={`tool${showLog ? ' on' : ''}`} onClick={() => { setShowLog(!showLog); setShowTools(false); }} aria-expanded={showLog}>
                   Log
                 </button>
+                <span className="tool-wrap">
+                  <button type="button" className={`tool${showSettings ? ' on' : ''}`} onClick={() => { setShowSettings(!showSettings); setShowTools(false); }} aria-expanded={showSettings}>
+                    Table
+                  </button>
+                  {showSettings && <SettingsPop settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} />}
+                </span>
                 <button type="button" className="tool" onClick={onLeave} title="The game is saved; resume it from Play">
                   Leave
                 </button>
@@ -666,6 +732,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
                       className="tool danger"
                       onClick={() => {
                         setConceding(false);
+                        setShowTools(false);
                         act({ type: 'concede', player: viewer });
                       }}
                     >
@@ -676,6 +743,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
                     </button>
                   </span>
                 )}
+                </div>
               </div>,
               toolsEl,
             )}
@@ -728,20 +796,12 @@ const STEP_TO: Partial<Record<Step, string>> = {
 // and the stack
 // ---------------------------------------------------------------------------
 
-const PHASES: { steps: Step[]; label: string; goto: Step }[] = [
-  { steps: ['untap', 'upkeep'], label: 'Upkeep', goto: 'upkeep' },
-  { steps: ['draw'], label: 'Draw', goto: 'draw' },
-  { steps: ['main1'], label: 'Main 1', goto: 'main1' },
-  { steps: ['beginning_of_combat', 'declare_attackers', 'declare_blockers', 'combat_damage', 'end_of_combat'], label: 'Combat', goto: 'beginning_of_combat' },
-  { steps: ['main2'], label: 'Main 2', goto: 'main2' },
-  { steps: ['end', 'cleanup'], label: 'End', goto: 'end' },
-];
-
 function TurnBar({
   g,
   view,
   who,
   log,
+  colors,
   viewer,
   logViewer,
   pick,
@@ -755,6 +815,8 @@ function TurnBar({
   view: PlayerView;
   who: PlayerId | null;
   log: LogLine[];
+  /** The colours of whoever's turn it is. */
+  colors: readonly string[];
   viewer: PlayerId | null;
   logViewer: PlayerId | null;
   pick: Pick | null;
@@ -769,7 +831,6 @@ function TurnBar({
 }) {
   const name = (p: PlayerId) => g.players[p]?.name ?? p;
   const last = [...log].reverse().find((l) => lineFor(l, logViewer));
-  const at = TURN_STEPS.indexOf(g.step);
   const mine = g.active === viewer;
   const usual = mine ? stops.mine : stops.theirs;
   return (
@@ -778,41 +839,14 @@ function TurnBar({
         {g.started ? (
           <>
             {/* A player's own count: everyone's first turn is turn 1, then everyone's second is turn 2. */}
-            <span className="turn-no">Turn {g.players[g.active]?.turnsBegun ?? g.turn}</span>
             <span className="turn-who">{mine ? 'Your turn' : `${name(g.active)}’s turn`}</span>
+            <span className="turn-no">Turn {g.players[g.active]?.turnsBegun ?? g.turn}</span>
           </>
         ) : (
           <span className="turn-who">Opening hands</span>
         )}
       </div>
-      {g.started && (
-        <ol className="steps" aria-label="Steps of the turn">
-          {PHASES.map((ph) => {
-            const now = ph.steps.includes(g.step);
-            const later = TURN_STEPS.indexOf(ph.goto) > at;
-            const can = later && Boolean(goTo);
-            const stop = ph.steps.some((s) => usual.includes(s));
-            const label = now && ph.label === 'Combat' ? STEP_NAME[g.step].replace(/ step$/, '') : ph.label;
-            const whose = mine ? 'your turns' : 'other players’ turns';
-            return (
-              <li key={ph.label} className={`step${now ? ' now' : later ? ' later' : ' past'}${stop ? ' stop' : ''}`} aria-current={now ? 'step' : undefined}>
-                <button
-                  type="button"
-                  aria-disabled={!can}
-                  onClick={() => can && goTo?.(ph.goto)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    toggleStop?.(ph.goto);
-                  }}
-                  title={`${can ? `Pass until ${ph.label === 'End' ? 'the end step' : ph.label.toLowerCase()} and stop there. ` : ''}${toggleStop ? `Right-click to ${stop ? 'stop' : 'start'} stopping here on ${whose}.` : ''}`}
-                >
-                  {label}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      )}
+      {g.started && <TurnWindow step={g.step} colors={colors} mine={mine} usual={usual} goTo={goTo} toggleStop={toggleStop} />}
       <p className="ticker" aria-live="polite">
         {who && who !== viewer && !g.over ? <span className="waiting">Waiting for {name(who)}… </span> : null}
         {last ? <RulesText text={asYou(last.text)} /> : ''}
@@ -824,9 +858,10 @@ function TurnBar({
 
 /** The stack, as overlapping cards at the right of the turn bar (top of the stack in front). */
 function StackZone({ g, view, pick, onFocus, onHover }: { g: GameState; view: PlayerView; pick: Pick | null; onFocus: (i: number | null) => void; onHover: (id: string | null, el?: HTMLElement) => void }) {
-  if (!g.stack.length) return null;
+  // (The place where it appears is marked even when it's empty: a spell on its way there has to know where to go.)
+  if (!g.stack.length) return <span className="stack-place" data-stack="" />;
   return (
-    <div className="stack-zone" aria-label={`Stack, ${g.stack.length} item${g.stack.length > 1 ? 's' : ''}`}>
+    <div className="stack-zone" data-stack="" aria-label={`Stack, ${g.stack.length} item${g.stack.length > 1 ? 's' : ''}`}>
       <ol className="stack-cards">
         {g.stack.map((e, i) => {
           const targets = e.targets.flat().map((t) => targetLabel(g, t.kind === 'object' ? { kind: 'object', object: t.id } : t));
@@ -1082,20 +1117,74 @@ function CardViewer({ view, id, onClose }: { view: PlayerView; id: string; onClo
   );
 }
 
-function GameOver({ g, onNew }: { g: GameState; onNew: () => void }) {
+function GameOver({ g, colors, lost, onNew }: { g: GameState; colors: readonly string[]; lost: boolean; onNew: () => void }) {
   const [hidden, setHidden] = useState(false);
+  useEffect(() => sounds.win(), []);
   if (hidden) return null;
   return (
     <div className="game-over" role="status">
-      <p className="over-title">{g.winner ? asYou(`${g.players[g.winner]!.name} wins`) : 'The game is a draw'}</p>
+      <Window colors={colors} power={lost ? 0.4 : 1} className="over-rose" />
+      <p className="over-title">{g.winner ? (lost ? 'Defeated' : asYou(`${g.players[g.winner]!.name} wins`)) : 'The game is a draw'}</p>
+      <p className="over-sub">{`After ${Math.max(...g.order.map((p) => g.players[p]?.turnsBegun ?? 0))} turns`}</p>
       <div className="btn-row">
-        <button type="button" className="primary" onClick={onNew}>
+        <button type="button" className="primary big" onClick={onNew}>
           New game
         </button>
-        <button type="button" className="ghost" onClick={() => setHidden(true)}>
+        <button type="button" className="secondary big" onClick={() => setHidden(true)}>
           Look at the table
         </button>
       </div>
+    </div>
+  );
+}
+
+/** Whose turn it has become, across the table for a moment. It never takes a click. */
+function TurnBanner({ frame, me, lookOf }: { frame: Frame | null; me: PlayerId | null; lookOf: (p: PlayerId) => SeatLook }) {
+  const began = frame?.phase === 'main' ? frame.beat.events.find((e) => e.type === 'turn_began') : undefined;
+  const [shown, setShown] = useState<{ key: number; text: string; colors: readonly string[] } | null>(null);
+  useEffect(() => {
+    if (!began || !frame) return;
+    const name = frame.state.players[began.player]?.name ?? began.player;
+    setShown({ key: began.turn, text: began.player === me || name === 'You' ? 'Your turn' : `${name}’s turn`, colors: lookOf(began.player).colors });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [began]);
+  if (!shown) return null;
+  return (
+    <div key={shown.key} className="turn-banner" aria-hidden="true" onAnimationEnd={(e) => e.target === e.currentTarget && setShown(null)}>
+      <Rose detail="full" colors={shown.colors} />
+      <p>{shown.text}</p>
+    </div>
+  );
+}
+
+/** How fast things are shown, and whether they're heard. */
+function SettingsPop({ settings, onChange, onClose }: { settings: TableSettings; onChange: (s: Partial<TableSettings>) => void; onClose: () => void }) {
+  const speeds: [Speed, string][] = [
+    ['full', 'Full'],
+    ['fast', 'Fast'],
+    ['off', 'Off'],
+  ];
+  return (
+    <div className="stops-pop settings-pop" role="dialog" aria-label="Table settings">
+      <p className="pop-title">Table</p>
+      <div className="stops-row">
+        <span className="stops-label">Animation</span>
+        <span className="chip-row" role="radiogroup" aria-label="Animation">
+          {speeds.map(([v, label]) => (
+            <button key={v} type="button" role="radio" aria-checked={settings.speed === v} className={settings.speed === v ? 'chip-btn selected' : 'chip-btn'} onClick={() => onChange({ speed: v })}>
+              {label}
+            </button>
+          ))}
+        </span>
+      </div>
+      <p className="hint">While something is being shown, click the table or press Space to skip to where the game is.</p>
+      <label className="check small">
+        <input type="checkbox" checked={settings.sound} onChange={(e) => onChange({ sound: e.target.checked })} />
+        Sound
+      </label>
+      <button type="button" className="ghost tiny" onClick={onClose}>
+        Done
+      </button>
     </div>
   );
 }
@@ -1182,7 +1271,7 @@ function LogDrawer({ log, viewer, all, names, onClose }: { log: LogLine[]; viewe
   );
 }
 
-function Curtain({ g, who, log, onReady }: { g: GameState; who: PlayerId; log: LogLine[]; onReady: () => void }) {
+function Curtain({ g, who, colors, log, onReady }: { g: GameState; who: PlayerId; colors: readonly string[]; log: LogLine[]; onReady: () => void }) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => ref.current?.focus(), [who]);
   const recent = log.filter((l) => !l.only).slice(-5);
@@ -1190,6 +1279,7 @@ function Curtain({ g, who, log, onReady }: { g: GameState; who: PlayerId; log: L
   return (
     <div className="curtain" role="dialog" aria-modal="true" aria-labelledby="curtain-title">
       <div className="curtain-inner">
+        <Rose detail="full" colors={colors} className="curtain-rose" />
         <p className="muted">{reason}</p>
         <h2 id="curtain-title">Pass to {g.players[who]!.name}</h2>
         <p className="muted">Everyone else, look away — the next screen shows {g.players[who]!.name}’s hand.</p>

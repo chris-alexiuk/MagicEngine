@@ -1,6 +1,9 @@
 import type { CardDB, CardDef } from '@mtg/schema';
 import { useEffect, useMemo, useState } from 'react';
-import { CardView } from '../components/Card';
+import { Light } from '../components/Light';
+import { lookOf } from '../components/Mat';
+import { Niche } from '../components/Niche';
+import { Rose } from '../components/Rose';
 import { Identity } from '../deck/bits';
 import { deckCount, validateDeck, type Deck } from '../deck/model';
 import { narrate, type LogLine } from './log';
@@ -17,7 +20,7 @@ const MODES: { id: Mode; title: string; text: string }[] = [
   { id: 'hotseat', title: 'Pass the device', text: '2–4 players share the screen, and each sees only their own hand.' },
 ];
 
-export function PlayView({ db, decks, lookup, onEditDeck, toolsEl, playtest, clearPlaytest }: { db: CardDB; decks: Deck[]; lookup: (name: string) => CardDef | undefined; onEditDeck: (id: string) => void; toolsEl: HTMLElement | null; playtest: string | null; clearPlaytest: () => void }) {
+export function PlayView({ db, decks, lookup, onEditDeck, toolsEl, playtest, resumeNow, clearRequest }: { db: CardDB; decks: Deck[]; lookup: (name: string) => CardDef | undefined; onEditDeck: (id: string) => void; toolsEl: HTMLElement | null; playtest: string | null; resumeNow: boolean; clearRequest: () => void }) {
   const [live, setLive] = useState<Live | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const saved = useMemo(() => (live ? null : loadSavedGame()), [live]);
@@ -47,7 +50,7 @@ export function PlayView({ db, decks, lookup, onEditDeck, toolsEl, playtest, cle
   useEffect(() => {
     if (!playtest) return;
     const deck = decks.find((d) => d.id === playtest);
-    clearPlaytest();
+    clearRequest();
     if (deck) start({ seats: [seatFromDeck('p1', 'You', deck, lookup), dummySeat('p2', dummyLand)], seed: Math.floor(Math.random() * 2 ** 31), firstPlayer: 'p1', mode: 'solo' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playtest]);
@@ -69,6 +72,14 @@ export function PlayView({ db, decks, lookup, onEditDeck, toolsEl, playtest, cle
       setNotice(err instanceof Error ? err.message : String(err));
     }
   };
+
+  // "Resume game" on the start page: straight back to the table.
+  useEffect(() => {
+    if (!resumeNow) return;
+    clearRequest();
+    resume();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeNow]);
 
   if (!live) return <Setup decks={decks} lookup={lookup} onStart={start} saved={saved} onResume={resume} notice={notice} onEditDeck={onEditDeck} dummyLand={dummyLand} />;
   return <Table live={live} setLive={setLive} onLeave={() => setLive(null)} toolsEl={toolsEl} />;
@@ -108,18 +119,17 @@ function Setup({ decks, lookup, onStart, saved, onResume, notice, onEditDeck, du
     onStart({ seats: list, seed, mode, ...(first !== 'random' ? { firstPlayer: first } : {}) });
   };
 
-  const deckRow = (i: number, label: string) => {
+  const commandersOf = (deck: Deck | undefined) => (deck?.commanders ?? []).map((n) => lookup(n)).filter((c): c is CardDef => Boolean(c));
+  const deckNiche = (i: number, label: string) => {
     const deck = decks.find((d) => d.id === picks[i]);
     const report = deck ? reports.get(deck.id) : undefined;
-    const commander = deck?.commanders[0] ? lookup(deck.commanders[0]) : undefined;
     return (
-      <li key={i} className="seat-row">
-        <span className="seat-thumb">{commander ? <CardView card={commander} sizes="64px" /> : <span className="seat-thumb-empty" />}</span>
-        <span className="seat-fields">
+      <li key={i}>
+        <Niche colors={report?.identity ?? []} cards={commandersOf(deck)}>
           {mode === 'solo' ? (
             <span className="seat-label">{label}</span>
           ) : (
-            <input className="text-input" value={names[i]} onChange={(e) => setNames(names.map((n, j) => (j === i ? e.target.value : n)))} aria-label={`Player ${i + 1} name`} />
+            <input className="text-input seat-name" value={names[i]} onChange={(e) => setNames(names.map((n, j) => (j === i ? e.target.value : n)))} aria-label={`Player ${i + 1} name`} />
           )}
           <select className="text-input" value={picks[i]} onChange={(e) => setPicks(picks.map((p, j) => (j === i ? e.target.value : p)))} aria-label={`${label} deck`}>
             <option value="">Choose a deck…</option>
@@ -140,19 +150,25 @@ function Setup({ decks, lookup, onStart, saved, onResume, notice, onEditDeck, du
               )}
             </span>
           )}
-        </span>
+        </Niche>
       </li>
     );
   };
+  // The page stands in the light of the decks chosen on it.
+  const chosen = lookOf(SEAT_IDS.slice(0, seats).flatMap((_, i) => commandersOf(decks.find((d) => d.id === picks[i])))).colors;
 
   return (
-    <div className="page setup">
-      <h2 className="page-title">Play</h2>
+    <>
+      <div className="backlight" aria-hidden="true">
+        <Light colors={chosen} sun={0.42} power={0.85} size={1.25} at={[0.5, 0.6]} />
+      </div>
+      <div className="page setup">
+      <h2 className="page-title">New game</h2>
       {notice && <p className="banner warn">{notice}</p>}
       {saved && (
         <div className="banner resume">
           <span>
-            Saved {modeOf(saved.setup) === 'solo' ? 'playtest' : 'game'} from {new Date(saved.savedAt).toLocaleString()}: {saved.setup.seats.map((s) => s.name).join(' vs ')}.
+            Saved {modeOf(saved.setup) === 'solo' ? 'playtest' : 'game'} from {new Date(saved.savedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}: {saved.setup.seats.map((s) => s.name).join(' vs ')}.
           </span>
           <button type="button" className="primary" onClick={onResume}>
             Resume
@@ -171,6 +187,7 @@ function Setup({ decks, lookup, onStart, saved, onResume, notice, onEditDeck, du
               </button>
             ))}
           </div>
+          <p className="mode-note">{MODES.find((m) => m.id === mode)!.text}</p>
           {mode !== 'solo' && (
             <div className="seg-group" role="radiogroup" aria-label="Players">
               <span className="seg-label">Players</span>
@@ -184,21 +201,19 @@ function Setup({ decks, lookup, onStart, saved, onResume, notice, onEditDeck, du
           <ol className="seat-setup">
             {mode === 'solo' ? (
               <>
-                {deckRow(0, 'Your deck')}
-                <li className="seat-row dummy">
-                  <span className="seat-thumb">
-                    <span className="seat-thumb-empty" />
-                  </span>
-                  <span className="seat-fields">
+                {deckNiche(0, 'Your deck')}
+                <li>
+                  <Niche colors={[]} cards={[]} className="dummy" empty={<Rose detail="full" colors={[]} />}>
                     <span className="seat-label">Practice dummy</span>
-                    <span className="muted">100 {dummyLand}. It never plays, blocks or responds; attack it to see damage land.</span>
-                  </span>
+                    <span className="muted small">100 {dummyLand}. It never plays, blocks or responds; attack it to see damage land.</span>
+                  </Niche>
                 </li>
               </>
             ) : (
-              SEAT_IDS.slice(0, count).map((_, i) => deckRow(i, names[i] ?? `Player ${i + 1}`))
+              SEAT_IDS.slice(0, count).map((_, i) => deckNiche(i, names[i] ?? `Player ${i + 1}`))
             )}
           </ol>
+          <div className="setup-go">
           <label className="inline-field">
             <span>Who goes first</span>
             <select className="text-input" value={first} onChange={(e) => setFirst(e.target.value)}>
@@ -220,9 +235,11 @@ function Setup({ decks, lookup, onStart, saved, onResume, notice, onEditDeck, du
           <button type="button" className="primary big start" disabled={!ready} onClick={go}>
             Start game
           </button>
+          </div>
           <p className="hint">Decks with problems can still be played; the engine plays whatever is in them.</p>
         </>
       )}
     </div>
+    </>
   );
 }

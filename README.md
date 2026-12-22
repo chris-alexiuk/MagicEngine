@@ -2,7 +2,7 @@
 
 A browser-based Magic: The Gathering rules engine for 2–4 player games, Commander first. Cards are compiled from Scryfall data without hand-scripting; anything the engine can't run yet is still playable by resolving it manually.
 
-Status: milestone 3 of 6 in progress. The engine runs turns, priority, the stack, mana, casting, combat and state-based actions, plus compiled card abilities: targeted spells, triggered and activated abilities, static effects through the layer system, Auras and Equipment. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the [rules trace](docs/rules/TRACE.md).
+Status: playable, on one screen. The engine runs whole Commander games for one to four players (turns, priority, the stack, mana, casting, combat, the layer system, state-based actions, triggers and choices), and about 80% of the 33,000 cards it knows are fully automatic; the rest are playable with some lines resolved by hand. Playing from separate devices (`apps/server`) isn't built yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the [rules trace](docs/rules/TRACE.md).
 
 ## Quick start
 

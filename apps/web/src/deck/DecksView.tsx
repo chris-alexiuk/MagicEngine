@@ -3,7 +3,9 @@ import { COLORS } from '@mtg/schema';
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AUTOMATION_LABEL, AutomationMark } from '../components/bits';
 import { CardView } from '../components/Card';
+import { Light } from '../components/Light';
 import { lookOf, SeatMat } from '../components/Mat';
+import { Niche } from '../components/Niche';
 import { CardDetail } from '../components/CardDetail';
 import { ManaCost, ManaSymbol, TypeIcon } from '../components/mana';
 import { compileQuery, sortCards } from '../search';
@@ -127,7 +129,11 @@ export function DecksView({ cards, index, decks, setDecks, deckId, go }: { cards
     );
   }
   return (
-    <div className="page decks">
+    <>
+      <div className="backlight" aria-hidden="true">
+        <Light colors={['W', 'U', 'B', 'R', 'G']} sun={0.62} power={0.6} size={1.3} at={[0.5, 0.62]} />
+      </div>
+      <div className="page decks">
       <div className="page-head">
         <h2 className="page-title">Decks</h2>
         <div className="btn-row">
@@ -160,32 +166,21 @@ export function DecksView({ cards, index, decks, setDecks, deckId, go }: { cards
             const cmd = d.commanders.map((n) => dressed(d, index.get(n))).filter((c): c is CardDef => Boolean(c));
             return (
               <li key={d.id} className="deck-tile">
-                <a className="deck-tile-link" href={`#/decks/${d.id}`}>
-                  <span className={`deck-tile-cards n${Math.max(1, cmd.length)}`}>
-                    {cmd.length ? (
-                      cmd.map((c) => (
-                        <span key={c.id} className="deck-tile-card">
-                          <CardView card={c} sizes="120px" />
-                        </span>
-                      ))
-                    ) : (
-                      <span className="deck-tile-card empty" />
-                    )}
-                  </span>
-                  <span className="deck-tile-info">
+                <Niche colors={report.identity} cards={cmd}>
+                  <a className="deck-tile-link" href={`#/decks/${d.id}`}>
                     <strong className="deck-tile-name">{d.name}</strong>
-                    <span className="muted">{d.commanders.join(' & ') || 'No commander yet'}</span>
-                    <span className="deck-tile-row">
-                      <Identity colors={report.identity} />
-                      <span className={report.total === 100 ? 'count ok' : 'count'}>{report.total}/100</span>
-                      <span className={report.problems.length ? 'deck-status warn' : 'deck-status ok'}>{report.problems.length ? `${report.problems.length} problem${report.problems.length > 1 ? 's' : ''}` : 'Legal'}</span>
-                    </span>
-                    <Coverage report={report} />
+                    {d.commanders.join(' & ') !== d.name && <span className="muted deck-tile-cmd">{d.commanders.join(' & ') || 'No commander yet'}</span>}
+                  </a>
+                  <span className="deck-tile-row">
+                    <Identity colors={report.identity} />
+                    <span className={report.total === 100 ? 'count ok' : 'count'}>{report.total}/100</span>
+                    <span className={report.problems.length ? 'deck-status warn' : 'deck-status ok'}>{report.problems.length ? `${report.problems.length} problem${report.problems.length > 1 ? 's' : ''}` : 'Legal'}</span>
                   </span>
-                </a>
-                <button type="button" className="secondary tiny playtest" onClick={() => playtest(d.id)} disabled={report.total === 0}>
-                  Playtest
-                </button>
+                  <Coverage report={report} />
+                  <button type="button" className="secondary playtest" onClick={() => playtest(d.id)} disabled={report.total === 0}>
+                    Playtest
+                  </button>
+                </Niche>
               </li>
             );
           })}
@@ -209,6 +204,7 @@ export function DecksView({ cards, index, decks, setDecks, deckId, go }: { cards
         />
       )}
     </div>
+    </>
   );
 }
 

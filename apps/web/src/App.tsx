@@ -3,6 +3,8 @@ import { COLORS } from '@mtg/schema';
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AUTOMATION_LABEL, AutomationMark, CardImage, ManaSymbol } from './components/bits';
 import { CardDetail } from './components/CardDetail';
+import { Home } from './components/Home';
+import { Loading, Rose } from './components/Rose';
 import { StoragePanel } from './components/StoragePanel';
 import { loadCardDB, type LoadedDB } from './db';
 import { DecksView } from './deck/DecksView';
@@ -21,7 +23,7 @@ const COLOR_NAMES: Record<Color, string> = { W: 'White', U: 'Blue', B: 'Black', 
 
 type LoadState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; loaded: LoadedDB };
 
-type View = 'cards' | 'decks' | 'play';
+type View = 'home' | 'cards' | 'decks' | 'play';
 
 function useHashRoute(): [string, (r: string) => void] {
   const [hash, setHash] = useState(() => location.hash || '#/');
@@ -33,25 +35,32 @@ function useHashRoute(): [string, (r: string) => void] {
   return [hash, (r) => (location.hash = r)];
 }
 
-function Nav({ view }: { view: View }) {
+/** The mark, the name and the way around, at the head of every page but the first. */
+function Brand({ view }: { view: View }) {
   const tabs: [View, string, string][] = [
-    ['cards', 'Cards', '#/'],
-    ['decks', 'Decks', '#/decks'],
     ['play', 'Play', '#/play'],
+    ['decks', 'Decks', '#/decks'],
+    ['cards', 'Cards', '#/cards'],
   ];
   return (
-    <nav className="tabs" aria-label="Sections">
-      {tabs.map(([v, label, href]) => (
-        <a key={v} href={href} className={v === view ? 'tab active' : 'tab'} aria-current={v === view ? 'page' : undefined}>
-          {label}
-        </a>
-      ))}
-    </nav>
+    <div className="brand-wrap">
+      <a className="brand" href="#/" aria-label="MagicEngine, start page">
+        <Rose className="brand-mark" />
+        <span className="brand-name">MagicEngine</span>
+      </a>
+      <nav className="tabs" aria-label="Sections">
+        {tabs.map(([v, label, href]) => (
+          <a key={v} href={href} className={v === view ? 'tab active' : 'tab'} aria-current={v === view ? 'page' : undefined}>
+            {label}
+          </a>
+        ))}
+      </nav>
+    </div>
   );
 }
 
 function LoadMessage({ load }: { load: LoadState }) {
-  if (load.status === 'loading') return <p className="state">Loading card data…</p>;
+  if (load.status === 'loading') return <Loading>Opening the card library…</Loading>;
   if (load.status === 'error')
     return (
       <div className="state error">
@@ -70,9 +79,10 @@ export function App() {
   const [storageOpen, setStorageOpen] = useState(false);
   const [decks, setDecksState] = useState<Deck[]>(() => loadDecks());
   const [storageWarning, setStorageWarning] = useState(false);
-  const view: View = hash.startsWith('#/decks') ? 'decks' : hash.startsWith('#/play') ? 'play' : 'cards';
+  const view: View = hash.startsWith('#/decks') ? 'decks' : hash.startsWith('#/play') ? 'play' : hash.startsWith('#/cards') ? 'cards' : 'home';
   const deckId = /^#\/decks\/([^/?#]+)/.exec(hash)?.[1] ?? null;
   const playtest = view === 'play' ? (/[?&]playtest=([^&]+)/.exec(hash)?.[1] ?? null) : null;
+  const resume = view === 'play' && /[?&]resume\b/.test(hash);
   const [toolsEl, setToolsEl] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -94,14 +104,12 @@ export function App() {
     setStorageWarning(!saveDecks(next));
   };
 
+  if (view === 'home') return <Home decks={decks} lookup={index ? index.get : null} total={load.status === 'ready' ? load.loaded.db.cards.length : null} />;
   if (view === 'cards') return <BrowserView load={load} storageOpen={storageOpen} setStorageOpen={setStorageOpen} />;
   return (
     <div className={`app view-${view}`}>
       <header className="top slim">
-        <div className="brand-wrap">
-          <h1 className="brand">MagicEngine</h1>
-          <Nav view={view} />
-        </div>
+        <Brand view={view} />
         <div className="header-tools" ref={setToolsEl} />
         <button type="button" className="ghost storage-btn" onClick={() => setStorageOpen(true)}>
           Storage
@@ -115,7 +123,7 @@ export function App() {
       ) : view === 'decks' ? (
         <DecksView cards={load.loaded.db.cards} index={index} decks={decks} setDecks={setDecks} deckId={deckId} go={go} />
       ) : (
-        <Suspense fallback={<p className="state page">Loading the rules engine…</p>}>
+        <Suspense fallback={<Loading>Setting the table…</Loading>}>
           <PlayView
             db={load.loaded.db}
             decks={decks}
@@ -123,7 +131,8 @@ export function App() {
             onEditDeck={(id) => go(`#/decks/${id}`)}
             toolsEl={toolsEl}
             playtest={playtest}
-            clearPlaytest={() => history.replaceState(null, '', '#/play')}
+            resumeNow={resume}
+            clearRequest={() => history.replaceState(null, '', '#/play')}
           />
         </Suspense>
       )}
@@ -140,6 +149,7 @@ function BrowserView({ load, storageOpen, setStorageOpen }: { load: LoadState; s
   const [sort, setSort] = useState<SortKey>('popularity');
   const [limit, setLimit] = useState(PAGE);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showFilters, setShowFilters] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const headerRef = useRef<HTMLElement>(null);
 
@@ -190,10 +200,7 @@ function BrowserView({ load, storageOpen, setStorageOpen }: { load: LoadState; s
   return (
     <div className="app">
       <header className="top" ref={headerRef}>
-        <div className="brand-wrap">
-          <h1 className="brand">MagicEngine</h1>
-          <Nav view="cards" />
-        </div>
+        <Brand view="cards" />
         <div className="search">
           <label htmlFor="q" className="sr-only">
             Search cards
@@ -216,11 +223,14 @@ function BrowserView({ load, storageOpen, setStorageOpen }: { load: LoadState; s
             </ul>
           )}
         </div>
+        <button type="button" className={`ghost filters-btn${showFilters ? ' on' : ''}`} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
+          Filters{identity.length + levels.length ? ` (${identity.length + levels.length})` : ''}
+        </button>
         <button type="button" className="ghost storage-btn" onClick={() => setStorageOpen(true)}>
           Storage
         </button>
 
-        <div className="filters">
+        <div className={showFilters ? 'filters open' : 'filters'}>
           <fieldset className="identity">
             <legend>Color identity</legend>
             {COLORS.map((c) => (

@@ -1,13 +1,15 @@
 import type { Characteristics, GameObject, GameState, PlayerId, PlayerView, Target } from '@mtg/engine';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CardBackFace, CardView, type Stats } from '../components/Card';
 import { ManaSymbol } from '../components/mana';
-import { ringOf, SeatMat, type SeatLook } from '../components/Mat';
+import type { SeatLook } from '../components/Mat';
+import { Roundel } from '../components/Rose';
 import { shownCard } from './cards';
 import { fitCardWidth, fitRow, itemWidth, RATIO, type Item } from './fit';
 import { publicName } from './log';
 import { spendText } from './mana-text';
 import { isChosen, type Pick } from './pick';
+import { touching } from './pointer';
 
 /**
  * The table, laid out like a digital client. Each seat has a front lane (creatures, toward the middle) and a back lane
@@ -238,9 +240,9 @@ function Lanes({ g, view, player, h, far, maxW }: { g: GameState; view: PlayerVi
   const [cw, oneRow] = useMemo((): [number, boolean] => {
     // The back lane holds two groups, set further apart than cards within a group (GROUP_GAP in the stylesheet).
     const others = items(backOther).map((it, i) => (i === 0 && backLands.length ? { ...it, pad: GROUP_GAP - 8 } : it));
-    const two = fitCardWidth([items(front), [...items(backLands, LAND_SCALE), ...others]], { width: size.w - 2, height: size.h, max: maxW, min: 36, chips: 15, emptyLane: Math.min(48, size.h * 0.18) });
+    const two = fitCardWidth([items(front), [...items(backLands, LAND_SCALE), ...others]], { width: size.w - 2, height: size.h, max: maxW, min: 27, chips: 15, emptyLane: Math.min(48, size.h * 0.18) });
     const tapped = (list: Item[]) => list.map((it) => ({ ...it, tapped: true }));
-    const one = fitRow([tapped(items(backLands, LAND_SCALE)), tapped(items(front)), tapped(items(backOther))], { width: size.w, height: size.h, max: maxW, min: 36, chips: 15, groupGap: 28 });
+    const one = fitRow([tapped(items(backLands, LAND_SCALE)), tapped(items(front)), tapped(items(backOther))], { width: size.w, height: size.h, max: maxW, min: 27, chips: 15, groupGap: 28 });
     return one > two ? [one, true] : [two, false];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size.w, size.h, maxW, JSON.stringify([items(front), items(backLands), items(backOther)])]);
@@ -347,7 +349,7 @@ export function Plate({ g, player, h, deciding, me, look }: { g: GameState; play
     return () => clearTimeout(t);
   }, [ps.life]);
   return (
-    <div className={`plate${me ? ' mine' : ''}${deciding ? ' deciding' : ''}${g.active === player ? ' active' : ''}${ps.lost ? ' lost' : ''}`} data-plate={player} style={{ ['--ring' as string]: ringOf(look?.colors ?? []) } as CSSProperties}>
+    <div className={`plate${me ? ' mine' : ''}${deciding ? ' deciding' : ''}${g.active === player ? ' active' : ''}${ps.lost ? ' lost' : ''}`} data-plate={player}>
       <button
         type="button"
         className={`life${pickable ? ' pickable' : ''}${chosen ? ' picked' : ''}${h.targeted.has(player) ? ' targeted' : ''}${delta ? (delta.n < 0 ? ' hurt' : ' healed') : ''}`}
@@ -355,7 +357,9 @@ export function Plate({ g, player, h, deciding, me, look }: { g: GameState; play
         onClick={() => h.onPlayer(player)}
         aria-label={`${ps.name}, ${ps.life} life${pickable ? ', choose' : ''}`}
       >
-        <span className="life-n">{ps.life}</span>
+        <Roundel colors={look?.colors ?? []} lit={ps.lost ? 0 : ps.life / g.config.startingLife}>
+          <span className={`life-n${Math.abs(ps.life) > 99 ? ' long' : ''}`}>{ps.life}</span>
+        </Roundel>
         {delta && (
           <span key={delta.key} className={`life-delta${delta.n < 0 ? ' down' : ' up'}`} aria-hidden="true">
             {delta.n > 0 ? `+${delta.n}` : delta.n}
@@ -406,21 +410,21 @@ export function Piles({ g, view, player, h }: { g: GameState; view: PlayerView; 
   };
   return (
     <div className="piles">
-      <span className="pile" title={`Library: ${lib}`} aria-label={`Library, ${lib} cards`}>
+      <span className="pile" data-pile={`${player}:library`} title={`Library: ${lib}`} aria-label={`Library, ${lib} cards`}>
         <span className={`pile-card${lib > 1 ? ' deep' : ''}`}>
           {lib ? <CardBackFace /> : <span className="pile-empty" />}
           <span className="pile-n">{lib}</span>
         </span>
         <span className="pile-name">Library</span>
       </span>
-      <button type="button" className={`pile${lit(yard) ? ' lit' : ''}`} onClick={() => h.onZone(player, 'graveyard')} title={`Graveyard: ${yard.length}`} aria-label={`Graveyard, ${yard.length} cards`}>
+      <button type="button" data-pile={`${player}:graveyard`} className={`pile${lit(yard) ? ' lit' : ''}`} onClick={() => h.onZone(player, 'graveyard')} title={`Graveyard: ${yard.length}`} aria-label={`Graveyard, ${yard.length} cards`}>
         <span className="pile-card">
           {top(yard)}
           <span className="pile-n">{yard.length}</span>
         </span>
         <span className="pile-name">Graveyard</span>
       </button>
-      <button type="button" className={`pile${lit(exiled) ? ' lit' : ''}`} onClick={() => h.onZone(player, 'exile')} title={`Exile: ${exiled.length}`} aria-label={`Exile, ${exiled.length} cards`}>
+      <button type="button" data-pile={`${player}:exile`} className={`pile${lit(exiled) ? ' lit' : ''}`} onClick={() => h.onZone(player, 'exile')} title={`Exile: ${exiled.length}`} aria-label={`Exile, ${exiled.length} cards`}>
         <span className="pile-card">
           {top(exiled)}
           <span className="pile-n">{exiled.length}</span>
@@ -487,15 +491,35 @@ export function Elsewhere({ g, view, player, h }: { g: GameState; view: PlayerVi
 // Hands
 // ---------------------------------------------------------------------------
 
-/** The hand along the bottom edge, overlapping to fit; a card lifts and grows under the pointer. Drag one up to play it. */
+/**
+ * The hand along the bottom edge, overlapping to fit; a card lifts and grows under the pointer. Drag one up to play it.
+ * With a finger: slide along the hand to read the cards, then tap the raised one (or drag it up) to play it.
+ */
 export function Hand({ view, player, h, cardW }: { view: PlayerView; player: PlayerId; h: BoardHandlers; cardW: number }) {
   const hand = view.zones.hand[player];
   const [ref, size] = useSize<HTMLDivElement>();
-  const drag = useRef<{ id: string; x: number; y: number; moved: boolean } | null>(null);
+  const drag = useRef<{ id: string; x: number; y: number; moved: boolean; touch: boolean; wasUp: boolean } | null>(null);
   const [ghost, setGhost] = useState<{ id: string; x: number; y: number } | null>(null);
   // The card under the pointer is drawn large above its slot; the slot itself stays the size it was, so the
   // neighbours can still be pointed at (the large copy doesn't take the pointer).
   const [zoom, setZoom] = useState<string | null>(null);
+  // Where the pointer was when a card was played: its neighbour slides under it, and isn't raised until it's pointed at.
+  const playedAt = useRef<{ x: number; y: number } | null>(null);
+  const settled = (e: { clientX: number; clientY: number }) => {
+    const p = playedAt.current;
+    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 7) return false;
+    playedAt.current = null;
+    return true;
+  };
+  // A card raised with a finger stays up until something else is touched.
+  useEffect(() => {
+    if (!zoom) return;
+    const away = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && !ref.current?.contains(e.target as Node)) setZoom(null);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [zoom, ref]);
   if (!Array.isArray(hand)) return null;
   const n = hand.length;
   const cw = cardW;
@@ -503,8 +527,12 @@ export function Hand({ view, player, h, cardW }: { view: PlayerView; player: Pla
   const step = n > 1 ? Math.min(cw * 0.94, room / (n - 1)) : 0;
   const start = (size.w - (cw + step * (n - 1))) / 2;
   const mid = (n - 1) / 2;
+  /** The card in the hand at a point across the screen (each shows its left edge, the last one all of itself). */
+  const at = (x: number): string | undefined => hand[Math.max(0, Math.min(n - 1, Math.floor((x - (ref.current?.getBoundingClientRect().left ?? 0) - start) / Math.max(step, 1))))];
+  const over = (y: number) => y < (ref.current?.getBoundingClientRect().top ?? 0) - 20;
+  const raised = zoom && !ghost ? hand.indexOf(zoom) : -1;
   return (
-    <div ref={ref} className="hand" aria-label="Your hand" style={{ ['--hand-w' as string]: `${cw}px` }}>
+    <div ref={ref} className="hand" data-hand={player} aria-label="Your hand" style={{ ['--hand-w' as string]: `${cw}px` }}>
       {n === 0 && <span className="hand-empty">No cards in hand</span>}
       {hand.map((id, i) => {
         const o = view.objects[id];
@@ -516,46 +544,73 @@ export function Hand({ view, player, h, cardW }: { view: PlayerView; player: Pla
             key={id}
             type="button"
             data-id={id}
-            className={cardClass(id, h, zoom === id && !ghost ? 'hand-card zoomed' : 'hand-card')}
+            className={cardClass(id, h, `hand-card${zoom === id && !ghost ? ' zoomed' : ''}${ghost?.id === id ? ' dragged' : ''}`)}
             style={{ left: `${start + i * step}px`, zIndex: i + 1, ['--r' as string]: `${off * Math.min(1.4, 9 / Math.max(n, 1))}deg`, ['--y' as string]: `${Math.min(7, Math.abs(off) ** 1.6 * 0.9)}px` }}
             onClick={(e) => {
-              if (drag.current?.moved) return;
+              // (A finger's taps are read as they end, below. A keyboard's click has no pointer behind it.)
+              if (drag.current?.moved || (drag.current?.touch && e.detail > 0)) return;
+              playedAt.current = { x: e.clientX, y: e.clientY };
               h.onCard(id, e.currentTarget);
             }}
             onPointerDown={(e) => {
-              if (e.button !== 0 || e.pointerType === 'touch') return;
-              drag.current = { id, x: e.clientX, y: e.clientY, moved: false };
+              if (e.button !== 0) return;
+              const touch = e.pointerType === 'touch';
+              drag.current = { id, x: e.clientX, y: e.clientY, moved: false, touch, wasUp: zoom === id };
               e.currentTarget.setPointerCapture(e.pointerId);
+              if (touch) setZoom(id);
             }}
             onPointerMove={(e) => {
               const d = drag.current;
-              if (!d || d.id !== id) return;
-              if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) d.moved = true;
-              if (d.moved) setGhost({ id, x: e.clientX, y: e.clientY });
+              if (!d) {
+                // (The pointer was already over it when it slid there.)
+                if (zoom !== id && !touching() && playedAt.current && settled(e)) {
+                  setZoom(id);
+                  h.onHover(id, e.currentTarget);
+                }
+                return;
+              }
+              if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > (d.touch ? 12 : 8)) d.moved = true;
+              if (!d.moved) return;
+              if (d.touch && !over(e.clientY)) {
+                // Sliding along the hand: whichever card is under the finger is the one raised.
+                const under = at(e.clientX);
+                if (under) {
+                  d.id = under;
+                  setZoom(under);
+                }
+                setGhost(null);
+              } else setGhost({ id: d.id, x: e.clientX, y: e.clientY });
             }}
             onPointerUp={(e) => {
               const d = drag.current;
-              if (!d || d.id !== id) return;
-              const handTop = ref.current?.getBoundingClientRect().top ?? 0;
-              if (d.moved && e.clientY < handTop - 20) h.onDragPlay?.(id);
+              if (!d) return;
+              if (d.moved && over(e.clientY)) {
+                h.onDragPlay?.(d.id);
+                setZoom(null);
+              } else if (d.touch && !d.moved && (d.wasUp || h.pick?.objects.has(d.id))) {
+                h.onCard(d.id, e.currentTarget);
+                setZoom(null);
+              }
               setGhost(null);
-              // The click that follows a drag is ignored; clear the drag after it.
-              setTimeout(() => (drag.current = null), 0);
+              // The click that follows a drag or a tap is ignored; clear it after that.
+              setTimeout(() => (drag.current = null), d.touch ? 60 : 0);
             }}
             onPointerCancel={() => {
               drag.current = null;
               setGhost(null);
             }}
             onMouseEnter={(e) => {
+              if (touching() || !settled(e)) return;
               setZoom(id);
               h.onHover(id, e.currentTarget);
             }}
             onMouseLeave={() => {
+              if (touching()) return;
               setZoom(null);
               h.onHover(null);
             }}
-            onFocus={() => setZoom(id)}
-            onBlur={() => setZoom(null)}
+            onFocus={() => !touching() && setZoom(id)}
+            onBlur={() => !touching() && setZoom(null)}
             {...menuProps(id, h)}
             aria-label={publicName(id, view as unknown as GameState)}
           >
@@ -565,13 +620,13 @@ export function Hand({ view, player, h, cardW }: { view: PlayerView; player: Pla
       })}
       {(() => {
         // The large copy of the card under the pointer, above the whole hand; it never takes the pointer.
-        const i = zoom && !ghost ? hand.indexOf(zoom) : -1;
-        const o = i >= 0 ? view.objects[zoom!] : undefined;
+        const o = raised >= 0 ? view.objects[zoom!] : undefined;
         const shown = o ? shownCard(view.cards, o) : null;
         if (!shown) return null;
         return (
-          <span className={`hand-zoom${h.actionable.has(zoom!) && !h.pick ? ' lit' : ''}${h.pick?.objects.has(zoom!) ? ' lit' : ''}`} style={{ left: `${start + i * step + cw / 2}px` }} aria-hidden="true">
+          <span className={`hand-zoom${h.actionable.has(zoom!) && !h.pick ? ' lit' : ''}${h.pick?.objects.has(zoom!) ? ' lit' : ''}`} style={{ ['--x' as string]: `${start + raised * step + cw / 2}px` }} aria-hidden="true">
             <CardView card={shown.card} faceIndex={shown.face} sizes="280px" eager />
+            {touching() && h.actionable.has(zoom!) && !h.pick && <span className="zoom-hint">Tap again or drag up to play</span>}
           </span>
         );
       })()}
@@ -593,7 +648,7 @@ function OtherHand({ g, view, player, h }: { g: GameState; view: PlayerView; pla
   const count = (g.zones.hand[player] ?? []).length;
   if (Array.isArray(ids) && ids.length) {
     return (
-      <span className="other-hand open" aria-label={`${g.players[player]!.name}’s hand, ${count} cards`}>
+      <span className="other-hand open" data-hand={player} aria-label={`${g.players[player]!.name}’s hand, ${count} cards`}>
         {ids.map((id) => {
           const o = view.objects[id];
           const shown = o ? shownCard(view.cards, o) : null;
@@ -607,7 +662,7 @@ function OtherHand({ g, view, player, h }: { g: GameState; view: PlayerView; pla
     );
   }
   return (
-    <span className="other-hand" title={`${count} cards in hand`} aria-label={`${count} cards in hand`}>
+    <span className="other-hand" data-hand={player} title={`${count} cards in hand`} aria-label={`${count} cards in hand`}>
       {Array.from({ length: Math.min(count, 7) }, (_, i) => (
         <span key={i} className="mini-card back">
           <CardBackFace />
@@ -622,11 +677,29 @@ function OtherHand({ g, view, player, h }: { g: GameState; view: PlayerView; pla
 // Seats
 // ---------------------------------------------------------------------------
 
-/** An opponent's seat: the edge bar (plate, command zone, hand, piles) above their lanes. */
-export function OpponentSeat({ g, view, player, h, deciding, maxW, extra, look }: { g: GameState; view: PlayerView; player: PlayerId; h: BoardHandlers; deciding: boolean; maxW: number; extra?: ReactNode; look: SeatLook }) {
+/**
+ * Several opponents on a narrow screen: all their life totals side by side, and the seat of one of them at a time.
+ * Hidden where there's room for every seat.
+ */
+export function OpponentTabs({ g, players, watched, onWatch, h, who, lookOf }: { g: GameState; players: PlayerId[]; watched: PlayerId; onWatch: (p: PlayerId) => void; h: BoardHandlers; who: PlayerId | null; lookOf: (p: PlayerId) => SeatLook }) {
   return (
-    <section className={`seat opp${deciding ? ' deciding' : ''}${g.active === player ? ' active' : ''}${g.players[player]!.lost ? ' lost' : ''}`} data-player={player} aria-label={g.players[player]!.name}>
-      <SeatMat look={look} />
+    <div className="opp-tabs">
+      {players.map((p) => {
+        const has = [...(h.pick?.objects ?? [])].some((id) => g.objects[id]?.zone === 'battlefield' && g.objects[id]?.controller === p);
+        return (
+          <div key={p} role="button" tabIndex={0} aria-pressed={p === watched} aria-label={`Show ${g.players[p]!.name}’s side`} className={`opp-tab${p === watched ? ' on' : ''}${has ? ' has-picks' : ''}`} onClick={() => onWatch(p)} onKeyDown={(e) => e.key === 'Enter' && onWatch(p)}>
+            <Plate g={g} player={p} h={h} deciding={who === p} look={lookOf(p)} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** An opponent's seat: the edge bar (plate, command zone, hand, piles) above their lanes. */
+export function OpponentSeat({ g, view, player, h, deciding, maxW, extra, look, watched }: { g: GameState; view: PlayerView; player: PlayerId; h: BoardHandlers; deciding: boolean; maxW: number; extra?: ReactNode; look: SeatLook; watched?: boolean }) {
+  return (
+    <section className={`seat opp${watched ? ' watched' : ''}${deciding ? ' deciding' : ''}${g.active === player ? ' active' : ''}${g.players[player]!.lost ? ' lost' : ''}`} data-player={player} aria-label={g.players[player]!.name}>
       <header className="seat-bar">
         <Plate g={g} player={player} h={h} deciding={deciding} look={look} />
         <Command g={g} view={view} player={player} h={h} />
@@ -642,10 +715,9 @@ export function OpponentSeat({ g, view, player, h, deciding, maxW, extra, look }
 }
 
 /** Your battlefield (your plate, hand and piles are in the dock below it). */
-export function MySeat({ g, view, player, h, deciding, maxW, look }: { g: GameState; view: PlayerView; player: PlayerId; h: BoardHandlers; deciding: boolean; maxW: number; look: SeatLook }) {
+export function MySeat({ g, view, player, h, deciding, maxW }: { g: GameState; view: PlayerView; player: PlayerId; h: BoardHandlers; deciding: boolean; maxW: number }) {
   return (
     <section className={`seat me${deciding ? ' deciding' : ''}${g.active === player ? ' active' : ''}`} data-player={player} aria-label={`${g.players[player]!.name}’s battlefield`}>
-      <SeatMat look={look} />
       <Lanes g={g} view={view} player={player} h={h} far={false} maxW={maxW} />
     </section>
   );
