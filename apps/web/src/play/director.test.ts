@@ -22,6 +22,16 @@ describe('what the table shows between two decisions', () => {
     }
   });
 
+  it('before the table turns to somebody else, the last picture is held too', () => {
+    const [m] = [step(1, [cast])];
+    const frames = framesOf([m!], [1], 'full', true);
+    expect(frames).toHaveLength(2);
+    expect(frames[0]!.ms).toBeGreaterThan(0);
+    expect(frames[1]).toMatchObject({ ms: 0, state: m!.after, beat: { events: [] } });
+    // With nothing to see there's nothing to hold.
+    expect(framesOf([step(1, [passed])], [1], 'full', true)).toHaveLength(1);
+  });
+
   it('one step — a spell cast, a land played — is shown at once: the player can act in the same moment', () => {
     const frames = framesOf([step(1, [cast])], [1], 'full');
     expect(frames).toHaveLength(1);

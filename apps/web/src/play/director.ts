@@ -99,8 +99,11 @@ function leadOf(events: GameEvent[], before: GameState): number {
   return hits ? 260 : 0;
 }
 
-/** The pictures to show for what just happened, in order. Empty: go straight to the end. */
-export function framesOf(moments: readonly Moment[], logEnds: readonly number[], speed: Speed): Frame[] {
+/**
+ * The pictures to show for what just happened, in order. Empty: go straight to the end. `handover`: somebody else decides
+ * next, so the table is about to turn to them (or the curtain to fall): the last picture is held first, like the others.
+ */
+export function framesOf(moments: readonly Moment[], logEnds: readonly number[], speed: Speed, handover = false): Frame[] {
   const pace = PACE[speed];
   if (!pace || !moments.length) return [];
   const out: Frame[] = [];
@@ -120,7 +123,9 @@ export function framesOf(moments: readonly Moment[], logEnds: readonly number[],
     const lead = leadOf(events, before);
     const told = logEnds[i] ?? 0;
     if (lead) out.push({ beat, phase: 'lead', state: before, ms: lead, log: i ? (logEnds[i - 1] ?? 0) : 0 });
-    out.push({ beat, phase: 'main', state: m.after, ms: last ? 0 : Math.min(1300, Math.max(0, ...heavy) + 70 * Math.min(heavy.length - 1, 5)), log: told });
+    const holds = !last || (handover && heavy.length > 0);
+    out.push({ beat, phase: 'main', state: m.after, ms: holds ? Math.min(1300, Math.max(0, ...heavy) + 70 * Math.min(heavy.length - 1, 5)) : 0, log: told });
+    if (last && holds) out.push({ beat: { before: m.after, after: m.after, events: [] }, phase: 'main', state: m.after, ms: 0, log: told });
   });
   const total = out.reduce((n, f) => n + f.ms, 0);
   const squeeze = Math.min(1, LONGEST / Math.max(total, 1));
@@ -146,7 +151,7 @@ export interface Playback {
   skipped: boolean;
   /** How many log lines have been told, while something is being shown. */
   log: number | null;
-  play: (moments: readonly Moment[], logEnds: readonly number[], log0: number) => void;
+  play: (moments: readonly Moment[], logEnds: readonly number[], log0: number, handover: boolean) => void;
   skip: () => void;
   clear: () => void;
 }
@@ -163,8 +168,8 @@ export function usePlayback(final: GameState, speed: Speed): Playback {
     const t = setTimeout(() => setReel((r) => (r === reel ? { ...r, i: r.i + 1 } : r)), reel.frames[reel.i]!.ms);
     return () => clearTimeout(t);
   }, [reel]);
-  const play = useCallback((moments: readonly Moment[], logEnds: readonly number[], log0: number) => {
-    const frames = framesOf(moments, logEnds, reducedMotion() ? 'off' : pace.current);
+  const play = useCallback((moments: readonly Moment[], logEnds: readonly number[], log0: number, handover: boolean) => {
+    const frames = framesOf(moments, logEnds, reducedMotion() ? 'off' : pace.current, handover);
     setReel(frames.length ? { frames, i: 0, log0 } : null);
   }, []);
   const skip = useCallback(() => setReel((r) => (r && r.i < r.frames.length - 1 ? { ...r, i: r.frames.length - 1, skipped: true } : r)), []);

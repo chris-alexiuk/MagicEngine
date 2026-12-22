@@ -229,7 +229,8 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
       lines.push(...narrate(s.before, s.after, s.events, nextLogId));
       ends.push(lines.length);
     }
-    playback.play(r.applied.steps, ends, live.log.length);
+    const next = decider(r.applied.state);
+    playback.play(r.applied.steps, ends, live.log.length, (mode === 'open' || mode === 'hotseat') && next !== null && next !== seat);
     const actions = [...live.actions, ...r.applied.steps.map((s) => s.action)];
     const marks = extraMark ? [...live.marks, live.actions.length] : live.marks;
     const history = [...live.history, { state: live.state, actions: live.actions.length, log: live.log.length }].slice(-40);
