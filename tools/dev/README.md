@@ -163,3 +163,11 @@ compiled abilities, for a reviewer to compare against the Oracle text and test t
 The November 2026 audit did this for 120 cards and found 8 played wrongly; its cases are
 `packages/engine/test/audit-a.test.ts` and `audit-b.test.ts`. A card found wrong is fixed or its
 line goes back to unread — never left full.
+
+# The hosted copy
+
+`tools/dev/hosted-build.sh OUT DB_DIR ART_DIR` builds the app as the hosted copy is laid out (relative paths; the card
+data and the art packs under a file type the host serves). The card data is the `reports` branch, the art the `art`
+branch. Default printings change as sets come out: when popular cards start showing as drawn stand-ins there, bump
+`build` in `tools/art/request.json`, wait for the **Card art bundle** workflow, and build again. Check it under the
+host's security policy with `node tools/dev/serve-hosted.cjs OUT`.

@@ -1,7 +1,7 @@
 import type { CardDef, FaceDef } from '@mtg/schema';
 import { imageUrl } from '@mtg/schema';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { useBundledArt } from '../art';
+import { useArtSettled, useBundledArt } from '../art';
 import type { Printing } from '../skins';
 import { keywordIcons, KeywordIcons, ManaCost, ManaSymbol, RulesText, TypeIcon } from './mana';
 
@@ -205,12 +205,13 @@ export function CardView({
   // Art shipped with the app comes first (a host that blocks the CDN has nothing else); then the CDN.
   const art = useBundledArt(path, seen);
   const fromBundle = art.bundled && !art.failed;
+  const settled = useArtSettled();
   // How the image named by `src` fared. Kept with the name, so nothing has to be reset when the card changes (a
   // reset after the fact can land on top of an image that loaded at once, and leave the proxy showing for good).
   const src = fromBundle ? (art.url ?? '') : `cdn:${path ?? ''}`;
   const [done, setDone] = useState<{ src: string; ok: boolean } | null>(null);
   const state: 'loading' | 'loaded' | 'failed' = done?.src === src ? (done.ok ? 'loaded' : 'failed') : fromBundle && art.cached ? 'loaded' : 'loading';
-  const tryImage = Boolean(path) && state !== 'failed' && (fromBundle ? art.url !== null : !noImages);
+  const tryImage = Boolean(path) && state !== 'failed' && (fromBundle ? art.url !== null : settled && !noImages);
   return (
     <span ref={ref} className={`card${state === 'loaded' && tryImage ? ' has-img' : ''}`}>
       {/* The proxy sits underneath while the image loads, so a slow or blocked image never leaves a blank card. */}

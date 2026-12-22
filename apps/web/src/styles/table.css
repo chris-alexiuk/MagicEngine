@@ -4,7 +4,8 @@
 /* commander, hand, piles, buttons). All of it lies in the light.            */
 /* ======================================================================= */
 
-.app.view-play {
+/* (Only the table itself is held to the window: setting a game up is a page like any other.) */
+.app.view-play:has(.play) {
   height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -1891,6 +1892,10 @@ button.pile:hover .pile-name {
 
 .setup {
   max-width: 1040px;
+}
+.setup .empty-state a {
+  display: inline-block;
+  margin-top: 14px;
 }
 .mode-cards {
   display: grid;

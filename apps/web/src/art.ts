@@ -19,6 +19,8 @@ interface Manifest {
 
 let manifest: Manifest | null = null;
 let base = '';
+/** False while it isn't known yet whether there is a bundle: until then nothing is asked of the CDN (its host may block it). */
+let settled = true;
 const listeners = new Set<() => void>();
 /** Whether the host answers a request for part of a file (unknown until the first image is fetched). */
 let ranges: boolean | undefined;
@@ -35,6 +37,7 @@ export function artKey(img: string): string | null {
 
 /** Looks for a bundle beside the app. Resolves true if there is one. */
 export async function loadArtBundle(baseUrl: string): Promise<boolean> {
+  settled = false;
   try {
     const dir = new URL('art/', new URL(baseUrl, location.href)).href;
     const res = await fetch(`${dir}manifest.json`, { cache: 'no-cache' });
@@ -43,12 +46,21 @@ export async function loadArtBundle(baseUrl: string): Promise<boolean> {
     if (m.v !== 1 || !Array.isArray(m.packs) || !m.images) return false;
     manifest = m;
     base = dir;
-    listeners.forEach((l) => l());
     return true;
   } catch {
     return false;
+  } finally {
+    settled = true;
+    listeners.forEach((l) => l());
   }
 }
+
+const listen = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+/** Whether it's known where images come from: from a bundle beside the app, or (there being none) from the CDN. */
+export const useArtSettled = (): boolean => useSyncExternalStore(listen, () => settled, () => settled);
 
 /** For tests: a bundle given directly. */
 export function setArtBundle(m: Manifest | null, dir = ''): void {

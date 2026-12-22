@@ -513,6 +513,7 @@ select.text-input {
 
 /* Pages (decks, setup) */
 .page {
+  width: 100%;
   max-width: 1180px;
   margin: 0 auto;
   padding: 26px 24px 64px;

@@ -176,7 +176,13 @@ function Setup({ decks, lookup, onStart, saved, onResume, notice, onEditDeck, du
         </div>
       )}
       {decks.length === 0 ? (
-        <p className="banner">You don’t have any decks yet. Build or import one under Decks first.</p>
+        <div className="empty-state">
+          <p>A game needs a deck, and you don’t have one yet.</p>
+          <p className="muted">Paste a list from Moxfield, Archidekt, MTGO or Arena, or build one card by card.</p>
+          <a className="primary big" href="#/decks">
+            Go to decks
+          </a>
+        </div>
       ) : (
         <>
           <div className="mode-cards" role="radiogroup" aria-label="Kind of game">

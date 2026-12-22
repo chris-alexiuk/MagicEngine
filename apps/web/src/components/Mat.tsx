@@ -1,6 +1,6 @@
 import { imageUrl, type CardDef } from '@mtg/schema';
 import { useEffect, useState, type CSSProperties } from 'react';
-import { useBundledArt } from '../art';
+import { useArtSettled, useBundledArt } from '../art';
 import { useImagesBlocked } from './Card';
 
 /**
@@ -40,11 +40,12 @@ const NO_COLOR = '#959ba3';
  */
 export function SeatMat({ look }: { look: SeatLook }) {
   const blocked = useImagesBlocked();
+  const settled = useArtSettled();
   const bundle = useBundledArt(look.art, true);
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [look.art]);
   const fromScan = bundle.bundled && !bundle.failed;
-  const src = failed || !look.art ? null : fromScan ? bundle.url : blocked ? null : imageUrl(look.art, 'art_crop');
+  const src = failed || !look.art ? null : fromScan ? bundle.url : blocked || !settled ? null : imageUrl(look.art, 'art_crop');
   const a = MANA_HEX[look.colors[0] ?? ''] ?? NO_COLOR;
   const b = MANA_HEX[look.colors[look.colors.length - 1] ?? ''] ?? a;
   return (
