@@ -1,6 +1,7 @@
 import { apply, costPrompts, legalActions, withCostAnswers, type Action } from '@mtg/engine';
 import { describe, expect, it } from 'vitest';
 import { needsChoices, openCostPrompts, type Choosing } from './flow';
+import { liveCandidates } from './pick';
 import { extraCasts } from './probes';
 import { card, compiled, scene, soloSetup } from './testkit';
 
@@ -72,5 +73,17 @@ describe('"discard X cards" as a cost: each X with its own cards', () => {
     const two = options[2]!;
     expect(needsChoices(s.g, two)).toBe(true);
     expect(openCostPrompts(s.g, two).map((p) => [p.list, p.min, p.max])).toEqual([['discard', 2, 2]]);
+  });
+});
+
+describe('"another target creature"', () => {
+  it('CR 115.3: the creature already chosen is not offered again', () => {
+    const s = scene(soloSetup(['Test Bear', 'Test Bear']), cards, ['Test Bear', 'Test Bear']);
+    const bears = s.g.zones.battlefield.map((object) => ({ kind: 'object' as const, object }));
+    const prompts = [
+      { text: 'target creature you control', count: 1, upTo: false, candidates: bears },
+      { text: 'another target creature', count: 1, upTo: false, another: true as const, candidates: bears },
+    ];
+    expect(liveCandidates(s.g, prompts, [[bears[0]!], []], 1)).toEqual([bears[1]]);
   });
 });

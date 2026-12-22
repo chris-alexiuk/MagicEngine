@@ -693,6 +693,8 @@ export interface TargetPrompt {
   sameOwner?: true;
   /** "For each opponent, … target … that player controls": each chosen object belongs to a different player. */
   perPlayer?: true;
+  /** "another target creature", "up to one other target …": not one chosen for an earlier prompt (CR 115.3). */
+  another?: true;
   /** "… and up to one target creature that player controls": controlled by the player chosen for prompt N (or by the controller of the permanent chosen for it); for cards ("target cards from their graveyard"), owned by that player. */
   controlledByTarget?: number;
   /** Fiery Annihilation: "target Equipment attached to that creature" — only what's attached to that earlier target. */

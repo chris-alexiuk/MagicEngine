@@ -1,4 +1,5 @@
 import { apply, blockDeclarationProblem, relatedPick, type ChoiceAnswer, type GameState, type PendingChoice, type PlayerId, type Target, type TargetPrompt } from '@mtg/engine';
+import { liveCandidates } from './pick';
 
 /**
  * The practice dummy in a solo playtest: a seat that never acts. It keeps its opening hand, passes priority, and
@@ -7,11 +8,15 @@ import { apply, blockDeclarationProblem, relatedPick, type ChoiceAnswer, type Ga
  */
 
 /** The first targets that will do: where they must be related ("controlled by different players"), the first set that is. */
-const firstTargets = (g: GameState, prompts: readonly TargetPrompt[]): Target[][] =>
-  prompts.map((pr) => {
+const firstTargets = (g: GameState, prompts: readonly TargetPrompt[]): Target[][] => {
+  const out: Target[][] = [];
+  prompts.forEach((pr, i) => {
     const n = pr.upTo ? (pr.min ?? 0) : pr.count;
-    return pr.related ? relatedPick(g, pr.related, pr.candidates, n) : pr.candidates.slice(0, n);
+    const free = liveCandidates(g, prompts, out, i);
+    out.push(pr.related ? relatedPick(g, pr.related, free, n) : free.slice(0, n));
   });
+  return out;
+};
 
 function candidates(g: GameState, p: PendingChoice): ChoiceAnswer[] {
   const me = p.player;

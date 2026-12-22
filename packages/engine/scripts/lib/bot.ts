@@ -113,7 +113,9 @@ export function createBot(opts: BotOptions) {
       const own = later.length && pr.candidates.some(enough) ? pr.candidates.filter(enough) : pr.candidates;
       const attachedTo = pr.attachedToTarget !== undefined ? out[pr.attachedToTarget]?.[0] : undefined;
       const onIt = (t: Target) => pr.attachedToTarget === undefined || (t.kind === 'object' && attachedTo?.kind === 'object' && current?.objects[t.object]?.attachedTo?.id === attachedTo.object);
-      out.push(samplePrompt({ ...pr, candidates: dependent(own, pr.controlledByTarget, out).filter(onIt) }));
+      // "another target creature": not one already chosen.
+      const fresh = (t: Target) => !pr.another || !out.flat().some((u) => JSON.stringify(u) === JSON.stringify(t));
+      out.push(samplePrompt({ ...pr, candidates: dependent(own, pr.controlledByTarget, out).filter(onIt).filter(fresh) }));
     });
     return out;
   }
@@ -228,7 +230,11 @@ export function createBot(opts: BotOptions) {
       case 'copy_targets': {
         // Keep the targets, or pick new ones where there are enough candidates.
         // (The constructive bot aims a copy at the last things it could, so that it and the original do two things.)
-        const fresh = p.prompts.map((pr) => (C ? order(pr.candidates.slice().reverse()) : mixed(pr.candidates.slice())).slice(0, pr.count));
+        const fresh: Target[][] = [];
+        for (const pr of p.prompts) {
+          const free = pr.candidates.filter((t) => !pr.another || !fresh.flat().some((u) => JSON.stringify(u) === JSON.stringify(t)));
+          fresh.push((C ? order(free.reverse()) : mixed(free)).slice(0, pr.count));
+        }
         const ok = p.prompts.every((pr, i) => fresh[i]!.length === pr.count || (pr.upTo && fresh[i]!.length <= pr.count));
         // "Change the target": a new one is required.
         if (p.mustChange) return { player: me, answer: { kind: 'copy_targets', targets: fresh } };

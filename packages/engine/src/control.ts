@@ -2,7 +2,7 @@ import type { ContinuousEffectNode, StaticAbility } from '@mtg/schema';
 import { objectAbilities, staticConditionHolds } from './characteristics.js';
 import { removeFromCombat } from './permanents.js';
 import type { GameEvent, GameState, PlayerId } from './types.js';
-import { faceOf } from './zones.js';
+import { moveObject } from './zones.js';
 
 /**
  * Layer 2 (CR 613.1b): control-changing effects. A permanent's controller is the player
@@ -10,6 +10,9 @@ import { faceOf } from './zones.js';
  * static ones like "You control enchanted creature", and resolved ones like
  * "Gain control of target creature until end of turn". The result is written to
  * `controller` so the rest of the engine reads it directly.
+ *
+ * CR 800.4a / 800.4c: a permanent left under the control of a player who has left the game (they put it onto the
+ * battlefield, and no effect gives it to anyone still playing) is exiled.
  */
 export function applyControlEffects(g: GameState, events: GameEvent[]): void {
   const changes: { timestamp: number; object: string; zcc: number; to: PlayerId }[] = [];
@@ -28,11 +31,16 @@ export function applyControlEffects(g: GameState, events: GameEvent[]): void {
   }
   changes.sort((a, b) => a.timestamp - b.timestamp);
 
+  const nobodys: string[] = [];
   for (const id of g.zones.battlefield) {
     const o = g.objects[id]!;
     let controller = o.baseController ?? o.controller;
     for (const c of changes) if (c.object === id && c.zcc === o.zcc) controller = c.to;
-    if (controller === o.controller || g.players[controller]?.lost) continue;
+    if (g.players[controller]?.lost) {
+      nobodys.push(id);
+      continue;
+    }
+    if (controller === o.controller) continue;
     o.controller = controller;
     // CR 302.6: it hasn't been under its new controller's control since their turn began.
     o.sick = true;
@@ -40,4 +48,5 @@ export function applyControlEffects(g: GameState, events: GameEvent[]): void {
     removeFromCombat(g, id);
     events.push({ type: 'control_changed', object: id, controller });
   }
+  for (const id of nobodys) if (g.objects[id]?.zone === 'battlefield') moveObject(g, id, 'exile', events);
 }

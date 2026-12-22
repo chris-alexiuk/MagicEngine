@@ -390,7 +390,7 @@ export function targetPrompts(g: GameState, controller: PlayerId, specs: TargetS
 }
 
 function targetPromptsNow(g: GameState, controller: PlayerId, specs: TargetSpec[], source: GameObject | null, x: number): TargetPrompt[] {
-  return specs.map((spec) => {
+  return specs.map((spec, i) => {
     const candidates = targetCandidates(g, controller, spec, source);
     const min = spec.perPlayer ? targetsRequired(g, controller, spec, candidates) : spec.upTo ? spec.min : undefined;
     return {
@@ -401,6 +401,7 @@ function targetPromptsNow(g: GameState, controller: PlayerId, specs: TargetSpec[
       ...(min ? { min } : {}),
       ...(spec.sameOwner ? { sameOwner: true as const } : {}),
       ...(spec.perPlayer ? { perPlayer: true as const } : {}),
+      ...(i > 0 && another(spec) ? { another: true as const } : {}),
       // What a client has to know to choose a legal set: the engine refuses one that isn't related as the text says.
       ...(related(spec) ? { related: relationOf(spec) } : {}),
       ...((controlledByTargetIndex(spec.filter) ?? ownedByTargetIndex(spec.filter)) !== undefined ? { controlledByTarget: (controlledByTargetIndex(spec.filter) ?? ownedByTargetIndex(spec.filter))! } : {}),

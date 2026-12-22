@@ -1016,7 +1016,11 @@ export function playerLoses(g: GameState, player: PlayerId, reason: string, even
 
   // CR 800.4a: objects the player owns leave the game; abilities they control on the stack cease to exist.
   for (const o of Object.values(g.objects)) if (o.owner === player) removeObjectEntirely(g, o.id);
+  // Someone else's card they were casting is exiled: it's still an object that player controlled.
+  const casting = g.stack.flatMap((e) => (e.kind === 'spell' && e.controller === player && g.objects[e.object] ? [e.object] : []));
   g.stack = g.stack.filter((e) => e.controller !== player);
+  // … and effects that give them control of an object end; what they'd still control is exiled.
+  g.effects = g.effects.filter((e) => e.control !== player);
   for (const zone of ['library', 'hand', 'graveyard'] as const) g.zones[zone][player] = [];
   const theirChoice = g.pending && g.pending.player === player ? g.pending.kind : null;
   if (theirChoice) g.pending = null;
@@ -1042,6 +1046,8 @@ export function playerLoses(g: GameState, player: PlayerId, reason: string, even
     events.push({ type: 'game_over', winner: g.winner });
     return;
   }
+  for (const id of casting) moveObject(g, id, 'exile', events);
+  applyControlEffects(g, events);
   // CR 800.4a: if the leaving player had priority, it passes to the next player still in the game.
   if (g.priority === player) g.priority = nextPlayer(g, player);
   if (theirChoice === 'declare_blockers' && g.active !== player) {

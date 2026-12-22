@@ -46,6 +46,10 @@ export function liveCandidates(g: GameState, prompts: readonly TargetPrompt[], p
     const host = picked[pr.attachedToTarget]?.[0];
     out = out.filter((t) => t.kind === 'object' && host?.kind === 'object' && g.objects[t.object]?.attachedTo?.id === host.object);
   }
+  if (pr.another) {
+    const earlier = picked.slice(0, i).flat();
+    out = out.filter((t) => !earlier.some((u) => sameTarget(t, u)));
+  }
   const mine = picked[i] ?? [];
   if (pr.sameOwner && mine.length) {
     const owner = mine[0]!.kind === 'object' ? g.objects[mine[0]!.object]?.owner : undefined;
