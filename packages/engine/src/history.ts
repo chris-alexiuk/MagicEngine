@@ -132,7 +132,9 @@ function entries(g: GameState, events: GameEvent[]): Happening[] {
         // A card exiled face down: that a card was exiled, and whose — not which, nor what kind.
         else {
           e.hidden = true;
-          if (e.to === 'exile') list.push({ e: { type: 'moved', object: e.object, from: e.from, to: e.to, controller: e.controller, card: '', face: 0, ...(e.token ? { token: true as const } : {}), ...(e.counters ? { counters: e.counters } : {}), ...(e.by ? { by: e.by } : {}), ...(e.meldPart ? { meldPart: true as const } : {}) }, was: { ...wasOf(g, e), types: [], subtypes: [], supertypes: [], printed: [] } });
+          // (Which object it is says nothing while it lies there; once it has gone on to a hand it would.)
+          const object = HIDDEN_ZONES.includes(g.objects[e.object]?.zone as ZoneName) ? '' : e.object;
+          if (e.to === 'exile') list.push({ e: { type: 'moved', object, from: e.from, to: e.to, controller: e.controller, card: '', face: 0, ...(e.token ? { token: true as const } : {}), ...(e.counters ? { counters: e.counters } : {}), ...(e.by ? { by: e.by } : {}), ...(e.meldPart ? { meldPart: true as const } : {}) }, was: { ...wasOf(g, e), id: object, types: [], subtypes: [], supertypes: [], printed: [] } });
         }
         break;
       case 'created':
@@ -217,6 +219,7 @@ const HIDDEN_ZONES: readonly ZoneName[] = ['hand', 'library'];
  * (CR 708.9: a face-down permanent that leaves the battlefield is revealed.)
  */
 export function seen(g: GameState, e: Extract<GameEvent, { type: 'moved' }>): boolean {
+  if (e.hidden) return false;
   if (SEEN_ZONES.includes(e.from)) return true;
   const o = g.objects[e.object];
   // Face down where it now is (CR 708.2), or exiled so that only one player may look at it.

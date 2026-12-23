@@ -252,7 +252,7 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
     }
     if (win) break;
     const ended = new Set<string>();
-    for (const { n } of over.sort((a, b) => b.value - a.value).slice(0, 2 * opts.width)) {
+    for (const { n } of over.sort((a, b) => b.value - a.value).slice(0, opts.width)) {
       const e = endTurn(n);
       if (win) break;
       const key = e && judge.key(e.g);
@@ -405,6 +405,10 @@ interface Mana {
 /** What it takes to judge a position: which cards matter, and how close they are. */
 class Judge {
   private readonly pieces: Set<string>;
+  /** Whether how many spells are cast matters by itself. */
+  private readonly storm: boolean;
+  /** The colors the combos' cards cost. */
+  private readonly pips: Set<string>;
   private readonly tutors = new Map<string, (d: CardDef) => boolean>();
   /**
    * `spent`: a piece that does what it is there for as it enters is no use on the battlefield already. `attacks`: what it makes is
@@ -423,6 +427,8 @@ class Judge {
       attacks: names.some((n) => /token that's a copy|copy of target/.test(own.get(n)!.faces[0]!.oracle)),
     }));
     this.pieces = new Set(this.combos.flatMap((c) => c.names));
+    this.storm = Object.values(root.objects).some((o) => o.owner === HERO && o.commander && /[Ww]henever you cast/.test(root.cards[o.card]!.faces[0]!.oracle));
+    this.pips = new Set(this.combos.flatMap((c) => c.defs.flatMap((d) => d.faces[0]!.manaCost.match(/[WUBRG]/g) ?? [])));
     for (const d of own.values()) {
       const m = TUTOR.exec(d.faces.map((f) => f.oracle).join('\n'));
       if (!m || /basic|land\b/i.test(m[1]!)) continue;
@@ -443,7 +449,8 @@ class Judge {
       if (this.pieces.has(d.name)) return this.combos.reduce((n, c) => Math.max(n, c.names.includes(d.name) ? 20 + (10 * c.names.filter((x) => x !== d.name && held.has(x)).length) / c.names.length : 0), 0);
       if (this.tutors.has(d.name)) return 14;
       const f = d.faces[0]!;
-      if (f.types.includes('Land')) return 4;
+      // A land for the colors the combos take; no land that only turns into one.
+      if (f.types.includes('Land')) return 4 + 0.5 * [...this.pips].filter((c) => f.abilities.some((a) => a.kind === 'activated' && a.mana && JSON.stringify(a.effects).match(new RegExp(`"${c}"|anyColor`)))).length;
       if (f.abilities.some((a) => a.kind === 'activated' && a.mana)) return 10 - d.cmc;
       return /[Dd]raw|Add \{/.test(f.oracle) ? 7 : 2;
     };
@@ -645,6 +652,7 @@ class Judge {
       const o = g.objects[id]!;
       return o.controller === HERO && !o.tapped && hasType(g, o, 'Creature') && (!o.sick || hasKeyword(g, o, 'haste'));
     });
+    const worth = this.worths(g);
     return menu.filter(({ action: a }) => {
       // A turn is ended as a whole (endTurn); here passing is letting something resolve, or going to attack.
       if (a.type === 'pass') return g.stack.length > 0 || attack;
@@ -653,7 +661,13 @@ class Judge {
         return (a.type === 'cast' && this.pieces.has(d)) || (a.type === 'activate_mana' && d === "Lion's Eye Diamond");
       }
       if (a.type === 'activate_mana') return this.floats(g, a);
-      if (a.type === 'cast') return !/^Counter target/m.test(g.cards[g.objects[a.object]!.card]!.faces[a.face ?? 0]!.oracle);
+      if (a.type === 'cast') {
+        const o = g.objects[a.object]!;
+        const d = g.cards[o.card]!;
+        if (/^Counter target/m.test(d.faces[a.face ?? 0]!.oracle)) return false;
+        // With a combo to look for, what neither finds it, pays for it nor is part of it is left in the hand (a storm wants every spell).
+        return !this.combos.length || this.storm || Boolean(o.commander) || worth(a.object) > 2;
+      }
       return true;
     });
   }
@@ -727,9 +741,11 @@ class Judge {
     }
     if (losing) return [pick([...best].reverse(), q.min)];
     const out: Reply[] = [];
+    // Of lands, the few that are of most use.
+    const few = q.kind === 'search' && weights.every((w) => w >= 4 && w < 7) ? 2 : 6;
     // The best that can be had; each of the best by itself; and as little as is allowed.
     if (q.max > 0) out.push(pick(q.kind === 'search' ? kinds : best, Math.min(q.max, n)));
-    if (q.min <= 1 && q.max >= 1) for (const i of kinds.slice(0, 6)) out.push([i]);
+    if (q.min <= 1 && q.max >= 1) for (const i of kinds.slice(0, few)) out.push([i]);
     if (q.min !== q.max) out.push(pick(best, q.min));
     return out.filter((r, i) => r.length >= q.min && out.findIndex((x) => x.join() === r.join()) === i);
   }

@@ -33,7 +33,7 @@ import { amountOf, apnap, bindFilter, lastKnownSpell, movedThisWay, PERMANENT_CA
 import { nextRandom, shuffleInPlace } from './rng.js';
 import { RulesError, type AttackTarget, type ChoiceAnswer, type DamageRecipient, type GameEvent, type GameObject, type GameState, type ManaColor, type ObjectId, type ObjectRef, type PlayerId, type StackEntry, type Target, type TargetRef, type TriggerInfo, type TargetPrompt } from './types.js';
 import { cantLose, cantWin, playerLoses } from './flow.js';
-import { addCard, battlefieldZcc, discardCard, drawCard, faceOf, livePlayers, manaValueOf, meldCards, meldPartners, moveObject, moveTogether, nameOf, nextPlayer, setTapped, zoneList, abilitySources, pairedPartner, type PlannedMove } from './zones.js';
+import { abilitySources, addCard, battlefieldZcc, discardCard, drawCard, exiledFaceDown, faceOf, livePlayers, manaValueOf, meldCards, meldPartners, moveObject, moveTogether, nameOf, nextPlayer, pairedPartner, setTapped, type PlannedMove, zoneList } from './zones.js';
 import { castableCard, castDuringResolution } from './actions.js';
 import { attacksBy, castMatches, casts, putIntoGraveyard, tokensCreated } from './history.js';
 
@@ -684,7 +684,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
             // Mizzix's Mastery: "For each card exiled this way, copy it …" — what this move exiled.
             if (to === 'exile' && ctx.g.objects[o.id]?.zone === 'exile') movedOnto.push({ id: o.id, zcc: ctx.g.objects[o.id]!.zcc });
             // Apple of Eden: "exile those cards face down" — for whoever exiled them to look at (they were looked at already).
-            if (node.faceDown && to === 'exile' && ctx.g.objects[o.id]?.zone === 'exile') ctx.g.objects[o.id]!.hiddenFor = ctx.controller;
+            if (node.faceDown && to === 'exile') exiledFaceDown(ctx.g, o.id, ctx.controller, ctx.events);
             // Rousing Refrain: "Exile ~ with three time counters on it."
             const withCounters = node.counters as Record<string, number> | undefined;
             if (withCounters && to === 'exile' && ctx.g.objects[o.id]!.zone === 'exile') for (const [k, n] of Object.entries(withCounters)) ctx.g.objects[o.id]!.counters[k] = (ctx.g.objects[o.id]!.counters[k] ?? 0) + n;
@@ -1500,7 +1500,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       if (new Set(answer.objects).size !== answer.objects.length || !answer.objects.every((id) => hand.includes(id))) throw new RulesError('Choose cards from your hand.');
       for (const id of answer.objects) {
         moveObject(g, id, 'exile', ctx.events);
-        if (g.objects[id]?.zone === 'exile') g.objects[id]!.hiddenFor = me;
+        exiledFaceDown(g, id, me, ctx.events);
       }
       memo.exiled = answer.objects.filter((id) => g.objects[id]?.zone === 'exile');
       // "Put that many cards from the top of your library into your hand" — not drawing.
@@ -2911,13 +2911,12 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
         moveObject(g, id, 'exile', ctx.events);
         const o = g.objects[id]!;
         // "Exile the top card of your library face down." — no one may look at it (CR 406.3a).
-        if (node.faceDown) o.hiddenFor = '';
+        // Ugin, the Ineffable: "Exile the top card of your library face down and look at it." — you may look at it.
+        if (node.faceDown) exiledFaceDown(g, id, node.lookAt ? ctx.controller : '', ctx.events);
         // CR 607.2a: "cards exiled with ~" — linked to the object whose ability exiled them.
         const src = ctx.source;
         if (src && src.id !== id && src.zone !== 'stack') o.exiledBy = { id: src.id, zcc: battlefieldZcc(g, src) };
         exiled.push({ id, zcc: o.zcc });
-        // Ugin, the Ineffable: "Exile the top card of your library face down and look at it." — you may look at it.
-        if (node.faceDown && node.lookAt) o.hiddenFor = ctx.controller;
         if (play) {
           // "During your next turn, you may play that card." — that turn only.
           // "for as long as it remains exiled": until it leaves (the permission follows this object, CR 400.7).
@@ -3688,7 +3687,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
         if (node.landsTo === 'battlefield' && hasType(g, g.objects[id]!, 'Land')) moveObject(g, id, 'battlefield', ctx.events, { controller: player, ...(node.landsTapped ? { tapped: true } : {}) });
         else moveObject(g, id, to, ctx.events, to === 'battlefield' ? { controller: player, ...(node.tapped ? { tapped: true } : {}), ...(node.counters ? { counters: node.counters as Record<string, number> } : {}) } : {});
         // Beseech the Mirror: "exile it face down" — only the player who found it may look at it (CR 406.3).
-        if (to === 'exile' && node.faceDown && g.objects[id]?.zone === 'exile') g.objects[id]!.hiddenFor = player;
+        if (to === 'exile' && node.faceDown) exiledFaceDown(g, id, player, ctx.events);
         // Hoarding Dragon: "When this creature dies, you may put the exiled card into its owner's hand." (CR 607.2a: linked).
         const src = ctx.source;
         if (to === 'exile' && src && src.id !== id && src.zone !== 'stack' && g.objects[id]?.zone === 'exile') g.objects[id]!.exiledBy = { id: src.id, zcc: battlefieldZcc(g, src) };
@@ -4139,7 +4138,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     }
     moveObject(g, chosen, 'exile', ctx.events);
     const o = g.objects[chosen]!;
-    o.hiddenFor = ctx.controller;
+    exiledFaceDown(g, chosen, ctx.controller, ctx.events);
     const src = ctx.source;
     if (src && src.id !== chosen) o.exiledBy = { id: src.id, zcc: battlefieldZcc(g, src) };
     const rest = looked.filter((id) => id !== chosen && g.objects[id]!.zone === 'library');

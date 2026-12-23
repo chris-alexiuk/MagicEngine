@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apply, chars, createGame, legalActions, type Action, type GameState } from '../src/index.js';
+import { apply, chars, createGame, eventsFor, legalActions, viewFor, type Action, type GameState } from '../src/index.js';
 import { act, actWithEvents, CARDS, give } from './helpers.js';
 import { at, cast, CEDH, mana, on, settle, table, vanilla, zone } from './cedh.js';
 
@@ -359,5 +359,22 @@ describe('CR 115.7d: new targets for a copy take the place of the old ones', () 
     expect(g.pending).toMatchObject({ kind: 'copy_targets', prompts: [{ count: 1, upTo: false }] });
     const choose = (targets: string[]) => apply(g, { type: 'choose', player: 'alice', answer: { kind: 'copy_targets', targets: [targets.map(on)] } } as never);
     expect([choose([]).ok, choose([bear, wizard]).ok, choose([wizard]).ok]).toEqual([false, false, true]);
+  });
+});
+
+describe('CR 406.3: exiled face down, and gone on before anyone could look', () => {
+  it('Beseech the Mirror: the others know a card was found, not which', () => {
+    const beseech = vanilla('Beseech the Mirror', 'Sorcery', '{1}{B}{B}{B}', "Bargain (You may sacrifice an artifact, enchantment, or token as you cast this spell.)\nSearch your library for a card, exile it face down, then shuffle. If this spell was bargained, you may cast the exiled card without paying its mana cost if that spell's mana value is 4 or less. Put the exiled card into your hand if it wasn't cast this way.", { keywords: ['Bargain'] });
+    expect(beseech.automation).toBe('full');
+    let g = table([beseech, vanilla('Secret Plan', 'Sorcery', '{9}', 'Draw a card.')]);
+    const plan = give(g, 'alice', 'Secret Plan', 'library');
+    mana(g, 'alice', { B: 4 });
+    const spell = give(g, 'alice', 'Beseech the Mirror', 'hand');
+    g = act(g, { type: 'cast', player: 'alice', object: spell } as never);
+    g = act(act(g, { type: 'pass', player: 'alice' }), { type: 'pass', player: 'bob' });
+    const found = actWithEvents(g, { type: 'choose', player: 'alice', answer: { kind: 'search', objects: [plan] } } as never);
+    expect(zone(found.state, plan)).toBe('hand');
+    for (const seen of [viewFor(found.state, 'bob'), eventsFor(found.state, found.events, 'bob')]) expect(JSON.stringify(seen)).not.toMatch(new RegExp(`Secret Plan|"${plan}"`));
+    expect(JSON.stringify(viewFor(found.state, 'alice'))).toContain('Secret Plan');
   });
 });

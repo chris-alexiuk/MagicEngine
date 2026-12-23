@@ -569,6 +569,18 @@ function makeMove(g: GameState, settled: SettledMove, events: GameEvent[]): Move
 }
 
 /**
+ * CR 406.3: a card just exiled was exiled face down; `who` may look at it ('': nobody). That it was exiled is for everybody to
+ * know, not which card it is — even where it goes on somewhere else before anyone else gets to look (Beseech the Mirror).
+ */
+export function exiledFaceDown(g: GameState, id: ObjectId, who: PlayerId | '', events: GameEvent[]): void {
+  const o = g.objects[id];
+  if (o?.zone !== 'exile') return;
+  o.hiddenFor = who;
+  const move = events.findLast((e): e is Extract<GameEvent, { type: 'moved' }> => e.type === 'moved' && e.object === id);
+  if (move?.to === 'exile' && (move.from === 'library' || move.from === 'hand')) move.hidden = true;
+}
+
+/**
  * CR 303.4f: what an Aura card about to be put onto the battlefield (not as a resolving spell) could enchant, as
  * `controller` will control it — undefined for anything that isn't an Aura. An Aura can't enchant something entering
  * at the same time: permanents this resolution has just put onto the battlefield aren't offered.
