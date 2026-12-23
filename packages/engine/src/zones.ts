@@ -413,6 +413,8 @@ function makeMove(g: GameState, settled: SettledMove, events: GameEvent[]): Move
   delete o.renowned;
   delete o.saddledTurn;
   delete o.goadedBy;
+  delete o.goadedForGood;
+  delete o.adaptsFreely;
   delete o.suspected;
   delete o.solved;
   delete o.pairedWith;

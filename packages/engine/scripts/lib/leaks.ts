@@ -1,4 +1,4 @@
-import { applyInPlace, cloneState, eventsFor, legalActions, stateFromView, viewFor, type Action, type GameEvent, type GameObject, type GameState, type PlayerId } from '../../src/index.js';
+import { applyInPlace, cloneState, decidesFor, eventsFor, legalActions, stateFromView, viewFor, type Action, type GameEvent, type GameObject, type GameState, type PlayerId } from '../../src/index.js';
 
 /**
  * What a player is shown must not depend on what is hidden from them. Checked by playing it both ways: the hidden cards of
@@ -98,5 +98,8 @@ export function noteSeen(g: GameState, events: readonly GameEvent[], known: Read
     for (const id of open) set.add(id);
     for (const id of g.zones.hand[p] ?? []) set.add(id);
   }
-  if (g.pending) for (const id of JSON.stringify(g.pending).match(/"o\d+"/g) ?? []) known.get(g.pending.player)?.add(id.slice(1, -1));
+  // (CR 723.4: who controls a player sees what they see.)
+  const { controlled } = g;
+  if (controlled) for (const id of g.zones.hand[controlled.player] ?? []) known.get(controlled.by)?.add(id);
+  if (g.pending) for (const id of JSON.stringify(g.pending).match(/"o\d+"/g) ?? []) for (const p of [g.pending.player, decidesFor(g, g.pending.player)]) known.get(p)?.add(id.slice(1, -1));
 }

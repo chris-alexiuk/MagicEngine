@@ -20,6 +20,7 @@ export type { NewGameOptions, PlayerSetup } from './setup.js';
 export { legalActions } from './legal.js';
 export { actionFor, eventsFor, stateFromView, UNKNOWN_CARD, viewFor } from './view.js';
 export type { PlayerView, SeenAction } from './view.js';
+export { decidesFor } from './control-player.js';
 export { planAutoTap } from './autotap.js';
 export { chars, hasKeyword, hasProtectionFrom, hasRule, hasType, manaAbilities, matchesFilter, power, toughness } from './characteristics.js';
 export type { Characteristics, FilterContext } from './characteristics.js';

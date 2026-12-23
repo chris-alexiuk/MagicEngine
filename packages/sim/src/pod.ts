@@ -1,4 +1,4 @@
-import { stateFromView, type Action, type GameState, type PlayerId } from '@mtg/engine';
+import { decidesFor, stateFromView, type Action, type GameState, type PlayerId } from '@mtg/engine';
 import { decide, dummyAnswer, LoopWatch, Match, meaningful, narrate, priorityMenu, lineFor, replyProblem, touches, type MatchResult, type MatchSetup, type Question, type Reply } from '@mtg/host';
 import type { CardDef } from '@mtg/schema';
 
@@ -116,7 +116,8 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
    */
   const again = async (seat: PlayerId, times: number): Promise<void> => {
     const k = loops.repeats(seat);
-    const who = new Set([...choseToPass].filter(([at, p]) => at >= match.log.length - k && p !== seat).map(([, p]) => p));
+    const mine = decidesFor(match.state, seat);
+    const who = new Set([...choseToPass].filter(([at, p]) => at >= match.log.length - k && p !== mine).map(([, p]) => p));
     const stops = new Set<PlayerId>();
     for (const p of who) {
       const question: Question = { kind: 'loop', text: `${match.state.players[seat]!.name} does the same again ${times} times (the last ${k} actions).`, options: ['Let it happen', 'Stop it: I want to do something the next time I have priority'], min: 1, max: 1 };
@@ -138,7 +139,9 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
       break;
     }
     const seat = match.decider;
-    if (!seat) {
+    // Whose choice or priority it is: another player's, while this seat controls them (CR 723).
+    const as = match.acting;
+    if (!seat || !as) {
       match.callOff({ winner: null, by: 'nobody to decide' });
       break;
     }
@@ -147,15 +150,15 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
     if (!pending) {
       const until = passOn.get(seat) ?? null;
       const top = match.state.stack[match.state.stack.length - 1];
-      const concerned = top && top.controller !== seat && touches(match.state, top, seat);
-      const still = until && !concerned && (until.kind === 'turn' ? match.state.turn === until.turn : match.state.active !== seat);
+      const concerned = top && top.controller !== as && touches(match.state, top, as);
+      const still = until && !concerned && (until.kind === 'turn' ? match.state.turn === until.turn : match.state.active !== as);
       if (still) {
-        if (act(seat, { type: 'pass', player: seat })) throw new Error('passing was refused');
+        if (act(seat, { type: 'pass', player: as })) throw new Error('passing was refused');
         continue;
       }
       if (until) passOn.set(seat, null);
-      if (!opts.askAlways && !match.legal(seat).some(meaningful)) {
-        if (act(seat, { type: 'pass', player: seat })) throw new Error('passing was refused');
+      if (!opts.askAlways && !match.legal(as).some(meaningful)) {
+        if (act(seat, { type: 'pass', player: as })) throw new Error('passing was refused');
         continue;
       }
     }
@@ -169,13 +172,13 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
     for (let attempt = 0; ; attempt++) {
       const byDefault = attempt >= tries;
       if (byDefault) tally.defaulted++;
-      const asking = decide(state, seat, pending ? [] : match.legal(seat));
+      const asking = decide(state, as, pending ? [] : match.legal(as));
       let next = asking.next();
       let failed: string | null = null;
       let repeat = 0;
       while (!next.done) {
         const q = next.value;
-        const own = q.kind === 'act' ? ownOptions(match, seat, loops) : [];
+        const own = q.kind === 'act' ? ownOptions(match, as, loops) : [];
         const asked: Question = own.length ? { ...q, options: [...q.options, ...own.map((o) => o.text)] } : q;
         let reply: Reply = LEAST(asked);
         if (!byDefault) {
@@ -183,7 +186,7 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
           const t0 = performance.now();
           const got = await within(
             opts.answerTime ?? 0,
-            policy.answer({ game, seat, question: asked, state, news: since, ...(q.kind === 'act' ? { actions: [...priorityMenu(state, seat, match.legal(seat)).map((m) => m.action), ...own.map(() => null)] } : {}), ...(problem ? { problem } : {}) }),
+            policy.answer({ game, seat, question: asked, state, news: since, ...(q.kind === 'act' ? { actions: [...priorityMenu(state, as, match.legal(as)).map((m) => m.action), ...own.map(() => null)] } : {}), ...(problem ? { problem } : {}) }),
           );
           tally.ms += performance.now() - t0;
           failed = got === LATE ? 'You took too long.' : replyProblem(asked, got);
@@ -206,7 +209,7 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
         next = asking.next(reply);
       }
       if (repeat) {
-        await again(seat, repeat);
+        await again(as, repeat);
         break;
       }
       if (!failed && next.done) {
@@ -217,7 +220,7 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
         }
         // Not even the plainest answer will do: the engine's own for a seat that does nothing.
         if (byDefault) {
-          const plain = fallback(match, seat);
+          const plain = fallback(match, as);
           if (!plain || act(seat, plain)) {
             match.callOff({ winner: null, by: `stuck: ${failed}` });
             break;

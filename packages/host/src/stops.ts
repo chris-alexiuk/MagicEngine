@@ -1,4 +1,4 @@
-import { apply, legalActions, type Action, type GameEvent, type GameState, type PlayerId, type StackEntry, type Step } from '@mtg/engine';
+import { apply, decidesFor, legalActions, type Action, type GameEvent, type GameState, type PlayerId, type StackEntry, type Step } from '@mtg/engine';
 import { dummyAnswer } from './dummy.js';
 
 /**
@@ -43,10 +43,16 @@ export const DEFAULT_STOPS: Stops = { mine: ['main1', 'main2'], theirs: [], skip
  */
 export const SOLO_STOPS: Stops = { ...DEFAULT_STOPS, theirs: ['upkeep', 'end'] };
 
-/** Who has to decide next: the player a choice waits on, else the player with priority. */
-export function decider(g: GameState): PlayerId | null {
+/** The player the game waits for: whose choice it is, else who has priority. What is done next is done in this player's name. */
+export function acting(g: GameState): PlayerId | null {
   if (g.over) return null;
   return g.pending?.player ?? g.priority ?? null;
+}
+
+/** Who has to decide it: that player, or whoever controls them this turn (CR 723.5). */
+export function decider(g: GameState): PlayerId | null {
+  const p = acting(g);
+  return p && decidesFor(g, p);
 }
 
 /** Something worth stopping for: anything but passing, making mana, or conceding. */
@@ -125,7 +131,7 @@ export function advance(g: GameState, ctx: Ctx, out: Applied = { state: g, steps
     if (s.over) break;
     let action: Action | null = null;
     if (s.pending) {
-      if (ctx.dummies.has(s.pending.player)) {
+      if (ctx.dummies.has(decidesFor(s, s.pending.player))) {
         const a = dummyAnswer(s);
         if (!a) break;
         action = { type: 'choose', player: a.player, answer: a.answer };
@@ -138,7 +144,7 @@ export function advance(g: GameState, ctx: Ctx, out: Applied = { state: g, steps
       const p = s.priority;
       // "End turn" lasts only for the turn it was asked in.
       const until = ctx.passUntil && ctx.passUntil.turn === s.turn ? ctx.passUntil : null;
-      if (!p || !shouldAutoPass(s, p, stopsFor(ctx, p), until, ctx.dummies.has(p))) break;
+      if (!p || !shouldAutoPass(s, p, stopsFor(ctx, p), until, ctx.dummies.has(decidesFor(s, p)))) break;
       action = { type: 'pass', player: p };
     }
     const next = apply(s, action);
@@ -171,7 +177,7 @@ export function peekPass(g: GameState, me: PlayerId, ctx: Ctx): { kind: 'step'; 
     if (s.over || s.turn !== g.turn) return { kind: 'end' };
     let action: Action;
     if (s.pending) {
-      if (!ctx.dummies.has(s.pending.player)) return s.pending.player === me ? { kind: 'step', step: s.step } : { kind: 'other' };
+      if (!ctx.dummies.has(decidesFor(s, s.pending.player))) return s.pending.player === me ? { kind: 'step', step: s.step } : { kind: 'other' };
       // The dummy's choices are answered for it (its discard at cleanup): they don't stop anyone.
       const a = dummyAnswer(s);
       if (!a) return { kind: 'other' };
@@ -180,7 +186,7 @@ export function peekPass(g: GameState, me: PlayerId, ctx: Ctx): { kind: 'step'; 
       const p = s.priority;
       if (!p) return { kind: 'other' };
       const until = ctx.passUntil && ctx.passUntil.turn === s.turn ? ctx.passUntil : null;
-      if (!shouldAutoPass(s, p, stopsFor(ctx, p), until, ctx.dummies.has(p))) return p === me ? { kind: 'step', step: s.step } : { kind: 'other' };
+      if (!shouldAutoPass(s, p, stopsFor(ctx, p), until, ctx.dummies.has(decidesFor(s, p)))) return p === me ? { kind: 'step', step: s.step } : { kind: 'other' };
       action = { type: 'pass', player: p };
     }
     const r = apply(s, action);

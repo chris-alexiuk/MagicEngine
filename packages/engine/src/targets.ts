@@ -136,7 +136,9 @@ export function controlledByTargetIndex(filter: ObjectFilter | undefined): numbe
 
 /** Gaea's Blessing: "up to three target cards from their graveyard" — the earlier target whose graveyard it is. */
 export function ownedByTargetIndex(filter: ObjectFilter | undefined): number | undefined {
-  const r = filter?.ownedBy as { ref?: string; index?: number } | undefined;
+  // Goblin Welder: "target artifact a player controls and target artifact card in that player's graveyard".
+  let r = filter?.ownedBy as { ref?: string; index?: number; of?: unknown } | undefined;
+  if (r?.ref === 'controller_of') r = r.of as typeof r;
   return r?.ref === 'target' ? (r.index ?? 0) : undefined;
 }
 
@@ -154,8 +156,9 @@ function countedFilter(g: GameState, controller: PlayerId, given: ObjectFilter, 
   if (filter.ownedBy) {
     const { ownedBy, ...rest } = filter;
     const r = ownedBy as { ref?: string; index?: number };
+    const index = ownedByTargetIndex(filter);
     // Gaea's Blessing: "up to three target cards from their graveyard" — the earlier target player's (not yet known: any).
-    if (r.ref === 'target') filter = priorTargets ? { ...rest, ownerPlayer: playerOfTarget(g, priorTargets[r.index ?? 0]?.[0]) ?? '\u0000none' } : rest;
+    if (index !== undefined) filter = priorTargets ? { ...rest, ownerPlayer: playerOfTarget(g, priorTargets[index]?.[0]) ?? '\u0000none' } : rest;
     else {
       const player = r.ref === 'trigger_player' ? triggerInfo?.player : undefined;
       filter = { ...rest, ownerPlayer: player ?? '\u0000none' };

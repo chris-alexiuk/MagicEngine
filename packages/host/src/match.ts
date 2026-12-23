@@ -4,6 +4,7 @@ import {
   applyInPlace,
   cloneState,
   createGame,
+  decidesFor,
   eventsFor,
   legalActions,
   viewFor,
@@ -16,7 +17,7 @@ import {
   type SeenAction,
 } from '@mtg/engine';
 import type { CardDef } from '@mtg/schema';
-import { decider } from './stops.js';
+import { acting, decider } from './stops.js';
 
 /**
  * One game, held in one place: a server room, a simulation and a search for lines all play on this.
@@ -122,6 +123,11 @@ export class Match {
     return this.over ? null : decider(this.now);
   }
 
+  /** In whose name: the player the choice or the priority is — another than the decider while that player is controlled (CR 723). */
+  get acting(): PlayerId | null {
+    return this.over ? null : acting(this.now);
+  }
+
   /** What this seat could do with priority (nothing while a choice is waited for: `state.pending` says what is asked). */
   legal(seat: PlayerId): readonly Action[] {
     if (this.over) return [];
@@ -135,13 +141,14 @@ export class Match {
 
   /** An action as a seat saw it, with the events it saw. Asked right after the action was taken. */
   seen(action: Action, events: GameEvent[], seat: PlayerId | null): { action: SeenAction; events: GameEvent[] } {
-    return { action: actionFor(action, seat), events: eventsFor(this.now, events, seat) };
+    return { action: actionFor(action, seat, this.now), events: eventsFor(this.now, events, seat) };
   }
 
   /** Takes an action for a seat. Refused — nothing changes — if it isn't theirs to take or the rules don't allow it. */
   act(seat: PlayerId, action: Action): Acted {
     if (this.over) return { ok: false, error: 'The game is over.' };
-    if (action.player !== seat) return { ok: false, error: 'That is another player’s action.' };
+    // CR 723.5: who controls a player decides for them, and they don't. CR 723.6: but anyone may concede, and only for themself.
+    if (action.type === 'concede' ? action.player !== seat : decidesFor(this.now, action.player) !== seat) return { ok: false, error: action.player === seat ? 'Another player decides for you this turn.' : 'That is another player’s action.' };
     if ((action.type === 'manual' || action.type === 'activate_manual') && !this.opts.manual) return { ok: false, error: 'Changing the game by hand isn’t allowed in this match.' };
     const done = this.opts.fast ? this.applyFast(action) : this.applyCopy(action);
     if (!done.ok) return done;
@@ -150,6 +157,11 @@ export class Match {
     if (this.now.turn !== this.turnStart.turn) this.turnStart = { turn: this.now.turn, at: this.log.length };
     else if (this.opts.turnLimit && this.log.length - this.turnStart.at > this.opts.turnLimit && !this.now.over) this.callOff({ winner: null, by: 'stalled' });
     return done;
+  }
+
+  /** Takes an action out of a log again, for whoever took it. */
+  redo(action: Action): Acted {
+    return this.act(action.type === 'concede' ? action.player : decidesFor(this.now, action.player), action);
   }
 
   /** Ends the match without the game having ended: a time limit, players gone, a draw agreed. */
@@ -197,7 +209,7 @@ export class Match {
   static replay(setup: MatchSetup, opts: MatchOptions, log: readonly Action[]): Match {
     const m = new Match(setup, opts);
     for (const a of log) {
-      const r = m.act(a.player, a);
+      const r = m.redo(a);
       if (!r.ok) throw new Error(`action ${m.log.length + 1} of the log no longer applies: ${r.error}`);
     }
     return m;

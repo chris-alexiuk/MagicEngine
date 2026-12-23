@@ -96,7 +96,7 @@ export function commanderProblem(c: CardDef): string | null {
   return 'Only a legendary creature (or a card that says it can be your commander) can be your commander.';
 }
 
-type PairKind = { kind: 'partner' } | { kind: 'partner_with'; other: string } | { kind: 'partner_kind'; what: string } | { kind: 'friends_forever' } | { kind: 'choose_background' } | { kind: 'background' } | { kind: 'doctors_companion' } | { kind: 'doctor' };
+type PairKind = { kind: 'partner' } | { kind: 'partner_with'; other: string } | { kind: 'partner_kind'; what: string } | { kind: 'choose_background' } | { kind: 'background' } | { kind: 'doctors_companion' } | { kind: 'doctor' };
 
 function pairKinds(c: CardDef): PairKind[] {
   const text = oracleOf(c);
@@ -108,7 +108,8 @@ function pairKinds(c: CardDef): PairKind[] {
     if ((m = /^Partner with (.+)$/i.exec(l))) out.push({ kind: 'partner_with', other: m[1]!.trim() });
     else if ((m = /^Partner\s*[—-]\s*(.+)$/i.exec(l))) out.push({ kind: 'partner_kind', what: m[1]!.trim().toLowerCase() });
     else if (/^Partner$/i.test(l)) out.push({ kind: 'partner' });
-    else if (/^Friends forever$/i.test(l)) out.push({ kind: 'friends_forever' });
+    // ("Partner—Friends forever" is how the cards that said "Friends forever" are worded now.)
+    else if (/^Friends forever$/i.test(l)) out.push({ kind: 'partner_kind', what: 'friends forever' });
     else if (/^Choose a Background$/i.test(l)) out.push({ kind: 'choose_background' });
     else if (/^Doctor['’]s companion$/i.test(l)) out.push({ kind: 'doctors_companion' });
   }
@@ -123,7 +124,6 @@ export function pairProblem(a: CardDef, b: CardDef): string | null {
   const kb = pairKinds(b);
   const has = (ks: PairKind[], k: PairKind['kind']) => ks.some((x) => x.kind === k);
   if (has(ka, 'partner') && has(kb, 'partner')) return null;
-  if (has(ka, 'friends_forever') && has(kb, 'friends_forever')) return null;
   const withA = ka.find((x): x is Extract<PairKind, { kind: 'partner_with' }> => x.kind === 'partner_with');
   const withB = kb.find((x): x is Extract<PairKind, { kind: 'partner_with' }> => x.kind === 'partner_with');
   if (withA && withB && withA.other.toLowerCase() === b.name.toLowerCase() && withB.other.toLowerCase() === a.name.toLowerCase()) return null;

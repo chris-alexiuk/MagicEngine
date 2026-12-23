@@ -21,6 +21,8 @@ import { addLore, sagaDone } from './sagas.js';
 import { collectTriggers, stackTriggers, triggerContext } from './triggers.js';
 import type { ChoiceAnswer, GameEvent, GameObject, GameState, ManaColor, PlayerId, RestrictedMana, Step, StackEntry } from './types.js';
 import { STEPS } from './types.js';
+import { apnap } from './resolve.js';
+import { controlAsTurnBegins } from './control-player.js';
 import { drawCard, faceOf, livePlayers, moveObject, nameOf, nextPlayer, obj, pairedPartner, setTapped, zoneList } from './zones.js';
 
 // ---------------------------------------------------------------------------
@@ -359,6 +361,8 @@ function extraPhaseStep(g: GameState, next: Step | null): Step | null {
  * skips straight to the cleanup step, where whatever triggered meanwhile goes on the stack (CR 723.2, 514.3a).
  */
 function endTheTurn(g: GameState, events: GameEvent[]): void {
+  // CR 724.2: Mandate of Peace ends the combat phase the same way.
+  const onlyCombat = g.endTurn === 'combat';
   delete g.endTurn;
   for (const e of [...g.stack].reverse()) {
     if (e.kind !== 'spell') continue;
@@ -373,6 +377,14 @@ function endTheTurn(g: GameState, events: GameEvent[]): void {
   g.passed = [];
   checkStateBasedActions(g, events);
   if (g.over) return;
+  if (onlyCombat) {
+    // CR 724.2d–f: "until end of combat" effects end, the end of combat step is skipped, and the next phase begins; what
+    // triggered meanwhile goes on the stack there.
+    collectTriggers(g, events);
+    g.step = 'end_of_combat';
+    endStep(g, events);
+    return;
+  }
   g.combat = null;
   delete g.inExtra;
   delete g.extraPhases;
@@ -472,6 +484,21 @@ function takeSkip(g: GameState, kind: 'untap' | 'draw' | 'combat'): boolean {
   return true;
 }
 
+/** The draw step's draws still to come (CR 504.1), one at a time. True if a player is being asked whether to dredge instead (CR 702.52a). */
+export function drawStepDraws(g: GameState, events: GameEvent[]): boolean {
+  while (g.drawStep?.length) {
+    const player = g.drawStep.shift()!;
+    const dredge = dredgeOptions(g, player);
+    if (dredge.length) {
+      g.pending = { kind: 'dredge', player, candidates: dredge };
+      return true;
+    }
+    drawCard(g, player, events);
+  }
+  delete g.drawStep;
+  return false;
+}
+
 export function beginTurn(g: GameState, player: PlayerId, events: GameEvent[]): void {
   delete g.extraPhases;
   delete g.inExtra;
@@ -484,6 +511,7 @@ export function beginTurn(g: GameState, player: PlayerId, events: GameEvent[]): 
   turnHistory(g);
   g.turn++;
   g.active = player;
+  controlAsTurnBegins(g, player);
   g.players[player]!.turnsBegun = (g.players[player]!.turnsBegun ?? 0) + 1;
   // False Peace: "skips all combat phases of their next turn" — this one.
   const skips = g.players[player]!.skipNext;
@@ -498,13 +526,14 @@ export function beginTurn(g: GameState, player: PlayerId, events: GameEvent[]): 
   prunePermissions(g);
   // "until your next turn" effects end as that turn begins.
   if (g.effects.some((e) => e.untilTurnOf === player)) g.effects = g.effects.filter((e) => e.untilTurnOf !== player);
+  endStanding(g, (s) => s.untilTurnOf === player);
   if (g.prevention.some((p) => p.untilTurnOf === player)) g.prevention = g.prevention.filter((p) => p.untilTurnOf !== player);
   if (g.turnTriggers?.some((t) => t.untilTurnOf === player)) g.turnTriggers = g.turnTriggers.filter((t) => t.untilTurnOf !== player);
   // CR 701.15a: goad lasts until the goading player's next turn.
   for (const id of g.zones.battlefield) {
     const o = g.objects[id]!;
     if (o.goadedBy?.includes(player)) {
-      o.goadedBy = o.goadedBy.filter((p) => p !== player);
+      o.goadedBy = o.goadedBy.filter((p) => p !== player || o.goadedForGood?.includes(p));
       if (!o.goadedBy.length) delete o.goadedBy;
     }
   }
@@ -563,14 +592,11 @@ export function beginStep(g: GameState, step: Step, events: GameEvent[]): void {
       // CR 504.1: the active player draws a card — unless they skip it (CR 614.10: "Skip your draw step" is
       // "instead of drawing, do nothing"; the step still happens for priority).
       if (!skip && !playerRule(g, g.active, 'skip_draw') && !takeSkip(g, 'draw')) {
-        // CR 702.52a: the player may dredge instead.
-        const dredge = dredgeOptions(g, g.active);
-        if (dredge.length) {
-          g.pending = { kind: 'dredge', player: g.active, candidates: dredge };
-          return;
-        }
-        drawCard(g, g.active, events);
+        g.drawStep = [g.active];
       }
+      // Teferi, Who Slows the Sunset's emblem: "You draw a card during each opponent's draw step."
+      for (const p of apnap(g)) for (let n = p === g.active ? 0 : playerRule(g, p, 'draw_during_others'); n > 0; n--) (g.drawStep ??= []).push(p);
+      if (drawStepDraws(g, events)) return;
       break;
     }
     case 'main1':
@@ -741,7 +767,17 @@ function turnEffectsEnd(g: GameState, events: GameEvent[]): void {
   g.effects = g.effects.filter((e) => e.until !== 'eot' && !(e.throughTurn !== undefined && e.throughTurn <= g.turn) && (e.filter || e.objects.some((r) => g.objects[r.id]?.zcc === r.zcc)));
   // CR 514.2: "this turn" prevention ends; "until your next turn" lasts on.
   g.prevention = g.prevention.filter((p) => p.untilTurnOf !== undefined);
+  endStanding(g, (s) => s.until === 'eot' || (s.throughTurn !== undefined && s.throughTurn <= g.turn));
   applyControlEffects(g, events);
+}
+
+/** The rules in force for a while (effect `standing_rule`) whose time is up are gone. */
+function endStanding(g: GameState, over: (s: NonNullable<GameObject['stands']>) => boolean): void {
+  const done = g.zones.command.filter((id) => g.objects[id]?.stands && over(g.objects[id]!.stands!));
+  if (!done.length) return;
+  g.zones.command = g.zones.command.filter((id) => !done.includes(id));
+  for (const id of done) delete g.objects[id];
+  g.clock++;
 }
 
 // ---------------------------------------------------------------------------

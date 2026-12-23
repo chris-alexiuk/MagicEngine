@@ -1,5 +1,5 @@
 import type { AddManaEffect, AmountExpr, ConditionNode, EffectNode, FaceDef, ManaSpend, ObjectFilter, Ref, RuleFlag, TargetSpec } from '@mtg/schema';
-import { COUNTED_FIELDS, COUNTER_LASTING, DOABLE, LASTING_EFFECTS, SUBTYPES, type Duration } from '@mtg/schema';
+import { COUNTED_FIELDS, COUNTER_LASTING, DOABLE, LASTING_EFFECTS, STANDING_STATICS, SUBTYPES, type Duration } from '@mtg/schema';
 import { parseManaProduction } from '../rules/mana.js';
 import { attempt, bindTargetsX, type Binder } from './binder.js';
 import { bindX, parseCount, parseForEach, scaleBy } from './amounts.js';
@@ -11,6 +11,7 @@ import { quotedLivePT, setAsideQuotes } from './quoted.js';
 import { ACTION_DEFINITIONS, RULES_ACTIONS } from '../action-definitions.js';
 import { GETS_DESIGNATION } from '../designations.js';
 import { addTokenText, parseTokenPhrase } from './tokens.js';
+import { readWhole } from './whole.js';
 import { COLOR_WORDS, isCreatureType, parseAmount, parsePT, subtypeOf, TYPE_NOUNS } from './words.js';
 
 /**
@@ -42,6 +43,8 @@ const WHOLE_TEXTS: [RegExp, EffectNode[]][] = [
 
 export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   for (const [re, effects] of WHOLE_TEXTS) if (re.test(text.trim())) return structuredClone(effects);
+  const whole = readWhole(text, b);
+  if (whole) return whole;
   // CR 701.23: Cranial Extraction: "Choose a nonland card name. Search target player's graveyard, hand, and library for all
   // cards with that name and exile them. Then that player shuffles."; Surgical Extraction: "Choose target card in a graveyard
   // other than a basic land card. Search its owner's …"; Eradicate: "Exile target nonblack creature. Search its controller's
@@ -2913,6 +2916,13 @@ const EQUAL_TO: [RegExp, (m: RegExpExecArray) => [string, string]][] = [
 /** Numbers the game counts: "for each …", "equal to …" (CR 608.2h: counted as the effect happens). */
 type InnerParse = (s: string, b: Binder) => EffectNode[] | null;
 
+/** "a nonland card name", "a land card name": the cards whose names may be chosen (CR 201.3). */
+export function cardNameKind(word: string | undefined): ObjectFilter | undefined {
+  if (!word) return undefined;
+  const type = capitalise(word.replace(/^non/, ''));
+  return word.startsWith('non') ? { notTypes: [type] } : { types: [type] };
+}
+
 /** What "can't cast" covers (CR 101.2): "noncreature spells", "spells during combat", "more than one spell each turn". */
 export interface CastBan {
   filter?: ObjectFilter;
@@ -3159,7 +3169,7 @@ function parseSentence(s: string, b: Binder): EffectNode[] | null {
   const before = b.clone();
   const read = parseSentenceAsWritten(s, b);
   if (read) return read;
-  for (const modifier of [parseLasting, parseSomeNumber, parseConditional]) {
+  for (const modifier of [parseLasting, parseStanding, parseSomeNumber, parseConditional]) {
     // (What a failed reading left behind isn't carried over.)
     const fresh = before.clone();
     const modified = modifier(s, fresh);
@@ -3286,6 +3296,37 @@ function parseLasting(s: string, b: Binder): EffectNode[] | null {
     ? parseSentenceAsWritten(`Until end of turn, ${head![2]}`, b)
     : (attempt(b, (b) => parseSentenceAsWritten(`${s.slice(0, tail.index)} until end of turn`, b)) ?? parseSentenceAsWritten(`${s.slice(0, tail.index)} this turn`, b));
   return effects && lastsAsSaid(effects, said) ? effects : null;
+}
+
+/**
+ * A static ability in force for a while: "Until your next turn, instant and sorcery spells you cast cost {1} less to
+ * cast." (Ral, Leyline Prodigy); "Your opponents can't cast spells this turn." (Revel in Silence); "If a card would be put
+ * into your graveyard from anywhere this turn, exile that card instead." (Yawgmoth's Will). The sentence without its
+ * duration is read as the static ability in those words, of a kind that changes the rules and not objects (schema
+ * STANDING_STATICS) — and that isn't about its source, which this isn't on.
+ */
+function parseStanding(s: string, b: Binder): EffectNode[] | null {
+  const head = /^(Until end of turn|Until your next turn|Until the end of your next turn), (.+)$/.exec(s);
+  const tail = head ? null : /^(.+?) (this turn|until end of turn|until your next turn|until the end of your next turn)(, .+)?$/.exec(s);
+  if (!b.env.parseAbilities || (!head && !tail)) return null;
+  // Autumn's Veil: "[…] this turn, and [creatures you control can't be the targets of …] this turn." — two of them.
+  const two = /^(.+ this turn), and (.+ this turn)$/.exec(s);
+  if (two) {
+    const one = parseStanding(two[1]!, b);
+    const other = one ? parseStanding(capitalise(two[2]!), b) : null;
+    return one && other ? [...one, ...other] : null;
+  }
+  const words = (head?.[1] ?? tail![2]!).toLowerCase();
+  const until: Duration = words === 'until your next turn' ? 'your_next_turn' : words === 'until the end of your next turn' ? 'end_of_your_next_turn' : 'eot';
+  const rule = head ? head[2]! : `${tail![1]}${tail![3] ?? ''}`;
+  if (/~|\bthis (?:turn|creature|artifact|enchantment|land|permanent|spell|card)\b|\btarget\b|\bthat (?:player|creature|permanent|card's|spell)\b|\bX\b|\bchosen\b/.test(rule)) return null;
+  const read = b.env.parseAbilities(`${capitalise(rule)}.`, b.env.cardName, 'Enchantment');
+  if (read.unparsed.length || read.manualKeywords.length || read.keywords.length || !read.abilities.length) return null;
+  // Autumn's Veil: "creatures you control can't be the targets of blue or black spells" — that changes no object's
+  // characteristics either, only what may be targeted (CR 611.2c): creatures that come later too.
+  const targeting = (e: EffectNode) => e.type === 'continuous' && Object.keys(e).every((k) => ['type', 'affected', 'keywords'].includes(k)) && ((e.keywords ?? []) as { id: string }[]).every((k) => /^untargetable/.test(k.id));
+  if (!read.abilities.every((a) => a.kind === 'static' && (STANDING_STATICS.includes((a as { effect: EffectNode }).effect.type) || targeting((a as { effect: EffectNode }).effect)))) return null;
+  return [{ type: 'standing_rule', until, abilities: read.abilities, text: `${s}.` }];
 }
 
 /** A duration at the end of a sentence or clause, besides "until end of turn". */
@@ -4339,6 +4380,12 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
   if (chooseValue) {
     if (chooseValue[1] === 'color') b.choseColor = true;
     return [{ type: 'choose_value', choice: chooseValue[1] === 'color' ? 'color' : 'creature_type' }];
+  }
+  // Petrified Hamlet: "When this land enters, choose a land card name." — "the chosen name" afterwards (CR 201.3).
+  const chooseName = /^[Cc]hoose a ((?:non)?(?:land|creature|artifact) )?card name$/.exec(s);
+  if (chooseName && !/\b(?:Instant|Sorcery)\b/.test(b.env.typeLine)) {
+    const filter = cardNameKind(chooseName[1]?.trim());
+    return [{ type: 'choose_value', choice: 'card_name', ...(filter ? { filter } : {}) }];
   }
   // CR 701.24a: "Shuffle.", "That player shuffles.", "then shuffle" (after a draw).
   if (/^(?:Then )?[Ss]huffle(?: your library)?$/.test(s)) return [{ type: 'shuffle', who: { ref: 'you' } }];
@@ -6913,13 +6960,7 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
   if (adapt) {
     const amount = parseAmount(adapt[1]!);
     if (amount === null || amount === undefined) return null;
-    return [
-      {
-        type: 'if',
-        cond: { type: 'counters', of: { ref: 'self' }, counter: '+1/+1', max: 0 },
-        effects: [{ type: 'add_counters', what: { ref: 'self' }, counter: '+1/+1', amount }],
-      },
-    ];
+    return [{ type: 'adapt', amount }];
   }
   // CR 701.44a: "~ explores", "target creature you control explores".
   // Over the Edge: "Target creature you control explores, then it explores again."

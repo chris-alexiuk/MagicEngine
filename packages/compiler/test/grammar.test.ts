@@ -287,7 +287,7 @@ describe('effects, slice 3', () => {
 
   it('keyword actions: adapt (CR 701.46a), explore (CR 701.44a), the monarch (CR 725)', () => {
     expect(one('{2}{G}: Adapt 2.', 'Creature — Mutant')).toMatchObject({
-      effects: [{ type: 'if', cond: { type: 'counters', counter: '+1/+1', max: 0 }, effects: [{ type: 'add_counters', amount: 2 }] }],
+      effects: [{ type: 'adapt', amount: 2 }],
     });
     expect(one('When this creature enters, it explores.', 'Creature — Merfolk')).toMatchObject({ effects: [{ type: 'explore', what: { ref: 'self' } }] });
     expect(one('When this creature enters, you become the monarch.', 'Creature — Human')).toMatchObject({ effects: [{ type: 'become_monarch', who: { ref: 'you' } }] });
@@ -1274,7 +1274,7 @@ describe('card names, targets for each opponent (slices 89–92)', () => {
   it('reads them', () => {
     const needle = parse("As this artifact enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.", 'Artifact', 'Needle');
     expect(needle.abilities[0]).toMatchObject({ effect: { type: 'as_enters', choice: 'card_name' } });
-    expect(needle.abilities[1]).toMatchObject({ effect: { affected: { ref: 'all', filter: { chosenName: true } }, rules: ['cant_activate_nonmana'] } });
+    expect(needle.abilities[1]).toMatchObject({ effect: { type: 'cast_prohibition', who: 'each', activate: { filter: { chosenName: true }, nonMana: true } } });
     const mage = parse("As this creature enters, choose a nonland card name.\nSpells with the chosen name can't be cast.", 'Creature — Human Wizard', 'Mage');
     expect(mage.abilities[0]).toMatchObject({ effect: { choice: 'card_name', filter: { notTypes: ['Land'] } } });
     expect(mage.abilities[1]).toMatchObject({ effect: { type: 'cast_prohibition', who: 'each', filter: { chosenName: true } } });

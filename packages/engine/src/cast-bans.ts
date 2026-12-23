@@ -1,6 +1,7 @@
 import type { CastProhibitionNode, FaceDef, ObjectFilter, StaticAbility } from '@mtg/schema';
 import { matchesFilter, objectAbilities, staticConditionHolds, staticsOf } from './characteristics.js';
 import { castMatches, casts } from './history.js';
+import { bindFilter } from './resolve.js';
 import type { GameObject, GameState, PlayerId } from './types.js';
 import { abilitySources, nameOf } from './zones.js';
 
@@ -47,7 +48,9 @@ export function castProhibition(g: GameState, player: PlayerId, face: FaceDef, s
     if (e.during === 'combat' && !COMBAT_STEPS.includes(g.step)) continue;
     if (e.during === 'others_turns' && g.active === player) continue;
     if (e.fromZones && !(e.fromZones as string[]).includes(spell.zone)) continue;
-    if (!matches(e.filter, source.controller, source)) continue;
+    // Lavinia, Azorius Renegade: "… with mana value greater than the number of lands that player controls" — the caster's.
+    const filter = e.filter && JSON.stringify(e.filter).includes('"each_player"') ? bindFilter({ g, controller: source.controller, source, events: [], targets: [], x: 0, memo: {}, eachPlayer: player }, e.filter) : e.filter;
+    if (!matches(filter, source.controller, source)) continue;
     if (e.maxPerTurn !== undefined) {
       // Rule of Law: the spells of that kind the player has cast this turn, as they were cast — a copy that was cast
       // is one of them, gone though it is.

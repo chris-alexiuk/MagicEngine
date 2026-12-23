@@ -13,7 +13,7 @@ export function describeReplay(r: Finished, pool: DeckPool, cards: Cards): strin
   let n = 0;
   for (const a of r.log ?? []) {
     const before = m.state;
-    const done = m.act(a.player, a);
+    const done = m.redo(a);
     if (!done.ok) {
       out.push(`(From here on the game no longer replays: ${done.error} The cards or the engine have changed since it was played.)`);
       break;

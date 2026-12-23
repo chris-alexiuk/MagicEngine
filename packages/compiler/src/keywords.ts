@@ -159,6 +159,8 @@ export class KeywordRegistry {
       switch (spec.param) {
         case 'none':
           if (arg === '') return { id: spec.id };
+          // CR 702.124: "Partner—Friends forever", "Partner—Survivors": two commanders with the same kind of partner.
+          if (spec.id === 'partner' && emDash) return { id: 'partner', text: arg };
           break;
         case 'number':
           if (/^(\d+|X)$/.test(arg)) return arg === 'X' ? { id: spec.id, text: 'X' } : { id: spec.id, n: Number(arg) };

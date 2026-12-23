@@ -5,6 +5,7 @@ import {
   choicePrompts,
   costPromptOpen,
   costPrompts,
+  decidesFor,
   defaultChoiceAtX,
   legalActions,
   parseManaCost,
@@ -74,13 +75,23 @@ export function replyProblem(q: Question, reply: unknown): string | null {
  * `brief`: options said in as few words as will do (actionLabel).
  */
 export function* decide(g: GameState, player: PlayerId, listed: readonly Action[] = g.pending ? [] : legalActions(g, player), brief = false): Asking {
+  // CR 723.5: for a player they control this turn.
+  const named = decidesFor(g, player) === player ? '' : `You decide for ${g.players[player]!.name} this turn. `;
   if (g.pending) {
-    const answer = yield* answerPending(g, g.pending);
+    const answer = yield* saying(named, answerPending(g, g.pending));
     return { type: 'choose', player: g.pending.player, answer };
   }
   const menu = priorityMenu(g, player, listed, brief);
-  const [at] = yield { kind: 'act', text: 'You have priority. What do you do?', options: menu.map((m) => m.text), min: 1, max: 1 };
-  return yield* fillIn(g, menu[at!]!.action);
+  const [at] = yield { kind: 'act', text: named ? `${named}They have priority. What do they do?` : 'You have priority. What do you do?', options: menu.map((m) => m.text), min: 1, max: 1 };
+  return yield* saying(named, fillIn(g, menu[at!]!.action));
+}
+
+/** The same questions, with something said before each. */
+function* saying<T>(first: string, asking: Generator<Question, T, Reply>): Generator<Question, T, Reply> {
+  if (!first) return yield* asking;
+  let next = asking.next();
+  while (!next.done) next = asking.next(yield { ...next.value, text: first + next.value.text });
+  return next.value;
 }
 
 /** What can be done with priority, as it is offered: the engine's list, with kicked casts, each said in words. */

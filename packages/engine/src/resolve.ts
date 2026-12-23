@@ -63,7 +63,7 @@ export function refEntries(ctx: EffectContext, ref: Ref): StackEntry[] {
   const abilityEntry = (id: string) => g.stack.filter((s) => s.kind === 'ability' && s.id === id);
   switch (ref.ref) {
     case 'target':
-      return (ctx.targets[ref.index] ?? []).flatMap((t) => (t.kind === 'ability' ? abilityEntry(t.entry) : t.kind === 'object' ? spellEntry(t.id, t.zcc) : []));
+      return (ctx.targets[ref.index] ?? []).flatMap((t) => (t.kind === 'ability' ? abilityEntry(t.entry) : t.kind === 'object' ? spellEntry(t.id, ctx.resolution?.found?.[t.id] ?? t.zcc) : []));
     case 'trigger_object': {
       if (ctx.trigger?.entry) return abilityEntry(ctx.trigger.entry);
       const r = ctx.trigger?.object;
@@ -194,6 +194,8 @@ export function refObjects(ctx: EffectContext, ref: Ref): GameObject[] {
       return (ctx.resolution?.moves ?? [])
         .filter((m) => m.effect === 'discard' && m.from === 'hand')
         .flatMap((m) => (g.objects[m.id] && g.objects[m.id]!.zone === m.to ? [g.objects[m.id]!] : []));
+    case 'countered_source':
+      return (ctx.resolution?.counteredSources ?? []).flatMap((r) => (g.objects[r.id]?.zcc === r.zcc && g.objects[r.id]!.zone === 'battlefield' ? [g.objects[r.id]!] : []));
     case 'convoked': {
       // CR 702.51c: the creatures that convoked the spell (or the spell this permanent was) — as they are now.
       const src = ctx.source;
@@ -212,6 +214,13 @@ export function refObjects(ctx: EffectContext, ref: Ref): GameObject[] {
     default:
       return [];
   }
+}
+
+/** Wheel of Misfortune: whether this player chose the highest of the numbers, or one that isn't the lowest. */
+function choseNumber(ctx: EffectContext, p: PlayerId, which: 'highest' | 'not_lowest'): boolean {
+  const all = ctx.resolution?.numbers ?? {};
+  const mine = all[p];
+  return mine !== undefined && (which === 'highest' ? mine === Math.max(...Object.values(all)) : mine > Math.min(...Object.values(all)));
 }
 
 /** The players a reference means. */
@@ -234,6 +243,8 @@ export function refPlayers(ctx: EffectContext, ref: Ref): PlayerId[] {
           (!ref.lostLife || lifeChange(g, p, -1, false, unrecorded(ctx.events)) > 0) &&
           // Liliana, Waker of the Dead: "Each opponent who can't [discard a card] loses 3 life."
           (!ref.discardedNone || (ctx.resolution?.discarded?.[p] ?? 0) === 0) &&
+          // Wheel of Misfortune: "each player who chose that number", "each player who didn't choose the lowest number".
+          (!ref.chose || choseNumber(ctx, p, ref.chose)) &&
           // Thornbow Archer: "each opponent who doesn't control an Elf".
           (!ref.controlsNone || controlledCount(ctx, p, ref.controlsNone as ObjectFilter) === 0) &&
           (ref.poisonAtLeast === undefined || g.players[p]!.poison >= ref.poisonAtLeast) &&
@@ -339,7 +350,7 @@ export function refRecipients(ctx: EffectContext, ref: Ref): DamageRecipient[] {
 }
 
 /** Amount kinds the engine counts (schema CORE_NODES.amounts). */
-export const AMOUNT_KINDS: readonly string[] = ['count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'greatest', 'discarded_this_way', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured'];
+export const AMOUNT_KINDS: readonly string[] = ['count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'greatest', 'discarded_this_way', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen'];
 
 /** The objects a reference meant, with the zone-change count it meant them at (for last-known information). */
 function refRefs(ctx: EffectContext, ref: Ref): { id: ObjectId; zcc: number }[] {
@@ -622,6 +633,10 @@ function count(ctx: EffectContext, e: AmountExpr): number {
     }
     case 'excess_this_way':
       return ctx.resolution?.excess ?? 0;
+    case 'accepted_this_way':
+      return ctx.resolution?.accepted ?? 0;
+    case 'highest_chosen':
+      return Math.max(0, ...Object.values(ctx.resolution?.numbers ?? {}));
     case 'distinct_names': {
       // All-Fates Scroll: "the number of differently named lands you control" (a face-down permanent has no name, CR 708.2).
       const f = e.filter as ObjectFilter;

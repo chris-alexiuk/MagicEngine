@@ -810,6 +810,10 @@ export function runManaAbility(
     counts[counted] = (counts[counted] ?? 0) + 1;
   }
   const queue = [...ability.effects];
+  // Damping Sphere: "If a land is tapped for two or more mana, it produces {C} instead of any other type and amount."
+  const ps = g.players[player]!;
+  const damped = ability.cost.tap && o.zone === 'battlefield' && hasType(g, o, 'Land') && staticsOf(g, 'lands_make_colorless').length > 0;
+  const had = damped ? { pool: { ...ps.pool }, restricted: ps.restricted } : null;
   // CR 106.12b: "it produces three times as much of that mana instead" — for an ability tapping the permanent.
   const times = ability.cost.tap && o.zone === 'battlefield' ? manaMultiplier(g, player, o) : 1;
   while (queue.length) {
@@ -819,6 +823,17 @@ export function runManaAbility(
     // "{T}: Add {G}. If you control another Mutant, you gain 1 life." — an "if" expands in place.
     if (typeof ok === 'object' && 'expand' in ok) queue.unshift(...ok.expand);
     else if (ok !== true) throw new RulesError(e.type === 'add_mana' ? 'Choose which mana to add.' : 'That mana ability can’t be resolved automatically.');
+  }
+  if (had) {
+    const made = events.slice(before).flatMap((ev) => (ev.type === 'mana_added' ? ev.mana : []));
+    if (made.length >= 2) {
+      // (Twice as much of that mana, where another effect says so: the {C}, twice — its controller's better order, CR 616.1.)
+      const n = times > 1 && made.length / times >= 2 ? times : 1;
+      ps.pool = { ...had.pool, C: had.pool.C + n };
+      if (had.restricted) ps.restricted = had.restricted;
+      else delete ps.restricted;
+      events.splice(before, events.length - before, ...events.slice(before).filter((ev) => ev.type !== 'mana_added'), { type: 'mana_added', player, source: o.id, mana: Array.from({ length: n }, () => 'C' as ManaColor) });
+    }
   }
   // CR 106.12a / 605.1b: "Whenever … is tapped for mana" — triggered mana abilities, resolved now too.
   if (ability.cost.tap) {

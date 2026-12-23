@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { apply, legalActions, stateFromView, UNKNOWN_CARD, type Action, type PlayerId } from '@mtg/engine';
 import { CARDS, give, makeCard } from '../../engine/test/helpers.js';
 import { createBot } from '../../engine/scripts/lib/bot.js';
-import { LoopWatch, Match, type MatchOptions, type MatchSetup } from '../src/index.js';
+import { decide, describeGame, LoopWatch, Match, Table, type MatchOptions, type MatchSetup, type Question } from '../src/index.js';
 
 const basalt = makeCard({ name: 'Basalt', type_line: 'Artifact', mana_cost: '{3}', oracle_text: "Basalt doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap Basalt." });
 const maker = makeCard({ name: 'Maker', type_line: 'Artifact', mana_cost: '{1}', oracle_text: '{0}: Create a 1/1 red Goblin creature token.\nSacrifice a creature: Each opponent loses 1 life.' });
@@ -30,10 +30,10 @@ function play(m: Match, actions: number, seed = 1): void {
     let action: Action;
     if (a) action = { type: 'choose', ...a } as Action;
     else {
-      const list = m.legal(m.decider!);
+      const list = m.legal(m.acting!);
       action = list[Math.floor(rnd() * list.length)]!;
     }
-    const r = m.act(action.player, action);
+    const r = m.redo(action);
     if (!r.ok) throw new Error(r.error);
   }
 }
@@ -167,13 +167,66 @@ describe('what a seat is told', () => {
   });
 });
 
+describe('a player controlled by another (CR 723)', () => {
+  const controlled = (): Match => {
+    const m = keepAll(new Match(setup(5, 3), opts));
+    toMain(m, 'a');
+    m.state.controlNext = [{ player: 'b', by: 'c' }];
+    toMain2(m, 'b');
+    return m;
+  };
+  /** (As toMain, whoever decides for whom.) */
+  const toMain2 = (m: Match, seat: PlayerId): void => {
+    for (let i = 0; i < 400 && !(m.state.priority === seat && m.state.active === seat && m.state.step === 'main1' && !m.state.pending); i++) {
+      const p = m.state.pending;
+      const player = m.acting!;
+      m.redo(!p ? { type: 'pass', player } : { type: 'choose', player, answer: p.kind === 'discard_to_hand_size' ? { kind: p.kind, objects: m.state.zones.hand[player]!.slice(0, p.count) } : { kind: 'declare_attackers', attacks: [] } } as Action);
+    }
+  };
+
+  it('acts by the one who controls them, and not by themself — but concedes for themself', () => {
+    const m = controlled();
+    expect([m.acting, m.decider]).toEqual(['b', 'c']);
+    const land = m.legal('b').find((a) => a.type === 'play_land')!;
+    expect(m.act('b', land)).toEqual({ ok: false, error: 'Another player decides for you this turn.' });
+    expect(m.act('a', land).ok).toBe(false);
+    expect(m.act('c', { type: 'concede', player: 'b' }).ok).toBe(false);
+    expect(m.act('c', land).ok).toBe(true);
+    expect(m.act('b', { type: 'concede', player: 'b' }).ok).toBe(true);
+    // The log plays back, whoever took what.
+    expect(m.log.at(-2)!.player).toBe('b');
+  });
+
+  it('is described to the one who decides, with their hand', () => {
+    const m = controlled();
+    const seen = stateFromView(m.view('c'));
+    expect(describeGame(seen, 'c')).toContain('You decide for B this turn. Their hand: ');
+    expect(describeGame(stateFromView(m.view('a')), 'a')).not.toContain('Their hand');
+    const asked = decide(seen, 'b', m.legal('b')).next().value as Question;
+    expect(asked.text).toBe('You decide for B this turn. They have priority. What do they do?');
+    expect(legalActions(seen, 'b')).toEqual(m.legal('b'));
+  });
+
+  it('is passed for by the stops of the one who decides, and by the dummy only if that is a dummy', () => {
+    const m = controlled();
+    const t = new Table(m.setup, opts, m);
+    t.absent.add('b');
+    t.advance(() => undefined);
+    expect([t.match.state.active, t.match.state.step, t.match.decider]).toEqual(['b', 'main1', 'c']);
+    t.absent.add('c');
+    t.advance(() => undefined);
+    expect(t.match.state.turn).toBeGreaterThan(m.setup.seats.length - 1);
+    expect(t.match.decider).toBe('a');
+  });
+});
+
 describe('repeating a loop', () => {
   /** The player does `round` as often as it takes for the watch to see it. */
   function twice(m: Match, watch: LoopWatch, round: () => Action[]): void {
     for (let i = 0; i < 2; i++) {
       for (const a of round()) {
         watch.note(m.state, a);
-        const r = m.act(a.player, a);
+        const r = m.redo(a);
         if (!r.ok) throw new Error(`${JSON.stringify(a)}: ${r.error}`);
       }
     }
@@ -204,7 +257,7 @@ describe('repeating a loop', () => {
     const watch = new LoopWatch();
     const go = (a: Action): void => {
       watch.note(m.state, a);
-      const r = m.act(a.player, a);
+      const r = m.redo(a);
       if (!r.ok) throw new Error(r.error);
     };
     for (let i = 0; i < 2; i++) {

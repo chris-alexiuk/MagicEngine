@@ -1,5 +1,5 @@
 import type { Color, CostModifierNode, FaceDef, StaticAbility } from '@mtg/schema';
-import { matchesFilter, objectAbilities, printedAbilities, gateOpen, lostAbilities, printedStatics, staticsOf } from './characteristics.js';
+import { matchesFilter, gateOpen, lostAbilities, printedStatics, staticConditionHolds, staticsOf } from './characteristics.js';
 import { evalCondition } from './conditions.js';
 import { castMatches, casts } from './history.js';
 import type { ManaCost } from './mana.js';
@@ -29,7 +29,7 @@ export function applyCostModifiers(g: GameState, player: PlayerId, spell: GameOb
   // "Face-down creature spells you cast cost {1} less to cast").
   const down = faceDownKindOf(face);
   const asCast: GameObject = down && !spell.faceDown ? { ...spell, zone: 'stack', faceDown: down } : spell;
-  const ctxFor = (controller: PlayerId, source: GameObject): EffectContext => ({ g, controller, source, events: [], targets: [], x: 0, memo: {} });
+  const ctxFor = (controller: PlayerId, source: GameObject): EffectContext => ({ g, controller, source, events: [], targets: [], x: 0, memo: {}, eachPlayer: player });
 
   // CR 113.6e: the spell's own ability works wherever it's cast from (including keywords like affinity, CR 702.41a).
   for (const a of printedStatics(face, 'cost_modifier')) {
@@ -114,4 +114,16 @@ export function applyCostModifiers(g: GameState, player: PlayerId, spell: GameOb
     }
     cost.generic = Math.max(0, cost.generic - n);
   }
+}
+
+/**
+ * CR 601.2f: Trinisphere: "each spell that would cost less than three mana to cast costs three mana to cast" — looked at once
+ * everything else has raised and lowered the cost; what's missing is generic mana, which convoke or delve can still pay.
+ */
+export function applyCostFloor(g: GameState, cost: ManaCost): void {
+  let floor = 0;
+  for (const [source, a] of staticsOf(g, 'spell_cost_floor')) if (staticConditionHolds(g, a.effect as never, source)) floor = Math.max(floor, Number(a.effect.amount));
+  if (!floor) return;
+  const total = cost.generic + Object.values(cost.specific).reduce((n, v) => n + (v ?? 0), 0) + cost.hybrid.length + cost.phyrexian.length;
+  if (total < floor) cost.generic += floor - total;
 }

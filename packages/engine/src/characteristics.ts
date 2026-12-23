@@ -141,20 +141,33 @@ const LAND_TYPES: readonly string[] = SUBTYPES.land;
  * Maskwood Nexus: "The same is true for creature spells you control and creature cards you own that aren't on the
  * battlefield." — every creature type, from a permanent's static ability (CR 604.1: it works in other zones' cards).
  */
-let elsewhereMemo: { g: GameState; key: string; players: Set<PlayerId> } | null = null;
-function everyCreatureTypeElsewhere(g: GameState, o: GameObject, c: Characteristics): void {
-  if (!c.types.includes('Creature')) return;
-  // Rare: which players control such a permanent, worked out once per state.
+let elsewhereMemo: { g: GameState; key: string; creatureTypes: Set<PlayerId>; artifacts: Set<PlayerId> } | null = null;
+/** The players whose cards and spells everywhere have more types: every creature type (Maskwood Nexus), artifact (Encroaching Mycosynth). */
+function elsewhere(g: GameState): { creatureTypes: Set<PlayerId>; artifacts: Set<PlayerId> } {
+  // Rare: worked out once per state.
   const key = `${g.clock}|${g.nextId}|${g.zones.battlefield.length}`;
-  if (elsewhereMemo?.g !== g || elsewhereMemo.key !== key) {
-    const players = new Set<PlayerId>();
-    for (const id of g.zones.battlefield) {
-      const src = g.objects[id]!;
-      if (printedStatics(faceOf(g, src), 'continuous').some((a) => Boolean((a.effect as ContinuousEffectNode).addTypes?.elsewhere))) players.add(src.controller);
+  if (elsewhereMemo?.g === g && elsewhereMemo.key === key) return elsewhereMemo;
+  const out = { g, key, creatureTypes: new Set<PlayerId>(), artifacts: new Set<PlayerId>() };
+  for (const id of g.zones.battlefield) {
+    const src = g.objects[id]!;
+    for (const a of printedStatics(faceOf(g, src), 'continuous')) {
+      const add = (a.effect as ContinuousEffectNode).addTypes;
+      if (!add?.elsewhere) continue;
+      if (add.allCreatureTypes) out.creatureTypes.add(src.controller);
+      if (add.types.includes('Artifact')) out.artifacts.add(src.controller);
     }
-    elsewhereMemo = { g, key, players };
   }
-  if (elsewhereMemo.players.has(o.zone === 'stack' ? o.controller : o.owner)) c.subtypes = [...new Set([...c.subtypes, ...CREATURE_TYPES])];
+  return (elsewhereMemo = out);
+}
+
+/** Off the battlefield: "permanent spells you control and nonland permanent cards you own" that are artifacts too (Encroaching Mycosynth). */
+function artifactElsewhere(g: GameState, o: GameObject, types: readonly string[]): boolean {
+  return !types.includes('Land') && types.some((t) => t === 'Creature' || t === 'Enchantment' || t === 'Planeswalker' || t === 'Battle') && elsewhere(g).artifacts.has(o.zone === 'stack' ? o.controller : o.owner);
+}
+
+function moreTypesElsewhere(g: GameState, o: GameObject, c: Characteristics): void {
+  if (!c.types.includes('Artifact') && artifactElsewhere(g, o, c.types)) c.types = [...c.types, 'Artifact'];
+  if (c.types.includes('Creature') && elsewhere(g).creatureTypes.has(o.zone === 'stack' ? o.controller : o.owner)) c.subtypes = [...new Set([...c.subtypes, ...CREATURE_TYPES])];
 }
 
 function printed(face: FaceDef): Characteristics {
@@ -358,7 +371,7 @@ function lostSets(g: GameState): { ids: Set<string>; retyped: Set<string> } {
     for (const a of printedStatics(faceOf(g, source), 'continuous')) {
       if (a.gate) continue;
       const e = a.effect as ContinuousEffectNode;
-      if (e.addTypes?.types?.length && !e.addTypes.elsewhere && !e.condition) adders.push({ source, e });
+      if (e.addTypes?.types?.length && !e.condition) adders.push({ source, e });
     }
   }
   const typedMemo = new Map<string, Characteristics>();
@@ -405,7 +418,7 @@ let conditionMemo: Map<ConditionalNode, Map<string, boolean>> | null = null;
 /** Counted amounts of static abilities, for the same duration. */
 let amountMemo: Map<object, Map<string, number>> | null = null;
 /** The continuous effects that might apply, for the same duration. */
-let effectsMemo: { g: GameState; layers: Layers } | null = null;
+let effectsMemo: { g: GameState; layers: Layers; honed: string[] } | null = null;
 
 /** A static ability's effect that may carry a condition. */
 type ConditionalNode = { condition?: ConditionNode };
@@ -801,13 +814,14 @@ function layered(g: GameState, o: GameObject): Characteristics {
       }
       for (const r of e.rules) c.rules.add(r);
     }
+    // Layer 4 before it: the types a permanent gives spells and cards everywhere.
+    moreTypesElsewhere(g, o, c);
     // Layer 6 on spells (CR 613.1f): "Instant and sorcery spells you control have lifelink" (Heartflame Duelist).
     // A keyword that's a triggered ability (cascade, ripple, storm) triggers once for each instance (CR 702.85c): Maelstrom
     // Nexus gives a spell with cascade a second one; Zhulodok's "Cascade, cascade." is two.
     const stacks = (k: KeywordInstance) => Boolean(k.abilities?.some((a) => a.kind === 'triggered'));
     for (const e of spellGrants(g)) if (e.applies(o, c)) for (const k of e.keywords ?? []) if (stacks(k) || !c.keywords.some((x) => x.id === k.id)) c.keywords.push(k);
     applyOwnCDA(g, o, c);
-    everyCreatureTypeElsewhere(g, o, c);
     // Effects locked to this spell (CR 611.2c) — "Target spell or permanent becomes white" (Purelace):
     // colors (layer 5) and abilities (layer 6). They end when it leaves the stack (CR 400.7).
     if (g.effects.length) {
@@ -821,7 +835,7 @@ function layered(g: GameState, o: GameObject): Characteristics {
   }
   if (o.zone !== 'battlefield') {
     applyOwnCDA(g, o, c);
-    everyCreatureTypeElsewhere(g, o, c);
+    moreTypesElsewhere(g, o, c);
     return withCounters(c, o);
   }
 
@@ -830,7 +844,11 @@ function layered(g: GameState, o: GameObject): Characteristics {
   if (!effectsMemo || effectsMemo.g !== g) {
     conditionMemo?.clear();
     amountMemo?.clear();
-    effectsMemo = { g, layers: inLayers([...staticEffects(g), ...resolvedEffects(g)].sort((a, b) => a.timestamp - b.timestamp)) };
+    effectsMemo = {
+      g,
+      layers: inLayers([...staticEffects(g), ...resolvedEffects(g)].sort((a, b) => a.timestamp - b.timestamp)),
+      honed: g.zones.battlefield.filter((id) => (g.objects[id]!.counters.hone ?? 0) > 0 && g.objects[id]!.attachedTo),
+    };
   }
   const { layers } = effectsMemo;
   // Necromancy: "it becomes an Aura" — its own ability's effect, from when it resolved (layer 4).
@@ -839,8 +857,18 @@ function layered(g: GameState, o: GameObject): Characteristics {
   // the Machines' "noncreature artifact" is a creature by layer 7b, and still gets its P/T there).
   const started = new Set<ActiveEffect>();
   // CR 613.1d: layer 4 — type-changing effects.
-  for (const e of layers.types) {
-    if (!e.types || !e.applies(o, c)) continue;
+  // CR 613.8: one that applies only once another has made the object what it asks for ("Vehicle creatures you control are the
+  // chosen creature type", and the Vehicle was crewed later) depends on that one, and waits for it.
+  const ordered = layers.types.filter((e) => e.types);
+  for (let i = 0; ordered.length; ) {
+    const e = ordered[i]!;
+    if (!e.applies(o, c)) {
+      if (++i >= ordered.length) break;
+      continue;
+    }
+    ordered.splice(i, 1);
+    i = 0;
+    if (!e.types) continue;
     started.add(e);
     if (e.types.lose) {
       const lose = e.types.lose;
@@ -956,6 +984,11 @@ function layered(g: GameState, o: GameObject): Characteristics {
   c.power += grantedPT[0];
   c.toughness += grantedPT[1];
   const out = withCounters(c, o);
+  // CR 122.1j: "A hone counter on an Equipment gives +1/+0 to any creature that Equipment is attached to."
+  for (const id of effectsMemo.honed) {
+    const e = g.objects[id]!;
+    if (e.attachedTo!.id === o.id && e.attachedTo!.zcc === o.zcc && faceOf(g, e).subtypes.includes('Equipment')) out.power += e.counters.hone!;
+  }
   // CR 613.4d: layer 7d — switching power and toughness, after counters (each switch undoes the last).
   for (const e of layers.switches) {
     if (!e.applies(o, out)) continue;
@@ -1031,7 +1064,7 @@ function withCounters(c: Characteristics, o: GameObject): Characteristics {
 
 /** Whether it has a card type now (CR 613.1d: type-changing effects included). */
 export function hasType(g: GameState, o: GameObject, type: string): boolean {
-  if (o.zone !== 'battlefield') return faceOf(g, o).types.includes(type);
+  if (o.zone !== 'battlefield') return faceOf(g, o).types.includes(type) || (type === 'Artifact' && artifactElsewhere(g, o, faceOf(g, o).types));
   return chars(g, o).types.includes(type);
 }
 
@@ -1398,8 +1431,10 @@ export function matchesFilter(
   if (f.differentName !== undefined && nameOf(g, o) === f.differentName) return false;
   if (f.otherThan && f.notObject === undefined && !((f.otherThan as { ref?: string }).ref === 'self' && ctx.source && ctx.source.id !== o.id)) return false;
   if (f.notObject !== undefined && f.notObject === o.id) return false;
+  if (f.among && !f.among.includes(o.id)) return false;
   if (f.chosenColor && !(ctx.source?.chosen?.color && c.colors.includes(ctx.source.chosen.color))) return false;
-  if (f.chosenName && !(ctx.source?.chosen?.cardName && g.cards[o.card]?.faces.some((x) => x.name === ctx.source!.chosen!.cardName) && !o.faceDown)) return false;
+  // (What it's called now: a copy has the name of what it copies, CR 707.2.)
+  if (f.chosenName && !(ctx.source?.chosen?.cardName && g.cards[(o.copyOf ?? o).card]?.faces.some((x) => x.name === ctx.source!.chosen!.cardName) && !o.faceDown)) return false;
   return true;
 }
 
@@ -1454,6 +1489,9 @@ function manaAbilitiesNow(g: GameState, o: GameObject): ActivatedAbility[] {
   if (!gone) for (const a of face.abilities) if (a.kind === 'activated' && a.mana && here(a) && gateOpen(g, o, a)) out.push(a);
   // Granted ones ("Creatures you control have "{T}: Add {G}."", CR 613.1f).
   if (o.zone === 'battlefield' && anyGrantedMana(g)) for (const a of keywordAbilities(chars(g, o).keywords)) if (a.kind === 'activated' && a.mana) out.push(a);
+  // Thran Portal: "Mana abilities of this land cost an additional 1 life to activate." (CR 601.2f, 602.2b)
+  const dearer = o.zone === 'battlefield' && !gone ? printedStatics(face, 'mana_ability_cost') : NO_STATICS;
+  if (dearer.length) return out.map((a) => ({ ...a, cost: { ...a.cost, other: [...(a.cost.other ?? []), ...dearer.map((s) => ({ type: 'pay_life', amount: Number(s.effect.life) }))] } }));
   return out;
 }
 

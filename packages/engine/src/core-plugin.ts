@@ -7,7 +7,7 @@ import { completeDungeon, currentRoom, dungeonChoices, enterDungeon, moveToRoom 
 import type { AbilityNode, AddManaEffect, Amount, AmountExpr, AsEntersNode, Color, CombatRules, ConditionNode, CopyExcept, EffectNode, FaceDef, KeywordInstance, MeldNode, ObjectFilter, PlayerRule, QuantityReplacementNode, Ref, RuleFlag, TriggerNode, TriggeredAbility, TargetsFilter } from '@mtg/schema';
 import { fitsTargets } from './targets-filter.js';
 import { CARD_TYPE_PLURALS, CORE_NODES, readQuality, splitQualities, SUBTYPES } from '@mtg/schema';
-import { queueAsEnters } from './as-enters.js';
+import { cardNames, queueAsEnters } from './as-enters.js';
 import { landsAllowed, playerRule } from './player-rules.js';
 import { applyLifeGain, lifeLoss, putPlayerCounters, replaceQuantity } from './quantities.js';
 import { abilityOfKeyword, bindQualityKeywords, chars, lkiStats, hasKeyword, hasRule, hasType, matchesFilter, power, toughness, objectAbilities, colorsAmong, isKeywordCounter, staticsOf } from './characteristics.js';
@@ -132,6 +132,16 @@ function searchHijack(g: GameState, player: PlayerId): { chooser?: PlayerId; exi
 function nextEndStepTurn(g: GameState, player: PlayerId): number {
   const before = g.active === player && g.step !== 'end' && g.step !== 'cleanup';
   return before ? g.turn : lastTurnOf(g, player, 'next_turn');
+}
+
+/** What an emblem, or a rule in force for a while, has in place of a card's face: a name, the words and the abilities. */
+function lineFace(name: string, node: EffectNode): FaceDef {
+  return { name, manaCost: '', typeLine: 'Emblem', supertypes: [], types: [], subtypes: [], oracle: String(node.text ?? ''), colors: [], keywords: [], abilities: structuredClone(node.abilities as AbilityNode[]), unparsed: [] };
+}
+
+/** "You may transform it", of something with no other face to show: nothing to ask. */
+function nothingToTurn(effects: EffectNode[], ctx: EffectContext): boolean {
+  return effects.length > 0 && effects.every((e) => e.type === 'transform' && refObjects(ctx, ref(e, 'what')).every((o) => (ctx.g.cards[o.card]?.faces.length ?? 0) < 2 || !['transform', 'modal_dfc'].includes(ctx.g.cards[o.card]!.layout)));
 }
 
 /** Discards a card, remembering what it was (Hellhole Rats: "equal to that card's mana value", CR 608.2h). */
@@ -664,6 +674,8 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
           then: () => {
             // Mizzix's Mastery: "For each card exiled this way, copy it …" — what this move exiled.
             if (to === 'exile' && ctx.g.objects[o.id]?.zone === 'exile') movedOnto.push({ id: o.id, zcc: ctx.g.objects[o.id]!.zcc });
+            // Apple of Eden: "exile those cards face down" — for whoever exiled them to look at (they were looked at already).
+            if (node.faceDown && to === 'exile' && ctx.g.objects[o.id]?.zone === 'exile') ctx.g.objects[o.id]!.hiddenFor = ctx.controller;
             // Rousing Refrain: "Exile ~ with three time counters on it."
             const withCounters = node.counters as Record<string, number> | undefined;
             if (withCounters && to === 'exile' && ctx.g.objects[o.id]!.zone === 'exile') for (const [k, n] of Object.entries(withCounters)) ctx.g.objects[o.id]!.counters[k] = (ctx.g.objects[o.id]!.counters[k] ?? 0) + n;
@@ -692,12 +704,15 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       if (abilitiesUncounterable(ctx.g)) continue;
       ctx.g.stack = ctx.g.stack.filter((e) => !(e.kind === 'ability' && e.id === entry.id));
       ctx.events.push({ type: 'countered', object: entry.id });
+      // Trickbind: "If a permanent's ability is countered this way, …" — that permanent.
+      const from = ctx.g.objects[entry.source.id];
+      if (ctx.resolution && from?.zone === 'battlefield' && from.zcc === entry.source.zcc) (ctx.resolution.counteredSources ??= []).push({ id: from.id, zcc: from.zcc });
     }
     for (const o of refObjects(ctx, ref(node, 'what'))) {
       if (o.zone !== 'stack') continue;
       // CR 101.2 / "can't be countered": the spell stays on the stack — its own ability, or "Creature spells you
       // control can't be countered" (Rhythm of the Wild).
-      if (hasRule(ctx.g, o, 'cant_be_countered') || uncounterable(ctx.g, o)) continue;
+      if (hasRule(ctx.g, o, 'cant_be_countered') || uncounterable(ctx.g, o, ctx.source ?? null)) continue;
       // CR 701.6a: it's removed from the stack and put into its owner's graveyard — or exiled, if the counterspell says so;
       // Memory Lapse, Remand, Spell Crumple: on top of / into / on the bottom of its owner's library or hand.
       const to = node.to as 'library_top' | 'library_bottom' | 'hand' | undefined;
@@ -705,6 +720,10 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       if (to === 'hand') moveObject(ctx.g, o.id, 'hand', ctx.events);
       else if (to) moveObject(ctx.g, o.id, 'library', ctx.events, { position: to === 'library_top' ? 'top' : 'bottom' });
       else moveObject(ctx.g, o.id, node.exile ? 'exile' : 'graveyard', ctx.events);
+      // Delay: "exile it with three time counters on it … If it doesn't have suspend, it gains suspend." (CR 702.62b)
+      const now = ctx.g.objects[o.id];
+      if (node.counters && now?.zone === 'exile') for (const [k, n] of Object.entries(node.counters as Record<string, number>)) now.counters[k] = (now.counters[k] ?? 0) + n;
+      if (node.gainSuspend && now?.zone === 'exile') now.suspended = true;
       ctx.events.push({ type: 'countered', object: o.id, by: ctx.controller, caster });
       // Swift Silence: "Draw a card for each spell countered this way."
       if (ctx.resolution) ctx.resolution.countered = (ctx.resolution.countered ?? 0) + 1;
@@ -1287,10 +1306,15 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
   // High Tide: "Until end of turn, whenever a player taps an Island for mana, …" — a triggered mana ability for the turn.
   turn_trigger(node, ctx) {
     // CR 603.7: a triggered ability that lasts for the rest of the turn.
-    const ability = node.ability as TriggeredAbility;
+    let ability = node.ability as TriggeredAbility;
     const src = ctx.source;
     if (!src) return true;
-    const json = JSON.stringify(ability);
+    let json = JSON.stringify(ability);
+    // Apple of Eden: "whenever you play a land or cast a spell this way" — one of the cards exiled just now.
+    if (json.includes('"those":true')) {
+      json = json.replaceAll('"those":true', `"among":${JSON.stringify((ctx.resolution?.movedOnto ?? []).map((r) => r.id))}`);
+      ability = JSON.parse(json) as TriggeredAbility;
+    }
     const bind = (json.includes('"ref":"target"') || json.includes('"to":"target"')) && !ability.targets?.length;
     (ctx.g.turnTriggers ??= []).push({
       id: `tt${ctx.g.nextId++}`,
@@ -1606,6 +1630,8 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     const looked = (memo.looked ??= library.slice(0, amountOf(ctx, node.amount))).filter((id) => g.objects[id]?.zone === 'library');
     if (!looked.length) return done();
     const take = amountOf(ctx, node.take ?? 1);
+    // Birthing Ritual, once nothing was sacrificed: cards looked at already, none to be taken.
+    if (node.take === 0) return digRest(ctx, node, looked, [], library, who, done);
     // Jace, the Mind Sculptor: "Look at the top card of target player's library. You may put that card on the bottom …" — you
     // decide, about their library.
     const chooser = node.chooser === 'you' ? ctx.controller : who;
@@ -1934,6 +1960,8 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     for (const o of refObjects(ctx, ref(node, 'what'))) {
       if (o.zone !== 'battlefield' || !chars(ctx.g, o).types.includes('Creature')) continue;
       if (!(o.goadedBy ??= []).includes(ctx.controller)) o.goadedBy.push(ctx.controller);
+      // Dack Fayden, Helping Hand: "They're goaded for the rest of the game."
+      if (node.until === 'game' && !(o.goadedForGood ??= []).includes(ctx.controller)) o.goadedForGood.push(ctx.controller);
       // Kardur: "… attack each combat if able and attack a player other than you if able" — the same requirements, but
       // nothing was goaded ("whenever you goad" doesn't trigger).
       if (!node.quiet) ctx.events.push({ type: 'goaded', object: o.id, by: ctx.controller });
@@ -1998,6 +2026,79 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     return true;
   },
 
+  // CR 724.2: "End the combat phase." (Mandate of Peace) — likewise, and the game goes on with the next phase; outside a
+  // combat phase nothing happens (CR 724.2g).
+  end_combat(_node, ctx) {
+    if (['beginning_of_combat', 'declare_attackers', 'declare_blockers', 'combat_damage', 'end_of_combat'].includes(ctx.g.step)) ctx.g.endTurn = 'combat';
+    return true;
+  },
+
+  // CR 701.46a: "Adapt N": "If this permanent has no +1/+1 counters on it, put N +1/+1 counters on it."; Biomancer's Familiar:
+  // "The next time target creature adapts this turn, it adapts as though it had no +1/+1 counters on it."
+  adapt(node, ctx) {
+    const [o] = refObjects(ctx, { ref: 'self' });
+    if (!o || o.zone !== 'battlefield') return true;
+    const freely = o.adaptsFreely === ctx.g.turn;
+    delete o.adaptsFreely;
+    return freely || !(o.counters['+1/+1'] ?? 0) ? { expand: [{ type: 'add_counters', what: { ref: 'self' }, counter: '+1/+1', amount: node.amount }] } : true;
+  },
+  adapt_freely(node, ctx) {
+    for (const o of refObjects(ctx, ref(node, 'what'))) if (o.zone === 'battlefield') o.adaptsFreely = ctx.g.turn;
+    return true;
+  },
+
+  // Abdel Adrian, Gorion's Ward: "exile any number of other nonland permanents you control until ~ leaves the battlefield" —
+  // chosen as it resolves; "each permanent exiled this way" and "until" are the move's.
+  exile_chosen(node, ctx) {
+    const g = ctx.g;
+    const candidates = g.zones.battlefield.filter((id) => matchesFilter(g, g.objects[id]!, (node.filter ?? {}) as ObjectFilter, { controller: ctx.controller, source: ctx.source ?? null }));
+    const answer = answerOf(ctx, 'choose_objects');
+    if (!answer) {
+      if (!candidates.length) return true;
+      return { ask: { kind: 'choose_objects', player: ctx.controller, candidates, min: 0, max: candidates.length, text: 'Choose any number of permanents to exile.', sourceName: sourceName(ctx) } };
+    }
+    if (new Set(answer.objects).size !== answer.objects.length || !answer.objects.every((id) => candidates.includes(id))) throw new RulesError('Choose among those permanents.');
+    if (ctx.resolution) ctx.resolution.created = answer.objects.map((id) => ({ id, zcc: g.objects[id]!.zcc }));
+    return { expand: [{ type: 'move', what: { ref: 'created' }, to: 'exile', until: node.until }] };
+  },
+
+  // Goblin Welder: "If both targets are still legal as this ability resolves, that player simultaneously sacrifices the artifact and
+  // returns the artifact card to the battlefield." (`what`, `of`)
+  exchange_with_card(node, ctx) {
+    const [o] = refObjects(ctx, ref(node, 'what'));
+    const [card] = refObjects(ctx, ref(node, 'of'));
+    if (!o || o.zone !== 'battlefield' || !card || card.zone !== 'graveyard' || card.owner !== o.controller) return true;
+    const player = o.controller;
+    moveTogether(ctx.g, [
+      { id: o.id, to: 'graveyard', before: () => void ctx.events.push({ type: 'sacrificed', object: o.id, player }) },
+      { id: card.id, to: 'battlefield', opts: { controller: player } },
+    ], ctx.events);
+    return true;
+  },
+
+  // Wheel of Misfortune: "Each player secretly chooses a number 0 or greater, then all players reveal those numbers" — asked one after
+  // the other, and nobody is shown a number until all have chosen (what a resolution keeps isn't part of any view).
+  secret_numbers(_node, ctx) {
+    const g = ctx.g;
+    const memo = ctx.memo as { chose?: Record<PlayerId, number> };
+    memo.chose ??= {};
+    const players = apnap(g);
+    const next = () => players.find((p) => memo.chose![p] === undefined);
+    // A number past everyone's life does no more than one that reaches it.
+    const most = Math.max(20, ...players.map((p) => g.players[p]!.life)) + 1;
+    const answer = answerOf(ctx, 'choose_option');
+    if (answer) {
+      const n = Number(answer.choice);
+      if (!/^\d+$/.test(answer.choice) || n > most) throw new RulesError(`Choose a number from 0 to ${most}.`);
+      memo.chose[next()!] = n;
+    }
+    const p = next();
+    if (p) return { ask: { kind: 'choose_option', player: p, options: Array.from({ length: most + 1 }, (_, i) => String(i)), text: 'Choose a number in secret. The highest deals that much damage to whoever chose it; everyone but the lowest gets a new hand of seven.', sourceName: sourceName(ctx) } };
+    if (ctx.resolution) ctx.resolution.numbers = memo.chose;
+    for (const [player, n] of Object.entries(memo.chose)) ctx.events.push({ type: 'chosen', object: ctx.source?.id ?? '', choice: `${g.players[player]!.name}: ${n}` });
+    return true;
+  },
+
   // CR 104.2a / 104.3a: a player wins (everyone else loses) or loses the game.
   game_result(node, ctx) {
     for (const p of refPlayers(ctx, ref(node, 'who'))) {
@@ -2020,6 +2121,13 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     return true;
   },
 
+  // CR 723.1: Emrakul, the Promised End: "you gain control of target opponent during that player's next turn. After that turn, that
+  // player takes an extra turn."
+  control_player(node, ctx) {
+    for (const p of refPlayers(ctx, ref(node, 'who'))) (ctx.g.controlNext ??= []).push({ player: p, by: ctx.controller, ...((node.then as EffectNode[] | undefined)?.some((e) => e.type === 'extra_turn') ? { extraTurn: true as const } : {}) });
+    return true;
+  },
+
   // "Choose a creature type." / "Choose a color." — remembered for "the chosen type" (on the spell or permanent).
   choose_value(node, ctx) {
     // Patriarch's Bidding: "Each player chooses a creature type." — in turn order (CR 101.4), each choice kept for this resolution.
@@ -2038,8 +2146,9 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     }
     // Imagecrafter: "a creature type other than Wall".
     const except = (node.except as string[] | undefined) ?? [];
-    const options = node.choice === 'color' ? ['W', 'U', 'B', 'R', 'G'] : node.choice === 'land_type' ? ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'] : CREATURE_TYPES.filter((t) => !except.includes(t));
-    const text = node.choice === 'color' ? 'Choose a color.' : node.choice === 'land_type' ? 'Choose a basic land type.' : 'Choose a creature type.';
+    // Petrified Hamlet: "When this land enters, choose a land card name." (CR 201.3)
+    const options = node.choice === 'card_name' ? cardNames(ctx.g, node.filter as ObjectFilter | undefined) : node.choice === 'color' ? ['W', 'U', 'B', 'R', 'G'] : node.choice === 'land_type' ? ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'] : CREATURE_TYPES.filter((t) => !except.includes(t));
+    const text = node.choice === 'card_name' ? 'Choose a card name.' : node.choice === 'color' ? 'Choose a color.' : node.choice === 'land_type' ? 'Choose a basic land type.' : 'Choose a creature type.';
     if (!answer) return { ask: { kind: 'choose_option', player: ctx.controller, options, text, sourceName: sourceName(ctx) } };
     if (!options.includes(answer.choice)) throw new RulesError('Choose one of the options.');
     if (node.scope === 'resolution_list') {
@@ -2055,7 +2164,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       return true;
     }
     const s = ctx.source;
-    if (s) s.chosen = { ...s.chosen, ...(node.choice === 'color' ? { color: answer.choice as Color } : { creatureType: answer.choice }) };
+    if (s) s.chosen = { ...s.chosen, ...(node.choice === 'color' ? { color: answer.choice as Color } : node.choice === 'card_name' ? { cardName: answer.choice } : { creatureType: answer.choice }) };
     ctx.events.push({ type: 'chosen', object: s?.id ?? '', choice: answer.choice });
     return true;
   },
@@ -2417,10 +2526,12 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
   look_at_hand(node, ctx) {
     const [p] = refPlayers(ctx, ref(node, 'who'));
     if (!p || answerOf(ctx, 'choose_objects')) return true;
-    const hand = [...zoneList(ctx.g, 'hand', p)];
+    // Urza's Bauble: "Look at a card at random in target player's hand."
+    const all = zoneList(ctx.g, 'hand', p);
+    const hand = node.random && all.length ? [all[Math.floor(nextRandom(ctx.g) * all.length)]!] : [...all];
     if (node.reveal) ctx.events.push({ type: 'revealed', player: p, objects: hand });
     if (!hand.length) return true;
-    return { ask: { kind: 'choose_objects', player: ctx.controller, candidates: [], min: 0, max: 0, text: `${node.reveal ? 'Revealed' : 'Looking at'}: ${p}'s hand.`, seen: hand, ...(node.reveal ? { revealed: hand } : {}) } };
+    return { ask: { kind: 'choose_objects', player: ctx.controller, candidates: [], min: 0, max: 0, text: `${node.reveal ? 'Revealed' : 'Looking at'}: ${node.random ? `a card in ${p}'s hand` : `${p}'s hand`}.`, seen: hand, ...(node.reveal ? { revealed: hand } : {}) } };
   },
 
   // "You may tap or untap target creature."
@@ -2571,6 +2682,8 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     const answer = answerOf(ctx, 'may');
     if (answer && memo.asking) {
       memo.out.push(...(answer.yes ? doIt(memo.asking) : declined(memo.asking)));
+      // Wernog, Rider's Chaplain: "the number of opponents who investigated this way".
+      if (answer.yes && ctx.resolution) ctx.resolution.accepted = (ctx.resolution.accepted ?? 0) + 1;
       memo.asking = undefined;
       memo.i++;
     }
@@ -3491,6 +3604,12 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       return true;
     }
     const to = node.to as 'hand' | 'battlefield' | 'graveyard' | 'library' | 'exile';
+    // Transmute Artifact: "If that card's mana value is …" — what becomes of the card found, before the library is shuffled.
+    if (node.then) {
+      if (ctx.resolution) ctx.resolution.created = chosen.map((id) => ({ id, zcc: g.objects[id]!.zcc }));
+      if (chosen.length) ctx.events.push({ type: 'revealed', player, objects: [...chosen] });
+      return { expand: [...(chosen.length ? structuredClone(node.then as EffectNode[]) : []), { type: 'shuffle', who: { ref: 'you' }, asPlayer: owner }] };
+    }
     if (to !== 'library') {
       for (const id of chosen) {
         // Archdruid's Charm: "Put it onto the battlefield tapped if it's a land card. Otherwise, put it into your hand."
@@ -4136,10 +4255,14 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     const g = ctx.g;
     const memo = ctx.memo as { order?: string[]; i?: number };
     if (!memo.order) {
-      const candidates = refObjects(ctx, ref(node, 'what')).filter((o) => o.zone === 'exile' && castableCard(g, o)).map((o) => o.id);
+      // Invoke Calamity: "up to two … with total mana value 6 or less from your graveyard and/or hand".
+      const candidates = refObjects(ctx, ref(node, 'what')).filter((o) => ['exile', 'graveyard', 'hand'].includes(o.zone) && o.id !== ctx.source?.id && castableCard(g, o) && (node.totalMV === undefined || manaValueOf(g, o) <= amountOf(ctx, node.totalMV as Amount))).map((o) => o.id);
       if (!candidates.length) return true;
+      const max = node.amount !== undefined ? Math.min(amountOf(ctx, node.amount as Amount), candidates.length) : candidates.length;
+      const total = node.totalMV !== undefined ? totalMVLimit(ctx, node.totalMV, candidates) : undefined;
       const answer = answerOf(ctx, 'choose_objects');
-      if (!answer) return { ask: { kind: 'choose_objects', player: ctx.controller, candidates, min: 0, max: candidates.length, ordered: true, text: 'Choose the spells to cast without paying their mana costs, in the order you cast them.' } };
+      if (answer && (answer.objects.length > max || (total && answer.objects.reduce((n, id) => n + (total.of[id] ?? 0), 0) > total.max))) throw new RulesError(total ? `Choose up to ${max} with total mana value ${total.max} or less.` : `Choose up to ${max}.`);
+      if (!answer) return { ask: { kind: 'choose_objects', player: ctx.controller, candidates, min: 0, max, ...(total ? { totalMV: total } : {}), ordered: true, text: 'Choose the spells to cast without paying their mana costs, in the order you cast them.' } };
       if (new Set(answer.objects).size !== answer.objects.length || !answer.objects.every((id) => candidates.includes(id))) throw new RulesError('Choose among those cards.');
       memo.order = answer.objects;
       memo.i = 0;
@@ -4147,12 +4270,12 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     let answer = answerOf(ctx, 'cast_free');
     for (let i = memo.i ?? 0; i < memo.order.length; i++) {
       const o = g.objects[memo.order[i]!]!;
-      if (o.zone !== 'exile') continue;
+      if (!['exile', 'graveyard', 'hand'].includes(o.zone)) continue;
       if (!answer) {
         memo.i = i;
         return { ask: { kind: 'cast_free', player: ctx.controller, object: o.id, sourceName: sourceName(ctx), text: `Cast ${nameOf(g, o)} without paying its mana cost?` } };
       }
-      if (answer.cast) castDuringResolution(g, ctx.controller, o.id, answer, ctx.events, {});
+      if (answer.cast) castDuringResolution(g, ctx.controller, o.id, answer, ctx.events, node.exileOnLeave ? { exileOnLeave: true } : {});
       answer = null;
       memo.i = i + 1;
     }
@@ -4217,10 +4340,16 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
   grant_play(node, ctx) {
     const g = ctx.g;
     const lastTurn = node.until === 'exiled' ? Number.MAX_SAFE_INTEGER : node.until === 'next_turn' ? lastTurnOf(g, ctx.controller, 'next_turn') : g.turn;
+    const filter = node.filter as ObjectFilter | undefined;
+    // Soul Partition: "its owner may play it. A spell cast by an opponent this way costs {2} more to cast."
+    const who = node.who as Ref | undefined;
     for (const o of refObjects(ctx, ref(node, 'what'))) {
       if (o.zone === 'battlefield' || o.zone === 'stack') continue;
       if (node.until === 'exiled' && o.zone !== 'exile') continue;
-      (g.mayPlay ??= []).push({ object: { id: o.id, zcc: o.zcc }, player: ctx.controller, mode: node.mode === 'play' ? 'play' : 'cast', lastTurn, ...(node.anyColor ? { anyColor: node.anyColor === 'type' ? ('type' as const) : (true as const) } : {}), ...(node.exileOnLeave ? { exileOnLeave: true as const } : {}), ...(node.free ? { free: true as const } : {}) });
+      if (filter && !matchesFilter(g, o, filter, { controller: ctx.controller, source: ctx.source ?? null, anyZone: true })) continue;
+      const player = !who ? ctx.controller : who.ref === 'owner_of' ? o.owner : refPlayers(ctx, who)[0];
+      if (!player) continue;
+      (g.mayPlay ??= []).push({ object: { id: o.id, zcc: o.zcc }, player, ...(node.generic && !(node.each === 'opponents' && player === ctx.controller) ? { more: node.generic as number } : {}), mode: node.mode === 'play' ? 'play' : 'cast', lastTurn, ...(node.anyColor ? { anyColor: node.anyColor === 'type' ? ('type' as const) : (true as const) } : {}), ...(node.exileOnLeave ? { exileOnLeave: true as const } : {}), ...(node.free ? { free: true as const } : {}) });
     }
     return true;
   },
@@ -4304,7 +4433,11 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     if (node.maxMV !== undefined && manaValueOf(ctx.g, o) > Number(node.maxMV)) return true;
     // "If that spell would be put into your graveyard, exile it instead."
     if (node.exileOnLeave) ctx.memo.exileOnLeave = true;
-    return offerFreeCast(ctx, o.id) ?? true;
+    const asked = offerFreeCast(ctx, o.id);
+    if (asked) return asked;
+    // Finale of Promise: "copy each of those spells" — the card this resolution cast is still known to it (CR 400.7j).
+    if (ctx.memo.castFree && ctx.resolution) ctx.resolution.found = { ...ctx.resolution.found, [o.id]: ctx.g.objects[o.id]!.zcc };
+    return true;
   },
 
   // "Discard all the cards in your hand, then draw that many cards" (Tolarian Winds), "discard up to two cards, then
@@ -4567,6 +4700,27 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     // library, your cast.
     if (who !== ctx.controller && !node.youCast) return effects.reveal_until!(node, { ...ctx, controller: who });
     const owner = who;
+    // Dack Fayden, Helping Hand: "… until you reveal X creature cards … . Put those creature cards onto the battlefield, then
+    // shuffle." — all of them at once.
+    if (node.amount !== undefined) {
+      const filter = liveFilter(ctx, { ...((node.filter ?? {}) as ObjectFilter), zone: 'library' as const });
+      const n = amountOf(ctx, node.amount);
+      const seen: string[] = [];
+      const hits: string[] = [];
+      for (const id of zoneList(g, 'library', owner)) {
+        if (hits.length >= n) break;
+        seen.push(id);
+        if (matchesFilter(g, g.objects[id]!, filter, { controller: ctx.controller, source: ctx.source ?? null })) hits.push(id);
+      }
+      if (seen.length) ctx.events.push({ type: 'revealed', player: owner, objects: seen });
+      moveTogether(g, hits.map((id) => ({ id, to: node.to as 'battlefield' | 'hand', ...(node.to === 'battlefield' ? { opts: { controller: ctx.controller } } : {}) })), ctx.events);
+      if (ctx.resolution) ctx.resolution.created = hits.filter((id) => g.objects[id]!.zone === node.to).map((id) => ({ id, zcc: g.objects[id]!.zcc }));
+      if (node.rest === 'shuffle') {
+        shuffleInPlace(g, zoneList(g, 'library', owner));
+        ctx.events.push({ type: 'shuffled', player: owner });
+      }
+      return true;
+    }
     if (!memo.seen) {
       const filter = liveFilter(ctx, { ...((node.filter ?? {}) as ObjectFilter), zone: 'library' as const });
       const seen: string[] = [];
@@ -4633,21 +4787,18 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     return revealUntilCast(ctx, (o, g) => manaValueOf(g, o) <= n, 'hand');
   },
 
+  // "Until your next turn, instant and sorcery spells you cast cost {1} less to cast.": a rule in force for a while, kept
+  // beside the emblems — where static abilities that are on no permanent work from — until its time is up.
+  standing_rule(node, ctx) {
+    const o = createEmblem(ctx.g, lineFace(sourceName(ctx), node), ctx.controller);
+    o.stands = lasting(node, ctx.g, ctx.controller, ctx.source, 'eot');
+    ctx.events.push({ type: 'created', object: o.id, controller: ctx.controller });
+    return true;
+  },
+
   // CR 114.1: "You get an emblem with "…"".
   emblem(node, ctx) {
-    const face: FaceDef = {
-      name: `${sourceName(ctx)} emblem`,
-      manaCost: '',
-      typeLine: 'Emblem',
-      supertypes: [],
-      types: [],
-      subtypes: [],
-      oracle: String(node.text ?? ''),
-      colors: [],
-      keywords: [],
-      abilities: structuredClone(node.abilities as AbilityNode[]),
-      unparsed: [],
-    };
+    const face = lineFace(`${sourceName(ctx)} emblem`, node);
     const o = createEmblem(ctx.g, face, ctx.controller);
     ctx.events.push({ type: 'created', object: o.id, controller: ctx.controller });
     return true;
@@ -4874,6 +5025,28 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     // Wishclaw Talisman: "An opponent gains control of this artifact" — one the controller chooses; "Target opponent …".
     let to: PlayerId | undefined = ctx.controller;
     if (node.to) to = refPlayers(ctx, ref(node, 'to'))[0];
+    // Dack Fayden, Helping Hand: "For each of those permanents, choose a different opponent. Each opponent gains control of the
+    // permanent for which they were chosen." — with fewer permanents than opponents, some get none.
+    if (node.toOpponent === 'each') {
+      const memo = ctx.memo as { given?: PlayerId[] };
+      memo.given ??= [];
+      const answer = answerOf(ctx, 'choose_option');
+      const left = () => apnap(g).filter((p) => p !== ctx.controller && !memo.given!.includes(p));
+      if (answer) {
+        if (!left().includes(answer.choice)) throw new RulesError('Choose a different opponent for each.');
+        memo.given.push(answer.choice);
+      }
+      while (memo.given.length < objects.length && left().length) {
+        if (left().length === 1) memo.given.push(left()[0]!);
+        else return { ask: { kind: 'choose_option', player: ctx.controller, options: left(), text: `Choose an opponent to gain control of ${nameOf(g, objects[memo.given.length]!)}.`, sourceName: sourceName(ctx) } };
+      }
+      const timestamp = ++g.clock;
+      memo.given.forEach((p, i) => {
+        g.effects.push({ id: `e${g.nextId++}`, timestamp, source: ctx.source ? { id: ctx.source.id, zcc: ctx.source.zcc } : { id: '', zcc: 0 }, controller: ctx.controller, objects: [{ id: objects[i]!.id, zcc: objects[i]!.zcc }], control: p, until: 'game' });
+      });
+      applyControlEffects(g, ctx.events);
+      return true;
+    }
     if (node.toOpponent) {
       const opponents = livePlayers(g).filter((p) => p !== ctx.controller);
       to = opponents[0];
@@ -4909,6 +5082,18 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     if (!pair) return true;
     const g = ctx.g;
     const [a, b] = pair;
+    // Sudden Substitution: a spell for a creature — the spell's new controller is whoever controlled the creature.
+    const spell = [a, b].find((o) => o.zone === 'stack');
+    if (spell) {
+      const other = spell === a ? b : a;
+      const entry = g.stack.find((e) => e.kind === 'spell' && e.object === spell.id);
+      const [was, now] = [spell.controller, other.controller];
+      g.effects.push({ id: `e${g.nextId++}`, timestamp: ++g.clock, source: ctx.source ? { id: ctx.source.id, zcc: ctx.source.zcc } : { id: '', zcc: 0 }, controller: ctx.controller, objects: [{ id: other.id, zcc: other.zcc }], control: was, until: 'game' });
+      applyControlEffects(g, ctx.events);
+      if (entry) entry.controller = now;
+      spell.controller = now;
+      return true;
+    }
     const timestamp = ++g.clock;
     const source = ctx.source ? { id: ctx.source.id, zcc: ctx.source.zcc } : { id: '', zcc: 0 };
     for (const [o, to] of [[a, b.controller], [b, a.controller]] as const) {
@@ -4935,6 +5120,8 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     const candidates = pool.filter((id) => matchesFilter(g, g.objects[id]!, filter, { controller: chooser, source: ctx.source ?? null, ...(filter.zone && filter.zone !== 'battlefield' || among ? { anyZone: true } : {}) }));
     if (!candidates.length || !ctx.resolution) return true;
     let pick = candidates.length === 1 ? candidates[0] : undefined;
+    // Storm of Memories: "Exile an instant or sorcery card … from your graveyard at random."
+    if (!pick && node.random) pick = candidates[Math.floor(nextRandom(g) * candidates.length)];
     if (!pick) {
       const answer = answerOf(ctx, 'choose_objects');
       if (!answer) return { ask: { kind: 'choose_objects', player: chooser, candidates, min: 1, max: 1, text: 'Choose one.', sourceName: sourceName(ctx) } };
@@ -5115,6 +5302,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     const chooser = chooserOf(node, ctx);
     if (!chooser) return true;
     if (!answer) {
+      if (nothingToTurn(node.effects as EffectNode[], ctx)) return true;
       const text = describeEffects(node.effects as EffectNode[]);
       return { ask: { kind: 'may', player: chooser, text, sourceName: sourceName(ctx) } };
     }
@@ -5228,7 +5416,7 @@ function revealUntilCast(ctx: EffectContext, qualifies: (o: GameObject, g: GameS
 /** CR 701.12a-b: the two permanents an exchange of control swaps — both on the battlefield, under different players. */
 function exchangePair(ctx: EffectContext, node: EffectNode): [GameObject, GameObject] | null {
   const refs = (Array.isArray(node.what) ? node.what : [node.what]) as Ref[];
-  const objects = [...new Set(refs.flatMap((r) => refObjects(ctx, r)))].filter((o) => o.zone === 'battlefield');
+  const objects = [...new Set(refs.flatMap((r) => refObjects(ctx, r)))].filter((o) => o.zone === 'battlefield' || (o.zone === 'stack' && o.id !== ctx.source?.id));
   if (objects.length !== 2) return null;
   const [a, b] = objects as [GameObject, GameObject];
   return a.controller !== b.controller ? [a, b] : null;
@@ -5338,7 +5526,7 @@ function abilitiesUncounterable(g: GameState): boolean {
 }
 
 /** "Creature spells you control can't be countered." */
-function uncounterable(g: GameState, spell: GameObject): boolean {
+function uncounterable(g: GameState, spell: GameObject, by: GameObject | null): boolean {
   // Cast with mana that said "that spell can't be countered".
   if (spell.cast?.uncounterable) return true;
   // Veil of Summer: "Spells you control can't be countered this turn."
@@ -5346,6 +5534,8 @@ function uncounterable(g: GameState, spell: GameObject): boolean {
   for (const [src, a] of staticsOf(g, 'uncounterable')) {
     // "Spells you control can't be countered" — unless it's everyone's ("Spells can't be countered").
     if (src.controller !== spell.controller && !a.effect.anyone) continue;
+    // Autumn's Veil: "… can't be countered by blue or black spells" — by those only.
+    if (a.effect.by && !(by && by.zone === 'stack' && matchesFilter(g, by, a.effect.by as ObjectFilter, { controller: src.controller, source: src, anyZone: true }))) continue;
     if (matchesFilter(g, spell, { ...((a.effect.filter ?? {}) as ObjectFilter), zone: 'stack' }, { controller: src.controller, source: src })) return true;
   }
   return false;
@@ -6345,7 +6535,9 @@ const triggers: Record<string, (t: TriggerNode, check: TriggerCheck) => TriggerI
       if ((e.manaSpent ?? 0) <= Math.min(power(check.g, src), toughness(check.g, src))) return [];
     }
     // Boromir: "if no mana was spent to cast it"
-    if (t.noManaSpent && (e.manaSpent ?? 0) > 0) return [];
+    if (t.noManaSpent === true && (e.manaSpent ?? 0) > 0) return [];
+    // Void Mirror: "if no colored mana was spent to cast it".
+    if (t.noManaSpent === 'colored' && ['W', 'U', 'B', 'R', 'G'].some((c) => (check.g.objects[e.object]?.cast?.spent?.[c as 'W'] ?? 0) > 0)) return [];
     // "… from your hand", "… from exile", "… from anywhere other than your hand"
     const from = check.g.objects[e.object]?.cast?.from;
     if (typeof t.from === 'string' && from !== t.from) return [];
@@ -6387,7 +6579,7 @@ export const corePlugin: MechanicPlugin = {
   // Applied elsewhere: continuous effects in characteristics, additional costs when casting,
   // "exile it instead" in moveObject, rules for players in player-rules.ts, cost changes in costs.ts.
   // Deck-construction rules (CR 113.6n) do nothing during a game.
-  statics: ['x_color', 'ignore_landwalk', 'designation', 'continuous', 'additional_cost', 'additional_cost_choice', 'additional_mana', 'top_permission', 'graveyard_to_exile', 'player_rule', 'as_enters', 'deck_rule', 'cost_modifier', 'replace_quantity', 'exile_instead', 'cast_option', 'resolve_to_hand', 'rebound', 'per_target_cost', 'graveyard_to_library', 'exert_option', 'begin_on_battlefield', 'dungeon_entry', 'gift_spell', 'cast_restriction', 'cast_prohibition', 'attack_tax', 'enter_tapped_others', 'enter_counters_others', 'uncounterable', 'draw_replacement', 'trigger_extra', 'prevent_damage', 'token_one_of_each', 'grant_escape', 'grant_retrace', 'target_life_tax', 'ability_cost_reduction', 'mana_multiplier', 'combat_limit', 'spell_keyword', 'enter_untapped_others', 'unpreventable', 'search_control', 'search_exile', 'redirect_damage', 'graveyard_cast', 'phyrexian_grant', 'cant_enter', 'enter_exile_uncast', 'as_transforms', 'flash_if', 'special_action_discount', 'exile_play', 'opening_reveal', 'as_turned_face_up'],
+  statics: ['x_color', 'ignore_landwalk', 'designation', 'continuous', 'additional_cost', 'additional_cost_choice', 'additional_mana', 'top_permission', 'graveyard_to_exile', 'player_rule', 'as_enters', 'deck_rule', 'cost_modifier', 'replace_quantity', 'exile_instead', 'cast_option', 'resolve_to_hand', 'rebound', 'per_target_cost', 'graveyard_to_library', 'exert_option', 'begin_on_battlefield', 'dungeon_entry', 'gift_spell', 'cast_restriction', 'cast_prohibition', 'attack_tax', 'enter_tapped_others', 'enter_counters_others', 'uncounterable', 'draw_replacement', 'trigger_extra', 'prevent_damage', 'token_one_of_each', 'grant_escape', 'grant_retrace', 'target_life_tax', 'ability_cost_reduction', 'mana_multiplier', 'combat_limit', 'spell_keyword', 'enter_untapped_others', 'unpreventable', 'search_control', 'search_exile', 'redirect_damage', 'graveyard_cast', 'phyrexian_grant', 'cant_enter', 'enter_exile_uncast', 'as_transforms', 'flash_if', 'special_action_discount', 'exile_play', 'opening_reveal', 'as_turned_face_up', 'spell_cost_floor', 'lands_make_colorless', 'mana_ability_cost'],
   enterReplacements: {
     // CR 614.1d / 614.12: "[This permanent] enters tapped" is a replacement effect on how it enters.
     enters_tapped(node, o, g) {

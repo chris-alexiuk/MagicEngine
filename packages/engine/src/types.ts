@@ -185,8 +185,14 @@ export interface GameObject {
   attachedTo?: ObjectRef;
   /** CR 114.1: an emblem in the command zone (not a card or a permanent). */
   emblem?: true;
+  /** Not an emblem but a rule in force for a while ("Until your next turn, …"), kept beside them: what ends it (duration.ts). */
+  stands?: Pick<ContinuousEffect, 'until' | 'untilTurnOf' | 'throughTurn'>;
   /** CR 701.15: the players who goaded it (until each one's next turn). */
   goadedBy?: PlayerId[];
+  /** Dack Fayden, Helping Hand: "goaded for the rest of the game" — by these players, whose next turn doesn't end it. */
+  goadedForGood?: PlayerId[];
+  /** Biomancer's Familiar: the turn it adapts, once, as though it had no +1/+1 counters on it. */
+  adaptsFreely?: number;
   /** The last turn it was dealt damage ("creature that was dealt damage this turn"). */
   damagedTurn?: number;
   /** CR 702.171b: saddled this turn. */
@@ -648,6 +654,12 @@ export interface Resolution {
   damagedObjects?: ObjectRef[];
   /** Spells this resolution countered (Swift Silence: "for each spell countered this way"). */
   countered?: number;
+  /** The permanents whose abilities this resolution countered (Trickbind). */
+  counteredSources?: ObjectRef[];
+  /** How many players took an offer of this resolution ("the number of opponents who investigated this way"). */
+  accepted?: number;
+  /** Wheel of Misfortune: the numbers chosen, once they have all been revealed. */
+  numbers?: Record<PlayerId, number>;
   /** Hit the Mother Lode: the mana value of the card discovered (CR 701.57a). */
   discoveredMv?: number;
   /** CR 120.10: excess damage this resolution dealt to permanents ("the amount of excess damage dealt this way"). */
@@ -1139,7 +1151,7 @@ export interface GameState {
   /** A cleanup step in which SBAs happened gets another cleanup step. */
   extraCleanup: boolean;
   /** CR 723.1: a resolving "End the turn." — done once the spell or ability has finished resolving. */
-  endTurn?: true;
+  endTurn?: true | 'combat';
   /** Present during the combat phase. */
   combat: CombatState | null;
   /** Combat damage dealt to each player by each commander (CR 903.10a). */
@@ -1168,6 +1180,8 @@ export interface GameState {
   nextSpell?: { id: string; player: PlayerId; turn: number; filter: ObjectFilter; source: ObjectRef; uncounterable?: true; reduce?: number; keyword?: string; flash?: true }[];
   /** Rules changes for players that last a while: "you gain protection from everything until your next turn". */
   /** `filter`: a rule for some spells only (Teferi, Time Raveler: "you may cast sorcery spells as though they had flash"). */
+  /** The players still to draw in this draw step, in order, while one of them is asked whether to dredge instead. */
+  drawStep?: PlayerId[];
   playerEffects?: { player: PlayerId; rule: PlayerRule; lastTurn: number; filter?: ObjectFilter; amount?: number; timestamp?: number }[];
   /** CR 101.2: "Target player can't cast spells this turn", "Until your next turn, your opponents can't cast …". */
   castBans?: { players: PlayerId[]; filter?: ObjectFilter; controller: PlayerId; lastTurn: number; fromZones?: string[]; /** Abeyance: "can't activate abilities that aren't mana abilities" — activations, not casting. */ activateNonMana?: true }[];
@@ -1185,7 +1199,7 @@ export interface GameState {
   /** anyColor: "… and you may spend mana as though it were mana of any color to cast that spell" (CR 609.4b); 'type': "… of any type". */
   /** exileOnLeave: "If that spell would be put into a graveyard, exile it instead." (Dire Fleet Daredevil; CR 614.1a). */
   /** face: only that face may be cast — a card on an adventure, "but not as an Adventure" (CR 715.3d). */
-  mayPlay?: { object: ObjectRef; player: PlayerId; mode: 'play' | 'cast'; lastTurn: number; firstTurn?: number; untilEndStep?: true; free?: true; cost?: string; anyColor?: true | 'type'; exileOnLeave?: true; face?: number }[];
+  mayPlay?: { object: ObjectRef; player: PlayerId; mode: 'play' | 'cast'; lastTurn: number; firstTurn?: number; untilEndStep?: true; free?: true; cost?: string; anyColor?: true | 'type'; exileOnLeave?: true; face?: number; /** Soul Partition: "costs {2} more to cast" this way. */ more?: number }[];
   /** Chainer, Nightmare Adept: "You may cast a creature spell from your graveyard this turn." — one spell, this turn. */
   graveyardGrants?: { player: PlayerId; filter: ObjectFilter; turn: number; key: string }[];
   /** CR 725: the player who is the monarch, once someone has become it. */
@@ -1194,6 +1208,9 @@ export interface GameState {
   asEnters?: { object: ObjectId; zcc: number; node: AsEntersNode; /** Tribute: the opponent chosen to decide. */ opponent?: PlayerId; /** enchant (CR 303.4f): what the Aura could be attached to as it entered. */ hosts?: ObjectRef[]; players?: PlayerId[] }[];
   /** CR 500.7: extra turns to take, the most recently created first. */
   extraTurns?: PlayerId[];
+  /** CR 723.1: who controls whom this turn, and whose next turn somebody will control (`extraTurn`: "After that turn, that player takes an extra turn."). */
+  controlled?: { player: PlayerId; by: PlayerId };
+  controlNext?: { player: PlayerId; by: PlayerId; extraTurn?: true }[];
   /** CR 731.1: the game's day/night designation, once it has one. */
   dayNight?: 'day' | 'night';
   /** Events whose triggers wait for a copy choice (CR 707.5). */

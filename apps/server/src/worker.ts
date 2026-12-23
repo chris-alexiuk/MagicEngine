@@ -101,7 +101,7 @@ function handle(id: string, r: Request): Reply {
       // From the last picture taken of it, and what was done since.
       table = Table.resume(r.setup, opts, { ...r.from.state, cards: r.cards } as GameState, r.log.slice(0, r.from.n));
       for (const a of r.log.slice(r.from.n)) {
-        const done = table.match.act(a.player, a);
+        const done = table.match.redo(a);
         if (!done.ok) return { ok: false, error: `The game no longer plays back: ${done.error}` };
       }
     } else table = new Table(r.setup, opts, r.log.length ? r.log : undefined);

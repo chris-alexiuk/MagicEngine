@@ -453,7 +453,7 @@ export function Command({ g, view, player, h }: { g: GameState; view: PlayerView
             <button type="button" data-id={id} className={cardClass(id, h, 'cmd-card')} onClick={(e) => h.onCard(id, e.currentTarget)} onMouseEnter={(e) => h.onHover(id, e.currentTarget)} onMouseLeave={() => h.onHover(null)} {...menuProps(id, h)} aria-label={`${publicName(id, g)} (command zone${tax ? `, tax ${tax}` : ''})`}>
               {shown ? <CardView card={shown.card} faceIndex={shown.face} sizes="80px" /> : <CardBackFace />}
             </button>
-            <span className={`cmd-tax${tax || g.objects[id]?.emblem ? '' : ' plain'}`}>{g.objects[id]?.emblem ? 'Emblem' : tax ? <>Tax <ManaSymbol symbol={String(tax)} /></> : 'Commander'}</span>
+            <span className={`cmd-tax${tax || g.objects[id]?.emblem ? '' : ' plain'}`}>{g.objects[id]?.stands ? 'For now' : g.objects[id]?.emblem ? 'Emblem' : tax ? <>Tax <ManaSymbol symbol={String(tax)} /></> : 'Commander'}</span>
           </span>
         );
       })}

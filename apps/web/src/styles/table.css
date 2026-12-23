@@ -896,7 +896,24 @@ button.pile:hover .pile-name {
 .dock-left .plate .life {
   --size: 80px;
 }
+/* CR 723: playing another player's turn for them. */
+.under-note {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  z-index: 6;
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--gold, #d9b45a);
+  color: #17130a;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .dock-hand {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 10px;

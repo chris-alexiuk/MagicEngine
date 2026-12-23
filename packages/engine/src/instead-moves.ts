@@ -117,6 +117,13 @@ export const MOVE_RULES: Rules<Move> = {
     return [{ key: `leaves_the_battlefield:${o.id}:${o.zcc}`, label: 'The effect that put it there: exile it instead', apply: (m) => elsewhere(m, 'exile') }];
   },
 
+  /** CR 122.1h: a finality counter — "If this permanent would be put into a graveyard from the battlefield, exile it instead." */
+  finality_counter(_g, h) {
+    const o = h.object;
+    if (!dies(h) || !(o.counters.finality ?? 0)) return [];
+    return [{ key: `finality_counter:${o.id}:${o.zcc}`, label: 'Its finality counter: exile it instead', apply: (m) => elsewhere(m, 'exile') }];
+  },
+
   /** "If that creature would die this turn, exile it instead." — an effect on this one. */
   dies_this_turn(g, h) {
     const o = h.object;

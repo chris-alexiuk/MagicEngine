@@ -52,7 +52,7 @@ export function graveyardPermissionExiles(g: GameState, key: string | null): boo
 function graveyardPermissionPass(g: GameState, player: PlayerId, o: GameObject, withCost: boolean): string | null {
   for (const id of abilitySources(g)) {
     const src = g.objects[id];
-    if (!src || src.zone !== 'battlefield' || src.controller !== player) continue;
+    if (!src || src.controller !== player) continue;
     for (const a of objectAbilities(g, src)) {
       if (a.kind !== 'static' || a.effect.type !== 'graveyard_cast') continue;
       if (Boolean(a.effect.cost) !== withCost) continue;
@@ -83,14 +83,16 @@ function graveyardPermissionPass(g: GameState, player: PlayerId, o: GameObject, 
 
 /** Muldrotha, the Gravetide: "During each of your turns, you may play a land … from your graveyard." — once each turn. */
 export function graveyardLandPermission(g: GameState, player: PlayerId, o: GameObject): string | null {
-  if (o.zone !== 'graveyard' || o.owner !== player || g.active !== player || !faceOf(g, o).types.includes('Land')) return null;
+  if (o.zone !== 'graveyard' || o.owner !== player || !faceOf(g, o).types.includes('Land')) return null;
   for (const id of abilitySources(g)) {
     const src = g.objects[id];
-    if (!src || src.zone !== 'battlefield' || src.controller !== player) continue;
+    if (!src || src.controller !== player) continue;
     for (const a of objectAbilities(g, src)) {
       if (a.kind !== 'static' || a.effect.type !== 'graveyard_cast' || !a.effect.lands) continue;
+      // Yawgmoth's Will: "you may play lands and cast spells from your graveyard" — as many as may be played (CR 305.2).
+      if (!a.effect.eachType) return `${src.id}:${src.zcc}`;
       const key = `${src.id}:${src.zcc}:Land`;
-      if (!(g.turnLog.graveyardCasts ?? []).includes(key)) return key;
+      if (g.active === player && !(g.turnLog.graveyardCasts ?? []).includes(key)) return key;
     }
   }
   return null;
@@ -101,7 +103,7 @@ function hasGraveyardPermissions(g: GameState, player: PlayerId): boolean {
   if ((g.graveyardGrants ?? []).some((p) => p.player === player && p.turn === g.turn)) return true;
   return abilitySources(g).some((id) => {
     const src = g.objects[id];
-    return src?.zone === 'battlefield' && src.controller === player && objectAbilities(g, src).some((a) => a.kind === 'static' && a.effect.type === 'graveyard_cast');
+    return src?.controller === player && objectAbilities(g, src).some((a) => a.kind === 'static' && a.effect.type === 'graveyard_cast');
   });
 }
 
@@ -175,6 +177,12 @@ export function anyColorPermission(g: GameState, player: PlayerId, o: GameObject
   return live.some((p) => p.anyColor === 'type') ? 'type' : live.length ? 'color' : false;
 }
 
+/** Soul Partition: "A spell cast by an opponent this way costs {2} more to cast." — unless something else lets them cast it. */
+export function permissionTax(g: GameState, player: PlayerId, o: GameObject): number {
+  const live = (g.mayPlay ?? []).filter((p) => p.player === player && p.object.id === o.id && p.object.zcc === o.zcc && permissionLive(g, p));
+  return live.length ? Math.min(...live.map((p) => p.more ?? 0)) : 0;
+}
+
 /** Dire Fleet Daredevil: "If that spell would be put into a graveyard, exile it instead." — on the permission it was cast with. */
 export function exileOnLeavePermission(g: GameState, player: PlayerId, o: GameObject): boolean {
   return (g.mayPlay ?? []).some((p) => p.exileOnLeave && p.player === player && p.object.id === o.id && p.object.zcc === o.zcc && permissionLive(g, p));
@@ -204,7 +212,7 @@ function fromTop(g: GameState, player: PlayerId, o: GameObject, what: 'land' | '
   if (o.owner !== player || lib[0] !== o.id) return false;
   for (const id of abilitySources(g)) {
     const src = g.objects[id];
-    if (!src || src.zone !== 'battlefield' || src.controller !== player) continue;
+    if (!src || src.controller !== player) continue;
     for (const a of objectAbilities(g, src)) {
       if (a.kind !== 'static' || a.effect.type !== 'top_permission') continue;
       // "As long as ~ is attached to a creature, …" (The Reality Chip).
@@ -228,7 +236,7 @@ export function topLifeOnly(g: GameState, player: PlayerId, o: GameObject): bool
   let life = false;
   for (const id of abilitySources(g)) {
     const src = g.objects[id];
-    if (!src || src.zone !== 'battlefield' || src.controller !== player) continue;
+    if (!src || src.controller !== player) continue;
     for (const a of objectAbilities(g, src)) {
       if (a.kind !== 'static' || a.effect.type !== 'top_permission' || !staticConditionHolds(g, a.effect as never, src)) continue;
       const spells = a.effect.spells as ObjectFilter | undefined;

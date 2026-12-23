@@ -1,7 +1,7 @@
 import { cloneState } from './clone.js';
 import { activationProhibited } from './cast-bans.js';
 import type { ActivatedAbility, AddManaEffect, EffectNode } from '@mtg/schema';
-import { anyManaTriggers, canActivateTapAbilities, manaAbilities, manaMultipliers, isBasicLand, matchesFilter, objectAbilities, once, staticsOf, withStableChars } from './characteristics.js';
+import { anyManaTriggers, canActivateTapAbilities, hasType, manaAbilities, manaMultipliers, isBasicLand, matchesFilter, objectAbilities, once, staticsOf, withStableChars } from './characteristics.js';
 import type { ObjectFilter } from '@mtg/schema';
 import { evalCondition } from './conditions.js';
 import { anyColorChoices, branchNow, type ManaCost, manaOnly, manaOption, parseManaCost, shortfall } from './mana.js';
@@ -47,11 +47,14 @@ function manaSources(g: GameState, player: PlayerId, exclude: readonly ObjectId[
   const out: Source[] = [];
   // CR 106.12b: Nyxbloom Ancient's "three times as much".
   const mult = manaMultipliers(g, player);
+  const damped = staticsOf(g, 'lands_make_colorless').length > 0;
   for (const id of g.zones.battlefield) {
     const o = g.objects[id]!;
     // Virtue of Strength: "If you tap a basic land for mana" — only for those.
     const times = mult.basicLand === 1 || o.controller !== player ? mult.any : mult.any * (isBasicLand(g, o) ? mult.basicLand : 1);
-    const many = (mana: ManaColor[]) => (times === 1 ? mana : Array.from({ length: times }, () => mana).flat());
+    const doubled = (mana: ManaColor[]) => (times === 1 ? mana : Array.from({ length: times }, () => mana).flat());
+    // Damping Sphere: a land tapped for two or more mana makes {C} instead.
+    const many = (mana: ManaColor[]) => (!damped || doubled(mana).length < 2 || !hasType(g, o, 'Land') ? doubled(mana) : Array.from({ length: mana.length >= 2 ? times : 1 }, () => 'C' as ManaColor));
     if (o.controller !== player || o.tapped || !canActivateTapAbilities(g, o) || exclude.includes(id) || activationProhibited(g, player, o, true)) continue;
     const modes: Mode[] = [];
     manaAbilities(g, o).forEach((ab, ability) => {
@@ -304,7 +307,11 @@ function tries(g: GameState, player: PlayerId, exclude: readonly ObjectId[], pur
       if (done.has(`${id}:${ability}`) || ab.cost.untap || ab.oncePerTurn || ab.maxPerTurn || ab.timing === 'sorcery') return;
       // Its own cost must use it up — it taps, or it's sacrificed — and ask for nothing else.
       const other = ab.cost.other ?? [];
-      if (!other.every((c) => c.type === 'sacrifice_self') || !(ab.cost.tap || other.length)) return;
+      // Mana Confluence, Horizon Canopy: "{T}, Pay 1 life: …" — while there is life to spare.
+      const life = other.reduce((n, c) => n + (c.type === 'pay_life' && typeof c.amount === 'number' ? c.amount : 0), 0);
+      const plain = (c: EffectNode) => c.type === 'sacrifice_self' || (c.type === 'pay_life' && typeof c.amount === 'number');
+      if (!other.every(plain) || !(ab.cost.tap || other.some((c) => c.type === 'sacrifice_self'))) return;
+      if (life && (g.players[player]!.life <= life || cantLoseLife(g, player) || playerRule(g, player, 'life_cant_change'))) return;
       if (ab.cost.tap && (o.tapped || !canActivateTapAbilities(g, o))) return;
       if (ab.activateIf && !evalCondition(ab.activateIf, { g, controller: player, source: o, events: [], targets: [], x: 0, memo: {} })) return;
       const now = effectsNow(g, player, o, ab);

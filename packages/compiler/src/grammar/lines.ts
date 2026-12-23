@@ -44,7 +44,7 @@ import { bindX, parseCount, parseForEach, scaleBy } from './amounts.js';
 import { parseCombatRule } from './combat.js';
 import { conditionSubject, parseCondition } from './conditions.js';
 import { parseCopyCandidates, parseCopyExcept, parseCopyExceptLoosely } from './copies.js';
-import { byHandOn, modifiersOn, parseCastBan, parseEffectText, parseManaSpend, readingModifiers, splitSentences } from './effects.js';
+import { byHandOn, cardNameKind, modifiersOn, parseCastBan, parseEffectText, parseManaSpend, readingModifiers, splitSentences } from './effects.js';
 import { keywordIds, parseFilter, parseKeywordList, parseObjectRef } from './nouns.js';
 import { COLOR_WORDS, isSubtype, NUMBER_WORDS, parseAmount, parsePT, subtypeOf, TYPE_NOUNS } from './words.js';
 import { DESIGNATION_RULE } from '../designations.js';
@@ -2480,6 +2480,10 @@ export const triggeredRule: GrammarRule = {
         if (iff && (iff[1] === 'no mana was spent to cast it' || iff[1] === 'no mana was spent to cast that spell') && trig.trigger.type === 'cast') {
           trig.trigger = { ...trig.trigger, noManaSpent: true };
           effectText = iff[2]!;
+        } else if (iff && iff[1] === 'no colored mana was spent to cast it' && trig.trigger.type === 'cast') {
+          // Void Mirror — "no mana was spent" is one way for none of it to have been colored.
+          trig.trigger = { ...trig.trigger, noManaSpent: 'colored' };
+          effectText = iff[2]!;
         } else if (iff && iff[1] === "it wasn't put onto the battlefield with this ability" && trig.trigger.type === 'enters' && !trig.trigger.batch) {
           // Kodama of the East Tree: what this permanent's ability put there can't trigger it again.
           trig.trigger = { ...trig.trigger, notBySource: true };
@@ -2780,7 +2784,7 @@ export const continuousRule: GrammarRule = {
     // Arixmethes: "As long as Arixmethes has a slumber counter on it, it's a land."
     if (conds.length) rest = rest.replace(/^it's /, 'it is ');
     const effect: ContinuousEffectNode | PlayerRuleNode | CastProhibitionNode | AttackTaxNode | EffectNode | null =
-      parseCantEnter(rest, b) ?? parseContinuous(rest, b) ?? parsePlayerRule(rest) ?? parseFlashFor(rest, b) ?? parseAnyColor(rest, b) ?? parseCastProhibition(rest, b) ?? parseAttackTax(rest, b) ?? parseOthersEnterTapped(rest, b) ?? parseLoyaltyAnyTime(rest) ?? parseRedirect(rest, b) ?? parseUntapLimit(rest, b);
+      parseNamedSources(rest) ?? parseCantEnter(rest, b) ?? parseContinuous(rest, b) ?? parsePlayerRule(rest) ?? parseFlashFor(rest, b) ?? parseAnyColor(rest, b) ?? parseCastProhibition(rest, b) ?? parseAttackTax(rest, b) ?? parseOthersEnterTapped(rest, b) ?? parseLoyaltyAnyTime(rest) ?? parseRedirect(rest, b) ?? parseUntapLimit(rest, b);
     if (!effect) return null;
     // Off the battlefield, continuous effects reach only keyword grants (Lier's flashback, Jo Grant's cycling) and the
     // spells on the stack; Yixlid Jailer's "Cards in graveyards lose all abilities" isn't applied there.
@@ -2842,6 +2846,9 @@ function parseOthersEnterTapped(body: string, b: Binder): EffectNode | null {
   if (typeOnly) return { type: 'uncounterable', filter: { types: [typeOnly[1]!] }, anyone: true };
   // Spider-Punk: "Spells and abilities can't be countered." — activated and triggered abilities too.
   if (/^Spells and abilities can't be countered$/.test(body)) return { type: 'uncounterable', filter: {}, anyone: true, abilitiesToo: true };
+  // Autumn's Veil: "Spells you control can't be countered by blue or black spells."
+  const byColors = /^Spells you control can't be countered by ((?:white|blue|black|red|green)(?: or (?:white|blue|black|red|green))?) spells$/.exec(body);
+  if (byColors) return { type: 'uncounterable', filter: {}, by: { colors: byColors[1]!.split(' or ').map((w) => COLOR_WORDS[w]! as Color) } };
   // Thryx, the Sudden Storm: "Spells you cast with mana value 5 or greater can't be countered."
   // Cunning Nightbonder: "Spells with flash you cast can't be countered." — the quality after "you cast".
   const uncounterable = /^(.*?)\bspells you (?:control|cast)( with [^,]+?)? can't be countered$/i.exec(body.replace(/^(.*?\b[Ss]pells) (with [a-z ]+?) (you (?:control|cast)) can't be countered$/, "$1 $3 $2 can't be countered"));
@@ -2956,6 +2963,15 @@ function parseAttackTax(body: string, b: Binder): AttackTaxNode | null {
 }
 
 /** CR 101.2: "Your opponents can't cast spells during your turn.", "Each player can't cast more than one spell each turn." */
+/**
+ * Pithing Needle, Disruptor Flute: "Activated abilities of sources with the chosen name can't be activated unless they're mana
+ * abilities." — sources anywhere: a card with cycling or channel in a hand is one (CR 113.7a).
+ */
+function parseNamedSources(body: string): CastProhibitionNode | null {
+  const m = /^Activated abilities of sources with the chosen name can't be activated( unless they're mana abilities)?$/.exec(body);
+  return m ? { type: 'cast_prohibition', who: 'each', activateOnly: true, activate: { filter: { chosenName: true }, ...(m[1] ? { nonMana: true as const } : {}) } } : null;
+}
+
 function parseCastProhibition(body: string, b: Binder): CastProhibitionNode | null {
   // After a condition ("During your turn, your opponents can't …") the subject starts lower-case.
   body = body.replace(/^\w/, (c) => c.toUpperCase());
@@ -2984,6 +3000,12 @@ function parseCastProhibition(body: string, b: Binder): CastProhibitionNode | nu
   };
   // The Immortal Sun: "Players can't activate planeswalkers' loyalty abilities." (CR 606)
   if (m[2] === "activate planeswalkers' loyalty abilities") return { type: 'cast_prohibition', who: WHO[m[1]!]!, activateOnly: true, activate: { filter: { types: ['Planeswalker'] }, loyalty: true } };
+  // Revel in Silence: "… can't cast spells or activate planeswalkers' loyalty abilities".
+  const loyaltyToo = /^cast (.+) or activate planeswalkers' loyalty abilities$/.exec(m[2]!);
+  if (loyaltyToo) {
+    const spells = parseCastBan(loyaltyToo[1]!, b);
+    return spells && !spells.maxPerTurn ? { type: 'cast_prohibition', who: WHO[m[1]!]!, ...spells, activate: { filter: { types: ['Planeswalker'] }, loyalty: true } } : null;
+  }
   // Grand Abolisher: "… can't cast spells or activate abilities of artifacts, creatures, or enchantments".
   const act = /^(?:(.+?) or )?activate (?:activated )?abilities(?: of (.+?))?( that aren't mana abilities)?$/.exec(m[2]!.replace(/^activate /, ' activate ').trim().replace(/^cast /, ''));
   if (act) {
@@ -3003,7 +3025,12 @@ function parseCastProhibition(body: string, b: Binder): CastProhibitionNode | nu
       activate: { ...(filter ? { filter } : {}), ...(act[3] ? { nonMana: true as const } : {}) },
     };
   }
+  // Lavinia, Azorius Renegade: "Each opponent can't cast noncreature spells with mana value greater than the number of lands
+  // that player controls." — counted for the player who would cast it.
+  const own = b.player;
+  if (/^(?:Each opponent|Each player)$/.test(m[1]!)) b.player = { ref: 'each_player' };
   const ban = parseCastBan(m[2]!.replace(/^cast /, ''), b);
+  b.player = own;
   return ban ? { type: 'cast_prohibition', who: WHO[m[1]!]!, ...ban } : null;
 }
 
@@ -3229,7 +3256,9 @@ function parsePlayerRule(body: string): PlayerRuleNode | null {
   // CR 701.38d: "While voting, you get an additional vote." / "While voting, you may vote an additional time."
   if (/^While voting, you get an additional vote$/.test(body)) return { type: 'player_rule', who: 'you', rule: 'extra_vote' };
   // Seedborn Muse (CR 502.3 lets an effect untap permanents in another player's untap step).
-  if (/^[Uu]ntap all permanents you control during each other player's untap step$/.test(body)) return { type: 'player_rule', who: 'you', rule: 'untap_during_others' };
+  // Teferi, Who Slows the Sunset: "… during each opponent's untap step" (each other player is one).
+  if (/^You draw a card during each opponent's draw step$/.test(body)) return { type: 'player_rule', who: 'you', rule: 'draw_during_others' };
+  if (/^[Uu]ntap all permanents you control during each (?:other player|opponent)'s untap step$/.test(body)) return { type: 'player_rule', who: 'you', rule: 'untap_during_others' };
   if (/^While voting, you may vote an additional time$/.test(body)) return { type: 'player_rule', who: 'you', rule: 'may_extra_vote' };
   return null;
 }
@@ -3468,7 +3497,7 @@ function parseContinuous(body: string, b: Binder): ContinuousEffectNode | null {
       effect.addTypes = { types: [], subtypes: [], allCreatureTypes: true };
       continue;
     }
-    if (also && !effect.addTypes && also[1] === 'the chosen type') {
+    if (also && !effect.addTypes && (also[1] === 'the chosen type' || also[1] === 'the chosen creature type')) {
       effect.addTypes = { types: [], subtypes: [], chosenType: true };
       continue;
     }
@@ -3946,6 +3975,12 @@ export const costModifierRule: GrammarRule = {
       if (!a) return null;
       return { kind: 'static', text: original, effect: { type: 'cost_modifier', who: 'you', filter: { sharesCardTypeWithExiled: true }, change: 'less', ...a } as CostModifierNode };
     }
+    // Damping Sphere: "Each spell a player casts costs {1} more to cast for each other spell that player has cast this turn."
+    const others0 = /^Each spell a player casts costs (\{\d+\}) more to cast for each other spell that player has cast this turn$/.exec(body);
+    if (others0) {
+      const a = amountOf(others0[1]!);
+      return a && typeof a.amount === 'number' ? { kind: 'static', text: original, effect: { type: 'cost_modifier', who: 'each', filter: {}, change: 'more', amount: { kind: 'spells_cast_this_turn', player: { ref: 'each_player' }, times: a.amount } } as CostModifierNode } : null;
+    }
     // Aven Interrupter: "Spells your opponents cast from graveyards or from exile cost {2} more to cast."
     const fromZone =
       /^Spells (you|your opponents) cast from (your graveyard|graveyards|exile|(?:your graveyard|graveyards) or from exile|anywhere other than (?:your hand|their hands)) cost (\{\d+\}) (less|more) to cast$/.exec(body);
@@ -4001,7 +4036,7 @@ export const costModifierRule: GrammarRule = {
     // Warden of Evos Isle: "Creature spells with flying you cast cost {1} less to cast." — the quality before "you cast".
     // Cunning Nightbonder: "Spells with flash you cast cost {1} less to cast".
     rest = rest.replace(/^(.*?\bspells) (with (?:flying|trample|haste|vigilance|deathtouch|lifelink|reach|menace|defender|flash)) (you cast) /i, '$1 $3 $2 ');
-    const others = /^(.*?)\b(?:spells?) (?:(you|your opponents|each opponent) casts? )?((?:of the chosen type|with power \d+ or greater|with mana value \d+ or greater|with (?:flying|trample|haste|vigilance|deathtouch|lifelink|reach|menace|defender|flash)|that share a creature type with (?:this creature|~)) )?costs? (\{[^}]+\}) (less|more) to cast$/i.exec(rest);
+    const others = /^(.*?)\b(?:spells?) (?:(you|your opponents|each opponent) casts? )?((?:of the chosen type|with the chosen name|with power \d+ or greater|with mana value \d+ or greater|with (?:flying|trample|haste|vigilance|deathtouch|lifelink|reach|menace|defender|flash)|that share a creature type with (?:this creature|~)) )?costs? (\{[^}]+\}) (less|more) to cast$/i.exec(rest);
     if (others && (duringYours || perEach) && others[2] !== 'you') return null;
     if (others) {
       const suffix = others[3] ? ` ${others[3].trim()}` : '';
@@ -4559,7 +4594,7 @@ function andThen(words: string, b: Binder): EffectNode[] | null {
  * a `move` has (to, position, counters), and what else happens is a list of effects.
  */
 function goesInstead(words: string, b: Binder): Pick<ExileInsteadNode, 'to' | 'position' | 'counters' | 'then'> | null {
-  if (words === 'exile it instead') return {};
+  if (words === 'exile it instead' || words === 'exile that card instead') return {};
   const library = /^put it on (top|the bottom) of its owner's library instead$/.exec(words);
   if (library) return { to: 'library', position: library[1] === 'top' ? 'top' : 'bottom' };
   const exile = /^instead exile (?:it|that card)(?: with an? (\S+) counter on it)?(?: and (.+))?$/.exec(words);
@@ -4621,6 +4656,11 @@ export const selfReplacementRule: GrammarRule = {
 export const everyCreatureTypeRule: GrammarRule = {
   id: 'every_creature_type',
   parse(line, original) {
+    // Encroaching Mycosynth: "Nonland permanents you control are artifacts in addition to their other types. The same is true
+    // for permanent spells you control and nonland permanent cards you own that aren't on the battlefield."
+    if (line === "Nonland permanents you control are artifacts in addition to their other types. The same is true for permanent spells you control and nonland permanent cards you own that aren't on the battlefield.") {
+      return { kind: 'static', text: original, effect: { type: 'continuous', affected: { ref: 'all', filter: { notTypes: ['Land'], controller: 'you' } }, addTypes: { types: ['Artifact'], subtypes: [], elsewhere: true } } } as StaticAbility;
+    }
     if (line !== "Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield.") return null;
     return { kind: 'static', text: original, effect: { type: 'continuous', affected: { ref: 'all', filter: { types: ['Creature'], controller: 'you' } }, addTypes: { types: [], subtypes: [], allCreatureTypes: true, elsewhere: true } } } as StaticAbility;
   },
@@ -4725,13 +4765,10 @@ export const asEntersRule: GrammarRule = {
       if (cardTypes[1]) node.options = cardTypes[1].split(/, (?:or )?/).map((w) => w.replace(/^\w/, (c) => c.toUpperCase()));
     }
     // CR 201.3: "choose a card name", "choose a nonland card name", "choose a creature card name"
-    const name = /^choose a (nonland |creature |artifact |noncreature )?card name$/.exec(what);
+    const name = /^choose a ((?:non)?(?:land|creature|artifact) )?card name$/.exec(what);
     if (name) {
-      const kind = name[1]?.trim();
-      node = { type: 'as_enters', choice: 'card_name' };
-      if (kind === 'nonland') node.filter = { notTypes: ['Land'] };
-      else if (kind === 'noncreature') node.filter = { notTypes: ['Creature'] };
-      else if (kind) node.filter = { types: [kind === 'creature' ? 'Creature' : 'Artifact'] };
+      const filter = cardNameKind(name[1]?.trim());
+      node = { type: 'as_enters', choice: 'card_name', ...(filter ? { filter } : {}) };
     }
     if (!node || (orTapped.test(what) !== (node.choice === 'pay_life' || (node.choice === 'reveal' && !node.unlessControl)))) return null;
     if (m[1]) {
@@ -4845,7 +4882,7 @@ export const entersWithCountersRule: GrammarRule = {
     }
     // Myriad Construct: "If this creature was kicked, it enters with a +1/+1 counter on it for each …".
     const perEachIf = /^If (.+?), (?:~|it) (enters(?: the battlefield)? with .+)$/.exec(line);
-    const perEach = /^~ enters(?: the battlefield)? with (a|an|one|two|three) (\S+) counters? on (?:it|him|her) for each (?!time it was kicked|color of mana spent)(.+?)\.$/.exec(perEachIf ? `~ ${perEachIf[2]}` : line);
+    const perEach = /^~ enters(?: the battlefield)? with (a|an|one|two|three)(?: additional)? (\S+) counters? on (?:it|him|her) for each (?!time it was kicked|color of mana spent)(.+?)\.$/.exec(perEachIf ? `~ ${perEachIf[2]}` : line);
     if (perEach) {
       const env = envOf(ctx);
       const n = parseAmount(perEach[1]!);
@@ -5314,6 +5351,25 @@ export const manaMultiplierRule: GrammarRule = {
   },
 };
 
+/**
+ * Rules about what mana does, on a permanent: Trinisphere: "As long as this artifact is untapped, each spell that would cost
+ * less than three mana to cast costs three mana to cast."; Damping Sphere: "If a land is tapped for two or more mana, it
+ * produces {C} instead of any other type and amount."; Thran Portal: "Mana abilities of this land cost an additional 1 life
+ * to activate."
+ */
+export const manaRuleRule: GrammarRule = {
+  id: 'mana_rule',
+  parse(line, original) {
+    const make = (effect: EffectNode) => ({ kind: 'static', text: original, effect }) as StaticAbility;
+    const floor = /^[Ee]ach spell that would cost less than (\w+) mana to cast costs \1 mana to cast\.$/.exec(line);
+    const n = floor ? parseAmount(floor[1]!) : null;
+    if (typeof n === 'number') return make({ type: 'spell_cost_floor', amount: n });
+    if (/^If a land is tapped for two or more mana, it produces \{C\} instead of any other type and amount\.$/.test(line)) return make({ type: 'lands_make_colorless' });
+    const life = /^Mana abilities of ~ cost an additional (\d+) life to activate\.$/.exec(line);
+    return life ? make({ type: 'mana_ability_cost', life: Number(life[1]) }) : null;
+  },
+};
+
 export const manaTriggerRule: GrammarRule = {
   id: 'mana_trigger',
   parse(line, original, ctx) {
@@ -5453,6 +5509,8 @@ export const graveyardCastRule: GrammarRule = {
     if (env && /^During each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard\.$/.test(line)) {
       return { kind: 'static', text: original, effect: { type: 'graveyard_cast', filter: {}, eachType: true, lands: true } } as StaticAbility;
     }
+    // Yawgmoth's Agenda: "You may play lands and cast spells from your graveyard."
+    if (env && /^You may play lands and cast spells from your graveyard\.$/.test(line)) return { kind: 'static', text: original, effect: { type: 'graveyard_cast', filter: {}, lands: true } } as StaticAbility;
     // Exploration Broodship: "… from your graveyard by sacrificing a land in addition to paying its other costs."
     // Kess, Dissident Mage: "… If a spell cast this way would be put into your graveyard, exile it instead."
     const exiles = / If a spell cast this way would be put into your graveyard, exile it instead\.$/.test(line);
@@ -5706,6 +5764,7 @@ export const GRAMMAR_RULES: GrammarRule[] = [
   graveyardCastRule,
   manaTriggerRule,
   manaMultiplierRule,
+  manaRuleRule,
   combatLimitRule,
   grantedFlashbackRule,
   grantedEscapeRule,

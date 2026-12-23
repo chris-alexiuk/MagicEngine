@@ -1,4 +1,4 @@
-import type { Action, GameObject, GameState, PlayerId } from '@mtg/engine';
+import { decidesFor, type Action, type GameObject, type GameState, type PlayerId } from '@mtg/engine';
 import type { Match } from './match.js';
 
 /**
@@ -102,9 +102,10 @@ export class LoopWatch {
     for (let round = 0; round < times; round++) {
       for (const step of loop) {
         const seat = step.action.player;
-        if (seat !== player && ask?.(seat, round)) return { rounds: round, actions, stopped: `${seat} acts` };
+        const decides = decidesFor(match.state, seat);
+        if (seat !== player && ask?.(decides, round)) return { rounds: round, actions, stopped: `${seat} acts` };
         const action = again(match.state, step);
-        const r = action ? match.act(seat, action) : null;
+        const r = action ? match.act(decides, action) : null;
         if (!r?.ok) return { rounds: round, actions, stopped: r ? r.error : `${step.text.slice(0, 120)}: no such object any more` };
         actions++;
         if (match.over) return { rounds: round + 1, actions, stopped: 'the game is over' };

@@ -2,7 +2,7 @@ import { cloneState } from './clone.js';
 import { activationProhibited, castProhibition, loyaltyProhibited } from './cast-bans.js';
 import { drawOrDredge } from './dredge.js';
 import { unlockHalf } from './rooms.js';
-import { untapStep } from './flow.js';
+import { drawStepDraws, untapStep } from './flow.js';
 import { OrderNeeded, deciding, lookingAhead } from './instead.js';
 import { STEPS } from './types.js';
 import { abilitySources, livePlayers } from './zones.js';
@@ -59,8 +59,8 @@ import { flashPermission, landsAllowed, onceFreeCastKey, playerRule, ruleAllows 
 import { preparedSource, unprepare } from './prepare.js';
 import { bestowedFace, fusedFace, manaValueOf } from './zones.js';
 import { answerAsEnters } from './as-enters.js';
-import { applyCostModifiers } from './costs.js';
-import { castableForItsCosts, exileOnLeavePermission, freePermission, graveyardLandPermission, graveyardPermissionCosts, graveyardPermissionExiles, graveyardPermissionUsed, mayPlayFrom, permissionCost, permittedFace, topLifeOnly } from './permissions.js';
+import { applyCostFloor, applyCostModifiers } from './costs.js';
+import { castableForItsCosts, permissionTax, exileOnLeavePermission, freePermission, graveyardLandPermission, graveyardPermissionCosts, graveyardPermissionExiles, graveyardPermissionUsed, mayPlayFrom, permissionCost, permittedFace, topLifeOnly } from './permissions.js';
 import { counterBlocked, lifeLoss, replaceQuantity } from './quantities.js';
 import { drawCard, enteringBanned, faceOf, moveObject, nameOf, obj, setTapped, zoneList, discardCard } from './zones.js';
 
@@ -245,7 +245,7 @@ function choose(g: GameState, player: PlayerId, answer: ChoiceAnswer, events: Ga
       if (answer.object !== null && !candidates.includes(answer.object)) throw new RulesError('Choose a card with dredge in your graveyard, or draw.');
       g.pending = null;
       drawOrDredge(g, player, answer.object, events);
-      givePriority(g, g.active);
+      if (!drawStepDraws(g, events)) givePriority(g, g.active);
       return;
     }
     case 'keep_tapped': {
@@ -1018,6 +1018,7 @@ export function castCost(g: GameState, a: CastArgs, way: ReturnType<typeof castW
   const bendable = castWaterbend(way, x);
   // CR 903.8: {2} more for each previous cast from the command zone (commander tax).
   if (fromCommandZone) cost.generic += 2 * (g.commanderCasts[id] ?? 0);
+  cost.generic += permissionTax(g, player, o);
   if (kicked) {
     // CR 702.33a: the kicker cost is paid in addition (CR 601.2f); CR 702.33c: multikicker, any number of times.
     const kicker = face.keywords.find((k) => (k.id === 'kicker' || k.id === 'multikicker') && k.cost && /^(\{[^}]+\})+(?: and\/or (\{[^}]+\})+)?$/.test(k.cost));
@@ -1069,6 +1070,7 @@ export function castCost(g: GameState, a: CastArgs, way: ReturnType<typeof castW
   }
   // CR 601.2f: then increases and reductions.
   applyCostModifiers(g, player, o, castFace, cost, targets);
+  applyCostFloor(g, cost);
   // CR 601.2g–h: convoke, improvise and delve pay part of it (the creatures tap, the cards are exiled, as it's paid).
   const helpers = helperKeywords(g, player, o, face);
   if (cost.unsupported.length) {
@@ -1114,6 +1116,7 @@ export function castCost(g: GameState, a: CastArgs, way: ReturnType<typeof castW
     if (a.kind === 'static' && a.effect.type === 'cost_modifier' && (a.effect as CostModifierNode).perSacrificed) cost.generic = Math.max(0, cost.generic - Number((a.effect as CostModifierNode).amount) * anySacrificed);
     if (a.kind === 'static' && a.effect.type === 'cost_modifier' && (a.effect as CostModifierNode).perExiled) cost.generic = Math.max(0, cost.generic - Number((a.effect as CostModifierNode).amount) * anyExiled);
   }
+  if (anySacrificed || anyExiled) applyCostFloor(g, cost);
   // (A discard at random is picked as the cost is paid; here, that there are cards for it.)
   checkOtherCosts(g, player, o, additional, costChoices);
   // CR 119.4: all the life it costs at once.

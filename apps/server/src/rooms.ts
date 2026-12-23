@@ -324,7 +324,7 @@ export class Room {
         case 'act': {
           const action = m.action as Action | undefined;
           if (typeof action !== 'object' || action === null || typeof action.type !== 'string') throw new Refusal('That isn’t an action.');
-          const reply = await this.ask({ op: 'act', seat, action: { ...action, player: seat }, ...(m.holding === true ? { holding: true } : {}) });
+          const reply = await this.ask({ op: 'act', seat, action: { ...action, player: typeof action.player === 'string' ? action.player : seat }, ...(m.holding === true ? { holding: true } : {}) });
           if (!reply.ok) {
             c.send({ t: 'refused', id: m.id ?? null, error: reply.error });
             if (reply.crash) this.rooms.note(`${this.code}: the engine broke on ${JSON.stringify(action).slice(0, 300)}: ${reply.error}`);

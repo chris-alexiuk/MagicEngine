@@ -1,5 +1,6 @@
-import { chars, hasType, type GameObject, type GameState, type ObjectId, type PlayerId } from '@mtg/engine';
+import { chars, decidesFor, hasType, type GameObject, type GameState, type ObjectId, type PlayerId } from '@mtg/engine';
 import { publicName, STEP_NAME } from './log.js';
+import { decider } from './stops.js';
 import { targetLabel } from './labels.js';
 
 /**
@@ -36,7 +37,7 @@ export function objectText(g: GameState, id: ObjectId, inList = false): string {
 }
 
 /** Whose turn it is to decide: "your" in a text meant for them. */
-const viewer = (g: GameState): PlayerId | null => g.pending?.player ?? g.priority;
+const viewer = (g: GameState): PlayerId | null => decider(g);
 const whose = (g: GameState, p: PlayerId): string => (viewer(g) === p ? 'your' : `${g.players[p]?.name ?? p}’s`);
 
 /** The table as this player sees it, a line for each thing they'd look at. */
@@ -81,6 +82,9 @@ export function describeGame(g: GameState, me: PlayerId): string {
     if (exile.length) out.push(`  Exile (${exile.length}): ${exile.map((id) => publicName(id, g)).join('; ')}`);
   }
   out.push(`Your hand: ${g.zones.hand[me]!.map((id) => `${publicName(id, g)} [${id}]`).join('; ') || 'empty'}.`);
+  // CR 723.4: who controls a player sees what they see.
+  const under = g.controlled?.by === me ? g.controlled.player : null;
+  if (under && decidesFor(g, under) === me) out.push(`You decide for ${g.players[under]!.name} this turn. Their hand: ${g.zones.hand[under]!.map((id) => `${publicName(id, g)} [${id}]`).join('; ') || 'empty'}.`);
   if (g.stack.length) {
     out.push('Stack, the top first:');
     for (const e of [...g.stack].reverse()) {

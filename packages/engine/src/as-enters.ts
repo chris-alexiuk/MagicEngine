@@ -1,4 +1,4 @@
-import type { AsEntersNode, Color } from '@mtg/schema';
+import type { AsEntersNode, Color, ObjectFilter } from '@mtg/schema';
 import { CREATURE_TYPES } from './creature-types.js';
 import { chars, hasKeyword, hasType, matchesFilter } from './characteristics.js';
 import { counterBlocked, lifeLoss, replaceQuantity } from './quantities.js';
@@ -18,6 +18,18 @@ import { discardCard, faceOf, livePlayers, moveObject, nameOf, zoneList } from '
  */
 
 const COLORS: Color[] = ['W', 'U', 'B', 'R', 'G'];
+
+/** CR 201.3: any card name may be chosen; only the names of cards in this game can matter here ("a nonland card name": of those). */
+export function cardNames(g: GameState, kinds: ObjectFilter = {}): string[] {
+  const names = new Set<string>();
+  for (const def of Object.values(g.cards)) {
+    const face = def.faces[0];
+    if (!face || def.layout === 'token' || def.layout === 'emblem') continue;
+    if (kinds.notTypes?.some((t) => face.types.includes(t)) || (kinds.types && !kinds.types.some((t) => face.types.includes(t)))) continue;
+    names.add(def.faces.length > 1 && (def.layout === 'split' || def.layout === 'adventure') ? def.name : face.name);
+  }
+  return [...names].sort();
+}
 
 /** Called as the permanent enters: "This land enters tapped. As it enters, choose a color." taps it now. */
 export function queueAsEnters(g: GameState, o: GameObject, node: AsEntersNode): void {
@@ -151,16 +163,7 @@ export function promptAsEnters(g: GameState, events: GameEvent[] = []): boolean 
         g.pending = { ...base, text: 'Choose a card type.', options: node.options ?? ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'] };
         break;
       case 'card_name': {
-        // CR 201.3: any card name may be chosen; only the names of cards in this game can matter here.
-        const kinds = node.filter ?? {};
-        const names = new Set<string>();
-        for (const def of Object.values(g.cards)) {
-          const face = def.faces[0];
-          if (!face || def.layout === 'token') continue;
-          if (kinds.notTypes?.some((t) => face.types.includes(t)) || (kinds.types && !kinds.types.some((t) => face.types.includes(t)))) continue;
-          names.add(def.faces.length > 1 && (def.layout === 'split' || def.layout === 'adventure') ? def.name : face.name);
-        }
-        g.pending = { ...base, text: 'Choose a card name.', options: [...names].sort() };
+        g.pending = { ...base, text: 'Choose a card name.', options: cardNames(g, node.filter) };
         break;
       }
       case 'devour': {

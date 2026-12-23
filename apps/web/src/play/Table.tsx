@@ -25,7 +25,7 @@ import type { Pick } from './pick';
 import { touching } from './pointer';
 import { openView, previewTaps } from './preview';
 import { extraCasts, hasXRange } from '@mtg/host';
-import { advance, canUndoIn, clearSavedGame, decider, DEFAULT_STOPS, defaultStops, dummiesOf, modeOf, newGame, passUntilDone, peekPass, replay, saveGame, step, TURN_STEPS, type Ctx, type GameSetup, type Mode, type PassUntil, type Stops } from './session';
+import { acting, advance, canUndoIn, clearSavedGame, decider, DEFAULT_STOPS, defaultStops, dummiesOf, modeOf, newGame, passUntilDone, peekPass, replay, saveGame, step, TURN_STEPS, type Ctx, type GameSetup, type Mode, type PassUntil, type Stops } from './session';
 import { setSound, sounds } from './sound';
 import type { OnlineGame, Step as OnlineStep } from './online';
 import { OnlineStatus } from './Online';
@@ -201,13 +201,21 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
 
   // Who sits at the bottom, and whose hand and choices the screen shows.
   // (While something is being shown nobody is asked anything, and the table doesn't turn to somebody else.)
-  const who = busy ? null : decider(g);
-  const curtained = mode === 'hotseat' && Boolean(who && holder !== who);
+  const who = busy ? null : acting(g);
+  // Who decides it: that player, or the one who controls them this turn (CR 723). The table turns to the controlled
+  // player's side then: it's their hand, their lands and their turn that are being played.
+  const person = busy ? null : decider(g);
+  const curtained = mode === 'hotseat' && Boolean(who && holder !== person);
   let viewer: PlayerId | null;
-  if (mode === 'hotseat') viewer = curtained ? null : holder;
-  else if (mode === 'online') viewer = online?.seat ?? null;
-  else if (mode === 'open') viewer = who && !dummies.has(who) ? who : null;
-  else viewer = humans[0] ?? null;
+  if (mode === 'hotseat') viewer = curtained ? null : who && holder === person ? who : holder;
+  else if (mode === 'online') viewer = who && person === online?.seat ? who : (online?.seat ?? null);
+  else if (mode === 'open') viewer = who && !dummies.has(person!) ? who : null;
+  else viewer = who && person === humans[0] ? who : (humans[0] ?? null);
+  /** Whoever is at this screen: not the player whose turn they're playing. */
+  const under = viewer && who === viewer && person !== viewer ? viewer : null;
+  const me = under ? person : viewer;
+  // The stops a server goes by are the seat's own, whoever it plays for.
+  const stopsOf = online ? (online.seat ?? null) : viewer;
   useEffect(() => {
     if (viewer) setLastSeat(viewer);
   }, [viewer]);
@@ -281,7 +289,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
       lines.push(...narrate(s.before, s.after, s.events, nextLogId));
       ends.push(lines.length);
     }
-    const next = decider(r.applied.state);
+    const next = acting(r.applied.state);
     playback.play(r.applied.steps, ends, live.log.length, (mode === 'open' || mode === 'hotseat') && next !== null && next !== seat);
     const actions = [...live.actions, ...r.applied.steps.map((s) => s.action)];
     const marks = extraMark ? [...live.marks, live.actions.length] : live.marks;
@@ -325,8 +333,8 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
     } else act(a, true, hold);
   };
   // The switch beside the pass button: this seat's own setting, kept with its stops.
-  const holding = Boolean(viewer && (stops[viewer] ?? DEFAULT_STOPS).hold);
-  const toggleHold = () => viewer && setStop(viewer, { ...(stops[viewer] ?? DEFAULT_STOPS), hold: !holding });
+  const holding = Boolean(stopsOf && (stops[stopsOf] ?? DEFAULT_STOPS).hold);
+  const toggleHold = () => stopsOf && setStop(stopsOf, { ...(stops[stopsOf] ?? DEFAULT_STOPS), hold: !holding });
   const pass = () => viewer && act({ type: 'pass', player: viewer });
   /** Passes priority, and keeps passing for this seat until the turn ends or (with a step) that step is reached. */
   const passUntilThen = (until: NonNullable<PassUntil>) => {
@@ -592,18 +600,18 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
               log={playback.log === null ? live.log : live.log.slice(0, playback.log)}
               colors={activeLook.colors}
               viewer={mode === 'open' ? seat : viewer}
-              logViewer={mode === 'open' ? null : viewer}
+              logViewer={mode === 'open' ? null : me}
               pick={curtained ? null : pick}
               onFocus={setStackFocus}
               onHover={h.onHover}
-              stops={stops[(viewer ?? humans[0])!] ?? DEFAULT_STOPS}
+              stops={stops[(stopsOf ?? humans[0])!] ?? DEFAULT_STOPS}
               goTo={myPriority && !flow ? toStep : null}
               toggleStop={
-                viewer
+                stopsOf
                   ? (s) => {
-                      const mine = stops[viewer] ?? DEFAULT_STOPS;
+                      const mine = stops[stopsOf] ?? DEFAULT_STOPS;
                       const k = g.active === viewer ? 'mine' : 'theirs';
-                      setStop(viewer, { ...mine, [k]: mine[k].includes(s) ? mine[k].filter((x) => x !== s) : [...mine[k], s] });
+                      setStop(stopsOf, { ...mine, [k]: mine[k].includes(s) ? mine[k].filter((x) => x !== s) : [...mine[k], s] });
                     }
                   : null
               }
@@ -616,8 +624,9 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
                 <Pool g={g} player={seat} />
               </div>
               <div className="dock-hand">
+                {under && <p className="under-note">You decide for {g.players[under]!.name} this turn</p>}
                 <Elsewhere g={g} view={view} player={seat} h={h} />
-                {online && !viewer ? <div className="hand hand-hidden">You’re watching this game</div> : curtained ? <div className="hand hand-hidden">Hand hidden until {g.players[who!]!.name} takes the device</div> : <Hand view={view} player={seat} h={h} cardW={handW} />}
+                {online && !viewer ? <div className="hand hand-hidden">You’re watching this game</div> : curtained ? <div className="hand hand-hidden">Hand hidden until {g.players[person!]!.name} takes the device</div> : <Hand view={view} player={seat} h={h} cardW={handW} />}
               </div>
               <div className="dock-right">
                 <Piles g={g} view={view} player={seat} h={h} />
@@ -733,14 +742,14 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
                 </ActionBarSlot.Provider>
               </div>
             )}
-            {g.over && !busy && <GameOver g={g} colors={activeLook.colors} lost={(mode === 'solo' && g.winner !== humans[0]) || (mode === 'online' && viewer !== null && g.winner !== viewer)} onNew={() => { clearSavedGame(); onLeave(); }} />}
+            {g.over && !busy && <GameOver g={g} colors={activeLook.colors} lost={(mode === 'solo' && g.winner !== humans[0]) || (mode === 'online' && me !== null && g.winner !== me)} onNew={() => { clearSavedGame(); onLeave(); }} />}
           </div>
 
           <div className="fx" ref={layerRef} aria-hidden="true" />
-          <TurnBanner frame={playback.frame} me={mode === 'open' ? null : (viewer ?? holder)} lookOf={lookOf} />
+          <TurnBanner frame={playback.frame} me={mode === 'open' ? null : (me ?? holder)} lookOf={lookOf} />
 
-          {showLog && <LogDrawer log={live.log} viewer={mode === 'open' ? null : viewer} onClose={() => setShowLog(false)} all={mode === 'open'} names={mode === 'open' ? Object.fromEntries(g.order.map((p) => [p, g.players[p]!.name])) : null} />}
-          {curtained && who && <Curtain g={g} who={who} colors={lookOf(who).colors} log={live.log} onReady={() => setHolder(who)} />}
+          {showLog && <LogDrawer log={live.log} viewer={mode === 'open' ? null : me} onClose={() => setShowLog(false)} all={mode === 'open'} names={mode === 'open' ? Object.fromEntries(g.order.map((p) => [p, g.players[p]!.name])) : null} />}
+          {curtained && who && person && <Curtain g={g} who={person} playing={who} colors={lookOf(person).colors} log={live.log} onReady={() => setHolder(person)} />}
           {zone && <ZoneDialog g={g} view={view} player={zone.player} zone={zone.zone} h={h} onClose={() => setZone(null)} />}
           {viewing && <CardViewer view={view} id={viewing} onClose={() => setViewing(null)} />}
           {toolsEl &&
@@ -760,7 +769,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
                   <button type="button" className={`tool${showStops ? ' on' : ''}`} onClick={() => { setShowStops(!showStops); setShowTools(false); }} aria-expanded={showStops} disabled={!viewer && mode !== 'solo'}>
                     Stops
                   </button>
-                  {showStops && (viewer ?? humans[0]) && <StopsEditor stops={stops[(viewer ?? humans[0])!] ?? DEFAULT_STOPS} onChange={(s) => setStop((viewer ?? humans[0])!, s)} name={g.players[(viewer ?? humans[0])!]!.name} mode={mode} onClose={() => setShowStops(false)} />}
+                  {showStops && (stopsOf ?? humans[0]) && <StopsEditor stops={stops[(stopsOf ?? humans[0])!] ?? DEFAULT_STOPS} onChange={(s) => setStop((stopsOf ?? humans[0])!, s)} name={g.players[(stopsOf ?? humans[0])!]!.name} mode={mode} onClose={() => setShowStops(false)} />}
                 </span>
                 <button type="button" className={`tool${showLog ? ' on' : ''}`} onClick={() => { setShowLog(!showLog); setShowTools(false); }} aria-expanded={showLog}>
                   Log
@@ -781,15 +790,15 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
                   </button>
                 )}
                 {viewer && !g.over && conceding && (
-                  <span className="tool-confirm" role="group" aria-label={`Concede the game for ${g.players[viewer]!.name}?`}>
-                    <span className="tool-ask">{g.players[viewer]!.name === 'You' ? 'Concede the game?' : `Concede for ${g.players[viewer]!.name}?`}</span>
+                  <span className="tool-confirm" role="group" aria-label={`Concede the game for ${g.players[me!]!.name}?`}>
+                    <span className="tool-ask">{g.players[me!]!.name === 'You' ? 'Concede the game?' : `Concede for ${g.players[me!]!.name}?`}</span>
                     <button
                       type="button"
                       className="tool danger"
                       onClick={() => {
                         setConceding(false);
                         setShowTools(false);
-                        act({ type: 'concede', player: viewer });
+                        act({ type: 'concede', player: me! });
                       }}
                     >
                       Concede
@@ -1327,7 +1336,7 @@ function LogDrawer({ log, viewer, all, names, onClose }: { log: LogLine[]; viewe
   );
 }
 
-function Curtain({ g, who, colors, log, onReady }: { g: GameState; who: PlayerId; colors: readonly string[]; log: LogLine[]; onReady: () => void }) {
+function Curtain({ g, who, playing, colors, log, onReady }: { g: GameState; who: PlayerId; /** Whose decision it is: theirs, or that of a player they control. */ playing: PlayerId; colors: readonly string[]; log: LogLine[]; onReady: () => void }) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => ref.current?.focus(), [who]);
   const recent = log.filter((l) => !l.only).slice(-5);
@@ -1338,7 +1347,7 @@ function Curtain({ g, who, colors, log, onReady }: { g: GameState; who: PlayerId
         <Rose detail="full" colors={colors} className="curtain-rose" />
         <p className="muted">{reason}</p>
         <h2 id="curtain-title">Pass to {g.players[who]!.name}</h2>
-        <p className="muted">Everyone else, look away — the next screen shows {g.players[who]!.name}’s hand.</p>
+        <p className="muted">Everyone else, look away — the next screen shows {g.players[playing]!.name}’s hand{playing !== who ? `, which ${g.players[who]!.name} plays this turn` : ''}.</p>
         {recent.length > 0 && (
           <ol className="curtain-log">
             {recent.map((l) => (

@@ -150,12 +150,13 @@ function adapt(w: Map<string, number>, g: Game, pieces: ReadonlySet<string>): vo
 /** Everyone but the hero does nothing until the hero has something to decide. False: the game is over. */
 function settleOthers(m: Match, keep = false): boolean {
   while (!m.over) {
-    const p = m.decider;
-    if (!p) return false;
+    const seat = m.decider;
+    const p = m.acting;
+    if (!seat || !p) return false;
     const pending = m.state.pending;
     if (p === HERO && !(keep && pending?.kind === 'mulligan')) return true;
     const a: Action | null = !pending ? { type: 'pass', player: p } : keep && pending.kind === 'mulligan' ? { type: 'choose', player: p, answer: { kind: 'mulligan', keep: true } } : ((d) => d && ({ type: 'choose', player: d.player, answer: d.answer } as Action))(dummyAnswer(m.state));
-    if (!a || !m.act(p, a).ok) return false;
+    if (!a || !m.act(seat, a).ok) return false;
   }
   return false;
 }
@@ -269,7 +270,7 @@ function tell(root: Match, log: readonly Action[]): string[] {
   };
   for (const a of log) {
     const before = m.state;
-    const r = m.act(a.player, a);
+    const r = m.redo(a);
     if (!r.ok) throw new Error(`the line doesn’t replay: ${r.error}`);
     if (before.active !== HERO && a.player !== HERO) continue;
     for (const l of narrate(before, m.state, r.events, () => n++)) {

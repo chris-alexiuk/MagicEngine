@@ -269,9 +269,9 @@ describe('what it doesn’t let happen', () => {
     const onlooker = await new Seat(port, a.room).connect();
     expect(onlooker.messages[0]).toMatchObject({ t: 'error', status: 403 });
     expect((await post(port, `/${a.room}/join`, { name: 'Late', deck })).status).toBe(409);
-    // Only whoever's decision it is; and whatever they say of who they are, they act for themselves.
+    // Only whoever's decision it is; and saying they are somebody else doesn't make them that.
     const [who, other] = a.mine ? [a, b] : [b, a];
-    expect(await other.act({ type: 'choose', player: who.view!.viewer, answer: { kind: 'mulligan', keep: true } })).toMatch(/no choice to make/);
+    expect(await other.act({ type: 'choose', player: who.view!.viewer, answer: { kind: 'mulligan', keep: true } })).toMatch(/another player/);
     for (const junk of [null, 'x', { type: 7 }, { type: 'cast', object: '__proto__' }, { type: 'choose', answer: { kind: 'mulligan', keep: 'x'.repeat(100) }, constructor: 1 }, { type: 'manual', op: { kind: 'move', object: 'o1', to: 'nowhere' } }]) await other.act(junk as never);
     for (const m of ['{', '[]', '"x"', '{"t":"nope"}', '{"t":"stops","stops":{"mine":"all"}}']) other.ws.send(m);
     expect(await who.act({ type: 'choose', answer: { kind: 'mulligan', keep: true } })).toBe(null);

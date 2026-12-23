@@ -1,6 +1,7 @@
 import { cloneState, freeze } from './clone.js';
 import type { CardDef } from '@mtg/schema';
 import { faceDownDef, faceDownKey } from './face-down.js';
+import { eyesOf } from './control-player.js';
 import { seen } from './history.js';
 import { playerRule } from './player-rules.js';
 import type { Action, ChoiceAnswer, GameEvent, GameObject, GameState, ObjectId, PendingChoice, PlayerId } from './types.js';
@@ -40,6 +41,8 @@ function shown(p: PendingChoice): PendingChoice {
 }
 
 export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
+  // (CR 723.4: and what a player they control sees.)
+  const eyes = eyesOf(g, viewer);
   const visible = new Set<ObjectId>();
   const hand: Record<PlayerId, ObjectId[] | number> = {};
   const library: Record<PlayerId, number> = {};
@@ -48,7 +51,7 @@ export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
     library[p] = g.zones.library[p]?.length ?? 0;
     const h = g.zones.hand[p] ?? [];
     // Telepathy: a hand played revealed is seen by everyone.
-    if (p === viewer || playerRule(g, p, 'hand_revealed')) {
+    if (eyes.has(p) || playerRule(g, p, 'hand_revealed')) {
       hand[p] = [...h];
       h.forEach((id) => visible.add(id));
     } else hand[p] = h.length;
@@ -58,15 +61,15 @@ export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
   for (const e of g.stack) if (e.kind === 'spell') visible.add(e.object);
   const tops: Record<PlayerId, ObjectId[]> = {};
   // CR 701.22a / CR 701.25a: a player who scries or surveils looks at those cards.
-  if (g.pending && g.pending.player === viewer && (g.pending.kind === 'scry' || g.pending.kind === 'surveil')) {
+  if (g.pending && eyes.has(g.pending.player) && (g.pending.kind === 'scry' || g.pending.kind === 'surveil')) {
     for (const id of g.pending.objects) visible.add(id);
-    const lib = g.zones.library[viewer] ?? [];
-    if (g.pending.objects.every((id, i) => lib[i] === id)) tops[viewer] = [...g.pending.objects];
+    const lib = g.zones.library[g.pending.player] ?? [];
+    if (g.pending.objects.every((id, i) => lib[i] === id)) tops[g.pending.player] = [...g.pending.objects];
   }
   // CR 401.5: "You may look at the top card of your library any time." / "Play with the top card of your library revealed."
   for (const p of g.order) {
     const top = g.zones.library[p]?.[0];
-    if (top && ((p === viewer && playerRule(g, p, 'look_at_top')) || playerRule(g, p, 'top_revealed'))) {
+    if (top && ((eyes.has(p) && playerRule(g, p, 'look_at_top')) || playerRule(g, p, 'top_revealed'))) {
       visible.add(top);
       tops[p] ??= [top];
     }
@@ -74,13 +77,13 @@ export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
   // A revealed hand (CR 701.20a), and cards a player chooses among.
   if (g.pending?.kind === 'choose_objects') {
     for (const id of g.pending.revealed ?? []) visible.add(id);
-    if (g.pending.player === viewer) for (const id of [...g.pending.candidates, ...(g.pending.seen ?? [])]) visible.add(id);
+    if (eyes.has(g.pending.player)) for (const id of [...g.pending.candidates, ...(g.pending.seen ?? [])]) visible.add(id);
   }
   // CR 903.9: the commander its owner may move to the command zone (a commander is known to everyone anyway).
   if (g.pending?.kind === 'commander_zone') visible.add(g.pending.object);
   // CR 701.23a: a player searching their library looks at all of it.
-  if (g.pending?.kind === 'search' && g.pending.player === viewer) {
-    for (const id of g.zones.library[viewer] ?? []) visible.add(id);
+  if (g.pending?.kind === 'search' && eyes.has(g.pending.player)) {
+    for (const id of g.zones.library[g.pending.player] ?? []) visible.add(id);
   }
 
   const objects: Record<ObjectId, GameObject> = {};
@@ -89,8 +92,8 @@ export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
   for (const id of [...visible].sort(byId)) {
     const o = g.objects[id];
     if (!o) continue;
-    const hidden = o.hiddenFor !== undefined && o.zone === 'exile' && o.hiddenFor !== viewer;
-    if (hidden || (((o.faceDown && (o.zone === 'battlefield' || o.zone === 'stack')) || (o.foretold !== undefined && o.zone === 'exile')) && (o.zone === 'exile' ? o.owner : o.controller) !== viewer)) {
+    const hidden = o.hiddenFor !== undefined && o.zone === 'exile' && !eyes.has(o.hiddenFor);
+    if (hidden || (((o.faceDown && (o.zone === 'battlefield' || o.zone === 'stack')) || (o.foretold !== undefined && o.zone === 'exile')) && !eyes.has(o.zone === 'exile' ? o.owner : o.controller))) {
       // CR 708.5: others see only a face-down card.
       const key = faceDownKey(o);
       objects[id] = { ...cloneState(o), card: key, face: 0 };
@@ -108,7 +111,7 @@ export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
 
   const pending: PlayerView['pending'] = !g.pending
     ? null
-    : g.pending.player === viewer
+    : eyes.has(g.pending.player)
       ? inIdOrder(cloneState(shown(g.pending)))
       : { kind: g.pending.kind, player: g.pending.player, hidden: true };
 
@@ -117,7 +120,8 @@ export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
   const ownDraws = (log: GameState['turnLog']): GameState['turnLog'] => {
     if (!log.drawnIds) return cloneState(log);
     const { drawnIds, ...others } = log;
-    return { ...cloneState(others), ...(viewer && drawnIds[viewer] ? { drawnIds: { [viewer]: [...drawnIds[viewer]!] } } : {}) };
+    const theirs = Object.entries(drawnIds).filter(([p]) => eyes.has(p));
+    return { ...cloneState(others), ...(theirs.length ? { drawnIds: Object.fromEntries(theirs.map(([p, ids]) => [p, [...ids]])) } : {}) };
   };
   return {
     ...cloneState(rest),
@@ -159,8 +163,8 @@ const OPEN_ANSWERS: ReadonlySet<ChoiceAnswer['kind']> = new Set<ChoiceAnswer['ki
 /** An action another player took, as this one saw it. */
 export type SeenAction = Action | { type: 'choose'; player: PlayerId; hidden: ChoiceAnswer['kind'] };
 
-export function actionFor(action: Action, viewer: PlayerId | null): SeenAction {
-  if (action.player === viewer) return action;
+export function actionFor(action: Action, viewer: PlayerId | null, after?: GameState): SeenAction {
+  if (action.player === viewer || (after && eyesOf(after, viewer).has(action.player))) return action;
   if (action.type === 'choose') return OPEN_ANSWERS.has(action.answer.kind) ? action : { type: 'choose', player: action.player, hidden: action.answer.kind };
   return action;
 }
@@ -171,23 +175,24 @@ export function actionFor(action: Action, viewer: PlayerId | null): SeenAction {
  * of sight again.
  */
 export function eventsFor(after: GameState, events: readonly GameEvent[], viewer: PlayerId | null): GameEvent[] {
+  const eyes = eyesOf(after, viewer);
   return events.map((e): GameEvent => {
     switch (e.type) {
       case 'drew':
-        return e.player === viewer || e.revealed ? e : { ...e, object: '' };
+        return eyes.has(e.player) || e.revealed ? e : { ...e, object: '' };
       case 'moved': {
         if (!e.hidden && seen(after, e)) return e;
         const o = after.objects[e.object];
         const owner = o?.owner ?? null;
-        const mine = viewer !== null && owner === viewer && (e.from === 'hand' || e.to === 'hand');
-        const lookedAt = viewer !== null && o !== undefined && ((o.zone === 'exile' && (o.hiddenFor === viewer || (o.hiddenFor === undefined && owner === viewer))) || (o.zone === 'battlefield' && o.controller === viewer));
+        const mine = viewer !== null && eyes.has(owner) && (e.from === 'hand' || e.to === 'hand');
+        const lookedAt = viewer !== null && o !== undefined && ((o.zone === 'exile' && eyes.has(o.hiddenFor ?? owner)) || (o.zone === 'battlefield' && eyes.has(o.controller)));
         return mine || lookedAt ? e : { ...e, object: '', card: '', face: 0 };
       }
       case 'revealed':
       case 'milled':
         return { ...e, cards: e.objects.map((id) => after.objects[id]?.card ?? '') };
       case 'manual':
-        return e.player === viewer || !('object' in e.op) || !inHiddenZone(after, e.op.object) ? e : { ...e, op: { ...e.op, object: '' } };
+        return eyes.has(e.player) || !('object' in e.op) || !inHiddenZone(after, e.op.object) ? e : { ...e, op: { ...e.op, object: '' } };
       default:
         return e;
     }

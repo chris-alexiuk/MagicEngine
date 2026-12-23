@@ -67,7 +67,8 @@ export class Table {
     for (; n < 2000; n++) {
       const m = this.match;
       const seat = m.decider;
-      if (!seat) break;
+      const p = m.acting;
+      if (!seat || !p) break;
       const g = m.state;
       const absent = this.absent.has(seat);
       const until = this.until.get(seat) ?? null;
@@ -78,12 +79,13 @@ export class Table {
           if (a) action = { type: 'choose', player: a.player, answer: a.answer };
         } else if (g.pending.kind === 'declare_attackers' && until && !passUntilDone(g, until)) {
           // "End turn" from before combat: no attack — unless something has to, and then the seat is asked after all.
-          action = { type: 'choose', player: seat, answer: { kind: 'declare_attackers', attacks: [] } };
+          action = { type: 'choose', player: p, answer: { kind: 'declare_attackers', attacks: [] } };
         }
       } else {
         const own = this.stops.get(seat) ?? DEFAULT_STOPS;
         const stops = holding === seat && !own.hold ? { ...own, hold: true } : own;
-        if (shouldAutoPass(g, seat, stops, until && until.turn === g.turn ? until : null, absent)) action = { type: 'pass', player: seat };
+        // (What a seat has said about passing holds for a player it controls too.)
+        if (shouldAutoPass(g, p, stops, until && until.turn === g.turn ? { ...until, player: p } : null, absent)) action = { type: 'pass', player: p };
       }
       if (!action) break;
       const r = m.act(seat, action);
@@ -99,6 +101,6 @@ export class Table {
     if (this.match.decider !== seat) return { ok: false, error: 'It isn’t their decision.' };
     const plain: { player: PlayerId; answer: ChoiceAnswer } | null = g.pending ? dummyAnswer(g) : null;
     if (g.pending && !plain) return { ok: false, error: 'There is no plain answer to that.' };
-    return this.act(seat, plain ? { type: 'choose', player: plain.player, answer: plain.answer } : { type: 'pass', player: seat }, each);
+    return this.act(seat, plain ? { type: 'choose', player: plain.player, answer: plain.answer } : { type: 'pass', player: this.match.acting! }, each);
   }
 }

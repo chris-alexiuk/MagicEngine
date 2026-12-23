@@ -418,7 +418,7 @@ describe('a card changing zones', () => {
   });
 
   it('every sort of replacement of a move is a rule in the table, and the mover names none of them', async () => {
-    expect(Object.keys(MOVE_RULES)).toEqual(['madness', 'enters_uncast', 'leaves_the_stack', 'leaves_the_battlefield', 'dies_this_turn', 'creatures_die_this_turn', 'own_exile', 'exile_instead', 'own_shuffle', 'commander']);
+    expect(Object.keys(MOVE_RULES)).toEqual(['madness', 'enters_uncast', 'leaves_the_stack', 'leaves_the_battlefield', 'finality_counter', 'dies_this_turn', 'creatures_die_this_turn', 'own_exile', 'exile_instead', 'own_shuffle', 'commander']);
     const { readFileSync } = await import('node:fs');
     const mover = readFileSync(new URL('../src/zones.ts', import.meta.url), 'utf8');
     const body = mover
