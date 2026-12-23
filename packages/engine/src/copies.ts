@@ -1,3 +1,4 @@
+import { plainCopy } from './clone.js';
 import { addCard } from './zones.js';
 import { SUBTYPES, type CardDef, type CopyExcept, type FaceDef } from '@mtg/schema';
 import { isCreatureType } from './creature-types.js';
@@ -33,7 +34,7 @@ function typeLine(face: FaceDef): string {
 }
 
 function applyExcept(face: FaceDef, x: CopyExcept): FaceDef {
-  const f = structuredClone(face);
+  const f = plainCopy(face);
   if (x.name) f.name = x.name;
   if (x.nonlegendary) f.supertypes = f.supertypes.filter((s) => s !== 'Legendary');
   for (const s of x.supertypes ?? []) if (!f.supertypes.includes(s)) f.supertypes.push(s);
@@ -53,15 +54,15 @@ function applyExcept(face: FaceDef, x: CopyExcept): FaceDef {
   if (x.toughness !== undefined) f.toughness = String(x.toughness);
   if (x.loyalty !== undefined) f.loyalty = String(x.loyalty);
   // A quoted ability ('it has "{T}: Add {U}."') is printed on the copy — one of its own abilities, mana abilities too.
-  for (const k of structuredClone(x.keywords ?? [])) {
+  for (const k of plainCopy(x.keywords ?? [])) {
     if (k.id === 'ability' && k.abilities) f.abilities.push(...k.abilities.map((a) => ({ ...a, text: a.text ?? k.text })));
     else f.keywords.push(k);
   }
   // Flesh Duplicate: "it has vanishing 3 if that creature doesn't have vanishing" — here, going by what was copied
   // (a permanent entering as a copy has settled this already, against the creature as it is: `settleExcept`).
-  for (const k of structuredClone(x.keywordsIfLacking ?? [])) if (!f.keywords.some((q) => q.id === k.id)) f.keywords.push(k);
+  for (const k of plainCopy(x.keywordsIfLacking ?? [])) if (!f.keywords.some((q) => q.id === k.id)) f.keywords.push(k);
   // "except it has this ability"
-  if (x.abilities) for (const a of x.abilities) if (!f.abilities.some((b) => b.text === a.text)) f.abilities.push(structuredClone(a));
+  if (x.abilities) for (const a of x.abilities) if (!f.abilities.some((b) => b.text === a.text)) f.abilities.push(plainCopy(a));
   // What the copy effect says that the engine can't run (Evil Twin's quoted ability): lines on the copy that its
   // controller resolves by hand, like any other unread line of a card.
   if (x.byHand?.length) {

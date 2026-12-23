@@ -4,13 +4,13 @@ import { playerRule } from './player-rules.js';
 import type { AddManaEffect, Amount, ConditionNode, Cost, EffectNode, ObjectFilter, Ref, TriggeredAbility } from '@mtg/schema';
 import { amountOf } from './resolve.js';
 import { planManaOnly, settlePhyrexian, type PlannedActivation } from './autotap.js';
-import { abilityOfKeyword, anyManaTriggers, canActivateTapAbilities, hasRule, hasType, isPermanentCard, lkiStats, manaAbilities, manaMultiplier, matchesFilter, objectAbilities, power, toughness, staticsOf, withStableChars } from './characteristics.js';
+import { abilityOfKeyword, anyManaTriggers, canActivateTapAbilities, hasRule, hasType, isPermanentCard, lkiStats, manaAbilities, manaMultiplier, matchesFilter, power, staticsOf, toughness, triggersOf, withStableChars } from './characteristics.js';
 import { anyColorChoices, manaOption, parseManaCost, payFromPool, shortfall, type ManaCost } from './mana.js';
 import { usesOf } from './program.js';
 import { canPayMana, OTHER_PURPOSE, payMana, spendablePool, type ManaPurpose } from './spending.js';
 import { runEffect } from './registry.js';
 import { RulesError, type CostChoices, type CostLKI, type GameEvent, type GameObject, type GameState, type ManaColor, type ManaMix, type ObjectId, type PlayerId } from './types.js';
-import { abilitySources, discardCard, faceOf, manaValueOf, moveObject, nameOf, obj, setTapped, zoneList } from './zones.js';
+import { discardCard, faceOf, manaValueOf, moveObject, nameOf, obj, setTapped, zoneList } from './zones.js';
 import { cantLoseLife, lifeLoss, replaceQuantity } from './quantities.js';
 import { nextRandom } from './rng.js';
 
@@ -891,21 +891,17 @@ export function runManaAbility(
 function manaTriggersOf(g: GameState, tapped: GameObject): { src: GameObject; a: TriggeredAbility }[] {
   const out: { src: GameObject; a: TriggeredAbility }[] = [];
   if (!anyManaTriggers(g)) return out;
-  for (const sid of abilitySources(g)) {
-    const src = g.objects[sid];
-    if (!src || src.zone !== 'battlefield') continue;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'triggered' || a.trigger.type !== 'tapped_for_mana') continue;
-      // Regal Behemoth: "Whenever you tap a land for mana while you're the monarch".
-      const during = a.trigger.while as ConditionNode | undefined;
-      if (during && !evalCondition(during, { g, controller: src.controller, source: src, events: [], targets: [], x: 0, memo: {} })) continue;
-      const subject = a.trigger.subject as Ref;
-      const hit =
-        subject.ref === 'attached'
-          ? src.attachedTo?.id === tapped.id && src.attachedTo.zcc === tapped.zcc
-          : subject.ref === 'all' && tapped.zone === 'battlefield' && matchesFilter(g, tapped, subject.filter, { controller: src.controller, source: src });
-      if (hit || (subject.ref === 'self' && src.id === tapped.id)) out.push({ src, a });
-    }
+  for (const [src, a] of triggersOf(g, 'tapped_for_mana')) {
+    if (src.zone !== 'battlefield') continue;
+    // Regal Behemoth: "Whenever you tap a land for mana while you're the monarch".
+    const during = a.trigger.while as ConditionNode | undefined;
+    if (during && !evalCondition(during, { g, controller: src.controller, source: src, events: [], targets: [], x: 0, memo: {} })) continue;
+    const subject = a.trigger.subject as Ref;
+    const hit =
+      subject.ref === 'attached'
+        ? src.attachedTo?.id === tapped.id && src.attachedTo.zcc === tapped.zcc
+        : subject.ref === 'all' && tapped.zone === 'battlefield' && matchesFilter(g, tapped, subject.filter, { controller: src.controller, source: src });
+    if (hit || (subject.ref === 'self' && src.id === tapped.id)) out.push({ src, a });
   }
   return out;
 }

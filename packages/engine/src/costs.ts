@@ -1,5 +1,5 @@
-import type { Color, CostModifierNode, FaceDef, StaticAbility } from '@mtg/schema';
-import { matchesFilter, gateOpen, lostAbilities, printedStatics, staticConditionHolds, staticsOf } from './characteristics.js';
+import type { Color, CostModifierNode, FaceDef } from '@mtg/schema';
+import { matchesFilter, printedStatics, staticConditionHolds, staticsOf } from './characteristics.js';
 import { evalCondition } from './conditions.js';
 import { castMatches, casts } from './history.js';
 import type { ManaCost } from './mana.js';
@@ -7,7 +7,7 @@ import type { EffectContext } from './registry.js';
 import { amountOf } from './resolve.js';
 import type { GameObject, GameState, ManaColor, PlayerId } from './types.js';
 import type { TargetRef } from './types.js';
-import { faceOf, abilitySources } from './zones.js';
+import { faceOf } from './zones.js';
 import { faceDownKindOf } from './face-down.js';
 import { fitsTargets } from './targets-filter.js';
 
@@ -44,42 +44,37 @@ export function applyCostModifiers(g: GameState, player: PlayerId, spell: GameOb
     if (e.generic) changes.push({ n: e.generic, change: e.change });
   }
   // Eminence (The Ur-Dragon): a card in the command zone whose cost reduction works from there too.
-  const eminent = g.zones.command.filter((id) => {
+  const eminent = g.zones.command.flatMap((id) => {
     const o = g.objects[id];
-    return o && !o.emblem && printedStatics(faceOf(g, o), 'cost_modifier').some((a) => (a.effect as CostModifierNode).eminence);
+    if (!o || o.emblem) return [];
+    return printedStatics(faceOf(g, o), 'cost_modifier').flatMap((a) => ((a.effect as CostModifierNode).eminence ? [[o, a] as const] : []));
   });
-  for (const id of eminent.length ? [...abilitySources(g), ...eminent] : abilitySources(g)) {
-    const source = g.objects[id]!;
-    const inCommand = source.zone === 'command' && !source.emblem;
-    const printedOnes = printedStatics(faceOf(g, source), 'cost_modifier');
-    if (!printedOnes.length || (source.zone === 'battlefield' && lostAbilities(g).has(id))) continue;
-    for (const a of printedOnes) {
-      if (!inCommand && !gateOpen(g, source, a)) continue;
-      const e = a.effect as CostModifierNode;
-      if (e.self || (inCommand && !e.eminence)) continue;
-      const whose = e.who ?? 'each';
-      if (whose === 'you' ? player !== source.controller : whose === 'opponents' ? player === source.controller : false) continue;
-      const ctx = ctxFor(source.controller, source);
-      if (e.filter && !matchesFilter(g, asCast, e.filter, { controller: source.controller, source, anyZone: true })) continue;
-      // As its cost is worked out, the spell is still where it's cast from (it moves to the stack after, CR 601.2a's order here).
-      if (e.castFrom && !e.castFrom.includes(spell.zone as 'graveyard' | 'exile')) continue;
-      if (e.notFromHand && spell.zone === 'hand') continue;
-      // Defense Grid: "except during its controller's turn".
-      if (e.exceptCastersTurn && g.active === player) continue;
-      // Conduit of Ruin: "The first creature spell you cast each turn" — none like it cast before this one this turn.
-      if (e.firstEachTurn) {
-        // (As they were cast; this spell itself isn't cast yet — the same card cast earlier this turn was another spell.)
-        const before = casts(g).filter((c) => c.player === player && !(c.id === spell.id && (c.zcc === undefined || c.zcc === spell.zcc)) && castMatches(g, c, e.filter, { controller: source.controller, source }));
-        // Alisaie Leveilleur: "The second spell you cast each turn" — exactly one cast before it.
-        if (before.length !== (e.nthEachTurn ?? 1) - 1) continue;
-      }
-      if (e.condition && !evalCondition(e.condition, ctx)) continue;
-      // Killian: "Spells you cast that target a creature cost {2} less to cast."; Monastery Siege: "… that target you or a
-      // permanent you control cost {2} more".
-      if (e.targets && !fitsTargets(g, e.targets, targets, source.controller, source)) continue;
-      for (const color of e.colors ?? [e.color]) changes.push({ n: amountOf(ctx, e.amount), ...(color ? { color } : {}), change: e.change, ...(e.coloredOnly ? { coloredOnly: true } : {}) });
-      if (e.generic) changes.push({ n: e.generic, change: e.change });
+  const working = staticsOf(g, 'cost_modifier');
+  for (const [source, a] of eminent.length ? [...working, ...eminent] : working) {
+    const e = a.effect as CostModifierNode;
+    if (e.self) continue;
+    const whose = e.who ?? 'each';
+    if (whose === 'you' ? player !== source.controller : whose === 'opponents' ? player === source.controller : false) continue;
+    const ctx = ctxFor(source.controller, source);
+    if (e.filter && !matchesFilter(g, asCast, e.filter, { controller: source.controller, source, anyZone: true })) continue;
+    // As its cost is worked out, the spell is still where it's cast from (it moves to the stack after, CR 601.2a's order here).
+    if (e.castFrom && !e.castFrom.includes(spell.zone as 'graveyard' | 'exile')) continue;
+    if (e.notFromHand && spell.zone === 'hand') continue;
+    // Defense Grid: "except during its controller's turn".
+    if (e.exceptCastersTurn && g.active === player) continue;
+    // Conduit of Ruin: "The first creature spell you cast each turn" — none like it cast before this one this turn.
+    if (e.firstEachTurn) {
+      // (As they were cast; this spell itself isn't cast yet — the same card cast earlier this turn was another spell.)
+      const before = casts(g).filter((c) => c.player === player && !(c.id === spell.id && (c.zcc === undefined || c.zcc === spell.zcc)) && castMatches(g, c, e.filter, { controller: source.controller, source }));
+      // Alisaie Leveilleur: "The second spell you cast each turn" — exactly one cast before it.
+      if (before.length !== (e.nthEachTurn ?? 1) - 1) continue;
     }
+    if (e.condition && !evalCondition(e.condition, ctx)) continue;
+    // Killian: "Spells you cast that target a creature cost {2} less to cast."; Monastery Siege: "… that target you or a
+    // permanent you control cost {2} more".
+    if (e.targets && !fitsTargets(g, e.targets, targets, source.controller, source)) continue;
+    for (const color of e.colors ?? [e.color]) changes.push({ n: amountOf(ctx, e.amount), ...(color ? { color } : {}), change: e.change, ...(e.coloredOnly ? { coloredOnly: true } : {}) });
+    if (e.generic) changes.push({ n: e.generic, change: e.change });
   }
 
   // "The next spell you cast this turn costs {1} less to cast."

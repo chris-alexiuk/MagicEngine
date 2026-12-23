@@ -1,5 +1,5 @@
 import type { GameEvent, GameObject, GameState, PlayerId } from './types.js';
-import { createObject } from './zones.js';
+import { createObject, noteFleeting } from './zones.js';
 
 /**
  * Preparation cards (CR 722). A permanent with a prepare spell can become prepared; as it does, its
@@ -20,6 +20,7 @@ export function becomePrepared(g: GameState, o: GameObject, events: GameEvent[])
   const copy = createObject(g, o.copyOf?.card ?? o.card, o.controller, 'exile');
   copy.face = 1;
   copy.prepareOf = { id: o.id, zcc: o.zcc };
+  noteFleeting(g, copy);
   events.push({ type: 'prepared', object: o.id, prepared: true });
 }
 

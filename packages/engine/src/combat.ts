@@ -1,5 +1,5 @@
 import { isRingBearer } from './ring.js';
-import type { AttackTaxNode, DamageFilter, ObjectFilter, StaticAbility } from '@mtg/schema';
+import type { AttackTaxNode, DamageFilter, ObjectFilter } from '@mtg/schema';
 import { abilitiesOf, canUseTapAbilities, chars, hasKeyword, hasProtectionFrom, hasRule, hasType, matchesFilter, objectAbilities, power, staticConditionHolds, toughness, staticsOf } from './characteristics.js';
 import { fitsDamage, type DamageAbout } from './damage-filter.js';
 import { attacksBy } from './history.js';

@@ -135,7 +135,7 @@ describe('more keywords from CR 702 (slice 21)', () => {
     g.players.alice!.pool.W = 1;
     g.players.alice!.pool.G = 1;
     const prism = makeCard({ name: 'Prism2', type_line: 'Creature — Golem', oracle_text: 'Converge — This creature enters with a +1/+1 counter on it for each color of mana spent to cast it.', mana_cost: '{2}', power: '0', toughness: '0' });
-    g.cards[prism.name] = prism;
+    g.cards = { ...g.cards, [prism.name]: prism };
     g = passRound(act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Prism2', 'hand') }));
     const p = g.zones.battlefield.find((id) => g.objects[id]!.card === 'Prism2')!;
     expect(g.objects[p]!.counters['+1/+1']).toBe(2);

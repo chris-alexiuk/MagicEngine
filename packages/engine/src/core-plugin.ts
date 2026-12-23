@@ -1,3 +1,4 @@
+import { plainCopy } from './clone.js';
 import { dredgeOptions, drawOrDredge } from './dredge.js';
 import { CREATURE_TYPES } from './creature-types.js';
 import { hasReadAhead } from './sagas.js';
@@ -6,7 +7,7 @@ import { phaseOut } from './phasing.js';
 import { completeDungeon, currentRoom, dungeonChoices, enterDungeon, moveToRoom } from './dungeons.js';
 import type { AbilityNode, AddManaEffect, Amount, AmountExpr, AsEntersNode, Color, CombatRules, ConditionNode, CopyExcept, EffectNode, FaceDef, KeywordInstance, MeldNode, ObjectFilter, PlayerRule, QuantityReplacementNode, Ref, RuleFlag, TriggerNode, TriggeredAbility, TargetsFilter } from '@mtg/schema';
 import { fitsTargets } from './targets-filter.js';
-import { CARD_TYPE_PLURALS, CORE_NODES, readQuality, splitQualities, SUBTYPES } from '@mtg/schema';
+import { CARD_TYPE_PLURALS, CORE_NODES, readQuality, splitQualities } from '@mtg/schema';
 import { cardNames, queueAsEnters } from './as-enters.js';
 import { landsAllowed, playerRule } from './player-rules.js';
 import { applyLifeGain, lifeLoss, putPlayerCounters, replaceQuantity } from './quantities.js';
@@ -33,7 +34,7 @@ import { amountOf, apnap, bindFilter, lastKnownSpell, movedThisWay, PERMANENT_CA
 import { nextRandom, shuffleInPlace } from './rng.js';
 import { RulesError, type AttackTarget, type ChoiceAnswer, type DamageRecipient, type GameEvent, type GameObject, type GameState, type ManaColor, type ObjectId, type ObjectRef, type PlayerId, type StackEntry, type Target, type TargetRef, type TriggerInfo, type TargetPrompt } from './types.js';
 import { cantLose, cantWin, playerLoses } from './flow.js';
-import { abilitySources, addCard, battlefieldZcc, discardCard, drawCard, exiledFaceDown, faceOf, livePlayers, manaValueOf, meldCards, meldPartners, moveObject, moveTogether, nameOf, nextPlayer, pairedPartner, setTapped, type PlannedMove, zoneList } from './zones.js';
+import { abilitySources, addCard, battlefieldZcc, discardCard, drawCard, exiledFaceDown, faceOf, livePlayers, manaValueOf, meldCards, meldPartners, moveObject, moveTogether, nameOf, nextPlayer, noteFleeting, pairedPartner, setTapped, type PlannedMove, zoneList } from './zones.js';
 import { castableCard, castDuringResolution } from './actions.js';
 import { attacksBy, castMatches, casts, putIntoGraveyard, tokensCreated } from './history.js';
 
@@ -145,7 +146,7 @@ function nextEndStepTurn(g: GameState, player: PlayerId): number {
 
 /** What an emblem, or a rule in force for a while, has in place of a card's face: a name, the words and the abilities. */
 function lineFace(name: string, node: EffectNode): FaceDef {
-  return { name, manaCost: '', typeLine: 'Emblem', supertypes: [], types: [], subtypes: [], oracle: String(node.text ?? ''), colors: [], keywords: [], abilities: structuredClone(node.abilities as AbilityNode[]), unparsed: [] };
+  return { name, manaCost: '', typeLine: 'Emblem', supertypes: [], types: [], subtypes: [], oracle: String(node.text ?? ''), colors: [], keywords: [], abilities: plainCopy(node.abilities as AbilityNode[]), unparsed: [] };
 }
 
 /** "You may transform it", of something with no other face to show: nothing to ask. */
@@ -2749,8 +2750,8 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       );
       return true;
     }
-    const doIt = (p: PlayerId) => theirs.map((e) => ({ ...structuredClone(e), asPlayer: p }));
-    const declined = (p: PlayerId) => ((node.declined as EffectNode[] | undefined) ?? []).map((e) => ({ ...structuredClone(e), eachPlayer: p }));
+    const doIt = (p: PlayerId) => theirs.map((e) => ({ ...plainCopy(e), asPlayer: p }));
+    const declined = (p: PlayerId) => ((node.declined as EffectNode[] | undefined) ?? []).map((e) => ({ ...plainCopy(e), eachPlayer: p }));
     const answer = answerOf(ctx, 'may');
     if (answer && memo.asking) {
       memo.out.push(...(answer.yes ? doIt(memo.asking) : declined(memo.asking)));
@@ -3222,7 +3223,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       const entry = ctx.resolution?.entry;
       const text = entry?.kind === 'ability' ? entry.text : undefined;
       const ability = ctx.source && text ? faceOf(g, ctx.source).abilities.find((a) => a.text === text) : undefined;
-      if (ability) except.abilities = [structuredClone(ability)];
+      if (ability) except.abilities = [plainCopy(ability)];
     }
     const to = withExceptions(g, copiable(of), except);
     for (const o of refObjects(ctx, ref(node, 'what'))) {
@@ -3394,7 +3395,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       const memo = ctx.memo as { i?: number; picks?: number[] };
       memo.i ??= 0;
       memo.picks ??= [];
-      const as = (p: PlayerId, list: EffectNode[]) => (node.perPlayer ? list.map((e) => ({ ...structuredClone(e), asPlayer: p })) : list);
+      const as = (p: PlayerId, list: EffectNode[]) => (node.perPlayer ? list.map((e) => ({ ...plainCopy(e), asPlayer: p })) : list);
       let answer = answerOf(ctx, 'choose_option');
       for (; memo.i < players.length; memo.i++) {
         const p = players[memo.i]!;
@@ -3513,7 +3514,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     const meldable = (o: GameObject) => o.zone === 'exile' && !o.token && g.cards[o.card]?.layout === 'meld';
     if (!n.result || !meldable(self) || !meldable(partner)) return true;
     const key = `meld:${n.into}`;
-    g.cards[key] ??= { id: key, name: n.into, layout: 'meld', cmc: n.result.cmc, colorIdentity: [...n.result.face.colors], faces: [n.result.face], legal: {}, set: '', rarity: '', automation: 'full' };
+    if (!g.cards[key]) g.cards = { ...g.cards, [key]: { id: key, name: n.into, layout: 'meld', cmc: n.result.cmc, colorIdentity: [...n.result.face.colors], faces: [n.result.face], legal: {}, set: '', rarity: '', automation: 'full' } };
     if (meldCards(g, self, partner, key, you, ctx.events, n.tapped ? { tapped: true } : {}) && at) enterAttacking(g, self, undefined, at);
     return true;
   },
@@ -3527,7 +3528,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       const order = apnap(g);
       const players = movedThisWay(ctx, node.forEachMoved as { how: string; types?: string[] }).map((m) => m.controller).sort((a, b) => order.indexOf(a) - order.indexOf(b));
       const { forEachMoved: _f, ...rest } = node;
-      return { expand: players.map((p) => ({ ...structuredClone(rest), who: { ref: 'you' }, asPlayer: p })) };
+      return { expand: players.map((p) => ({ ...plainCopy(rest), who: { ref: 'you' }, asPlayer: p })) };
     }
     // Field of Ruin: "Each player searches their library for a basic land card, …" — each in turn (APNAP, CR 101.4).
     // Scheming Symmetry: "Choose two target players. Each of them searches …" — likewise.
@@ -3535,7 +3536,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     if (node.who && ((ref(node, 'who') as { ref: string }).ref === 'players' || searchers.length > 1)) {
       const players = searchers;
       const order = apnap(g).filter((p) => players.includes(p));
-      return { expand: order.map((p) => ({ ...structuredClone(node), who: { ref: 'you' }, asPlayer: p })) };
+      return { expand: order.map((p) => ({ ...plainCopy(node), who: { ref: 'you' }, asPlayer: p })) };
     }
     // "Target player may search their library …": that player searches.
     const player = node.who ? refPlayers(ctx, ref(node, 'who'))[0] : ctx.controller;
@@ -3679,7 +3680,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     if (node.then) {
       if (ctx.resolution) ctx.resolution.created = chosen.map((id) => ({ id, zcc: g.objects[id]!.zcc }));
       if (chosen.length) ctx.events.push({ type: 'revealed', player, objects: [...chosen] });
-      return { expand: [...(chosen.length ? structuredClone(node.then as EffectNode[]) : []), { type: 'shuffle', who: { ref: 'you' }, asPlayer: owner }] };
+      return { expand: [...(chosen.length ? plainCopy(node.then as EffectNode[]) : []), { type: 'shuffle', who: { ref: 'you' }, asPlayer: owner }] };
     }
     if (to !== 'library') {
       for (const id of chosen) {
@@ -3790,9 +3791,9 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     carryOut();
     // Plaguecrafter: "Each player who can't discards a card." — each player who had nothing to sacrifice.
     const couldnt = (ctx.memo.couldnt as PlayerId[] | undefined) ?? [];
-    if (node.cant && couldnt.length) return { expand: couldnt.flatMap((p) => (node.cant as EffectNode[]).map((e) => ({ ...structuredClone(e), asPlayer: p }))) };
+    if (node.cant && couldnt.length) return { expand: couldnt.flatMap((p) => (node.cant as EffectNode[]).map((e) => ({ ...plainCopy(e), asPlayer: p }))) };
     // Wasitora: "If the player can't, you create …" — you do it.
-    if (node.cantYou && couldnt.length) return { expand: couldnt.flatMap(() => structuredClone(node.cantYou as EffectNode[])) };
+    if (node.cantYou && couldnt.length) return { expand: couldnt.flatMap(() => plainCopy(node.cantYou as EffectNode[])) };
     return true;
   },
 
@@ -4170,12 +4171,12 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
   repeat_may(node, ctx) {
     const effects = node.effects as EffectNode[];
     const again: EffectNode = { type: 'repeat_may', effects, ask: true };
-    if (!node.ask) return { expand: [...structuredClone(effects), again] };
+    if (!node.ask) return { expand: [...plainCopy(effects), again] };
     const answer = answerOf(ctx, 'may');
     if (!answer) return { ask: { kind: 'may', player: ctx.controller, text: 'Repeat the process?', sourceName: sourceName(ctx) } };
     // Kindle the Carnage: "… damage equal to that card's mana value …" — each time, the card discarded that time.
     if (answer.yes && ctx.resolution) delete ctx.resolution.lkiThisWay;
-    return answer.yes ? { expand: [...structuredClone(effects), again] } : true;
+    return answer.yes ? { expand: [...plainCopy(effects), again] } : true;
   },
 
   // Demonic Consultation: name a card, exile six, then reveal until that name; it goes to hand, the rest are exiled.
@@ -4307,6 +4308,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
         if (answer.cast) {
           const id = `o${g.nextId++}`;
           g.objects[id] = { id, card: card.card, owner: ctx.controller, controller: ctx.controller, zone: card.zone, zcc: 0, face: card.face, tapped: false, sick: false, damage: 0, counters: {}, timestamp: ++g.clock, spellCopy: true };
+          noteFleeting(g, g.objects[id]!);
           zoneList(g, card.zone, ctx.controller).push(id);
           castDuringResolution(g, ctx.controller, id, answer, ctx.events, {});
         }
@@ -4322,6 +4324,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     if (!answer.cast) return true;
     const id = `o${g.nextId++}`;
     g.objects[id] = { id, card: o.card, owner: ctx.controller, controller: ctx.controller, zone: o.zone, zcc: 0, face: o.face, tapped: false, sick: false, damage: 0, counters: {}, timestamp: ++g.clock, spellCopy: true };
+    noteFleeting(g, g.objects[id]!);
     zoneList(g, o.zone, ctx.controller).push(id);
     castDuringResolution(g, ctx.controller, id, answer, ctx.events, {});
     return true;
@@ -4372,7 +4375,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     const pool = node.fromExile ? g.zones.exile.filter((id) => g.objects[id]!.owner === ctx.controller && !g.objects[id]!.faceDown) : node.anyGraveyard ? g.order.flatMap((p) => zoneList(g, 'graveyard', p)) : zoneList(g, 'graveyard', ctx.controller);
     const candidates = pool.filter((id) => !notMoved?.has(id) && matchesFilter(g, g.objects[id]!, filter, { controller: ctx.controller, source: ctx.source ?? null, anyZone: true }));
     // Roots of Wisdom: "return a land card or Elf card from your graveyard to your hand. If you can't, draw a card."
-    if (!candidates.length) return Array.isArray(node.cant) ? { expand: structuredClone(node.cant as EffectNode[]) } : true;
+    if (!candidates.length) return Array.isArray(node.cant) ? { expand: plainCopy(node.cant as EffectNode[]) } : true;
     // Technomancer: "any number of …"; Lively Dirge: "… with total mana value 4 or less".
     const max = Math.min(node.amount === 'all' ? candidates.length : amountOf(ctx, node.amount ?? 1), candidates.length);
     const min = node.optional ? 0 : max;
@@ -4457,7 +4460,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       .map((m) => m.id)
       .filter((id) => g.objects[id]?.zone === 'graveyard' && (each ? each.some((f) => fits(id, f)) : fits(id, filter)));
     // Patient Naturalist: "Put a land card from among the milled cards into your hand. If you can't, create a Treasure token."
-    if (!candidates.length) return Array.isArray(node.cant) ? { expand: structuredClone(node.cant as EffectNode[]) } : true;
+    if (!candidates.length) return Array.isArray(node.cant) ? { expand: plainCopy(node.cant as EffectNode[]) } : true;
     const max = Math.min(amountOf(ctx, node.amount), candidates.length);
     const min = node.optional ? 0 : max;
     const where = node.to === 'hand' ? 'into your hand' : 'onto the battlefield';
@@ -4963,7 +4966,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
 
   players_do(node, ctx) {
     const players = refPlayers(ctx, ref(node, 'players'));
-    return { expand: players.flatMap((p) => (node.effects as EffectNode[]).map((e) => ({ ...structuredClone(e), asPlayer: p }))) };
+    return { expand: players.flatMap((p) => (node.effects as EffectNode[]).map((e) => ({ ...plainCopy(e), asPlayer: p }))) };
   },
 
   may_do(node, ctx) {
@@ -4981,7 +4984,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     if (!can || !chooser) return otherwise.length ? { expand: otherwise } : true;
     if (!answer) return { ask: { kind: 'may', player: chooser, text: describeEffects([...first, ...then]), sourceName: sourceName(ctx) } };
     // Cultivator Colossus: "If you do, draw a card and repeat this process."
-    return { expand: answer.yes ? [...first, ...then, ...(node.repeat ? [structuredClone(node)] : [])] : otherwise };
+    return { expand: answer.yes ? [...first, ...then, ...(node.repeat ? [plainCopy(node)] : [])] : otherwise };
   },
 
   delayed(node, ctx) {
@@ -5370,8 +5373,8 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       if (answer.yes) memo.yes.push(p);
       answer = null;
     }
-    const as = (p: PlayerId) => theirs.map((e) => ({ ...structuredClone(e), asPlayer: p }));
-    return { expand: [...memo.yes.flatMap(as), ...memo.yes.flatMap(() => structuredClone(node.mine as EffectNode[]))] };
+    const as = (p: PlayerId) => theirs.map((e) => ({ ...plainCopy(e), asPlayer: p }));
+    return { expand: [...memo.yes.flatMap(as), ...memo.yes.flatMap(() => plainCopy(node.mine as EffectNode[]))] };
   },
 
   may(node, ctx) {

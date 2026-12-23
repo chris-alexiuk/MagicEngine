@@ -26,7 +26,7 @@ const CARDS = [
 ];
 const board = () => toStep(start({ extra: CARDS }), 'main1');
 const red = (g: GameState, name: string) => {
-  g.cards[name] = { ...g.cards[name]!, faces: [{ ...g.cards[name]!.faces[0]!, colors: ['R'] }] };
+  g.cards = { ...g.cards, [name]: { ...g.cards[name]!, faces: [{ ...g.cards[name]!.faces[0]!, colors: ['R'] }] } };
 };
 const cast = (g: GameState, player: PlayerId, name: string, target: string | PlayerId): GameState => {
   const id = give(g, player, name, 'hand');

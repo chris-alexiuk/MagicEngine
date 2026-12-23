@@ -192,7 +192,7 @@ describe('CR 614.1a: replacements that change an amount', () => {
     let g = base();
     give(g, 'alice', 'Furnace of Rath Lite', 'battlefield');
     give(g, 'alice', 'Torbran Lite', 'battlefield');
-    g.cards['Red Shock'] = { ...g.cards['Red Shock']!, faces: [{ ...g.cards['Red Shock']!.faces[0]!, colors: ['R'] }] };
+    g.cards = { ...g.cards, 'Red Shock': { ...g.cards['Red Shock']!, faces: [{ ...g.cards['Red Shock']!.faces[0]!, colors: ['R'] }] } };
     g = castIt(g, 'Red Shock', { targets: [[{ kind: 'player', player: 'bob' }]] });
     expect(g.players.bob!.life).toBe(14);
   });

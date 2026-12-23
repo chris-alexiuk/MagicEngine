@@ -17,7 +17,7 @@ const bob = { kind: 'player' as const, player: 'bob' };
 
 function withLibrary(alice: string[]): GameState {
   const g = toStep(start({ extra: CARDS, decks: { alice, bob: Array.from({ length: 40 }, () => 'Forest') }, seed: 1 }), 'main1');
-  for (const name of CARDS.map((c) => c.name)) g.cards[name] = CARDS.find((c) => c.name === name)!;
+  g.cards = { ...g.cards, ...Object.fromEntries(CARDS.map((c) => [c.name, c])) };
   return g;
 }
 /** Puts these cards on top of Alice's library, first one on top. */

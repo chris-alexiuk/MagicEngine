@@ -1,9 +1,9 @@
-import type { CastProhibitionNode, FaceDef, ObjectFilter, StaticAbility } from '@mtg/schema';
-import { matchesFilter, objectAbilities, staticConditionHolds, staticsOf } from './characteristics.js';
+import type { CastProhibitionNode, FaceDef, ObjectFilter } from '@mtg/schema';
+import { matchesFilter, staticConditionHolds, staticsOf } from './characteristics.js';
 import { castMatches, casts } from './history.js';
 import { bindFilter } from './resolve.js';
 import type { GameObject, GameState, PlayerId } from './types.js';
-import { abilitySources, nameOf } from './zones.js';
+import { nameOf } from './zones.js';
 
 const COMBAT_STEPS = ['beginning_of_combat', 'declare_attackers', 'declare_blockers', 'combat_damage', 'end_of_combat'];
 
@@ -62,15 +62,9 @@ export function castProhibition(g: GameState, player: PlayerId, face: FaceDef, s
   return null;
 }
 
-let memo: { g: GameState; key: string; v: boolean } | null = null;
 /** Whether any "can't cast" or "can't activate" prohibition is around at all (they're rare). */
 function anyProhibitions(g: GameState): boolean {
-  const key = `${g.clock}|${g.nextId}|${g.zones.battlefield.length}|${g.castBans?.length ?? 0}|${g.turn}`;
-  if (memo?.g === g && memo.key === key) return memo.v;
-  let v = Boolean(g.castBans?.some((b) => b.lastTurn >= g.turn));
-  v ||= staticsOf(g, 'cast_prohibition').length > 0;
-  memo = { g, key, v };
-  return v;
+  return Boolean(g.castBans?.some((b) => b.lastTurn >= g.turn)) || staticsOf(g, 'cast_prohibition').length > 0;
 }
 
 /**

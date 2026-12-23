@@ -1,9 +1,10 @@
-import type { Color, ConditionNode, ContinuousEffectNode, ObjectFilter, PlayerRule, PlayerRuleNode, StaticAbility } from '@mtg/schema';
+import type { Color, ConditionNode, ContinuousEffectNode, ObjectFilter, PlayerRule, PlayerRuleNode } from '@mtg/schema';
 import { splitQualities } from '@mtg/schema';
 import { evalCondition } from './conditions.js';
-import { bindQualityKeywords, matchesFilter, objectAbilities, sourceHasQuality, staticConditionHolds, staticsOf, ALSO_PLAYER } from './characteristics.js';
+import { bindQualityKeywords, matchesFilter, sourceHasQuality, staticConditionHolds, staticsOf } from './characteristics.js';
+import { ALSO_PLAYER, inGame } from './kinds.js';
 import type { GameObject, GameState, PlayerId } from './types.js';
-import { faceOf, abilitySources } from './zones.js';
+import { faceOf } from './zones.js';
 
 /** Whom a player rule applies to, from its source's point of view (Grievous Wound: "Enchanted player can't gain life"). */
 function rulesFor(who: string, source: GameObject, player: PlayerId): boolean {
@@ -81,6 +82,7 @@ export function spendAnyColor(g: GameState, player: PlayerId, spell?: GameObject
 /** CR 500.5: the colors of unspent mana this player doesn't lose as steps and phases end ("red mana"; all of it). */
 export function keptManaColors(g: GameState, player: PlayerId): Set<string> {
   const out = new Set<string>();
+  if (!inGame(g, 'rule:keep_mana')) return out;
   for (const [source, a] of staticsOf(g, 'player_rule')) {
     const e = a.effect as PlayerRuleNode & { colors?: string[] };
     if (e.rule !== 'keep_mana') continue;
@@ -93,6 +95,7 @@ export function keptManaColors(g: GameState, player: PlayerId): Set<string> {
 
 /** CR 614.1a: Kruphix: "If you would lose unspent mana, that mana becomes colorless instead." — the color it becomes. */
 export function manaBecomes(g: GameState, player: PlayerId): string | undefined {
+  if (!inGame(g, 'rule:mana_becomes')) return undefined;
   for (const [source, a] of staticsOf(g, 'player_rule')) {
     const e = a.effect as PlayerRuleNode & { colors?: string[] };
     if (e.rule !== 'mana_becomes' || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
@@ -118,6 +121,7 @@ export function damageFloor(g: GameState, player: PlayerId): number {
 
 export function playerRule(g: GameState, player: PlayerId, rule: PlayerRule): number {
   let n = 0;
+  if (!g.playerEffects?.length && !inGame(g, `rule:${rule}`)) return 0;
   // "Until your next turn, … you gain protection from everything" — from an effect, not a static ability.
   for (const e of g.playerEffects ?? []) if (e.player === player && e.rule === rule && e.lastTurn >= g.turn && !e.filter) n++;
   // Shalai: "You, planeswalkers you control, and other creatures you control have hexproof."
@@ -154,6 +158,7 @@ export function untapLimits(g: GameState, player: PlayerId): { n: number; filter
  * (Titania, Nature's Force: "You may play Forests from your graveyard").
  */
 export function ruleAllows(g: GameState, player: PlayerId, rule: PlayerRule, card: GameObject): boolean {
+  if (!g.playerEffects?.length && !inGame(g, `rule:${rule}`)) return false;
   if (playerRule(g, player, rule) > 0) return true;
   for (const [source, a] of staticsOf(g, 'player_rule')) {
     const e = a.effect as PlayerRuleNode;
@@ -168,6 +173,7 @@ export function ruleAllows(g: GameState, player: PlayerId, rule: PlayerRule, car
  * the permission this card could use now (its source's id and zone-change count), if one hasn't been used this turn.
  */
 export function onceFreeCastKey(g: GameState, player: PlayerId, card: GameObject): string | null {
+  if (!inGame(g, 'rule:free_cast')) return null;
   for (const [source, a] of staticsOf(g, 'player_rule')) {
     const e = a.effect as PlayerRuleNode;
     if (e.rule !== 'free_cast' || !e.oncePerTurn || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
@@ -228,24 +234,17 @@ export function landsAllowed(g: GameState, player: PlayerId): number {
  */
 export function playerProtectedFrom(g: GameState, player: PlayerId, source: GameObject): boolean {
   if (playerRule(g, player, 'protection_everything')) return true;
-  for (const id of abilitySources(g)) {
-    const holder = g.objects[id]!;
-    for (const a of objectAbilities(g, holder)) {
-      if (a.kind !== 'static') continue;
-      const e = (a as StaticAbility).effect;
-      let text: string | undefined;
-      if (e.type === 'continuous') {
-        const c = e as ContinuousEffectNode;
-        if (c.alsoPlayer !== 'protection' || player !== holder.controller || !staticConditionHolds(g, c, holder)) continue;
-        const bound = bindQualityKeywords((c.keywords ?? []).filter((k) => k.id === 'protection'), { you: holder.controller, grantedBy: holder.id, ...(holder.chosen?.color ? { color: holder.chosen.color } : {}), ...(holder.chosen?.creatureType ? { creatureType: holder.chosen.creatureType } : {}), ...(holder.chosen?.cardType ? { chosenCardType: holder.chosen.cardType } : {}) });
-        text = bound.map((k) => k.text).filter(Boolean).join(' and from ');
-      } else if (e.type === 'player_rule') {
-        const r = e as PlayerRuleNode;
-        if (r.rule !== 'protection' || !r.quality || !rulesFor(r.who, holder, player) || !staticConditionHolds(g, r, holder)) continue;
-        text = r.quality;
-      }
-      if (text && splitQualities(text).some((q) => sourceHasQuality(g, holder, source, q, player))) return true;
-    }
+  const by = (holder: GameObject, text: string): boolean => splitQualities(text).some((q) => sourceHasQuality(g, holder, source, q, player));
+  for (const [holder, a] of staticsOf(g, ALSO_PLAYER)) {
+    const c = a.effect as ContinuousEffectNode;
+    if (c.alsoPlayer !== 'protection' || player !== holder.controller || !staticConditionHolds(g, c, holder)) continue;
+    const bound = bindQualityKeywords((c.keywords ?? []).filter((k) => k.id === 'protection'), { you: holder.controller, grantedBy: holder.id, ...(holder.chosen?.color ? { color: holder.chosen.color } : {}), ...(holder.chosen?.creatureType ? { creatureType: holder.chosen.creatureType } : {}), ...(holder.chosen?.cardType ? { chosenCardType: holder.chosen.cardType } : {}) });
+    const text = bound.map((k) => k.text).filter(Boolean).join(' and from ');
+    if (text && by(holder, text)) return true;
+  }
+  for (const [holder, a] of staticsOf(g, 'player_rule')) {
+    const r = a.effect as PlayerRuleNode;
+    if (r.rule === 'protection' && r.quality && rulesFor(r.who, holder, player) && staticConditionHolds(g, r, holder) && by(holder, r.quality)) return true;
   }
   return false;
 }

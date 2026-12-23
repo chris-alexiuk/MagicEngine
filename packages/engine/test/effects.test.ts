@@ -92,15 +92,18 @@ describe('one-shot effects', () => {
   it('CR 702.15b: damage from a lifelink source gains its controller that much life, outside combat too', () => {
     let g = setup();
     const lifelink = give(g, 'alice', 'Lifelink Bear', 'battlefield');
-    g.cards['Lifelink Bear'] = {
-      ...g.cards['Lifelink Bear']!,
-      faces: [
-        {
-          ...g.cards['Lifelink Bear']!.faces[0]!,
-          // "{0}: This creature deals 2 damage to any target."
-          abilities: [{ kind: 'activated', text: 'test', cost: {}, ...(({ kind: _k, text: _t, ...program }) => program)(shock(g)) }],
-        },
-      ],
+    g.cards = {
+      ...g.cards,
+      'Lifelink Bear': {
+        ...g.cards['Lifelink Bear']!,
+        faces: [
+          {
+            ...g.cards['Lifelink Bear']!.faces[0]!,
+            // "{0}: This creature deals 2 damage to any target."
+            abilities: [{ kind: 'activated', text: 'test', cost: {}, ...(({ kind: _k, text: _t, ...program }) => program)(shock(g)) }],
+          },
+        ],
+      },
     };
     g = act(g, { type: 'activate', player: 'alice', object: lifelink, ability: 0, targets: [[player('bob')]] });
     g = passRound(g);

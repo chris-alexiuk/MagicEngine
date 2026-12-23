@@ -1,8 +1,8 @@
 import type { FaceDef, ObjectFilter } from '@mtg/schema';
-import { chars, hasType, matchesFilter, objectAbilities } from './characteristics.js';
+import { chars, hasType, matchesFilter, staticsOf } from './characteristics.js';
 import type { ManaCost } from './mana.js';
 import { RulesError, type CostChoices, type GameEvent, type GameObject, type GameState, type ManaColor, type ObjectId, type PlayerId } from './types.js';
-import { abilitySources, moveObject, setTapped, zoneList } from './zones.js';
+import { moveObject, setTapped, zoneList } from './zones.js';
 
 const HELPERS = new Set(['convoke', 'delve', 'improvise']);
 
@@ -16,14 +16,10 @@ export function helperKeywords(g: GameState, player: PlayerId, spell: GameObject
   for (const n of g.nextSpell ?? []) {
     if (n.keyword && HELPERS.has(n.keyword) && n.player === player && n.turn === g.turn && matchesFilter(g, spell, n.filter, { controller: player, source: g.objects[n.source.id] ?? null, anyZone: true })) out.add(n.keyword);
   }
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id]!;
-    if (src.controller !== player) continue;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || a.effect.type !== 'spell_keyword' || !HELPERS.has(String(a.effect.keyword))) continue;
-      if (a.effect.from && a.effect.from !== spell.zone) continue;
-      if (matchesFilter(g, spell, (a.effect.filter ?? {}) as ObjectFilter, { controller: player, source: src, anyZone: true })) out.add(String(a.effect.keyword));
-    }
+  for (const [src, a] of staticsOf(g, 'spell_keyword')) {
+    if (src.controller !== player || !HELPERS.has(String(a.effect.keyword))) continue;
+    if (a.effect.from && a.effect.from !== spell.zone) continue;
+    if (matchesFilter(g, spell, (a.effect.filter ?? {}) as ObjectFilter, { controller: player, source: src, anyZone: true })) out.add(String(a.effect.keyword));
   }
   return [...out];
 }

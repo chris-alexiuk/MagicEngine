@@ -1,4 +1,4 @@
-import { freezeCards } from './clone.js';
+import { freezeCards, plainCopy } from './clone.js';
 import { isDungeon } from './dungeons.js';
 import { learnCreatureTypes } from './creature-types.js';
 import type { CardDef, EffectNode } from '@mtg/schema';
@@ -312,7 +312,7 @@ export function answerOpening(g: GameState, player: PlayerId, answer: ChoiceAnsw
           ...(reveal.whose ? { whose: 'you' as const } : {}),
           createdTurn: g.turn,
           createdStep: g.step,
-          effects: structuredClone(reveal.effects),
+          effects: plainCopy(reveal.effects),
           targets: [],
         });
         continue;

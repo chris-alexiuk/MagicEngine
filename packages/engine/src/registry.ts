@@ -1,3 +1,4 @@
+import { plainCopy } from './clone.js';
 import type { EffectNode, TriggerNode } from '@mtg/schema';
 import { replaced, type Also, type Enter } from './instead.js';
 import { ENTER_RULES, untappedIfItCan } from './instead-enters.js';
@@ -160,7 +161,7 @@ export function runEffect(node: EffectNode, ctx: EffectContext): EffectResult {
 export function runThrough(effects: readonly EffectNode[], ctx: EffectContext): void {
   const list = [...effects];
   while (list.length) {
-    const r = runEffect(structuredClone(list.shift()!), ctx);
+    const r = runEffect(plainCopy(list.shift()!), ctx);
     if (typeof r === 'object' && 'expand' in r) list.unshift(...r.expand);
     ctx.memo = {};
   }

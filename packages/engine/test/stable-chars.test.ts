@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { legalActions } from '../src/index.js';
+import { applyInPlace, cloneState, legalActions } from '../src/index.js';
 import { chars, charsChanged, withStableChars } from '../src/characteristics.js';
-import { give, makeCard, start } from './helpers.js';
+import { give, makeCard, start, toStep } from './helpers.js';
 
 // Code that only reads the state (listing the legal actions, checking state-based actions) asks for the same
 // permanents' characteristics many times over. Inside withStableChars() each object's are worked out once.
@@ -11,10 +11,40 @@ const lord = makeCard({ name: 'Bear Lord', type_line: 'Creature — Bear', mana_
 
 describe('characteristics shared by read-only code', () => {
   it('are worked out afresh for every lookup outside withStableChars()', () => {
+    const g = start({ extra: [bear, lord] });
+    const o = g.objects[give(g, 'alice', 'Plain Bear', 'battlefield')]!;
+    expect(chars(g, o).power).toBe(2);
+    give(g, 'alice', 'Bear Lord', 'battlefield');
+    expect(chars(g, o).power).toBe(3);
+    o.counters['+1/+1'] = 2;
+    expect(chars(g, o).power).toBe(5);
+  });
+
+  it('are the card’s own, which nobody can change, for a permanent or a card nothing applies to', () => {
     const g = start({ extra: [bear] });
     const o = g.objects[give(g, 'alice', 'Plain Bear', 'battlefield')]!;
-    expect(chars(g, o)).not.toBe(chars(g, o));
-    expect(chars(g, o)).toEqual(chars(g, o));
+    const other = g.objects[give(g, 'bob', 'Plain Bear', 'graveyard')]!;
+    for (const c of [chars(g, o), chars(g, other)]) {
+      expect(c.power).toBe(2);
+      expect(() => c.keywords.push({ id: 'flying' })).toThrow();
+    }
+  });
+
+  it('last through passes that only hand on priority, and no longer (CR 117.3d)', () => {
+    const g = toStep(start({ extra: [bear, lord], players: 2 }), 'main1');
+    const alices = give(g, 'alice', 'Plain Bear', 'battlefield');
+    const spell = give(g, 'alice', 'Bear Lord', 'hand');
+    for (let i = 0; i < 3; i++) give(g, 'alice', 'Forest', 'battlefield');
+    delete g.fleeting;
+    const h = cloneState(g);
+    const power = (): number => withStableChars(h, () => chars(h, h.objects[alices]!).power);
+    expect(applyInPlace(h, { type: 'cast', player: 'alice', object: spell, autoTap: true })).not.toBeNull();
+    expect(power()).toBe(2);
+    expect(applyInPlace(h, { type: 'pass', player: 'alice' })).toEqual([{ type: 'passed', player: 'alice' }, { type: 'priority', player: 'bob' }]);
+    expect(power()).toBe(2);
+    expect(legalActions(h, 'alice')).toEqual([]);
+    expect(applyInPlace(h, { type: 'pass', player: 'bob' })).not.toBeNull();
+    expect(power()).toBe(3);
   });
 
   it('are worked out once per object inside it — CR 613: with every effect that applies', () => {

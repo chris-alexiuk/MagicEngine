@@ -1,5 +1,6 @@
+import { plainCopy } from './clone.js';
 import type { ActivatedAbility, ConditionNode, EffectNode, FaceDef, Program, TargetSpec } from '@mtg/schema';
-import { abilitiesOf, chars, keywordAbilities, onceOf } from './characteristics.js';
+import { chars, keywordAbilities, onceOf, usableAbilities } from './characteristics.js';
 import { faceOf } from './zones.js';
 import { canAutomate } from './registry.js';
 import { RulesError, type CompiledProgram, type GameObject, type GameState } from './types.js';
@@ -94,7 +95,7 @@ export function appendProgram(base: CompiledProgram, extra: CompiledProgram): Co
 }
 
 function shiftTargets<T>(node: T, offset: number): T {
-  if (offset === 0) return structuredClone(node);
+  if (offset === 0) return plainCopy(node);
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === 'object') {
@@ -125,8 +126,14 @@ function allEffects(p: Program): EffectNode[] {
 
 /** True when the engine has a handler for every effect a program can produce. */
 export function programRuns(p: Program): boolean {
-  return canAutomate({ effects: allEffects(p) });
+  let v = RUNS.get(p);
+  if (v === undefined) {
+    v = canAutomate({ effects: allEffects(p) });
+    if (Object.isFrozen(p)) RUNS.set(p, v);
+  }
+  return v;
 }
+const RUNS = new WeakMap<Program, boolean>();
 
 /** The spell programs of an instant or sorcery face, or null if players must resolve it (some line unparsed). */
 export function spellPrograms(face: FaceDef): Program[] | null {
@@ -161,13 +168,11 @@ export function usesOf(g: GameState, o: GameObject, index: number, ability: Acti
   return { key: 1000 + h, copies: all.filter((a) => (a.text ?? JSON.stringify(a)) === text).length };
 }
 
-function activatedNow(g: GameState, o: GameObject): ActivatedAbility[] {
+function activatedNow(g: GameState, o: GameObject): readonly ActivatedAbility[] {
   // CR 602.5: "its activated abilities can't be activated" (Arrest).
   if (o.zone === 'battlefield') {
     const rules = chars(g, o).rules;
     if (rules.has('cant_activate') || rules.has('cant_activate_nonmana')) return [];
   }
-  return abilitiesOf(g, o).filter(
-    (a): a is ActivatedAbility => a.kind === 'activated' && !a.mana && (a.zone ?? 'battlefield') === o.zone && programRuns(a),
-  );
+  return usableAbilities(g, o, programRuns);
 }

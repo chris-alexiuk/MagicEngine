@@ -1253,6 +1253,8 @@ export interface GameState {
   initiative?: PlayerId;
   /** CR 702.26b: phased-out permanents — still on the battlefield, but not in its list (they're treated as though they don't exist). */
   phasedOut?: ObjectId[];
+  /** Everything that ceases to exist where it doesn't belong: tokens, copies of spells and of prepare spells (see `fleeting`). */
+  fleeting?: ObjectId[];
   /** CR 500.8: additional combat phases to come after the current phase (each maybe followed by a main phase). */
   extraPhases?: { main: boolean; begin?: { effects: EffectNode[]; controller: PlayerId; source: ObjectRef; sourceName: string } }[];
   /** The phases being added now: whether a main phase follows this combat, and the step the turn goes back to. */

@@ -1,6 +1,7 @@
 import type { ConditionNode } from '@mtg/schema';
 import { evalCondition } from './conditions.js';
 import { chars } from './characteristics.js';
+import { inGame } from './kinds.js';
 import type { GameEvent, GameObject, GameState, PlayerId } from './types.js';
 import { faceOf } from './zones.js';
 
@@ -13,6 +14,7 @@ import { faceOf } from './zones.js';
  */
 export function checkDesignations(g: GameState, events: GameEvent[]): void {
   // Cheap first: only permanents printed with such a keyword can matter (granting one is vanishingly rare).
+  if (!inGame(g, 'keyword:start_your_engines') && !inGame(g, 'designation')) return;
   const printed = (o: GameObject, id: string) => faceOf(g, o).keywords.some((k) => k.id === id);
   const has = (o: GameObject, id: string) => printed(o, id) && chars(g, o).keywords.some((k) => k.id === id);
   let engines: GameObject[] | null = null;

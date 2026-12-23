@@ -1,3 +1,4 @@
+import { plainCopy } from './clone.js';
 import type { Amount, AmountExpr, EffectNode, ObjectFilter, Ref } from '@mtg/schema';
 import { chars, colorsAmong, creatureTypesOf, filterZones, hasType, matchesFilter, power, toughness } from './characteristics.js';
 import { enteredThisTurn, unrecorded } from './conditions.js';
@@ -1006,7 +1007,7 @@ export function startResolution(g: GameState, entry: StackEntry, targets: Target
   const src = entry.kind === 'spell' ? g.objects[entry.object] : g.objects[entry.source.id];
   const att = src?.attachedTo ? g.objects[src.attachedTo.id] : undefined;
   if (att && att.zcc === src!.attachedTo!.zcc && lki[att.id] === undefined) lki[att.id] = att.controller;
-  g.resolving = { entry, effects: structuredClone(entry.program!.effects), index: 0, memo: {}, targets, lki };
+  g.resolving = { entry, effects: plainCopy(entry.program!.effects), index: 0, memo: {}, targets, lki };
   // "If this is the second time this ability has resolved this turn": this resolution counts (a copy is the same ability).
   if (entry.kind === 'ability' && JSON.stringify(entry.program!.effects).includes('"ability_resolutions"')) {
     const key = `${entry.source.id}:${entry.source.zcc}:${entry.text}`;

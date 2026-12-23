@@ -1,7 +1,7 @@
 import { cloneState } from './clone.js';
 import { activationProhibited } from './cast-bans.js';
 import type { ActivatedAbility, AddManaEffect, EffectNode, ManaSpend } from '@mtg/schema';
-import { anyManaTriggers, canActivateTapAbilities, colorsAmong, hasType, manaAbilities, manaMultipliers, isBasicLand, matchesFilter, objectAbilities, once, SHADOW, staticsOf, withStableChars } from './characteristics.js';
+import { anyManaTriggers, canActivateTapAbilities, colorsAmong, hasType, isBasicLand, manaAbilities, manaMultipliers, matchesFilter, once, SHADOW, staticsOf, triggersOf, withStableChars } from './characteristics.js';
 import type { ObjectFilter } from '@mtg/schema';
 import { evalCondition } from './conditions.js';
 import { amountOf } from './resolve.js';
@@ -288,17 +288,32 @@ export function planManaOnly(g: GameState, player: PlayerId, cost: ManaCost, x: 
   return once(g, key, () => planFor(g, player, cost, x, out, purpose));
 }
 
+const RESTRICTIONS = new WeakMap<object, ManaSpend[]>();
+/** Every "Spend this mana only …" in what an ability does. */
+function restrictionsIn(effects: readonly EffectNode[]): ManaSpend[] {
+  let out = RESTRICTIONS.get(effects);
+  if (out) return out;
+  const found: ManaSpend[] = [];
+  const walk = (e: unknown): void => {
+    if (!e || typeof e !== 'object') return;
+    for (const [k, v] of Object.entries(e)) {
+      if (k === 'spend') found.push(v as ManaSpend);
+      else walk(v);
+    }
+  };
+  walk(effects);
+  out = found;
+  if (Object.isFrozen(effects)) RESTRICTIONS.set(effects, out);
+  return out;
+}
+
 /** What this payment is for, as far as this player's mana can tell: which of the restrictions on it let it be spent here (CR 106.6). */
 function spendKey(g: GameState, player: PlayerId, purpose: ManaPurpose): string {
   const { limits, reveals } = once(g, `spends ${player}`, () => {
     const limits: { spend: ManaSpend | undefined; source: GameObject | null }[] = (g.players[player]?.restricted ?? []).map((r) => ({ spend: r.spend, source: r.source ? (g.objects[r.source.id] ?? null) : null }));
     let reveals = false;
-    const note = (e: unknown, source: GameObject): void => {
-      if (!e || typeof e !== 'object') return;
-      for (const [k, v] of Object.entries(e)) {
-        if (k === 'spend') limits.push({ spend: v as ManaSpend, source });
-        else note(v, source);
-      }
+    const note = (effects: readonly EffectNode[], source: GameObject): void => {
+      for (const spend of restrictionsIn(effects)) limits.push({ spend, source });
     };
     for (const id of g.zones.battlefield) {
       const o = g.objects[id]!;
@@ -309,8 +324,8 @@ function spendKey(g: GameState, player: PlayerId, purpose: ManaPurpose): string 
           if (ab.cost.other?.some((c) => c.type === 'reveal_from_hand')) reveals = true;
         }
       }
-      for (const a of objectAbilities(g, o)) if (a.kind === 'triggered' && a.trigger.type === 'tapped_for_mana') note(a.effects, o);
     }
+    for (const [o, a] of triggersOf(g, 'tapped_for_mana')) if (o.zone === 'battlefield') note(a.effects, o);
     return { limits, reveals };
   });
   if (!limits.length && !reveals) return '';
@@ -319,6 +334,8 @@ function spendKey(g: GameState, player: PlayerId, purpose: ManaPurpose): string 
 
 /** While the legal actions are listed it matters only whether a cost can be paid, not how. */
 let yesOrNo = false;
+/** Whether nobody will read why something can't be done, only that it can't. */
+export const onlyWhether = (): boolean => yesOrNo;
 export function askingWhether<T>(run: () => T): T {
   const was = yesOrNo;
   yesOrNo = true;
@@ -455,7 +472,14 @@ function sandbox(g: GameState): { state: GameState; whole: () => void } {
 function planQuick(g: GameState, player: PlayerId, cost: ManaCost, x: number, exclude: readonly ObjectId[], purpose: ManaPurpose, skipped?: { any: boolean }, dear = false): PlannedActivation[] | null {
   const need = shortfall(spendablePool(g, player, purpose), cost, x);
   if (!need) return null;
-  const sources = manaSources(g, player, exclude, purpose, skipped, dear);
+  // (The same sources for every card that is looked at, as long as each can spend the same mana.)
+  const { sources, left, most: all } = once(g, `sources ${player} ${exclude.join()} ${spendKey(g, player, purpose)} ${dear}`, () => {
+    const left = { any: false };
+    const sources = manaSources(g, player, exclude, purpose, left, dear);
+    return { sources, left: left.any, most: sources.reduce((n, s) => n + Math.max(...s.modes.map((m) => m.mana.length)), 0) };
+  });
+  if (left && skipped) skipped.any = true;
+  if (need.specific.length + need.generic > all) return null;
   const used = new Set<ObjectId>();
   const plan: { step: PlannedActivation; dear: boolean }[] = [];
   let life = 0;

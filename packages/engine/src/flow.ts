@@ -2,7 +2,7 @@ import { dredgeOptions } from './dredge.js';
 import { phasingStep } from './phasing.js';
 import { checkDungeonDone } from './dungeons.js';
 import type { ConditionNode } from '@mtg/schema';
-import { chars, charsChanged, hasRule, hasType, isPermanentCard, hasKeyword, matchesFilter, printedAbilities, toughness, withStableChars } from './characteristics.js';
+import { chars, charsChanged, hasKeyword, hasRule, hasType, isPermanentCard, letGo, matchesFilter, printedAbilities, SHADOW, toughness, typesSettled, withStableChars } from './characteristics.js';
 import { needsSecondDamageStep, newCombat, promptAttackers, promptNextBlocker, startBlockers, startCombatDamage } from './combat.js';
 import { emptyPool } from './mana.js';
 import { canAttach, canEnchantPlayer, destroyTogether } from './permanents.js';
@@ -23,7 +23,7 @@ import type { ChoiceAnswer, ExtraTurn, GameEvent, GameObject, GameState, ManaCol
 import { STEPS } from './types.js';
 import { apnap } from './resolve.js';
 import { controlAsTurnBegins, decidesFor } from './control-player.js';
-import { drawCard, faceOf, livePlayers, moveObject, nameOf, nextPlayer, obj, pairedPartner, setTapped, zoneList } from './zones.js';
+import { drawCard, faceOf, fleeting, livePlayers, moveObject, nameOf, nextPlayer, obj, pairedPartner, setTapped, zoneList } from './zones.js';
 
 // ---------------------------------------------------------------------------
 // Priority and settling
@@ -46,41 +46,62 @@ export function givePriority(g: GameState, player: PlayerId): void {
  * state-based actions, then triggered abilities go on the stack, before anyone
  * receives priority (CR 117.5).
  */
-export function settle(g: GameState, events: GameEvent[]): void {
+export function settle(g: GameState, events: GameEvent[], unchanged = false): void {
   let passed = 0;
   for (let guard = 0; guard < 1000; guard++) {
-    if (g.over) return;
-    returnExiledUntil(g, events);
-    collectTriggers(g, events);
-    if (g.pending || !g.started) return;
-    // CR 614.12: choices for permanents that just entered ("As ~ enters, …").
-    if (promptAsEnters(g, events)) return;
-    applyControlEffects(g, events);
-    // CR 702.145c/d/f/g: day and night follow daybound and nightbound permanents.
-    syncDayNight(g, events);
-    // CR 702.179a: speed; CR 702.131b, 702.195a: designations a keyword gives (the city's blessing, an enduring story).
-    checkDesignations(g, events);
-    checkStateBasedActions(g, events);
-    if (g.over || g.pending) return;
-    if (returnExiledUntil(g, events)) continue;
+    if (unchanged) {
+      if (SHADOW) nothingToSettle(g);
+    } else {
+      letGo();
+      if (g.over) return;
+      returnExiledUntil(g, events);
+      collectTriggers(g, events);
+      if (g.pending || !g.started) return;
+      // CR 614.12: choices for permanents that just entered ("As ~ enters, …").
+      if (promptAsEnters(g, events)) return;
+      applyControlEffects(g, events);
+      // CR 702.145c/d/f/g: day and night follow daybound and nightbound permanents.
+      syncDayNight(g, events);
+      // CR 702.179a: speed; CR 702.131b, 702.195a: designations a keyword gives (the city's blessing, an enduring story).
+      checkDesignations(g, events);
+      checkStateBasedActions(g, events);
+      if (g.over || g.pending) return;
+      if (returnExiledUntil(g, events)) continue;
+    }
     if (g.priority === null) return;
     if (g.triggers.length) {
       // CR 117.5: triggered abilities are put on the stack after state-based actions, then check again.
       stackTriggers(g, events);
       if (g.pending) return;
+      unchanged = false;
       continue;
     }
     if (g.players[g.priority]!.lost) g.priority = nextPlayer(g, g.priority);
     if (passed < 5000 && passesUnasked(g, g.priority)) {
       passed++;
       guard = 0;
-      passPriority(g, g.priority, events);
+      unchanged = passPriority(g, g.priority, events);
       continue;
     }
     events.push({ type: 'priority', player: g.priority });
     return;
   }
   throw new Error('settle did not converge');
+}
+
+/** For the tests: a pass that only handed on priority leaves nothing to check (`settle`'s `unchanged`). */
+function nothingToSettle(g: GameState): void {
+  const { cards, ...rest } = g;
+  const was = JSON.stringify(rest);
+  const copy = { ...(JSON.parse(was) as typeof rest), cards } as GameState;
+  const events: GameEvent[] = [];
+  collectTriggers(copy, events);
+  applyControlEffects(copy, events);
+  syncDayNight(copy, events);
+  checkDesignations(copy, events);
+  checkStateBasedActions(copy, events);
+  const { cards: _c, ...now } = copy;
+  if (events.length || JSON.stringify(now) !== was) throw new Error('something was left to settle after a pass that only handed on priority');
 }
 
 /** For simulations: whether this player has said they'd pass here (PlayerState.passes). */
@@ -127,11 +148,13 @@ function returnExiledUntil(g: GameState, events: GameEvent[]): boolean {
  * CR 117.4: once all players pass in succession, the top of the stack resolves, or
  * (CR 500.2) with an empty stack the step ends.
  */
-export function passPriority(g: GameState, player: PlayerId, events: GameEvent[]): void {
+/** True if that did no more than give the next player priority. */
+export function passPriority(g: GameState, player: PlayerId, events: GameEvent[]): boolean {
   events.push({ type: 'passed', player });
   if (!g.passed.includes(player)) g.passed.push(player);
   const everyone = livePlayers(g);
   if (everyone.every((p) => g.passed.includes(p))) {
+    letGo();
     g.passed = [];
     if (g.stack.length > 0) {
       g.priority = null;
@@ -140,9 +163,10 @@ export function passPriority(g: GameState, player: PlayerId, events: GameEvent[]
       g.priority = null;
       endStep(g, events);
     }
-  } else {
-    g.priority = nextPlayer(g, player);
+    return false;
   }
+  g.priority = nextPlayer(g, player);
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -904,7 +928,10 @@ export function checkStateBasedActions(g: GameState, events: GameEvent[]): boole
         ps.drewFromEmptyLibrary = false;
       }
 
-      for (const o of Object.values(g.objects)) {
+      if (SHADOW && Object.values(g.objects).some((o) => (o.token || o.spellCopy || o.prepareOf) && !fleeting(g).includes(o.id))) throw new Error('a token or a copy is missing from the list of them');
+      g.fleeting = fleeting(g).filter((id) => g.objects[id]);
+      for (const id of g.fleeting) {
+        const o = g.objects[id]!;
         // CR 704.5d: a token outside the battlefield ceases to exist.
         if (o.token && o.zone !== 'battlefield') vanish.push(o.id);
         // CR 704.5e: so does a copy of a spell off the stack.
@@ -913,6 +940,7 @@ export function checkStateBasedActions(g: GameState, events: GameEvent[]): boole
         else if (o.prepareOf && (o.zone !== 'exile' || !preparedSource(g, o))) vanish.push(o.id);
       }
 
+      const settled = typesSettled(g);
       for (const id of g.zones.battlefield) {
         const o = g.objects[id]!;
         // CR 704.5q: +1/+1 and -1/-1 counters annihilate in pairs.
@@ -927,7 +955,9 @@ export function checkStateBasedActions(g: GameState, events: GameEvent[]): boole
         }
         // A creature or planeswalker whose size the engine couldn't read, while its controller is asked for it.
         if (o.unsized && !g.asEnters?.some((e) => e.object === id)) delete o.unsized;
-        if (hasType(g, o, 'Creature') && !o.unsized) {
+        const face = faceOf(g, o);
+        const types = settled ? face.types : chars(g, o).types;
+        if (types.includes('Creature') && !o.unsized) {
           const t = toughness(g, o);
           // CR 704.5f: toughness 0 or less goes to the graveyard.
           if (t <= 0) toGraveyard.add(id);
@@ -936,12 +966,12 @@ export function checkStateBasedActions(g: GameState, events: GameEvent[]): boole
           // CR 704.5h: damage from a deathtouch source destroys it too.
           else if (o.deathtouched && !hasKeyword(g, o, 'indestructible')) toDestroy.add(id);
         }
-        delete o.deathtouched;
+        if (o.deathtouched) delete o.deathtouched;
         // CR 704.5i: a planeswalker with 0 loyalty goes to the graveyard.
-        if (hasType(g, o, 'Planeswalker') && (o.counters.loyalty ?? 0) <= 0 && !o.unsized) toGraveyard.add(id);
+        if (types.includes('Planeswalker') && (o.counters.loyalty ?? 0) <= 0 && !o.unsized) toGraveyard.add(id);
         // CR 714.4: a Saga that has finished its chapters is sacrificed.
-        if (sagaDone(g, o)) toGraveyard.add(id);
-        const face = faceOf(g, o);
+        if (face.subtypes.includes('Saga') && sagaDone(g, o)) toGraveyard.add(id);
+        if (!o.attachedTo && !o.becameAura && !face.subtypes.includes('Aura')) continue;
         if (face.subtypes.includes('Aura') && face.keywords.some((k) => k.id === 'enchant' && k.player)) {
           // CR 704.5m: an Aura attached to a player who has left, or can't be enchanted by it now.
           if (!o.attachedToPlayer || !canEnchantPlayer(g, o, o.attachedToPlayer)) toGraveyard.add(id);
@@ -1023,10 +1053,12 @@ function findLegendRuleGroup(
   leaving: Set<string>,
 ): { player: PlayerId; name: string; objects: string[] } | null {
   const groups = new Map<string, string[]>();
+  const settled = typesSettled(g);
   for (const id of g.zones.battlefield) {
     if (leaving.has(id)) continue;
     const o = g.objects[id]!;
     // Legendary as printed (or copied), or made legendary — your Ring-bearer (CR 701.54c), On Serra's Wings.
+    if (settled && o.ringBearer === undefined && !faceOf(g, o).supertypes.includes('Legendary')) continue;
     const legendary = chars(g, o).supertypes.includes('Legendary');
     if (!legendary || legendRuleExempt(g, o)) continue;
     // Witness Protection: by the name it has now.

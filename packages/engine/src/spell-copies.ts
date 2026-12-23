@@ -1,5 +1,6 @@
 import { cloneState } from './clone.js';
 import type { GameEvent, GameObject, GameState, ObjectId, PlayerId, StackEntry } from './types.js';
+import { noteFleeting } from './zones.js';
 
 /**
  * CR 707.10: to copy a spell is to put a copy of it onto the stack. The copy isn't cast; it has
@@ -41,6 +42,7 @@ export function copySpell(g: GameState, entry: StackEntry & { kind: 'spell' }, c
     },
   };
   g.objects[id] = o;
+  noteFleeting(g, o);
   g.stack.push({ ...cloneState(entry), object: id, controller });
   events.push({ type: 'copied', object: id, of: orig.id, controller });
   return id;

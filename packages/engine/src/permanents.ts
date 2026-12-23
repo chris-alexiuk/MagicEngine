@@ -6,7 +6,7 @@ import { TOKEN_RULES, noFewerTokens, settling, tokensQuestion } from './instead-
 import { counterBlocked, replaceQuantity } from './quantities.js';
 import { onEnterBattlefield } from './registry.js';
 import type { GameEvent, GameObject, GameState, ObjectId, PlayerId } from './types.js';
-import { addCard, createObject, faceOf, livePlayers, moveObject, moveTogether, nameOf } from './zones.js';
+import { addCard, createObject, faceOf, livePlayers, moveObject, moveTogether, nameOf, noteFleeting } from './zones.js';
 import { playerProtectedFrom } from './player-rules.js';
 
 /** CR 122.1c: a shield counter is removed instead of the permanent being dealt damage or destroyed. */
@@ -244,6 +244,7 @@ function created(g: GameState, player: PlayerId, lot: TokenLot, events: GameEven
 function putToken(g: GameState, face: FaceDef, controller: PlayerId, events: GameEvent[], opts: { tapped?: boolean }): GameObject {
   const o = createObject(g, tokenCard(g, face), controller, 'battlefield');
   o.token = true;
+  noteFleeting(g, o);
   o.sick = true;
   if (opts.tapped) o.tapped = true;
   intrinsicCounters(g, o);
@@ -286,6 +287,7 @@ function putTokenCopy(g: GameState, of: { card: string; face: number }, controll
   const o = createObject(g, of.card, controller, 'battlefield');
   o.face = of.face;
   o.token = true;
+  noteFleeting(g, o);
   o.sick = true;
   if (opts.tapped) o.tapped = true;
   // Littjara Mirrorlake: "… except it enters with an additional +1/+1 counter on it" (CR 614.1c). Incubate: counters it

@@ -129,7 +129,7 @@ export function toStep(g: GameState, step: Step, player?: PlayerId): GameState {
 
 /** Test-only setup: puts a new card object straight into a zone, bypassing the rules. */
 export function give(g: GameState, player: PlayerId, name: string, zone: Exclude<ZoneName, 'stack'>, opts: { sick?: boolean } = {}): string {
-  if (!g.cards[name]) g.cards[name] = CARDS[name] ?? (() => { throw new Error(`unknown card ${name}`); })();
+  if (!g.cards[name]) g.cards = { ...g.cards, [name]: CARDS[name] ?? (() => { throw new Error(`unknown card ${name}`); })() };
   const o = createObject(g, name, player, zone);
   if (zone === 'battlefield') o.sick = opts.sick ?? false;
   return o.id;

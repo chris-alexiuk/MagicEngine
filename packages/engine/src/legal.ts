@@ -2,9 +2,10 @@ import { activationProhibited } from './cast-bans.js';
 import { auraTargetSpec } from './permanents.js';
 import type { ActivatedAbility, AddManaEffect, EffectNode, FaceDef, Program } from '@mtg/schema';
 import { askingWhether, planAutoTap } from './autotap.js';
-import { isPermanentCard, manaAbilities, matchesFilter, withCharsCache, withStableChars } from './characteristics.js';
+import { isPermanentCard, manaAbilities, withCharsCache, withStableChars } from './characteristics.js';
 import { fitsTarget } from './targets-filter.js';
 import { FACE_DOWN_KEYWORDS } from './face-down.js';
+import { inGame } from './kinds.js';
 import { anyColorChoices, branchNow, MANA_COLORS, manaOption, parseManaCost } from './mana.js';
 import { amountOf } from './resolve.js';
 import {
@@ -220,7 +221,7 @@ function listLegalActions(g: GameState, player: PlayerId): Action[] {
     const o = g.objects[id]!;
     // CR 602.2: "Any player may activate this ability."
     const mine = o.controller === player;
-    if (!mine && !activatedAbilities(g, o).some((a) => a.anyPlayer)) continue;
+    if (!mine && (!inGame(g, 'any player') || !activatedAbilities(g, o).some((a) => a.anyPlayer))) continue;
     const banned = activationProhibited(g, player, o, false);
     if (mine) manaAbilities(g, o).forEach((ab, ability) => listManaAbility(g, player, o, ab, ability, out));
     if (!banned) activatedAbilities(g, o).forEach((ab, ability) => {
@@ -381,8 +382,9 @@ function listCast(g: GameState, player: PlayerId, o: GameObject, how: CastHow, o
  */
 function optionCasts(g: GameState, player: PlayerId, o: GameObject, fromGraveyard: boolean): Action[] {
   const face = g.cards[o.card]!.faces[0]!;
+  if (face.types.includes('Land')) return [];
   const options = castOptionsFor(g, player, o, face);
-  if (!options.length || face.types.includes('Land')) return [];
+  if (!options.length) return [];
   const out: Action[] = [];
   // CR 118.8: with a required choice of additional costs ("sacrifice a creature or pay {3}"), it is cast paying one of
   // them: once for each from the hand (and with no other option), and from the graveyard each of its costs with each.
@@ -460,6 +462,13 @@ function listManaAbility(g: GameState, player: PlayerId, o: GameObject, ab: Acti
 
 /** An activation with default modes, targets and cost choices at this X, if the engine reads it as legal. */
 function completeActivation(g: GameState, player: PlayerId, o: GameObject, ab: ActivatedAbility, ability: number, x: number, shown: { x?: number; xMax?: number }): Extract<Action, { type: 'activate' }> | null {
+  // (Whether it may be activated at all doesn't depend on what's chosen for it; looking for targets takes longer.)
+  try {
+    activationWay(g, player, o.id, ability, { x, autoTap: true, targets: undefined, modes: undefined, costs: {}, autoCosts: true });
+  } catch (err) {
+    refused(err);
+    return null;
+  }
   const choice = targetingAs(true, () => defaultProgramChoice(g, player, o, [ab], undefined, x));
   if (!choice) return null;
   // Dragonfire Blade: "This ability costs {1} less to activate for each color of the creature it targets." — the

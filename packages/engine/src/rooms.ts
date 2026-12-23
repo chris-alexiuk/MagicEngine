@@ -1,3 +1,4 @@
+import { plainCopy } from './clone.js';
 import type { AbilityNode, CardDef, FaceDef } from '@mtg/schema';
 import type { GameEvent, GameObject, GameState } from './types.js';
 
@@ -20,7 +21,7 @@ export function roomFace(def: CardDef, unlocked: readonly [boolean, boolean]): F
   if (hit) return hit;
   const halves = def.faces.filter((_, i) => unlocked[i]);
   const tagged = (a: AbilityNode, door: number): AbilityNode => {
-    const copy = structuredClone(a);
+    const copy = plainCopy(a);
     if (copy.kind === 'triggered' && copy.trigger.type === 'unlock_door') copy.trigger = { ...copy.trigger, door };
     return copy;
   };
@@ -31,7 +32,7 @@ export function roomFace(def: CardDef, unlocked: readonly [boolean, boolean]): F
     manaCost: halves.map((f) => f.manaCost).join(''),
     colors: [...new Set(halves.flatMap((f) => f.colors))],
     oracle: halves.map((f) => f.oracle).join('\n'),
-    keywords: halves.flatMap((f) => structuredClone(f.keywords)),
+    keywords: halves.flatMap((f) => plainCopy(f.keywords)),
     abilities: def.faces.flatMap((f, i) => (unlocked[i] ? f.abilities.map((a) => tagged(a, i)) : [])),
     unparsed: halves.flatMap((f) => f.unparsed),
   };

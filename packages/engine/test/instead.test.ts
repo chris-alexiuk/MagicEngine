@@ -595,7 +595,7 @@ describe('damage about to be dealt', () => {
   ];
   const board = () => toStep(start({ extra: DAMAGE }), 'main1');
   const red = (g: GameState, name: string) => {
-    g.cards[name] = { ...g.cards[name]!, faces: [{ ...g.cards[name]!.faces[0]!, colors: ['R'] }] };
+    g.cards = { ...g.cards, [name]: { ...g.cards[name]!, faces: [{ ...g.cards[name]!.faces[0]!, colors: ['R'] }] } };
   };
   const prevented = (events: GameEvent[]) => events.filter((e) => e.type === 'prevented').map((e) => (e as { amount: number }).amount);
 

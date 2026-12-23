@@ -18,6 +18,18 @@ export function freezeCards(cards: Record<string, CardDef>): void {
   for (const def of Object.values(cards)) freeze(def);
 }
 
+/** A copy that shares nothing, of plain data (a card's rules are, and what an effect remembers): for code that goes on to change it. */
+export function plainCopy<T>(x: T): T {
+  if (x === null || typeof x !== 'object') return x;
+  if (Array.isArray(x)) return x.map(plainCopy) as T;
+  const out: Record<string, unknown> = {};
+  for (const k in x) {
+    const v = x[k] as unknown;
+    out[k] = typeof v === 'object' && v !== null ? plainCopy(v) : v;
+  }
+  return out as T;
+}
+
 /** A copy that shares what is frozen. */
 export function cloneState<T>(x: T): T {
   return (x !== null && typeof x === 'object' ? cloneAny(x as object) : x) as T;

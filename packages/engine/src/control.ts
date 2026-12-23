@@ -1,5 +1,6 @@
-import type { ContinuousEffectNode, StaticAbility } from '@mtg/schema';
-import { objectAbilities, staticConditionHolds } from './characteristics.js';
+import type { ContinuousEffectNode } from '@mtg/schema';
+import { staticConditionHolds, staticsOf } from './characteristics.js';
+import { inGame } from './kinds.js';
 import { removeFromCombat } from './permanents.js';
 import type { GameEvent, GameState, PlayerId } from './types.js';
 import { moveObject } from './zones.js';
@@ -16,11 +17,9 @@ import { moveObject } from './zones.js';
  */
 export function applyControlEffects(g: GameState, events: GameEvent[]): void {
   const changes: { timestamp: number; object: string; zcc: number; to: PlayerId }[] = [];
-  for (const id of g.zones.battlefield) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'continuous') continue;
-      const e = (a as StaticAbility).effect as ContinuousEffectNode;
+  if (inGame(g, 'continuous:control')) {
+    for (const [source, a] of staticsOf(g, 'continuous')) {
+      const e = a.effect as ContinuousEffectNode;
       if (e.control !== 'you' || e.affected.ref !== 'attached' || !source.attachedTo || !staticConditionHolds(g, e, source)) continue;
       changes.push({ timestamp: source.timestamp, object: source.attachedTo.id, zcc: source.attachedTo.zcc, to: source.controller });
     }

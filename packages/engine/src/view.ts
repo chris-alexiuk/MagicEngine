@@ -117,7 +117,7 @@ export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
       ? inIdOrder(cloneState(shown(g.pending)))
       : { kind: g.pending.kind, player: g.pending.player, hidden: true };
 
-  const { objects: _o, zones: _z, cards: _c, pending: _p, rng: _r, heldEvents: _h, resolving, turnLog, lastTurnLog, config, ...rest } = g;
+  const { objects: _o, zones: _z, cards: _c, pending: _p, rng: _r, heldEvents: _h, fleeting: _f, resolving, turnLog, lastTurnLog, config, ...rest } = g;
   /** Which cards a player drew this turn is theirs to know. */
   const ownDraws = (log: GameState['turnLog']): GameState['turnLog'] => {
     if (!log.drawnIds) return cloneState(log);

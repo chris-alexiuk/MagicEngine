@@ -1,7 +1,7 @@
 import type { Cost, EffectNode, ObjectFilter } from '@mtg/schema';
-import { matchesFilter, objectAbilities, staticConditionHolds } from './characteristics.js';
+import { matchesFilter, objectAbilities, staticConditionHolds, staticsOf } from './characteristics.js';
 import type { GameObject, GameState, PlayerId } from './types.js';
-import { abilitySources, faceOf } from './zones.js';
+import { faceOf } from './zones.js';
 
 /**
  * Permissions to play cards from somewhere other than the hand ("Until the end of your next turn,
@@ -50,28 +50,24 @@ export function graveyardPermissionExiles(g: GameState, key: string | null): boo
 }
 
 function graveyardPermissionPass(g: GameState, player: PlayerId, o: GameObject, withCost: boolean): string | null {
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id];
-    if (!src || src.controller !== player) continue;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || a.effect.type !== 'graveyard_cast') continue;
-      if (Boolean(a.effect.cost) !== withCost) continue;
-      if (!staticConditionHolds(g, a.effect as never, src)) continue;
-      // Muldrotha, the Gravetide: "During each of your turns, you may … cast a permanent spell of each permanent type from
-      // your graveyard." — one for each type this card has that hasn't been used (a creature last: it's the one most wanted).
-      if (a.effect.eachType) {
-        if (g.active !== player) continue;
-        const types = faceOf(g, o).types;
-        const slot = ['Artifact', 'Battle', 'Enchantment', 'Planeswalker', 'Creature'].find((t) => types.includes(t) && !(g.turnLog.graveyardCasts ?? []).includes(`${src.id}:${src.zcc}:${t}`));
-        if (slot) return `${src.id}:${src.zcc}:${slot}`;
-        continue;
-      }
-      const key = `${src.id}:${src.zcc}`;
-      if (a.effect.oncePerTurn && (g.active !== player || (g.turnLog.graveyardCasts ?? []).includes(key))) continue;
-      const filter = a.effect.filter as ObjectFilter | undefined;
-      if (filter && !matchesFilter(g, o, filter, { controller: player, source: src, anyZone: true })) continue;
-      return key;
+  for (const [src, a] of staticsOf(g, 'graveyard_cast')) {
+    if (src.controller !== player) continue;
+    if (Boolean(a.effect.cost) !== withCost) continue;
+    if (!staticConditionHolds(g, a.effect as never, src)) continue;
+    // Muldrotha, the Gravetide: "During each of your turns, you may … cast a permanent spell of each permanent type from
+    // your graveyard." — one for each type this card has that hasn't been used (a creature last: it's the one most wanted).
+    if (a.effect.eachType) {
+      if (g.active !== player) continue;
+      const types = faceOf(g, o).types;
+      const slot = ['Artifact', 'Battle', 'Enchantment', 'Planeswalker', 'Creature'].find((t) => types.includes(t) && !(g.turnLog.graveyardCasts ?? []).includes(`${src.id}:${src.zcc}:${t}`));
+      if (slot) return `${src.id}:${src.zcc}:${slot}`;
+      continue;
     }
+    const key = `${src.id}:${src.zcc}`;
+    if (a.effect.oncePerTurn && (g.active !== player || (g.turnLog.graveyardCasts ?? []).includes(key))) continue;
+    const filter = a.effect.filter as ObjectFilter | undefined;
+    if (filter && !matchesFilter(g, o, filter, { controller: player, source: src, anyZone: true })) continue;
+    return key;
   }
   // Chainer, Nightmare Adept: "You may cast a creature spell from your graveyard this turn." — once.
   for (const grant of g.graveyardGrants ?? []) {
@@ -84,16 +80,12 @@ function graveyardPermissionPass(g: GameState, player: PlayerId, o: GameObject, 
 /** Muldrotha, the Gravetide: "During each of your turns, you may play a land … from your graveyard." — once each turn. */
 export function graveyardLandPermission(g: GameState, player: PlayerId, o: GameObject): string | null {
   if (o.zone !== 'graveyard' || o.owner !== player || !faceOf(g, o).types.includes('Land')) return null;
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id];
-    if (!src || src.controller !== player) continue;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || a.effect.type !== 'graveyard_cast' || !a.effect.lands) continue;
-      // Yawgmoth's Will: "you may play lands and cast spells from your graveyard" — as many as may be played (CR 305.2).
-      if (!a.effect.eachType) return `${src.id}:${src.zcc}`;
-      const key = `${src.id}:${src.zcc}:Land`;
-      if (g.active === player && !(g.turnLog.graveyardCasts ?? []).includes(key)) return key;
-    }
+  for (const [src, a] of staticsOf(g, 'graveyard_cast')) {
+    if (src.controller !== player || !a.effect.lands) continue;
+    // Yawgmoth's Will: "you may play lands and cast spells from your graveyard" — as many as may be played (CR 305.2).
+    if (!a.effect.eachType) return `${src.id}:${src.zcc}`;
+    const key = `${src.id}:${src.zcc}:Land`;
+    if (g.active === player && !(g.turnLog.graveyardCasts ?? []).includes(key)) return key;
   }
   return null;
 }
@@ -101,10 +93,7 @@ export function graveyardLandPermission(g: GameState, player: PlayerId, o: GameO
 /** Whether any permanent a player controls has a graveyard permission (most games: none). */
 function hasGraveyardPermissions(g: GameState, player: PlayerId): boolean {
   if ((g.graveyardGrants ?? []).some((p) => p.player === player && p.turn === g.turn)) return true;
-  return abilitySources(g).some((id) => {
-    const src = g.objects[id];
-    return src?.controller === player && objectAbilities(g, src).some((a) => a.kind === 'static' && a.effect.type === 'graveyard_cast');
-  });
+  return staticsOf(g, 'graveyard_cast').some(([src]) => src.controller === player);
 }
 
 /** A permission from an effect (g.mayPlay) to play this card. */
@@ -215,18 +204,13 @@ export function permissionCost(g: GameState, player: PlayerId, o: GameObject): s
 function fromTop(g: GameState, player: PlayerId, o: GameObject, what: 'land' | 'spell'): boolean {
   const lib = g.zones.library[player] ?? [];
   if (o.owner !== player || lib[0] !== o.id) return false;
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id];
-    if (!src || src.controller !== player) continue;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || a.effect.type !== 'top_permission') continue;
-      // "As long as ~ is attached to a creature, …" (The Reality Chip).
-      if (!staticConditionHolds(g, a.effect as never, src)) continue;
-      // Crystal Skull: "You may play historic lands …" — only those.
-      if (what === 'land' && a.effect.lands && (!a.effect.landFilter || matchesFilter(g, o, a.effect.landFilter as ObjectFilter, { controller: player, source: src, anyZone: true }))) return true;
-      const spells = a.effect.spells as ObjectFilter | undefined;
-      if (what === 'spell' && spells && matchesFilter(g, o, spells, { controller: player, source: src, anyZone: true })) return true;
-    }
+  for (const [src, a] of staticsOf(g, 'top_permission')) {
+    // "As long as ~ is attached to a creature, …" (The Reality Chip).
+    if (src.controller !== player || !staticConditionHolds(g, a.effect as never, src)) continue;
+    // Crystal Skull: "You may play historic lands …" — only those.
+    if (what === 'land' && a.effect.lands && (!a.effect.landFilter || matchesFilter(g, o, a.effect.landFilter as ObjectFilter, { controller: player, source: src, anyZone: true }))) return true;
+    const spells = a.effect.spells as ObjectFilter | undefined;
+    if (what === 'spell' && spells && matchesFilter(g, o, spells, { controller: player, source: src, anyZone: true })) return true;
   }
   return false;
 }
@@ -239,16 +223,12 @@ export function topLifeOnly(g: GameState, player: PlayerId, o: GameObject): bool
   const lib = g.zones.library[player] ?? [];
   if (o.zone !== 'library' || o.owner !== player || lib[0] !== o.id) return false;
   let life = false;
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id];
-    if (!src || src.controller !== player) continue;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || a.effect.type !== 'top_permission' || !staticConditionHolds(g, a.effect as never, src)) continue;
-      const spells = a.effect.spells as ObjectFilter | undefined;
-      if (!spells || !matchesFilter(g, o, spells, { controller: player, source: src, anyZone: true })) continue;
-      if (!a.effect.lifeCost) return false;
-      life = true;
-    }
+  for (const [src, a] of staticsOf(g, 'top_permission')) {
+    if (src.controller !== player || !staticConditionHolds(g, a.effect as never, src)) continue;
+    const spells = a.effect.spells as ObjectFilter | undefined;
+    if (!spells || !matchesFilter(g, o, spells, { controller: player, source: src, anyZone: true })) continue;
+    if (!a.effect.lifeCost) return false;
+    life = true;
   }
   return life;
 }

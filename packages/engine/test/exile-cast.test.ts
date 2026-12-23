@@ -82,7 +82,7 @@ describe('CR 702.62a: suspend', () => {
 describe('CR 702.35a: madness', () => {
   it('discarded, it’s exiled instead; its owner may cast it for its madness cost, or it goes to the graveyard', () => {
     let g = toStep(start({ extra: CARDS, decks: { alice: Array.from({ length: 40 }, () => 'Forest'), bob: Array.from({ length: 40 }, () => 'Forest') } }), 'main1');
-    for (const c of CARDS) g.cards[c.name] = c;
+    g.cards = { ...g.cards, ...Object.fromEntries(CARDS.map((c) => [c.name, c])) };
     // Only the Rager in hand, so the discard is forced.
     for (const id of [...g.zones.hand.alice!]) g.zones.library.alice!.push(...g.zones.hand.alice!.splice(g.zones.hand.alice!.indexOf(id), 1)), (g.objects[id]!.zone = 'library');
     const rager = give(g, 'alice', 'Mad Rager', 'hand');

@@ -187,7 +187,7 @@ function populate(g: GameState, table: Record<string, CardDef>): Placed {
     g.zones.hand[p] = [];
   }
   const put = (p: PlayerId, name: string, zone: 'battlefield' | 'hand' | 'graveyard' | 'exile', label?: string): GameObject => {
-    g.cards[name] ??= table[name]!;
+    if (!g.cards[name]) g.cards = { ...g.cards, [name]: table[name]! };
     const o = createObject(g, name, p, zone);
     if (zone === 'battlefield') o.sick = false;
     if (label) placed[`${p} ${label}`] = o.id;
@@ -552,7 +552,7 @@ const FLOOD = { W: 30, U: 30, B: 30, R: 30, G: 30, C: 30 };
 
 function addToZone(g: GameState, card: CardDef, zone: 'hand' | 'graveyard'): string {
   const key = g.cards[card.name] && g.cards[card.name] !== card ? `checked:${card.name}` : card.name;
-  g.cards[key] = card;
+  g.cards = { ...g.cards, [key]: card };
   return createObject(g, key, ME, zone).id;
 }
 

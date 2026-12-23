@@ -22,7 +22,7 @@ const CARDS = [
 function setup(): GameState {
   const g = toStep(start({ extra: CARDS, decks: { alice: [...Array.from({ length: 20 }, () => 'Island'), ...Array.from({ length: 20 }, () => 'Grizzly Bears')], bob: Array.from({ length: 40 }, () => 'Forest') } }), 'main1');
   // Custom decks: the extra cards still need to be known to give() them.
-  for (const c of CARDS) g.cards[c.name] = c;
+  g.cards = { ...g.cards, ...Object.fromEntries(CARDS.map((c) => [c.name, c])) };
   return g;
 }
 const cast = (g: GameState, name: string, extra: Record<string, unknown> = {}) => {

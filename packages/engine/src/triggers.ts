@@ -1,6 +1,7 @@
 import { copyChoicePending } from './as-enters.js';
-import type { Amount, ConditionNode, KeywordInstance, TargetSpec, TriggeredAbility, TriggerExtraNode, TriggerNode } from '@mtg/schema';
-import { abilitiesOf, chars, matchesFilter, objectAbilities, printedAbilities, withStableChars } from './characteristics.js';
+import { inGame } from './kinds.js';
+import type { Amount, ConditionNode, ContinuousEffectNode, KeywordInstance, TargetSpec, TriggeredAbility, TriggerExtraNode, TriggerNode } from '@mtg/schema';
+import { abilitiesOf, chars, hasPrintedTrigger, matchesFilter, printedAbilities, staticsOf, withStableChars } from './characteristics.js';
 import { evalCondition, loggedUpTo, logTurnEvents } from './conditions.js';
 import { recordHistory } from './history.js';
 import type { EffectContext } from './registry.js';
@@ -92,13 +93,15 @@ function collect(g: GameState, events: GameEvent[]): void {
     const o = g.objects[e.object];
     if (o && o.zone !== 'battlefield') left.set(o.id, { o, controller: e.controller, face: e.face, left: true, card: e.card });
   }
-  const present: Candidate[] = abilitySources(g).map((id) => {
+  // (A permanent with no triggered ability printed on it can only have one that something gives it.)
+  const given = g.effects.some((e) => e.keywords) || (inGame(g, 'continuous:keywords') && staticsOf(g, 'continuous').some(([, a]) => (a.effect as ContinuousEffectNode).keywords || (a.effect as ContinuousEffectNode).abilitiesOf));
+  const present: Candidate[] = abilitySources(g).flatMap((id) => {
     const o = g.objects[id]!;
-    return { o, controller: o.controller, face: o.face, left: false };
+    return given || o.ringBearer !== undefined || hasPrintedTrigger(faceOf(g, o)) ? [{ o, controller: o.controller, face: o.face, left: false }] : [];
   });
   // CR 113.6m: cards in graveyards whose abilities say they work from there ("return ~ from your graveyard…").
   const inGraveyards: Candidate[] = [];
-  for (const p of Object.keys(g.zones.graveyard)) {
+  for (const p of inGame(g, 'triggers from graveyard') || inGame(g, 'when:put_into_graveyard') ? Object.keys(g.zones.graveyard) : []) {
     for (const id of g.zones.graveyard[p]!) {
       const o = g.objects[id]!;
       const face = g.cards[o.card]?.faces[o.face];
@@ -107,7 +110,7 @@ function collect(g: GameState, events: GameEvent[]): void {
     }
   }
   // Eminence (Edgar Markov): cards in the command zone whose abilities work from there as well as the battlefield.
-  for (const id of g.zones.command) {
+  for (const id of inGame(g, 'triggers from command') ? g.zones.command : []) {
     const o = g.objects[id];
     if (!o || o.emblem) continue;
     const face = g.cards[o.card]?.faces[o.face];
@@ -210,12 +213,9 @@ interface TriggerExtra {
 /** The statics that change how many times abilities trigger (CR 603.2d). */
 function triggerExtras(g: GameState, left: Candidate[]): TriggerExtra[] {
   const out: TriggerExtra[] = [];
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    if (source.zone !== 'battlefield') continue;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind === 'static' && a.effect.type === 'trigger_extra') out.push({ node: a.effect as unknown as TriggerExtraNode, source, controller: source.controller, left: false });
-    }
+  if (!inGame(g, 'trigger_extra')) return out;
+  for (const [source, a] of staticsOf(g, 'trigger_extra')) {
+    if (source.zone === 'battlefield') out.push({ node: a.effect as unknown as TriggerExtraNode, source, controller: source.controller, left: false });
   }
   for (const c of left) {
     const face = g.cards[c.o.card]?.faces[c.face];

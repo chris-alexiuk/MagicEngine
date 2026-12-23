@@ -1,6 +1,7 @@
 import type { GameEvent, GameObject, GameState } from './types.js';
 import { faceOf } from './zones.js';
 import { hasRule } from './characteristics.js';
+import { inGame } from './kinds.js';
 
 /**
  * Day and night (CR 731, CR 702.145). The game has neither until something makes it day or night;
@@ -52,6 +53,7 @@ export function checkDayNight(g: GameState, previous: number | undefined, events
  * around); CR 702.145c/f — mismatched daybound/nightbound permanents transform.
  */
 export function syncDayNight(g: GameState, events: GameEvent[]): void {
+  if (!inGame(g, 'keyword:daybound') && !inGame(g, 'keyword:nightbound')) return;
   if (!g.dayNight) {
     const bound = g.zones.battlefield.map((id) => g.objects[id]!).filter((o) => !o.faceDown);
     if (bound.some((o) => has(g, o, 'daybound'))) setDayNight(g, 'day', events);

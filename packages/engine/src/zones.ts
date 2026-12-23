@@ -689,6 +689,19 @@ export function battlefieldZcc(g: GameState, o: GameObject): number {
   return last && last.zcc === o.zcc - 1 ? last.zcc : o.zcc;
 }
 
+const isFleeting = (o: GameObject | undefined): boolean => Boolean(o && (o.token || o.spellCopy || o.prepareOf));
+/**
+ * The objects that cease to exist outside the zone they belong in (CR 704.5d, 704.5e, 722.3c), kept as a list: looked for
+ * after every action, among some four hundred cards that aren't any of these. (A game saved without the list gets it here.)
+ */
+export function fleeting(g: GameState): ObjectId[] {
+  return (g.fleeting ??= Object.keys(g.objects).filter((id) => isFleeting(g.objects[id])));
+}
+export function noteFleeting(g: GameState, o: GameObject): void {
+  const list = fleeting(g);
+  if (!list.includes(o.id)) list.push(o.id);
+}
+
 /** Creates a fresh object for a card owned by `owner`, placed in `zone`. */
 export function createObject(g: GameState, card: string, owner: PlayerId, zone: Exclude<ZoneName, 'stack'>): GameObject {
   const id = `o${g.nextId++}`;

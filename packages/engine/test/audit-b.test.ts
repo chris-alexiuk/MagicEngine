@@ -332,7 +332,7 @@ describe('audit B', () => {
     expect(hornet.length).toBe(1);
     const c = chars(g, g.objects[hornet[0]!]!);
     expect(c.keywords.map((k) => k.id).sort()).toEqual(['flying', 'haste']);
-    expect(c.types.sort()).toEqual(['Artifact', 'Creature']);
+    expect([...c.types].sort()).toEqual(['Artifact', 'Creature']);
     g = toStep(g, 'end', 'alice');
     g = settle(g);
     expect(tokens(g, 'Hornet').length).toBe(0);

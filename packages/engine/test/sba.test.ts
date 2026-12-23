@@ -68,6 +68,7 @@ describe('state-based actions', () => {
     let g = toStep(start(), 'main1');
     const token = give(g, 'alice', 'Grizzly Bears', 'battlefield');
     g.objects[token]!.token = true;
+    delete g.fleeting;
     g = act(g, { type: 'manual', player: 'alice', op: { kind: 'move', object: token, to: 'graveyard' } });
     expect(g.objects[token]).toBeUndefined();
     expect(g.zones.graveyard.alice).toEqual([]);

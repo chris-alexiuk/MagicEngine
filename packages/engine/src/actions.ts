@@ -1,4 +1,5 @@
-import { cloneState } from './clone.js';
+import { cloneState, freeze } from './clone.js';
+import { inGame } from './kinds.js';
 import { activationProhibited, castProhibition, loyaltyProhibited } from './cast-bans.js';
 import { drawOrDredge } from './dredge.js';
 import { unlockHalf } from './rooms.js';
@@ -9,11 +10,11 @@ import { abilitySources, livePlayers } from './zones.js';
 import { auraTargetSpec } from './permanents.js';
 import { helperChoices, helperKeywords, helpWith, payHelpers } from './helpers-cost.js';
 import { ensureFaceDownDefs, faceDownFace, FACE_DOWN_KEYWORDS } from './face-down.js';
-import type { ActivatedAbility, Amount, ConditionNode, Cost, EffectNode, FaceDef, CastOptionNode, CostModifierNode, KeywordInstance, ObjectFilter, SpellAbility, StaticAbility, TargetsFilter } from '@mtg/schema';
+import type { ActivatedAbility, Amount, CardDef, ConditionNode, Cost, EffectNode, FaceDef, CastOptionNode, CostModifierNode, KeywordInstance, ObjectFilter, SpellAbility, StaticAbility, TargetsFilter } from '@mtg/schema';
 import { fitsTargets } from './targets-filter.js';
 import { amountOf } from './resolve.js';
 import { assignCombatDamage, declareAttackers, declareBlockers, promptNextBlocker } from './combat.js';
-import { canActivateTapAbilities, chars, hasRule, hasType, isPermanentCard, manaAbilities, staticsOf, withStableChars } from './characteristics.js';
+import { canActivateTapAbilities, chars, hasRule, holdOn, letGo, hasType, isPermanentCard, manaAbilities, staticsOf, withStableChars } from './characteristics.js';
 import { grantedKeywordOff, hasKeyword, matchesFilter, objectAbilities, power, printedAbilities, staticConditionHolds } from './characteristics.js';
 import { evalCondition } from './conditions.js';
 import {
@@ -31,7 +32,7 @@ import { canPayMana, lastSpentRestricted, OTHER_PURPOSE, payMana, type ManaPurpo
 const UNLOCK: ManaPurpose = { kind: 'unlock' };
 const FACE_UP: ManaPurpose = { kind: 'face_up' };
 import { asksCardOfX, atX, abilityCostReductions, autoTap, checkOtherCosts, costAsks, costLKI, defaultCostChoices, lifeCost, payOtherCosts, runManaAbility, runPayment, sacrificeCandidates, withRandomDiscards } from './payment.js';
-import { planAutoTap, planManaOnly, settlePhyrexian } from './autotap.js';
+import { onlyWhether, planAutoTap, planManaOnly, settlePhyrexian } from './autotap.js';
 import { appendProgram, activatedAbilities, checkModes, flatten, recordModes, spellPrograms, usesOf } from './program.js';
 import { answerOpening } from './setup.js';
 import { chooseTargets, divisionFor, targetingAs, withTargetKicks } from './targets.js';
@@ -105,13 +106,14 @@ export function foresee(state: GameState, action: Action): ApplyResult {
 export function applyInPlace(state: GameState, action: Action): GameEvent[] | null {
   if (state.pending?.kind === 'choose_option' && state.pending.resume) return null;
   const events: GameEvent[] = [];
+  if (action.type !== 'pass') letGo();
   try {
-    deciding([], () => {
-      handle(state, action, events);
-      settle(state, events);
-    });
+    deciding([], () => settle(state, events, handle(state, action, events) === true));
+    // (Where a player has priority now, the last thing worked out was that there is nothing left to check.)
+    holdOn(state, !state.pending && !state.over && state.priority !== null);
     return events;
   } catch (err) {
+    letGo();
     if (err instanceof RulesError || err instanceof OrderNeeded) return null;
     throw err;
   }
@@ -165,7 +167,8 @@ function uniqueLabels(labels: string[]): string[] {
   });
 }
 
-function handle(g: GameState, a: Action, events: GameEvent[]): void {
+/** Carries out an action. True if all it did was hand on priority. */
+function handle(g: GameState, a: Action, events: GameEvent[]): boolean | void {
   if (g.over) throw new RulesError('The game is over.');
   if (!g.players[a.player] || g.players[a.player]!.lost) throw new RulesError('That player is not in the game.');
 
@@ -605,8 +608,11 @@ export function targetLifeTax(g: GameState, player: PlayerId, targets: readonly 
   return n;
 }
 
-export function castOptionsFor(g: GameState, player: PlayerId, o: GameObject, face: FaceDef): CastOptionNode[] {
-  const base = castOptions(face);
+export function castOptionsFor(g: GameState, player: PlayerId, o: GameObject, face: FaceDef): readonly CastOptionNode[] {
+  const own = castOptions(face);
+  // (Most cards in most games: nothing gives them another way to be cast.)
+  if (!GIVES_OPTIONS.some((k) => inGame(g, k)) && !g.playerEffects?.length && !(o.zone === 'exile' && o.plotted !== undefined) && !(o.zone === 'hand' && g.cards[o.card]?.layout === 'split')) return own;
+  const base = [...own];
   // Underworld Breach: "Each nonland card in your graveyard has escape. The escape cost is equal to the card's mana cost
   // plus exile three other cards from your graveyard." (CR 702.138a)
   if (o.zone === 'graveyard' && o.owner === player && !face.types.includes('Land') && !base.some((x) => x.id === 'escape')) {
@@ -652,8 +658,21 @@ export function castOptionsFor(g: GameState, player: PlayerId, o: GameObject, fa
   return base;
 }
 
+/** The kinds of static abilities that give cards other ways to be cast (castOptionsFor). */
+const GIVES_OPTIONS = ['grant_escape', 'grant_retrace', 'spell_keyword', 'rule:free_from_hand', 'rule:free_cast'];
+
+const OPTIONS = new WeakMap<FaceDef, readonly CastOptionNode[]>();
 /** CR 118.9 / 601.2f: the alternative and optional additional costs a face offers as it's cast. */
-export function castOptions(face: FaceDef): CastOptionNode[] {
+export function castOptions(face: FaceDef): readonly CastOptionNode[] {
+  let kept = OPTIONS.get(face);
+  if (!kept) {
+    kept = optionsOf(face);
+    if (Object.isFrozen(face)) OPTIONS.set(face, freeze(kept));
+  }
+  return kept;
+}
+
+function optionsOf(face: FaceDef): CastOptionNode[] {
   const out = printedAbilities(face).flatMap((a) => (a.kind === 'static' && a.effect.type === 'cast_option' ? [a.effect as CastOptionNode] : []));
   // CR 118.8: "As an additional cost to cast this spell, sacrifice a creature or pay {3}" — one of them, announced (CR 601.2b).
   for (const a of face.abilities) {
@@ -691,6 +710,20 @@ export function castOptions(face: FaceDef): CastOptionNode[] {
     }
   }
   return out;
+}
+
+const mainPhaseNow = (g: GameState, player: PlayerId): boolean => g.active === player && (g.step === 'main1' || g.step === 'main2') && g.stack.length === 0;
+
+const FAST = new WeakMap<CardDef, boolean>();
+/** Whether nothing could let this card be cast at instant speed (CR 117.1a, 702.8a): it doesn't say so itself, and nothing in the game says so of others. */
+function neverFast(g: GameState, def: CardDef): boolean {
+  if (g.nextSpell?.length || g.playerEffects?.length || inGame(g, 'rule:flash') || inGame(g, 'spell_keyword')) return false;
+  let fast = FAST.get(def);
+  if (fast === undefined) {
+    fast = def.faces.some((f) => f.types.includes('Instant')) || /flash|sneak/.test(JSON.stringify(def.faces.map((f) => [f.keywords, f.abilities])));
+    if (Object.isFrozen(def)) FAST.set(def, fast);
+  }
+  return !fast;
 }
 
 /** CR 702.37e / 701.40b: the cost to turn a face-down permanent face up, or null if it can't be. */
@@ -779,6 +812,8 @@ export function castWay(g: GameState, a: CastArgs) {
   const def = g.cards[o.card]!;
   const face = def.faces[faceIndex];
   if (!face) throw new RulesError('That card has no such face.');
+  // (For the list, where no reason is asked for: most of a hand can't be cast most of the time, and that's quickly told.)
+  if (!during && onlyWhether() && !mainPhaseNow(g, player) && neverFast(g, def)) throw new RulesError('Only during your main phase.');
   // CR 118.9 / 601.2b: an alternative cost and optional additional costs, announced as it's cast.
   const options = castOptionsFor(g, player, o, face);
   const alt = altId ? options.find((x) => x.kind === 'alternative' && x.id === altId) : undefined;

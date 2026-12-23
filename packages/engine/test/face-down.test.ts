@@ -91,7 +91,7 @@ describe('CR 708: face-down spells and permanents', () => {
 
   it('manifest (CR 701.40a): the top card face down; a creature card can be turned up for its mana cost', () => {
     let g = toStep(start({ extra: CARDS, decks: { alice: Array.from({ length: 40 }, () => 'Hidden Elf'), bob: Array.from({ length: 40 }, () => 'Forest') } }), 'main1');
-    g.cards['Reveal Sight'] = CARDS.find((c) => c.name === 'Reveal Sight')!;
+    g.cards = { ...g.cards, 'Reveal Sight': CARDS.find((c) => c.name === 'Reveal Sight')! };
     g.players.alice!.pool.G = 1;
     const top = g.zones.library.alice![0]!;
     g = passRound(act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Reveal Sight', 'hand') }));
