@@ -71,6 +71,7 @@ function weight(e: GameEvent): number {
     case 'moved':
       return e.from === 'battlefield' || e.to === 'battlefield' ? 480 : e.from === 'library' && e.to === 'library' ? 0 : 280;
     case 'created':
+    case 'emblem':
       return 420;
     case 'counters':
     case 'player_counters':

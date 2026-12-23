@@ -354,7 +354,8 @@ function playMain(s: Scene, viewer: PlayerId | null) {
         fx.ring(at.box, up ? GLASS_LIT.W! : GLASS.B!, 14, { width: 3 });
         break;
       }
-      case 'created': {
+      case 'created':
+      case 'emblem': {
         const at = now.get(e.object);
         if (!at || flown.has(e.object)) break;
         flown.add(e.object);

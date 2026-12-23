@@ -4870,7 +4870,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
   standing_rule(node, ctx) {
     const o = createEmblem(ctx.g, lineFace(sourceName(ctx), node), ctx.controller);
     o.stands = lasting(node, ctx.g, ctx.controller, ctx.source, 'eot');
-    ctx.events.push({ type: 'created', object: o.id, controller: ctx.controller });
+    ctx.events.push({ type: 'emblem', object: o.id, controller: ctx.controller });
     return true;
   },
 
@@ -4878,7 +4878,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
   emblem(node, ctx) {
     const face = lineFace(`${sourceName(ctx)} emblem`, node);
     const o = createEmblem(ctx.g, face, ctx.controller);
-    ctx.events.push({ type: 'created', object: o.id, controller: ctx.controller });
+    ctx.events.push({ type: 'emblem', object: o.id, controller: ctx.controller });
     return true;
   },
 

@@ -76,6 +76,11 @@ describe('same-screen session', () => {
     // Draws name the card only in a line for the drawer.
     const draws = narrate(g, g, [{ type: 'drew', player: 'p1', object: g.zones.hand.p1![0]! }], () => 0);
     expect(draws).toEqual([expect.objectContaining({ text: 'Ann draws a card.' }), expect.objectContaining({ only: 'p1' })]);
+    // An emblem is told as one; a rule in force for a while (Ral's +1), kept beside the emblems, by the ability that made it.
+    const marker = g.zones.hand.p1![0]!;
+    const got = (stands: object): string[] => narrate(g, { ...g, objects: { ...g.objects, [marker]: { ...g.objects[marker]!, emblem: true, ...stands } } }, [{ type: 'emblem', object: marker, controller: 'p1' }], () => 0).map((l) => l.text);
+    expect(got({})).toEqual([expect.stringMatching(/^Ann gets an emblem from /)]);
+    expect(got({ stands: { until: 'eot' } })).toEqual([]);
   });
 
   it('casts the commander from the command zone, and again with {2} tax after it returns there', () => {

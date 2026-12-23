@@ -1030,6 +1030,8 @@ export type GameEvent =
   | { type: 'control_changed'; object: ObjectId; controller: PlayerId }
   | { type: 'prevented'; source: ObjectId; amount: number; to?: DamageRecipient }
   | { type: 'created'; object: ObjectId; controller: PlayerId }
+  /** CR 114.1: a player got an emblem (which is no token and no permanent), or a rule kept beside them came into force. */
+  | { type: 'emblem'; object: ObjectId; controller: PlayerId }
   | { type: 'attached'; object: ObjectId; to: ObjectId; player?: true }
   /** Grafted Exoskeleton: "Whenever this Equipment becomes unattached from a permanent" — what it was attached to. */
   | { type: 'unattached'; object: ObjectId; from: ObjectId; fromZcc: number }

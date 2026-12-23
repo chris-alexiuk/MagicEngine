@@ -13,6 +13,7 @@ const CARDS = [
   card('Twin Former', 'Artifact', '{T}: Create a token that\'s a copy of target creature you control, except it has haste and "At the beginning of the end step, sacrifice this token."'),
   card('Scion Brood', 'Sorcery', 'Create two 1/1 colorless Eldrazi Scion creature tokens. They have "Sacrifice this token: Add {C}."'),
   card('Ajani Lite', 'Legendary Planeswalker — Ajani', '−6: You get an emblem with "Creatures you control get +2/+2."\n−7: You get an emblem with "At the beginning of your end step, you gain 3 life."', { loyalty: '10' }),
+  card('Idol Lite', 'Artifact', '{T}: Draw a card. Activate only if you created a token this turn.'),
   card('Charm Blade', 'Artifact — Equipment', 'Equipped creature has "Whenever this creature attacks, you gain 1 life."\nEquip {1}'),
 ];
 
@@ -116,5 +117,18 @@ describe('CR 114: emblems', () => {
     g = passRound(act(g, { type: 'activate', player: 'alice', object: ajani, ability: 1 }));
     g = passRound(toStep(g, 'end'));
     expect(g.players.alice!.life).toBe(23);
+  });
+
+  it('an emblem is no token, and nothing that entered (CR 114.5)', () => {
+    let g = setup();
+    const ajani = give(g, 'alice', 'Ajani Lite', 'battlefield');
+    g.objects[ajani]!.counters.loyalty = 10;
+    const idol = give(g, 'alice', 'Idol Lite', 'battlefield');
+    const idle = (): boolean => !legalActions(g, 'alice').some((a) => a.type === 'activate' && a.object === idol);
+    g = passRound(act(g, { type: 'activate', player: 'alice', object: ajani, ability: 0 }));
+    expect(g.zones.command.some((id) => g.objects[id]!.emblem)).toBe(true);
+    expect(idle()).toBe(true);
+    g = cast(g, 'Scion Brood');
+    expect(idle()).toBe(false);
   });
 });

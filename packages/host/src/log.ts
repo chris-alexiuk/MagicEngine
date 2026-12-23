@@ -188,6 +188,10 @@ export function narrate(before: GameState, after: GameState, events: GameEvent[]
       case 'created':
         push('play', `${who(e.controller)} creates ${name(e.object)}.`);
         break;
+      case 'emblem':
+        // (A rule in force for a while is told by the ability that made it.)
+        if (!after.objects[e.object]?.stands) push('play', `${who(e.controller)} gets an emblem from ${name(e.object).replace(/ emblem$/, '')}.`);
+        break;
       case 'scried':
         push('info', `${who(e.player)} scries ${e.top + e.bottom} (${e.top} on top, ${e.bottom} on the bottom).`);
         break;
