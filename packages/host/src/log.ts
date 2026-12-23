@@ -75,6 +75,8 @@ export function narrate(before: GameState, after: GameState, events: GameEvent[]
   const push = (kind: LogKind, text: string, only?: PlayerId, not?: PlayerId) => out.push({ id: nextId(), turn, kind, text, ...(only ? { only } : {}), ...(not ? { not } : {}) });
   const who = (p: PlayerId) => after.players[p]?.name ?? before.players[p]?.name ?? p;
   const name = (id: string) => publicName(id, after, before);
+  // A card shown and put out of sight again: on the screen of someone who can't see where it went, the event says which it was.
+  const told = (id: string, card: string | undefined): string | null => (card && !after.objects[id] && !before.objects[id] ? card : null);
   const target = (t: AttackTarget) => (t.kind === 'player' ? who(t.player) : name(t.object));
   const recipient = (r: DamageRecipient) => (r.kind === 'player' ? who(r.player) : name(r.object));
   const targetText = (t: TargetRef) => (t.kind === 'player' ? who(t.player) : t.kind === 'ability' ? 'an ability' : name(t.id));
@@ -178,10 +180,10 @@ export function narrate(before: GameState, after: GameState, events: GameEvent[]
         push('play', `${who(e.player)} discards ${name(e.object)}${e.madness ? ' (madness: exiled)' : ''}.`);
         break;
       case 'milled':
-        push('info', `${who(e.player)} mills ${e.objects.map(name).join(', ')}.`);
+        push('info', `${who(e.player)} mills ${e.objects.map((id, i) => told(id, e.cards?.[i]) ?? name(id)).join(', ')}.`);
         break;
       case 'revealed':
-        push('info', `${who(e.player)} reveals ${e.objects.map((id) => realName(id, after, before)).join(', ')}.`);
+        push('info', `${who(e.player)} reveals ${e.objects.map((id, i) => told(id, e.cards?.[i]) ?? realName(id, after, before)).join(', ')}.`);
         break;
       case 'created':
         push('play', `${who(e.controller)} creates ${name(e.object)}.`);

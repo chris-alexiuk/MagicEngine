@@ -133,6 +133,8 @@ export function App() {
             playtest={playtest}
             resumeNow={resume}
             clearRequest={() => history.replaceState(null, '', '#/play')}
+            table={/^#\/play\/([A-Za-z2-9]{6})\b/.exec(hash)?.[1]?.toUpperCase() ?? null}
+            go={go}
           />
         </Suspense>
       )}

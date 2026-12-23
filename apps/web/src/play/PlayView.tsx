@@ -10,6 +10,8 @@ import { narrate, type LogLine } from '@mtg/host';
 import { cardsFor, clearSavedGame, dummySeat, loadSavedGame, modeOf, replay, saveGame, seatFromDeck, type GameSetup, type Mode } from './session';
 import { nextLogId, startLive, Table, type Live } from './Table';
 import { setSeatSkins } from '../skins';
+import { OnlineSeat, OnlineSetup } from './Online';
+import { tickets, type Ticket } from './online';
 
 const SEAT_IDS = ['p1', 'p2', 'p3', 'p4'];
 const MODE_KEY = 'mtg-play-mode';
@@ -18,11 +20,18 @@ const MODES: { id: Mode; title: string; text: string }[] = [
   { id: 'solo', title: 'Solo playtest', text: 'Your deck against a practice dummy that never acts. Its turn comes around too, so you can act in it. Undo any decision.' },
   { id: 'open', title: 'Open hands', text: 'You play every seat with every hand face up. The table turns to whoever decides.' },
   { id: 'hotseat', title: 'Pass the device', text: '2–4 players share the screen, and each sees only their own hand.' },
+  { id: 'online', title: 'Online', text: 'Everyone on a screen of their own. Open a table and send the others its link.' },
 ];
 
-export function PlayView({ db, decks, lookup, onEditDeck, toolsEl, playtest, resumeNow, clearRequest }: { db: CardDB; decks: Deck[]; lookup: (name: string) => CardDef | undefined; onEditDeck: (id: string) => void; toolsEl: HTMLElement | null; playtest: string | null; resumeNow: boolean; clearRequest: () => void }) {
+export function PlayView({ db, decks, lookup, onEditDeck, toolsEl, playtest, resumeNow, clearRequest, table, go }: { db: CardDB; decks: Deck[]; lookup: (name: string) => CardDef | undefined; onEditDeck: (id: string) => void; toolsEl: HTMLElement | null; playtest: string | null; resumeNow: boolean; clearRequest: () => void; /** The code of the table this address is for. */ table: string | null; go: (hash: string) => void }) {
   const [live, setLive] = useState<Live | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // A seat this browser has at the table of this address, taken up again on a reload.
+  const [ticket, setTicket] = useState<Ticket | null>(() => (table ? (tickets().find((t) => t.code === table) ?? null) : null));
+  useEffect(() => {
+    if (table && ticket?.code !== table) setTicket(tickets().find((t) => t.code === table) ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [table]);
   const saved = useMemo(() => (live ? null : loadSavedGame()), [live]);
   const dummyLand = lookup('Wastes') ? 'Wastes' : 'Plains';
 
@@ -81,7 +90,19 @@ export function PlayView({ db, decks, lookup, onEditDeck, toolsEl, playtest, res
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumeNow]);
 
-  if (!live) return <Setup decks={decks} lookup={lookup} onStart={start} saved={saved} onResume={resume} notice={notice} onEditDeck={onEditDeck} dummyLand={dummyLand} />;
+  if (ticket)
+    return (
+      <OnlineSeat
+        ticket={ticket}
+        lookup={lookup}
+        toolsEl={toolsEl}
+        onLeave={() => {
+          setTicket(null);
+          go('#/play');
+        }}
+      />
+    );
+  if (!live) return <Setup table={table} onSeat={(t) => (setTicket(t), go(`#/play/${t.code}`))} onClearTable={() => go('#/play')} decks={decks} lookup={lookup} onStart={start} saved={saved} onResume={resume} notice={notice} onEditDeck={onEditDeck} dummyLand={dummyLand} />;
   return <Table live={live} setLive={setLive} onLeave={() => setLive(null)} toolsEl={toolsEl} />;
 }
 
@@ -89,12 +110,13 @@ export function PlayView({ db, decks, lookup, onEditDeck, toolsEl, playtest, res
 // Setup
 // ---------------------------------------------------------------------------
 
-function Setup({ decks, lookup, onStart, saved, onResume, notice, onEditDeck, dummyLand }: { decks: Deck[]; lookup: (n: string) => CardDef | undefined; onStart: (s: GameSetup) => void; saved: ReturnType<typeof loadSavedGame>; onResume: () => void; notice: string | null; onEditDeck: (id: string) => void; dummyLand: string }) {
+function Setup({ table, onSeat, onClearTable, decks, lookup, onStart, saved, onResume, notice, onEditDeck, dummyLand }: { table: string | null; onSeat: (t: Ticket) => void; onClearTable: () => void; decks: Deck[]; lookup: (n: string) => CardDef | undefined; onStart: (s: GameSetup) => void; saved: ReturnType<typeof loadSavedGame>; onResume: () => void; notice: string | null; onEditDeck: (id: string) => void; dummyLand: string }) {
   const [mode, setMode] = useState<Mode>(() => {
+    if (table) return 'online';
     if (decks.length <= 1) return 'solo';
     try {
       const m = localStorage.getItem(MODE_KEY);
-      if (m === 'solo' || m === 'open' || m === 'hotseat') return m;
+      if (m === 'solo' || m === 'open' || m === 'hotseat' || m === 'online') return m;
     } catch {
       /* default */
     }
@@ -187,14 +209,15 @@ function Setup({ decks, lookup, onStart, saved, onResume, notice, onEditDeck, du
         <>
           <div className="mode-cards" role="radiogroup" aria-label="Kind of game">
             {MODES.map((m) => (
-              <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} className={`mode-card${mode === m.id ? ' on' : ''}`} onClick={() => setMode(m.id)}>
+              <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} className={`mode-card${mode === m.id ? ' on' : ''}`} onClick={() => (setMode(m.id), table && m.id !== 'online' && onClearTable())}>
                 <strong>{m.title}</strong>
                 <span>{m.text}</span>
               </button>
             ))}
           </div>
           <p className="mode-note">{MODES.find((m) => m.id === mode)!.text}</p>
-          {mode !== 'solo' && (
+          {mode === 'online' && <OnlineSetup key={table ?? ''} decks={decks} lookup={lookup} code={table} onSeat={onSeat} onClearCode={onClearTable} />}
+          {(mode === 'open' || mode === 'hotseat') && (
             <div className="seg-group" role="radiogroup" aria-label="Players">
               <span className="seg-label">Players</span>
               {[2, 3, 4].map((n) => (
@@ -204,7 +227,7 @@ function Setup({ decks, lookup, onStart, saved, onResume, notice, onEditDeck, du
               ))}
             </div>
           )}
-          <ol className="seat-setup">
+          {mode !== 'online' && <ol className="seat-setup">
             {mode === 'solo' ? (
               <>
                 {deckNiche(0, 'Your deck')}
@@ -218,8 +241,8 @@ function Setup({ decks, lookup, onStart, saved, onResume, notice, onEditDeck, du
             ) : (
               SEAT_IDS.slice(0, count).map((_, i) => deckNiche(i, names[i] ?? `Player ${i + 1}`))
             )}
-          </ol>
-          <div className="setup-go">
+          </ol>}
+          {mode !== 'online' && <div className="setup-go">
           <label className="inline-field">
             <span>Who goes first</span>
             <select className="text-input" value={first} onChange={(e) => setFirst(e.target.value)}>
@@ -241,7 +264,7 @@ function Setup({ decks, lookup, onStart, saved, onResume, notice, onEditDeck, du
           <button type="button" className="primary big start" disabled={!ready} onClick={go}>
             Start game
           </button>
-          </div>
+          </div>}
           <p className="hint">Decks with problems can still be played; the engine plays whatever is in them.</p>
         </>
       )}

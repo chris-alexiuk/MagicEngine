@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+.git
+.cache
+**/__pycache__
+apps/web/public/cards.json.gz
+apps/web/public/cards.meta.json
+packages/engine/.impact
+data

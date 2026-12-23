@@ -4,7 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "echo 'server lands in milestone 4'",
-    "test": "echo 'server lands in milestone 4'"
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/server.mjs --log-level=warning --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\"",
+    "start": "node dist/server.mjs"
+  },
+  "dependencies": {
+    "@mtg/engine": "workspace:*",
+    "@mtg/host": "workspace:*",
+    "@mtg/schema": "workspace:*",
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "@mtg/compiler": "workspace:*",
+    "@types/ws": "8.18.1",
+    "esbuild": "^0.28.0"
   }
 }

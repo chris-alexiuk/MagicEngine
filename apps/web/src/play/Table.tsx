@@ -1,7 +1,7 @@
 import type { CardDef } from '@mtg/schema';
 import { annotateOracle } from '@mtg/schema';
 import { chars, legalActions, viewFor, withCharsCache, type Action, type Characteristics, type ChoiceAnswer, type GameState, type PendingChoice, type PlayerId, type PlayerView, type Step } from '@mtg/engine';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { AUTOMATION_LABEL, AutomationMark, TestPlayIssues, automationHint } from '../components/bits';
 import { CardBackFace, CardView } from '../components/Card';
@@ -27,6 +27,8 @@ import { openView, previewTaps } from './preview';
 import { extraCasts, hasXRange } from '@mtg/host';
 import { advance, canUndoIn, clearSavedGame, decider, DEFAULT_STOPS, defaultStops, dummiesOf, modeOf, newGame, passUntilDone, peekPass, replay, saveGame, step, TURN_STEPS, type Ctx, type GameSetup, type Mode, type PassUntil, type Stops } from './session';
 import { setSound, sounds } from './sound';
+import type { OnlineGame, Step as OnlineStep } from './online';
+import { OnlineStatus } from './Online';
 import { sunAt, TurnWindow } from './TurnWindow';
 import { withPrinting } from '../skins';
 
@@ -60,22 +62,32 @@ function storedStops(): Record<string, Record<string, Partial<Stops>>> {
   }
 }
 
-function useStops(seats: PlayerId[], mode: Mode) {
+function useStops(seats: PlayerId[], mode: Mode, online?: OnlineGame) {
   const [stops, setStops] = useState<Record<PlayerId, Stops>>(() => {
-    const stored = storedStops()[mode] ?? {};
+    // (A seat on a server is a different one each time: what this person last set goes with whichever they have.)
+    const kept = storedStops()[mode] ?? {};
+    const stored = online?.seat ? { [online.seat]: online.stops ?? kept.me ?? {} } : kept;
     return Object.fromEntries(seats.map((p) => [p, { ...defaultStops(mode), ...(stored[p] ?? {}) }]));
   });
   const update = (p: PlayerId, s: Stops) => {
     const next = { ...stops, [p]: s };
     setStops(next);
+    if (online?.seat === p) online.setStops(s);
     try {
-      localStorage.setItem(STOPS_KEY, JSON.stringify({ ...storedStops(), [mode]: next }));
+      localStorage.setItem(STOPS_KEY, JSON.stringify({ ...storedStops(), [mode]: online ? { me: s } : next }));
     } catch {
       /* not remembered */
     }
   };
+  // The server passes for this seat by what it has been told.
+  useEffect(() => {
+    if (online?.seat && !online.stops) online.setStops(stops[online.seat] ?? DEFAULT_STOPS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
   return [stops, update] as const;
 }
+const NEVER = (): (() => void) => () => undefined;
+const NONE = (): number => 0;
 
 /** A new game's first state, with the dummy's opening choices already made. */
 export function startLive(setup: GameSetup, cards: Record<string, CardDef>): Live {
@@ -120,16 +132,19 @@ function isOverlay(g: GameState, p: PendingChoice): boolean {
   return false;
 }
 
-export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive: (l: Live) => void; onLeave: () => void; toolsEl: HTMLElement | null }) {
+export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live; setLive: (l: Live) => void; onLeave: () => void; toolsEl: HTMLElement | null; /** The game is on a server: actions go there, and what happened comes from there. */ online?: OnlineGame }) {
   const [settings, setSettings] = useTableSettings();
   useEffect(() => setSound(settings.sound), [settings.sound]);
   // What's on the table: the game — or, while what just happened is being shown, how it stood at that point.
   const playback = usePlayback(live.state, settings.speed);
-  const { state: g, busy } = playback;
+  const { state: g } = playback;
+  const arrivals = useSyncExternalStore(online?.subscribe ?? NEVER, online?.at ?? NONE);
+  // (While an action is on its way, nothing else is asked.)
+  const busy = playback.busy || Boolean(online?.sending || online?.waiting);
   const mode = modeOf(live.setup);
   const dummies = useMemo(() => dummiesOf(live.setup), [live.setup]);
   const humans = g.order.filter((p) => !dummies.has(p));
-  const [stops, setStop] = useStops(g.order, mode);
+  const [stops, setStop] = useStops(g.order, mode, online);
   const [holder, setHolder] = useState<PlayerId | null>(null);
   const [passUntil, setPassUntil] = useState<PassUntil>(null);
   // Holding priority for one spell or ability (Shift+click, or the box ticked while its targets are chosen): the seat
@@ -190,6 +205,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   const curtained = mode === 'hotseat' && Boolean(who && holder !== who);
   let viewer: PlayerId | null;
   if (mode === 'hotseat') viewer = curtained ? null : holder;
+  else if (mode === 'online') viewer = online?.seat ?? null;
   else if (mode === 'open') viewer = who && !dummies.has(who) ? who : null;
   else viewer = humans[0] ?? null;
   useEffect(() => {
@@ -221,6 +237,42 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   const top = g.stack[g.stack.length - 1];
 
   // ---- acting -------------------------------------------------------------
+  // On a server: what happened there is shown here as it arrives, one thing after another.
+  const showSteps = (steps: readonly OnlineStep[]): void => {
+    const ends: number[] = [];
+    const lines: LogLine[] = [];
+    for (const s of steps) {
+      lines.push(...narrate(s.before, s.after, s.events, nextLogId));
+      ends.push(lines.length);
+    }
+    playback.play(steps, ends, live.log.length, false);
+    setLive({ ...live, state: steps[steps.length - 1]!.after, actions: [...live.actions, ...steps.map((s) => s.action)], log: [...live.log, ...lines] });
+  };
+  useEffect(() => {
+    if (!online || playback.busy) return;
+    const next = online.take();
+    if (!next) return;
+    if ('whole' in next) {
+      playback.clear();
+      setLive({ ...live, state: next.whole });
+    } else showSteps(next.steps);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online, arrivals, playback.busy, live]);
+  const put = (action: Action, held: boolean, until?: PassUntil): boolean => {
+    if (!online) return false;
+    if (until !== undefined) online.setUntil(until);
+    void online.act(action, held).then((refused) => {
+      if (refused) setError({ text: refused, bug: false });
+    });
+    setError(null);
+    setFlow(null);
+    setMenu(null);
+    setPickState(null);
+    setPlanArrows([]);
+    setHover(null);
+    setFlowHold(false);
+    return true;
+  };
   const commit = (r: ReturnType<typeof step>, extraMark = true, until: PassUntil = passUntil, held: PlayerId | null = holdOnce): boolean => {
     if (!r.ok) return false;
     const ends: number[] = [];
@@ -251,6 +303,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   /** `hold`: keep priority after this spell or ability goes on the stack, whatever the seat's stops say. */
   const act = (action: Action, fromList = true, hold = false): boolean => {
     if (busy) return false;
+    if (online) return put(action, hold);
     const held = hold && viewer ? viewer : holdOnce;
     const r = step(g, action, held === holdOnce ? ctx : { ...ctx, holding: held });
     if (!r.ok) {
@@ -277,6 +330,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   const pass = () => viewer && act({ type: 'pass', player: viewer });
   /** Passes priority, and keeps passing for this seat until the turn ends or (with a step) that step is reached. */
   const passUntilThen = (until: NonNullable<PassUntil>) => {
+    if (online) return void put({ type: 'pass', player: until.player }, false, until);
     const r = step(g, { type: 'pass', player: until.player }, { ...ctx, passUntil: until });
     if (!commit(r, true, until)) setError({ text: r.ok ? '' : r.error, bug: true });
   };
@@ -407,7 +461,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
   useChoreography(tableRef, layerRef, playback, g, seat, settings.speed);
 
   // ---- the pass button --------------------------------------------------------
-  const peeked = useMemo(() => (myPriority && !top && viewer ? peekPass(g, viewer, ctx) : null), [g, myPriority, top, viewer, stops, passUntil]); // eslint-disable-line react-hooks/exhaustive-deps
+  const peeked = useMemo(() => (myPriority && !top && viewer ? (online ? null : peekPass(g, viewer, ctx)) : null), [g, myPriority, top, viewer, stops, passUntil]); // eslint-disable-line react-hooks/exhaustive-deps
   // Being asked to discard at cleanup is the turn ending, as far as the button's name goes.
   const peek = peeked?.kind === 'step' && peeked.step === 'cleanup' ? ({ kind: 'end' } as const) : peeked;
   // On someone else's turn, passing to its end is passing to the next turn: the viewer's own, when they're next.
@@ -563,7 +617,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
               </div>
               <div className="dock-hand">
                 <Elsewhere g={g} view={view} player={seat} h={h} />
-                {curtained ? <div className="hand hand-hidden">Hand hidden until {g.players[who!]!.name} takes the device</div> : <Hand view={view} player={seat} h={h} cardW={handW} />}
+                {online && !viewer ? <div className="hand hand-hidden">You’re watching this game</div> : curtained ? <div className="hand hand-hidden">Hand hidden until {g.players[who!]!.name} takes the device</div> : <Hand view={view} player={seat} h={h} cardW={handW} />}
               </div>
               <div className="dock-right">
                 <Piles g={g} view={view} player={seat} h={h} />
@@ -679,7 +733,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
                 </ActionBarSlot.Provider>
               </div>
             )}
-            {g.over && !busy && <GameOver g={g} colors={activeLook.colors} lost={mode === 'solo' && g.winner !== humans[0]} onNew={() => { clearSavedGame(); onLeave(); }} />}
+            {g.over && !busy && <GameOver g={g} colors={activeLook.colors} lost={(mode === 'solo' && g.winner !== humans[0]) || (mode === 'online' && viewer !== null && g.winner !== viewer)} onNew={() => { clearSavedGame(); onLeave(); }} />}
           </div>
 
           <div className="fx" ref={layerRef} aria-hidden="true" />
@@ -692,6 +746,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
           {toolsEl &&
             createPortal(
               <div className="play-tools">
+                {online && <OnlineStatus game={online} />}
                 {canUndoIn(mode) && (
                   <button type="button" className="tool" onClick={undo} disabled={!undoable} title="Undo your last decision (Z)">
                     Undo
@@ -716,7 +771,7 @@ export function Table({ live, setLive, onLeave, toolsEl }: { live: Live; setLive
                   </button>
                   {showSettings && <SettingsPop settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} />}
                 </span>
-                <button type="button" className="tool" onClick={onLeave} title="The game is saved; resume it from Play">
+                <button type="button" className="tool" onClick={onLeave} title={online ? 'Your seat is kept; come back to it from Play' : 'The game is saved; resume it from Play'}>
                   Leave
                 </button>
                 {/* Asked on the page: some hosts (an embedded page) never show a browser dialog, and answer "no" for it. */}

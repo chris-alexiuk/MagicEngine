@@ -1096,6 +1096,7 @@ export function ChoicePanel({ g, view, pending, me, answer, act, setPick }: { g:
           min={p.mustFind ? Math.min(p.count, p.candidates.length) : 0}
           max={Math.min(p.count, p.candidates.length)}
           label="Take these"
+          noneLabel="Take nothing"
           title={
             <>
               <RulesText text={p.text} />

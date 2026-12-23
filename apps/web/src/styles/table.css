@@ -1899,7 +1899,7 @@ button.pile:hover .pile-name {
 }
 .mode-cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 18px;
 }
@@ -1965,6 +1965,7 @@ button.pile:hover .pile-name {
 }
 @media (max-width: 760px) {
   .mode-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 7px;
   }
   .mode-card {
@@ -2528,4 +2529,98 @@ button.pile:hover .pile-name {
 }
 .by-hand-field .mini-input {
   width: 64px;
+}
+
+/* Playing online: opening and joining a table, the table before the game, and how things stand during it. */
+.online-setup {
+  width: min(760px, 100%);
+  margin: 22px auto 0;
+  display: grid;
+  gap: 22px;
+}
+.online-you,
+.online-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 18px 28px;
+}
+.online-you .inline-field,
+.online-ways .inline-field {
+  display: grid;
+  gap: 6px;
+}
+.online-ways section {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 16px 18px 18px;
+  border-radius: 10px;
+  background: rgba(18, 24, 35, 0.86);
+  border: 1px solid var(--line-soft);
+}
+.online-setup h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.code-input {
+  text-transform: uppercase;
+  font-size: 22px;
+  letter-spacing: 0.12em;
+}
+.code-input::placeholder {
+  text-transform: none;
+  font-size: 15px;
+  letter-spacing: 0;
+}
+.online-mine ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: center;
+  gap: 10px;
+}
+.invite .inline-field {
+  display: grid;
+  gap: 6px;
+  flex: 0 1 420px;
+  min-width: 0;
+}
+.lobby .setup-go {
+  flex-wrap: wrap;
+}
+.online-status {
+  align-self: center;
+  font-size: 13px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.online-status.mine {
+  color: var(--act);
+}
+.online-status b {
+  margin-left: 7px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.online-status b.low,
+.online-status.lost {
+  color: #ff9d8a;
+}
+/* A code is read out letter by letter: in a face where each letter is plain. */
+.table-code {
+  font-family: var(--ui, inherit);
+  font-size: 0.8em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
 }

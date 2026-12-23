@@ -15,8 +15,9 @@ export * from '@mtg/host';
  * - solo: you against a practice dummy that never acts (a playtest).
  * - open: one person plays every seat with every hand face up; the screen follows whoever decides.
  * - hotseat: players pass the device, and each sees only their own hand.
+ * - online: each on a screen of their own; the game is on a server (online.ts).
  */
-export type Mode = 'solo' | 'open' | 'hotseat';
+export type Mode = 'solo' | 'open' | 'hotseat' | 'online';
 
 export interface Seat {
   id: PlayerId;
@@ -42,7 +43,7 @@ export interface GameSetup {
 export const modeOf = (s: GameSetup): Mode => s.mode ?? 'hotseat';
 export const dummiesOf = (s: GameSetup): Set<PlayerId> => new Set(s.seats.filter((x) => x.dummy).map((x) => x.id));
 /** Undo replays the game without its last decision, so it's offered only where nothing hidden is learned by it. */
-export const canUndoIn = (m: Mode) => m !== 'hotseat';
+export const canUndoIn = (m: Mode) => m === 'solo' || m === 'open';
 
 /** A seat's stops before its player changes them. */
 export const defaultStops = (m: Mode): Stops => (m === 'solo' ? SOLO_STOPS : DEFAULT_STOPS);

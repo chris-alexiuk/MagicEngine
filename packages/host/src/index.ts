@@ -21,3 +21,5 @@ export * from './flow.js';
 export * from './probes.js';
 export * from './observe.js';
 export * from './questions.js';
+export * from './patch.js';
+export * from './table.js';
