@@ -1,5 +1,5 @@
 import type { AttackTarget, DamageRecipient, GameEvent, GameObject, GameState, ManualOp, PlayerId, Step, TargetRef, ZoneName } from '@mtg/engine';
-import { manaSymbols, spendText } from './mana-text';
+import { manaSymbols, spendText } from './mana-text.js';
 
 /**
  * The game log, written from engine events. Hidden information stays hidden: a card moving between hidden zones

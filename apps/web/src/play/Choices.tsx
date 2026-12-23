@@ -29,11 +29,11 @@ import { RulesText } from '../components/bits';
 import { CardBackFace } from '../components/Card';
 import { Actions, PlanArrows } from './actionbar';
 import { TableCard } from './cards';
-import { needsChoices, openCostPrompts, targeting, type Choosing, type Targeting } from './flow';
-import { actionLabel, sameTarget, targetLabel } from './labels';
+import { needsChoices, openCostPrompts, targeting, type Choosing, type Targeting } from '@mtg/host';
+import { actionLabel, sameTarget, targetLabel } from '@mtg/host';
 
 export { needsChoices, type Choosing, type Targeting };
-import { publicName } from './log';
+import { publicName } from '@mtg/host';
 import { liveCandidates, pickOf, promptRange, type Pick } from './pick';
 
 type SetPick = (p: Pick | null) => void;

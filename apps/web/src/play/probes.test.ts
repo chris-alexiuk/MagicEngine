@@ -4,7 +4,7 @@ import type { CardDef } from '@mtg/schema';
 import { apply, legalActions, type Action, type GameState } from '@mtg/engine';
 import { describe, expect, it } from 'vitest';
 import { clickOutcome } from './click';
-import { extraCasts, hasXRange } from './probes';
+import { extraCasts, hasXRange } from '@mtg/host';
 import { newGame, type GameSetup } from './session';
 
 const fixture = JSON.parse(readFileSync(new URL('../../../../packages/compiler/test/fixtures/scryfall-sample.json', import.meta.url), 'utf8')) as ScryfallCard[];

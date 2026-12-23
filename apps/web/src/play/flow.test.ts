@@ -1,8 +1,8 @@
 import { apply, costPrompts, legalActions, withCostAnswers, type Action } from '@mtg/engine';
 import { describe, expect, it } from 'vitest';
-import { needsChoices, openCostPrompts, type Choosing } from './flow';
+import { needsChoices, openCostPrompts, type Choosing } from '@mtg/host';
 import { liveCandidates } from './pick';
-import { extraCasts } from './probes';
+import { extraCasts } from '@mtg/host';
 import { card, compiled, scene, soloSetup } from './testkit';
 
 // What pays a cost is the player's choice (CR 601.2h): the table asks, with what the engine says each part of the cost

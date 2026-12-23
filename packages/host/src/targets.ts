@@ -40,3 +40,8 @@ export function liveCandidates(g: GameState, prompts: readonly TargetPrompt[], p
   }
   return out;
 }
+
+/** The fewest and most targets a prompt takes. */
+export function promptRange(pr: TargetPrompt): [number, number] {
+  return pr.upTo ? [pr.min ?? 0, pr.count] : [pr.count, pr.count];
+}

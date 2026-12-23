@@ -3,7 +3,7 @@ import { compileCards, type ScryfallCard } from '@mtg/compiler';
 import type { CardDef } from '@mtg/schema';
 import { apply, legalActions, type Action, type GameState } from '@mtg/engine';
 import { describe, expect, it } from 'vitest';
-import { narrate } from './log';
+import { narrate } from '@mtg/host';
 import { DEFAULT_STOPS, decider, newGame, passUntilDone, peekPass, replay, shouldAutoPass, step, type Ctx, type GameSetup, type PassUntil, type Stops } from './session';
 
 const fixture = JSON.parse(

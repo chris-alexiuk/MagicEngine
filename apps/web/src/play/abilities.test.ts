@@ -2,9 +2,9 @@ import { legalActions, type Action, type GameState } from '@mtg/engine';
 import { describe, expect, it } from 'vitest';
 import { abilityCounts, abilityRows } from './abilities';
 import { clickOutcome } from './click';
-import { actionLabel, manaPreview } from './labels';
-import { asYou, narrate } from './log';
-import { spendText } from './mana-text';
+import { actionLabel, manaPreview } from '@mtg/host';
+import { asYou, narrate } from '@mtg/host';
+import { spendText } from '@mtg/host';
 import { card, compiled, scene as sceneOf, soloSetup } from './testkit';
 
 // What the table shows for a permanent's abilities and for mana: every ability of a card with several (usable or

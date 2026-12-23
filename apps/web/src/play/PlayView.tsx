@@ -6,7 +6,7 @@ import { Niche } from '../components/Niche';
 import { Rose } from '../components/Rose';
 import { Identity } from '../deck/bits';
 import { deckCount, validateDeck, type Deck } from '../deck/model';
-import { narrate, type LogLine } from './log';
+import { narrate, type LogLine } from '@mtg/host';
 import { cardsFor, clearSavedGame, dummySeat, loadSavedGame, modeOf, replay, saveGame, seatFromDeck, type GameSetup, type Mode } from './session';
 import { nextLogId, startLive, Table, type Live } from './Table';
 import { setSeatSkins } from '../skins';

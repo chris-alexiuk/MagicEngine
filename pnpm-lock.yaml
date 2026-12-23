@@ -102,6 +102,25 @@ importers:
 
   packages/schema: {}
 
+  packages/sim:
+    dependencies:
+      '@mtg/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@mtg/host':
+        specifier: workspace:*
+        version: link:../host
+      '@mtg/schema':
+        specifier: workspace:*
+        version: link:../schema
+    devDependencies:
+      '@mtg/compiler':
+        specifier: workspace:*
+        version: link:../compiler
+      esbuild:
+        specifier: ^0.28.0
+        version: 0.28.2
+
 packages:
 
   '@esbuild/aix-ppc64@0.28.2':

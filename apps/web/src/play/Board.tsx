@@ -6,8 +6,8 @@ import type { SeatLook } from '../components/Mat';
 import { Roundel } from '../components/Rose';
 import { shownCard } from './cards';
 import { fitCardWidth, fitRow, itemWidth, RATIO, type Item } from './fit';
-import { publicName } from './log';
-import { spendText } from './mana-text';
+import { publicName } from '@mtg/host';
+import { spendText } from '@mtg/host';
 import { isChosen, type Pick } from './pick';
 import { touching } from './pointer';
 

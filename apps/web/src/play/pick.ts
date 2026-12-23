@@ -1,7 +1,7 @@
-import type { Target, TargetPrompt } from '@mtg/engine';
+import type { Target } from '@mtg/engine';
 import { sameTarget } from '@mtg/host';
 
-export { liveCandidates, playerOfTarget } from '@mtg/host';
+export { liveCandidates, playerOfTarget, promptRange } from '@mtg/host';
 
 /**
  * What the board offers to click right now. While a choice is being made, only these objects, players and stack
@@ -27,8 +27,3 @@ export function pickOf(candidates: readonly Target[], chosen: readonly Target[],
 }
 
 export const isChosen = (pick: Pick | null, t: Target) => Boolean(pick?.chosen.some((c) => sameTarget(c, t)));
-
-/** The fewest and most targets a prompt takes. */
-export function promptRange(pr: TargetPrompt): [number, number] {
-  return pr.upTo ? [pr.min ?? 0, pr.count] : [pr.count, pr.count];
-}

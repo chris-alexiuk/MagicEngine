@@ -1,5 +1,5 @@
 import { activatedAbilities, foresee, manaAbilities, whyNotActivated, type Action, type GameState, type PlayerId } from '@mtg/engine';
-import { hasXRange } from './probes';
+import { hasXRange } from '@mtg/host';
 
 /**
  * A permanent's activated abilities, for its menu: every one it has, with the ways each can be activated right now —

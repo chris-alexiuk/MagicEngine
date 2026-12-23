@@ -23,7 +23,8 @@
     "grammar:update": "pnpm --filter @mtg/compiler patterns -- ../../apps/web/public/cards.json.gz --update && pnpm --filter @mtg/compiler mutate -- ../../apps/web/public/cards.json.gz 600 --update",
     "fuzz": "pnpm --filter @mtg/engine fuzz -- ../../apps/web/public/cards.json.gz",
     "cards:check": "pnpm --filter @mtg/engine sandbox -- ../../apps/web/public/cards.json.gz",
-    "demo": "pnpm --filter @mtg/engine demo -- ../../apps/web/public/cards.json.gz ../../.cache/replay.json && node tools/replay/build.cjs tools/replay/template.html .cache/replay.json docs/rules/rules.json .cache/replay.html"
+    "demo": "pnpm --filter @mtg/engine demo -- ../../apps/web/public/cards.json.gz ../../.cache/replay.json && node tools/replay/build.cjs tools/replay/template.html .cache/replay.json docs/rules/rules.json .cache/replay.html",
+    "sim": "pnpm --silent --filter @mtg/sim build && node packages/sim/dist/sim.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
