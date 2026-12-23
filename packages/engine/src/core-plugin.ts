@@ -31,7 +31,7 @@ import { announceTargets } from './triggers.js';
 import { installPlugin, matchTrigger, runEffect, type EffectContext, type EffectResult, type MechanicPlugin, type TriggerCheck } from './registry.js';
 import { amountOf, apnap, bindFilter, lastKnownSpell, movedThisWay, PERMANENT_CARD_TYPES, refEntries, refObjects, refPlayers, refRecipients } from './resolve.js';
 import { nextRandom, shuffleInPlace } from './rng.js';
-import { RulesError, type AttackTarget, type ChoiceAnswer, type DamageRecipient, type GameEvent, type GameObject, type GameState, type ManaColor, type ObjectId, type ObjectRef, type PlayerId, type StackEntry, type Target, type TargetRef, type TriggerInfo } from './types.js';
+import { RulesError, type AttackTarget, type ChoiceAnswer, type DamageRecipient, type GameEvent, type GameObject, type GameState, type ManaColor, type ObjectId, type ObjectRef, type PlayerId, type StackEntry, type Target, type TargetRef, type TriggerInfo, type TargetPrompt } from './types.js';
 import { cantLose, cantWin, playerLoses } from './flow.js';
 import { addCard, battlefieldZcc, discardCard, drawCard, faceOf, livePlayers, manaValueOf, meldCards, meldPartners, moveObject, moveTogether, nameOf, nextPlayer, setTapped, zoneList, abilitySources, pairedPartner, type PlannedMove } from './zones.js';
 import { castableCard, castDuringResolution } from './actions.js';
@@ -60,6 +60,13 @@ function unseenOtherwise(node: EffectNode, looked: ObjectId[]): boolean {
   if (node.reveal && !node.optional && !node.upTo) return false;
   if (node.rest === 'top' || node.rest === 'shuffle') return true;
   return looked.length < 2 || node.order === 'random';
+}
+
+/** CR 115.7d: choosing new targets changes some or all of them, not how many there are (a copied Twinflame with one target has one). */
+const asMany = (prompts: TargetPrompt[], current: readonly (readonly Target[])[]): TargetPrompt[] =>
+  prompts.map(({ min: _min, ...p }, i) => ({ ...p, count: current[i]?.length ?? 0, upTo: false, ...(current[i]?.length ? {} : { candidates: [] }) }));
+function sameNumber(now: readonly (readonly unknown[])[], chosen: readonly (readonly unknown[])[]): void {
+  if (now.some((list, i) => list.length !== (chosen[i]?.length ?? 0))) throw new RulesError('New targets take the place of the old ones: there have to be as many.');
 }
 
 /** After a dig's chosen cards have gone: the rest of the cards looked at go where the text says. */
@@ -3920,11 +3927,13 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       const copy = g.stack.find((s) => s.kind === 'spell' && s.object === memo.made);
       if (!copy?.program?.specs.length) return true;
       const current = copy.targets.map((list) => list.map((t): Target => (t.kind === 'player' || t.kind === 'ability' ? t : { kind: 'object', object: t.id })));
-      const prompts = targetPrompts(g, p, copy.program.specs, g.objects[memo.made] ?? null);
+      if (!current.flat().length) return true;
+      const prompts = asMany(targetPrompts(g, p, copy.program.specs, g.objects[memo.made] ?? null), current);
       return { ask: { kind: 'copy_targets', player: p, object: memo.made, sourceName: sourceName(ctx), text: name, prompts, current } };
     }
     const a = answerOf(ctx, 'copy_targets');
     const copy = g.stack.find((s) => s.kind === 'spell' && s.object === memo.made);
+    if (a?.targets && copy?.program) sameNumber(copy.targets, a.targets);
     if (a?.targets && copy?.program) copy.targets = chooseTargets(g, p, copy.program.specs, a.targets, g.objects[memo.made] ?? null, copy.x ?? 0);
     if (copy) announceTargets(copy, ctx.events);
     return true;
@@ -3970,6 +3979,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       if (entry?.program && answer.targets) {
         // CR 115.5: an ability on the stack can't target itself.
         if (answer.targets.some((list) => list.some((t) => t.kind === 'ability' && t.entry === id))) throw new RulesError('A copy can’t target itself.');
+        sameNumber(entry.targets, answer.targets);
         entry.targets = targetingAs(entry.kind === 'ability', () => chooseTargets(g, ctx.controller, entry.program!.specs, answer.targets!, sourceObj(entry), entry.x ?? 0));
       }
       ctx.memo.index = (ctx.memo.index as number) + 1;
@@ -3985,7 +3995,9 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
         const current = entry.targets.map((list) =>
           list.map((t): Target => (t.kind === 'player' || t.kind === 'ability' ? t : { kind: 'object', object: t.id })),
         );
-        const prompts = targetingAs(entry.kind === 'ability', () => targetPrompts(g, ctx.controller, entry.program!.specs, sourceObj(entry))).map((p) => ({
+        // (A copy of a spell with no targets has none to change.)
+        if (!current.flat().length) continue;
+        const prompts = asMany(targetingAs(entry.kind === 'ability', () => targetPrompts(g, ctx.controller, entry.program!.specs, sourceObj(entry))), current).map((p) => ({
           ...p,
           candidates: p.candidates.filter((t) => !(t.kind === 'ability' && t.entry === id)),
         }));
@@ -4055,13 +4067,15 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       if (node.change && answer.targets && sameAs(answer.targets.flat()[0])) throw new RulesError('Choose a different target.');
       if (answer.targets) {
         if (answer.targets.some((list) => list.some((t) => (t.kind === 'ability' && t.entry === id) || (t.kind === 'object' && t.object === id)))) throw new RulesError('A spell or ability can’t target itself.');
+        sameNumber(entry.targets, answer.targets);
         entry.targets = targetingAs(entry.kind === 'ability', () => chooseTargets(g, entry.controller, entry.program!.specs, answer.targets!, source, entry.x ?? 0));
         announceTargets(entry, ctx.events);
       }
       return true;
     }
     const current = entry.targets.map((list) => list.map((t): Target => (t.kind === 'player' || t.kind === 'ability' ? t : { kind: 'object', object: t.id })));
-    const prompts = targetingAs(entry.kind === 'ability', () => targetPrompts(g, entry.controller, entry.program!.specs, source)).map((p) => ({
+    if (!current.flat().length) return true;
+    const prompts = asMany(targetingAs(entry.kind === 'ability', () => targetPrompts(g, entry.controller, entry.program!.specs, source)), current).map((p) => ({
       ...p,
       candidates: p.candidates.filter((t) => !(t.kind === 'ability' && t.entry === id) && !(t.kind === 'object' && t.object === id)),
     }));

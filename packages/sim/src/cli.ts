@@ -19,7 +19,7 @@ const HELP = `sim — games of Commander played by program
                                     players with each of its decks (see bench.ts)
   sim games --agents A,B,C,D --decks a,b,c,d [--games N]
                                     the same table N times, a new shuffle each time
-  sim lines --deck a [--hands N] [--time SECONDS] [--turns N]
+  sim lines --deck a [--hands N] [--time SECONDS] [--turns N] [--hand "Card; Card"]
                                     how fast a deck can win, and how
   sim replay FILE GAME              a game of a results file (made with --logs) in words
   sim env                           games for a program at the other end of stdin and stdout (python/magic_sim)
@@ -141,14 +141,12 @@ switch (command) {
     const combos = JSON.parse(readFileSync(opt('combos', beside('decks/combos.json')), 'utf8')) as string[][];
     for (const d of chosen(pool())) {
       const found: (number | null)[] = [];
-      let weights: Map<string, number> | undefined;
       for (let i = 0; i < Number(opt('hands', '1')); i++) {
-        const l = findLine(d, `${opt('seed', '1')}/${i}`, { cards: db, turns: Number(opt('turns', '4')), time: 1000 * Number(opt('time', '60')), combos, ...(weights ? { weights } : {}) });
-        weights = l.weights;
+        const l = findLine(d, `${opt('seed', '1')}/${i}`, { cards: db, turns: Number(opt('turns', '4')), time: 1000 * Number(opt('time', '60')), combos, ...(opt('hand') ? { hand: opt('hand').split(';').map((x) => x.trim()) } : {}) });
         found.push(l.turn);
-        console.log(`${d.id}, hand ${i + 1}: ${l.turn === null ? 'no win found' : `wins on turn ${l.turn}`} (${l.games} games of ${l.actions} actions played to find it)`);
+        console.log(`${d.id}, hand ${i + 1}: ${l.turn === null ? 'no win found' : `wins on turn ${l.turn}`} (${l.positions} positions looked at)`);
         if (l.turn !== null || has('all')) console.log(`${l.text.join('\n')}\n`);
-        if (opt('out')) appendFileSync(opt('out'), `${JSON.stringify({ deck: d.id, seed: `${opt('seed', '1')}/${i}`, turn: l.turn, games: l.games, text: l.text })}\n`);
+        if (opt('out')) appendFileSync(opt('out'), `${JSON.stringify({ deck: d.id, seed: `${opt('seed', '1')}/${i}`, turn: l.turn, positions: l.positions, text: l.text })}\n`);
       }
       const by = (t: number): string => `${found.filter((x) => x !== null && x <= t).length}/${found.length} by turn ${t}`;
       console.log(`${d.id}: a win found for ${Array.from({ length: Number(opt('turns', '4')) }, (_, i) => by(i + 1)).join(', ')}\n`);

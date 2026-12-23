@@ -1,7 +1,7 @@
 import type { EffectNode, KeywordInstance, ObjectFilter, TargetSpec } from '@mtg/schema';
 import type { EffectContext } from './registry.js';
 import { amountOf } from './resolve.js';
-import { chars, creatureTypesOf, filterZones, hasHexproofFrom, hasKeyword, hasProtectionFrom, matchesFilter } from './characteristics.js';
+import { chars, creatureTypesOf, filterZones, hasHexproofFrom, hasKeyword, hasProtectionFrom, matchesFilter, withStableChars } from './characteristics.js';
 import { RulesError, type GameObject, type GameState, type PlayerId, type StackEntry, type Target, type TargetPrompt, type TargetRef, type TargetsRelation, type TriggerInfo } from './types.js';
 import { playerProtectedFrom, playerRule } from './player-rules.js';
 import { faceOf, livePlayers, manaValueOf, nameOf, zoneList } from './zones.js';
@@ -389,7 +389,7 @@ export function targetsRequired(g: GameState, controller: PlayerId, spec: Target
 }
 
 export function targetPrompts(g: GameState, controller: PlayerId, specs: TargetSpec[], source: GameObject | null, x = 0): TargetPrompt[] {
-  return withTargetX(x, () => targetPromptsNow(g, controller, specs, source, x));
+  return withTargetX(x, () => withStableChars(g, () => targetPromptsNow(g, controller, specs, source, x)));
 }
 
 function targetPromptsNow(g: GameState, controller: PlayerId, specs: TargetSpec[], source: GameObject | null, x: number): TargetPrompt[] {

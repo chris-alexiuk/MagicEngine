@@ -327,7 +327,7 @@ function manualText(op: ManualOp, ...states: GameState[]): string {
  */
 export function asYou(text: string): string {
   // "You’s graveyard" → "Your graveyard"; "You keeps their hand" → "You keep your hand".
-  text = text.replace(/\bYou[’']s\b/g, 'Your').replace(/^(You \w+ (?:[^.]*? )?)their\b/, '$1your');
+  text = text.replace(/\bYou doesn[’']t\b/g, 'You don’t').replace(/\bYou[’']s\b/g, 'Your').replace(/^(You \w+ (?:[^.]*? )?)their\b/, '$1your');
   return text.replace(/\bYou (\w+)/g, (all, verb: string) => {
     if (verb === 'has') return 'You have';
     if (verb === 'is') return 'You are';

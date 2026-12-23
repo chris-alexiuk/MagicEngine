@@ -237,7 +237,7 @@ export class Match {
 }
 
 /** A copy of a state nothing else will change (what is frozen, and what has happened, is shared). */
-function copy(g: GameState): GameState {
+export function copy(g: GameState): GameState {
   const { cards, history, lastHistory, ...rest } = g;
   return { ...cloneState(rest), cards, ...(history ? { history: [...history] } : {}), ...(lastHistory ? { lastHistory } : {}) };
 }

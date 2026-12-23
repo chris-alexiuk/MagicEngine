@@ -16,7 +16,7 @@ interface Role {
   what: string;
 }
 /** A step of a loop: the action, and what each object in it was as it was taken. */
-interface Step {
+export interface LoopStep {
   action: Action;
   roles: Role[];
   /** The step with its objects named by what they are: two times round the same loop read the same. */
@@ -26,7 +26,7 @@ interface Step {
 const describe = (o: GameObject): string => `${o.card}|${o.face}|${o.zone}|${o.controller}|${o.token ? 'token' : ''}|${o.tapped ? 'tapped' : ''}`;
 const ID = /"((?:o|a|t)\d+)"/g;
 
-function stepOf(g: GameState, action: Action): Step {
+export function stepOf(g: GameState, action: Action): LoopStep {
   // (The listing's note of the most X there was mana for isn't part of what was done.)
   const { xMax: _x, ...bare } = action as Action & { xMax?: number };
   const raw = JSON.stringify(bare);
@@ -47,7 +47,7 @@ function stepOf(g: GameState, action: Action): Step {
 }
 
 /** The step as it is to be taken now, or null if there is nothing any more that is what one of its objects was. */
-function again(g: GameState, step: Step): Action | null {
+export function takeAgain(g: GameState, step: LoopStep): Action | null {
   const taken = new Set<string>();
   const now = new Map<string, string>();
   for (const r of step.roles) {
@@ -69,7 +69,7 @@ function again(g: GameState, step: Step): Action | null {
 
 /** Keeps the latest steps of a match, to see when a player has gone round the same sequence twice. */
 export class LoopWatch {
-  private steps: Step[] = [];
+  private steps: LoopStep[] = [];
   constructor(private readonly longest = 40) {}
 
   /** Called with the state each action is about to be applied to. */
@@ -104,7 +104,7 @@ export class LoopWatch {
         const seat = step.action.player;
         const decides = decidesFor(match.state, seat);
         if (seat !== player && ask?.(decides, round)) return { rounds: round, actions, stopped: `${seat} acts` };
-        const action = again(match.state, step);
+        const action = takeAgain(match.state, step);
         const r = action ? match.act(decides, action) : null;
         if (!r?.ok) return { rounds: round, actions, stopped: r ? r.error : `${step.text.slice(0, 120)}: no such object any more` };
         actions++;

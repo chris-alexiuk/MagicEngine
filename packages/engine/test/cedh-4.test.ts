@@ -339,3 +339,25 @@ describe('cards of the rest of the pool that the same readers took in', () => {
     expect(g.zones.hand.alice!.length).toBe(hand + 1);
   });
 });
+
+describe('CR 115.7d: new targets for a copy take the place of the old ones', () => {
+  const flame = vanilla('Twinflame', 'Sorcery', '{1}{R}', "Strive — This spell costs {2}{R} more to cast for each target beyond the first.\nChoose any number of target creatures you control. For each of them, create a token that's a copy of that creature, except it has haste. Exile those tokens at the beginning of the next end step.");
+  const mage = vanilla('Dualcaster Mage', 'Creature — Human Wizard', '{1}{R}{R}', 'Flash\nWhen this creature enters, copy target instant or sorcery spell. You may choose new targets for the copy.', { keywords: ['Flash'] });
+  const tokens = (g: GameState) => Object.values(g.objects).filter((o) => o.token && o.zone === 'battlefield').length;
+
+  it('Twinflame with one target copied: one target again, whichever it is — and with none, none', () => {
+    let g = table([flame, mage]);
+    const bear = give(g, 'alice', 'Bear', 'battlefield');
+    const [spell, wizard] = [give(g, 'alice', 'Twinflame', 'hand'), give(g, 'alice', 'Dualcaster Mage', 'hand')];
+    mana(g, 'alice', { R: 9 });
+    const none = act(act(g, { type: 'cast', player: 'alice', object: spell, targets: [[]] } as never), { type: 'cast', player: 'alice', object: wizard } as never);
+    // Nothing to choose: the copy has no targets either.
+    expect(tokens(settle(none, {}))).toBe(0);
+
+    g = act(act(g, { type: 'cast', player: 'alice', object: spell, targets: [[on(bear)]] } as never), { type: 'cast', player: 'alice', object: wizard } as never);
+    g = settle(g, {}, (s) => s.pending?.kind === 'copy_targets');
+    expect(g.pending).toMatchObject({ kind: 'copy_targets', prompts: [{ count: 1, upTo: false }] });
+    const choose = (targets: string[]) => apply(g, { type: 'choose', player: 'alice', answer: { kind: 'copy_targets', targets: [targets.map(on)] } } as never);
+    expect([choose([]).ok, choose([bear, wizard]).ok, choose([wizard]).ok]).toEqual([false, false, true]);
+  });
+});

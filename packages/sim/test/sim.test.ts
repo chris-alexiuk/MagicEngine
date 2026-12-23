@@ -206,6 +206,36 @@ describe('lines', () => {
     expect(l.turn).toBe(1);
     expect(l.text.join('\n')).toContain('You win the game');
   }, 20_000);
+
+  // Three ways a tournament deck wins, each as printed, from a hand that has it: a library named away, mana without end, creatures without end.
+  const printed = (name: string, type_line: string, mana_cost: string, oracle_text: string, more = {}): CardDef => makeCard({ name, type_line, mana_cost, cmc: [...mana_cost.matchAll(/\{(\d+|[A-Z])\}/g)].reduce((n, m) => n + (/\d/.test(m[1]!) ? Number(m[1]) : 1), 0), oracle_text, legalities: { commander: 'legal' }, ...more });
+  const known = cardsFrom({
+    cards: [
+      ...all,
+      printed("Thassa's Oracle", 'Creature — Merfolk Wizard', '{U}{U}', 'When this creature enters, look at the top X cards of your library, where X is your devotion to blue. Put up to one of them on top of your library and the rest on the bottom of your library in a random order. If X is greater than or equal to the number of cards in your library, you win the game.', { power: '1', toughness: '3' }),
+      printed('Demonic Consultation', 'Instant', '{B}', 'Choose a card name. Exile the top six cards of your library, then reveal cards from the top of your library until you reveal a card with the chosen name. Put that card into your hand and exile all other cards revealed this way.'),
+      printed('Any Land', 'Land', '', '{T}: Add one mana of any color.'),
+      printed('Kinnan, Bonder Prodigy', 'Legendary Creature — Human Druid', '{G}{U}', 'Whenever you tap a nonland permanent for mana, add one mana of any type that permanent produced.', { power: '2', toughness: '2' }),
+      printed('Basalt Monolith', 'Artifact', '{3}', "This artifact doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap this artifact."),
+      printed('Cannon', 'Artifact', '{2}', '{4}: This artifact deals 10 damage to each opponent.'),
+      printed('Dualcaster Mage', 'Creature — Human Wizard', '{1}{R}{R}', 'Flash\nWhen this creature enters, copy target instant or sorcery spell. You may choose new targets for the copy.', { power: '2', toughness: '2', keywords: ['Flash'] }),
+      printed('Twinflame', 'Sorcery', '{1}{R}', 'Strive — This spell costs {2}{R} more to cast for each target beyond the first.\nChoose any number of target creatures you control. For each of them, create a token that\'s a copy of that creature, except it has haste. Exile those tokens at the beginning of the next end step.'),
+    ],
+    tokens: [],
+  });
+  const lands = (n: number): string[] => Array.from({ length: n }, () => 'Any Land');
+  it.each([
+    ['Oracle and Consultation', ["Thassa's Oracle", 'Demonic Consultation'], 3, ["Thassa's Oracle resolves"]],
+    ['Kinnan and Basalt Monolith', ['Kinnan, Bonder Prodigy', 'Basalt Monolith', 'Cannon'], 4, ['times:)', 'Cannon deals 10 damage']],
+    ['Dualcaster Mage and Twinflame', ['Dualcaster Mage', 'Twinflame'], 5, ['You create Dualcaster Mage']],
+  ] as const)('%s', (_name, combo, turns, says) => {
+    const rest = 99 - combo.length;
+    const d = deck('real', { 'Any Land': 60, 'Grizzly Bears': rest - 60, ...Object.fromEntries(combo.map((c) => [c, 1])) });
+    for (const c of combo) expect([c, known.find(c)!.automation]).toEqual([c, 'full']);
+    const l = findLine(d, 'combo', { cards: known, time: 25_000, turns, any: true, foes: 1, combos: [combo], hand: [...combo, ...lands(7 - combo.length)] });
+    expect(l.turn).not.toBeNull();
+    for (const x of says) expect(l.text.join('\n')).toContain(x);
+  }, 60_000);
 });
 
 describe('the decks', () => {

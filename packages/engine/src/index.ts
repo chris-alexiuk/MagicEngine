@@ -22,7 +22,7 @@ export { actionFor, eventsFor, stateFromView, UNKNOWN_CARD, viewFor } from './vi
 export type { PlayerView, SeenAction } from './view.js';
 export { decidesFor } from './control-player.js';
 export { planAutoTap } from './autotap.js';
-export { chars, hasKeyword, hasProtectionFrom, hasRule, hasType, manaAbilities, matchesFilter, power, toughness } from './characteristics.js';
+export { chars, hasKeyword, hasProtectionFrom, hasRule, hasType, manaAbilities, matchesFilter, power, toughness, withStableChars } from './characteristics.js';
 export type { Characteristics, FilterContext } from './characteristics.js';
 export { activatedAbilities, flatten, spellPrograms } from './program.js';
 export { canChooseTargets, defaultTargets, isLegalTarget, relatedPick, targetCandidates, targetingAs, targetPrompts, targetsRelated } from './targets.js';
