@@ -2,7 +2,7 @@
 
 A browser-based Magic: The Gathering rules engine for 2–4 player games, Commander first. Cards are compiled from Scryfall data without hand-scripting; anything the engine can't run yet is still playable by resolving it manually.
 
-Status: playable, on one screen. The engine runs whole Commander games for one to four players (turns, priority, the stack, mana, casting, combat, the layer system, state-based actions, triggers and choices), and about 80% of the 33,000 cards it knows are fully automatic; the rest are playable with some lines resolved by hand. Playing from separate devices (`apps/server`) isn't built yet. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the [rules trace](docs/rules/TRACE.md).
+Status: playable, on one screen and online. The engine runs whole Commander games for one to four players (turns, priority, the stack, mana, casting, combat, the layer system, state-based actions, triggers and choices), and about 80% of the 33,000 cards it knows are fully automatic; the rest are playable with some lines resolved by hand. Players on separate devices share a table through [a game server](apps/server/README.md), and [a simulator](packages/sim/README.md) has programs play: agents against each other with tournament decks, and one deck by itself, looking for its fastest win. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the [rules trace](docs/rules/TRACE.md).
 
 ## Quick start
 
@@ -42,8 +42,10 @@ Card images come from Scryfall's CDN on demand and are cached by a service worke
 | `packages/compiler` | Scryfall JSON → compiled card DB + coverage report |
 | `packages/rules` | Comprehensive Rules parser and the rule-citation trace |
 | `packages/engine` | Rules engine |
-| `apps/web` | Browser client: card browser, deck builder, same-screen game table |
-| `apps/server` | Authoritative game server (milestone 4) |
+| `packages/host` | One game held in one place: seats, views, questions in words, loops. What the server, the simulator and the web app play on |
+| `packages/sim` | [Simulator](packages/sim/README.md): agents at a table of four, tournament decks, a search for winning lines |
+| `apps/web` | Browser client: card browser, deck builder, game table on one screen or online |
+| `apps/server` | [Game server](apps/server/README.md): tables online, games that survive a restart |
 
 ## Scripts
 

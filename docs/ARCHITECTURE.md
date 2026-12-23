@@ -97,8 +97,20 @@ A card is graded fully automatic when every line was read **and** playing it sho
 - **Choices made by other players**: "that player may …", "its controller may …" ask the named player. "Each opponent attacking that player does the same" repeats the effects with each of those players acting as "you".
 - **Designations that are only markers** (the city's blessing, CR 702.131c; an enduring story, CR 702.195b) are one thing: a `designation` static ("Any time [condition] and you don't have it, you get it for the rest of the game"), looked at whenever state-based actions are, a `get_designation` effect and a `has_designation` condition, each carrying the name as the rules say it. Which keywords give one comes from their definitions; the table shows them on the player and in the log.
 - **Rules for players** ("no maximum hand size", "an additional land", "skip your draw step", "look at the top card of your library") are static abilities read where the rule applies (`player-rules.ts`).
+- **Paying for things** (`autotap.ts`). What a player's permanents can make is counted from their abilities, with what is counted ("{G} for each creature you control"), what it takes (life, a Treasure itself) and what is added on top (Kinnan): cheapest first, what gives itself up last. Only what can't be told from the text — a Signet's own cost, a card drawn on the way — is tried out, on a copy that shares every card that isn't in play. While the legal actions are listed the question is whether a cost can be paid, and costs that are alike are asked about once. `MTG_SHADOW_CHARS=1` works each answer out the long way too and stops where they differ.
+- **Whose decisions** (CR 723, `control-player.ts`). A player's turn can be somebody else's to play. The state says who controls whom; `decidesFor` says who is asked, `eyesOf` what they see. An action is still the controlled player's.
+- **Turn order and extra turns.** An extra turn is a turn of its own with an id, so that "that turn's end step" is that one's; the order goes on from the last turn that was in it.
+- **Text that moves.** A text box can be exchanged (`faceOf` with `textBox`), abilities borrowed from other cards (`abilitiesOf`, layer 6), a name have stickers on it (`stickers.ts`): each is a property of the object, and what reads a card reads it through that.
 - `scripts/fuzz.ts` plays random games with random decks from the full card pool and checks every action and the state's invariants — and that nothing the engine would accept is missing from the list (see Checks).
 - Every implemented rule is cited as `CR x.y` in code and tests; [docs/rules/TRACE.md](rules/TRACE.md) shows coverage by section. See [docs/rules/README.md](rules/README.md).
+
+## Host, server, simulator
+
+- `packages/host` stands between the engine and whoever plays. `Match` holds a game as its setup and its list of actions — the same ones give the same game — checks who may act, gives each seat its view and the events as it saw them, and can be copied to try something in (`fork`). For simulations it changes one state in place (`fast`), with a copy kept now and then to go back to.
+- **A decision as questions** (`questions.ts`): each decision comes to a few plain questions with options that are legal, in words, from the seat's own view. Programs answer those and need to know nothing of the engine.
+- **Loops** (`loops.ts`, CR 732): what was gone through twice can be repeated a number of times. The engine plays it out.
+- `apps/server` keeps each room in a file, written before anyone is told, and runs games in threads that can be replaced ([README](../apps/server/README.md)).
+- `packages/sim` plays agents against each other and looks for lines ([README](../packages/sim/README.md)). Its search copies states by the thousand, so cards that lie still are frozen and shared between copies; whatever does move one gets a state with cards of its own first.
 
 ## Milestones
 
