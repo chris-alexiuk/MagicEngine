@@ -1,5 +1,5 @@
 import type { AddManaEffect, ConditionNode, EffectNode, ObjectFilter } from '@mtg/schema';
-import { colorsAmong, hasType, manaAbilities, matchesFilter } from './characteristics.js';
+import { colorsAmong, hasType, manaAbilities, matchesFilter, once } from './characteristics.js';
 import { evalCondition } from './conditions.js';
 import type { GameObject, GameState, ManaColor, ManaPool, PlayerId } from './types.js';
 
@@ -20,7 +20,11 @@ export function manaOption(option: string[], source: GameObject | undefined): Ma
  * CR 903.4: a player's commander color identity — the combined identity of their commanders.
  * Without a commander it's undefined, and "any color in your commander's color identity" makes no mana (CR 903.4f).
  */
-export function commanderIdentity(g: GameState, player: PlayerId): ManaColor[] {
+export function commanderIdentity(g: GameState, player: PlayerId): readonly ManaColor[] {
+  return once(g, `identity ${player}`, () => identityOf(g, player));
+}
+
+function identityOf(g: GameState, player: PlayerId): ManaColor[] {
   const out = new Set<ManaColor>();
   for (const o of Object.values(g.objects)) {
     if (!o.commander || o.owner !== player) continue;

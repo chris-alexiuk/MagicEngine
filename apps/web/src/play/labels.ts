@@ -148,8 +148,7 @@ export function targetLabel(g: GameState, t: Target): string {
   return publicName(t.object, g);
 }
 
-export const sameTarget = (a: Target, b: Target) =>
-  a.kind === b.kind && (a.kind === 'player' ? a.player === (b as typeof a).player : a.kind === 'object' ? a.object === (b as typeof a).object : a.entry === (b as typeof a).entry);
+export { sameTarget } from '@mtg/host';
 
 /** The object an action is about, for grouping actions by card. */
 export function actionObject(a: Action): string | null {

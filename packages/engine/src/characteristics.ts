@@ -7,6 +7,7 @@ import type {
   ActivatedAbility,
   Amount,
   AmountExpr,
+  CardDef,
   Color,
   CombatRules,
   ConditionNode,
@@ -37,13 +38,9 @@ export function manaMultiplier(g: GameState, player: PlayerId, tapped: GameObjec
 /** Virtue of Strength: "If you tap a basic land for mana, …" — that factor, and the one for any permanent. */
 export function manaMultipliers(g: GameState, player: PlayerId): { any: number; basicLand: number } {
   const out = { any: 1, basicLand: 1 };
-  for (const id of abilitySources(g)) {
-    const s = g.objects[id];
-    if (!s || s.zone !== 'battlefield' || s.controller !== player) continue;
-    for (const a of objectAbilities(g, s)) {
-      if (a.kind !== 'static' || a.effect.type !== 'mana_multiplier') continue;
-      out[a.effect.basicLand ? 'basicLand' : 'any'] *= Math.max(1, Number(a.effect.factor ?? 1));
-    }
+  for (const [s, a] of staticsOf(g, 'mana_multiplier')) {
+    if (s.zone !== 'battlefield' || s.controller !== player) continue;
+    out[a.effect.basicLand ? 'basicLand' : 'any'] *= Math.max(1, Number(a.effect.factor ?? 1));
   }
   return out;
 }
@@ -153,7 +150,7 @@ function everyCreatureTypeElsewhere(g: GameState, o: GameObject, c: Characterist
     const players = new Set<PlayerId>();
     for (const id of g.zones.battlefield) {
       const src = g.objects[id]!;
-      if (printedAbilities(faceOf(g, src)).some((a) => a.kind === 'static' && a.effect.type === 'continuous' && Boolean((a.effect as ContinuousEffectNode).addTypes?.elsewhere))) players.add(src.controller);
+      if (printedStatics(faceOf(g, src), 'continuous').some((a) => Boolean((a.effect as ContinuousEffectNode).addTypes?.elsewhere))) players.add(src.controller);
     }
     elsewhereMemo = { g, key, players };
   }
@@ -225,9 +222,66 @@ export function keywordAbilities(keywords: KeywordInstance[]): AbilityNode[] {
   return keywords.flatMap((k) => k.abilities ?? []);
 }
 
+/** What's printed on a face, sorted once: a face never changes during a game (clone.ts), so this is kept with it. */
+interface FaceIndex {
+  all: readonly AbilityNode[];
+  /** Its static abilities by the kind of effect they have. */
+  statics: ReadonlyMap<string, readonly StaticAbility[]>;
+}
+const FACE_INDEX = new WeakMap<FaceDef, FaceIndex>();
+const NO_STATICS: readonly StaticAbility[] = [];
+/** Looked up like a kind of effect: the continuous effects that are about a player as well. */
+export const ALSO_PLAYER = 'continuous:player';
+function indexOf(face: FaceDef): FaceIndex {
+  const kept = FACE_INDEX.get(face);
+  if (kept) return kept;
+  const all = [...face.abilities, ...keywordAbilities(face.keywords)];
+  const statics = new Map<string, StaticAbility[]>();
+  for (const a of all) {
+    if (a.kind !== 'static') continue;
+    const list = statics.get(a.effect.type);
+    if (list) list.push(a);
+    else statics.set(a.effect.type, [a]);
+    // Shalai: "You, planeswalkers you control, and other creatures you control have hexproof." — one about a player too.
+    if (a.effect.type === 'continuous' && (a.effect as ContinuousEffectNode).alsoPlayer) statics.set(ALSO_PLAYER, [...(statics.get(ALSO_PLAYER) ?? []), a]);
+  }
+  const index = { all, statics };
+  if (Object.isFrozen(face)) FACE_INDEX.set(face, index);
+  return index;
+}
+
 /** Printed abilities plus those of printed keywords — what static abilities come from (no granted ones, to avoid loops). */
-export function printedAbilities(face: FaceDef): AbilityNode[] {
-  return [...face.abilities, ...keywordAbilities(face.keywords)];
+export function printedAbilities(face: FaceDef): readonly AbilityNode[] {
+  return indexOf(face).all;
+}
+
+/** The static abilities printed on a face whose effect is of one kind ('player_rule', 'cost_modifier' …). */
+export function printedStatics(face: FaceDef, type: string): readonly StaticAbility[] {
+  return indexOf(face).statics.get(type) ?? NO_STATICS;
+}
+
+/**
+ * Every static ability with one kind of effect that is working now, with the permanent (or emblem) it's on, in the order
+ * their sources are in play — what "does anything say that …?" comes down to. A new kind of static ability is looked up
+ * with this; most kinds are on no permanent in play, and then it costs next to nothing.
+ */
+export function staticsOf(g: GameState, type: string): readonly (readonly [GameObject, StaticAbility])[] {
+  const kept = stable && stable.g === g ? stable.statics.get(type) : undefined;
+  if (kept) return kept;
+  const out: [GameObject, StaticAbility][] = [];
+  let gated = false;
+  for (const id of abilitySources(g)) {
+    const source = g.objects[id];
+    if (!source) continue;
+    const list = printedStatics(faceOf(g, source), type);
+    if (!list.length || (source.zone === 'battlefield' && lostAbilities(g).has(id))) continue;
+    for (const a of list) {
+      if (a.gate) gated = true;
+      if (gateOpen(g, source, a)) out.push([source, a]);
+    }
+  }
+  if (stable && stable.g === g && !gated) stable.statics.set(type, out);
+  return out;
 }
 
 /** Whether the object has a gated ability now: a Class level (CR 716.2a), a leveler's striation (CR 711.2a). */
@@ -238,9 +292,10 @@ export function gateOpen(g: GameState, o: GameObject, a: AbilityNode): boolean {
 }
 
 /** The abilities printed on an object (and its printed keywords) that it has right now. */
-export function objectAbilities(g: GameState, o: GameObject): AbilityNode[] {
+export function objectAbilities(g: GameState, o: GameObject): readonly AbilityNode[] {
   if (o.zone === 'battlefield' && lostAbilities(g).has(o.id)) return [];
-  return printedAbilities(faceOf(g, o)).filter((a) => gateOpen(g, o, a));
+  const all = printedAbilities(faceOf(g, o));
+  return all.some((a) => a.gate) ? all.filter((a) => gateOpen(g, o, a)) : all;
 }
 
 /** Every ability an object has now: printed, and those its current keywords stand for (granted ones too). */
@@ -250,25 +305,21 @@ export function abilitiesOf(g: GameState, o: GameObject): AbilityNode[] {
 }
 
 const removesAbilities = (e: { loseAbilities?: true; landTypes?: string[] }) => Boolean(e.loseAbilities || e.landTypes);
-/** Card definitions (by id) with an effect that removes abilities. */
-const LOSING_CARD = new Map<string, boolean>();
-remembered(() => LOSING_CARD.clear());
-const LOSING_GAME = new WeakMap<GameState, { n: number; v: boolean }>();
+/** Whether any of a game's cards has an effect that removes abilities — kept with the table of cards, which is replaced, never changed. */
+const LOSING = new WeakMap<GameState['cards'], boolean>();
+const LOSING_CARD = new WeakMap<CardDef, boolean>();
 /** Whether anything in this game can remove abilities (most games: nothing, so the check is skipped). */
 function mayLoseAbilities(g: GameState): boolean {
   if (g.effects.length && g.effects.some(removesAbilities)) return true;
-  const ids = Object.keys(g.cards);
-  const memo = LOSING_GAME.get(g);
-  if (memo && memo.n === ids.length) return memo.v;
-  const v = ids.some((id) => {
-    let hit = LOSING_CARD.get(id);
-    if (hit === undefined) {
-      hit = /"(?:loseAbilities|landTypes)"/.test(JSON.stringify(g.cards[id]!.faces));
-      LOSING_CARD.set(id, hit);
-    }
-    return hit;
-  });
-  LOSING_GAME.set(g, { n: ids.length, v });
+  let v = LOSING.get(g.cards);
+  if (v === undefined) {
+    v = Object.values(g.cards).some((def) => {
+      let hit = LOSING_CARD.get(def);
+      if (hit === undefined) LOSING_CARD.set(def, (hit = /"(?:loseAbilities|landTypes)"/.test(JSON.stringify(def.faces))));
+      return hit;
+    });
+    LOSING.set(g.cards, v);
+  }
   return v;
 }
 
@@ -304,8 +355,8 @@ function lostSets(g: GameState): { ids: Set<string>; retyped: Set<string> } {
   for (const id of abilitySources(g)) {
     const source = g.objects[id];
     if (!source) continue;
-    for (const a of printedAbilities(faceOf(g, source))) {
-      if (a.kind !== 'static' || a.gate || a.effect.type !== 'continuous') continue;
+    for (const a of printedStatics(faceOf(g, source), 'continuous')) {
+      if (a.gate) continue;
       const e = a.effect as ContinuousEffectNode;
       if (e.addTypes?.types?.length && !e.addTypes.elsewhere && !e.condition) adders.push({ source, e });
     }
@@ -328,8 +379,8 @@ function lostSets(g: GameState): { ids: Set<string>; retyped: Set<string> } {
   for (const id of abilitySources(g)) {
     const source = g.objects[id];
     if (!source || ids.has(id)) continue;
-    for (const a of printedAbilities(faceOf(g, source))) {
-      if (a.kind !== 'static' || a.gate || a.effect.type !== 'continuous') continue;
+    for (const a of printedStatics(faceOf(g, source), 'continuous')) {
+      if (a.gate) continue;
       const e = a.effect as ContinuousEffectNode;
       if (!removesAbilities(e) || e.condition) continue;
       for (const oid of g.zones.battlefield) {
@@ -354,7 +405,7 @@ let conditionMemo: Map<ConditionalNode, Map<string, boolean>> | null = null;
 /** Counted amounts of static abilities, for the same duration. */
 let amountMemo: Map<object, Map<string, number>> | null = null;
 /** The continuous effects that might apply, for the same duration. */
-let effectsMemo: { g: GameState; list: ActiveEffect[] } | null = null;
+let effectsMemo: { g: GameState; layers: Layers } | null = null;
 
 /** A static ability's effect that may carry a condition. */
 type ConditionalNode = { condition?: ConditionNode };
@@ -414,18 +465,29 @@ function staticAmount(g: GameState, a: Amount | undefined, source: GameObject, a
 
 const reusableCount = (a: AmountExpr): boolean => a.kind !== 'stat' && (a.kind !== 'sum' || ((a as { parts?: AmountExpr[] }).parts ?? []).every(reusableCount));
 
+/** Whether a static ability's numbers are counted anew for each object it affects (read once from its node). */
+const PER_OBJECT = new WeakMap<ContinuousEffectNode, { pt: boolean; set: boolean }>();
+function countsPerObject(e: ContinuousEffectNode): { pt: boolean; set: boolean } {
+  let v = PER_OBJECT.get(e);
+  if (!v) {
+    v = { pt: /"ref":"affected"|"attachedTo":"affected"/.test(JSON.stringify([e.power, e.toughness])), set: /"ref":"affected"/.test(JSON.stringify([e.setPower, e.setToughness])) };
+    PER_OBJECT.set(e, v);
+  }
+  return v;
+}
+
 /** The P/T parts of a static ability's effect. */
 function ptParts(g: GameState, e: ContinuousEffectNode, source: GameObject): Pick<ActiveEffect, 'pt' | 'set'> {
   const out: Pick<ActiveEffect, 'pt' | 'set'> = {};
   // Coat of Arms: counted for each creature it applies to.
   // Bruenor Battlehammer: "for each Equipment attached to it".
-  const perObject = /"ref":"affected"|"attachedTo":"affected"/.test(JSON.stringify([e.power, e.toughness]));
+  const perObject = countsPerObject(e).pt;
   if (e.power !== undefined || e.toughness !== undefined) {
     out.pt = (o) => [staticAmount(g, e.power, source, perObject ? o : undefined), staticAmount(g, e.toughness, source, perObject ? o : undefined)];
   }
   if (e.setPower !== undefined || e.setToughness !== undefined) {
     // Opalescence, March of the Machines: "each equal to its mana value" — each affected object's own.
-    const perObjectSet = /"ref":"affected"/.test(JSON.stringify([e.setPower, e.setToughness]));
+    const perObjectSet = countsPerObject(e).set;
     out.set = {
       layer: e.setLayer ?? '7b',
       pt: (o?: GameObject) => [
@@ -437,15 +499,13 @@ function ptParts(g: GameState, e: ContinuousEffectNode, source: GameObject): Pic
   return out;
 }
 
-/** Card definitions (by id) with a static ability that works from the graveyard (Wonder). */
-const YARD_STATIC = new Map<string, boolean>();
-remembered(() => YARD_STATIC.clear());
+/** Cards with a static ability that works from the graveyard (Wonder). */
+const YARD_STATIC = new WeakMap<CardDef, boolean>();
 function hasYardStatic(g: GameState, card: string): boolean {
-  let v = YARD_STATIC.get(card);
-  if (v === undefined) {
-    v = (g.cards[card]?.faces ?? []).some((f) => f.abilities.some((a) => a.kind === 'static' && a.effect.type === 'continuous' && (a.effect as ContinuousEffectNode).fromGraveyard));
-    YARD_STATIC.set(card, v);
-  }
+  const def = g.cards[card];
+  if (!def) return false;
+  let v = YARD_STATIC.get(def);
+  if (v === undefined) YARD_STATIC.set(def, (v = def.faces.some((f) => f.abilities.some((a) => a.kind === 'static' && a.effect.type === 'continuous' && Boolean((a.effect as ContinuousEffectNode).fromGraveyard)))));
   return v;
 }
 
@@ -457,9 +517,11 @@ function staticEffects(g: GameState): ActiveEffect[] {
   for (const id of yard.length ? [...abilitySources(g), ...yard] : abilitySources(g)) {
     const source = g.objects[id];
     if (!source) continue;
-    for (const ability of objectAbilities(g, source)) {
-      if (ability.kind !== 'static' || ability.effect.type !== 'continuous') continue;
-      const e = (ability as StaticAbility).effect as ContinuousEffectNode;
+    const printedOnes = printedStatics(faceOf(g, source), 'continuous');
+    if (!printedOnes.length || (source.zone === 'battlefield' && lostAbilities(g).has(id))) continue;
+    for (const ability of printedOnes) {
+      if (!gateOpen(g, source, ability)) continue;
+      const e = ability.effect as ContinuousEffectNode;
       if (Boolean(e.fromGraveyard) !== (source.zone === 'graveyard')) continue;
       if (!staticConditionHolds(g, e, source)) continue;
       out.push({
@@ -514,6 +576,36 @@ function spellGrants(g: GameState): ActiveEffect[] {
   const list = staticEffects(g).filter((e) => e.keywords?.length && e.spells);
   spellGrantsMemo = { key, list };
   return list;
+}
+
+/** The continuous effects in timestamp order, sorted by the layer they work in (CR 613.1). One effect can be in several. */
+interface Layers {
+  types: ActiveEffect[];
+  names: ActiveEffect[];
+  subtypes: ActiveEffect[];
+  colors: ActiveEffect[];
+  abilities: ActiveEffect[];
+  set: ActiveEffect[];
+  pt: ActiveEffect[];
+  switches: ActiveEffect[];
+  gated: ActiveEffect[];
+  bans: ActiveEffect[];
+}
+function inLayers(list: ActiveEffect[]): Layers {
+  const out: Layers = { types: [], names: [], subtypes: [], colors: [], abilities: [], set: [], pt: [], switches: [], gated: [], bans: [] };
+  for (const e of list) {
+    if (e.types) out.types.push(e);
+    if (e.name) out.names.push(e);
+    if (e.creatureTypes || e.landTypes) out.subtypes.push(e);
+    if (e.colors || e.addColors) out.colors.push(e);
+    if (!e.ptGated && (e.keywords || e.rules || e.combat || e.loseAbilities || e.loseKeywords)) out.abilities.push(e);
+    if (e.set) out.set.push(e);
+    if (e.pt) out.pt.push(e);
+    if (e.switchPT) out.switches.push(e);
+    if (e.ptGated) out.gated.push(e);
+    if (e.cantHave) out.bans.push(e);
+  }
+  return out;
 }
 
 function affectedBy(g: GameState, ref: Ref, source: GameObject, o: GameObject, c: Characteristics): boolean {
@@ -587,7 +679,7 @@ export function chars(g: GameState, o: GameObject): Characteristics {
  * asks. Nobody may modify what chars() returns. (Per object, not per id: the listing asks about a card "as it would be
  * cast face down" with a copy of the object that has the same id.)
  */
-let stable: { g: GameState; of: Map<GameObject, Characteristics> } | null = null;
+let stable: { g: GameState; of: Map<GameObject, Characteristics>; statics: Map<string, readonly (readonly [GameObject, StaticAbility])[]>; answers: Map<string, unknown>; perObject: Map<string, Map<GameObject, unknown>> } | null = null;
 
 /**
  * Runs `fn`, which only reads `g`, with each object's characteristics worked out once. Listing the legal actions asks
@@ -597,7 +689,7 @@ let stable: { g: GameState; of: Map<GameObject, Characteristics> } | null = null
 export function withStableChars<T>(g: GameState, fn: () => T): T {
   if (stable?.g === g) return fn();
   const outer = stable;
-  stable = { g, of: new Map() };
+  stable = { g, of: new Map(), statics: new Map(), answers: new Map(), perObject: new Map() };
   try {
     return withCharsCache(fn);
   } finally {
@@ -605,9 +697,44 @@ export function withStableChars<T>(g: GameState, fn: () => T): T {
   }
 }
 
+/**
+ * A question about the state asked many times over while nothing changes it (inside withStableChars): worked out once for
+ * each `key`, which has to name everything the answer depends on besides the state. Nobody may modify the answer.
+ */
+export function once<T>(g: GameState, key: string, fn: () => T): T {
+  if (!stable || stable.g !== g || checking.length || counting.length || SPELL_CONDITIONS.size) return fn();
+  const { answers } = stable;
+  if (answers.has(key)) {
+    const kept = answers.get(key) as T;
+    if (SHADOW && JSON.stringify(fn()) !== JSON.stringify(kept)) throw new Error(`the answer kept for ${key} is out of date`);
+    return kept;
+  }
+  const v = fn();
+  answers.set(key, v);
+  return v;
+}
+
+/** The same for a question about one object (per object, not per id: see `stable`). */
+export function onceOf<T>(g: GameState, o: GameObject, key: string, fn: () => T): T {
+  if (!stable || stable.g !== g || checking.length || counting.length || SPELL_CONDITIONS.size) return fn();
+  let kept = stable.perObject.get(key);
+  if (!kept) stable.perObject.set(key, (kept = new Map()));
+  if (kept.has(o)) {
+    const v = kept.get(o) as T;
+    if (SHADOW && JSON.stringify(fn()) !== JSON.stringify(v)) throw new Error(`the ${key} kept for ${o.card} (${o.id}) is out of date`);
+    return v;
+  }
+  const v = fn();
+  kept.set(o, v);
+  return v;
+}
+
 /** The state was changed inside withStableChars(): what was worked out before no longer holds. */
 export function charsChanged(): void {
   stable?.of.clear();
+  stable?.statics.clear();
+  stable?.answers.clear();
+  stable?.perObject.clear();
 }
 
 /** MTG_SHADOW_CHARS=1 (tests, fuzz): every shared result is worked out again and compared — a stale or modified one throws. */
@@ -655,9 +782,9 @@ function layered(g: GameState, o: GameObject): Characteristics {
   if (o.cast?.hasteUntil !== undefined && o.zone === 'battlefield' && g.turn <= o.cast.hasteUntil && !c.keywords.some((k) => k.id === 'haste')) c.keywords.push({ id: 'haste' });
   if (o.zone === 'stack') {
     // A spell's own "can't be countered" works while it's on the stack.
-    for (const a of printedAbilities(faceOf(g, o))) {
-      const e = a.kind === 'static' && a.effect.type === 'continuous' ? (a.effect as ContinuousEffectNode) : null;
-      if (!e || e.affected.ref !== 'self' || !e.rules?.length) continue;
+    for (const a of printedStatics(faceOf(g, o), 'continuous')) {
+      const e = a.effect as ContinuousEffectNode;
+      if (e.affected.ref !== 'self' || !e.rules?.length) continue;
       // Banefire: "If X is 5 or more, this spell can't be countered …" — with the X chosen for it. (A condition that looks at
       // this spell's own characteristics isn't one of these: it's not evaluated from inside them.)
       if (e.condition) {
@@ -703,16 +830,16 @@ function layered(g: GameState, o: GameObject): Characteristics {
   if (!effectsMemo || effectsMemo.g !== g) {
     conditionMemo?.clear();
     amountMemo?.clear();
-    effectsMemo = { g, list: [...staticEffects(g), ...resolvedEffects(g)].sort((a, b) => a.timestamp - b.timestamp) };
+    effectsMemo = { g, layers: inLayers([...staticEffects(g), ...resolvedEffects(g)].sort((a, b) => a.timestamp - b.timestamp)) };
   }
-  const effects = effectsMemo.list;
+  const { layers } = effectsMemo;
   // Necromancy: "it becomes an Aura" — its own ability's effect, from when it resolved (layer 4).
   if (o.becameAura && o.zone === 'battlefield' && !c.subtypes.includes('Aura')) c.subtypes = [...c.subtypes, 'Aura'];
   // CR 613.6: an effect that starts to apply in one layer keeps applying to the same objects in later layers (March of
   // the Machines' "noncreature artifact" is a creature by layer 7b, and still gets its P/T there).
   const started = new Set<ActiveEffect>();
   // CR 613.1d: layer 4 — type-changing effects.
-  for (const e of effects) {
+  for (const e of layers.types) {
     if (!e.types || !e.applies(o, c)) continue;
     started.add(e);
     if (e.types.lose) {
@@ -743,9 +870,9 @@ function layered(g: GameState, o: GameObject): Characteristics {
     if (c.types.includes('Creature')) c.hasPT = true;
   }
   // Witness Protection: "… named Legitimate Businessperson".
-  for (const e of effects) if (e.name && e.applies(o, c)) c.name = e.name;
-  for (const e of effects) {
-    if (!(e.creatureTypes || e.landTypes) || !e.applies(o, c)) continue;
+  for (const e of layers.names) if (e.name && e.applies(o, c)) c.name = e.name;
+  for (const e of layers.subtypes) {
+    if (!e.applies(o, c)) continue;
     // CR 205.1b: "becomes a Bird" replaces its creature types; CR 305.7: "is an Island" replaces its land types,
     // and it loses the abilities its rules text gives it (its printed keywords here; the rest in objectAbilities).
     if (e.creatureTypes) c.subtypes = [...c.subtypes.filter((s) => !isCreatureType(s)), ...e.creatureTypes];
@@ -763,14 +890,14 @@ function layered(g: GameState, o: GameObject): Characteristics {
     c.supertypes = [...c.supertypes, 'Legendary'];
   }
   // CR 613.1e: layer 5 — color-changing effects.
-  for (const e of effects) {
+  for (const e of layers.colors) {
     if (e.colors && e.applies(o, c)) c.colors = [...e.colors];
     else if (e.addColors && e.applies(o, c)) c.colors = (['W', 'U', 'B', 'R', 'G'] as Color[]).filter((x) => c.colors.includes(x) || e.addColors!.includes(x));
   }
   // CR 122.1b: keyword counters ("a flying counter") — it has that keyword (layer 6). A counter put on it later than an
   // effect has a later timestamp (CR 613.7): Abigale, Eloquent First-Year — "loses all abilities. Put a flying counter,
   // a first strike counter, and a lifelink counter on that creature." keeps the three.
-  const keywordCounters = o.zone === 'battlefield' ? Object.entries(o.counters).filter(([k, n]) => n > 0 && KEYWORD_COUNTERS.has(k)) : [];
+  const keywordCounters = Object.entries(o.counters).filter(([k, n]) => n > 0 && KEYWORD_COUNTERS.has(k));
   const stampOf = (k: string) => o.counterStamps?.[k] ?? -Infinity;
   let counted = 0;
   const sortedCounters = [...keywordCounters].sort((a, b) => stampOf(a[0]) - stampOf(b[0]));
@@ -785,7 +912,7 @@ function layered(g: GameState, o: GameObject): Characteristics {
     }
   };
   // CR 613.1f: layer 6 — ability-adding effects (and here, rule flags, which ride along with abilities).
-  const inLayer6 = effects.filter((e) => !e.ptGated && (e.keywords || e.rules || e.combat || e.loseAbilities || e.loseKeywords) && e.applies(o, c));
+  const inLayer6 = layers.abilities.filter((e) => e.applies(o, c));
   for (const e of inLayer6) {
     countersUpTo(e.timestamp);
     // "loses all abilities": what it has so far goes (its own static abilities aren't applying, see lostAbilities);
@@ -803,7 +930,7 @@ function layered(g: GameState, o: GameObject): Characteristics {
   const grantedPT = applyGrantedStatics(c);
   // CR 613.4a / 613.4b: layer 7a (characteristic-defining abilities), then 7b (effects that set P/T).
   for (const layer of ['7a', '7b'] as const) {
-    for (const e of effects) {
+    for (const e of layers.set) {
       if (e.set?.layer !== layer || !(started.has(e) || e.applies(o, c))) continue;
       const [p, t] = e.set.pt(o);
       if (p !== null) c.power = p;
@@ -820,7 +947,7 @@ function layered(g: GameState, o: GameObject): Characteristics {
   c.basePower = c.power;
   c.baseToughness = c.toughness;
   // CR 613.4c: layer 7c — effects and counters that modify power and toughness.
-  for (const e of effects) {
+  for (const e of layers.pt) {
     if (!e.pt || !(started.has(e) || e.applies(o, c))) continue;
     const [p, t] = e.pt(o);
     c.power += p;
@@ -830,19 +957,19 @@ function layered(g: GameState, o: GameObject): Characteristics {
   c.toughness += grantedPT[1];
   const out = withCounters(c, o);
   // CR 613.4d: layer 7d — switching power and toughness, after counters (each switch undoes the last).
-  for (const e of effects) {
-    if (!e.switchPT || !e.applies(o, out)) continue;
+  for (const e of layers.switches) {
+    if (!e.applies(o, out)) continue;
     [out.power, out.toughness] = [out.toughness, out.power];
   }
   // Layer 6 effects for creatures chosen by their power or toughness: by the values just worked out.
-  for (const e of effects) {
-    if (!e.ptGated || !e.applies(o, out)) continue;
+  for (const e of layers.gated) {
+    if (!e.applies(o, out)) continue;
     if (e.keywords) out.keywords.push(...e.keywords);
     for (const r of e.rules ?? []) out.rules.add(r);
     if (e.combat) out.combat.push(e.combat);
   }
   // "… and can't have or gain hexproof" (Archetype of Endurance): whatever would give it, at any timestamp.
-  const banned = effects.flatMap((e) => (e.cantHave && e.applies(o, out) ? e.cantHave : []));
+  const banned = layers.bans.flatMap((e) => (e.cantHave && e.applies(o, out) ? e.cantHave : []));
   if (banned.length) out.keywords = out.keywords.filter((k) => !banned.includes(k.id));
   return out;
 }
@@ -878,8 +1005,7 @@ function applyGrantedStatics(c: Characteristics): [number, number] {
 
 /** CR 604.3 / CR 113.6a: a characteristic-defining ability works in every zone. */
 function applyOwnCDA(g: GameState, o: GameObject, c: Characteristics): void {
-  for (const a of printedAbilities(faceOf(g, o))) {
-    if (a.kind !== 'static' || a.effect.type !== 'continuous') continue;
+  for (const a of printedStatics(faceOf(g, o), 'continuous')) {
     const e = a.effect as ContinuousEffectNode;
     // Transguild Courier: "~ is all colors" — its color in every zone (layer 5 on the battlefield).
     if (e.affected.ref === 'self' && e.colors && !e.condition && o.zone !== 'battlefield') c.colors = [...e.colors];
@@ -1298,7 +1424,11 @@ function intrinsicManaAbility(color: ManaColor): ActivatedAbility {
  * abilities first, then compiled ones.
  * CR 305.6: a land with a basic land type has the intrinsic ability "{T}: Add [mana symbol]."
  */
-export function manaAbilities(g: GameState, o: GameObject): ActivatedAbility[] {
+export function manaAbilities(g: GameState, o: GameObject): readonly ActivatedAbility[] {
+  return onceOf(g, o, 'mana', () => manaAbilitiesNow(g, o));
+}
+
+function manaAbilitiesNow(g: GameState, o: GameObject): ActivatedAbility[] {
   // CR 602.5: "its activated abilities can't be activated" — mana abilities too.
   if (o.zone === 'battlefield' && anyCantActivate(g) && hasRule(g, o, 'cant_activate')) return [];
   const face = faceOf(g, o);
@@ -1345,7 +1475,7 @@ function anyAddsLandTypes(g: GameState): boolean {
     const o = g.objects[id];
     if (!o) continue;
     // Thran Portal: "This land is the chosen type in addition to its other types" — a basic land type chosen as it entered.
-    v = printedAbilities(faceOf(g, o)).some((a) => a.kind === 'static' && a.effect.type === 'continuous' && (adds((a.effect as ContinuousEffectNode).addTypes?.subtypes) || Boolean((a.effect as ContinuousEffectNode).addTypes?.chosenType && o.chosen?.landType)));
+    v = printedStatics(faceOf(g, o), 'continuous').some((a) => (adds((a.effect as ContinuousEffectNode).addTypes?.subtypes) || Boolean((a.effect as ContinuousEffectNode).addTypes?.chosenType && o.chosen?.landType)));
   }
   if (charsDepth > 0) addsLandTypesMemo = { g, v };
   return v;
@@ -1360,7 +1490,7 @@ function anyCantActivate(g: GameState): boolean {
     if (v) break;
     const o = g.objects[id];
     if (!o) continue;
-    v = printedAbilities(faceOf(g, o)).some((a) => a.kind === 'static' && a.effect.type === 'continuous' && Boolean((a.effect as ContinuousEffectNode).rules?.includes('cant_activate')));
+    v = printedStatics(faceOf(g, o), 'continuous').some((a) => Boolean((a.effect as ContinuousEffectNode).rules?.includes('cant_activate')));
   }
   if (charsDepth > 0) cantActivateMemo = { g, v };
   return v;
@@ -1389,7 +1519,7 @@ function anyGrantedMana(g: GameState): boolean {
     if (v) break;
     const o = g.objects[id];
     if (!o) continue;
-    v = printedAbilities(faceOf(g, o)).some((a) => a.kind === 'static' && a.effect.type === 'continuous' && grantsMana((a.effect as ContinuousEffectNode).keywords));
+    v = printedStatics(faceOf(g, o), 'continuous').some((a) => grantsMana((a.effect as ContinuousEffectNode).keywords));
   }
   if (charsDepth > 0) grantedManaMemo = { g, v };
   return v;
@@ -1410,11 +1540,7 @@ export function canUseTapAbilities(g: GameState, o: GameObject): boolean {
  */
 export function canActivateTapAbilities(g: GameState, o: GameObject): boolean {
   if (canUseTapAbilities(g, o)) return true;
-  return abilitySources(g).some((id) => {
-    const src = g.objects[id]!;
-    if (src.controller !== o.controller || src.zone !== 'battlefield') return false;
-    return objectAbilities(g, src).some((a) => a.kind === 'static' && a.effect.type === 'player_rule' && a.effect.rule === 'abilities_haste' && staticConditionHolds(g, a.effect as ConditionalNode, src));
-  });
+  return staticsOf(g, 'player_rule').some(([src, a]) => a.effect.rule === 'abilities_haste' && src.controller === o.controller && src.zone === 'battlefield' && staticConditionHolds(g, a.effect as ConditionalNode, src));
 }
 
 const COLOR_NAMES: Record<Color, string> = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };

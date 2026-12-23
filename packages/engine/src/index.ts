@@ -13,12 +13,13 @@
  */
 import './core-plugin.js';
 
-export { apply, foresee } from './actions.js';
+export { apply, applyInPlace, foresee } from './actions.js';
+export { cloneState, freezeCards } from './clone.js';
 export { createGame, defaultConfig } from './setup.js';
 export type { NewGameOptions, PlayerSetup } from './setup.js';
 export { legalActions } from './legal.js';
-export { viewFor } from './view.js';
-export type { PlayerView } from './view.js';
+export { actionFor, eventsFor, stateFromView, UNKNOWN_CARD, viewFor } from './view.js';
+export type { PlayerView, SeenAction } from './view.js';
 export { planAutoTap } from './autotap.js';
 export { chars, hasKeyword, hasProtectionFrom, hasRule, hasType, manaAbilities, matchesFilter, power, toughness } from './characteristics.js';
 export type { Characteristics, FilterContext } from './characteristics.js';
@@ -31,6 +32,7 @@ export type { ModeMenu } from './ui.js';
 export { hasEffectHandler, hasStaticHandler, hasTriggerMatcher, installPlugin, installedPlugins } from './registry.js';
 export type { EffectContext, EffectHandler, EffectResult, EnterReplacement, MechanicPlugin, TriggerCheck, TriggerMatcher } from './registry.js';
 export * from './types.js';
+export type { RngState, Seed } from './rng.js';
 export { learnCreatureTypes } from './creature-types.js';
 export { forgetCards } from './caches.js';
 export { casts, countHappened, happened } from './history.js';

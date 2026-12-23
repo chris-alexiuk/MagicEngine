@@ -1,5 +1,5 @@
 import type { Color, CostModifierNode, FaceDef, StaticAbility } from '@mtg/schema';
-import { matchesFilter, objectAbilities, printedAbilities } from './characteristics.js';
+import { matchesFilter, objectAbilities, printedAbilities, gateOpen, lostAbilities, printedStatics, staticsOf } from './characteristics.js';
 import { evalCondition } from './conditions.js';
 import { castMatches, casts } from './history.js';
 import type { ManaCost } from './mana.js';
@@ -13,9 +13,7 @@ import { fitsTargets } from './targets-filter.js';
 
 /** Whether a permanent's cost change looks at a spell's targets (Icefall Regent, Killian) — then legal casts check them. */
 export function targetCostModifiersInPlay(g: GameState): boolean {
-  return abilitySources(g).some((id) =>
-    objectAbilities(g, g.objects[id]!).some((a) => a.kind === 'static' && a.effect.type === 'cost_modifier' && Boolean((a.effect as CostModifierNode).targets)),
-  );
+  return staticsOf(g, 'cost_modifier').some(([, a]) => Boolean((a.effect as CostModifierNode).targets));
 }
 
 /**
@@ -34,8 +32,7 @@ export function applyCostModifiers(g: GameState, player: PlayerId, spell: GameOb
   const ctxFor = (controller: PlayerId, source: GameObject): EffectContext => ({ g, controller, source, events: [], targets: [], x: 0, memo: {} });
 
   // CR 113.6e: the spell's own ability works wherever it's cast from (including keywords like affinity, CR 702.41a).
-  for (const a of printedAbilities(face)) {
-    if (a.kind !== 'static' || a.effect.type !== 'cost_modifier') continue;
+  for (const a of printedStatics(face, 'cost_modifier')) {
     const e = a.effect as CostModifierNode;
     // Torgaar: "for each creature sacrificed this way" — counted from the cost choices as it's cast (see cast()).
     if (!e.self || e.perSacrificed || e.perExiled) continue;
@@ -49,14 +46,16 @@ export function applyCostModifiers(g: GameState, player: PlayerId, spell: GameOb
   // Eminence (The Ur-Dragon): a card in the command zone whose cost reduction works from there too.
   const eminent = g.zones.command.filter((id) => {
     const o = g.objects[id];
-    return o && !o.emblem && printedAbilities(faceOf(g, o)).some((a) => a.kind === 'static' && (a.effect as CostModifierNode).eminence);
+    return o && !o.emblem && printedStatics(faceOf(g, o), 'cost_modifier').some((a) => (a.effect as CostModifierNode).eminence);
   });
   for (const id of eminent.length ? [...abilitySources(g), ...eminent] : abilitySources(g)) {
     const source = g.objects[id]!;
     const inCommand = source.zone === 'command' && !source.emblem;
-    for (const a of inCommand ? printedAbilities(faceOf(g, source)) : objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'cost_modifier') continue;
-      const e = (a as StaticAbility).effect as CostModifierNode;
+    const printedOnes = printedStatics(faceOf(g, source), 'cost_modifier');
+    if (!printedOnes.length || (source.zone === 'battlefield' && lostAbilities(g).has(id))) continue;
+    for (const a of printedOnes) {
+      if (!inCommand && !gateOpen(g, source, a)) continue;
+      const e = a.effect as CostModifierNode;
       if (e.self || (inCommand && !e.eminence)) continue;
       const whose = e.who ?? 'each';
       if (whose === 'you' ? player !== source.controller : whose === 'opponents' ? player === source.controller : false) continue;

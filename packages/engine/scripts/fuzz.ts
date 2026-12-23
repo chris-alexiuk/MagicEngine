@@ -2,7 +2,7 @@
  * Robustness check: random bots play many games with random decks drawn from the
  * real card pool, and every action is checked.
  *
- *   tsx scripts/fuzz.ts <cards.json.gz> [--games N] [--seed S] [--players 2|3|4] [--verbose] [--top] [--focus REGEX] [--probe N] [--report-unlisted] [--jobs N]
+ *   tsx scripts/fuzz.ts <cards.json.gz> [--games N] [--seed S] [--players 2|3|4] [--verbose] [--top] [--focus REGEX] [--probe N] [--views N] [--report-unlisted] [--jobs N]
  *
  * --top lists the sources of the most triggers and tokens (to spot runaway loops).
  * --focus fills about half of each deck with cards whose text matches REGEX (to exercise a new mechanic).
@@ -13,6 +13,8 @@
  *   - crash:     the engine threw something other than a rules error
  *   - rejected:  legalActions() offered an action that apply() then refused
  *   - invariant: after an action the state is structurally broken, or breaks a rule (lib/rule-checks.ts: "CR 704.5f: …")
+ *   - leak:      a player's view, or what they can do, depends on cards hidden from them (looked for in one state in --views N;
+ *                default 10, 0 for never)
  *   - unlisted:  apply() accepts an action legalActions() didn't offer (looked for in one state in --probe N; default 40, 0 for never)
  * Exit code 1 if anything failed. With --report-unlisted, unlisted actions are printed all the same but don't fail the
  * run: the weekly and per-push games in CI turn up old gaps by chance, which is a list of things to fix, not an alarm
@@ -27,6 +29,7 @@ import type { CardDB, CardDef, Color } from '@mtg/schema';
 import { apply, createGame, defaultChoiceAtX, legalActions, type Action, type GameState } from '../src/index.js';
 import { checkInvariants, createBot } from './lib/bot.js';
 import { checkRules } from './lib/rule-checks.js';
+import { eventLeak, inPlaceDiffers, leak, noteSeen } from './lib/leaks.js';
 import { unlistedActions } from './lib/unlisted.js';
 
 const args = process.argv.slice(2).filter((a) => a !== '--');
@@ -47,6 +50,7 @@ interface Tally {
   crash: number;
   rejected: number;
   invariant: number;
+  leak: number;
   unlisted: number;
   probed: number;
 }
@@ -71,7 +75,7 @@ if (JOBS > 1) {
       });
     }),
   );
-  const total: Tally = { games: 0, turns: 0, actions: 0, ms: 0, crash: 0, rejected: 0, invariant: 0, unlisted: 0, probed: 0 };
+  const total: Tally = { games: 0, turns: 0, actions: 0, ms: 0, crash: 0, rejected: 0, invariant: 0, leak: 0, unlisted: 0, probed: 0 };
   let died = 0;
   runs.forEach((r, k) => {
     const lines = r.out.split('\n');
@@ -84,7 +88,7 @@ if (JOBS > 1) {
   });
   console.log(`--- all ${JOBS} jobs`);
   console.log(`${total.games} games, ${total.turns} turns, ${total.actions} actions in ${((Date.now() - started) / 1000).toFixed(1)} s (${(total.ms / Math.max(1, total.actions)).toFixed(2)} ms/action in each job)`);
-  for (const k of ['crash', 'rejected', 'invariant', 'unlisted'] as const) console.log(`  ${k}: ${total[k]}${k === 'unlisted' ? ` (looked for in ${total.probed} states)` : ''}`);
+  for (const k of ['crash', 'rejected', 'invariant', 'leak', 'unlisted'] as const) console.log(`  ${k}: ${total[k]}${k === 'unlisted' ? ` (looked for in ${total.probed} states)` : ''}`);
   if (died) console.log(`  crash: ${died} job(s) ended without a count — NO SUMMARY`);
   process.exit(died || runs.some((r) => r.code !== 0) ? 1 : 0);
 }
@@ -96,6 +100,8 @@ const TOP = args.includes('--top');
 const FOCUS = args.includes('--focus') ? new RegExp(opt('--focus', '')) : null;
 /** One state in this many is searched for actions the engine would take and the list doesn't have (0: none). */
 const PROBE = Number(opt('--probe', '40'));
+/** One state in this many is looked at as each player sees it, for what they shouldn't (0: none). */
+const VIEWS = Number(opt('--views', '10'));
 const REPORT_UNLISTED = args.includes('--report-unlisted');
 /** `--format commander`: each deck gets a legendary creature of its colors as its commander (the command zone, the tax, CR 903.9). */
 const FORMAT = opt('--format', 'constructed') as 'commander' | 'constructed';
@@ -123,15 +129,14 @@ const bot = createBot({ rnd });
 const { answerFor, randomiseTargets, randomiseCosts, pick, shuffle } = bot;
 // The search for unlisted actions has its own dice, so that how often it runs doesn't change the games played.
 let s2 = (SEED ^ 0x9e3779b9) >>> 0;
-const probeBot = createBot({
-  rnd: () => {
-    s2 = (s2 + 0x6d2b79f5) >>> 0;
-    let t = s2;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  },
-});
+const rnd2 = () => {
+  s2 = (s2 + 0x6d2b79f5) >>> 0;
+  let t = s2;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const probeBot = createBot({ rnd: rnd2 });
 
 // ---------------------------------------------------------------------------
 // Decks: two colors, basics plus random spells the engine can mostly run
@@ -191,7 +196,7 @@ function makeDeck(colors: Color[]): string[] {
 
 interface Failure {
   game: number;
-  kind: 'crash' | 'rejected' | 'invariant' | 'unlisted';
+  kind: 'crash' | 'rejected' | 'invariant' | 'leak' | 'unlisted';
   detail: string;
   action?: string;
 }
@@ -200,6 +205,7 @@ let dumped = false;
 let dumpedUnlisted = false;
 let listings = 0;
 let probed = 0;
+let looked = 0;
 let slowest = { ms: 0, game: -1, action: '' };
 const TRACE = process.env.FUZZ_TRACE ? { file: process.env.FUZZ_TRACE.split(':')[0]!, game: Number(process.env.FUZZ_TRACE.split(':')[1]) } : null;
 const failures: Failure[] = [];
@@ -233,6 +239,8 @@ for (let game = 0; game < GAMES; game++) {
   }
 
   const used = new Map<string, number>();
+  /** The objects each player has seen so far. */
+  const known = new Map(ids.map((id) => [id, new Set<string>()]));
   for (let i = 0; i < 6000 && !g.over && g.turn <= 40; i++) {
     let action: Action;
     let offered = false;
@@ -316,13 +324,14 @@ for (let game = 0; game < GAMES; game++) {
       break;
     }
     if (r.ok && (action.type === 'cast' || action.type === 'activate') && (action.x ?? 0) > 0) xPlayed++;
+    let lastApplied: Action = action;
     if (!r.ok && answer?.answer.kind === 'pay' && answer.answer.pay) {
       // Couldn't afford it: decline instead.
-      r = apply(g, { type: 'choose', player: answer.player, answer: { kind: 'pay', pay: false } });
+      r = apply(g, (lastApplied = { type: 'choose', player: answer.player, answer: { kind: 'pay', pay: false } }));
     }
     if (!r.ok && answer?.answer.kind === 'cast_free' && answer.answer.cast) {
       // Couldn't cast it (madness's cost, no legal targets): decline instead.
-      r = apply(g, { type: 'choose', player: answer.player, answer: { kind: 'cast_free', cast: false } });
+      r = apply(g, (lastApplied = { type: 'choose', player: answer.player, answer: { kind: 'cast_free', cast: false } }));
     }
     if (!r.ok) {
       if (offered || answer) {
@@ -372,6 +381,19 @@ for (let game = 0; game < GAMES; game++) {
       failures.push({ game, kind: 'invariant', detail: bad, action: label });
       break;
     }
+    if (VIEWS) {
+      noteSeen(g, r.events, known);
+      if (actions % VIEWS === 0) {
+        looked++;
+        const wrong = ids.flatMap((id) => leak(g, id, known.get(id)!, rnd2) ?? eventLeak(g, r.events, id, known.get(id)!) ?? []);
+        for (const detail of wrong) failures.push({ game, kind: 'leak', detail, action: label });
+        if (!r.state.over) {
+          const other = inPlaceDiffers(before, lastApplied, g);
+          if (other) failures.push({ game, kind: 'invariant', detail: other, action: label });
+        }
+        if (wrong.length > 3) break;
+      }
+    }
   }
   turns += g.turn;
   if (process.env.FUZZ_SIZES) {
@@ -397,16 +419,16 @@ console.log(`  triggers ${stats.triggered}, auto-resolved ${stats.resolvedAuto},
 console.log(`  X: ${xPlayed} casts and activations with X above 0 (of ${xCasts} tried)`);
 if (FORMAT === 'commander') console.log(`  commander: a cast from the command zone offered ${commanderCasts} times, ${commanderPrompts} command-zone choices`);
 const byKind = (k: Failure['kind']) => failures.filter((f) => f.kind === k);
-for (const k of ['crash', 'rejected', 'invariant', 'unlisted'] as const) {
+for (const k of ['crash', 'rejected', 'invariant', 'leak', 'unlisted'] as const) {
   const list = byKind(k);
-  console.log(`  ${k}: ${list.length}${k === 'unlisted' ? ` (looked for in ${probed} states)` : ''}`);
+  console.log(`  ${k}: ${list.length}${k === 'unlisted' ? ` (looked for in ${probed} states)` : k === 'leak' ? ` (looked for in ${looked} states)` : ''}`);
   const grouped = new Map<string, Failure[]>();
   for (const f of list) grouped.set(f.detail.slice(0, 160), [...(grouped.get(f.detail.slice(0, 160)) ?? []), f]);
   const groups = [...grouped].sort((a, b) => b[1].length - a[1].length);
   for (const [detail, fs] of groups.slice(0, k === 'unlisted' ? 30 : 12)) console.log(`    ×${fs.length} ${detail}\n        e.g. game ${fs[0]!.game}: ${fs[0]!.action ?? ''}`);
 }
 if (args.includes('--tally')) {
-  const tally: Tally = { games: GAMES, turns, actions, ms, crash: byKind('crash').length, rejected: byKind('rejected').length, invariant: byKind('invariant').length, unlisted: byKind('unlisted').length, probed };
+  const tally: Tally = { games: GAMES, turns, actions, ms, crash: byKind('crash').length, rejected: byKind('rejected').length, invariant: byKind('invariant').length, leak: byKind('leak').length, unlisted: byKind('unlisted').length, probed };
   console.log(TALLY + JSON.stringify(tally));
 }
 process.exit(failures.some((f) => f.kind !== 'unlisted' || !REPORT_UNLISTED) ? 1 : 0);

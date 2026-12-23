@@ -1,3 +1,4 @@
+import { cloneState } from './clone.js';
 import { activationProhibited, castProhibition, loyaltyProhibited } from './cast-bans.js';
 import { drawOrDredge } from './dredge.js';
 import { unlockHalf } from './rooms.js';
@@ -12,7 +13,7 @@ import type { ActivatedAbility, Amount, ConditionNode, Cost, EffectNode, FaceDef
 import { fitsTargets } from './targets-filter.js';
 import { amountOf } from './resolve.js';
 import { assignCombatDamage, declareAttackers, declareBlockers, promptNextBlocker } from './combat.js';
-import { canActivateTapAbilities, chars, hasRule, hasType, isPermanentCard, manaAbilities } from './characteristics.js';
+import { canActivateTapAbilities, chars, hasRule, hasType, isPermanentCard, manaAbilities, staticsOf, withStableChars } from './characteristics.js';
 import { grantedKeywordOff, hasKeyword, matchesFilter, objectAbilities, power, printedAbilities, staticConditionHolds } from './characteristics.js';
 import { evalCondition } from './conditions.js';
 import {
@@ -96,15 +97,36 @@ export function foresee(state: GameState, action: Action): ApplyResult {
 }
 
 /**
+ * `apply` for a caller that has no further use for the state it hands over (a simulator playing thousands of games): the
+ * action is applied to `state` itself, not to a copy. Where that doesn't come out — the action is refused, or a player has
+ * to say something before it can be applied — it returns null and `state` is spoiled, to be thrown away: take the game as it
+ * was from a copy made earlier, and use `apply`. packages/host does just that.
+ */
+export function applyInPlace(state: GameState, action: Action): GameEvent[] | null {
+  if (state.pending?.kind === 'choose_option' && state.pending.resume) return null;
+  const events: GameEvent[] = [];
+  try {
+    deciding([], () => {
+      handle(state, action, events);
+      settle(state, events);
+    });
+    return events;
+  } catch (err) {
+    if (err instanceof RulesError || err instanceof OrderNeeded) return null;
+    throw err;
+  }
+}
+
+/**
  * Applies an action. `answers`: what it was told, the times it stopped to ask which replacement effect applies first —
  * null: it doesn't ask.
  */
 function attempt(state: GameState, action: Action, answers: string[] | null): ApplyResult {
-  // Card definitions never change during a game (new tokens only add entries), so they're
+  // Card definitions never change during a game (a new token or copy makes a new table, see addCard), so they're
   // shared between states rather than copied each action. So is what has happened (history.ts):
   // an entry is never changed once recorded, and each state has its own list of them.
   const { cards, history, lastHistory, ...rest } = state;
-  const g: GameState = { ...structuredClone(rest), cards: { ...cards }, ...(history ? { history: [...history] } : {}), ...(lastHistory ? { lastHistory } : {}) };
+  const g: GameState = { ...cloneState(rest), cards, ...(history ? { history: [...history] } : {}), ...(lastHistory ? { lastHistory } : {}) };
   const events: GameEvent[] = [];
   const run = (): void => {
     handle(g, action, events);
@@ -184,6 +206,9 @@ function handle(g: GameState, a: Action, events: GameEvent[]): void {
       return activate(g, a.player, a.object, a.ability, { x: a.x ?? 0, autoTap: a.autoTap ?? false, targets: a.targets, modes: a.modes, costs: a.costs ?? {}, divide: a.divide }, events);
     case 'activate_manual':
       return activateManual(g, a.player, a.object, a.line, a.autoTap ?? false, events);
+    default:
+      // (From outside the program: a client can send anything.)
+      throw new RulesError(`There is no action “${String((a as { type?: unknown }).type)}”.`);
   }
 }
 
@@ -585,11 +610,8 @@ export function castOptionsFor(g: GameState, player: PlayerId, o: GameObject, fa
   // Underworld Breach: "Each nonland card in your graveyard has escape. The escape cost is equal to the card's mana cost
   // plus exile three other cards from your graveyard." (CR 702.138a)
   if (o.zone === 'graveyard' && o.owner === player && !face.types.includes('Land') && !base.some((x) => x.id === 'escape')) {
-    for (const id of abilitySources(g)) {
-      const src = g.objects[id]!;
+    for (const [src, grant] of staticsOf(g, 'grant_escape')) {
       if (src.controller !== player) continue;
-      const grant = objectAbilities(g, src).find((a) => a.kind === 'static' && a.effect.type === 'grant_escape');
-      if (grant?.kind !== 'static') continue;
       const filter = (grant.effect.filter ?? {}) as ObjectFilter;
       if (!matchesFilter(g, o, filter, { controller: player, source: src, anyZone: true })) continue;
       base.push({ type: 'cast_option', id: 'escape', kind: 'alternative', zone: 'graveyard', cost: { mana: face.manaCost, other: [{ type: 'exile_cards', amount: Number(grant.effect.exile ?? 0), other: true }] } });
@@ -598,13 +620,8 @@ export function castOptionsFor(g: GameState, player: PlayerId, o: GameObject, fa
   }
   // Six: "During your turn, nonland permanent cards in your graveyard have retrace." (CR 702.81a)
   if (o.zone === 'graveyard' && o.owner === player && !face.types.includes('Land') && !base.some((x) => x.id === 'retrace')) {
-    for (const id of abilitySources(g)) {
-      const src = g.objects[id]!;
-      if (src.controller !== player) continue;
-      const grant = objectAbilities(g, src).find(
-        (a) => a.kind === 'static' && a.effect.type === 'grant_retrace' && staticConditionHolds(g, a.effect as { condition?: ConditionNode }, src) && matchesFilter(g, o, (a.effect.filter ?? {}) as ObjectFilter, { controller: player, source: src, anyZone: true }),
-      );
-      if (!grant) continue;
+    for (const [src, a] of staticsOf(g, 'grant_retrace')) {
+      if (src.controller !== player || !staticConditionHolds(g, a.effect as { condition?: ConditionNode }, src) || !matchesFilter(g, o, (a.effect.filter ?? {}) as ObjectFilter, { controller: player, source: src, anyZone: true })) continue;
       base.push({ type: 'cast_option', id: 'retrace', kind: 'alternative', zone: 'graveyard', withManaCost: true, cost: { other: [{ type: 'discard', amount: 1, filter: { types: ['Land'] } }] } });
       break;
     }
@@ -1154,9 +1171,12 @@ export function castArgsOf(a: Extract<Action, { type: 'cast' }>, during?: CastAr
 
 function cast(g: GameState, a: CastArgs, events: GameEvent[]): void {
   const { player, id, extras, during, divide } = a;
-  const way = castWay(g, a);
-  const chosen = castTargets(g, a, way);
-  const costed = castCost(g, a, way, chosen);
+  // Read as a whole before anything is paid or moved.
+  const { way, chosen, costed } = withStableChars(g, () => {
+    const way = castWay(g, a);
+    const chosen = castTargets(g, a, way);
+    return { way, chosen, costed: castCost(g, a, way, chosen) };
+  });
   const { kicks, kicked, o, prepared, face, faceIndex, alt, added, faceDown, fused, castFace, fromCommandZone, graveyardKey, freeOnceKey, flashback, aftermath, permittedExile } = way;
   const { splices, program, targets } = chosen;
   const { x, cost, phyrexianLife, additional, anySacrificed, kickedWith, bent, payment, giftTo, helping } = costed;
@@ -1642,9 +1662,11 @@ export function activationCost(g: GameState, player: PlayerId, way: ReturnType<t
 }
 
 function activate(g: GameState, player: PlayerId, id: ObjectId, index: number, choices: ActivationChoices, events: GameEvent[]): void {
-  const way = activationWay(g, player, id, index, choices);
-  const chosen = activationTargets(g, player, way, choices);
-  const costed = activationCost(g, player, way, chosen, choices);
+  const { way, chosen, costed } = withStableChars(g, () => {
+    const way = activationWay(g, player, id, index, choices);
+    const chosen = activationTargets(g, player, way, choices);
+    return { way, chosen, costed: activationCost(g, player, way, chosen, choices) };
+  });
   const { o, ability, name, cost } = way;
   const { program, targets, division, source } = chosen;
   const { mana, bent, phyrexianLife, payment, paysMana } = costed;

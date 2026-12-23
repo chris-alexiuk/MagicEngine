@@ -37,6 +37,9 @@ importers:
       '@mtg/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@mtg/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@mtg/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -74,6 +77,19 @@ importers:
 
   packages/engine:
     dependencies:
+      '@mtg/schema':
+        specifier: workspace:*
+        version: link:../schema
+    devDependencies:
+      '@mtg/compiler':
+        specifier: workspace:*
+        version: link:../compiler
+
+  packages/host:
+    dependencies:
+      '@mtg/engine':
+        specifier: workspace:*
+        version: link:../engine
       '@mtg/schema':
         specifier: workspace:*
         version: link:../schema

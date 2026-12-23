@@ -1,3 +1,4 @@
+import type { RngState, Seed } from './rng.js';
 import type { PlayerRule } from '@mtg/schema';
 import type { AbilityNode, Amount, AsEntersNode, ManaSpend, ObjectFilter, CardDef, Color, CombatRules, ConditionNode, EffectNode, KeywordInstance, RuleFlag, TargetSpec, TriggeredAbility } from '@mtg/schema';
 import type { TurnLog } from './conditions.js';
@@ -53,7 +54,7 @@ export interface GameConfig {
   maxHandSize: number;
   /** First mulligan doesn't reduce hand size (multiplayer). */
   freeMulligan: boolean;
-  seed: number;
+  seed: Seed;
 }
 
 export interface RestrictedMana {
@@ -987,6 +988,8 @@ export type GameEvent =
        * triggers "a card is put into a graveyard"), but it isn't another permanent leaving (nor dying).
        */
       meldPart?: true;
+      /** Not every player saw which card it was: a card drawn, put into a library, exiled face down (set as the history is kept). */
+      hidden?: true;
     }
   | { type: 'control_changed'; object: ObjectId; controller: PlayerId }
   | { type: 'prevented'; source: ObjectId; amount: number; to?: DamageRecipient }
@@ -1027,7 +1030,8 @@ export type GameEvent =
   | { type: 'foraged'; player: PlayerId }
   | { type: 'surveilled'; player: PlayerId; top: number; graveyard: number; /** The first time this turn. */ first?: true }
   /** CR 701.20a: cards shown to every player. */
-  | { type: 'revealed'; player: PlayerId; objects: ObjectId[] }
+  /** `cards`: which cards they were, in a player's view of the event (view.ts). */
+  | { type: 'revealed'; player: PlayerId; objects: ObjectId[]; cards?: string[] }
   /** CR 614.12: a choice made as a permanent entered. */
   | { type: 'chosen'; object: ObjectId; choice: string }
   | { type: 'player_counters'; player: PlayerId; counter: string; delta: number; by?: PlayerId }
@@ -1054,7 +1058,7 @@ export type GameEvent =
   /** CR 701.21a: a permanent was sacrificed (by its controller). */
   | { type: 'sacrificed'; object: ObjectId; player: PlayerId; exploitedBy?: ObjectId }
   /** CR 701.17a: cards a player milled at once (Mirelurk Queen, Glowing One). */
-  | { type: 'milled'; player: PlayerId; objects: ObjectId[] }
+  | { type: 'milled'; player: PlayerId; objects: ObjectId[]; cards?: string[] }
   /** CR 701.37a: a permanent became monstrous; `amount` is its N (CR 701.37c). */
   | { type: 'became_monstrous'; object: ObjectId; amount: number }
   /** CR 701.54a: the Ring tempted a player, who chose `object` (if they had a creature) as their Ring-bearer. */
@@ -1213,10 +1217,23 @@ export interface GameState {
   lastHistory?: Happening[];
   winner: PlayerId | null;
   over: boolean;
-  rng: number;
+  rng: RngState;
   nextId: number;
 }
 
 export type ApplyResult = { ok: true; state: GameState; events: GameEvent[] } | { ok: false; error: string };
 
-export class RulesError extends Error {}
+/**
+ * An action the rules don't allow. Listing the legal actions reads each one as the engine would take it and stops where it
+ * refuses, thousands of times a turn: no stack is recorded for it (MTG_TRACE=1 records them).
+ */
+export class RulesError extends Error {
+  constructor(message?: string) {
+    const E = Error as unknown as { stackTraceLimit?: number };
+    const limit = E.stackTraceLimit;
+    if (!TRACE) E.stackTraceLimit = 0;
+    super(message);
+    if (!TRACE) E.stackTraceLimit = limit;
+  }
+}
+const TRACE = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.MTG_TRACE === '1';

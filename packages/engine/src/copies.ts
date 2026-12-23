@@ -1,3 +1,4 @@
+import { addCard } from './zones.js';
 import { SUBTYPES, type CardDef, type CopyExcept, type FaceDef } from '@mtg/schema';
 import { isCreatureType } from './creature-types.js';
 import { faceDownKey } from './face-down.js';
@@ -99,7 +100,7 @@ export function withExceptions(g: GameState, base: CopyRef, except: CopyExcept |
   const key = `copy:${base.card}:${base.face}:${hash(JSON.stringify(except))}`;
   if (!g.cards[key]) {
     const copy: CardDef = { ...def, id: key, name: face.name, layout: 'normal', cmc: except.noManaCost ? 0 : def.cmc, faces: [face], legal: {} };
-    g.cards[key] = copy;
+    addCard(g, key, copy);
   }
   return { card: key, face: 0 };
 }

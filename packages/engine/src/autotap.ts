@@ -1,7 +1,7 @@
+import { cloneState } from './clone.js';
 import { activationProhibited } from './cast-bans.js';
 import type { ActivatedAbility, AddManaEffect, EffectNode } from '@mtg/schema';
-import { anyManaTriggers, canActivateTapAbilities, manaAbilities, manaMultipliers, isBasicLand, matchesFilter, objectAbilities } from './characteristics.js';
-import { abilitySources } from './zones.js';
+import { anyManaTriggers, canActivateTapAbilities, manaAbilities, manaMultipliers, isBasicLand, matchesFilter, objectAbilities, once, staticsOf, withStableChars } from './characteristics.js';
 import type { ObjectFilter } from '@mtg/schema';
 import { evalCondition } from './conditions.js';
 import { anyColorChoices, branchNow, type ManaCost, manaOnly, manaOption, parseManaCost, shortfall } from './mana.js';
@@ -141,14 +141,10 @@ export function withPlayerPhyrexian(g: GameState, player: PlayerId, cost: ManaCo
     if (k > 0) out = { ...out, specific: { ...out.specific, [color]: have - k }, phyrexian: [...out.phyrexian, ...Array.from({ length: k }, () => [color])] };
   };
   if (purpose.kind === 'spell') {
-    for (const id of abilitySources(g)) {
-      const src = g.objects[id]!;
+    for (const [src, a] of staticsOf(g, 'phyrexian_grant')) {
       if (src.zone !== 'battlefield' || src.controller !== player) continue;
-      for (const a of objectAbilities(g, src)) {
-        if (a.kind !== 'static' || a.effect.type !== 'phyrexian_grant') continue;
-        const e = a.effect as unknown as { filter: ObjectFilter; color: ManaColor };
-        if (matchesFilter(g, purpose.object, e.filter, { controller: player, source: src, anyZone: true })) convert(e.color, 1);
-      }
+      const e = a.effect as unknown as { filter: ObjectFilter; color: ManaColor };
+      if (matchesFilter(g, purpose.object, e.filter, { controller: player, source: src, anyZone: true })) convert(e.color, 1);
     }
   }
   if (playerRule(g, player, 'black_as_phyrexian')) convert('B', out.specific.B ?? 0);
@@ -193,6 +189,22 @@ export function planManaOnly(g: GameState, player: PlayerId, cost: ManaCost, x: 
   // CR 609.4b: "as though it were mana of any color" — any mana pays its colored symbols.
   const anyColor = asThoughAnyColor(g, player, purpose);
   if (anyColor) cost = anyColorCost(cost, anyColor);
+  // The same cost is planned for many times while the legal actions are listed: for each way to cast a card, each card
+  // that costs the same. What it's for matters only where some mana can be spent on some things and not on others.
+  const what = !purposeMatters(g, player) ? '' : purpose.kind === 'spell' ? `spell:${purpose.object.id}:${purpose.object.zone}` : null;
+  if (what === null) return planFor(g, player, cost, x, exclude, purpose);
+  return once(g, `plan ${player} ${JSON.stringify(cost)} ${x} ${exclude.join()} ${what}`, () => planFor(g, player, cost, x, exclude, purpose));
+}
+
+/** Whether any mana this player has or could make can be spent only on some things (CR 106.6). */
+function purposeMatters(g: GameState, player: PlayerId): boolean {
+  return once(g, `purpose ${player}`, () => Boolean(g.players[player]?.restricted?.length) || g.zones.battlefield.some((id) => {
+    const o = g.objects[id]!;
+    return o.controller === player && manaAbilities(g, o).some((ab) => JSON.stringify(ab.effects).includes('"spend"'));
+  }) || g.zones.battlefield.some((id) => objectAbilities(g, g.objects[id]!).some((a) => a.kind === 'triggered' && a.trigger.type === 'tapped_for_mana' && JSON.stringify(a.effects).includes('"spend"'))));
+}
+
+function planFor(g: GameState, player: PlayerId, cost: ManaCost, x: number, exclude: readonly ObjectId[], purpose: ManaPurpose): PlannedActivation[] | null {
   const skipped = { any: false };
   const quick = planQuick(g, player, cost, x, exclude, purpose, skipped);
   // Mana the quick plan can't count on: abilities it leaves out (Bloom Tender, a Signet, a Treasure), and mana added
@@ -310,6 +322,26 @@ function tries(g: GameState, player: PlayerId, exclude: readonly ObjectId[], pur
   return out;
 }
 
+/** What the slower plan does next: nothing more is needed, the quick plan finishes it, or the ability to activate now (null: none is left). */
+function nextToTry(g: GameState, player: PlayerId, cost: ManaCost, x: number, exclude: readonly ObjectId[], purpose: ManaPurpose, extra: boolean, done: ReadonlySet<string>, useful: ReadonlySet<string>) {
+  const need = shortfall(spendablePool(g, player, purpose), cost, x);
+  if (!need) return null;
+  if (!need.specific.length && need.generic <= 0) return 'enough' as const;
+  const finish = extra ? null : planQuick(g, player, cost, x, exclude, purpose);
+  if (finish) return { kind: 'finish' as const, finish };
+  // The next one to try: one that makes a color still needed, then the ones that cost only a tap, then no mana to pay.
+  const wanted = new Set(need.specific);
+  let best: { t: Try; choice: number | ManaColor | undefined; score: number } | null = null;
+  for (const t of tries(g, player, exclude, purpose, done, extra)) {
+    for (const choice of t.choices) {
+      const made = t.colors(choice);
+      const score = (made.some((c) => wanted.has(c)) ? 100 : 0) + (t.dear ? 0 : 20) + (t.mana ? 0 : 10) + made.filter((c) => useful.has(c)).length - (t.onlyForBonus ? 1000 : 0);
+      if (!best || score > best.score) best = { t, choice, score };
+    }
+  }
+  return best && { kind: 'try' as const, need, best };
+}
+
 /**
  * The slower plan, for mana the quick one can't count from an ability's text: activates mana abilities one at a time on
  * a copy of the game — whatever makes a color still needed first, anything that costs more than a tap last — until the
@@ -320,7 +352,7 @@ function planByTrying(g: GameState, player: PlayerId, cost: ManaCost, x: number,
   // The colors this cost has a use for at all (what a choice is worth beyond the color needed right now).
   const useful = new Set<string>([...Object.keys(cost.specific).filter((c) => (cost.specific[c as ManaColor] ?? 0) > 0), ...cost.hybrid.flat(), ...cost.phyrexian.flat()]);
   const { cards, ...rest } = g;
-  let sim: GameState = { ...structuredClone(rest), cards };
+  let sim: GameState = { ...cloneState(rest), cards };
   const events: GameEvent[] = [];
   const plan: PlannedActivation[] = [];
   const done = new Set<string>();
@@ -335,27 +367,16 @@ function planByTrying(g: GameState, player: PlayerId, cost: ManaCost, x: number,
     }
   };
   for (let guard = 0; guard < 200; guard++) {
-    const need = shortfall(spendablePool(sim, player, purpose), cost, x);
-    if (!need) return null;
-    if (!need.specific.length && need.generic <= 0) return plan;
+    const seen = withStableChars(sim, () => nextToTry(sim, player, cost, x, exclude, purpose, extra, done, useful));
+    if (seen === null) return null;
+    if (seen === 'enough') return plan;
     // The plain sources can be counted the rest of the way — unless tapping them adds mana of its own (Kinnan).
-    const finish = extra ? null : planQuick(sim, player, cost, x, exclude, purpose);
-    if (finish) return [...plan, ...finish];
-    // The next one to try: one that makes a color still needed, then the ones that cost only a tap, then no mana to pay.
-    const wanted = new Set(need.specific);
-    let best: { t: Try; choice: number | ManaColor | undefined; score: number } | null = null;
-    for (const t of tries(sim, player, exclude, purpose, done, extra)) {
-      for (const choice of t.choices) {
-        const made = t.colors(choice);
-        const score = (made.some((c) => wanted.has(c)) ? 100 : 0) + (t.dear ? 0 : 20) + (t.mana ? 0 : 10) + made.filter((c) => useful.has(c)).length - (t.onlyForBonus ? 1000 : 0);
-        if (!best || score > best.score) best = { t, choice, score };
-      }
-    }
-    if (!best) return null;
+    if (seen.kind === 'finish') return [...plan, ...seen.finish];
+    const { need, best } = seen;
     const { t, choice } = best;
     done.add(`${t.object}:${t.ability}`);
     // A source tapped only for what its tapping adds: undone again if that didn't bring the cost any closer.
-    const undo = t.onlyForBonus ? { state: structuredClone({ ...sim, cards: undefined }), events: events.length, plan: plan.length, missing: need.specific.length + need.generic } : null;
+    const undo = t.onlyForBonus ? { state: cloneState({ ...sim, cards: undefined }), events: events.length, plan: plan.length, missing: need.specific.length + need.generic } : null;
     if (t.mana) {
       // What it costs comes from the pool, or from the plain sources (never from itself).
       const pay = planQuick(sim, player, parseManaCost(t.mana), 0, [...exclude, t.object], { kind: 'ability', source: sim.objects[t.object]! });

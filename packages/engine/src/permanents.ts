@@ -6,7 +6,7 @@ import { TOKEN_RULES, noFewerTokens, settling, tokensQuestion } from './instead-
 import { counterBlocked, replaceQuantity } from './quantities.js';
 import { onEnterBattlefield } from './registry.js';
 import type { GameEvent, GameObject, GameState, ObjectId, PlayerId } from './types.js';
-import { createObject, faceOf, livePlayers, moveObject, moveTogether, nameOf } from './zones.js';
+import { addCard, createObject, faceOf, livePlayers, moveObject, moveTogether, nameOf } from './zones.js';
 import { playerProtectedFrom } from './player-rules.js';
 
 /** CR 122.1c: a shield counter is removed instead of the permanent being dealt damage or destroyed. */
@@ -178,7 +178,7 @@ function tokenCard(g: GameState, face: FaceDef): string {
       rarity: 'token',
       automation: face.unparsed.length ? 'partial' : 'full',
     };
-    g.cards[key] = def;
+    addCard(g, key, def);
   }
   return key;
 }
@@ -274,7 +274,7 @@ export function createEmblem(g: GameState, face: FaceDef, player: PlayerId): Gam
   for (let i = 0; i < json.length; i++) h = (Math.imul(h, 31) + json.charCodeAt(i)) | 0;
   const key = `emblem:${(h >>> 0).toString(36)}`;
   if (!g.cards[key]) {
-    g.cards[key] = { id: key, name: face.name, layout: 'emblem', cmc: 0, colorIdentity: [], faces: [face], legal: {}, set: '', rarity: 'emblem', automation: 'full' };
+    addCard(g, key, { id: key, name: face.name, layout: 'emblem', cmc: 0, colorIdentity: [], faces: [face], legal: {}, set: '', rarity: 'emblem', automation: 'full' });
   }
   const o = createObject(g, key, player, 'command');
   o.emblem = true;

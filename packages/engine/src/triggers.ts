@@ -1,6 +1,6 @@
 import { copyChoicePending } from './as-enters.js';
 import type { Amount, ConditionNode, KeywordInstance, TargetSpec, TriggeredAbility, TriggerExtraNode, TriggerNode } from '@mtg/schema';
-import { abilitiesOf, chars, matchesFilter, objectAbilities, printedAbilities, withCharsCache } from './characteristics.js';
+import { abilitiesOf, chars, matchesFilter, objectAbilities, printedAbilities, withStableChars } from './characteristics.js';
 import { evalCondition, loggedUpTo, logTurnEvents } from './conditions.js';
 import { recordHistory } from './history.js';
 import type { EffectContext } from './registry.js';
@@ -58,7 +58,7 @@ interface Candidate {
 
 export function collectTriggers(g: GameState, events: GameEvent[]): void {
   // Matching doesn't change characteristics, so lookups share one cache.
-  withCharsCache(() => collect(g, events));
+  withStableChars(g, () => collect(g, events));
 }
 
 function collect(g: GameState, events: GameEvent[]): void {

@@ -79,7 +79,7 @@ describe('CR 709.5: Rooms', () => {
     g = settle(act(g, { type: 'cast', player: 'alice', object: r, face: 0 }));
     // The key's mana can't cast a creature, but it can unlock a door.
     const b = give(g, 'alice', 'Bear', 'hand');
-    g.cards.Bear!.faces[0]!.manaCost = '{1}';
+    g.cards = { ...g.cards, Bear: { ...g.cards.Bear!, faces: [{ ...g.cards.Bear!.faces[0]!, manaCost: '{1}' }] } };
     g = act(g, { type: 'activate_mana', player: 'alice', object: k, ability: 0 } as never);
     expect(() => act(g, { type: 'cast', player: 'alice', object: b })).toThrow(/mana/);
     g.players.alice!.pool.C = 1;

@@ -1,17 +1,21 @@
+import { cloneState, freeze } from './clone.js';
 import type { CardDef } from '@mtg/schema';
 import { faceDownDef, faceDownKey } from './face-down.js';
+import { seen } from './history.js';
 import { playerRule } from './player-rules.js';
-import type { GameObject, GameState, ObjectId, PendingChoice, PlayerId } from './types.js';
+import type { Action, ChoiceAnswer, GameEvent, GameObject, GameState, ObjectId, PendingChoice, PlayerId } from './types.js';
 
 /**
- * What one player is allowed to see. The server sends each client only its own
- * view, so hidden information never leaves the server.
+ * What one player is allowed to see. A server sends each client only its own view, so hidden information never leaves
+ * the server. (viewer null: someone who isn't playing sees what every player sees.)
  *
- * Hidden: every library's contents, other players' hands, and the deck lists
- * behind them. Visible: everything public plus the viewer's own hand.
+ * Hidden: every library's contents and order, other players' hands, which card a face-down card is, what a player looks
+ * at while they choose, and what would let a client work any of that out — the seed, the state of the random numbers, the
+ * object a hidden card is. Visible: everything public plus the viewer's own hand. Two games that differ only in what is
+ * hidden from a player look the same to them (test/view.test.ts plays games that way and compares).
  */
-export interface PlayerView extends Omit<GameState, 'objects' | 'zones' | 'cards' | 'pending' | 'rng' | 'opening'> {
-  viewer: PlayerId;
+export interface PlayerView extends Omit<GameState, 'objects' | 'zones' | 'cards' | 'pending' | 'rng'> {
+  viewer: PlayerId | null;
   objects: Record<ObjectId, GameObject>;
   cards: Record<string, CardDef>;
   zones: {
@@ -22,6 +26,8 @@ export interface PlayerView extends Omit<GameState, 'objects' | 'zones' | 'cards
     exile: ObjectId[];
     command: ObjectId[];
   };
+  /** Cards of a library the viewer sees where they are, from the top: revealed, or looked at (scry). */
+  tops?: Record<PlayerId, ObjectId[]>;
   /** The viewer's own pending choice in full; someone else's only as who and what kind. */
   pending: PendingChoice | { kind: PendingChoice['kind']; player: PlayerId; hidden: true } | null;
 }
@@ -33,7 +39,7 @@ function shown(p: PendingChoice): PendingChoice {
   return rest;
 }
 
-export function viewFor(g: GameState, viewer: PlayerId): PlayerView {
+export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
   const visible = new Set<ObjectId>();
   const hand: Record<PlayerId, ObjectId[] | number> = {};
   const library: Record<PlayerId, number> = {};
@@ -50,14 +56,20 @@ export function viewFor(g: GameState, viewer: PlayerId): PlayerView {
   }
   for (const id of [...g.zones.battlefield, ...g.zones.exile, ...g.zones.command]) visible.add(id);
   for (const e of g.stack) if (e.kind === 'spell') visible.add(e.object);
+  const tops: Record<PlayerId, ObjectId[]> = {};
   // CR 701.22a / CR 701.25a: a player who scries or surveils looks at those cards.
   if (g.pending && g.pending.player === viewer && (g.pending.kind === 'scry' || g.pending.kind === 'surveil')) {
     for (const id of g.pending.objects) visible.add(id);
+    const lib = g.zones.library[viewer] ?? [];
+    if (g.pending.objects.every((id, i) => lib[i] === id)) tops[viewer] = [...g.pending.objects];
   }
   // CR 401.5: "You may look at the top card of your library any time." / "Play with the top card of your library revealed."
   for (const p of g.order) {
     const top = g.zones.library[p]?.[0];
-    if (top && ((p === viewer && playerRule(g, p, 'look_at_top')) || playerRule(g, p, 'top_revealed'))) visible.add(top);
+    if (top && ((p === viewer && playerRule(g, p, 'look_at_top')) || playerRule(g, p, 'top_revealed'))) {
+      visible.add(top);
+      tops[p] ??= [top];
+    }
   }
   // A revealed hand (CR 701.20a), and cards a player chooses among.
   if (g.pending?.kind === 'choose_objects') {
@@ -73,20 +85,22 @@ export function viewFor(g: GameState, viewer: PlayerId): PlayerView {
 
   const objects: Record<ObjectId, GameObject> = {};
   const cards: Record<string, CardDef> = {};
-  for (const id of visible) {
+  // (In the order of their ids, which say nothing: not in the order of a library being searched.)
+  for (const id of [...visible].sort(byId)) {
     const o = g.objects[id];
     if (!o) continue;
     const hidden = o.hiddenFor !== undefined && o.zone === 'exile' && o.hiddenFor !== viewer;
     if (hidden || (((o.faceDown && (o.zone === 'battlefield' || o.zone === 'stack')) || (o.foretold !== undefined && o.zone === 'exile')) && (o.zone === 'exile' ? o.owner : o.controller) !== viewer)) {
       // CR 708.5: others see only a face-down card.
       const key = faceDownKey(o);
-      objects[id] = { ...structuredClone(o), card: key, face: 0 };
+      objects[id] = { ...cloneState(o), card: key, face: 0 };
       delete objects[id]!.copyOf;
       delete objects[id]!.cast;
+      delete objects[id]!.commander;
       cards[key] = faceDownDef(key)!;
       continue;
     }
-    objects[id] = structuredClone(o);
+    objects[id] = cloneState(o);
     cards[o.card] = g.cards[o.card]!;
     // A copy's characteristics come from the card it copies (CR 707.2).
     if (o.copyOf && g.cards[o.copyOf.card]) cards[o.copyOf.card] = g.cards[o.copyOf.card]!;
@@ -95,23 +109,142 @@ export function viewFor(g: GameState, viewer: PlayerId): PlayerView {
   const pending: PlayerView['pending'] = !g.pending
     ? null
     : g.pending.player === viewer
-      ? structuredClone(shown(g.pending))
+      ? inIdOrder(cloneState(shown(g.pending)))
       : { kind: g.pending.kind, player: g.pending.player, hidden: true };
 
-  const { objects: _o, zones: _z, cards: _c, pending: _p, rng: _r, opening: _op, ...rest } = g;
+  const { objects: _o, zones: _z, cards: _c, pending: _p, rng: _r, heldEvents: _h, resolving, turnLog, lastTurnLog, config, ...rest } = g;
+  /** Which cards a player drew this turn is theirs to know. */
+  const ownDraws = (log: GameState['turnLog']): GameState['turnLog'] => {
+    if (!log.drawnIds) return cloneState(log);
+    const { drawnIds, ...others } = log;
+    return { ...cloneState(others), ...(viewer && drawnIds[viewer] ? { drawnIds: { [viewer]: [...drawnIds[viewer]!] } } : {}) };
+  };
   return {
-    ...structuredClone(rest),
+    ...cloneState(rest),
+    config: { ...config, seed: 0 },
+    turnLog: ownDraws(turnLog),
+    ...(lastTurnLog ? { lastTurnLog: ownDraws(lastTurnLog) } : {}),
+    // (What the effect being carried out has worked out so far — the cards it's looking at — is the engine's own.)
+    resolving: resolving && { entry: cloneState(resolving.entry), effects: resolving.effects, index: resolving.index, memo: {}, targets: cloneState(resolving.targets), lki: { ...resolving.lki } },
     viewer,
     objects,
     cards,
     zones: {
       library,
       hand,
-      graveyard: structuredClone(g.zones.graveyard),
+      graveyard: cloneState(g.zones.graveyard),
       battlefield: [...g.zones.battlefield],
       exile: [...g.zones.exile],
       command: [...g.zones.command],
     },
+    ...(Object.keys(tops).length ? { tops } : {}),
     pending,
   };
+}
+
+const byId = (a: ObjectId, b: ObjectId): number => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+
+/** A search shows the cards that could be found, not where in the library they lie. */
+function inIdOrder(p: PendingChoice): PendingChoice {
+  return p.kind === 'search' ? { ...p, candidates: [...p.candidates].sort(byId) } : p;
+}
+
+// ---------------------------------------------------------------------------
+// What happened, as one player saw it
+// ---------------------------------------------------------------------------
+
+/** Choices everyone sees made. (The others — which cards are kept on top, put on the bottom — only that they were.) */
+const OPEN_ANSWERS: ReadonlySet<ChoiceAnswer['kind']> = new Set<ChoiceAnswer['kind']>(['mulligan', 'opening_battlefield', 'keep_tapped', 'untap_limit', 'legend_rule', 'commander_zone', 'manual_resolution', 'declare_attackers', 'declare_blockers', 'assign_combat_damage', 'trigger_targets', 'copy_targets', 'may', 'choose_option', 'pay', 'sacrifice', 'proliferate']);
+
+/** An action another player took, as this one saw it. */
+export type SeenAction = Action | { type: 'choose'; player: PlayerId; hidden: ChoiceAnswer['kind'] };
+
+export function actionFor(action: Action, viewer: PlayerId | null): SeenAction {
+  if (action.player === viewer) return action;
+  if (action.type === 'choose') return OPEN_ANSWERS.has(action.answer.kind) ? action : { type: 'choose', player: action.player, hidden: action.answer.kind };
+  return action;
+}
+
+/**
+ * The events of an action as one player saw them: a card that moved where only its owner can see it is a card, not which.
+ * `after`: the game once the action was applied. Cards shown to everyone say what they are (`cards`): the object may be out
+ * of sight again.
+ */
+export function eventsFor(after: GameState, events: readonly GameEvent[], viewer: PlayerId | null): GameEvent[] {
+  return events.map((e): GameEvent => {
+    switch (e.type) {
+      case 'drew':
+        return e.player === viewer || e.revealed ? e : { ...e, object: '' };
+      case 'moved': {
+        if (!e.hidden && seen(after, e)) return e;
+        const o = after.objects[e.object];
+        const owner = o?.owner ?? null;
+        const mine = viewer !== null && owner === viewer && (e.from === 'hand' || e.to === 'hand');
+        const lookedAt = viewer !== null && o !== undefined && ((o.zone === 'exile' && (o.hiddenFor === viewer || (o.hiddenFor === undefined && owner === viewer))) || (o.zone === 'battlefield' && o.controller === viewer));
+        return mine || lookedAt ? e : { ...e, object: '', card: '', face: 0 };
+      }
+      case 'revealed':
+      case 'milled':
+        return { ...e, cards: e.objects.map((id) => after.objects[id]?.card ?? '') };
+      case 'manual':
+        return e.player === viewer || !('object' in e.op) || !inHiddenZone(after, e.op.object) ? e : { ...e, op: { ...e.op, object: '' } };
+      default:
+        return e;
+    }
+  });
+}
+
+const inHiddenZone = (g: GameState, id: ObjectId): boolean => ['hand', 'library'].includes(g.objects[id]?.zone ?? '');
+
+// ---------------------------------------------------------------------------
+// A game state to look at, made from a view
+// ---------------------------------------------------------------------------
+
+/** The card key of a card the viewer can't see. */
+export const UNKNOWN_CARD = '?';
+const UNKNOWN: CardDef = freeze({
+  id: UNKNOWN_CARD,
+  name: 'Unknown card',
+  layout: 'normal',
+  cmc: 0,
+  colorIdentity: [],
+  faces: [{ name: 'Unknown card', manaCost: '', typeLine: '', supertypes: [], types: [], subtypes: [], oracle: '', colors: [], keywords: [], abilities: [], unparsed: [] }],
+  legal: {},
+  set: '',
+  rarity: 'token',
+  automation: 'full',
+});
+
+/**
+ * The view as a game state again, each card the viewer can't see an unknown one — so that a client can ask the engine what
+ * it asks of a whole game: an object's characteristics, what its player may do, what an action would need. It is for
+ * looking at: the game itself goes on where the whole state is.
+ */
+export function stateFromView(v: PlayerView): GameState {
+  const { viewer: _v, tops, objects: shownObjects, zones, cards, pending, ...rest } = v;
+  const objects: Record<ObjectId, GameObject> = { ...shownObjects };
+  const unknown = (owner: PlayerId, zone: 'hand' | 'library', i: number): ObjectId => {
+    const id = `?${zone}:${owner}:${i}`;
+    objects[id] = { id, card: UNKNOWN_CARD, owner, controller: owner, zone, zcc: 0, face: 0, tapped: false, sick: false, damage: 0, counters: {}, timestamp: 0 };
+    return id;
+  };
+  const library: Record<PlayerId, ObjectId[]> = {};
+  const hand: Record<PlayerId, ObjectId[]> = {};
+  for (const p of v.order) {
+    const held = zones.hand[p] ?? 0;
+    hand[p] = typeof held === 'number' ? Array.from({ length: held }, (_, i) => unknown(p, 'hand', i)) : [...held];
+    // What is seen of a library: cards on top, where they are; others (a search, cards looked at) somewhere under them.
+    const top = tops?.[p] ?? [];
+    const others = Object.values(shownObjects).filter((o) => o.zone === 'library' && o.owner === p && !top.includes(o.id)).map((o) => o.id);
+    const n = Math.max(0, (zones.library[p] ?? 0) - top.length - others.length);
+    library[p] = [...top, ...others, ...Array.from({ length: n }, (_, i) => unknown(p, 'library', i))];
+  }
+  return {
+    ...rest,
+    cards: { ...cards, [UNKNOWN_CARD]: UNKNOWN },
+    objects,
+    zones: { library, hand, graveyard: zones.graveyard, battlefield: zones.battlefield, exile: zones.exile, command: zones.command },
+    pending: pending && 'hidden' in pending ? ({ kind: pending.kind, player: pending.player } as PendingChoice) : pending,
+    rng: 0,
+  } as GameState;
 }

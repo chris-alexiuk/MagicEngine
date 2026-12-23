@@ -1,10 +1,11 @@
+import { freezeCards } from './clone.js';
 import { isDungeon } from './dungeons.js';
 import { learnCreatureTypes } from './creature-types.js';
 import type { CardDef, EffectNode } from '@mtg/schema';
 import { newTurnLog } from './conditions.js';
 import { beginTurn } from './flow.js';
 import { emptyPool } from './mana.js';
-import { nextRandom, shuffleInPlace } from './rng.js';
+import { nextRandom, rngFrom, shuffleInPlace, type Seed } from './rng.js';
 import {
   RulesError,
   type ChoiceAnswer,
@@ -29,12 +30,13 @@ export interface NewGameOptions {
   players: PlayerSetup[];
   cards: Record<string, CardDef>;
   format?: GameConfig['format'];
-  seed: number;
+  /** A number, or — for a game between players who mustn't be able to work it out — a string (rng.ts). */
+  seed: Seed;
   /** Who takes the first turn; chosen at random when omitted. */
   firstPlayer?: PlayerId;
 }
 
-export function defaultConfig(format: GameConfig['format'], playerCount: number, seed: number): GameConfig {
+export function defaultConfig(format: GameConfig['format'], playerCount: number, seed: Seed): GameConfig {
   return {
     format,
     // CR 103.4: starting life is 20; CR 903.7: 40 in Commander.
@@ -67,6 +69,8 @@ export function createGame(opts: NewGameOptions): { state: GameState; events: Ga
   // CR 309.2: dungeon cards start outside the game; the ones given are available to venture into.
   for (const [key, def] of Object.entries(opts.cards)) if (isDungeon(def)) cards[key] = def;
 
+  freezeCards(cards);
+
   const g: GameState = {
     config,
     cards,
@@ -97,7 +101,7 @@ export function createGame(opts: NewGameOptions): { state: GameState; events: Ga
     turnLog: newTurnLog(),
     winner: null,
     over: false,
-    rng: opts.seed | 0,
+    rng: rngFrom(opts.seed),
     nextId: 1,
   };
   const events: GameEvent[] = [];
@@ -117,7 +121,11 @@ export function createGame(opts: NewGameOptions): { state: GameState; events: Ga
     };
     for (const zone of ['library', 'hand', 'graveyard'] as const) g.zones[zone][p.id] = [];
     // CR 108.3: the owner of a card is the player who started the game with it in their deck.
-    for (const key of p.deck) createObject(g, key, p.id, 'library');
+    // An object's id mustn't say which card of the list it is: with a seed nobody can work out, they are made in an order
+    // of their own (a game with a number for a seed keeps the one it has always had, so that it replays).
+    const list = [...p.deck];
+    if (typeof opts.seed === 'string') shuffleInPlace(g, list);
+    for (const key of list) createObject(g, key, p.id, 'library');
     for (const key of p.commanders ?? []) {
       const id = g.zones.library[p.id]!.find((oid) => g.objects[oid]!.card === key && !g.objects[oid]!.commander);
       if (!id) throw new RulesError(`${p.name}’s commander ${key} isn’t in their deck.`);

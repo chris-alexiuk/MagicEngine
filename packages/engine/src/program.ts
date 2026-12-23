@@ -1,5 +1,5 @@
 import type { ActivatedAbility, ConditionNode, EffectNode, FaceDef, Program, TargetSpec } from '@mtg/schema';
-import { abilitiesOf, chars, keywordAbilities } from './characteristics.js';
+import { abilitiesOf, chars, keywordAbilities, onceOf } from './characteristics.js';
 import { canAutomate } from './registry.js';
 import { RulesError, type CompiledProgram, type GameObject, type GameState } from './types.js';
 
@@ -141,7 +141,11 @@ export function spellPrograms(face: FaceDef): Program[] | null {
  * order: printed ones, then those its keywords stand for (equip, cycling… compiled from
  * CR 702). Most work on the battlefield; some only from the hand (cycling, CR 702.29a).
  */
-export function activatedAbilities(g: GameState, o: GameObject): ActivatedAbility[] {
+export function activatedAbilities(g: GameState, o: GameObject): readonly ActivatedAbility[] {
+  return onceOf(g, o, 'activated', () => activatedNow(g, o));
+}
+
+function activatedNow(g: GameState, o: GameObject): ActivatedAbility[] {
   // CR 602.5: "its activated abilities can't be activated" (Arrest).
   if (o.zone === 'battlefield') {
     const rules = chars(g, o).rules;

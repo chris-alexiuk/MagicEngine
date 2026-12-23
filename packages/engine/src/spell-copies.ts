@@ -1,3 +1,4 @@
+import { cloneState } from './clone.js';
 import type { GameEvent, GameObject, GameState, ObjectId, PlayerId, StackEntry } from './types.js';
 
 /**
@@ -36,11 +37,11 @@ export function copySpell(g: GameState, entry: StackEntry & { kind: 'spell' }, c
       ...(orig.cast?.kicked ? { kicked: true as const } : {}),
       ...(orig.cast?.kicks !== undefined ? { kicks: orig.cast.kicks } : {}),
       ...(orig.cast?.kickedWith ? { kickedWith: [...orig.cast.kickedWith] } : {}),
-      ...(orig.cast?.paid ? { paid: structuredClone(orig.cast.paid) } : {}),
+      ...(orig.cast?.paid ? { paid: cloneState(orig.cast.paid) } : {}),
     },
   };
   g.objects[id] = o;
-  g.stack.push({ ...structuredClone(entry), object: id, controller });
+  g.stack.push({ ...cloneState(entry), object: id, controller });
   events.push({ type: 'copied', object: id, of: orig.id, controller });
   return id;
 }
@@ -51,7 +52,7 @@ export function copySpell(g: GameState, entry: StackEntry & { kind: 'spell' }, c
  */
 export function copyAbility(g: GameState, entry: StackEntry & { kind: 'ability' }, controller: PlayerId, events: GameEvent[]): string {
   const id = `a${g.nextId++}`;
-  g.stack.push({ ...structuredClone(entry), id, controller });
+  g.stack.push({ ...cloneState(entry), id, controller });
   events.push({ type: 'copied', object: id, of: entry.id, controller });
   return id;
 }

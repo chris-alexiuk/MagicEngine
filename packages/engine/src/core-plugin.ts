@@ -10,7 +10,7 @@ import { CARD_TYPE_PLURALS, CORE_NODES, readQuality, splitQualities, SUBTYPES } 
 import { queueAsEnters } from './as-enters.js';
 import { landsAllowed, playerRule } from './player-rules.js';
 import { applyLifeGain, lifeLoss, putPlayerCounters, replaceQuantity } from './quantities.js';
-import { abilityOfKeyword, bindQualityKeywords, chars, lkiStats, hasKeyword, hasRule, hasType, matchesFilter, power, toughness, objectAbilities, colorsAmong, isKeywordCounter } from './characteristics.js';
+import { abilityOfKeyword, bindQualityKeywords, chars, lkiStats, hasKeyword, hasRule, hasType, matchesFilter, power, toughness, objectAbilities, colorsAmong, isKeywordCounter, staticsOf } from './characteristics.js';
 import { damageBeforeExcess, dealDamage } from './combat.js';
 import { evalCondition } from './conditions.js';
 import { applyControlEffects } from './control.js';
@@ -31,7 +31,7 @@ import { amountOf, apnap, bindFilter, lastKnownSpell, movedThisWay, PERMANENT_CA
 import { nextRandom, shuffleInPlace } from './rng.js';
 import { RulesError, type AttackTarget, type ChoiceAnswer, type DamageRecipient, type GameEvent, type GameObject, type GameState, type ManaColor, type ObjectId, type ObjectRef, type PlayerId, type StackEntry, type Target, type TargetRef, type TriggerInfo } from './types.js';
 import { cantLose, cantWin, playerLoses } from './flow.js';
-import { battlefieldZcc, discardCard, drawCard, faceOf, livePlayers, manaValueOf, meldCards, meldPartners, moveObject, moveTogether, nameOf, nextPlayer, setTapped, zoneList, abilitySources, pairedPartner, type PlannedMove } from './zones.js';
+import { addCard, battlefieldZcc, discardCard, drawCard, faceOf, livePlayers, manaValueOf, meldCards, meldPartners, moveObject, moveTogether, nameOf, nextPlayer, setTapped, zoneList, abilitySources, pairedPartner, type PlannedMove } from './zones.js';
 import { castableCard, castDuringResolution } from './actions.js';
 import { attacksBy, castMatches, casts, putIntoGraveyard, tokensCreated } from './history.js';
 
@@ -1418,7 +1418,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
         abilities: [{ kind: 'activated', text: '{2}: Transform this token.', cost: { mana: '{2}' }, effects: [{ type: 'transform', what: { ref: 'self' } }] } as AbilityNode],
       };
       const back: FaceDef = { name: 'Phyrexian Token', manaCost: '', typeLine: 'Token Artifact Creature — Phyrexian', supertypes: [], types: ['Artifact', 'Creature'], subtypes: ['Phyrexian'], oracle: '', colors: [], keywords: [], abilities: [], unparsed: [], power: '0', toughness: '0' };
-      g.cards[key] = { id: key, name: 'Incubator', layout: 'transform', cmc: 0, colorIdentity: [], faces: [front, back], legal: {}, set: '', rarity: 'token', automation: 'full' };
+      addCard(g, key, { id: key, name: 'Incubator', layout: 'transform', cmc: 0, colorIdentity: [], faces: [front, back], legal: {}, set: '', rarity: 'token', automation: 'full' });
     }
     const who = node.who ? refPlayers(ctx, ref(node, 'who')) : [ctx.controller];
     for (const p of who) {
@@ -5343,14 +5343,10 @@ function uncounterable(g: GameState, spell: GameObject): boolean {
   if (spell.cast?.uncounterable) return true;
   // Veil of Summer: "Spells you control can't be countered this turn."
   if ((g.playerEffects ?? []).some((e) => e.player === spell.controller && e.rule === 'spells_uncounterable' && e.lastTurn >= g.turn && (!e.filter || matchesFilter(g, spell, e.filter, { controller: spell.controller, anyZone: true })))) return true;
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id]!;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || a.effect.type !== 'uncounterable') continue;
-      // "Spells you control can't be countered" — unless it's everyone's ("Spells can't be countered").
-      if (src.controller !== spell.controller && !a.effect.anyone) continue;
-      if (matchesFilter(g, spell, { ...((a.effect.filter ?? {}) as ObjectFilter), zone: 'stack' }, { controller: src.controller, source: src })) return true;
-    }
+  for (const [src, a] of staticsOf(g, 'uncounterable')) {
+    // "Spells you control can't be countered" — unless it's everyone's ("Spells can't be countered").
+    if (src.controller !== spell.controller && !a.effect.anyone) continue;
+    if (matchesFilter(g, spell, { ...((a.effect.filter ?? {}) as ObjectFilter), zone: 'stack' }, { controller: src.controller, source: src })) return true;
   }
   return false;
 }

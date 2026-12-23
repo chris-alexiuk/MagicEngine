@@ -1,3 +1,4 @@
+import { freeze } from './clone.js';
 import { isRoom, roomFace } from './rooms.js';
 import { faceDownFace } from './face-down.js';
 import type { CardDef, CastOptionNode, FaceDef, ObjectFilter } from '@mtg/schema';
@@ -99,6 +100,11 @@ export function bestowedFace(face: FaceDef): FaceDef {
     BESTOWED.set(face, out);
   }
   return out;
+}
+
+/** Adds a definition to the game (a token, a copy with changes, an emblem). The table is replaced, never changed: other states share it. */
+export function addCard(g: GameState, key: string, def: CardDef): void {
+  g.cards = { ...g.cards, [key]: freeze(def) };
 }
 
 /**

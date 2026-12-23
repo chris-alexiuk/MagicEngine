@@ -1,5 +1,5 @@
 import { apply, blockDeclarationProblem, relatedPick, type ChoiceAnswer, type GameState, type PendingChoice, type PlayerId, type Target, type TargetPrompt } from '@mtg/engine';
-import { liveCandidates } from './pick';
+import { liveCandidates } from './targets.js';
 
 /**
  * The practice dummy in a solo playtest: a seat that never acts. It keeps its opening hand, passes priority, and

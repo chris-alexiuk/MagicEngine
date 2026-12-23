@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { compileCards, type ScryfallCard } from '@mtg/compiler';
 import type { CardDef } from '@mtg/schema';
 import { apply, type Action, type GameState } from '@mtg/engine';
-import { dummyAnswer } from './dummy';
+import { dummyAnswer } from '@mtg/host';
 import { dummySeat, newGame, type GameSetup } from './session';
 
 /**

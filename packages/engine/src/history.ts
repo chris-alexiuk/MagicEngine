@@ -1,3 +1,4 @@
+import { cloneState } from './clone.js';
 import { HAPPENED_FILTER, type Color, type HappeningKind, type KeywordInstance, type ObjectFilter } from '@mtg/schema';
 import { chars, creatureTypesOf, matchesFilter, type Characteristics, type FilterContext } from './characteristics.js';
 import type { AttackTarget, DamageRecipient, GameEvent, GameObject, GameState, ObjectId, PlayerId, StackEntry, ZoneName } from './types.js';
@@ -129,7 +130,10 @@ function entries(g: GameState, events: GameEvent[]): Happening[] {
       case 'moved':
         if (seen(g, e)) list.push({ e, was: wasOf(g, e) });
         // A card exiled face down: that a card was exiled, and whose — not which, nor what kind.
-        else if (e.to === 'exile') list.push({ e: { ...e, card: '', face: 0 }, was: { ...wasOf(g, e), types: [], subtypes: [], supertypes: [], printed: [] } });
+        else {
+          e.hidden = true;
+          if (e.to === 'exile') list.push({ e: { type: 'moved', object: e.object, from: e.from, to: e.to, controller: e.controller, card: '', face: 0, ...(e.token ? { token: true as const } : {}), ...(e.counters ? { counters: e.counters } : {}), ...(e.by ? { by: e.by } : {}), ...(e.meldPart ? { meldPart: true as const } : {}) }, was: { ...wasOf(g, e), types: [], subtypes: [], supertypes: [], printed: [] } });
+        }
         break;
       case 'created':
       case 'sacrificed':
@@ -199,8 +203,8 @@ function asCast(g: GameState, e: Extract<GameEvent, { type: 'cast' }>): { was: W
       mv: manaValueOf(g, o),
       ...(o.cast?.from ? { from: o.cast.from } : {}),
       ...(o.cast?.paid?.includes('warp') ? { warped: true as const } : {}),
-      ...(o.faceDown ? {} : { object: structuredClone(o) }),
-      ...(entry ? { entry: structuredClone(entry) } : {}),
+      ...(o.faceDown ? {} : { object: cloneState(o) }),
+      ...(entry ? { entry: cloneState(entry) } : {}),
     },
   };
 }
@@ -212,7 +216,7 @@ const HIDDEN_ZONES: readonly ZoneName[] = ['hand', 'library'];
  * Whether all players saw which card moved: it left a zone where cards are seen, or arrived face up in one.
  * (CR 708.9: a face-down permanent that leaves the battlefield is revealed.)
  */
-function seen(g: GameState, e: Extract<GameEvent, { type: 'moved' }>): boolean {
+export function seen(g: GameState, e: Extract<GameEvent, { type: 'moved' }>): boolean {
   if (SEEN_ZONES.includes(e.from)) return true;
   const o = g.objects[e.object];
   // Face down where it now is (CR 708.2), or exiled so that only one player may look at it.

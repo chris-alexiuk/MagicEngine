@@ -1,6 +1,6 @@
 import { isRingBearer } from './ring.js';
 import type { AttackTaxNode, DamageFilter, ObjectFilter, StaticAbility } from '@mtg/schema';
-import { abilitiesOf, canUseTapAbilities, chars, hasKeyword, hasProtectionFrom, hasRule, hasType, matchesFilter, objectAbilities, power, staticConditionHolds, toughness } from './characteristics.js';
+import { abilitiesOf, canUseTapAbilities, chars, hasKeyword, hasProtectionFrom, hasRule, hasType, matchesFilter, objectAbilities, power, staticConditionHolds, toughness, staticsOf } from './characteristics.js';
 import { fitsDamage, type DamageAbout } from './damage-filter.js';
 import { attacksBy } from './history.js';
 import { payDuringResolution } from './payment.js';
@@ -187,15 +187,11 @@ function otherRestriction(g: GameState, o: GameObject, target: AttackTarget): st
     if (attacksBy(g, o).some((a) => a.target.kind === 'player' && a.target.player === target.player)) return `${nameOf(g, o)} can’t attack a player it has already attacked this turn.`;
   }
   // Sandwurm Convergence: "Creatures with flying can't attack you or planeswalkers you control." (CR 508.1c)
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id]!;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'attack_tax') continue;
-      const e = (a as StaticAbility).effect as AttackTaxNode;
-      if (!e.banned || !staticConditionHolds(g, e, src)) continue;
-      const at = target.kind === 'player' ? target.player === src.controller : Boolean(e.planeswalkers) && g.objects[target.object]?.controller === src.controller;
-      if (at && (!e.filter || matchesFilter(g, o, e.filter, { controller: src.controller, source: src }))) return `${nameOf(g, o)} can’t attack ${g.players[src.controller]?.name ?? src.controller}${e.planeswalkers ? ' or their planeswalkers' : ''}.`;
-    }
+  for (const [src, a] of staticsOf(g, 'attack_tax')) {
+    const e = a.effect as AttackTaxNode;
+    if (!e.banned || !staticConditionHolds(g, e, src)) continue;
+    const at = target.kind === 'player' ? target.player === src.controller : Boolean(e.planeswalkers) && g.objects[target.object]?.controller === src.controller;
+    if (at && (!e.filter || matchesFilter(g, o, e.filter, { controller: src.controller, source: src }))) return `${nameOf(g, o)} can’t attack ${g.players[src.controller]?.name ?? src.controller}${e.planeswalkers ? ' or their planeswalkers' : ''}.`;
   }
   for (const r of chars(g, o).combat) {
     // Promise of Loyalty: "can't attack you or planeswalkers you control" (CR 508.1c).
@@ -228,20 +224,16 @@ const sameTarget = (a: AttackTarget, b: AttackTarget) =>
 export function blockTax(g: GameState, blockers: readonly ObjectId[]): string {
   let out = '';
   const each = [...new Set(blockers)];
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id]!;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'attack_tax') continue;
-      const e = (a as StaticAbility).effect as AttackTaxNode;
-      if (!(e.blocks || e.alsoBlocks) || !staticConditionHolds(g, e, src)) continue;
-      const cost = taxCost(g, e, src);
-      if (cost === null) continue;
-      const subject = e.subject ? taxSubject(g, e, src) : undefined;
-      for (const b of each) {
-        const o = g.objects[b];
-        if (subject !== undefined && b !== subject) continue;
-        if (o && (!e.filter || matchesFilter(g, o, e.filter, { controller: src.controller, source: src }))) out += cost;
-      }
+  for (const [src, a] of staticsOf(g, 'attack_tax')) {
+    const e = a.effect as AttackTaxNode;
+    if (!(e.blocks || e.alsoBlocks) || !staticConditionHolds(g, e, src)) continue;
+    const cost = taxCost(g, e, src);
+    if (cost === null) continue;
+    const subject = e.subject ? taxSubject(g, e, src) : undefined;
+    for (const b of each) {
+      const o = g.objects[b];
+      if (subject !== undefined && b !== subject) continue;
+      if (o && (!e.filter || matchesFilter(g, o, e.filter, { controller: src.controller, source: src }))) out += cost;
     }
   }
   return out;
@@ -263,27 +255,23 @@ function taxSubject(g: GameState, e: AttackTaxNode, src: GameObject): ObjectId |
 
 export function attackTax(g: GameState, attacks: readonly { attacker: ObjectId; target: AttackTarget }[]): string {
   let out = '';
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id]!;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'attack_tax') continue;
-      const e = (a as StaticAbility).effect as AttackTaxNode;
-      if (e.banned || e.blocks || !staticConditionHolds(g, e, src)) continue;
-      // Sphere of Safety: {X} each, X counted now.
-      const cost = taxCost(g, e, src);
-      if (cost === null) continue;
-      // Brainwash, Phyrexian Marauder: only that creature, whoever it attacks.
-      if (e.subject) {
-        const subject = taxSubject(g, e, src);
-        if (subject && attacks.some((x) => x.attacker === subject)) out += cost;
-        continue;
-      }
-      for (const { attacker, target } of attacks) {
-        const at = target.kind === 'player' ? target.player === src.controller : Boolean(e.planeswalkers) && g.objects[target.object]?.controller === src.controller;
-        const o = g.objects[attacker];
-        if (!at || !o || (e.filter && !matchesFilter(g, o, e.filter, { controller: src.controller, source: src }))) continue;
-        out += cost;
-      }
+  for (const [src, a] of staticsOf(g, 'attack_tax')) {
+    const e = a.effect as AttackTaxNode;
+    if (e.banned || e.blocks || !staticConditionHolds(g, e, src)) continue;
+    // Sphere of Safety: {X} each, X counted now.
+    const cost = taxCost(g, e, src);
+    if (cost === null) continue;
+    // Brainwash, Phyrexian Marauder: only that creature, whoever it attacks.
+    if (e.subject) {
+      const subject = taxSubject(g, e, src);
+      if (subject && attacks.some((x) => x.attacker === subject)) out += cost;
+      continue;
+    }
+    for (const { attacker, target } of attacks) {
+      const at = target.kind === 'player' ? target.player === src.controller : Boolean(e.planeswalkers) && g.objects[target.object]?.controller === src.controller;
+      const o = g.objects[attacker];
+      if (!at || !o || (e.filter && !matchesFilter(g, o, e.filter, { controller: src.controller, source: src }))) continue;
+      out += cost;
     }
   }
   return out;

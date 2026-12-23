@@ -4,7 +4,7 @@ import { playerRule } from './player-rules.js';
 import type { AddManaEffect, Amount, ConditionNode, Cost, EffectNode, ObjectFilter, Ref, TriggeredAbility } from '@mtg/schema';
 import { amountOf } from './resolve.js';
 import { planManaOnly, settlePhyrexian, type PlannedActivation } from './autotap.js';
-import { abilityOfKeyword, canActivateTapAbilities, hasRule, hasType, isPermanentCard, lkiStats, manaAbilities, manaMultiplier, matchesFilter, objectAbilities, power, toughness } from './characteristics.js';
+import { abilityOfKeyword, canActivateTapAbilities, hasRule, hasType, isPermanentCard, lkiStats, manaAbilities, manaMultiplier, matchesFilter, objectAbilities, power, toughness, staticsOf, withStableChars } from './characteristics.js';
 import { anyColorChoices, parseManaCost, payFromPool, shortfall, type ManaCost } from './mana.js';
 import { canPayMana, OTHER_PURPOSE, payMana, spendablePool, type ManaPurpose } from './spending.js';
 import { runEffect } from './registry.js';
@@ -168,21 +168,17 @@ export function lifeCost(g: GameState, player: PlayerId, source: GameObject, c: 
  */
 export function abilityCostReductions(g: GameState, o: GameObject, ability: { cost: Cost; text?: string; mana?: boolean }, mana: ManaCost, player: PlayerId): void {
   if (ability.cost.loyalty !== undefined) return;
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id]!;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || a.effect.type !== 'ability_cost_reduction') continue;
-      // Zirda: "Abilities you activate that aren't mana abilities …"
-      if (a.effect.byYou ? player !== src.controller : !matchesFilter(g, o, a.effect.filter as ObjectFilter, { controller: src.controller, source: src })) continue;
-      if (a.effect.byYou && ability.mana) continue;
-      // Fighter Class: "Equip abilities you activate …" (CR 702.6a); Silver-Fur Master: "Ninjutsu abilities …";
-      // Fluctuator: "Cycling abilities …" — the abilities of that keyword.
-      if (typeof a.effect.keyword === 'string' && !abilityOfKeyword(ability.text, a.effect.keyword)) continue;
-      const others = Object.values(mana.specific).reduce((s, v) => s + (v ?? 0), 0) + mana.hybrid.length + mana.phyrexian.length + mana.x;
-      if (mana.generic + others === 0) continue;
-      const floor = a.effect.minOne && others === 0 ? 1 : 0;
-      mana.generic = Math.max(floor, mana.generic - Number(a.effect.amount ?? 0));
-    }
+  for (const [src, a] of staticsOf(g, 'ability_cost_reduction')) {
+    // Zirda: "Abilities you activate that aren't mana abilities …"
+    if (a.effect.byYou ? player !== src.controller : !matchesFilter(g, o, a.effect.filter as ObjectFilter, { controller: src.controller, source: src })) continue;
+    if (a.effect.byYou && ability.mana) continue;
+    // Fighter Class: "Equip abilities you activate …" (CR 702.6a); Silver-Fur Master: "Ninjutsu abilities …";
+    // Fluctuator: "Cycling abilities …" — the abilities of that keyword.
+    if (typeof a.effect.keyword === 'string' && !abilityOfKeyword(ability.text, a.effect.keyword)) continue;
+    const others = Object.values(mana.specific).reduce((s, v) => s + (v ?? 0), 0) + mana.hybrid.length + mana.phyrexian.length + mana.x;
+    if (mana.generic + others === 0) continue;
+    const floor = a.effect.minOne && others === 0 ? 1 : 0;
+    mana.generic = Math.max(floor, mana.generic - Number(a.effect.amount ?? 0));
   }
 }
 
@@ -792,7 +788,7 @@ export function runManaAbility(
   /** Tap other sources for the ability's own mana cost (a Signet's {1}) where the pool doesn't cover it. */
   tapForCost = false,
 ): void {
-  const { o, ability, onceKey, used, manaCost, payment } = manaAbilityWay(g, player, id, index, costChoices, tapForCost);
+  const { o, ability, onceKey, used, manaCost, payment } = withStableChars(g, () => manaAbilityWay(g, player, id, index, costChoices, tapForCost));
   if (ability.oncePerTurn) (o.activatedTurn ??= {})[onceKey] = g.turn;
   if (ability.maxPerTurn) (o.activations ??= {})[onceKey] = { turn: g.turn, n: used + 1 };
   runPayment(g, player, payment, events);

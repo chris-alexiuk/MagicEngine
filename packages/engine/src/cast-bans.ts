@@ -1,5 +1,5 @@
 import type { CastProhibitionNode, FaceDef, ObjectFilter, StaticAbility } from '@mtg/schema';
-import { matchesFilter, objectAbilities, staticConditionHolds } from './characteristics.js';
+import { matchesFilter, objectAbilities, staticConditionHolds, staticsOf } from './characteristics.js';
 import { castMatches, casts } from './history.js';
 import type { GameObject, GameState, PlayerId } from './types.js';
 import { abilitySources, nameOf } from './zones.js';
@@ -39,26 +39,22 @@ export function castProhibition(g: GameState, player: PlayerId, face: FaceDef, s
     if (ban.fromZones && !ban.fromZones.includes(spell.zone)) continue;
     if (matches(ban.filter, ban.controller, null)) return `${face.name} can't be cast: ${g.players[player]?.name ?? player} can't cast ${ban.filter ? 'spells like it' : 'spells'} now.`;
   }
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'cast_prohibition') continue;
-      const e = (a as StaticAbility).effect as CastProhibitionNode;
-      if (e.activateOnly) continue;
-      if (!bans(g, e, source, player) || !staticConditionHolds(g, e, source)) continue;
-      if (e.during === 'your_turn' && g.active !== source.controller) continue;
-      if (e.during === 'combat' && !COMBAT_STEPS.includes(g.step)) continue;
-      if (e.during === 'others_turns' && g.active === player) continue;
-      if (e.fromZones && !(e.fromZones as string[]).includes(spell.zone)) continue;
-      if (!matches(e.filter, source.controller, source)) continue;
-      if (e.maxPerTurn !== undefined) {
-        // Rule of Law: the spells of that kind the player has cast this turn, as they were cast — a copy that was cast
-        // is one of them, gone though it is.
-        const cast = casts(g).filter((c) => c.player === player && castMatches(g, c, e.filter, { controller: source.controller, source })).length;
-        if (cast < e.maxPerTurn) continue;
-      }
-      return `${face.name} can't be cast (${nameOf(g, source)}).`;
+  for (const [source, a] of staticsOf(g, 'cast_prohibition')) {
+    const e = a.effect as CastProhibitionNode;
+    if (e.activateOnly) continue;
+    if (!bans(g, e, source, player) || !staticConditionHolds(g, e, source)) continue;
+    if (e.during === 'your_turn' && g.active !== source.controller) continue;
+    if (e.during === 'combat' && !COMBAT_STEPS.includes(g.step)) continue;
+    if (e.during === 'others_turns' && g.active === player) continue;
+    if (e.fromZones && !(e.fromZones as string[]).includes(spell.zone)) continue;
+    if (!matches(e.filter, source.controller, source)) continue;
+    if (e.maxPerTurn !== undefined) {
+      // Rule of Law: the spells of that kind the player has cast this turn, as they were cast — a copy that was cast
+      // is one of them, gone though it is.
+      const cast = casts(g).filter((c) => c.player === player && castMatches(g, c, e.filter, { controller: source.controller, source })).length;
+      if (cast < e.maxPerTurn) continue;
     }
+    return `${face.name} can't be cast (${nameOf(g, source)}).`;
   }
   return null;
 }
@@ -69,11 +65,7 @@ function anyProhibitions(g: GameState): boolean {
   const key = `${g.clock}|${g.nextId}|${g.zones.battlefield.length}|${g.castBans?.length ?? 0}|${g.turn}`;
   if (memo?.g === g && memo.key === key) return memo.v;
   let v = Boolean(g.castBans?.some((b) => b.lastTurn >= g.turn));
-  for (const id of abilitySources(g)) {
-    if (v) break;
-    const o = g.objects[id];
-    if (o) v = objectAbilities(g, o).some((a) => a.kind === 'static' && (a as StaticAbility).effect.type === 'cast_prohibition');
-  }
+  v ||= staticsOf(g, 'cast_prohibition').length > 0;
   memo = { g, key, v };
   return v;
 }
@@ -86,18 +78,14 @@ export function activationProhibited(g: GameState, player: PlayerId, source: Gam
   if (!anyProhibitions(g)) return false;
   // Abeyance: "Until end of turn, … that player can't activate abilities that aren't mana abilities."
   if (!mana && (g.castBans ?? []).some((b) => b.activateNonMana && b.lastTurn >= g.turn && b.players.includes(player))) return true;
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id]!;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'cast_prohibition') continue;
-      const e = (a as StaticAbility).effect as CastProhibitionNode;
-      if (!e.activate || e.activate.loyalty || (mana && e.activate.nonMana)) continue;
-      if (!bans(g, e, src, player) || !staticConditionHolds(g, e, src)) continue;
-      if (e.during === 'your_turn' && g.active !== src.controller) continue;
-      if (e.during === 'combat' && !COMBAT_STEPS.includes(g.step)) continue;
-      if (e.activate.filter && !matchesFilter(g, source, e.activate.filter, { controller: src.controller, source: src, anyZone: true })) continue;
-      return true;
-    }
+  for (const [src, a] of staticsOf(g, 'cast_prohibition')) {
+    const e = a.effect as CastProhibitionNode;
+    if (!e.activate || e.activate.loyalty || (mana && e.activate.nonMana)) continue;
+    if (!bans(g, e, src, player) || !staticConditionHolds(g, e, src)) continue;
+    if (e.during === 'your_turn' && g.active !== src.controller) continue;
+    if (e.during === 'combat' && !COMBAT_STEPS.includes(g.step)) continue;
+    if (e.activate.filter && !matchesFilter(g, source, e.activate.filter, { controller: src.controller, source: src, anyZone: true })) continue;
+    return true;
   }
   return false;
 }
@@ -105,15 +93,11 @@ export function activationProhibited(g: GameState, player: PlayerId, source: Gam
 /** The Immortal Sun: "Players can't activate planeswalkers' loyalty abilities." */
 export function loyaltyProhibited(g: GameState, player: PlayerId, source: GameObject): boolean {
   if (!anyProhibitions(g)) return false;
-  for (const id of abilitySources(g)) {
-    const src = g.objects[id]!;
-    for (const a of objectAbilities(g, src)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'cast_prohibition') continue;
-      const e = (a as StaticAbility).effect as CastProhibitionNode;
-      if (!e.activate?.loyalty || !bans(g, e, src, player) || !staticConditionHolds(g, e, src)) continue;
-      if (e.activate.filter && !matchesFilter(g, source, e.activate.filter, { controller: src.controller, source: src, anyZone: true })) continue;
-      return true;
-    }
+  for (const [src, a] of staticsOf(g, 'cast_prohibition')) {
+    const e = a.effect as CastProhibitionNode;
+    if (!e.activate?.loyalty || !bans(g, e, src, player) || !staticConditionHolds(g, e, src)) continue;
+    if (e.activate.filter && !matchesFilter(g, source, e.activate.filter, { controller: src.controller, source: src, anyZone: true })) continue;
+    return true;
   }
   return false;
 }

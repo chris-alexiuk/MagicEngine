@@ -1,0 +1,252 @@
+import { describe, expect, it } from 'vitest';
+import { apply, legalActions, stateFromView, UNKNOWN_CARD, type Action, type PlayerId } from '@mtg/engine';
+import { CARDS, give, makeCard } from '../../engine/test/helpers.js';
+import { createBot } from '../../engine/scripts/lib/bot.js';
+import { LoopWatch, Match, type MatchOptions, type MatchSetup } from '../src/index.js';
+
+const basalt = makeCard({ name: 'Basalt', type_line: 'Artifact', mana_cost: '{3}', oracle_text: "Basalt doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap Basalt." });
+const maker = makeCard({ name: 'Maker', type_line: 'Artifact', mana_cost: '{1}', oracle_text: '{0}: Create a 1/1 red Goblin creature token.\nSacrifice a creature: Each opponent loses 1 life.' });
+const kinnan = makeCard({ name: 'Kinnan, Bonder Prodigy', type_line: 'Legendary Creature — Human Druid', mana_cost: '{G}{U}', cmc: 2, power: '2', toughness: '2', oracle_text: 'Whenever you tap a nonland permanent for mana, add one mana of any type that permanent produced.' });
+const cards = { ...CARDS, Basalt: basalt, Maker: maker, 'Kinnan, Bonder Prodigy': kinnan };
+const deck = [...Array.from({ length: 24 }, () => 'Forest'), ...Array.from({ length: 8 }, () => 'Llanowar Elves'), ...Array.from({ length: 8 }, () => 'Grizzly Bears'), 'Basalt', 'Maker', 'Kinnan, Bonder Prodigy'];
+const setup = (seed: number | string = 7, seats = 4): MatchSetup => ({ seed, format: 'constructed', seats: ['a', 'b', 'c', 'd'].slice(0, seats).map((id) => ({ id, name: id.toUpperCase(), deck })) });
+
+/** Dice of its own, so that two players' programs with the same seed do the same. */
+function dice(seed: number): () => number {
+  let s = seed;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), s | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function play(m: Match, actions: number, seed = 1): void {
+  const rnd = dice(seed);
+  const bot = createBot({ rnd });
+  for (let i = 0; i < actions && !m.over; i++) {
+    const a = bot.answerFor(m.state);
+    let action: Action;
+    if (a) action = { type: 'choose', ...a } as Action;
+    else {
+      const list = m.legal(m.decider!);
+      action = list[Math.floor(rnd() * list.length)]!;
+    }
+    const r = m.act(action.player, action);
+    if (!r.ok) throw new Error(r.error);
+  }
+}
+
+const keepAll = (m: Match): Match => {
+  while (m.state.pending?.kind === 'mulligan') m.act(m.state.pending.player, { type: 'choose', player: m.state.pending.player, answer: { kind: 'mulligan', keep: true } });
+  return m;
+};
+/** Everyone passes until `seat` has priority in their main phase. */
+function toMain(m: Match, seat: PlayerId): void {
+  for (let i = 0; i < 400; i++) {
+    const g = m.state;
+    if (g.priority === seat && g.active === seat && g.step === 'main1' && !g.pending) return;
+    const p = g.pending;
+    if (p?.kind === 'declare_attackers') m.act(p.player, { type: 'choose', player: p.player, answer: { kind: 'declare_attackers', attacks: [] } });
+    else if (p?.kind === 'discard_to_hand_size') m.act(p.player, { type: 'choose', player: p.player, answer: { kind: p.kind, objects: g.zones.hand[p.player]!.slice(0, p.count) } });
+    else m.act(g.priority!, { type: 'pass', player: g.priority! });
+  }
+  throw new Error('never got there');
+}
+const opts: MatchOptions = { cards };
+
+describe('a match', () => {
+  it('is its setup and its log: played again, it comes out the same', () => {
+    const m = new Match(setup(), opts);
+    play(m, 600);
+    expect(m.log.length).toBe(600);
+    expect(Match.replay(setup(), opts, m.log).digest()).toBe(m.digest());
+  });
+
+  it('comes out the same whether states are copied or changed in place, refusals included', () => {
+    const slow = new Match(setup(), opts);
+    const fast = new Match(setup(), { ...opts, fast: true });
+    for (let k = 0; k < 6; k++) {
+      play(slow, 97, k);
+      play(fast, 97, k);
+      // An action that can't be taken: refused by both, and nothing has changed.
+      const seat = slow.decider!;
+      const bad: Action = { type: 'cast', player: seat, object: slow.state.zones.library[seat]![0]! };
+      expect([slow.act(seat, bad).ok, fast.act(seat, bad).ok]).toEqual([false, false]);
+      expect(fast.digest()).toBe(slow.digest());
+    }
+  });
+
+  it('takes an action only from the seat it belongs to, and by-hand changes only where they are allowed', () => {
+    const m = keepAll(new Match(setup(), opts));
+    const p = m.decider!;
+    const other = m.state.order.find((x) => x !== p)!;
+    expect(m.act(other, { type: 'pass', player: p })).toMatchObject({ ok: false });
+    expect(m.act(p, { type: 'manual', player: p, op: { kind: 'life', target: p, delta: 100 } })).toMatchObject({ ok: false });
+    expect(m.log.filter((a) => a.type !== 'choose')).toEqual([]);
+    const casual = keepAll(new Match(setup(), { ...opts, manual: true }));
+    expect(casual.act(p, { type: 'manual', player: p, op: { kind: 'life', target: p, delta: 1 } })).toMatchObject({ ok: true });
+  });
+
+  it('is unmoved by nonsense', () => {
+    const m = keepAll(new Match(setup(), opts));
+    const p = m.decider!;
+    const before = m.digest();
+    const nonsense = [{}, { type: 'cast' }, { type: 'choose', answer: null }, { type: 'activate', object: 'o1', ability: 1e9 }, { type: 'cast', object: '__proto__' }, { type: 'play_land', object: { toString: 1 } }, { type: 'cast', object: 'o3', targets: 'x', x: -5 }, { type: 'activate_mana', object: null, ability: -1 }];
+    for (const x of nonsense) expect(m.act(p, { ...x, player: p } as unknown as Action).ok).toBe(false);
+    expect(m.digest()).toBe(before);
+  });
+
+  it('forks: what happens in a copy doesn’t happen here', () => {
+    const m = new Match(setup(), { ...opts, fast: true });
+    play(m, 200);
+    const before = m.digest();
+    const f = m.fork();
+    play(f, 200, 5);
+    expect(m.digest()).toBe(before);
+    expect(f.log.length).toBe(400);
+    expect(Match.replay(setup(), opts, f.log).digest()).toBe(f.digest());
+  });
+
+  it('is given up as a draw when a turn doesn’t end', () => {
+    const m = keepAll(new Match(setup(), { ...opts, turnLimit: 50 }));
+    const p = m.decider!;
+    const maker = give(m.state, p, 'Maker', 'battlefield');
+    for (let i = 0; i < 80 && !m.over; i++) {
+      const seat = m.decider!;
+      m.act(seat, seat === p ? { type: 'activate', player: p, object: maker, ability: 0 } : { type: 'pass', player: seat });
+    }
+    expect(m.result).toEqual({ winner: null, by: 'stalled' });
+    expect(m.act(p, { type: 'pass', player: p })).toEqual({ ok: false, error: 'The game is over.' });
+  });
+});
+
+describe('what a seat is told', () => {
+  it('has the engine offer it the same actions from its own view as from the whole game', () => {
+    const m = new Match(setup('a seed nobody knows'), opts);
+    let compared = 0;
+    for (let k = 0; k < 60; k++) {
+      play(m, 11, k);
+      if (m.over) break;
+      const seat = m.decider!;
+      const g = stateFromView(m.view(seat));
+      expect(legalActions(g, seat)).toEqual(legalActions(m.state, seat));
+      for (const p of m.state.order) if (p !== seat) expect(g.zones.hand[p]!.every((id) => g.objects[id]!.card === UNKNOWN_CARD)).toBe(true);
+      if (!g.pending) compared++;
+    }
+    expect(compared).toBeGreaterThan(20);
+  });
+
+  it('says that a card was drawn, and to its owner which', () => {
+    const m = keepAll(new Match(setup(), opts));
+    const p = m.decider!;
+    const other = m.state.order.find((x) => x !== p)!;
+    let drew = false;
+    for (let i = 0; i < 60 && !drew; i++) {
+      const seat = m.decider!;
+      const action: Action = { type: 'pass', player: seat };
+      const r = m.act(seat, action);
+      if (!r.ok) break;
+      const card = r.events.find((e) => e.type === 'drew' && e.player === p);
+      if (!card || card.type !== 'drew') continue;
+      drew = true;
+      expect(JSON.stringify(m.seen(action, r.events, p).events)).toContain(card.object);
+      expect(JSON.stringify(m.seen(action, r.events, other).events)).not.toContain(card.object);
+      expect(JSON.stringify(m.seen(action, r.events, null).events)).not.toContain(card.object);
+    }
+    expect(drew).toBe(true);
+  });
+
+  it('never gives the seed, nor ids that follow the deck list', () => {
+    const m = new Match(setup('5f3a9c0e5f3a9c0e5f3a9c0e5f3a9c0e'), opts);
+    expect(JSON.stringify(m.view('a'))).not.toContain('5f3a9c0e');
+    const ids = Object.values(m.state.objects).filter((o) => o.owner === 'a').sort((x, y) => Number(x.id.slice(1)) - Number(y.id.slice(1)));
+    expect(ids.map((o) => o.card)).not.toEqual(deck);
+    expect(ids.map((o) => o.card).sort()).toEqual([...deck].sort());
+  });
+});
+
+describe('repeating a loop', () => {
+  /** The player does `round` as often as it takes for the watch to see it. */
+  function twice(m: Match, watch: LoopWatch, round: () => Action[]): void {
+    for (let i = 0; i < 2; i++) {
+      for (const a of round()) {
+        watch.note(m.state, a);
+        const r = m.act(a.player, a);
+        if (!r.ok) throw new Error(`${JSON.stringify(a)}: ${r.error}`);
+      }
+    }
+  }
+
+  it('makes the mana it should: Kinnan with Basalt, one more each time round', () => {
+    const m = keepAll(new Match(setup(), { ...opts, fast: true }));
+    const p = m.decider!;
+    toMain(m, p);
+    give(m.state, p, 'Kinnan, Bonder Prodigy', 'battlefield');
+    const rock = give(m.state, p, 'Basalt', 'battlefield');
+    const watch = new LoopWatch();
+    const passes = () => m.state.order.map((_, i) => ({ type: 'pass' as const, player: m.state.order[(m.state.order.indexOf(p) + i) % 4]! }));
+    twice(m, watch, () => [{ type: 'activate_mana', player: p, object: rock, ability: 0, bonus: ['C'] }, { type: 'activate', player: p, object: rock, ability: 0 }, ...passes()]);
+    expect(watch.repeats(p)).toBe(6);
+    expect(watch.repeats(m.state.order.find((x) => x !== p)!)).toBe(0);
+    const before = m.state.players[p]!.pool.C;
+    expect(watch.run(m, p, 100)).toEqual({ rounds: 100, actions: 600 });
+    expect(m.state.players[p]!.pool.C).toBe(before + 100);
+  });
+
+  it('follows new objects each time round, and stops when the game is won', () => {
+    const m = keepAll(new Match(setup(3, 2), { ...opts, fast: true }));
+    const p = m.decider!;
+    const foe = m.state.order.find((x) => x !== p)!;
+    toMain(m, p);
+    const maker = give(m.state, p, 'Maker', 'battlefield');
+    const watch = new LoopWatch();
+    const go = (a: Action): void => {
+      watch.note(m.state, a);
+      const r = m.act(a.player, a);
+      if (!r.ok) throw new Error(r.error);
+    };
+    for (let i = 0; i < 2; i++) {
+      go({ type: 'activate', player: p, object: maker, ability: 0 });
+      go({ type: 'pass', player: p });
+      go({ type: 'pass', player: foe });
+      const goblin = m.state.zones.battlefield.find((id) => m.state.objects[id]!.token)!;
+      go({ type: 'activate', player: p, object: maker, ability: 1, costs: { sacrifice: [goblin] } });
+      go({ type: 'pass', player: p });
+      go({ type: 'pass', player: foe });
+    }
+    expect(m.state.players[foe]!.life).toBe(18);
+    const done = watch.run(m, p, 1000);
+    expect(done).toMatchObject({ rounds: 18, stopped: 'the game is over' });
+    expect(m.result).toEqual({ winner: p, by: 'rules' });
+  });
+
+  it('is carried out by the rules: a loop that runs dry stops', () => {
+    const m = keepAll(new Match(setup(), opts));
+    const p = m.decider!;
+    toMain(m, p);
+    const maker = give(m.state, p, 'Maker', 'battlefield');
+    for (let i = 0; i < 5; i++) give(m.state, p, 'Grizzly Bears', 'battlefield');
+    const watch = new LoopWatch();
+    const order = m.state.order;
+    const round = (): Action[] => [{ type: 'activate', player: p, object: maker, ability: 1, costs: { sacrifice: [m.state.zones.battlefield.find((id) => m.state.objects[id]!.card === 'Grizzly Bears')!] } }, ...order.map((_, i) => ({ type: 'pass' as const, player: order[(order.indexOf(p) + i) % 4]! }))];
+    twice(m, watch, round);
+    expect(watch.run(m, p, 50).rounds).toBe(3);
+  });
+
+  it('asks the others before they are passed for', () => {
+    const m = keepAll(new Match(setup(), opts));
+    const p = m.decider!;
+    toMain(m, p);
+    give(m.state, p, 'Kinnan, Bonder Prodigy', 'battlefield');
+    const rock = give(m.state, p, 'Basalt', 'battlefield');
+    const watch = new LoopWatch();
+    const order = m.state.order;
+    twice(m, watch, () => [{ type: 'activate_mana', player: p, object: rock, ability: 0, bonus: ['C'] }, { type: 'activate', player: p, object: rock, ability: 0 }, ...order.map((_, i) => ({ type: 'pass' as const, player: order[(order.indexOf(p) + i) % 4]! }))]);
+    const next = order[(order.indexOf(p) + 1) % 4]!;
+    expect(watch.run(m, p, 100, (seat, round) => seat === next && round === 3)).toMatchObject({ rounds: 3, stopped: `${next} acts` });
+    expect(m.decider).toBe(next);
+    expect(apply(m.state, { type: 'pass', player: next }).ok).toBe(true);
+  });
+});

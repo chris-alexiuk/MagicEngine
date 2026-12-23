@@ -1,7 +1,7 @@
 import type { ConditionNode, ContinuousEffectNode, ObjectFilter, PlayerRule, PlayerRuleNode, StaticAbility } from '@mtg/schema';
 import { splitQualities } from '@mtg/schema';
 import { evalCondition } from './conditions.js';
-import { bindQualityKeywords, matchesFilter, objectAbilities, sourceHasQuality, staticConditionHolds } from './characteristics.js';
+import { bindQualityKeywords, matchesFilter, objectAbilities, sourceHasQuality, staticConditionHolds, staticsOf, ALSO_PLAYER } from './characteristics.js';
 import type { GameObject, GameState, PlayerId } from './types.js';
 import { faceOf, abilitySources } from './zones.js';
 
@@ -45,16 +45,12 @@ export function flashPermission(g: GameState, player: PlayerId, card: GameObject
     if (e.player !== player || e.rule !== 'flash' || e.lastTurn < g.turn) continue;
     if (!e.filter || matchesFilter(g, card, e.filter, { controller: player, anyZone: true })) return true;
   }
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'player_rule') continue;
-      const e = (a as StaticAbility).effect as PlayerRuleNode;
-      if (e.rule !== 'flash') continue;
-      const applies = rulesFor(e.who, source, player);
-      if (!applies || !staticConditionHolds(g, e, source)) continue;
-      if (!e.filter || matchesFilter(g, card, e.filter, { controller: player, source, anyZone: true })) return true;
-    }
+  for (const [source, a] of staticsOf(g, 'player_rule')) {
+    const e = a.effect as PlayerRuleNode;
+    if (e.rule !== 'flash') continue;
+    const applies = rulesFor(e.who, source, player);
+    if (!applies || !staticConditionHolds(g, e, source)) continue;
+    if (!e.filter || matchesFilter(g, card, e.filter, { controller: player, source, anyZone: true })) return true;
   }
   return false;
 }
@@ -64,16 +60,12 @@ export function flashPermission(g: GameState, player: PlayerId, card: GameObject
  * mana as though it were mana of any color" (Chromatic Orrery), or only to cast some spells (Oath of Nissa).
  */
 export function spendAnyColor(g: GameState, player: PlayerId, spell?: GameObject): boolean {
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'player_rule') continue;
-      const e = (a as StaticAbility).effect as PlayerRuleNode;
-      if (e.rule !== 'spend_any_color') continue;
-      const applies = rulesFor(e.who, source, player);
-      if (!applies || !staticConditionHolds(g, e, source)) continue;
-      if (!e.filter || (spell && matchesFilter(g, spell, e.filter, { controller: player, source, anyZone: true }))) return true;
-    }
+  for (const [source, a] of staticsOf(g, 'player_rule')) {
+    const e = a.effect as PlayerRuleNode;
+    if (e.rule !== 'spend_any_color') continue;
+    const applies = rulesFor(e.who, source, player);
+    if (!applies || !staticConditionHolds(g, e, source)) continue;
+    if (!e.filter || (spell && matchesFilter(g, spell, e.filter, { controller: player, source, anyZone: true }))) return true;
   }
   return false;
 }
@@ -81,30 +73,22 @@ export function spendAnyColor(g: GameState, player: PlayerId, spell?: GameObject
 /** CR 500.5: the colors of unspent mana this player doesn't lose as steps and phases end ("red mana"; all of it). */
 export function keptManaColors(g: GameState, player: PlayerId): Set<string> {
   const out = new Set<string>();
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'player_rule') continue;
-      const e = (a as StaticAbility).effect as PlayerRuleNode & { colors?: string[] };
-      if (e.rule !== 'keep_mana') continue;
-      const applies = rulesFor(e.who, source, player);
-      if (!applies || !staticConditionHolds(g, e, source)) continue;
-      for (const c of e.colors ?? ['W', 'U', 'B', 'R', 'G', 'C']) out.add(c);
-    }
+  for (const [source, a] of staticsOf(g, 'player_rule')) {
+    const e = a.effect as PlayerRuleNode & { colors?: string[] };
+    if (e.rule !== 'keep_mana') continue;
+    const applies = rulesFor(e.who, source, player);
+    if (!applies || !staticConditionHolds(g, e, source)) continue;
+    for (const c of e.colors ?? ['W', 'U', 'B', 'R', 'G', 'C']) out.add(c);
   }
   return out;
 }
 
 /** CR 614.1a: Kruphix: "If you would lose unspent mana, that mana becomes colorless instead." — the color it becomes. */
 export function manaBecomes(g: GameState, player: PlayerId): string | undefined {
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'player_rule') continue;
-      const e = (a as StaticAbility).effect as PlayerRuleNode & { colors?: string[] };
-      if (e.rule !== 'mana_becomes' || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
-      return e.colors?.[0];
-    }
+  for (const [source, a] of staticsOf(g, 'player_rule')) {
+    const e = a.effect as PlayerRuleNode & { colors?: string[] };
+    if (e.rule !== 'mana_becomes' || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
+    return e.colors?.[0];
   }
   return undefined;
 }
@@ -116,14 +100,10 @@ export function manaBecomes(g: GameState, player: PlayerId): string | undefined 
 export function damageFloor(g: GameState, player: PlayerId): number {
   let floor = 0;
   for (const e of g.playerEffects ?? []) if (e.player === player && e.rule === 'damage_floor' && e.lastTurn >= g.turn && !e.filter) floor = Math.max(floor, 1);
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'player_rule') continue;
-      const e = (a as StaticAbility).effect as PlayerRuleNode;
-      if (e.rule !== 'damage_floor' || e.filter || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
-      floor = Math.max(floor, e.amount ?? 1);
-    }
+  for (const [source, a] of staticsOf(g, 'player_rule')) {
+    const e = a.effect as PlayerRuleNode;
+    if (e.rule !== 'damage_floor' || e.filter || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
+    floor = Math.max(floor, e.amount ?? 1);
   }
   return floor;
 }
@@ -132,23 +112,17 @@ export function playerRule(g: GameState, player: PlayerId, rule: PlayerRule): nu
   let n = 0;
   // "Until your next turn, … you gain protection from everything" — from an effect, not a static ability.
   for (const e of g.playerEffects ?? []) if (e.player === player && e.rule === rule && e.lastTurn >= g.turn && !e.filter) n++;
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      // Shalai: "You, planeswalkers you control, and other creatures you control have hexproof."
-      if (a.kind === 'static' && a.effect.type === 'continuous') {
-        const c = a.effect as ContinuousEffectNode;
-        if (c.alsoPlayer === rule && player === source.controller && staticConditionHolds(g, c, source)) n++;
-        continue;
-      }
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'player_rule') continue;
-      const e = (a as StaticAbility).effect as PlayerRuleNode;
-      // A rule for some spells only ("Aura and Equipment spells … flash") is checked per spell (flashPermission).
-      if (e.rule !== rule || e.filter) continue;
-      const applies = rulesFor(e.who, source, player);
-      if (!applies || !staticConditionHolds(g, e, source)) continue;
-      n += e.amount ?? 1;
-    }
+  // Shalai: "You, planeswalkers you control, and other creatures you control have hexproof."
+  for (const [source, a] of staticsOf(g, ALSO_PLAYER)) {
+    const c = a.effect as ContinuousEffectNode;
+    if (c.alsoPlayer === rule && player === source.controller && staticConditionHolds(g, c, source)) n++;
+  }
+  for (const [source, a] of staticsOf(g, 'player_rule')) {
+    const e = a.effect as PlayerRuleNode;
+    // A rule for some spells only ("Aura and Equipment spells … flash") is checked per spell (flashPermission).
+    if (e.rule !== rule || e.filter) continue;
+    if (!rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
+    n += e.amount ?? 1;
   }
   return n;
 }
@@ -159,14 +133,10 @@ export function playerRule(g: GameState, player: PlayerId, rule: PlayerRule): nu
  */
 export function untapLimits(g: GameState, player: PlayerId): { n: number; filter?: ObjectFilter; source: GameObject }[] {
   const out: { n: number; filter?: ObjectFilter; source: GameObject }[] = [];
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'player_rule') continue;
-      const e = (a as StaticAbility).effect as PlayerRuleNode;
-      if (e.rule !== 'untap_limit' || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
-      out.push({ n: e.amount ?? 1, ...(e.filter ? { filter: e.filter } : {}), source });
-    }
+  for (const [source, a] of staticsOf(g, 'player_rule')) {
+    const e = a.effect as PlayerRuleNode;
+    if (e.rule !== 'untap_limit' || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
+    out.push({ n: e.amount ?? 1, ...(e.filter ? { filter: e.filter } : {}), source });
   }
   return out.sort((a, b) => (a.filter ? 0 : 1) - (b.filter ? 0 : 1) || a.n - b.n);
 }
@@ -177,14 +147,10 @@ export function untapLimits(g: GameState, player: PlayerId): { n: number; filter
  */
 export function ruleAllows(g: GameState, player: PlayerId, rule: PlayerRule, card: GameObject): boolean {
   if (playerRule(g, player, rule) > 0) return true;
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'player_rule') continue;
-      const e = (a as StaticAbility).effect as PlayerRuleNode;
-      if (e.rule !== rule || !e.filter || e.oncePerTurn || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
-      if (matchesFilter(g, card, e.filter, { controller: player, source, anyZone: true })) return true;
-    }
+  for (const [source, a] of staticsOf(g, 'player_rule')) {
+    const e = a.effect as PlayerRuleNode;
+    if (e.rule !== rule || !e.filter || e.oncePerTurn || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
+    if (matchesFilter(g, card, e.filter, { controller: player, source, anyZone: true })) return true;
   }
   return false;
 }
@@ -194,17 +160,13 @@ export function ruleAllows(g: GameState, player: PlayerId, rule: PlayerRule, car
  * the permission this card could use now (its source's id and zone-change count), if one hasn't been used this turn.
  */
 export function onceFreeCastKey(g: GameState, player: PlayerId, card: GameObject): string | null {
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'player_rule') continue;
-      const e = (a as StaticAbility).effect as PlayerRuleNode;
-      if (e.rule !== 'free_cast' || !e.oncePerTurn || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
-      const key = `${source.id}:${source.zcc}`;
-      if ((g.turnLog.freeOnce ?? []).includes(key)) continue;
-      if (e.fromZone && card.zone !== e.fromZone) continue;
-      if (!e.filter || matchesFilter(g, card, e.filter, { controller: player, source, anyZone: true })) return key;
-    }
+  for (const [source, a] of staticsOf(g, 'player_rule')) {
+    const e = a.effect as PlayerRuleNode;
+    if (e.rule !== 'free_cast' || !e.oncePerTurn || !rulesFor(e.who, source, player) || !staticConditionHolds(g, e, source)) continue;
+    const key = `${source.id}:${source.zcc}`;
+    if ((g.turnLog.freeOnce ?? []).includes(key)) continue;
+    if (e.fromZone && card.zone !== e.fromZone) continue;
+    if (!e.filter || matchesFilter(g, card, e.filter, { controller: player, source, anyZone: true })) return key;
   }
   return null;
 }
@@ -216,16 +178,12 @@ export function onceFreeCastKey(g: GameState, player: PlayerId, card: GameObject
 export function maxHandSize(g: GameState, player: PlayerId): number | null {
   if (playerRule(g, player, 'no_max_hand_size')) return null;
   const changes: { t: number; set?: number; delta?: number }[] = [];
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'player_rule') continue;
-      const e = (a as StaticAbility).effect as PlayerRuleNode;
-      if (e.rule !== 'max_hand_size' && e.rule !== 'hand_size_delta') continue;
-      const applies = rulesFor(e.who, source, player);
-      if (!applies || !staticConditionHolds(g, e, source)) continue;
-      changes.push({ t: source.timestamp, ...(e.rule === 'max_hand_size' ? { set: e.amount ?? 7 } : { delta: e.amount ?? 0 }) });
-    }
+  for (const [source, a] of staticsOf(g, 'player_rule')) {
+    const e = a.effect as PlayerRuleNode;
+    if (e.rule !== 'max_hand_size' && e.rule !== 'hand_size_delta') continue;
+    const applies = rulesFor(e.who, source, player);
+    if (!applies || !staticConditionHolds(g, e, source)) continue;
+    changes.push({ t: source.timestamp, ...(e.rule === 'max_hand_size' ? { set: e.amount ?? 7 } : { delta: e.amount ?? 0 }) });
   }
   for (const e of g.playerEffects ?? []) {
     if (e.player === player && e.rule === 'hand_size_delta' && e.lastTurn >= g.turn) changes.push({ t: e.timestamp ?? 0, delta: e.amount ?? 0 });
@@ -237,16 +195,12 @@ export function maxHandSize(g: GameState, player: PlayerId): number | null {
 
 /** CR 704.5j: 'The "legend rule" doesn't apply to permanents you control' (Mirror Box) — for this permanent. */
 export function legendRuleExempt(g: GameState, o: GameObject): boolean {
-  for (const id of abilitySources(g)) {
-    const source = g.objects[id]!;
-    for (const a of objectAbilities(g, source)) {
-      if (a.kind !== 'static' || (a as StaticAbility).effect.type !== 'player_rule') continue;
-      const e = (a as StaticAbility).effect as PlayerRuleNode;
-      if (e.rule !== 'no_legend_rule') continue;
-      const applies = rulesFor(e.who, source, o.controller);
-      if (!applies || !staticConditionHolds(g, e, source)) continue;
-      if (!e.filter || matchesFilter(g, o, e.filter, { controller: source.controller, source })) return true;
-    }
+  for (const [source, a] of staticsOf(g, 'player_rule')) {
+    const e = a.effect as PlayerRuleNode;
+    if (e.rule !== 'no_legend_rule') continue;
+    const applies = rulesFor(e.who, source, o.controller);
+    if (!applies || !staticConditionHolds(g, e, source)) continue;
+    if (!e.filter || matchesFilter(g, o, e.filter, { controller: source.controller, source })) return true;
   }
   return false;
 }
