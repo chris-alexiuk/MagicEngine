@@ -218,6 +218,7 @@ describe('lines', () => {
       printed('Kinnan, Bonder Prodigy', 'Legendary Creature — Human Druid', '{G}{U}', 'Whenever you tap a nonland permanent for mana, add one mana of any type that permanent produced.', { power: '2', toughness: '2' }),
       printed('Basalt Monolith', 'Artifact', '{3}', "This artifact doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap this artifact."),
       printed('Cannon', 'Artifact', '{2}', '{4}: This artifact deals 10 damage to each opponent.'),
+      printed('Clock', 'Artifact', '{2}', '{T}: Take an extra turn after this one.'),
       printed('Dualcaster Mage', 'Creature — Human Wizard', '{1}{R}{R}', 'Flash\nWhen this creature enters, copy target instant or sorcery spell. You may choose new targets for the copy.', { power: '2', toughness: '2', keywords: ['Flash'] }),
       printed('Twinflame', 'Sorcery', '{1}{R}', 'Strive — This spell costs {2}{R} more to cast for each target beyond the first.\nChoose any number of target creatures you control. For each of them, create a token that\'s a copy of that creature, except it has haste. Exile those tokens at the beginning of the next end step.'),
     ],
@@ -235,6 +236,14 @@ describe('lines', () => {
     const l = findLine(d, 'combo', { cards: known, time: 25_000, turns, any: true, foes: 1, combos: [combo], hand: [...combo, ...lands(7 - combo.length)] });
     expect(l.turn).not.toBeNull();
     for (const x of says) expect(l.text.join('\n')).toContain(x);
+  }, 60_000);
+
+  it('turns taken one after another are one turn as the others count them', () => {
+    const d = deck('clock', { 'Any Land': 97, Clock: 1, Cannon: 1 });
+    expect(known.find('Clock')!.automation).toBe('full');
+    const l = findLine(d, 'clock', { cards: known, time: 25_000, turns: 2, any: true, combos: [], hand: ['Clock', 'Cannon', ...lands(5)] });
+    expect(l.turn).toBe(2);
+    expect(l.text.join('\n')).toMatch(/Turn 2, extra turn \d+, Main 1/);
   }, 60_000);
 });
 

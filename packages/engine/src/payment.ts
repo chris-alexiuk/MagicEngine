@@ -797,6 +797,25 @@ export function manaAbilityWay(g: GameState, player: PlayerId, id: ObjectId, ind
   return { o, ability, onceKey, used, costChoices, manaCost, payment };
 }
 
+/**
+ * How much mana an ability would make as things are, before anything that adds to it, and whether it could be activated now
+ * (its cost aside): for whoever weighs up a position.
+ */
+export function manaMade(g: GameState, player: PlayerId, id: ObjectId, index: number): { amount: number; now: boolean } {
+  const o = obj(g, id);
+  const ability = manaAbilities(g, o)[index]!;
+  const count = (a: Amount | undefined): number => (a === undefined ? 1 : amountOf({ g, controller: player, source: o, events: [], targets: [], x: 0, memo: {} }, a));
+  let amount = 0;
+  for (const e of ability.effects) {
+    if (e.type !== 'add_mana') continue;
+    const add = e as AddManaEffect;
+    amount += add.combination ? count(add.combination.amount) : (add.anyColor ?? Math.max(0, ...(add.options ?? []).map((m) => m.length))) * count(add.times);
+  }
+  const uses = ability.oncePerTurn || ability.maxPerTurn ? usesOf(g, o, index, ability, manaAbilities(g, o)) : null;
+  const was = uses && o.activations?.[-1 - uses.key];
+  return { amount, now: !(was && was.turn === g.turn && was.n >= (ability.maxPerTurn ?? 1) * uses!.copies) };
+}
+
 /** Activates a mana ability: checks and pays its cost, then adds the mana at once (CR 605.3b). */
 export function runManaAbility(
   g: GameState,

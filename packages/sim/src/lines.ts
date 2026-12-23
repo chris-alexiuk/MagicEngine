@@ -4,7 +4,7 @@ import type { CardDef } from '@mtg/schema';
 import type { Cards } from './cards.js';
 import { seatWith, type SimDeck } from './decks.js';
 import { dice } from './dice.js';
-import { HERO, PLAIN_TASTE, solve, type Solved, type Taste } from './solve.js';
+import { HERO, PLAIN_TASTE, roundOf, solve, type Solved, type Taste } from './solve.js';
 
 /**
  * The fastest a deck can win from a given shuffle, with nobody stopping it: a line found by search (solve.ts), played out by
@@ -18,8 +18,8 @@ import { HERO, PLAIN_TASTE, solve, type Solved, type Taste } from './solve.js';
 export interface LineOptions {
   cards: Cards;
   /**
-   * Players who do nothing, at 40 life each, with the same deck (2 by default: with one, whoever goes first skips a draw,
-   * CR 103.8a).
+   * Players who do nothing, at 40 life each, with the same deck: three, as at a table of four. (With one, whoever goes first
+   * skips a draw, CR 103.8a.)
    */
   foes?: number;
   /** Turns of the deck's own the search looks at. */
@@ -49,7 +49,7 @@ export interface Line {
 
 export function findLine(deck: SimDeck, seed: string, opts: LineOptions): Line {
   const defs: Record<string, CardDef> = { ...opts.cards.dungeons };
-  const foes = opts.foes ?? 2;
+  const foes = opts.foes ?? 3;
   const seats = [{ ...seatWith(HERO, 'You', deck, opts.cards, defs), passes: 'between_mains' as const }, ...Array.from({ length: foes }, (_, i) => ({ ...seatWith(`foe${i + 1}`, `Foe ${i + 1}`, deck, opts.cards, defs), passes: 'always' as const }))];
   const root = new Match({ seats, seed, firstPlayer: HERO }, { cards: defs, turnLimit: 0 });
   // The seven cards dealt are kept: another hand is another seed.
@@ -61,7 +61,7 @@ export function findLine(deck: SimDeck, seed: string, opts: LineOptions): Line {
   const turnOf = (log: readonly Action[]): number => {
     const m = root.fork();
     for (const a of log) if (!m.redo(a).ok) throw new Error('a line that was found doesn’t replay');
-    return Math.ceil(m.state.turn / (foes + 1));
+    return roundOf(m.state);
   };
   // Look after look, each with another taste for what is promising, and wider as time goes on; once there is a win, only for a
   // faster one.
@@ -158,7 +158,8 @@ function tell(root: Match, log: readonly Action[]): string[] {
     if (before.active !== HERO && a.player !== HERO) continue;
     for (const l of narrate(before, m.state, r.events, () => n++)) {
       if (!lineFor(l, HERO as PlayerId) || l.kind === 'turn') continue;
-      const now = `Turn ${Math.ceil(m.state.turn / m.state.order.length)}, ${STEP_NAME[m.state.step]}`;
+      const more = (m.state.players[HERO]!.turnsBegun ?? 0) - roundOf(m.state);
+      const now = `Turn ${roundOf(m.state)}, ${more > 0 && m.state.active === HERO ? `extra turn ${more}, ` : ''}${STEP_NAME[m.state.step]}`;
       if (now !== at && before.active === HERO) {
         at = now;
         same = { text: '', times: 0 };

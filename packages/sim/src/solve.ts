@@ -1,4 +1,4 @@
-import { apply, applyInPlace, casts, chars, hasKeyword, hasType, manaAbilities, withStableChars, type Action, type ChoiceAnswer, type GameObject, type GameState, type ObjectId } from '@mtg/engine';
+import { apply, applyInPlace, casts, chars, hasKeyword, hasType, manaAbilities, manaMade, parseManaCost, withStableChars, type Action, type ChoiceAnswer, type GameObject, type GameState, type ObjectId } from '@mtg/engine';
 import { copy, decide, plainAnswers, priorityMenu, stepOf, takeAgain, type LoopStep, type Question, type Reply } from '@mtg/host';
 import type { AddManaEffect, CardDef } from '@mtg/schema';
 
@@ -13,6 +13,12 @@ import type { AddManaEffect, CardDef } from '@mtg/schema';
  */
 
 export const HERO = 'you';
+
+/** Which of the hero's turns it is, or the last there was: a turn more, right after another, is part of the same one. */
+export function roundOf(g: GameState): number {
+  const others = Math.max(0, ...g.order.map((p) => (p === HERO ? 0 : (g.players[p]!.turnsBegun ?? 0))));
+  return g.active === HERO ? others + 1 : others;
+}
 
 export interface SolveOptions {
   /** The last of the hero's turns looked at. */
@@ -64,6 +70,7 @@ interface Node {
   steps: Steps | null;
   /** How promising it is. */
   value: number;
+  /** The turn it is being played out in (`GameState.turn`): one of another turn is an ending. */
   turn: number;
   /** Which position it is, and which it comes from. */
   id: number;
@@ -77,9 +84,9 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
   let best: Node | null = null;
   const late = (): boolean => performance.now() > opts.until;
 
-  const node = (g: GameState, log: Chain | null, steps: Steps | null): Node => {
+  const node = (g: GameState, log: Chain | null, steps: Steps | null, turn = g.turn): Node => {
     positions++;
-    const n: Node = { g, log, steps, id: positions, from: 0, turn: g.turn, value: g.over ? (g.winner === HERO ? Infinity : -Infinity) : judge.value(g) };
+    const n: Node = { g, log, steps, id: positions, from: 0, turn, value: g.over ? (g.winner === HERO ? Infinity : -Infinity) : judge.value(g) };
     if (n.value === Infinity) win ??= n;
     if (n.value !== -Infinity && (!best || n.value > best.value)) best = n;
     return n;
@@ -120,13 +127,13 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
       } else break;
     }
     rest(g);
-    return node(g, log, steps);
+    return node(g, log, steps, from.turn);
   };
 
   /** Passes until the next turn is somebody's to play. */
   const endTurn = (from: Node): Node | null => {
     let n: Node | null = from;
-    for (let guard = 0; guard < 60 && n && !n.g.over && n.turn === from.turn; guard++) {
+    for (let guard = 0; guard < 60 && n && !n.g.over && n.g.turn === from.turn; guard++) {
       const p: GameState['pending'] = n.g.pending;
       if (!p) n = after(n, { type: 'pass', player: HERO });
       else {
@@ -134,7 +141,7 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
         n = answer ? after(n, { type: 'choose', player: p.player, answer }) : null;
       }
     }
-    return n && n.turn !== from.turn ? n : null;
+    return n && n.g.turn !== from.turn ? n : null;
   };
 
   const next = (from: Node, seen: Set<string>, keep: Node[]): void => {
@@ -181,8 +188,14 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
   let said = 0;
   const answered = (from: Node, take: (n: Node | null) => void): void => {
     if (++said > 400 || late()) return;
-    const kind = from.g.pending!.kind;
+    const asked = from.g.pending!;
+    const kind = asked.kind;
     let all = choices(() => decide(from.g, HERO), from.g, judge);
+    // A card is always taken while there are cards to spare; the last ones, only by who wins without a library.
+    if (asked.kind === 'may' && /^draw\b/.test(asked.text)) {
+      const spare = from.g.zones.library[HERO]!.length > 12;
+      if (spare || !judge.empties) all = all.filter((a) => a.type === 'choose' && a.answer.kind === 'may' && a.answer.yes === spare);
+    }
     // The same question again (each copy of a storm): the same answer again. But a yes is still a yes the tenth time, and a
     // loop that has made enough creatures has to be got out of.
     const last = lastSaid(from.log, kind);
@@ -226,12 +239,12 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
 
   let front: Node[] = [node(root, null, null)];
   let complete = true;
-  for (let turn = 1; turn <= opts.turns && front.length && !win; turn++) {
+  while (front.length && !win) {
     const seen = new Set<string>();
     const ends: Node[] = [];
     const over: { n: Node; value: number }[] = [];
     let layer = front;
-    for (let depth = 0; depth < 60 && layer.length && !win; depth++) {
+    for (let depth = 0; depth < 200 && layer.length && !win; depth++) {
       const found: Node[] = [];
       for (const n of layer) {
         if (late()) {
@@ -240,11 +253,13 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
         }
         next(n, seen, found);
         if (win) break;
-        // Any of these could be how the turn ends. (On the last turn too where that wins: nobody draws from an empty library for long.)
-        if (!n.g.pending && (turn < opts.turns || n.g.order.some((p) => p !== HERO && !n.g.zones.library[p]!.length))) over.push({ n, value: judge.value(n.g, true) });
+        // Any of these could be how the turn ends. (On the last turn too where another follows, or where that wins: nobody draws
+        // from an empty library for long.)
+        if (!n.g.pending && (roundOf(n.g) < opts.turns || judge.again(n.g) || n.g.order.some((p) => p !== HERO && !n.g.zones.library[p]!.length))) over.push({ n, value: judge.value(n.g, true) });
       }
-      layer = found.filter((n) => (n.turn === n.g.turn && n.turn === front[0]!.turn ? true : (ends.push(n), false)));
-      layer = varied(layer.sort((a, b) => b.value - a.value), opts.width);
+      layer = found.filter((n) => (n.g.turn === n.turn ? true : (ends.push(n), false))).sort((a, b) => b.value - a.value);
+      // With a hand like that the thing is to get on with it.
+      layer = varied(layer, layer.length && judge.flood(layer[0]!.g) ? Math.ceil(opts.width / 3) : opts.width);
       if (late()) {
         complete = false;
         break;
@@ -259,7 +274,7 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
       if (e && !ended.has(key!)) ends.push(e);
       if (key) ended.add(key);
     }
-    front = ends.sort((a, b) => b.value - a.value).slice(0, Math.max(4, Math.ceil(opts.width / 2)));
+    front = ends.filter((n) => roundOf(n.g) <= opts.turns).sort((a, b) => b.value - a.value).slice(0, Math.max(4, Math.ceil(opts.width / 2))).map((n) => ({ ...n, turn: n.g.turn }));
     if (late() && !win) break;
   }
   const out = (win ?? best) as Node | null;
@@ -394,6 +409,7 @@ function choices(ask: () => Generator<Question, Action, Reply>, g: GameState, ju
 
 const BEFORE_COMBAT: ReadonlySet<string> = new Set(['upkeep', 'draw', 'main1']);
 const EMPTY_WINS = ["Thassa's Oracle", 'Laboratory Maniac', 'Jace, Wielder of Mysteries'];
+const COUNTER = /^Counter target/m;
 const IDS = /\[(o\d+)\]/;
 const TUTOR = /[Ss]earch your library for (?:a|an|up to \w+|two|three) ([^.]*?)cards?\b/;
 
@@ -407,6 +423,8 @@ class Judge {
   private readonly pieces: Set<string>;
   /** Whether how many spells are cast matters by itself. */
   private readonly storm: boolean;
+  /** Whether the deck has something that wins without a library. */
+  readonly empties: boolean;
   /** The colors the combos' cards cost. */
   private readonly pips: Set<string>;
   private readonly tutors = new Map<string, (d: CardDef) => boolean>();
@@ -428,6 +446,7 @@ class Judge {
     }));
     this.pieces = new Set(this.combos.flatMap((c) => c.names));
     this.storm = Object.values(root.objects).some((o) => o.owner === HERO && o.commander && /[Ww]henever you cast/.test(root.cards[o.card]!.faces[0]!.oracle));
+    this.empties = EMPTY_WINS.some((n) => own.has(n));
     this.pips = new Set(this.combos.flatMap((c) => c.defs.flatMap((d) => d.faces[0]!.manaCost.match(/[WUBRG]/g) ?? [])));
     for (const d of own.values()) {
       const m = TUTOR.exec(d.faces.map((f) => f.oracle).join('\n'));
@@ -487,16 +506,16 @@ class Judge {
     see(g.zones.command, 'command');
     see(g.zones.graveyard[HERO]!, 'graveyard');
     // The cards the turns to come will bring: the shuffle is known, so they are as good as found, only later.
-    const own = Math.ceil(g.turn / g.order.length);
+    const own = roundOf(g);
     const coming = new Map<string, number>();
     g.zones.library[HERO]!.slice(0, Math.max(0, this.turns - own)).forEach((id, i) => {
       const name = this.name(g, id);
       if (!coming.has(name)) coming.set(name, i + 1);
     });
-    const breach = where.get('Underworld Breach') === 'battlefield';
+    const breach = where.get('Underworld Breach') === 'battlefield' && !ending;
     // A library that is all but gone wins with one of these, and loses without.
     const library = g.zones.library[HERO]!.length;
-    const last = library > 4 ? 0 : EMPTY_WINS.some((n) => ['hand', 'stack', 'command'].includes(where.get(n) ?? '')) || g.stack.some((e) => e.kind === 'ability' && EMPTY_WINS.includes(e.sourceName)) ? 90 : -60;
+    const last = library > 4 ? 0 : EMPTY_WINS.some((n) => ['hand', 'stack', 'command', ...(breach ? ['graveyard'] : [])].includes(where.get(n) ?? '')) || g.stack.some((e) => e.kind === 'ability' && EMPTY_WINS.includes(e.sourceName)) ? 90 : -60;
     const { now, later } = this.mana(g);
     const playing = g.active === HERO && !ending;
     const ready = playing ? now.all : 0;
@@ -553,7 +572,7 @@ class Judge {
     const w = this.taste;
     const tokens = g.zones.battlefield.reduce((n, id) => n + (g.objects[id]!.controller === HERO && g.objects[id]!.token ? 0.5 : 0), 0);
     return (
-      w.near * near + last + strike + foes + tokens + 0.05 * Math.min(40, me.life) +
+      w.near * near + last + strike + foes + tokens + (this.again(g) ? 40 : 0) + 0.05 * Math.min(40, me.life) +
       w.now * 1.5 * Math.min(ready, 20) + 0.05 * Math.min(ready, 200) +
       w.later * 3 * Math.min(later.all, 10) +
       w.hand * 2.5 * g.zones.hand[HERO]!.length +
@@ -601,13 +620,21 @@ class Judge {
       const o = g.objects[id]!;
       if (o.controller !== HERO) continue;
       let most = 0;
+      let once = 0;
       const colors = new Set<string>();
-      for (const ab of manaAbilities(g, o)) {
+      manaAbilities(g, o).forEach((ab, i) => {
         const made = ab.effects.find((e) => e.type === 'add_mana') as AddManaEffect | undefined;
-        if (!made || (ab.cost.other ?? []).some((c) => c.type !== 'sacrifice_self' && c.type !== 'pay_life')) continue;
-        most = Math.max(most, (made.anyColor ?? Math.max(0, ...(made.options ?? []).map((m) => m.length))) - (ab.cost.mana ? 1 : 0));
-        for (const c of made.anyColor ? 'WUBRG' : (made.options ?? []).flat()) colors.add(c);
-      }
+        if (!made || (ab.cost.other ?? []).some((c) => c.type !== 'sacrifice_self' && c.type !== 'pay_life')) return;
+        const { amount, now: open } = made.times || made.combination || ab.oncePerTurn ? manaMade(g, HERO, id, i) : { amount: made.anyColor ?? Math.max(0, ...(made.options ?? []).map((m) => m.length)), now: true };
+        const n = amount - (ab.cost.mana && parseManaCost(ab.cost.mana).generic > 0 ? 1 : 0);
+        // What takes no tapping comes on top of what does, and is there whatever is tapped.
+        if (ab.oncePerTurn && !ab.cost.tap) {
+          once += n;
+          if (open) add(now, n, made.combination?.colors ?? []);
+        } else most = Math.max(most, n);
+        for (const c of made.combination ? made.combination.colors : made.anyColor ? 'WUBRG' : (made.options ?? []).flat()) colors.add(c);
+      });
+      if (once) add(later, once, colors);
       if (!most) continue;
       const f = g.cards[o.card]!.faces[0]!;
       if (!o.tapped && !(o.sick && f.types.includes('Creature'))) add(now, most, colors);
@@ -638,7 +665,9 @@ class Judge {
     const top = g.stack[g.stack.length - 1]!;
     if (top.controller !== HERO) return false;
     const of = top.kind === 'spell' ? this.name(g, top.object) : top.sourceName;
-    if (g.zones.battlefield.some((id) => g.objects[id]!.controller === HERO && !g.objects[id]!.tapped && this.name(g, id) === "Lion's Eye Diamond") && of !== "Lion's Eye Diamond") return true;
+    if (!this.flood(g) && g.zones.battlefield.some((id) => g.objects[id]!.controller === HERO && !g.objects[id]!.tapped && this.name(g, id) === "Lion's Eye Diamond") && of !== "Lion's Eye Diamond") return true;
+    // A counterspell is a spell too, if only there is something to counter.
+    if (top.kind === 'spell' && this.storm && this.flood(g)) return true;
     const partners = this.combos.filter((c) => c.names.includes(of));
     return partners.some((c) => g.zones.hand[HERO]!.some((id) => {
       const d = g.cards[g.objects[id]!.card]!;
@@ -653,23 +682,43 @@ class Judge {
       return o.controller === HERO && !o.tapped && hasType(g, o, 'Creature') && (!o.sick || hasKeyword(g, o, 'haste'));
     });
     const worth = this.worths(g);
-    return menu.filter(({ action: a }) => {
+    const list = menu.filter(({ action: a }) => {
       // A turn is ended as a whole (endTurn); here passing is letting something resolve, or going to attack.
       if (a.type === 'pass') return g.stack.length > 0 || attack;
       if (g.stack.length) {
         const d = 'object' in a && typeof a.object === 'string' ? g.cards[g.objects[a.object]!.card]!.name : '';
+        if (a.type === 'cast' && this.storm && this.flood(g) && COUNTER.test(g.cards[g.objects[a.object]!.card]!.faces[a.face ?? 0]!.oracle)) return true;
         return (a.type === 'cast' && this.pieces.has(d)) || (a.type === 'activate_mana' && d === "Lion's Eye Diamond");
       }
-      if (a.type === 'activate_mana') return this.floats(g, a);
+      if (a.type === 'activate_mana') return this.floats(g, a) && !(this.flood(g) && this.name(g, a.object) === "Lion's Eye Diamond");
       if (a.type === 'cast') {
         const o = g.objects[a.object]!;
         const d = g.cards[o.card]!;
-        if (/^Counter target/m.test(d.faces[a.face ?? 0]!.oracle)) return false;
+        if (COUNTER.test(d.faces[a.face ?? 0]!.oracle)) return false;
         // With a combo to look for, what neither finds it, pays for it nor is part of it is left in the hand (a storm wants every spell).
         return !this.combos.length || this.storm || Boolean(o.commander) || worth(a.object) > 2;
       }
       return true;
     });
+    if (!this.flood(g) || list.length <= 14) return list;
+    // More than there is time to look at: the cards of a combo, and what costs least.
+    const price = ({ action: a }: { action: Action }): number => {
+      if (a.type !== 'cast') return 1;
+      const d = g.cards[g.objects[a.object]!.card]!;
+      const f = d.faces[a.face ?? 0]!;
+      return (a.alt ? 0 : d.cmc) - (this.pieces.has(d.name) ? 5 : 0) - (/Add \{/.test(f.oracle) ? 3 : 0) + (f.types.includes('Creature') ? 2 : 0);
+    };
+    return list.map((x) => ({ x, n: price(x) })).sort((a, b) => a.n - b.n).slice(0, 14).map(({ x }) => x);
+  }
+
+  /** Whether another turn of the hero's follows this one. */
+  again(g: GameState): boolean {
+    return g.active === HERO && Boolean(g.extraTurns?.some((t) => t.player === HERO));
+  }
+
+  /** Whether the hero has a hand so full that looking at everything would take the rest of the day. */
+  flood(g: GameState): boolean {
+    return g.zones.hand[HERO]!.length > 15;
   }
 
   /** Mana worth making before it's needed: from what paying wouldn't use by itself, or what untaps itself for less than it makes. */

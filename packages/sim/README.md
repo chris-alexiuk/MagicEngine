@@ -46,7 +46,7 @@ What to make of it:
 - The hand dealt is kept: no mulligans.
 - `decks/combos.json` says which cards win together, so that it knows what to look for. A combo that isn't there is found
   only by luck. Nothing in it is taken on trust: a combo that doesn't work wins nothing.
-- The other players do nothing. They have 40 life and a library each.
+- The three other players do nothing. They have 40 life and a library each.
 
 ## In code
 
