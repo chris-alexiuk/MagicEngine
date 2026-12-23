@@ -98,6 +98,7 @@ export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
       const key = faceDownKey(o);
       objects[id] = { ...cloneState(o), card: key, face: 0 };
       delete objects[id]!.copyOf;
+      delete objects[id]!.textBox;
       delete objects[id]!.cast;
       delete objects[id]!.commander;
       cards[key] = faceDownDef(key)!;
@@ -107,6 +108,7 @@ export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
     cards[o.card] = g.cards[o.card]!;
     // A copy's characteristics come from the card it copies (CR 707.2).
     if (o.copyOf && g.cards[o.copyOf.card]) cards[o.copyOf.card] = g.cards[o.copyOf.card]!;
+    if (o.textBox && g.cards[o.textBox.card]) cards[o.textBox.card] = g.cards[o.textBox.card]!;
   }
 
   const pending: PlayerView['pending'] = !g.pending

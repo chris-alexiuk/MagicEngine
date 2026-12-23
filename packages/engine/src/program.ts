@@ -1,5 +1,6 @@
 import type { ActivatedAbility, ConditionNode, EffectNode, FaceDef, Program, TargetSpec } from '@mtg/schema';
 import { abilitiesOf, chars, keywordAbilities, onceOf } from './characteristics.js';
+import { faceOf } from './zones.js';
 import { canAutomate } from './registry.js';
 import { RulesError, type CompiledProgram, type GameObject, type GameState } from './types.js';
 
@@ -132,7 +133,9 @@ export function spellPrograms(face: FaceDef): Program[] | null {
   if (face.unparsed.length) return null;
   // A keyword can stand for a spell ability (ascend on an instant or sorcery, CR 702.131a): it is printed first, and is
   // carried out first.
-  const programs = [...keywordAbilities(face.keywords), ...face.abilities].filter((a) => a.kind === 'spell');
+  // (Cipher, CR 702.99a, is printed last: "Then you may exile this spell card …".)
+  const last = face.keywords.filter((k) => k.id === 'cipher');
+  const programs = [...keywordAbilities(face.keywords.filter((k) => !last.includes(k))), ...face.abilities, ...keywordAbilities(last)].filter((a) => a.kind === 'spell');
   return programs.every(programRuns) ? programs : null;
 }
 
@@ -143,6 +146,19 @@ export function spellPrograms(face: FaceDef): Program[] | null {
  */
 export function activatedAbilities(g: GameState, o: GameObject): readonly ActivatedAbility[] {
   return onceOf(g, o, 'activated', () => activatedNow(g, o));
+}
+
+/**
+ * What the uses of an ability with a limit ("Activate only once each turn.") are counted under. A printed one's place among
+ * the object's abilities is the same all game. One it was given — Marvin has every ability of the creatures beside him —
+ * moves up and down the list as they come and go: that is counted by its text, with as many uses as it has of it.
+ */
+export function usesOf(g: GameState, o: GameObject, index: number, ability: ActivatedAbility, all: readonly ActivatedAbility[]): { key: number; copies: number } {
+  if (faceOf(g, o).abilities.includes(ability)) return { key: index, copies: 1 };
+  const text = ability.text ?? JSON.stringify(ability);
+  let h = 7;
+  for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) >>> 0;
+  return { key: 1000 + h, copies: all.filter((a) => (a.text ?? JSON.stringify(a)) === text).length };
 }
 
 function activatedNow(g: GameState, o: GameObject): ActivatedAbility[] {

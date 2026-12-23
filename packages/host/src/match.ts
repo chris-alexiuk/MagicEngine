@@ -34,6 +34,8 @@ export interface MatchSeat {
   /** Card keys, one per card (commanders included). */
   deck: string[];
   commanders?: string[];
+  /** Sticker sheets, for a deck with cards that use them (at least ten; the usual ones if none are said). */
+  stickers?: string[];
 }
 
 export interface MatchSetup {
@@ -93,7 +95,7 @@ export class Match {
       this.turnStart = { ...from.turnStart };
     } else {
       const game = createGame({
-        players: setup.seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck, ...(s.commanders?.length ? { commanders: s.commanders } : {}) })),
+        players: setup.seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck, ...(s.commanders?.length ? { commanders: s.commanders } : {}), ...(s.stickers?.length ? { stickers: s.stickers } : {}) })),
         cards: opts.cards,
         format: setup.format ?? 'commander',
         seed: setup.seed,

@@ -145,6 +145,8 @@ export function parseForEach(text: string, b: Binder): AmountExpr | null {
   }
   const moved = movedThisWay(t, b) ?? happenedAmount(t, b);
   if (moved) return moved;
+  // _____ Goblin: "for each unique vowel on that sticker" (CR 123.6e).
+  if (t === 'unique vowel on that sticker') return { kind: 'sticker_vowels' };
   // Bioengineered Future: "for each land that entered the battlefield under your control this turn".
   const enteredEach = /^(?!other )(.+?) that entered the battlefield under your control this turn$/.exec(t);
   if (enteredEach) {

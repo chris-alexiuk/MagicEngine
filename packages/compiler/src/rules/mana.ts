@@ -54,6 +54,10 @@ export function parseManaProduction(text: string): AddManaEffect | null {
   // Apex of Power: "ten mana of any one color".
   const anyOne = /^(two|three|four|five|six|seven|eight|nine|ten) mana of any one color$/.exec(text);
   if (anyOne) return { type: 'add_mana', anyColor: ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].indexOf(anyOne[1]!) + 2 };
+  // Open the Omenpaths: "two mana of any one color and two mana of any other color" — each pair of colors.
+  if (text === 'two mana of any one color and two mana of any other color') return { type: 'add_mana', options: combinations(ALL_COLORS, 2, true).map((pair) => pair.flatMap((c) => [c, c])) };
+  // Jeweled Amulet: the type its other ability noted.
+  if (text === "one mana of ~'s last noted type") return { type: 'add_mana', options: [['noted']] };
   if (PRODUCED_RUN.test(text)) return { type: 'add_mana', options: [symbols(text)] };
   // CR 106.1b-style choices: "two mana in any combination of colors", "… of {R} and/or {G}", "two mana of different colors".
   const combo = /^(two|three|four|five) mana in any combination of (.+)$/.exec(text);

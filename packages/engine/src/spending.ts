@@ -1,4 +1,4 @@
-import type { ManaSpend, ObjectFilter } from '@mtg/schema';
+import type { Color, ManaSpend, ObjectFilter } from '@mtg/schema';
 import { matchesFilter } from './characteristics.js';
 import { MANA_COLORS, manaOnly, payFromPool, type ManaCost } from './mana.js';
 import { anyColorPermission } from './permissions.js';
@@ -41,23 +41,34 @@ const sourceOf = (g: GameState, r: RestrictedMana): GameObject | null => (r.sour
 /** Restricted mana a payment used, for its riders ("and that spell can't be countered"). */
 export let lastSpentRestricted: RestrictedMana[] = [];
 
+/** As though it were mana of any color; of any type; or only mana of these colors as though it were of any. */
+export type AnyColor = false | 'color' | 'type' | readonly Color[];
+
 /**
  * CR 609.4b: may this payment spend mana as though it were mana of any color? (Chromatic Orrery; a spell cast with a
  * permission that says so — the card is still where it was cast from as its costs are paid, CR 601.2a–h.)
  */
-export function asThoughAnyColor(g: GameState, player: PlayerId, purpose: ManaPurpose): false | 'color' | 'type' {
+export function asThoughAnyColor(g: GameState, player: PlayerId, purpose: ManaPurpose): AnyColor {
   const spell = purpose.kind === 'spell' ? purpose.object : undefined;
   const permission = spell ? anyColorPermission(g, player, spell) : false;
-  return permission === 'type' ? 'type' : permission || spendAnyColor(g, player, spell) ? 'color' : false;
+  if (permission) return permission;
+  const rule = spendAnyColor(g, player, spell, purpose.kind === 'ability' ? purpose.source : undefined);
+  return rule === true ? 'color' : rule;
 }
 
 /**
  * The cost as it can be paid when any mana can be spent as though it were any color: each colored or hybrid symbol
  * takes one mana of any type; {C} still needs colorless mana (it isn't a color).
  */
-export function anyColorCost(cost: ManaCost, how: 'color' | 'type' = 'color'): ManaCost {
+export function anyColorCost(cost: ManaCost, how: Exclude<AnyColor, false> = 'color'): ManaCost {
   // CR 107.4f: Phyrexian symbols still to pay with mana are colored mana.
   cost = manaOnly(cost);
+  // Only mana of some color: each colored symbol can be paid with that color too.
+  if (typeof how === 'object') {
+    const colored = MANA_COLORS.filter((c) => c !== 'C').flatMap((c) => Array.from({ length: cost.specific[c] ?? 0 }, () => [c as string]));
+    const wider = [...colored, ...cost.hybrid].map((options) => [...new Set([...options, ...how])]);
+    return { ...cost, specific: { ...(cost.specific.C ? { C: cost.specific.C } : {}), ...Object.fromEntries(how.map((c) => [c, wider.filter((o) => o.length === 1 && o[0] === c).length]).filter(([, n]) => n)) }, hybrid: wider.filter((o) => o.length > 1) };
+  }
   // "mana of any type" (Hostage Taker): {C} too.
   const kinds = how === 'type' ? MANA_COLORS : MANA_COLORS.filter((c) => c !== 'C');
   const colored = kinds.reduce((n, c) => n + (cost.specific[c] ?? 0), 0);

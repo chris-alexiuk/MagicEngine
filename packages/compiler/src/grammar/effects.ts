@@ -2480,7 +2480,13 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
         continue;
       }
       // Final Fortune: "Take an extra turn after this one. At the beginning of that turn's end step, you lose the game."
-      const thatTurn = out[out.length - 1]?.type === 'extra_turn' ? /^At the beginning of that turn's end step, (.+)$/.exec(s) : null;
+      // Alchemist's Gambit: "… During that turn, damage can't be prevented."
+      const given = out.some((x) => x.type === 'extra_turn') && out.every((x) => x.type !== 'extra_turn' || x.count === undefined);
+      if (given && /^During that turn, damage can't be prevented$/.test(s)) {
+        out.push({ type: 'damage_unpreventable', laterTurn: true });
+        continue;
+      }
+      const thatTurn = given ? /^At the beginning of that turn's end step, (.+)$/.exec(s) : null;
       if (thatTurn) {
         const inner = parseSentence(capitalise(thatTurn[1]!), b);
         if (!inner) return null;
@@ -6868,6 +6874,12 @@ function parseReplacement(c: string, b: Binder): EffectNode[] | null {
     if (!to?.length || by?.length !== 1 || by[0]!.ref !== 'all') return null;
     return to.map((t) => ({ type: 'prevent', amount: 'all', ...(toBy[1] ? { combat: true } : {}), to: t, by: by[0]! }));
   }
+  // Gideon of the Trials: "Until your next turn, prevent all damage target permanent would deal." — dealt by it.
+  const wouldDeal = /^(Until your next turn, )?[Pp]revent all (combat )?damage (target [^,]+?) would deal(?: this turn)?$/.exec(c);
+  if (wouldDeal && Boolean(wouldDeal[1]) !== / this turn$/.test(c)) {
+    const by = parseObjectRef(wouldDeal[3]!, b);
+    return by?.targeted && !by.plural ? [{ type: 'prevent', amount: 'all', ...(wouldDeal[2] ? { combat: true } : {}), by: by.ref, ...(wouldDeal[1] ? { until: 'your_next_turn' } : {}) }] : null;
+  }
   // Morningtide's Light: "Until your next turn, prevent all damage that would be dealt to you." — the shield lasts until then.
   const untilNext = /^Until your next turn, prevent all damage that would be dealt to (you|you and permanents you control|you and creatures you control)$/.exec(c);
   if (untilNext) {
@@ -7132,6 +7144,10 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
     });
     if (r) return r;
   }
+  // _____ Goblin: "you may put a name sticker on it" (CR 123.3).
+  if (/^put a name sticker on it$/i.test(c)) return b.it ? [{ type: 'name_sticker', what: b.it }] : null;
+  // Jeweled Amulet: "Note the type of mana spent to pay this activation cost."
+  if (/^note the type of mana spent to pay this activation cost$/i.test(c)) return [{ type: 'note_mana' }];
   // CR 106.4: "Add {R}{R}{R}." as an instruction (rituals, triggered mana); "Add one mana of any color."
   const add = /^add (.+)$/i.exec(c);
   const produced = add ? parseManaProduction(add[1]!) : null;
@@ -7275,6 +7291,16 @@ function parseBecomes(c: string, b: Binder): EffectNode[] | null {
       delete node.colors;
     }
     return [node];
+  }
+  // Karn, the Great Creator: "target noncreature artifact becomes an artifact creature with power and toughness each equal to its
+  // mana value" (layers 4 and 7b).
+  const itsValue = / with power and toughness each equal to its mana value(?= until end of turn$|$)/.exec(c);
+  if (itsValue) {
+    const [node, ...more] = attempt(b, (b) => parseBecomes(c.replace(itsValue[0], ''), b)) ?? [];
+    const of = node?.what as Ref | undefined;
+    if (!node || more.length || (of?.ref !== 'target' && of?.ref !== 'self')) return null;
+    const n = { kind: 'stat', stat: 'mana_value', of };
+    return [{ ...node, setPower: n, setToughness: n }];
   }
   // Tezzeret the Seeker: "Artifacts you control become artifact creatures with base power and toughness 5/5 until end of
   // turn" — the same as "become 5/5 artifact creatures"; one at a time below.

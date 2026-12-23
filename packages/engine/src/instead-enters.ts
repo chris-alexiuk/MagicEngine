@@ -14,7 +14,7 @@ import type { Enter, Replacement, Rules } from './instead.js';
 import { enterReplacementFor, type EnterChange } from './registry.js';
 import { amountOf } from './resolve.js';
 import type { GameObject, GameState } from './types.js';
-import { abilitySources, entersAlongside } from './zones.js';
+import { abilitySources, entersAlongside, withText } from './zones.js';
 
 /** The entering, with what one effect makes of it. */
 function changed(h: Enter, change: EnterChange): Enter {
@@ -47,7 +47,8 @@ export const ENTER_RULES: Rules<Enter> = {
     const o = h.object;
     const at = o.copyOf ?? o;
     const def = g.cards[at.card];
-    const face = def?.faces[at.face] ?? def?.faces[0];
+    const printedFace = def?.faces[at.face] ?? def?.faces[0];
+    const face = printedFace && withText(g, printedFace, o.textBox);
     const abilities = face ? [...face.abilities, ...face.keywords.flatMap((k) => k.abilities ?? [])] : [];
     const out: Replacement<Enter>[] = [];
     abilities.forEach((ability, i) => {
@@ -63,7 +64,8 @@ export const ENTER_RULES: Rules<Enter> = {
     const o = h.object;
     const at = o.copyOf ?? o;
     const def = g.cards[at.card];
-    const face = def?.faces[at.face] ?? def?.faces[0];
+    const printedFace = def?.faces[at.face] ?? def?.faces[0];
+    const face = printedFace && withText(g, printedFace, o.textBox);
     const printed = new Set(face?.keywords.map((k) => k.id) ?? []);
     const out: Replacement<Enter>[] = [];
     chars(g, o).keywords.forEach((k, i) => {

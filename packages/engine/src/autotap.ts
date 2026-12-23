@@ -5,13 +5,13 @@ import { anyManaTriggers, canActivateTapAbilities, hasType, manaAbilities, manaM
 import type { ObjectFilter } from '@mtg/schema';
 import { evalCondition } from './conditions.js';
 import { anyColorChoices, branchNow, type ManaCost, manaOnly, manaOption, parseManaCost, shortfall } from './mana.js';
-import { bonusManaChoices, manaBonusAsks, manaTriggered, runManaAbility } from './payment.js';
+import { bonusManaChoices, manaBonusAsks, manaTriggered, revealCostCandidates, runManaAbility } from './payment.js';
 import { playerRule } from './player-rules.js';
 import { cantLoseLife } from './quantities.js';
 import { lookingAhead } from './instead.js';
 import { RulesError } from './types.js';
 import { anyColorCost, asThoughAnyColor, canSpend, OTHER_PURPOSE, spendablePool, type ManaPurpose } from './spending.js';
-import type { GameEvent, GameObject, GameState, ManaColor, ObjectId, PlayerId } from './types.js';
+import type { CostChoices, GameEvent, GameObject, GameState, ManaColor, ObjectId, PlayerId } from './types.js';
 
 export interface PlannedActivation {
   object: ObjectId;
@@ -19,6 +19,8 @@ export interface PlannedActivation {
   choice?: number | ManaColor;
   /** The type of the mana a "tapped for mana" trigger adds on top, where there is a choice (Kinnan with a Signet). */
   bonus?: (number | ManaColor)[];
+  /** Metalworker: the cards it reveals. */
+  costs?: CostChoices;
 }
 
 interface Mode {
@@ -289,6 +291,8 @@ interface Try {
   colors: (choice: number | ManaColor | undefined) => ManaColor[];
   /** "{1}, {T}: Add {G}{U}." — mana to pay first. */
   mana?: string;
+  /** Metalworker: what it could reveal. */
+  shows?: ObjectId[];
   /** It costs more than a tap (a Treasure is sacrificed, a pain land deals damage): used after the ones that don't. */
   dear: boolean;
   /**
@@ -309,7 +313,10 @@ function tries(g: GameState, player: PlayerId, exclude: readonly ObjectId[], pur
       const other = ab.cost.other ?? [];
       // Mana Confluence, Horizon Canopy: "{T}, Pay 1 life: …" — while there is life to spare.
       const life = other.reduce((n, c) => n + (c.type === 'pay_life' && typeof c.amount === 'number' ? c.amount : 0), 0);
-      const plain = (c: EffectNode) => c.type === 'sacrifice_self' || (c.type === 'pay_life' && typeof c.amount === 'number');
+      // Metalworker: with nothing to reveal it makes nothing.
+      const show = other.find((c) => c.type === 'reveal_from_hand' && c.amount === 'any');
+      const shows = show && revealCostCandidates(g, player, o, show).filter((x) => purpose.kind !== 'spell' || x !== purpose.object.id);
+      const plain = (c: EffectNode) => c.type === 'sacrifice_self' || (c.type === 'pay_life' && typeof c.amount === 'number') || (c === show && shows!.length > 0);
       if (!other.every(plain) || !(ab.cost.tap || other.some((c) => c.type === 'sacrifice_self'))) return;
       if (life && (g.players[player]!.life <= life || cantLoseLife(g, player) || playerRule(g, player, 'life_cant_change'))) return;
       if (ab.cost.tap && (o.tapped || !canActivateTapAbilities(g, o))) return;
@@ -323,7 +330,7 @@ function tries(g: GameState, player: PlayerId, exclude: readonly ObjectId[], pur
       const choices: (number | ManaColor | undefined)[] = add.anyColor ? anyColorChoices(g, player, add.identity, add, o) : options.length > 1 ? options.flatMap((m, i) => (m ? [i] : [])) : [undefined];
       if (!choices.length || (!add.anyColor && options.length === 1 && !options[0])) return;
       const colors = (choice: number | ManaColor | undefined): ManaColor[] => (typeof choice === 'string' ? [choice] : (options[choice ?? 0] ?? []));
-      out.push({ object: id, ability, choices, colors, ...(ab.cost.mana ? { mana: ab.cost.mana } : {}), dear: other.length > 0 || now.length > 1, ...(unspendable ? { onlyForBonus: true as const } : {}) });
+      out.push({ object: id, ability, choices, colors, ...(ab.cost.mana ? { mana: ab.cost.mana } : {}), ...(shows ? { shows } : {}), dear: other.length > 0 || now.length > 1, ...(unspendable ? { onlyForBonus: true as const } : {}) });
     });
   }
   return out;
@@ -365,7 +372,7 @@ function planByTrying(g: GameState, player: PlayerId, cost: ManaCost, x: number,
   const done = new Set<string>();
   const run = (step: PlannedActivation): boolean => {
     try {
-      runManaAbility(sim, player, step.object, step.ability, step.choice, events, {}, step.bonus ?? []);
+      runManaAbility(sim, player, step.object, step.ability, step.choice, events, step.costs ?? {}, step.bonus ?? []);
       plan.push(step);
       return true;
     } catch (err) {
@@ -404,7 +411,9 @@ function planByTrying(g: GameState, player: PlayerId, cost: ManaCost, x: number,
       const pick = options.find((c) => still.includes(c)) ?? (still.length ? undefined : options.find((c) => useful.has(c)));
       if (pick) bonus = [pick];
     }
-    run({ object: t.object, ability: t.ability, ...(choice !== undefined ? { choice } : {}), ...(bonus ? { bonus } : {}) });
+    // (No more of the hand is shown than it takes.)
+    const costs = t.shows ? { reveal: t.shows.slice(0, Math.max(1, Math.ceil((need.specific.length + Math.max(0, need.generic)) / Math.max(1, t.colors(choice).length)))) } : undefined;
+    run({ object: t.object, ability: t.ability, ...(choice !== undefined ? { choice } : {}), ...(bonus ? { bonus } : {}), ...(costs ? { costs } : {}) });
     if (undo) {
       const now = shortfall(spendablePool(sim, player, purpose), cost, x);
       if (!now || now.specific.length + now.generic >= undo.missing) {

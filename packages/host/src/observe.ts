@@ -20,6 +20,7 @@ export function objectText(g: GameState, id: ObjectId, inList = false): string {
     const c = chars(g, o);
     if (c.types.includes('Creature')) notes.push(`${c.power}/${c.toughness}`);
     if (o.token) notes.push('token');
+    if (o.textBox !== undefined) notes.push(o.textBox ? `with the text of ${g.cards[o.textBox.card]?.faces[o.textBox.face]?.name ?? o.textBox.card}` : 'with no text');
     if (o.tapped) notes.push('tapped');
     if (o.damage) notes.push(`${o.damage} damage`);
     if (o.sick && c.types.includes('Creature') && !c.keywords.some((k) => k.id === 'haste')) notes.push('summoning sick');
@@ -117,6 +118,7 @@ export function visibleCards(g: GameState): string[] {
   for (const o of Object.values(g.objects)) {
     if (o.card === '?') continue;
     keys.add(o.copyOf?.card ?? o.card);
+    if (o.textBox) keys.add(o.textBox.card);
   }
   return [...keys].sort();
 }

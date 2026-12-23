@@ -1158,6 +1158,9 @@ function CardViewer({ view, id, onClose }: { view: PlayerView; id: string; onClo
   const o = view.objects[id];
   const shown = o ? shownCard(view.cards, o) : null;
   const card = shown?.card;
+  // Deadpool, Trading Card: another card's text is in its text box.
+  const box = o?.textBox;
+  const textFrom = box ? view.cards[box.card]?.faces[box.face] : undefined;
   return (
     <dialog ref={ref} className="sheet card-viewer" onClose={onClose} aria-label={card?.name ?? 'Card'}>
       <form method="dialog" className="sheet-inner viewer-inner">
@@ -1169,7 +1172,8 @@ function CardViewer({ view, id, onClose }: { view: PlayerView; id: string; onClo
               <AutomationMark level={card.automation} size={13} /> {AUTOMATION_LABEL[card.automation]} — {automationHint(card)}
             </p>
             <TestPlayIssues card={card} />
-            {annotateOracle(card.faces[shown!.face] ?? card.faces[0]!).map((l, i) => (
+            {box !== undefined && <p className="viewer-auto">{textFrom ? `Its text box has ${textFrom.name}’s text:` : 'Its text box is empty.'}</p>}
+            {(box === undefined || textFrom ? annotateOracle(textFrom ?? card.faces[shown!.face] ?? card.faces[0]!) : []).map((l, i) => (
               <OracleLine key={i} line={l} />
             ))}
           </div>

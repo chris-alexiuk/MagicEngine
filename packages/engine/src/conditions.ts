@@ -1,5 +1,5 @@
 import type { AmountExpr, ConditionNode, ObjectFilter, Ref } from '@mtg/schema';
-import { chars, matchesFilter, power, toughness } from './characteristics.js';
+import { chars, creatureTypesOf, matchesFilter, power, toughness } from './characteristics.js';
 import type { EffectContext } from './registry.js';
 import { amountOf, refObjects, refPlayers } from './resolve.js';
 import type { GameEvent, GameObject, GameState, LKIStats, ObjectId, PlayerId } from './types.js';
@@ -327,8 +327,8 @@ export function evalCondition(cond: ConditionNode, ctx: EffectContext): boolean 
       if (cond.toOpponent) return hits.some((d) => d.player !== controller && d.was.types.includes('Creature') && (!cond.legendary || d.was.supertypes.includes('Legendary')));
       const mine = hits.filter((d) => d.was.controller === controller);
       if (cond.sharesType) {
-        const f = source ? faceOf(g, source) : null;
-        const kinds = f && (f.types.includes('Creature') || f.types.includes('Kindred') || f.types.includes('Tribal')) ? f.subtypes : [];
+        // (A changeling has them all, CR 702.73a.)
+        const kinds = source ? creatureTypesOf(chars(g, source)) : [];
         return mine.some((d) => d.was.subtypes.some((s) => kinds.includes(s)));
       }
       return mine.some((d) => (cond.subtype !== undefined && d.was.types.includes('Creature') && d.was.subtypes.includes(String(cond.subtype))) || Boolean(cond.orCommander && d.was.commander));

@@ -115,7 +115,7 @@ describe('CR 701.38: voting', () => {
     let g = toStep(start({ extra: CARDS, players: 2 }), 'main1', 'alice');
     g = act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Time Vote', 'hand') });
     const { g: after } = resolve(g, ['time', 'time']);
-    expect(after.extraTurns).toEqual(['alice', 'alice']);
+    expect(after.extraTurns!.map((t) => t.player)).toEqual(['alice', 'alice']);
   });
 });
 

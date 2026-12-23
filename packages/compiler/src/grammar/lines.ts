@@ -284,11 +284,14 @@ function hasFreeX(v: unknown): boolean {
 const MANA_RUN = /^(?:\{(?:\d+|[WUBRGCSX]|[WUBRG2]\/[WUBRGP])\})+$/;
 
 /** "Sacrifice a creature", "Sacrifice another artifact", "Discard a card" — costs where the player picks what. */
-export function choiceCost(item: string, b: Binder | null): EffectNode | null {
+/** "by removing three counters …" → "Remove three counters …": a cost as an instruction. */
+const imperative = (x: string): string => x.replace(/^(pay|discard|sacrific|exil|remov)ing /, (_m, w: string) => `${w === 'sacrific' ? 'sacrifice' : w === 'exil' ? 'exile' : w === 'remov' ? 'remove' : w} `).replace(/^\w/, (c) => c.toUpperCase());
+
+export function choiceCost(item: string, b: Binder | null, announcesX = false): EffectNode | null {
   const c = choiceCostOf(item, b);
-  // Blazing Shoal, Osgir: "exile a red card with mana value X" — what a cost may choose isn't counted against the X
-  // announced, so the line stays unread.
-  return c && JSON.stringify(c.filter ?? {}).includes('"n":"X"') ? null : c;
+  // Blazing Shoal, Osgir: "exile a red card with mana value X" — one thing, and only where an X is announced (as a spell is cast
+  // or an ability activated, CR 601.2b).
+  return c && JSON.stringify(c.filter ?? {}).includes('"n":"X"') && !(announcesX && c.amount === 1 && ['exile_cards', 'sacrifice', 'discard'].includes(c.type)) ? null : c;
 }
 
 function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
@@ -339,6 +342,8 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
     const { zone: _z, owner: _o, ...filter } = pf.filter;
     return { type: 'discard', amount, filter };
   }
+  // Nature's Chosen: "Tap enchanted creature: …" — the creature this Aura is on, if it's yours and untapped.
+  if (/^[Tt]ap enchanted creature$/.test(item)) return { type: 'tap_creatures', amount: 1, filter: { types: ['Creature'], controller: 'you', attachedToSource: true } };
   // "Tap an untapped creature you control", "tap two untapped creatures you control that each share a color with it"
   // Tyvar, the Pummeler: "Tap another untapped creature you control" — not this one.
   // Saradoc, Master of Buckland: "Tap two other untapped Halflings you control" — not this one.
@@ -405,7 +410,7 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
   // O'aka: "Remove a counter from a nonland permanent you control"; Hopeful Initiate: "Remove two +1/+1 counters from among
   // creatures you control"; Tekuthal: "Remove three counters from among other artifacts, creatures, and planeswalkers you
   // control" (CR 118.3: any counters, of any kind unless one is named).
-  const removeFrom = /^[Rr]emove (a|an|one|two|three|four|five) (?:(\S+) )?counters? from (a|an|among) (.+? you control)$/.exec(item);
+  const removeFrom = /^[Rr]emove (a|an|one|two|three|four|five|six) (?:(\S+) )?counters? from (a|an|among) (.+? you control)$/.exec(item);
   if (removeFrom && b && !/^(?:counters?)$/.test(removeFrom[2] ?? '')) {
     const amount = parseAmount(removeFrom[1]!.replace(/^an$/, 'a'));
     const among = removeFrom[3] === 'among';
@@ -536,11 +541,11 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
     else if (/^[Pp]ay X \{E\}$/.test(item)) (cost.other ??= []).push({ type: 'pay_energy', amount: 'X' });
     // Gonti's Aether Heart: "Pay eight {E}".
     else if (/^[Pp]ay (two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) \{E\}$/.test(item)) (cost.other ??= []).push({ type: 'pay_energy', amount: parseAmount(/^[Pp]ay (\w+)/.exec(item)![1]!) as number });
-    // Kozilek, the Great Distortion: "Discard a card with mana value X" — the X announced as it's activated (the engine
-    // binds it to the discarded card, CR 601.2b via 602.2b).
-    else if (/^[Dd]iscard a card with mana value X$/.test(item) && !planeswalker) (cost.other ??= []).push({ type: 'discard', amount: 1, filter: { manaValue: { op: 'eq', n: 'X' } } });
     // ("sacrifice any number of …" / "all …" is read only as a spell's additional cost.)
-    else if (choiceCost(item, b) && !['any', 'all'].includes(String(choiceCost(item, b)!.amount))) (cost.other ??= []).push(choiceCost(item, b)!);
+    // Kozilek, the Great Distortion: "Discard a card with mana value X" — the X announced as it's activated (the engine binds it to
+    // the discarded card, CR 601.2b via 602.2b).
+    else if (/^[Dd]iscard a card with mana value X$/.test(item) && !planeswalker) (cost.other ??= []).push({ type: 'discard', amount: 1, filter: { manaValue: { op: 'eq', n: 'X' } } });
+    else if (choiceCost(item, b, !planeswalker) && !['any', 'all'].includes(String(choiceCost(item, b, !planeswalker)!.amount))) (cost.other ??= []).push(choiceCost(item, b, !planeswalker)!);
     // Sandstone Deadfall: "Sacrifice two lands and this artifact" — those, and itself.
     else if (/^[Ss]acrifice (?:two|three) [a-z]+ and ~$/.test(item) && choiceCost(item.replace(/ and ~$/, ''), b)) (cost.other ??= []).push(choiceCost(item.replace(/ and ~$/, ''), b)!, { type: 'sacrifice_self' });
     // Jarad: "Sacrifice a Swamp and a Forest"; Mount Doom: "Sacrifice Mount Doom and a legendary artifact" — each its own.
@@ -726,6 +731,16 @@ export const activatedRule: GrammarRule = {
       }
     }
     // CR 605.1a: mana abilities produce mana and have no targets; loyalty abilities never are.
+    // Metalworker: "Reveal any number of artifact cards in your hand. Add {C}{C} for each card revealed this way." — which cards
+    // is said as it's activated, with the rest of what it takes (CR 605.3b: nobody gets to do anything in between).
+    const shown = cost.loyalty === undefined ? /^Reveal any number of (.+? cards(?: with power \d+ or greater)?) (?:in|from) your hand\. Add ((?:\{[WUBRGC]\})+) for each card revealed this way\.$/.exec(effectText) : null;
+    if (shown) {
+      const pf = parseFilter(`${shown[1]} in your hand`, new Binder(env));
+      if (!pf || !pf.plural || node.timing || node.maxPerTurn || node.oncePerGame) return null;
+      const { zone: _z, owner: _o, ...filter } = pf.filter;
+      const symbols = [...shown[2]!.matchAll(/\{(.)\}/g)].map((x) => x[1]!);
+      return { ...node, cost: { ...node.cost, other: [...(node.cost.other ?? []), { type: 'reveal_from_hand', amount: 'any', filter }] }, effects: [{ type: 'add_mana', options: [symbols], times: { kind: 'x' } }], mana: true };
+    }
     // Bloom Tender: "For each color among permanents you control, add one mana of that color."
     const eachColor = cost.loyalty === undefined ? /^For each color among (.+?), add one mana of that color\.$/.exec(effectText) : null;
     if (eachColor) {
@@ -971,6 +986,15 @@ function parseTrigger(word: string, text: string, b: Binder): ParsedTrigger | nu
     const base = parseTrigger(word, `~ ${whileCond[2]}`, b);
     const cond = base ? parseCondition(whileCond[3]!, b.clone()) : null;
     if (!base || !cond) return null;
+    return { ...base, trigger: { ...base.trigger, while: cond } };
+  }
+  // Moonshadow: "Whenever one or more permanent cards are put into your graveyard from anywhere while this creature has a -1/-1
+  // counter on it"; Pyromancer Ascension: "… while this enchantment has two or more quest counters on it" — whatever the event.
+  const whileCounters = /^(.+) while ((?:~|this \w+|it) has (?:an?|\w+ or more) (\S+) counters? on it)$/.exec(t);
+  if (whileCounters) {
+    const base = parseTrigger(word, whileCounters[1]!, b);
+    const cond = base ? parseCondition(whileCounters[2]!.replace(/^(?:this \w+|it) /, '~ '), b.clone()) : null;
+    if (!base || !cond || base.trigger.while) return null;
     return { ...base, trigger: { ...base.trigger, while: cond } };
   }
   // A "this turn" ability about what its creator targeted (Hunter's Insight: "Whenever that creature deals combat damage
@@ -3146,6 +3170,14 @@ function parseAnyColor(body: string, b: Binder): PlayerRuleNode | null {
     const { zone: _z, ...filter } = pf.filter;
     return Object.keys(filter).length ? { type: 'player_rule', who: 'you', rule: 'free_cast', filter } : null;
   }
+  // Agatha's Soul Cauldron: "You may spend mana as though it were mana of any color to activate abilities of creatures you
+  // control."; Quicksilver Elemental: "You may spend blue mana as though … to pay the activation costs of this creature's abilities."
+  const activating = /^You may spend (?:(white|blue|black|red|green) )?mana as though it were mana of any color to (?:activate abilities of (.+)|pay the activation costs of (?:~|this (?:creature|artifact))'s abilities)$/.exec(body);
+  if (activating) {
+    const pf = activating[2] ? parseFilter(activating[2], b) : null;
+    if (activating[2] && !pf?.plural) return null;
+    return { type: 'player_rule', who: 'you', rule: 'spend_any_color', abilitiesOf: pf ? { ref: 'all', filter: pf.filter } : { ref: 'self' }, ...(activating[1] ? { colors: [COLOR_WORDS[activating[1]]!] } : {}) };
+  }
   const m = /^(You|Players) may spend mana as though it were mana of any color(?: to cast (.+?) spells)?$/.exec(body);
   if (!m) return null;
   const who = m[1] === 'You' ? 'you' : 'each';
@@ -3292,6 +3324,15 @@ function untargetableBy(text: string): KeywordInstance | null {
 }
 
 /** The effect part of a static ability: "Creatures you control get +1/+1", "it has first strike". */
+/** Whose abilities something has: "all creature cards exiled with ~", "each other creature with a +1/+1 counter on it", "the exiled card". */
+function parseLenders(text: string, b: Binder): Ref | null {
+  if (text === 'the exiled card') return { ref: 'all', filter: { zone: 'exile', exiledWithSource: true } };
+  const m = /^(?:all |(each) )?(other )?(.+?)( that don't have the same name as ~)?$/.exec(text)!;
+  const pf = parseFilter(m[3]!, b);
+  if (!pf || pf.plural === Boolean(m[1])) return null;
+  return { ref: 'all', filter: { ...pf.filter, ...(m[2] ? { other: true } : {}), ...(m[4] ? { differentNameAs: { ref: 'self' } } : {}) } };
+}
+
 function parseContinuous(body: string, b: Binder): ContinuousEffectNode | null {
   // Jetmir, Nexus of Revels: "Creatures you control also get +1/+0 and have trample as long as …" — "also" adds nothing.
   body = body.replace(/^(.+?) also (?=(?:gets?|ha(?:s|ve)) )/, '$1 ');
@@ -3426,6 +3467,15 @@ function parseContinuous(body: string, b: Binder): ContinuousEffectNode | null {
   if (lure) {
     const subject = parseObjectRef(lure[1]!, b, 'static');
     return subject && !subject.plural ? { type: 'continuous', affected: subject.ref, combat: { mustBeBlocked: 'all' } } : null;
+  }
+  // Necrotic Ooze: "As long as this creature is on the battlefield, it has all activated abilities of all creature cards in all
+  // graveyards."; Marvin, Murderous Mimic: "… of creatures you control that don't have the same name as this creature."
+  const borrows = /^(?:As long as ~ is on the battlefield, it (has)|(.+?) ha(?:s|ve)) all activated abilities of (.+?)(?: except (mana) abilities| except for (loyalty) abilities)?$/.exec(body.replace(/\bthis (?:creature|artifact|permanent)\b/g, '~'));
+  if (borrows) {
+    const subject = borrows[1] ? { ref: { ref: 'self' } as Ref } : parseObjectRef(borrows[2]!, b, 'static');
+    const of = subject ? parseLenders(borrows[3]!, b) : null;
+    const except = borrows[4] ?? borrows[5];
+    return of && { type: 'continuous', affected: subject!.ref, abilitiesOf: of, ...(except ? { except: except as 'mana' | 'loyalty' } : {}) };
   }
   // Sylvan Advocate: "this creature and land creatures you control get +2/+2"; Vampire Nocturnus: "this creature and other
   // Vampire creatures you control get +2/+1 and have flying" — the source, and the others.
@@ -3724,13 +3774,21 @@ export const deckRule: GrammarRule = {
 /** CR 510.1c: "You may have ~ assign its combat damage as though it weren't blocked." */
 export const asUnblockedRule: GrammarRule = {
   id: 'assign_as_unblocked',
-  parse(line, original) {
+  parse(line, original, ctx) {
     // Indomitable Might: "Enchanted creature's controller may have it assign its combat damage as though it weren't blocked."
     if (/^(?:Enchanted|Equipped) creature's controller may have it assign its combat damage as though it weren't blocked\.$/.test(line)) {
       return { kind: 'static', text: original, effect: { type: 'continuous', affected: { ref: 'attached' }, rules: ['assign_as_unblocked'] } };
     }
     // Ancient Adamantoise: "Damage isn't removed from this creature during cleanup steps." (CR 514.2)
     if (/^Damage isn't removed from ~ during cleanup steps\.$/.test(line)) return { kind: 'static', text: original, effect: { type: 'continuous', affected: { ref: 'self' }, rules: ['damage_not_removed'] } };
+    // Zilortha, Apex of Ikoria: "For each non-Human creature you control, you may have that creature assign its combat damage as
+    // though it weren't blocked."
+    const each = /^For each (.+?), you may have that creature assign its combat damage as though it weren't blocked\.$/.exec(line);
+    if (each) {
+      const env = envOf(ctx);
+      const pf = env && parseFilter(each[1]!, new Binder(env));
+      return pf && !pf.plural && pf.filter.controller === 'you' ? { kind: 'static', text: original, effect: { type: 'continuous', affected: { ref: 'all', filter: pf.filter }, rules: ['assign_as_unblocked'] } } : null;
+    }
     if (!/^You may have ~ assign its combat damage as though it weren't blocked\.$/.test(line)) return null;
     return { kind: 'static', text: original, effect: { type: 'continuous', affected: { ref: 'self' }, rules: ['assign_as_unblocked'] } };
   },
@@ -3809,8 +3867,12 @@ export const spellKeywordRule: GrammarRule = {
   id: 'spell_keyword',
   parse(line, original, ctx) {
     const env = envOf(ctx);
-    const m = /^(?:(.+?) )?[Ss]pells you cast( from exile| from your hand)? have (convoke|improvise|delve)\.$/.exec(line);
+    // Hunting Velociraptor: "Dinosaur spells you cast have prowl {2}{R}."; Ezio: "Assassin spells you cast have freerunning
+    // {B}{B}." — another way to cast each (CR 702.76a, 702.173a).
+    const m = /^(?:(.+?) )?[Ss]pells you cast( from exile| from your hand)? have (convoke|improvise|delve|(?:prowl|freerunning) (?:\{[^}]+\})+)\.$/.exec(line);
     if (!env || !m) return null;
+    const way = m[3]!.includes(' ') ? parseKeywordList(m[3]!, new Binder(env), 'printed') : undefined;
+    if (way === null || way?.some((k) => !k.abilities?.every((a) => a.kind === 'static' && a.effect.type === 'cast_option'))) return null;
     let filter: ObjectFilter = {};
     if (m[1]) {
       const first = m[1].split(' ')[0]!;
@@ -3821,7 +3883,7 @@ export const spellKeywordRule: GrammarRule = {
       filter = rest;
     }
     const from = m[2] ? (m[2] === ' from exile' ? 'exile' : 'hand') : undefined;
-    return { kind: 'static', text: original, effect: { type: 'spell_keyword', keyword: m[3]!, filter, ...(from ? { from } : {}) } };
+    return { kind: 'static', text: original, effect: { type: 'spell_keyword', keyword: m[3]!.split(' ')[0]!, ...(way ? { keywords: way } : {}), filter, ...(from ? { from } : {}) } };
   },
 };
 
@@ -4692,6 +4754,10 @@ export const asEntersRule: GrammarRule = {
   id: 'as_enters',
   parse(line, original, ctx) {
     const env = envOf(ctx);
+    // Deadpool, Trading Card: "As Deadpool enters, you may exchange his text box and another creature's."
+    if (/^As ~ enters, you may exchange (?:his|her|its|their) text box and another creature's\.$/.test(line)) {
+      return { kind: 'static', text: original, effect: { type: 'as_enters', choice: 'exchange_text', filter: { types: ['Creature'], other: true } } as AsEntersNode } as StaticAbility;
+    }
     // Mox Diamond: "If ~ would enter, you may discard a land card instead. If you do, put ~ onto the battlefield. If you
     // don't, put it into its owner's graveyard." (CR 614.1c) — chosen as it would enter (CR 614.12).
     const mox = /^If ~ would enter, you may discard (?:a|an) (.+?) instead\. If you do, put ~ onto the battlefield\. If you don't, put (?:it|~) into its owner's graveyard\.$/.exec(line);
@@ -5006,7 +5072,7 @@ export const castOptionRule: GrammarRule = {
       if (fromYard[2]) {
         const items = fromYard[2].split(/,? and |, /).map((x) => {
           const pay = /^paying ((?:\{[^}]+\})+)$/.exec(x);
-          return pay ? pay[1]! : x.replace(/^paying /, 'pay ').replace(/^discarding /, 'discard ').replace(/^sacrificing /, 'sacrifice ').replace(/^exiling /, 'exile ').replace(/^\w/, (c) => c.toUpperCase());
+          return pay ? pay[1]! : imperative(x);
         });
         const parsed = parseCost(items.join(', '), false, b);
         if (!parsed || parsed.tap || parsed.untap || parsed.loyalty !== undefined || parsed.mana) return null;
@@ -5203,6 +5269,17 @@ export const reboundRule: GrammarRule = {
     if (line !== "If ~ was cast from your hand, instead of putting it into your graveyard as it resolves, exile it and, at the beginning of your next upkeep, you may cast ~ from exile without paying its mana cost.") return null;
     const node: StaticAbility = { kind: 'static', text: original, effect: { type: 'rebound' } };
     return node;
+  },
+};
+
+/** CR 702.99a (cipher): "For as long as this card is encoded on that creature, that creature has '…'." */
+export const encodedRule: GrammarRule = {
+  id: 'encoded',
+  parse(line, original, ctx) {
+    const env = envOf(ctx);
+    const m = /^For as long as (?:~|this card) is encoded on that creature, that creature has (.+?)\.?$/.exec(line);
+    const keywords = env && m ? parseKeywordList(m[1]!, new Binder(env), 'granted') : null;
+    return keywords ? ({ kind: 'static', text: original, effect: { type: 'encoded', keywords } } as StaticAbility) : null;
   },
 };
 
@@ -5474,24 +5551,31 @@ export const exilePlayRule: GrammarRule = {
   parse(line, original, ctx) {
     const env = envOf(ctx);
     if (!env) return null;
-    const m = /^(?:During your turn, (?:as long as ([^,]+), |if ([^,]+), )?)?you may (play lands and cast spells from among|play|cast spells from among|play lands from among) (?:the )?cards exiled with (?:~|this (?:creature|artifact|enchantment|permanent|Class|land))(?: as long as (.+?))?\.$/i.exec(line);
+    const m = /^(?:During your turn, (?:as long as ([^,]+), |if ([^,]+), )?)?you may (play lands and cast spells from among|play|cast (?:\w+ )?spells from among|play lands from among) (?:the )?cards (?:(you own) )?exiled with (?:~|this (?:creature|artifact|enchantment|permanent|Class|land))(?: as long as (.+?)| by (.+?) in addition to paying their other costs)?\.$/i.exec(line);
     if (!m) return null;
     const b = new Binder(env);
     const conditions: ConditionNode[] = [];
     if (/^During your turn/.test(line)) conditions.push({ type: 'your_turn', value: true });
-    for (const text of [m[1], m[2], m[4]]) {
+    for (const text of [m[1], m[2], m[5]]) {
       if (!text) continue;
       const c = parseCondition(text, b);
       if (!c) return null;
       conditions.push(c);
     }
-    const what = m[3]!.toLowerCase();
+    // Dawnhand Dissident: "creature spells from among cards you own …, by removing three counters from among creatures you control
+    // in addition to paying their other costs".
+    const kind = /^cast (\w+) spells/i.exec(m[3]!)?.[1];
+    const kinds = kind ? parseFilter(`${kind} spells`, b)?.filter : {};
+    const extra = m[6] ? choiceCost(imperative(m[6]), b) : undefined;
+    if (!kinds || extra === null) return null;
+    const { zone: _z, ...filter } = { ...kinds, ...(m[4] ? { owner: 'you' as const } : {}) };
+    const what = m[3]!.toLowerCase().replace(/^cast \w+ spells/, 'cast spells');
     // "you may play cards exiled with ~" — lands and spells.
     const condition: ConditionNode | undefined = conditions.length > 1 ? ({ type: 'and', all: conditions } as ConditionNode) : conditions[0];
     return {
       kind: 'static',
       text: original,
-      effect: { type: 'exile_play', ...(what !== 'cast spells from among' ? { lands: true } : {}), ...(what !== 'play lands from among' ? { spells: true } : {}), ...(condition ? { condition } : {}) },
+      effect: { type: 'exile_play', ...(what !== 'cast spells from among' ? { lands: true } : {}), ...(what !== 'play lands from among' ? { spells: true } : {}), ...(Object.keys(filter).length ? { filter } : {}), ...(extra ? { cost: { other: [extra] } } : {}), ...(condition ? { condition } : {}) },
     } as StaticAbility;
   },
 };
@@ -5761,6 +5845,7 @@ export const conditionalStaticRule: GrammarRule = {
 export const GRAMMAR_RULES: GrammarRule[] = [
   topPermissionRule,
   exilePlayRule,
+  encodedRule,
   graveyardCastRule,
   manaTriggerRule,
   manaMultiplierRule,

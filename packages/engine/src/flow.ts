@@ -19,7 +19,7 @@ import { prunePermissions } from './permissions.js';
 import { shuffleInPlace } from './rng.js';
 import { addLore, sagaDone } from './sagas.js';
 import { collectTriggers, stackTriggers, triggerContext } from './triggers.js';
-import type { ChoiceAnswer, GameEvent, GameObject, GameState, ManaColor, PlayerId, RestrictedMana, Step, StackEntry } from './types.js';
+import type { ChoiceAnswer, ExtraTurn, GameEvent, GameObject, GameState, ManaColor, PlayerId, RestrictedMana, Step, StackEntry } from './types.js';
 import { STEPS } from './types.js';
 import { apnap } from './resolve.js';
 import { controlAsTurnBegins } from './control-player.js';
@@ -427,23 +427,7 @@ export function endStep(g: GameState, events: GameEvent[]): void {
       beginStep(g, 'cleanup', events);
       return;
     }
-    // CR 500.7: an extra turn comes next (the most recently created first).
-    // Trouble in Pairs: "If an opponent would begin an extra turn, that player skips that turn instead." (CR 614.10)
-    const takeExtra = () => {
-      while (g.extraTurns?.length && (g.players[g.extraTurns[0]!]?.lost || playerRule(g, g.extraTurns[0]!, 'skip_extra_turns'))) g.extraTurns.shift();
-      return g.extraTurns?.shift();
-    };
-    let base = g.active;
-    let extra = takeExtra();
-    let player = extra ?? nextPlayer(g, base);
-    // CR 614.10: "Target opponent skips their next turn" — the next turn that player would take, then the one after it.
-    for (let guard = 0; guard < 1000 && g.players[player]?.skipNext?.turn; guard++) {
-      g.players[player]!.skipNext!.turn!--;
-      if (extra === undefined) base = player;
-      extra = takeExtra();
-      player = extra ?? nextPlayer(g, base);
-    }
-    beginTurn(g, player, events);
+    beginNextTurn(g, events);
     return;
   }
   let next = nextStepAfter(g.step);
@@ -499,7 +483,31 @@ export function drawStepDraws(g: GameState, events: GameEvent[]): boolean {
   return false;
 }
 
-export function beginTurn(g: GameState, player: PlayerId, events: GameEvent[]): void {
+/** The turn that follows this one: an extra turn, or the next player's in turn order. */
+function beginNextTurn(g: GameState, events: GameEvent[]): void {
+  // CR 500.7: an extra turn comes next (the most recently created first).
+  // Trouble in Pairs: "If an opponent would begin an extra turn, that player skips that turn instead." (CR 614.10)
+  const takeExtra = () => {
+    while (g.extraTurns?.length && (g.players[g.extraTurns[0]!.player]?.lost || playerRule(g, g.extraTurns[0]!.player, 'skip_extra_turns'))) g.extraTurns.shift();
+    return g.extraTurns?.shift();
+  };
+  // CR 500.7: extra turns are added between two turns; the order goes on from the last turn that wasn't one — a player who
+  // took one after somebody else's turn still has their own to come.
+  let base = g.inOrder ?? g.active;
+  let extra = takeExtra();
+  let player = extra?.player ?? nextPlayer(g, base);
+  // CR 614.10: "Target opponent skips their next turn" — the next turn that player would take, then the one after it.
+  for (let guard = 0; guard < 1000 && g.players[player]?.skipNext?.turn; guard++) {
+    g.players[player]!.skipNext!.turn!--;
+    if (!extra) base = player;
+    extra = takeExtra();
+    player = extra?.player ?? nextPlayer(g, base);
+  }
+  g.inOrder = base;
+  beginTurn(g, player, events, extra);
+}
+
+export function beginTurn(g: GameState, player: PlayerId, events: GameEvent[], extra?: ExtraTurn): void {
   delete g.extraPhases;
   delete g.inExtra;
   // CR 731.2: how many spells the previous turn's active player cast, for day and night.
@@ -511,6 +519,11 @@ export function beginTurn(g: GameState, player: PlayerId, events: GameEvent[]): 
   turnHistory(g);
   g.turn++;
   g.active = player;
+  if (!extra) g.inOrder = player;
+  if (extra) g.extraTurn = extra.id;
+  else delete g.extraTurn;
+  // Alchemist's Gambit: "During that turn, damage can't be prevented."
+  if (extra?.unpreventable) g.unpreventableTurn = g.turn;
   controlAsTurnBegins(g, player);
   g.players[player]!.turnsBegun = (g.players[player]!.turnsBegun ?? 0) + 1;
   // False Peace: "skips all combat phases of their next turn" — this one.
@@ -810,7 +823,7 @@ export function pruneDurations(g: GameState, events: GameEvent[]): boolean {
     });
     if (still.length !== e.objects.length) e.objects = still;
   }
-  g.effects = g.effects.filter((e) => (!e.whileTapped || held(e.whileTapped)) && (!e.whilePresent || present(e.whilePresent)) && (!e.whileCounter || e.objects.length > 0));
+  g.effects = g.effects.filter((e) => (!e.whileTapped || held(e.whileTapped)) && (!e.whilePresent || present(e.whilePresent)) && (!e.whileExiled || (g.objects[e.whileExiled.id]?.zone === 'exile' && g.objects[e.whileExiled.id]!.zcc === e.whileExiled.zcc)) && (!e.whileCounter || e.objects.length > 0));
   if (g.effects.length === before) return false;
   applyControlEffects(g, events);
   return true;
@@ -1116,6 +1129,6 @@ export function playerLoses(g: GameState, player: PlayerId, reason: string, even
       p.pool = emptyPool();
       delete p.restricted;
     }
-    beginTurn(g, nextPlayer(g, player), events);
+    beginNextTurn(g, events);
   }
 }

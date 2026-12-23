@@ -2425,8 +2425,8 @@ describe('slice 191', () => {
     expect(parse('{X}: Destroy each nonland permanent with mana value X whose controller was dealt combat damage by ~ this turn.', 'Artifact Creature').abilities[0]).toMatchObject({ effects: [{ type: 'destroy', what: { filter: { controllerHitBySource: true, manaValue: { op: 'eq', n: 'X' } } } }] });
     expect(parse("When ~ enters, target opponent may have you draw three cards. If the player doesn't, you mill three cards, then ~ deals damage to that player equal to the total mana value of those cards.", 'Artifact Creature').abilities[0]).toMatchObject({ effects: [{ type: 'may_do', who: { ref: 'target' }, effects: [{ type: 'draw', who: { ref: 'you' } }], else: [{ type: 'mill' }, { type: 'deal_damage', amount: { kind: 'moved_this_way', how: 'milled', stat: 'mana_value' } }] }] });
     expect(parse('Draw X cards. If X is 10 or more, instead shuffle your graveyard into your library, draw X cards, untap up to five lands, and you have no maximum hand size for the rest of the game.', 'Sorcery').abilities[0]).toMatchObject({ effects: [{ type: 'if', effects: [{ type: 'shuffle_zones' }, { type: 'draw' }, { type: 'untap_chosen' }, { type: 'player_effect' }] }] });
-    // What a cost may choose isn't counted against X.
-    expect(parse("You may exile a red card with mana value X from your hand rather than pay this spell's mana cost.", 'Instant').unparsed).toHaveLength(1);
+    // "A card with mana value X": the X announced is that card's (CR 601.2b).
+    expect(parse("You may exile a red card with mana value X from your hand rather than pay this spell's mana cost.", 'Instant').abilities[0]).toMatchObject({ effect: { type: 'cast_option', cost: { other: [{ type: 'exile_cards', amount: 1, from: 'hand', filter: { manaValue: { op: 'eq', n: 'X' }, colors: ['R'] } }] } } });
   });
 });
 

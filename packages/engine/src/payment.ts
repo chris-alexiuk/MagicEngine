@@ -6,6 +6,7 @@ import { amountOf } from './resolve.js';
 import { planManaOnly, settlePhyrexian, type PlannedActivation } from './autotap.js';
 import { abilityOfKeyword, canActivateTapAbilities, hasRule, hasType, isPermanentCard, lkiStats, manaAbilities, manaMultiplier, matchesFilter, objectAbilities, power, toughness, staticsOf, withStableChars } from './characteristics.js';
 import { anyColorChoices, parseManaCost, payFromPool, shortfall, type ManaCost } from './mana.js';
+import { usesOf } from './program.js';
 import { canPayMana, OTHER_PURPOSE, payMana, spendablePool, type ManaPurpose } from './spending.js';
 import { runEffect } from './registry.js';
 import { RulesError, type CostChoices, type CostLKI, type GameEvent, type GameObject, type GameState, type ManaColor, type ManaMix, type ObjectId, type PlayerId } from './types.js';
@@ -122,6 +123,25 @@ export function exileCostCandidates(g: GameState, player: PlayerId, o: GameObjec
   // "Exile a creature card from your graveyard"; "exile a blue card from your hand" (Force of Will).
   const zone = c?.from === 'hand' ? 'hand' : 'graveyard';
   return zoneList(g, zone, player).filter((id) => id !== o.id && (!filter || matchesFilter(g, g.objects[id]!, { ...filter, zone }, { controller: player, source: o })));
+}
+
+/** "Exile a red card with mana value X": this part asks for a card of the X announced (CR 601.2b). */
+export const asksCardOfX = (c: EffectNode): boolean => (c.filter as ObjectFilter | undefined)?.manaValue?.n === 'X';
+
+/** The same with the X announced: "discard X cards" takes that many, "a card with mana value X" one of that value. */
+export const atX = (c: EffectNode, x: number): EffectNode => {
+  const part = c.amount === 'X' ? { ...c, amount: x } : c;
+  return asksCardOfX(c) ? { ...part, filter: { ...(c.filter as ObjectFilter), manaValue: { ...(c.filter as ObjectFilter).manaValue!, n: x } } } : part;
+};
+
+/** The values of X there is a card for, where a part of the cost asks for one of that mana value; null where none does. */
+export function xOfCards(g: GameState, player: PlayerId, o: GameObject, parts: readonly EffectNode[]): number[] | null {
+  const c = parts.find(asksCardOfX);
+  if (!c) return null;
+  const { manaValue: _x, ...filter } = c.filter as ObjectFilter;
+  const any = { ...c, filter } as EffectNode;
+  const ids = c.type === 'sacrifice' ? sacrificeCandidates(g, player, any, o) : c.type === 'discard' ? discardCandidates(g, player, o, filter) : c.type === 'exile_cards' ? exileCostCandidates(g, player, o, any) : [];
+  return [...new Set(ids.map((id) => manaValueOf(g, g.objects[id]!)))].sort((a, b) => a - b);
 }
 
 /**
@@ -300,7 +320,7 @@ export function costAsks(g: GameState, player: PlayerId, o: GameObject, cost: Co
       if (choices.forageFood) add(c, 'sacrifice', 1, 1, foodCandidates(g, player), 'sacrifice', 'Choose a Food you control to sacrifice.', { what: ['Food', 'Foods'] });
       else add(c, 'exile', 3, 3, zoneList(g, 'graveyard', player).filter((id) => id !== o.id), 'exile', 'Choose three cards in your graveyard to exile (or a Food to sacrifice).');
     } else if (c.type === 'reveal_from_hand' || c.type === 'behold') {
-      add(c, 'reveal', n, n, revealCostCandidates(g, player, o, c), c.type === 'behold' ? 'behold' : 'reveal', c.type === 'behold' ? `Choose ${n} card(s) in your hand or permanent(s) you control to behold.` : `Choose ${n} card(s) in your hand to reveal.`, c.type === 'behold' ? { what: ['card in your hand or permanent you control', 'cards in your hand or permanents you control'] } : {});
+      add(c, 'reveal', some ? 0 : n, some ? Infinity : n, revealCostCandidates(g, player, o, c), c.type === 'behold' ? 'behold' : 'reveal', c.type === 'behold' ? `Choose ${n} card(s) in your hand or permanent(s) you control to behold.` : `Choose ${some ? 'any number of' : n} card(s) in your hand to reveal.`, c.type === 'behold' ? { what: ['card in your hand or permanent you control', 'cards in your hand or permanents you control'] } : {});
     } else if (c.type === 'return_permanents') {
       add(c, 'returned', n, n, returnCostCandidates(g, player, o, c), 'return to your hand', `Choose ${n} permanent(s) you control to return to your hand.`, { what: nounOf(c, WHAT.returned) });
     } else if (c.type === 'return_unblocked') {
@@ -532,7 +552,8 @@ export function defaultCostChoices(g: GameState, player: PlayerId, source: GameO
         exile.push(...yard);
       }
     } else if (c.type === 'reveal_from_hand' || c.type === 'behold') {
-      const pick = revealCostCandidates(g, player, source, c).filter((id) => !reveal.includes(id)).slice(0, n);
+      // Metalworker: "any number of artifact cards" — all of them, unless it's said otherwise.
+      const pick = revealCostCandidates(g, player, source, c).filter((id) => !reveal.includes(id)).slice(0, c.amount === 'any' ? undefined : n);
       if (pick.length < n) return null;
       reveal.push(...pick);
     } else if (c.type === 'return_unblocked') {
@@ -746,12 +767,13 @@ export function manaAbilityWay(g: GameState, player: PlayerId, id: ObjectId, ind
     throw new RulesError('That ability can only be activated as a sorcery.');
   }
   // "Activate only once each turn." (kept apart from its other abilities' activations).
-  const onceKey = -1 - index;
-  if (ability.oncePerTurn && o.activatedTurn?.[onceKey] === g.turn) throw new RulesError('That ability can be activated only once each turn.');
+  const uses = usesOf(g, o, index, ability, manaAbilities(g, o));
+  const onceKey = -1 - uses.key;
+  if (ability.oncePerTurn && o.activations?.[onceKey]?.turn === g.turn && o.activations[onceKey]!.n >= uses.copies) throw new RulesError('That ability can be activated only once each turn.');
   // Manaforge Cinder: "Activate no more than three times each turn."
   const was = o.activations?.[onceKey];
   const used = was && was.turn === g.turn ? was.n : 0;
-  if (ability.maxPerTurn && used >= ability.maxPerTurn) throw new RulesError(`That ability can be activated no more than ${ability.maxPerTurn} times each turn.`);
+  if (ability.maxPerTurn && used >= ability.maxPerTurn * uses.copies) throw new RulesError(`That ability can be activated no more than ${ability.maxPerTurn} times each turn.`);
   if (auto) {
     const picked = defaultCostChoices(g, player, o, ability.cost.other ?? []);
     // (What the part that can't be paid says, where one can't.)
@@ -789,8 +811,7 @@ export function runManaAbility(
   tapForCost = false,
 ): void {
   const { o, ability, onceKey, used, manaCost, payment } = withStableChars(g, () => manaAbilityWay(g, player, id, index, costChoices, tapForCost));
-  if (ability.oncePerTurn) (o.activatedTurn ??= {})[onceKey] = g.turn;
-  if (ability.maxPerTurn) (o.activations ??= {})[onceKey] = { turn: g.turn, n: used + 1 };
+  if (ability.oncePerTurn || ability.maxPerTurn) (o.activations ??= {})[onceKey] = { turn: g.turn, n: used + 1 };
   runPayment(g, player, payment, events);
   if (manaCost && !payMana(g, player, manaCost, 0, { kind: 'ability', source: o })) {
     throw new RulesError('Not enough mana in your pool to activate that.');
@@ -814,12 +835,14 @@ export function runManaAbility(
   const ps = g.players[player]!;
   const damped = ability.cost.tap && o.zone === 'battlefield' && hasType(g, o, 'Land') && staticsOf(g, 'lands_make_colorless').length > 0;
   const had = damped ? { pool: { ...ps.pool }, restricted: ps.restricted } : null;
+  // "for each storage counter removed this way", "for each card revealed this way".
+  const x = costChoices.counters ?? (ability.cost.other?.some((c) => c.type === 'reveal_from_hand' && c.amount === 'any') ? (costChoices.reveal?.length ?? 0) : 0);
   // CR 106.12b: "it produces three times as much of that mana instead" — for an ability tapping the permanent.
   const times = ability.cost.tap && o.zone === 'battlefield' ? manaMultiplier(g, player, o) : 1;
   while (queue.length) {
     const e = queue.shift()!;
-    const ok = runEffect(e, { g, controller: player, source: o, ...(choice !== undefined ? { choice } : {}), events, targets: [], x: costChoices.counters ?? 0, memo: {}, ...(lki ? { trigger: { lkiThisWay: lki } } : {}), ...(counted ? { manaAbilityKey: counted } : {}) });
-    if (ok === true && e.type === 'add_mana') for (let k = 1; k < times; k++) runEffect(e, { g, controller: player, source: o, ...(choice !== undefined ? { choice } : {}), events, targets: [], x: costChoices.counters ?? 0, memo: {}, ...(lki ? { trigger: { lkiThisWay: lki } } : {}) });
+    const ok = runEffect(e, { g, controller: player, source: o, ...(choice !== undefined ? { choice } : {}), events, targets: [], x, memo: {}, ...(lki ? { trigger: { lkiThisWay: lki } } : {}), ...(counted ? { manaAbilityKey: counted } : {}) });
+    if (ok === true && e.type === 'add_mana') for (let k = 1; k < times; k++) runEffect(e, { g, controller: player, source: o, ...(choice !== undefined ? { choice } : {}), events, targets: [], x, memo: {}, ...(lki ? { trigger: { lkiThisWay: lki } } : {}) });
     // "{T}: Add {G}. If you control another Mutant, you gain 1 life." — an "if" expands in place.
     if (typeof ok === 'object' && 'expand' in ok) queue.unshift(...ok.expand);
     else if (ok !== true) throw new RulesError(e.type === 'add_mana' ? 'Choose which mana to add.' : 'That mana ability can’t be resolved automatically.');
@@ -969,7 +992,7 @@ export function autoTap(g: GameState, player: PlayerId, cost: ManaCost, x: numbe
 
 /** Activates the mana abilities a payment was planned with (planManaOnly), in order. */
 export function runPayment(g: GameState, player: PlayerId, plan: readonly PlannedActivation[], events: GameEvent[]): void {
-  for (const step of plan) runManaAbility(g, player, step.object, step.ability, step.choice, events, {}, step.bonus ?? []);
+  for (const step of plan) runManaAbility(g, player, step.object, step.ability, step.choice, events, step.costs ?? {}, step.bonus ?? []);
 }
 
 /** CR 107.14: removes energy counters from a player. */

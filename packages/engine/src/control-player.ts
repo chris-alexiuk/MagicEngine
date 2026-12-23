@@ -18,6 +18,13 @@ export function eyesOf(g: Pick<GameState, 'controlled' | 'players'>, viewer: Pla
   return new Set(viewer !== null && g.controlled && decidesFor(g, g.controlled.player) === viewer ? [viewer, g.controlled.player] : [viewer]);
 }
 
+/** CR 500.7: a turn after this one, before any given earlier. Its id: what "that turn" is known by. */
+export function giveExtraTurn(g: GameState, player: PlayerId): string {
+  const id = `x${g.nextId++}`;
+  (g.extraTurns ??= []).unshift({ id, player });
+  return id;
+}
+
 /** CR 723.1: as a player's turn begins — control promised for their next turn starts, and what was before it ends. */
 export function controlAsTurnBegins(g: GameState, player: PlayerId): void {
   delete g.controlled;
@@ -28,5 +35,5 @@ export function controlAsTurnBegins(g: GameState, player: PlayerId): void {
   // CR 723.1a: the last one created is the one that works — but each extra turn promised with one is still taken.
   const { by } = waiting[waiting.length - 1]!;
   g.controlled = { player, by };
-  for (const c of waiting) if (c.extraTurn) (g.extraTurns ??= []).unshift(player);
+  for (const c of waiting) if (c.extraTurn) giveExtraTurn(g, player);
 }

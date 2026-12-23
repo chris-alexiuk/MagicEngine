@@ -29,6 +29,7 @@ export type Quality =
   | { kind: 'mana_value'; n: number; cmp: 'lte' | 'gte' | 'eq' }
   /** "each of your opponents" (CR 702.16k: from a player — what they control). */
   | { kind: 'opponents' }
+  | { kind: 'abilities' }
   /** True-Name Nemesis: "the chosen player" — chosen as it entered. */
   | { kind: 'chosen_player' }
   /** Serra's Emissary: "the chosen card type" — chosen as its source entered (bound when granted). */
@@ -155,6 +156,7 @@ export function readQuality(q: string): Quality | null {
   const mv = /^mana value (\d+)(?: or (less|greater))?$/.exec(q);
   if (mv) return { kind: 'mana_value', n: Number(mv[1]), cmp: mv[2] === 'less' ? 'lte' : mv[2] === 'greater' ? 'gte' : 'eq' };
   if (q === 'each of your opponents') return { kind: 'opponents' };
+  if (q === 'activated and triggered abilities') return { kind: 'abilities' };
   if (q === 'the chosen player') return { kind: 'chosen_player' };
   if (q === 'the chosen card type') return { kind: 'chosen_card_type' };
   if (q === 'the chosen card name' || q === 'the chosen name') return { kind: 'chosen_name' };

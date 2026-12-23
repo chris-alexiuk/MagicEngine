@@ -82,6 +82,11 @@ export function sizeByHand(g: GameState, o: GameObject): 'size' | 'loyalty' | nu
   return null;
 }
 
+/** It enters as itself after all: what others' effects make of it as it enters waited for that (registry.ts). */
+function asItself(g: GameState, o: GameObject, node: AsEntersNode, events: GameEvent[]): void {
+  if ((node.choice === 'copy' && !o.copyOf) || node.choice === 'exchange_text') onEnterBattlefield(g, o, events, 'others');
+}
+
 /** Asks for the next pending "as enters" choice. True if a choice is now pending. */
 export function promptAsEnters(g: GameState, events: GameEvent[] = []): boolean {
   while (g.asEnters?.length && !g.pending) {
@@ -233,11 +238,22 @@ export function promptAsEnters(g: GameState, events: GameEvent[] = []): boolean 
         const candidates = pool.filter((id) => id !== o.id && matchesFilter(g, g.objects[id]!, node.filter ?? {}, { controller: o.controller, source: o }));
         if (!candidates.length) {
           g.asEnters.shift();
+          asItself(g, o, node, events);
           continue;
         }
         // (A clone the grammar read only in part says what is left for its controller to do.)
         const byHand = node.copyByHand?.length ? ` The engine can't run this part of it, which is yours to do by hand: ${node.copyByHand.join(' ')}` : '';
         g.pending = { ...base, text: `Choose what ${nameOf(g, o)} enters as a copy of, or nothing.${byHand}`, candidates };
+        break;
+      }
+      case 'exchange_text': {
+        const candidates = g.zones.battlefield.filter((id) => id !== o.id && matchesFilter(g, g.objects[id]!, node.filter ?? {}, { controller: o.controller, source: o }));
+        if (!candidates.length) {
+          g.asEnters.shift();
+          asItself(g, o, node, events);
+          continue;
+        }
+        g.pending = { ...base, text: `Choose whose text box ${nameOf(g, o)} exchanges its own for, or nothing.`, candidates };
         break;
       }
     }
@@ -322,6 +338,22 @@ export function answerAsEnters(g: GameState, player: PlayerId, answer: Extract<C
       } else o.tapped = true;
       break;
     }
+    case 'exchange_text': {
+      // Deadpool, Trading Card: "As Deadpool enters, you may exchange his text box and another creature's." — for as long as
+      // each of them is on the battlefield (CR 611.2a), whatever becomes of the other.
+      if (!answer.copy) {
+        asItself(g, o, next.node, events);
+        break;
+      }
+      if (!p.candidates?.includes(answer.copy)) throw new RulesError('Choose one of those creatures.');
+      const other = g.objects[answer.copy]!;
+      const box = (x: GameObject) => (x.faceDown ? null : x.textBox !== undefined ? x.textBox : copiable(x));
+      [o.textBox, other.textBox] = [box(other), box(o)];
+      g.clock++;
+      // CR 616.1f: what it says now of how it enters applies too.
+      onEnterBattlefield(g, o, events);
+      break;
+    }
     case 'copy': {
       if (answer.copy) {
         if (!p.candidates?.includes(answer.copy)) throw new RulesError('Choose one of the permanents it can copy.');
@@ -357,7 +389,7 @@ export function answerAsEnters(g: GameState, player: PlayerId, answer: Extract<C
           const n = replaceQuantity(g, 'counters', amount, { player: o.controller, object: o, counter: w.counter });
           if (n > 0) o.counters[w.counter] = (o.counters[w.counter] ?? 0) + n;
         }
-      }
+      } else asItself(g, o, next.node, events);
       break;
     }
     case 'enchant': {
@@ -434,5 +466,5 @@ export function answerAsEnters(g: GameState, player: PlayerId, answer: Extract<C
 
 /** CR 603.6d / 707.5: while a permanent is choosing what to enter as a copy of, its "enters" triggers wait. */
 export function copyChoicePending(g: GameState): boolean {
-  return Boolean(g.asEnters?.some((e) => (e.node.choice === 'copy' || e.node.choice === 'read_ahead' || e.node.choice === 'discard_or_leave' || e.node.choice === 'sacrifice_or_leave' || e.node.choice === 'tribute' || e.node.choice === 'counter_kind') && g.objects[e.object]?.zcc === e.zcc && g.objects[e.object]?.zone === 'battlefield'));
+  return Boolean(g.asEnters?.some((e) => (e.node.choice === 'copy' || e.node.choice === 'exchange_text' || e.node.choice === 'read_ahead' || e.node.choice === 'discard_or_leave' || e.node.choice === 'sacrifice_or_leave' || e.node.choice === 'tribute' || e.node.choice === 'counter_kind') && g.objects[e.object]?.zcc === e.zcc && g.objects[e.object]?.zone === 'battlefield'));
 }

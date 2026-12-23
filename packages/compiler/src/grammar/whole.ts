@@ -446,7 +446,16 @@ const READERS: Reader[] = [
       return self && other ? [{ type: 'may', effects: [...inner, ...self, ...other] }] : null;
     },
   ],
-  // Mandate of Peace: "End the combat phase." (CR 723.2)
+  // Quicksilver Elemental: "This creature gains all activated abilities of target creature until end of turn."
+  [
+    /^(~|This creature|Target creature you control) gains all activated abilities of (target [^.]+?) until end of turn\.$/,
+    (m, b) => {
+      const what = parseObjectRef(m[1]!.replace(/^T/, 't').replace('this creature', '~'), b);
+      const of = what && parseObjectRef(m[2]!, b);
+      return of && [{ type: 'modify', what: what.ref, abilitiesOf: of.ref, until: 'eot' }];
+    },
+  ],
+  // Mandate of Peace: "End the combat phase." (CR 724.2)
   [/^End the combat phase\.$/, () => [{ type: 'end_combat' }]],
   // Biomancer's Familiar: "The next time target creature adapts this turn, it adapts as though it had no +1/+1 counters on it."
   [
@@ -519,6 +528,35 @@ const READERS: Reader[] = [
       b.it = MOVED;
       const rest = effectsOf(m[3], b);
       return rest && [{ type: 'choose_object', filter: { ...filter, zone: 'exile' }, among: { ref: 'exiled_with' } }, move(CHOSEN, 'battlefield', { under: 'you', ...(m[2] ? { counters: { [m[2]]: 1 } } : {}) }), ...rest];
+    },
+  ],
+  // Hidden Strings: "You may tap or untap target permanent, then you may tap or untap another target permanent." — either, both or
+  // neither: the second isn't part of the first.
+  [
+    /^(You may [^.,]+), then (you may [^.,]+\.)$/,
+    (m, b) => {
+      const first = effectsOf(`${m[1]}.`, b);
+      const second = first && effectsOf(m[2], b);
+      return second && [...first, ...second];
+    },
+  ],
+  // CR 702.99a: cipher, and the ability the creature gets from it.
+  [/^If ~ is represented by a card, you may exile ~ encoded on a creature you control\.$/, () => [{ type: 'encode' }]],
+  [/^You may copy the encoded card and you may cast the copy without paying its mana cost\.$/, () => [{ type: 'cast_copy_of', what: { ref: 'encoded' } }]],
+  // Agatha's Soul Cauldron: "Exile target card from a graveyard. When a creature card is exiled this way, put a +1/+1 counter on
+  // target creature you control." — a reflexive triggered ability (CR 603.12), with targets of its own.
+  [
+    /^(Exile [^.]+\.) When an? (\w+) card is exiled this way, (.+)$/s,
+    (m, b) => {
+      const first = effectsOf(m[1], b);
+      const kind = cards(`${m[2]} card`, b);
+      if (!first || !exiles(first) || !kind?.types) return null;
+      const own = b.clone();
+      Object.assign(own, { targets: [], damaged: null, it: null, player: null });
+      const effects = parseEffectText(cap(m[3]!), own);
+      if (!effects?.length || own.unsupported) return null;
+      const ability = { kind: 'triggered', text: `When a ${m[2]} card is exiled this way, ${m[3]}`, trigger: { type: 'reflexive' }, effects, ...(own.targets.length ? { targets: own.targets } : {}) };
+      return [...first, { type: 'if', cond: { type: 'amount', amount: { kind: 'moved_this_way', how: 'exiled', types: kind.types }, op: 'ge', n: 1 }, effects: [{ type: 'reflexive', abilities: [ability] }] }];
     },
   ],
 ];

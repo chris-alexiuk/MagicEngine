@@ -9,7 +9,7 @@ export const MANA_COLORS: readonly ManaColor[] = ['W', 'U', 'B', 'R', 'G', 'C'];
 export function manaOption(option: string[], source: GameObject | undefined): ManaColor[] | null {
   const out: ManaColor[] = [];
   for (const sym of option) {
-    const c = sym === 'chosen' ? source?.chosen?.color : sym;
+    const c = sym === 'chosen' ? source?.chosen?.color : sym === 'noted' ? source?.chosen?.noted : sym;
     if (!c || !MANA_COLORS.includes(c as ManaColor)) return null;
     out.push(c as ManaColor);
   }

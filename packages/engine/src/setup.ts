@@ -6,6 +6,7 @@ import { newTurnLog } from './conditions.js';
 import { beginTurn } from './flow.js';
 import { emptyPool } from './mana.js';
 import { nextRandom, rngFrom, shuffleInPlace, type Seed } from './rng.js';
+import { dealSheets, USUAL_SHEETS, wantsStickers } from './stickers.js';
 import {
   RulesError,
   type ChoiceAnswer,
@@ -24,6 +25,8 @@ export interface PlayerSetup {
   deck: string[];
   /** Commander card keys from the deck (two for partners). CR 903.3 */
   commanders?: string[];
+  /** CR 123.2a: the sticker sheets they play with, by name — at least ten; the usual ones where the deck has a use for them and this says none. */
+  stickers?: readonly string[];
 }
 
 export interface NewGameOptions {
@@ -141,6 +144,9 @@ export function createGame(opts: NewGameOptions): { state: GameState; events: Ga
   g.firstPlayer = first;
   g.active = first;
   events.push({ type: 'game_started', order: turnOrderFrom(g, first) });
+
+  // CR 123.2a: a player who plays with stickers gets three of their sheets at random.
+  for (const p of opts.players) if (p.stickers?.length || wantsStickers(new Set(p.deck.map((k) => opts.cards[k])))) dealSheets(g, p.id, p.stickers?.length ? p.stickers : USUAL_SHEETS);
 
   // CR 103.3: each player shuffles their deck, which becomes their library (CR 401.1).
   for (const p of ids) {

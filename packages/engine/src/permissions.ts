@@ -30,13 +30,13 @@ export function graveyardPermission(g: GameState, player: PlayerId, o: GameObjec
   return graveyardPermissionPass(g, player, o, false) ?? graveyardPermissionPass(g, player, o, true);
 }
 
-/** Exploration Broodship: the costs a graveyard permission adds ("by sacrificing a land in addition to paying its other costs"). */
+/** Exploration Broodship: the costs a permission adds ("by sacrificing a land in addition to paying its other costs"). */
 export function graveyardPermissionCosts(g: GameState, key: string | null): EffectNode[] {
   const [id, zcc] = (key ?? '').split(':');
   const src = id ? g.objects[id] : undefined;
   if (!src || String(src.zcc) !== zcc) return [];
   for (const a of objectAbilities(g, src)) {
-    if (a.kind === 'static' && a.effect.type === 'graveyard_cast' && a.effect.cost) return ((a.effect.cost as Cost).other ?? []) as EffectNode[];
+    if (a.kind === 'static' && (a.effect.type === 'graveyard_cast' || a.effect.type === 'exile_play') && a.effect.cost) return ((a.effect.cost as Cost).other ?? []) as EffectNode[];
   }
   return [];
 }
@@ -114,8 +114,13 @@ function effectPermission(g: GameState, player: PlayerId, o: GameObject, what: '
   );
 }
 
-/** The static graveyard permission a cast of this card uses — none when an effect lets it be cast anyway. */
+/** The static permission a cast of this card uses, where it matters which — none when an effect lets it be cast anyway. */
 export function graveyardPermissionUsed(g: GameState, player: PlayerId, o: GameObject): string | null {
+  // Dawnhand Dissident: from among the cards it exiled, for more than their own costs — unless that isn't asked elsewhere.
+  if (o.zone === 'exile') {
+    if (!o.exiledBy || effectPermission(g, player, o, 'spell') || castableFromExileItself(g, o) || !exiledWithPermission(g, player, o, 'spell')) return null;
+    return `${o.exiledBy.id}:${g.objects[o.exiledBy.id]!.zcc}`;
+  }
   return o.zone === 'graveyard' && !effectPermission(g, player, o, 'spell') ? graveyardPermission(g, player, o) : null;
 }
 
@@ -140,7 +145,7 @@ function exiledWithPermission(g: GameState, player: PlayerId, o: GameObject, wha
   return objectAbilities(g, src).some((a) => {
     if (a.kind !== 'static' || a.effect.type !== 'exile_play') return false;
     if (what === 'land' ? !a.effect.lands : !a.effect.spells) return false;
-    return staticConditionHolds(g, a.effect as never, src) && matchesFilter(g, o, { zone: 'exile', exiledWithSource: true }, { controller: player, source: src, anyZone: true });
+    return staticConditionHolds(g, a.effect as never, src) && matchesFilter(g, o, { ...(a.effect.filter as ObjectFilter | undefined), zone: 'exile', exiledWithSource: true }, { controller: player, source: src, anyZone: true });
   });
 }
 

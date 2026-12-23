@@ -47,7 +47,7 @@ describe('staples (slice 171)', () => {
     give(g, 'alice', 'Trouble in Pairs', 'battlefield');
     const hand = g.zones.hand.alice!.length;
     g = settle(act(g, { type: 'cast', player: 'bob', object: give(g, 'bob', 'Time Walk', 'hand') }));
-    expect(g.extraTurns).toEqual(['bob']);
+    expect(g.extraTurns!.map((t) => t.player)).toEqual(['bob']);
     g = settle(act(g, { type: 'cast', player: 'bob', object: give(g, 'bob', 'Small Heal', 'hand') }));
     expect(g.zones.hand.alice!.length).toBe(hand + 1);
     g = toStep(g, 'main1', 'alice');

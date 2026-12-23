@@ -13,6 +13,7 @@ import {
   activationWay,
   applyPowerUp,
   castAsksX,
+  printedCostParts,
   castCost,
   castOptionsFor,
   castTargets,
@@ -27,7 +28,7 @@ import {
   type ActivationChoices,
   type CastArgs,
 } from './actions.js';
-import { bonusManaChoices, manaAbilityWay, manaBonusAsks } from './payment.js';
+import { bonusManaChoices, manaAbilityWay, manaBonusAsks, xOfCards } from './payment.js';
 import { activatedAbilities, flatten, spellPrograms, usedModes } from './program.js';
 import { cantDivide, defaultTargets, targetCandidates, targetingAs, targetPrompts } from './targets.js';
 import { targetCostModifiersInPlay } from './costs.js';
@@ -339,6 +340,20 @@ function listCast(g: GameState, player: PlayerId, o: GameObject, how: CastHow, o
     if (done) out.push(build(undefined, done.choice, done.costs));
     return;
   }
+  // Blazing Shoal: "exile a red card with mana value X from your hand" — once for each value there is a card of.
+  const values = xOfCards(g, player, o, printedCostParts(g, way));
+  if (values) {
+    for (const x of values) {
+      const a = castArgs(player, o, how, x);
+      try {
+        const done = completeCast(g, a, castWay(g, a));
+        if (done) out.push(build(x, done.choice, done.costs));
+      } catch (err) {
+        refused(err);
+      }
+    }
+    return;
+  }
   let listed: Action | undefined;
   let most = -1;
   for (let n = 0; n <= X_LISTING_CAP; n++) {
@@ -529,6 +544,12 @@ function listActivation(g: GameState, player: PlayerId, o: GameObject, ab: Activ
   if (cost.loyaltyX) {
     const most = cost.loyaltyX < 0 ? (o.counters.loyalty ?? 0) : 1;
     for (const x of [...new Set([1, most])]) if (x >= 1) push(complete(x, { x }));
+    return;
+  }
+  // Kozilek, the Great Distortion: "Discard a card with mana value X" — once for each value there is a card of.
+  const values = xOfCards(g, player, o, cost.other ?? []);
+  if (values) {
+    for (const x of values) push(complete(x, { x }));
     return;
   }
   // "{X}: …" is listed once, with the least X (0, or 1 for "X can't be 0") and `xMax`, the most that can be paid for.

@@ -20,7 +20,7 @@ import {
   type Target,
   type TriggerInfo,
 } from './types.js';
-import { faceOf, livePlayers, abilitySources } from './zones.js';
+import { withText, faceOf, livePlayers, abilitySources } from './zones.js';
 import { faceDownFace } from './face-down.js';
 import { ringAbilities } from './ring.js';
 import { collectDungeonTriggers } from './dungeons.js';
@@ -134,7 +134,7 @@ function collect(g: GameState, events: GameEvent[]): void {
         ? faceOf(g, c.o)
         : leftFaceDown
           ? faceDownFace({ ...c.o, faceDown: last.faceDown })
-          : g.cards[at.card]?.faces[at.face];
+          : g.cards[at.card]?.faces[at.face] && withText(g, g.cards[at.card]!.faces[at.face]!, c.left ? (last?.zcc === c.o.zcc - 1 ? last.textBox : undefined) : c.o.textBox);
     if (!face) return [];
     const lastGranted = last && last.zcc === c.o.zcc - 1 ? (last.granted ?? []) : [];
     // Maelstrom Nexus: a spell given cascade ("The first spell you cast each turn has cascade") has its trigger as it's cast.
@@ -705,7 +705,7 @@ function collectDelayed(g: GameState, batch: GameEvent[]): void {
       if (d.whosePlayer !== undefined && g.active !== d.whosePlayer) continue;
       // "the next end step" isn't the one it was created in; "the next turn's upkeep" is a later turn's.
       if (d.step === 'upkeep' ? g.turn <= d.createdTurn : g.turn === d.createdTurn && d.createdStep === e.step) continue;
-      if (d.laterTurn && g.turn <= d.createdTurn) continue;
+      if (d.inTurn !== undefined && d.inTurn !== g.extraTurn) continue;
       g.delayed = g.delayed.filter((x) => x.id !== d.id);
       g.triggers.push({
         id: `t${g.nextId++}`,

@@ -3356,7 +3356,7 @@ describe('staples (slice 203): Fatal Push and friends', () => {
   it('Time Stretch: two extra turns', () => {
     let g = toStep(start({ extra: CARDS }), 'main1', 'alice');
     g = settle(act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Stretch Lite', 'hand'), targets: [[{ kind: 'player', player: 'alice' }]] }));
-    expect(g.extraTurns).toEqual(['alice', 'alice']);
+    expect(g.extraTurns!.map((t) => t.player)).toEqual(['alice', 'alice']);
   });
 
   it('Summer Bloom: three more land plays this turn', () => {

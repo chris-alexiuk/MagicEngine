@@ -81,6 +81,8 @@ export interface PlayerState {
   poison: number;
   /** CR 122.1: other counters a player can have — energy (CR 107.14), experience, rad. */
   counters?: Record<string, number>;
+  /** CR 123.2c: the name stickers they have for this game, on something or not. */
+  stickers?: string[];
   /** CR 614.10: "skips their next turn / untap step / draw step / combat phase" — how many are still to be skipped. */
   skipNext?: { turn?: number; untap?: number; draw?: number; combat?: number; combatThisTurn?: number; /** False Peace: "skips all combat phases of their next turn" — turns still to come. */ combatTurn?: number; /** …the turn it applies to, once begun. */ combatAllTurn?: number };
   pool: ManaPool;
@@ -144,6 +146,8 @@ export interface CostLKI {
   exiledCards?: ObjectRef[];
   /** The creature tapped for a station ability. */
   tapped?: LKIStats[];
+  /** Jeweled Amulet: the types of mana spent on it (only for an ability that asks). */
+  manaTypes?: ManaColor[];
   /** What the creature returned for ninjutsu or sneak was attacking (CR 702.49c, 702.190b). */
   attackTarget?: AttackTarget;
   /** Molten Hydra: "Remove all +1/+1 counters from this creature: … equal to the number of +1/+1 counters removed this way." */
@@ -219,6 +223,10 @@ export interface GameObject {
   faceDown?: 'morph' | 'disguise' | 'manifest' | 'cloak';
   /** When it came under its controller's control (a clock value; CR 702.30a echo). */
   arrived?: number;
+  /** CR 123: the name stickers on it, in the order they were put there. They stay as it moves to a public zone (CR 123.5). */
+  stickers?: string[];
+  /** Deadpool, Trading Card: the card (and face) whose rules text is in its text box instead of its own; null: none is (layer 3). */
+  textBox?: { card: string; face: number } | null;
   /** CR 707.2: the card (and face) whose copiable values this permanent has, if it's a copy. */
   copyOf?: { card: string; face: number };
   /** CR 611.2a: what it was a copy of before an "until end of turn" copy effect (restored at cleanup). */
@@ -227,8 +235,6 @@ export interface GameObject {
   attachedToPlayer?: PlayerId;
   /** CR 701.19a: regeneration shields until end of turn. */
   regenShields?: number;
-  /** "Activate only once each turn": ability index → turn it was last activated. */
-  activatedTurn?: Record<number, number>;
   /** "This ability triggers only once each turn": ability index → turn it last triggered. */
   triggeredTurn?: Record<number, number>;
   /** CR 603.2h: "Do this only once each turn." — the turn its controller took that action, by "zcc:ability text" (a new object, CR 400.7, starts over). */
@@ -289,7 +295,7 @@ export interface GameObject {
   handPT?: { power: number; toughness: number };
   /** Encore: "attacks that opponent this turn if able" (CR 702.141a). */
   attacksPlayer?: { player: PlayerId; turn: number };
-  /** Activations this turn of abilities with a per-turn limit, by ability index. */
+  /** Activations this turn of abilities with a per-turn limit, by what `usesOf` counts them under. */
   activations?: Record<number, { turn: number; n: number }>;
   /** CR 722.3c: the copy of a prepare spell in exile, castable while this permanent stays prepared. */
   prepareOf?: ObjectRef;
@@ -308,7 +314,7 @@ export interface GameObject {
   /** CR 607.2a: the permanent whose ability exiled this card (for "the exiled card"). */
   exiledBy?: ObjectRef;
   /** CR 614.12: what was chosen as it entered ("As ~ enters, choose a color"). */
-  chosen?: { color?: Color; creatureType?: string; cardName?: string; cardType?: string; player?: PlayerId; word?: string; landType?: string; number?: number };
+  chosen?: { color?: Color; creatureType?: string; cardName?: string; cardType?: string; player?: PlayerId; word?: string; landType?: string; number?: number; /** Jeweled Amulet: the type of mana it noted last. */ noted?: ManaColor };
   /** CR 702.82b: how many creatures it devoured as it entered ("for each creature it devoured"). */
   devoured?: number;
   /**
@@ -507,12 +513,21 @@ export interface ContinuousEffect {
   whileTapped?: ObjectRef;
   /** Sower of Temptation: "for as long as ~ remains on the battlefield"; `player`: "for as long as you control ~". */
   whilePresent?: ObjectRef & { player?: PlayerId };
+  /** CR 702.99c: for as long as this card remains exiled (the card encoded on the creature this is about). */
+  whileExiled?: ObjectRef;
   /** Promise of Loyalty: "for as long as it has a vow counter on it" — each object for as long as it has one (CR 611.2b). */
   whileCounter?: string;
   /** "until your next turn": it ends as this player's next turn begins. */
   untilTurnOf?: PlayerId;
   /** "until the end of your next turn": it ends in the cleanup step of this turn. */
   throughTurn?: number;
+}
+
+/** CR 500.7: a turn to be taken after the current one, besides the players' own. `unpreventable`: damage can't be prevented during it. */
+export interface ExtraTurn {
+  id: string;
+  player: PlayerId;
+  unpreventable?: true;
 }
 
 /** CR 603.7: a delayed triggered ability waiting for its moment ("at the beginning of the next end step"). */
@@ -534,8 +549,8 @@ export interface DelayedTrigger {
   whose?: 'you';
   /** Phytotitan: "at the beginning of their next upkeep" — only on that player's turn. */
   whosePlayer?: PlayerId;
-  /** Final Fortune: "At the beginning of that turn's end step" — the extra turn's, not this one's. */
-  laterTurn?: true;
+  /** Final Fortune: "At the beginning of that turn's end step" — the extra turn's (its id), no other's. */
+  inTurn?: string;
   /** "When you next cast an instant or sorcery spell this turn": fires on that event instead of a step. */
   on?: { who: 'you'; filter: ObjectFilter };
   /** Earthbend (CR 701.66a): "When that land dies or is put into exile" — this permanent leaving for those zones. */
@@ -644,6 +659,10 @@ export interface Resolution {
   chosen?: { color?: Color; colors?: Color[]; creatureType?: string; landType?: string };
   /** Patriarch's Bidding: the creature types each player chose as this resolved ("of a type chosen this way"). */
   chosenTypes?: string[];
+  /** The name sticker this resolution put on something ("that sticker"). */
+  sticker?: string;
+  /** The extra turn this resolution gave last ("that turn"). */
+  extraTurn?: string;
   /** Life lost to this resolution's effects ("the total life lost this way", CR 702.101a). */
   lifeLost?: number;
   /** Myr Battlesphere: how many permanents "you may tap X untapped Myr" tapped. */
@@ -1024,6 +1043,7 @@ export type GameEvent =
   /** CR 701.30: a player clashed (and whether they won). */
   | { type: 'clashed'; player: PlayerId; won: boolean }
   | { type: 'goaded'; object: ObjectId; by: PlayerId }
+  | { type: 'stickered'; object: ObjectId; player: PlayerId; sticker: string }
   | { type: 'designation'; player: PlayerId; name: string }
   /** CR 701.9a: discarded; `madness`: exiled instead (CR 702.35a). */
   | { type: 'discarded'; object: ObjectId; player: PlayerId; madness?: true }
@@ -1191,7 +1211,7 @@ export interface GameState {
   /** Animate Dead: the creature an Aura put onto the battlefield — the only thing it can enchant now, and what it sacrifices (CR 607.2). */
   reanimated?: { aura: ObjectRef; creature: ObjectRef }[];
   /** CR 608.2h: power and toughness of permanents as they last existed on the battlefield, by object. */
-  lastKnown?: Record<ObjectId, { zcc: number; controller?: PlayerId; power: number; toughness: number; counters?: Record<string, number>; modified?: boolean; /** Koll, the Forgemaster: "if it was enchanted or equipped". */ enchanted?: true; equipped?: true; types?: string[]; subtypes?: string[]; supertypes?: string[]; colors?: string[]; keywords?: string[]; enchantedPlayer?: PlayerId; attachedTo?: ObjectRef; copyOf?: { card: string; face: number }; granted?: AbilityNode[]; faceDown?: GameObject['faceDown']; chosen?: GameObject['chosen'] }>;
+  lastKnown?: Record<ObjectId, { zcc: number; controller?: PlayerId; power: number; toughness: number; counters?: Record<string, number>; modified?: boolean; /** Koll, the Forgemaster: "if it was enchanted or equipped". */ enchanted?: true; equipped?: true; types?: string[]; subtypes?: string[]; supertypes?: string[]; colors?: string[]; keywords?: string[]; enchantedPlayer?: PlayerId; attachedTo?: ObjectRef; copyOf?: { card: string; face: number }; textBox?: GameObject['textBox']; granted?: AbilityNode[]; faceDown?: GameObject['faceDown']; chosen?: GameObject['chosen'] }>;
   /** Cards a player may play or cast from where they are (impulse draw: "you may play that card this turn"). */
   /** `firstTurn`: "During your next turn, you may play that card" starts later. */
   /** `free`: "… without paying its mana cost" (Dauthi Voidwalker). */
@@ -1207,7 +1227,10 @@ export interface GameState {
   /** CR 614.12: permanents that just entered and still need their "as ~ enters" choice made. */
   asEnters?: { object: ObjectId; zcc: number; node: AsEntersNode; /** Tribute: the opponent chosen to decide. */ opponent?: PlayerId; /** enchant (CR 303.4f): what the Aura could be attached to as it entered. */ hosts?: ObjectRef[]; players?: PlayerId[] }[];
   /** CR 500.7: extra turns to take, the most recently created first. */
-  extraTurns?: PlayerId[];
+  extraTurns?: ExtraTurn[];
+  /** The extra turn being taken, if this is one (its id), and the player whose turn in the turn order this is or came last. */
+  extraTurn?: string;
+  inOrder?: PlayerId;
   /** CR 723.1: who controls whom this turn, and whose next turn somebody will control (`extraTurn`: "After that turn, that player takes an extra turn."). */
   controlled?: { player: PlayerId; by: PlayerId };
   controlNext?: { player: PlayerId; by: PlayerId; extraTurn?: true }[];

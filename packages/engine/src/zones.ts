@@ -11,6 +11,7 @@ import { chars, isModified, matchesFilter, objectAbilities } from './characteris
 import { addLore } from './sagas.js';
 import { counterBlocked, replaceQuantity } from './quantities.js';
 import { playerRule } from './player-rules.js';
+import { stickeredName } from './stickers.js';
 import { canAttach, canEnchantPlayer } from './permanents.js';
 
 export function obj(g: GameState, id: ObjectId): GameObject {
@@ -20,6 +21,28 @@ export function obj(g: GameState, id: ObjectId): GameObject {
 }
 
 export function faceOf(g: GameState, o: GameObject): FaceDef {
+  return o.textBox === undefined ? ownFace(g, o) : withText(g, ownFace(g, o), o.textBox);
+}
+
+const EMPTY_BOX = {} as FaceDef;
+const REWRITTEN = new WeakMap<FaceDef, WeakMap<FaceDef, FaceDef>>();
+/** CR 613.1c: a face with another's rules text in its text box — its abilities, keywords and all — and everything else its own. */
+export function withText(g: GameState, face: FaceDef, box: GameObject['textBox']): FaceDef {
+  if (box === undefined) return face;
+  const text = (box && g.cards[box.card]?.faces[box.face]) || EMPTY_BOX;
+  let kept = REWRITTEN.get(face);
+  if (!kept) REWRITTEN.set(face, (kept = new WeakMap()));
+  let out = kept.get(text);
+  if (!out) {
+    const { manualKeywords: _own, ...rest } = face;
+    out = { ...rest, oracle: text.oracle ?? '', abilities: text.abilities ?? [], keywords: text.keywords ?? [], unparsed: text.unparsed ?? [], ...(text.manualKeywords ? { manualKeywords: text.manualKeywords } : {}) };
+    kept.set(text, Object.freeze(out));
+  }
+  return out;
+}
+
+/** What it is with its own text in its text box. */
+function ownFace(g: GameState, o: GameObject): FaceDef {
   // CR 708.2: face down on the battlefield or the stack, it has only the face-down characteristics.
   if (o.faceDown && (o.zone === 'battlefield' || o.zone === 'stack')) return faceDownFace(o);
   // CR 707.2 / 613.2a: a copy has the copiable values of what it copies (layer 1).
@@ -158,8 +181,12 @@ export function costManaValue(cost: string): number {
 }
 
 export function nameOf(g: GameState, o: GameObject): string {
-  return faceOf(g, o).name;
+  const { name } = faceOf(g, o);
+  return o.stickers?.length ? stickeredName(name, o.stickers) : name;
 }
+
+/** CR 400.2: the zones whose cards aren't open to everyone. */
+const HIDDEN_ZONES: ReadonlySet<ZoneName> = new Set<ZoneName>(['library', 'hand']);
 
 /** The array holding a zone's contents. Player zones resolve to the owner's (CR 400.3). */
 export function zoneList(g: GameState, zone: ZoneName, owner: PlayerId): ObjectId[] {
@@ -343,6 +370,7 @@ function makeMove(g: GameState, settled: SettledMove, events: GameEvent[]): Move
       ...(o.attachedToPlayer ? { enchantedPlayer: o.attachedToPlayer } : {}),
       ...(o.attachedTo ? { attachedTo: { ...o.attachedTo } } : {}),
       ...(o.copyOf ? { copyOf: o.copyOf } : {}),
+      ...(o.textBox !== undefined ? { textBox: o.textBox } : {}),
       ...(granted.length ? { granted } : {}),
       ...(o.faceDown ? { faceDown: o.faceDown } : {}),
       // Floating Shield: "Sacrifice this Aura: … protection from the chosen color" — what was chosen as it entered.
@@ -398,6 +426,9 @@ function makeMove(g: GameState, settled: SettledMove, events: GameEvent[]): Move
   if (from === 'battlefield' && o.attachedTo) events.push({ type: 'unattached', object: o.id, from: o.attachedTo.id, fromZcc: o.attachedTo.zcc });
   delete o.attachedTo;
   delete o.attachedToPlayer;
+  delete o.textBox;
+  // CR 123.5: stickers don't stay on something that goes to a hidden zone.
+  if (HIDDEN_ZONES.has(to)) delete o.stickers;
   // CR 707.10f: a copy of a permanent spell enters as a token with the copy's values (Storm of Saruman's "isn't legendary").
   if (!(from === 'stack' && to === 'battlefield' && o.token)) delete o.copyOf;
   // CR 708.9: a face-down permanent or spell that leaves is revealed; a face-down spell resolves face down.
@@ -441,7 +472,6 @@ function makeMove(g: GameState, settled: SettledMove, events: GameEvent[]): Move
   delete o.activatedOnce;
   delete o.plotted;
   delete o.suspended;
-  delete o.activatedTurn;
   delete o.triggeredTurn;
   delete o.monstrous;
   delete o.harnessed;

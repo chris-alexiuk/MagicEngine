@@ -176,6 +176,7 @@ function group(g: GameState, list: GameObject[], h: BoardHandlers, attachedTo: M
       !attachedTo.has(o.id) &&
       !o.faceDown &&
       !o.copyOf &&
+      o.textBox === undefined &&
       !g.combat?.attackers[o.id] &&
       !g.combat?.blockers[o.id] &&
       h.selected !== o.id;

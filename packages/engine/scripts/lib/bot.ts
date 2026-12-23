@@ -331,7 +331,7 @@ export function createBot(opts: BotOptions) {
         if (p.choice === 'counter') return { player: me, answer: { kind: 'as_enters', pay: coin(0.5, true) } };
         if (p.choice === 'sacrifice_or_leave') return { player: me, answer: { kind: 'as_enters', sacrifice: mixed([...(p.candidates ?? [])]).slice(0, p.amount ?? 1) } };
         if (p.choice === 'devour') return { player: me, answer: { kind: 'as_enters', sacrifice: (p.candidates ?? []).filter(() => coin(0.3, false)) } };
-        if (p.choice === 'copy') return { player: me, answer: { kind: 'as_enters', copy: p.candidates?.length && coin(0.9, true) ? one(p.candidates) : null } };
+        if (p.choice === 'copy' || p.choice === 'exchange_text') return { player: me, answer: { kind: 'as_enters', copy: p.candidates?.length && coin(0.9, true) ? one(p.candidates) : null } };
         if (p.choice === 'enchant' && p.candidates?.length) return { player: me, answer: { kind: 'as_enters', attach: one(p.candidates) } };
         // A size or a loyalty set by hand: something small that lives.
         if (p.choice === 'size') return { player: me, answer: { kind: 'as_enters', size: { power: howMany(0, 4, 2), toughness: howMany(1, 4, 2), counters: howMany(0, 2, 0) } } };

@@ -330,6 +330,8 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
           return { kind: p.kind, sacrifice: yield* some(g, p.kind, text, ids, 0, ids.length) };
         case 'copy':
           return { kind: p.kind, copy: (yield* some(g, p.kind, `${text} (none: it enters as itself)`, ids, 0, 1))[0] ?? null };
+        case 'exchange_text':
+          return { kind: p.kind, copy: (yield* some(g, p.kind, `${text} (none: it keeps its own)`, ids, 0, 1))[0] ?? null };
         case 'enchant':
           if (ids.length) return { kind: p.kind, attach: (yield* some(g, p.kind, text, ids, 1, 1))[0]! };
           break;

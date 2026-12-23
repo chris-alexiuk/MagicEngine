@@ -1,6 +1,7 @@
 import { cardTypePlural, readQuality, splitQualities, SUBTYPES } from '@mtg/schema';
 import { remembered } from './caches.js';
 import { CREATURE_TYPES, isCreatureType } from './creature-types.js';
+import { stickeredName } from './stickers.js';
 import { isRingBearer } from './ring.js';
 import type {
   AbilityNode,
@@ -119,6 +120,8 @@ interface ActiveEffect {
   /** "can't have or gain hexproof": removed after every grant, whatever its timestamp. */
   cantHave?: string[];
   keywords?: KeywordInstance[];
+  /** "has all activated abilities of …": worked out where it applies. */
+  borrows?: () => KeywordInstance[];
   rules?: readonly RuleFlag[];
   combat?: CombatRules;
   /** Layer 7d: switch power and toughness. */
@@ -489,6 +492,59 @@ function countsPerObject(e: ContinuousEffectNode): { pt: boolean; set: boolean }
   return v;
 }
 
+/** Whose abilities are being gathered for something that has them all: two that have each other's would go round for ever. */
+const borrowing: string[] = [];
+let borrowCuts = 0;
+
+/** CR 602.1, 113.10: the activated abilities an object has that work on the battlefield, for something else to have. */
+export function lentAbilities(g: GameState, o: GameObject, except?: 'mana' | 'loyalty'): KeywordInstance[] {
+  const c = chars(g, o);
+  // CR 305.6: a land's basic land types are mana abilities.
+  const intrinsic = c.types.includes('Land') ? c.subtypes.flatMap((s) => (BASIC_LAND_MANA[s] ? [intrinsicManaAbility(BASIC_LAND_MANA[s]!)] : [])) : [];
+  // (A card elsewhere has what's printed on it: CR 604.1.)
+  const own = o.zone === 'battlefield' ? abilitiesOf(g, o) : printedAbilities(faceOf(g, o));
+  return [...intrinsic, ...own]
+    .filter((a): a is ActivatedAbility => a.kind === 'activated' && (a.zone ?? 'battlefield') === 'battlefield' && !(except === 'mana' && a.mana) && !(except === 'loyalty' && a.cost.loyalty !== undefined))
+    .map((a) => ({ id: 'ability', text: a.text, abilities: [a] }));
+}
+
+/** The same of several objects: an ability two of them have counts once, unless how often it may be activated is limited. */
+export function lentBy(g: GameState, objects: readonly GameObject[], except?: 'mana' | 'loyalty'): KeywordInstance[] {
+  const had = new Set<string>();
+  return objects.flatMap((o) => lentAbilities(g, o, except)).filter((k) => {
+    const a = k.abilities![0] as ActivatedAbility;
+    if (a.oncePerTurn || a.maxPerTurn || a.oncePerGame) return true;
+    const key = JSON.stringify(a);
+    return !had.has(key) && Boolean(had.add(key));
+  });
+}
+
+/** Marvin, Murderous Mimic: "has all activated abilities of creatures you control that don't have the same name" (layer 6). */
+function borrower(g: GameState, of: Ref, except: 'mana' | 'loyalty' | undefined, source: GameObject): () => KeywordInstance[] {
+  let kept: KeywordInstance[] | null = null;
+  return () => {
+    if (kept) return kept;
+    const key = `${source.id}:${JSON.stringify(of)}`;
+    if (borrowing.includes(key)) {
+      borrowCuts++;
+      return [];
+    }
+    if (of.ref !== 'all') return [];
+    const cuts = borrowCuts;
+    borrowing.push(key);
+    try {
+      const f = of.filter as ObjectFilter;
+      const filter = f.differentNameAs?.ref === 'self' ? { ...f, differentName: nameOf(g, source) } : f;
+      const ids = f.zone === 'graveyard' ? g.order.flatMap((p) => g.zones.graveyard[p] ?? []) : f.zone === 'exile' ? g.zones.exile : g.zones.battlefield;
+      const out = lentBy(g, ids.map((id) => g.objects[id]!).filter((o) => !o.phasedOut && matchesFilter(g, o, filter, { controller: source.controller, source })), except);
+      if (cuts === borrowCuts || borrowing.length === 1) kept = out;
+      return out;
+    } finally {
+      borrowing.pop();
+    }
+  };
+}
+
 /** The P/T parts of a static ability's effect. */
 function ptParts(g: GameState, e: ContinuousEffectNode, source: GameObject): Pick<ActiveEffect, 'pt' | 'set'> {
   const out: Pick<ActiveEffect, 'pt' | 'set'> = {};
@@ -543,6 +599,7 @@ function staticEffects(g: GameState): ActiveEffect[] {
         ...ptParts(g, e, source),
         // CR 702.16a: "protection from the chosen color" — what was chosen for this source; "you" is its controller.
         ...(e.keywords ? { keywords: bindQualityKeywords(e.keywords, { you: source.controller, grantedBy: source.id, ...(source.chosen?.color ? { color: source.chosen.color } : {}), ...(source.chosen?.creatureType ? { creatureType: source.chosen.creatureType } : {}), ...(source.chosen?.cardType ? { chosenCardType: source.chosen.cardType } : {}) }) } : {}),
+        ...(e.abilitiesOf ? { borrows: borrower(g, e.abilitiesOf, e.except, source) } : {}),
         ...(e.rules ? { rules: e.rules } : {}),
         ...(e.combat ? { combat: { ...e.combat, from: source.id, ...(e.combat.cantAttackYou ? { cantAttackPlayer: source.controller } : {}) } } : {}),
         // CR 205.1b / 613.1d: "is a Wizard in addition to its other types" (layer 4).
@@ -611,7 +668,7 @@ function inLayers(list: ActiveEffect[]): Layers {
     if (e.name) out.names.push(e);
     if (e.creatureTypes || e.landTypes) out.subtypes.push(e);
     if (e.colors || e.addColors) out.colors.push(e);
-    if (!e.ptGated && (e.keywords || e.rules || e.combat || e.loseAbilities || e.loseKeywords)) out.abilities.push(e);
+    if (!e.ptGated && (e.keywords || e.borrows || e.rules || e.combat || e.loseAbilities || e.loseKeywords)) out.abilities.push(e);
     if (e.set) out.set.push(e);
     if (e.pt) out.pt.push(e);
     if (e.switchPT) out.switches.push(e);
@@ -682,8 +739,10 @@ export function chars(g: GameState, o: GameObject): Characteristics {
     if (SHADOW) shadow(g, o, hit);
     return hit;
   }
+  const cuts = borrowCuts;
   const c = withCharsCache(() => layered(g, o));
-  kept?.set(o, c);
+  // (What was cut short to get out of a circle of borrowed abilities isn't all it has.)
+  if (cuts === borrowCuts || !borrowing.length) kept?.set(o, c);
   return c;
 }
 
@@ -899,6 +958,8 @@ function layered(g: GameState, o: GameObject): Characteristics {
   }
   // Witness Protection: "… named Legitimate Businessperson".
   for (const e of layers.names) if (e.name && e.applies(o, c)) c.name = e.name;
+  // CR 123.6: name stickers.
+  if (o.stickers?.length) c.name = stickeredName(c.name, o.stickers);
   for (const e of layers.subtypes) {
     if (!e.applies(o, c)) continue;
     // CR 205.1b: "becomes a Bird" replaces its creature types; CR 305.7: "is an Island" replaces its land types,
@@ -949,6 +1010,7 @@ function layered(g: GameState, o: GameObject): Characteristics {
     // "loses flying": in timestamp order, so a later grant gives it back.
     if (e.loseKeywords) c.keywords = c.keywords.filter((k) => !e.loseKeywords!.includes(k.id));
     if (e.keywords) c.keywords.push(...e.keywords);
+    if (e.borrows) c.keywords.push(...e.borrows());
     for (const r of e.rules ?? []) c.rules.add(r);
     if (e.combat) c.combat.push(e.combat);
   }
@@ -1395,6 +1457,7 @@ export function matchesFilter(
     const host = o.attachedTo ? g.objects[o.attachedTo.id] : undefined;
     if (!host || host.zcc !== o.attachedTo!.zcc || host.zone !== 'battlefield' || !chars(g, host).types.includes(f.attachedToType)) return false;
   }
+  if (f.attachedToSource && !(ctx.source?.attachedTo?.id === o.id && ctx.source.attachedTo.zcc === o.zcc)) return false;
   if (f.sharesColorWithSource) {
     const theirs = ctx.source ? chars(g, ctx.source).colors : [];
     if (!c.colors.some((x) => theirs.includes(x))) return false;
@@ -1553,11 +1616,12 @@ export function anyManaTriggers(g: GameState): boolean {
 function anyGrantedMana(g: GameState): boolean {
   if (grantedManaMemo?.g === g) return grantedManaMemo.v;
   let v = g.effects.some((e) => grantsMana(e.keywords));
+  const lends = (e: ContinuousEffectNode) => grantsMana(e.keywords) || (e.abilitiesOf !== undefined && e.except !== 'mana');
   for (const id of abilitySources(g)) {
     if (v) break;
     const o = g.objects[id];
     if (!o) continue;
-    v = printedStatics(faceOf(g, o), 'continuous').some((a) => grantsMana((a.effect as ContinuousEffectNode).keywords));
+    v = printedStatics(faceOf(g, o), 'continuous').some((a) => lends(a.effect as ContinuousEffectNode));
   }
   if (charsDepth > 0) grantedManaMemo = { g, v };
   return v;
@@ -1640,7 +1704,7 @@ export function bindQualityKeywords(
 }
 
 /** CR 702.16a: whether `source` has the quality — `holder` has the keyword, `you` is who "you" means in it. */
-export function sourceHasQuality(g: GameState, holder: GameObject, source: GameObject, q: string, you: PlayerId): boolean {
+export function sourceHasQuality(g: GameState, holder: GameObject, source: GameObject, q: string, you: PlayerId, byAbility = false): boolean {
   const r = readQuality(q);
   if (!r) return false;
   const c = chars(g, source);
@@ -1670,6 +1734,9 @@ export function sourceHasQuality(g: GameState, holder: GameObject, source: GameO
     }
     case 'opponents':
       return source.controller !== you;
+    // Volatile Stormdrake: "hexproof from activated and triggered abilities" — whatever they're of.
+    case 'abilities':
+      return byAbility;
     // CR 702.16k: protection from a player — what they control (and, off the battlefield, own).
     case 'chosen_player':
       return Boolean(holder.chosen?.player) && source.controller === holder.chosen!.player;
@@ -1717,9 +1784,9 @@ export function sourceHasQuality(g: GameState, holder: GameObject, source: GameO
   }
 }
 
-function hasQualityKeyword(g: GameState, o: GameObject, id: string, source: GameObject, keep?: (k: KeywordInstance) => boolean): boolean {
+function hasQualityKeyword(g: GameState, o: GameObject, id: string, source: GameObject, keep?: (k: KeywordInstance) => boolean, byAbility = false): boolean {
   return chars(g, o).keywords.some(
-    (k) => k.id === id && k.text && !keep?.(k) && splitQualities(k.text).some((q) => sourceHasQuality(g, o, source, q, (k.you as PlayerId | undefined) ?? o.controller)),
+    (k) => k.id === id && k.text && !keep?.(k) && splitQualities(k.text).some((q) => sourceHasQuality(g, o, source, q, (k.you as PlayerId | undefined) ?? o.controller, byAbility)),
   );
 }
 
@@ -1741,6 +1808,6 @@ export function protectedFromAttachment(g: GameState, o: GameObject, attachment:
 }
 
 /** CR 702.11d: "hexproof from [quality]". */
-export function hasHexproofFrom(g: GameState, o: GameObject, source: GameObject): boolean {
-  return hasQualityKeyword(g, o, 'hexproof_from', source);
+export function hasHexproofFrom(g: GameState, o: GameObject, source: GameObject, byAbility: boolean): boolean {
+  return hasQualityKeyword(g, o, 'hexproof_from', source, undefined, byAbility);
 }

@@ -1,4 +1,4 @@
-import type { ConditionNode, ContinuousEffectNode, ObjectFilter, PlayerRule, PlayerRuleNode, StaticAbility } from '@mtg/schema';
+import type { Color, ConditionNode, ContinuousEffectNode, ObjectFilter, PlayerRule, PlayerRuleNode, StaticAbility } from '@mtg/schema';
 import { splitQualities } from '@mtg/schema';
 import { evalCondition } from './conditions.js';
 import { bindQualityKeywords, matchesFilter, objectAbilities, sourceHasQuality, staticConditionHolds, staticsOf, ALSO_PLAYER } from './characteristics.js';
@@ -59,15 +59,23 @@ export function flashPermission(g: GameState, player: PlayerId, card: GameObject
  * CR 609.4b: whether this player may spend mana as though it were mana of any color on this payment — "You may spend
  * mana as though it were mana of any color" (Chromatic Orrery), or only to cast some spells (Oath of Nissa).
  */
-export function spendAnyColor(g: GameState, player: PlayerId, spell?: GameObject): boolean {
+export function spendAnyColor(g: GameState, player: PlayerId, spell?: GameObject, activated?: GameObject): boolean | readonly Color[] {
+  let only: Color[] = [];
   for (const [source, a] of staticsOf(g, 'player_rule')) {
     const e = a.effect as PlayerRuleNode;
     if (e.rule !== 'spend_any_color') continue;
     const applies = rulesFor(e.who, source, player);
     if (!applies || !staticConditionHolds(g, e, source)) continue;
-    if (!e.filter || (spell && matchesFilter(g, spell, e.filter, { controller: player, source, anyZone: true }))) return true;
+    // Agatha's Soul Cauldron: "… to activate abilities of creatures you control" — of those, and for nothing else.
+    if (e.abilitiesOf) {
+      const { ref, filter } = e.abilitiesOf as { ref: string; filter?: ObjectFilter };
+      if (!activated || !(ref === 'self' ? activated.id === source.id : ref === 'all' && matchesFilter(g, activated, filter!, { controller: player, source }))) continue;
+      // Quicksilver Elemental: "You may spend blue mana as though it were mana of any color …"
+      if (!e.colors) return true;
+      only = [...only, ...(e.colors as Color[])];
+    } else if (!e.filter || (spell && matchesFilter(g, spell, e.filter, { controller: player, source, anyZone: true }))) return true;
   }
-  return false;
+  return only.length ? only : false;
 }
 
 /** CR 500.5: the colors of unspent mana this player doesn't lose as steps and phases end ("red mana"; all of it). */

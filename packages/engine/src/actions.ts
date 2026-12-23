@@ -9,7 +9,7 @@ import { abilitySources, livePlayers } from './zones.js';
 import { auraTargetSpec } from './permanents.js';
 import { helperChoices, helperKeywords, helpWith, payHelpers } from './helpers-cost.js';
 import { ensureFaceDownDefs, faceDownFace, FACE_DOWN_KEYWORDS } from './face-down.js';
-import type { ActivatedAbility, Amount, ConditionNode, Cost, EffectNode, FaceDef, CastOptionNode, CostModifierNode, ObjectFilter, SpellAbility, StaticAbility, TargetsFilter } from '@mtg/schema';
+import type { ActivatedAbility, Amount, ConditionNode, Cost, EffectNode, FaceDef, CastOptionNode, CostModifierNode, KeywordInstance, ObjectFilter, SpellAbility, StaticAbility, TargetsFilter } from '@mtg/schema';
 import { fitsTargets } from './targets-filter.js';
 import { amountOf } from './resolve.js';
 import { assignCombatDamage, declareAttackers, declareBlockers, promptNextBlocker } from './combat.js';
@@ -26,13 +26,13 @@ import {
   playerLoses,
   settle,
 } from './flow.js';
-import { reduceCostBy, parseManaCost, type ManaCost } from './mana.js';
+import { MANA_COLORS, reduceCostBy, parseManaCost, type ManaCost } from './mana.js';
 import { canPayMana, lastSpentRestricted, OTHER_PURPOSE, payMana, type ManaPurpose } from './spending.js';
 const UNLOCK: ManaPurpose = { kind: 'unlock' };
 const FACE_UP: ManaPurpose = { kind: 'face_up' };
-import { abilityCostReductions, autoTap, checkOtherCosts, costAsks, costLKI, defaultCostChoices, lifeCost, payOtherCosts, runManaAbility, runPayment, sacrificeCandidates, withRandomDiscards } from './payment.js';
+import { asksCardOfX, atX, abilityCostReductions, autoTap, checkOtherCosts, costAsks, costLKI, defaultCostChoices, lifeCost, payOtherCosts, runManaAbility, runPayment, sacrificeCandidates, withRandomDiscards } from './payment.js';
 import { planAutoTap, planManaOnly, settlePhyrexian } from './autotap.js';
-import { appendProgram, activatedAbilities, checkModes, flatten, recordModes, spellPrograms } from './program.js';
+import { appendProgram, activatedAbilities, checkModes, flatten, recordModes, spellPrograms, usesOf } from './program.js';
 import { answerOpening } from './setup.js';
 import { chooseTargets, divisionFor, targetingAs, withTargetKicks } from './targets.js';
 import { announceTargets, answerTriggerTargets } from './triggers.js';
@@ -626,6 +626,14 @@ export function castOptionsFor(g: GameState, player: PlayerId, o: GameObject, fa
       break;
     }
   }
+  // Hunting Velociraptor: "Dinosaur spells you cast have prowl {2}{R}."
+  if (!face.types.includes('Land')) {
+    for (const [src, a] of staticsOf(g, 'spell_keyword')) {
+      const given = (a.effect.keywords as KeywordInstance[] | undefined)?.flatMap((k) => k.abilities ?? []);
+      if (!given || src.controller !== player || (a.effect.from && a.effect.from !== o.zone) || !matchesFilter(g, o, (a.effect.filter ?? {}) as ObjectFilter, { controller: player, source: src, anyZone: true })) continue;
+      for (const x of given) if (x.kind === 'static' && x.effect.type === 'cast_option' && !base.some((y) => y.id === x.effect.id)) base.push(x.effect as CastOptionNode);
+    }
+  }
   // CR 702.170d: Aven Interrupter, Jace Reawakened — a card plotted by an effect is cast the same way, plot or not.
   if (o.zone === 'exile' && o.plotted !== undefined && !face.types.includes('Land') && !base.some((x) => x.id === 'plot')) {
     base.push({ type: 'cast_option', id: 'plot', kind: 'alternative', cost: {}, zone: 'exile' });
@@ -829,7 +837,7 @@ export function castWay(g: GameState, a: CastArgs) {
   // Emry, Lurker of the Loch: "You may cast that card this turn." — from a graveyard, for its mana cost.
   const permitted = o.zone === 'graveyard' && !escape && mayPlayFrom(g, player, o, 'spell');
   // Lurrus: a "once during each of your turns" permission is used up by this cast.
-  const graveyardKey = permitted ? graveyardPermissionUsed(g, player, o) : null;
+  const graveyardKey = permitted || (o.zone === 'exile' && !during && !fromExileAlt) ? graveyardPermissionUsed(g, player, o) : null;
   const freeOnceKey = alt?.id === 'free_once' ? onceFreeCastKey(g, player, o) : null;
   const flashback = o.zone === 'graveyard' && o.owner === player && !escape && !permitted ? flashbackCostOf(g, o, face) : null;
   // CR 702.127a: "You may cast this half of this split card from your graveyard."
@@ -953,11 +961,11 @@ function announcedCost(a: CastArgs, way: ReturnType<typeof castWay>): ManaCost {
  * alternative and optional costs it is cast for, and what a permission to cast it adds — with X as chosen.
  */
 export function castCostParts(g: GameState, way: ReturnType<typeof castWay>, x: number): EffectNode[] {
-  return printedCostParts(g, way).map((c) => (c.amount === 'X' ? { ...c, amount: x } : c));
+  return printedCostParts(g, way).map((c) => atX(c, x));
 }
 
 /** Those parts as printed: "X" where one takes X of something ("discard X cards"). */
-function printedCostParts(g: GameState, way: ReturnType<typeof castWay>): EffectNode[] {
+export function printedCostParts(g: GameState, way: ReturnType<typeof castWay>): EffectNode[] {
   const { castFace, alt, added, graveyardKey } = way;
   return [...additionalCosts(castFace), ...(alt?.cost.other ?? []), ...added.flatMap((y) => y.cost.other ?? []), ...graveyardPermissionCosts(g, graveyardKey)];
 }
@@ -975,7 +983,8 @@ export function castWaterbend(way: ReturnType<typeof castWay>, x: number): numbe
 
 /** Whether casting it this way asks for a value of X (CR 601.2b): in its mana, or in what an additional cost takes. */
 export function castAsksX(a: CastArgs, way: ReturnType<typeof castWay>): boolean {
-  return announcedCost(a, way).x > 0 || additionalCosts(way.castFace).some((c) => c.amount === 'X');
+  // Blazing Shoal, cast by exiling "a red card with mana value X": the X is that card's.
+  return announcedCost(a, way).x > 0 || additionalCosts(way.castFace).some((c) => c.amount === 'X') || (way.alt?.cost.other ?? []).some(asksCardOfX);
 }
 
 /**
@@ -1043,7 +1052,7 @@ export function castCost(g: GameState, a: CastArgs, way: ReturnType<typeof castW
   // CR 107.3b: X has a value only where a cost being paid has an X in it (the mana cost, a kicker of {X}{2}, "discard X
   // cards"). Cast for a cost that has none — evoke, a flashback cost of {2}{R}, "without paying its mana cost" — a
   // spell with {X} in its mana cost has X = 0.
-  if (a.x > 0 && !cost.x && !printedCostParts(g, way).some((c) => c.amount === 'X') && !printedWaterbends(way).includes('X')) throw new RulesError(`There is no X to choose when ${face.name} is cast this way.`);
+  if (a.x > 0 && !cost.x && !printedCostParts(g, way).some((c) => c.amount === 'X' || asksCardOfX(c)) && !printedWaterbends(way).includes('X')) throw new RulesError(`There is no X to choose when ${face.name} is cast this way.`);
   // CR 601.2f / 107.3a: the total cost includes the value chosen for X — generic mana a reduction can take off too
   // (Goblin Electromancer and a Fireball with X=3: {2}{R}).
   foldX(castFace, cost, x);
@@ -1091,7 +1100,7 @@ export function castCost(g: GameState, a: CastArgs, way: ReturnType<typeof castW
       ...graveyardPermissionCosts(g, graveyardKey),
       // Terror of the Peaks: "Spells your opponents cast that target this creature cost an additional 3 life to cast."
       ...(targetLifeTax(g, player, targets) > 0 ? [{ type: 'pay_life', amount: targetLifeTax(g, player, targets) }] : []),
-    ].map((c) => (c.amount === 'X' ? { ...c, amount: x } : c)),
+    ].map((c) => atX(c, x)),
   };
   // Soulblast: "sacrifice all creatures you control" — every one of them; there's nothing to choose (CR 601.2b).
   const sacAll = (additional.other ?? []).find((c) => c.type === 'sacrifice' && c.amount === 'all');
@@ -1534,19 +1543,16 @@ export function activationWay(g: GameState, player: PlayerId, id: ObjectId, inde
   if (!ability) throw new RulesError(`${nameOf(g, o)} has no such ability.`);
   // CR 101.2: "your opponents can't … activate abilities of artifacts, creatures, or enchantments"
   if (activationProhibited(g, player, o, false)) throw new RulesError(`You can’t activate ${nameOf(g, o)}’s abilities now.`);
+  const { key, copies } = usesOf(g, o, index, ability, activatedAbilities(g, o));
   const limit = perTurnLimit(g, o, ability);
-  if (limit && activationsThisTurn(g, o, index) >= limit) throw new RulesError(limit === 1 ? 'That ability can be activated only once each turn.' : `That ability can be activated only ${limit} times each turn.`);
+  if (limit && activationsThisTurn(g, o, key) >= limit * copies) throw new RulesError(limit === 1 ? 'That ability can be activated only once each turn.' : `That ability can be activated only ${limit} times each turn.`);
   // Lair of the Hydra: "X can't be 0."
   if (ability.xMin !== undefined && choices.x < ability.xMin) throw new RulesError(`X can't be less than ${ability.xMin}.`);
   const name = nameOf(g, o);
   const sorcerySpeed = g.active === player && (g.step === 'main1' || g.step === 'main2') && g.stack.length === 0;
   // Chatterfang: "Sacrifice X Squirrels" — X is announced as it's activated (CR 107.3a, 602.2b).
   // Kozilek, the Great Distortion: "Discard a card with mana value X" — the X announced (CR 601.2b via 602.2b).
-  const xFilter = (c: EffectNode): EffectNode => {
-    const f = c.filter as ObjectFilter | undefined;
-    return f?.manaValue?.n === 'X' ? { ...c, filter: { ...f, manaValue: { ...f.manaValue, n: choices.x } } } : c;
-  };
-  const cost = ability.cost.other?.some((c) => c.amount === 'X' || (c.filter as ObjectFilter | undefined)?.manaValue?.n === 'X') ? { ...ability.cost, other: ability.cost.other.map((c) => xFilter(c.amount === 'X' ? { ...c, amount: choices.x } : c)) } : ability.cost;
+  const cost = ability.cost.other?.some((c) => c.amount === 'X' || asksCardOfX(c)) ? { ...ability.cost, other: ability.cost.other.map((c) => atX(c, choices.x)) } : ability.cost;
 
   if (cost.loyalty !== undefined) {
     // CR 606.3: main phase, empty stack, and only one loyalty ability per permanent each turn (Teferi, Master of Time: any
@@ -1564,8 +1570,8 @@ export function activationWay(g: GameState, player: PlayerId, id: ObjectId, inde
   if (ability.activateIf && !evalCondition(ability.activateIf, { g, controller: player, source: o, events: [], targets: [], x: 0, memo: {} })) {
     throw new RulesError('That ability can’t be activated now.');
   }
-  if (ability.oncePerTurn && o.activatedTurn?.[index] === g.turn) throw new RulesError('That ability can be activated only once each turn.');
-  if (ability.oncePerGame && o.activatedOnce?.[index]) throw new RulesError('That ability can be activated only once.');
+  if (ability.oncePerTurn && activationsThisTurn(g, o, key) >= copies) throw new RulesError('That ability can be activated only once each turn.');
+  if (ability.oncePerGame && o.activatedOnce?.[key]) throw new RulesError('That ability can be activated only once.');
   if (cost.tap) {
     // CR 118.3 / CR 302.6
     if (o.tapped) throw new RulesError(`${name} is already tapped.`);
@@ -1574,7 +1580,7 @@ export function activationWay(g: GameState, player: PlayerId, id: ObjectId, inde
   if (cost.untap && !o.tapped) throw new RulesError(`${name} is already untapped.`);
   // CR 302.6: the untap symbol too.
   if (cost.untap && !canActivateTapAbilities(g, o)) throw new RulesError(`${name} hasn’t been under your control since your turn began.`);
-  return { o, ability, name, cost };
+  return { o, ability, name, cost, key };
 }
 
 /** CR 602.2b (following CR 601.2b–d): the ability's modes and targets, as chosen. */
@@ -1670,7 +1676,7 @@ function activate(g: GameState, player: PlayerId, id: ObjectId, index: number, c
     const chosen = activationTargets(g, player, way, choices);
     return { way, chosen, costed: activationCost(g, player, way, chosen, choices) };
   });
-  const { o, ability, name, cost } = way;
+  const { o, ability, name, cost, key } = way;
   const { program, targets, division, source } = chosen;
   const { mana, bent, phyrexianLife, payment, paysMana } = costed;
   // CR 701.9b: cards discarded at random are picked now, as the cost is paid.
@@ -1678,7 +1684,8 @@ function activate(g: GameState, player: PlayerId, id: ObjectId, index: number, c
   recordModes(g, source, ability, choices.modes);
   if (isEquipAbility(ability)) (g.turnLog.equipped ??= []).push(player);
   runPayment(g, player, payment, events);
-  if (paysMana && !payMana(g, player, mana, choices.x, { kind: 'ability', source: o })) throw new RulesError('Not enough mana to activate that.');
+  const spent = paysMana ? payMana(g, player, mana, choices.x, { kind: 'ability', source: o }) : null;
+  if (paysMana && !spent) throw new RulesError('Not enough mana to activate that.');
   if (phyrexianLife) {
     const ps = g.players[player]!;
     const lost = lifeLoss(g, player, phyrexianLife);
@@ -1697,16 +1704,16 @@ function activate(g: GameState, player: PlayerId, id: ObjectId, index: number, c
     noteLoyaltyActivation(g, o);
     events.push({ type: 'counters', object: id, counter: 'loyalty', delta, by: player });
   }
-  if (ability.oncePerTurn) (o.activatedTurn ??= {})[index] = g.turn;
-  if (ability.maxPerTurn || ability.boast) (o.activations ??= {})[index] = { turn: g.turn, n: activationsThisTurn(g, o, index) + 1 };
-  if (ability.oncePerGame) (o.activatedOnce ??= {})[index] = true;
+  if (ability.oncePerTurn || ability.maxPerTurn || ability.boast) (o.activations ??= {})[key] = { turn: g.turn, n: activationsThisTurn(g, o, key) + 1 };
+  if (ability.oncePerGame) (o.activatedOnce ??= {})[key] = true;
   // Dragon Whelp: "If this ability has been activated four or more times this turn, …" — counted as it's activated.
   if (JSON.stringify(ability.effects ?? []).includes('"activated_times"')) {
     const key = `${o.id}:${o.zcc}:${ability.text}`;
     const counts = (g.turnLog.abilityActivations ??= {});
     counts[key] = (counts[key] ?? 0) + 1;
   }
-  const lki = costLKI(g, player, o, cost, choices.costs);
+  const notes = spent && program?.effects.some((e) => e.type === 'note_mana') ? { manaTypes: MANA_COLORS.filter((c) => spent[c] > 0) } : null;
+  const lki = notes ? { ...costLKI(g, player, o, cost, choices.costs), ...notes } : costLKI(g, player, o, cost, choices.costs);
   payOtherCosts(g, player, o, cost, events, choices.costs);
 
   // CR 602.2: the ability goes on the stack.

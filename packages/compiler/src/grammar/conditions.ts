@@ -55,6 +55,9 @@ function stateFilter(text: string, b: Binder): ObjectFilter | null {
   // with a counter on it).
   if (t === 'modified') return { modified: true };
   if (t === 'colorless') return { colorless: true };
+  // Nature's Chosen: "if enchanted creature is white and untapped" — both.
+  const and = /^(\w+) and (tapped|untapped)$/.exec(t);
+  if (and && COLOR_WORDS[and[1]!]) return { colors: [COLOR_WORDS[and[1]!]!], tapped: and[2] === 'tapped' };
   const pf = parseFilter(t.replace(/^an? /, '').replace(/ or an? /g, ' or '), b);
   return pf && !pf.plural ? pf.filter : null;
 }
@@ -452,6 +455,8 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   // Anti-Venom: "When Anti-Venom enters, if he was cast" — by anyone (CR 601.2: it was a spell before it entered).
   // Mirror of Life Trapping: "Whenever a creature enters, if it was cast" — the entering creature.
   if (/^(?:~|it|he|she) was cast$/.test(t)) return { type: 'cast_by_you', anyone: true, ...(!t.startsWith('~') && b.it && b.it.ref !== 'self' ? { of: b.it } : {}) };
+  // Preston, the Vanisher: "Whenever another nontoken creature you control enters, if it wasn't cast" — the entering one.
+  if (/^(?:it|he|she) wasn't cast$/.test(t) && b.it && b.it.ref !== 'self') return { type: 'not', cond: { type: 'cast_by_you', anyone: true, of: b.it } };
   // Otterball Antics: "If this spell was cast from anywhere other than your hand" — cast, and not from there.
   // Twinned Vision: "If this spell wasn't cast from your hand" — a copy wasn't cast at all (CR 707.10), so it holds.
   if (t === "~ wasn't cast from your hand") return { type: 'not', cond: { type: 'cast_by_you', fromHand: true } };

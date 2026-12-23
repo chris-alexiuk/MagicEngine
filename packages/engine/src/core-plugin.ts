@@ -10,7 +10,7 @@ import { CARD_TYPE_PLURALS, CORE_NODES, readQuality, splitQualities, SUBTYPES } 
 import { cardNames, queueAsEnters } from './as-enters.js';
 import { landsAllowed, playerRule } from './player-rules.js';
 import { applyLifeGain, lifeLoss, putPlayerCounters, replaceQuantity } from './quantities.js';
-import { abilityOfKeyword, bindQualityKeywords, chars, lkiStats, hasKeyword, hasRule, hasType, matchesFilter, power, toughness, objectAbilities, colorsAmong, isKeywordCounter, staticsOf } from './characteristics.js';
+import { abilityOfKeyword, bindQualityKeywords, chars, lentBy, lkiStats, hasKeyword, hasRule, hasType, matchesFilter, power, toughness, objectAbilities, colorsAmong, isKeywordCounter, printedStatics, staticsOf } from './characteristics.js';
 import { damageBeforeExcess, dealDamage } from './combat.js';
 import { evalCondition } from './conditions.js';
 import { applyControlEffects } from './control.js';
@@ -24,6 +24,8 @@ import { dayNightCard, setDayNight } from './day-night.js';
 import { giveDesignation } from './designations.js';
 import { lastTurnFor, lastTurnOf, lasting, neverStarts } from './duration.js';
 import { ensureFaceDownDefs } from './face-down.js';
+import { giveExtraTurn } from './control-player.js';
+import { freeStickers } from './stickers.js';
 import { chooseTargets, targetingAs, targetPrompts } from './targets.js';
 import { announceTargets } from './triggers.js';
 import { installPlugin, matchTrigger, runEffect, type EffectContext, type EffectResult, type MechanicPlugin, type TriggerCheck } from './registry.js';
@@ -245,7 +247,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     if (many && choice === undefined) {
       const labels = effect.anyColor
         ? anyColorChoices(ctx.g, ctx.controller, effect.identity, effect, ctx.source)
-        : effect.options!.map((opt) => opt.map((s) => `{${s === 'chosen' ? ctx.source?.chosen?.color ?? '?' : s}}`).join(''));
+        : effect.options!.map((opt) => opt.map((s) => `{${s === 'chosen' ? ctx.source?.chosen?.color ?? '?' : s === 'noted' ? ctx.source?.chosen?.noted ?? '?' : s}}`).join(''));
       if (!labels.length) return true;
       const answer = answerOf(ctx, 'choose_option');
       if (!answer) return { ask: { kind: 'choose_option', player: ctx.controller, options: labels, text: 'Choose which mana to add.', sourceName: sourceName(ctx) } };
@@ -922,7 +924,13 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
   },
 
   // CR 615.12: "Damage can't be prevented this turn."
-  damage_unpreventable(_node, ctx) {
+  damage_unpreventable(node, ctx) {
+    // Alchemist's Gambit: "During that turn, damage can't be prevented." — the extra turn it gave.
+    if (node.laterTurn) {
+      const turn = ctx.g.extraTurns?.find((t) => t.id === ctx.resolution?.extraTurn);
+      if (turn) turn.unpreventable = true;
+      return true;
+    }
     ctx.g.unpreventableTurn = ctx.g.turn;
     return true;
   },
@@ -993,12 +1001,14 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     const live = rulesOnly && what.ref === 'all' && what.filter && !JSON.stringify(what.filter).includes('"ref"') && !JSON.stringify(what.filter).includes('chosen') ? (what.filter as ObjectFilter) : undefined;
     if (!objects.length && !live) return true;
     const g = ctx.g;
+    // Quicksilver Elemental: "gains all activated abilities of target creature until end of turn" — those it has now.
+    const lent = node.abilitiesOf ? lentBy(g, refObjects(ctx, node.abilitiesOf as Ref), node.except as undefined) : [];
     // CR 611.2b: a "for as long as" that has already ended, and the effect does nothing.
     if (neverStarts(node, ctx.controller, ctx.source, ctx.sourceZcc)) return true;
     const chosen = ctx.resolution?.chosen ?? {};
     // CR 702.16a: "gains protection from the color of your choice" — chosen now; "from the chosen color" — as chosen
     // before (by this spell, or as its source entered: Floating Shield remembers it as it's sacrificed).
-    let keywords = Array.isArray(node.keywords) ? (node.keywords as KeywordInstance[]) : undefined;
+    let keywords = Array.isArray(node.keywords) || lent.length ? [...((node.keywords as KeywordInstance[]) ?? []), ...lent] : undefined;
     if (keywords?.some((k) => ((k.id === 'protection' || k.id === 'hexproof_from') && k.text) || k.id === 'untargetable_by_opponents' || (k.id === 'untargetable' && k.opponents))) {
       const src = ctx.source;
       const lk = src && !src.chosen ? g.lastKnown?.[src.id] : undefined;
@@ -1313,6 +1323,11 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     // Apple of Eden: "whenever you play a land or cast a spell this way" — one of the cards exiled just now.
     if (json.includes('"those":true')) {
       json = json.replaceAll('"those":true', `"among":${JSON.stringify((ctx.resolution?.movedOnto ?? []).map((r) => r.id))}`);
+      ability = JSON.parse(json) as TriggeredAbility;
+    }
+    // The Clone Saga: "Choose a card name. Whenever a creature with the chosen name …" — the name chosen now, wherever its source goes.
+    if (json.includes('"chosenName":true') && src.chosen?.cardName) {
+      json = json.replaceAll('"chosenName":true', `"name":${JSON.stringify(src.chosen.cardName)}`);
       ability = JSON.parse(json) as TriggeredAbility;
     }
     const bind = (json.includes('"ref":"target"') || json.includes('"to":"target"')) && !ability.targets?.length;
@@ -2117,7 +2132,57 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     // CR 500.7: the most recently created extra turn is taken first (two at once: one after the other).
     // Ral Zarek: "… for each coin that comes up heads".
     const n = typeof node.count === 'object' ? amountOf(ctx, node.count as Amount) : Number(node.count ?? 1);
-    for (const p of refPlayers(ctx, ref(node, 'who'))) for (let i = 0; i < n; i++) (ctx.g.extraTurns ??= []).unshift(p);
+    for (const p of refPlayers(ctx, ref(node, 'who'))) for (let i = 0; i < n; i++) {
+      const id = giveExtraTurn(ctx.g, p);
+      if (ctx.resolution) ctx.resolution.extraTurn = id;
+    }
+    return true;
+  },
+
+  // CR 123.3, 123.6b: "put a name sticker on it" — one of the player's that isn't on anything of theirs.
+  name_sticker(node, ctx) {
+    const g = ctx.g;
+    const o = refObjects(ctx, ref(node, 'what')).find((x) => x.owner === ctx.controller && x.zone !== 'hand' && x.zone !== 'library');
+    const options = o ? freeStickers(g, ctx.controller) : [];
+    if (!o || !options.length) return true;
+    const answer = answerOf(ctx, 'choose_option');
+    if (!answer) return { ask: { kind: 'choose_option', player: ctx.controller, options, text: `Choose a name sticker to put on ${nameOf(g, o)}.`, sourceName: sourceName(ctx) } };
+    if (!options.includes(answer.choice)) throw new RulesError('Choose one of your stickers.');
+    (o.stickers ??= []).push(answer.choice);
+    g.clock++;
+    if (ctx.resolution) ctx.resolution.sticker = answer.choice;
+    ctx.events.push({ type: 'stickered', object: o.id, player: ctx.controller, sticker: answer.choice });
+    return true;
+  },
+
+  // CR 702.99a–c: cipher — "you may exile this card encoded on a creature you control", and for as long as it's encoded there that
+  // creature has the ability the card says.
+  encode(_node, ctx) {
+    const g = ctx.g;
+    const card = ctx.source;
+    if (!card || card.zone !== 'stack' || card.spellCopy) return true;
+    const candidates = g.zones.battlefield.filter((id) => g.objects[id]!.controller === ctx.controller && hasType(g, g.objects[id]!, 'Creature'));
+    if (!candidates.length) return true;
+    const answer = answerOf(ctx, 'choose_objects');
+    if (!answer) return { ask: { kind: 'choose_objects', player: ctx.controller, candidates, min: 0, max: 1, text: `Exile ${nameOf(g, card)} encoded on a creature you control? (Cipher)`, sourceName: sourceName(ctx) } };
+    const [id, ...more] = answer.objects;
+    if (more.length || (id && !candidates.includes(id))) throw new RulesError('Choose one of your creatures, or none.');
+    if (!id) return true;
+    const given = printedStatics(faceOf(g, card), 'encoded').flatMap((a) => a.effect.keywords as KeywordInstance[]);
+    moveObject(g, card.id, 'exile', ctx.events);
+    if (g.objects[card.id]?.zone !== 'exile') return true;
+    // "the encoded card": this one.
+    const named = JSON.parse(JSON.stringify(given).split('{"ref":"encoded"}').join(JSON.stringify({ ref: 'all', filter: { zone: 'exile', among: [card.id] } }))) as KeywordInstance[];
+    const on = g.objects[id]!;
+    g.effects.push({ id: `e${g.nextId++}`, timestamp: ++g.clock, source: { id: card.id, zcc: card.zcc }, controller: ctx.controller, objects: [{ id: on.id, zcc: on.zcc }], keywords: named, until: 'game', whileExiled: { id: card.id, zcc: card.zcc } });
+    return true;
+  },
+
+  // Jeweled Amulet: "Note the type of mana spent to pay this activation cost." — for "its last noted type".
+  note_mana(_node, ctx) {
+    const type = ctx.resolution?.entry.costLKI?.manaTypes?.[0];
+    const o = ctx.source;
+    if (type && o && ctx.g.objects[o.id]?.zcc === o.zcc) o.chosen = { ...o.chosen, noted: type };
     return true;
   },
 
@@ -4921,7 +4986,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       ...(node.whose === 'you' ? { whose: 'you' as const } : {}),
       // Phytotitan: "at the beginning of their next upkeep" — its owner's.
       ...(node.whose && typeof node.whose === 'object' ? { whosePlayer: refPlayers(ctx, node.whose as Ref)[0] ?? '\u0000' } : {}),
-      ...(node.laterTurn ? { laterTurn: true as const } : {}),
+      ...(node.laterTurn ? { inTurn: ctx.resolution?.extraTurn ?? '' } : {}),
       createdTurn: g.turn,
       createdStep: g.step,
       // Storm King's Thunder: "copy that spell X times" — the X of the spell or ability that created it.
@@ -6579,7 +6644,7 @@ export const corePlugin: MechanicPlugin = {
   // Applied elsewhere: continuous effects in characteristics, additional costs when casting,
   // "exile it instead" in moveObject, rules for players in player-rules.ts, cost changes in costs.ts.
   // Deck-construction rules (CR 113.6n) do nothing during a game.
-  statics: ['x_color', 'ignore_landwalk', 'designation', 'continuous', 'additional_cost', 'additional_cost_choice', 'additional_mana', 'top_permission', 'graveyard_to_exile', 'player_rule', 'as_enters', 'deck_rule', 'cost_modifier', 'replace_quantity', 'exile_instead', 'cast_option', 'resolve_to_hand', 'rebound', 'per_target_cost', 'graveyard_to_library', 'exert_option', 'begin_on_battlefield', 'dungeon_entry', 'gift_spell', 'cast_restriction', 'cast_prohibition', 'attack_tax', 'enter_tapped_others', 'enter_counters_others', 'uncounterable', 'draw_replacement', 'trigger_extra', 'prevent_damage', 'token_one_of_each', 'grant_escape', 'grant_retrace', 'target_life_tax', 'ability_cost_reduction', 'mana_multiplier', 'combat_limit', 'spell_keyword', 'enter_untapped_others', 'unpreventable', 'search_control', 'search_exile', 'redirect_damage', 'graveyard_cast', 'phyrexian_grant', 'cant_enter', 'enter_exile_uncast', 'as_transforms', 'flash_if', 'special_action_discount', 'exile_play', 'opening_reveal', 'as_turned_face_up', 'spell_cost_floor', 'lands_make_colorless', 'mana_ability_cost'],
+  statics: ['x_color', 'ignore_landwalk', 'designation', 'continuous', 'additional_cost', 'additional_cost_choice', 'additional_mana', 'top_permission', 'graveyard_to_exile', 'player_rule', 'as_enters', 'deck_rule', 'cost_modifier', 'replace_quantity', 'exile_instead', 'cast_option', 'resolve_to_hand', 'rebound', 'per_target_cost', 'graveyard_to_library', 'exert_option', 'begin_on_battlefield', 'dungeon_entry', 'gift_spell', 'cast_restriction', 'cast_prohibition', 'attack_tax', 'enter_tapped_others', 'enter_counters_others', 'uncounterable', 'draw_replacement', 'trigger_extra', 'prevent_damage', 'token_one_of_each', 'grant_escape', 'grant_retrace', 'target_life_tax', 'ability_cost_reduction', 'mana_multiplier', 'combat_limit', 'spell_keyword', 'enter_untapped_others', 'unpreventable', 'search_control', 'search_exile', 'redirect_damage', 'graveyard_cast', 'phyrexian_grant', 'cant_enter', 'enter_exile_uncast', 'as_transforms', 'flash_if', 'special_action_discount', 'exile_play', 'opening_reveal', 'as_turned_face_up', 'spell_cost_floor', 'lands_make_colorless', 'mana_ability_cost', 'encoded'],
   enterReplacements: {
     // CR 614.1d / 614.12: "[This permanent] enters tapped" is a replacement effect on how it enters.
     enters_tapped(node, o, g) {

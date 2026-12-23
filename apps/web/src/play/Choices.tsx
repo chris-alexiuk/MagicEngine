@@ -1393,8 +1393,9 @@ function AsEntersPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pl
       return <SetByHand key={`ae-${p.object}`} head={head} lines={p.lines ?? []} loyalty={p.choice === 'loyalty'} onSet={(a) => answer({ kind: 'as_enters', ...a })} />;
     case 'reveal':
     case 'discard_or_leave':
+    case 'exchange_text':
     case 'copy': {
-      const verb = p.choice === 'copy' ? 'Enter as a copy of' : p.choice === 'reveal' ? 'Reveal' : 'Discard';
+      const verb = p.choice === 'copy' ? 'Enter as a copy of' : p.choice === 'exchange_text' ? 'Exchange text boxes with' : p.choice === 'reveal' ? 'Reveal' : 'Discard';
       return (
         <ObjectPicker
           key={`ae-${p.choice}`}
@@ -1403,10 +1404,10 @@ function AsEntersPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pl
           min={0}
           max={1}
           label={verb}
-          {...(p.choice === 'copy' ? { noneLabel: 'Copy nothing' } : {})}
+          {...(p.choice === 'copy' ? { noneLabel: 'Copy nothing' } : p.choice === 'exchange_text' ? { noneLabel: 'Keep its own text' } : {})}
           title={head}
           setPick={setPick}
-          onDone={([id]) => answer(p.choice === 'copy' ? { kind: 'as_enters', copy: id ?? null } : { kind: 'as_enters', reveal: id ?? null })}
+          onDone={([id]) => answer(p.choice === 'copy' || p.choice === 'exchange_text' ? { kind: 'as_enters', copy: id ?? null } : { kind: 'as_enters', reveal: id ?? null })}
         />
       );
     }

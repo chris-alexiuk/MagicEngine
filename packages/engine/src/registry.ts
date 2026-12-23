@@ -1,6 +1,7 @@
 import type { EffectNode, TriggerNode } from '@mtg/schema';
 import { replaced, type Also, type Enter } from './instead.js';
 import { ENTER_RULES, untappedIfItCan } from './instead-enters.js';
+import { withText } from './zones.js';
 import { replaceQuantity } from './quantities.js';
 import type {
   ChoiceAnswer,
@@ -175,19 +176,20 @@ export function canAutomate(ability: { effects: EffectNode[] }): boolean {
   return ability.effects.every((e) => found('effects', e.type, effects.has(e.type)));
 }
 
-export function onEnterBattlefield(g: GameState, o: GameObject, events: GameEvent[]): void {
+export function onEnterBattlefield(g: GameState, o: GameObject, events: GameEvent[], which: 'all' | 'others' = 'all'): void {
   // CR 122.6: counters it enters with are "put on" it too — "Whenever one or more +1/+1 counters are put on …" sees them.
   const before = { ...o.counters };
-  applyEnterReplacements(g, o, events);
+  applyEnterReplacements(g, o, events, which);
   for (const [counter, n] of Object.entries(o.counters)) {
     const delta = n - (before[counter] ?? 0);
     if (delta > 0) events.push({ type: 'counters', object: o.id, counter, delta, by: o.controller });
   }
   // A creature or planeswalker with a line the engine couldn't read: if that line is what gives it its size or loyalty,
   // its controller is asked for it — after the card's own choices (as-enters.ts: it may enter as a copy of something).
-  if (!o.faceDown) {
+  if (!o.faceDown && which === 'all') {
     const at = o.copyOf ?? o;
-    const face = g.cards[at.card]?.faces[at.face] ?? g.cards[at.card]?.faces[0];
+    const own = g.cards[at.card]?.faces[at.face] ?? g.cards[at.card]?.faces[0];
+    const face = own && withText(g, own, o.textBox);
     const unread = Boolean(face && (face.unparsed.length || face.manualKeywords?.length));
     const choice = !face || !unread ? null : face.types.includes('Creature') ? ('size' as const) : face.types.includes('Planeswalker') ? ('loyalty' as const) : null;
     if (choice) {
@@ -202,16 +204,26 @@ export function enterReplacementFor(type: string): EnterReplacement | undefined 
   return found('enterReplacements', type, enterReplacements.get(type));
 }
 
+/** Whether a choice made as it enters says what it is: what it's a copy of (CR 707.5), whose text it has. */
+function choosesWhatItIs(g: GameState, o: GameObject): boolean {
+  if (o.copyOf || o.faceDown || o.textBox !== undefined) return false;
+  const face = g.cards[o.card]?.faces[o.face];
+  return Boolean(face?.abilities.some((a) => a.kind === 'static' && a.effect.type === 'as_enters' && ['copy', 'exchange_text'].includes(String(a.effect.choice))));
+}
+
 /**
  * CR 614.12: how the permanent enters, as the replacement effects on that leave it — tapped or not, with which
  * counters, and what else they do as it enters (a choice to ask for, a type it has from now on).
  */
-function applyEnterReplacements(g: GameState, o: GameObject, events: GameEvent[]): void {
+function applyEnterReplacements(g: GameState, o: GameObject, events: GameEvent[], which: 'all' | 'others'): void {
   // CR 708.3: a permanent that enters face down has no abilities as it enters.
   if (o.faceDown) return;
   const asked: Enter = { kind: 'enter', object: o, tapped: o.tapped, counters: {}, also: [] };
   // (Which effects apply doesn't hang on what the others make of it: they are found once.)
-  const found = Object.values(ENTER_RULES).flatMap((rule) => rule(g, asked));
+  // CR 616.1c–d: what it enters as a copy of is settled first, and only then what others' effects make of it: they wait for
+  // that choice, and are applied once — to the copy, or to itself if it copies nothing ('others').
+  const waits = which === 'all' && choosesWhatItIs(g, o);
+  const found = Object.entries(ENTER_RULES).flatMap(([name, rule]) => (name === 'own' || name === 'granted' ? which === 'all' : !waits) ? rule(g, asked) : []);
   const enter = found.length ? (replaced(g, asked, { found: () => found }, { prefer: untappedIfItCan }) ?? asked) : asked;
   for (const more of enter.also) if (more.early) more.run(g, o, events);
   o.tapped = enter.tapped;
