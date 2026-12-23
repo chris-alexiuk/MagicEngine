@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { apply, legalActions, stateFromView, UNKNOWN_CARD, type Action, type PlayerId } from '@mtg/engine';
+import { apply, fewestAttackers, legalActions, stateFromView, UNKNOWN_CARD, type Action, type PlayerId } from '@mtg/engine';
 import { CARDS, give, makeCard } from '../../engine/test/helpers.js';
 import { createBot } from '../../engine/scripts/lib/bot.js';
-import { decide, describeGame, LoopWatch, Match, Table, type MatchOptions, type MatchSetup, type Question } from '../src/index.js';
+import { decide, describeGame, dummyAnswer, LoopWatch, Match, Table, type MatchOptions, type MatchSetup, type Question } from '../src/index.js';
 
 const basalt = makeCard({ name: 'Basalt', type_line: 'Artifact', mana_cost: '{3}', oracle_text: "Basalt doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap Basalt." });
 const maker = makeCard({ name: 'Maker', type_line: 'Artifact', mana_cost: '{1}', oracle_text: '{0}: Create a 1/1 red Goblin creature token.\nSacrifice a creature: Each opponent loses 1 life.' });
@@ -301,5 +301,50 @@ describe('repeating a loop', () => {
     expect(watch.run(m, p, 100, (seat, round) => seat === next && round === 3)).toMatchObject({ rounds: 3, stopped: `${next} acts` });
     expect(m.decider).toBe(next);
     expect(apply(m.state, { type: 'pass', player: next }).ok).toBe(true);
+  });
+});
+
+describe('a seat nobody plays', () => {
+  it('attacks with what has to attack, and with nothing else', () => {
+    const m = new Match(setup(3, 3), { cards });
+    play(m, 6);
+    const g = m.state;
+    const [bear, elf] = [give(g, g.active, 'Grizzly Bears', 'battlefield'), give(g, g.active, 'Llanowar Elves', 'battlefield')];
+    const [foe, other] = g.order.filter((p) => p !== g.active);
+    for (const id of [bear!, elf!]) g.objects[id]!.sick = false;
+    g.objects[bear!]!.goadedBy = [foe!];
+    let s = g;
+    while (s.pending?.kind !== 'declare_attackers') {
+      const r = apply(s, s.pending ? ({ type: 'choose', ...dummyAnswer(s)! } as Action) : { type: 'pass', player: s.priority! });
+      if (!r.ok) throw new Error(r.error);
+      s = r.state;
+    }
+    // Goaded by one opponent, it attacks the other (CR 701.15b).
+    expect(fewestAttackers(s)).toEqual([{ attacker: bear, target: { kind: 'player', player: other } }]);
+    expect(dummyAnswer(s)?.answer).toEqual({ kind: 'declare_attackers', attacks: [{ attacker: bear, target: { kind: 'player', player: other } }] });
+    const q = decide(s, s.active).next().value as Question;
+    expect(q.text).toContain('each has to attack if it can: Grizzly Bears');
+  });
+
+  it('passing without being asked comes to the same game as passing by hand', () => {
+    const base = setup(11, 3);
+    const quick = new Match({ ...base, firstPlayer: 'a', seats: base.seats.map((s, i) => ({ ...s, passes: i ? ('always' as const) : ('between_mains' as const) })) }, { cards, fast: true });
+    const slow = new Match({ ...base, firstPlayer: 'a' }, { cards });
+    const waits = (m: Match): boolean => !m.state.pending && (m.acting !== 'a' || m.state.active !== 'a' || (!m.state.stack.length && m.state.step !== 'main1' && m.state.step !== 'main2'));
+    const plain = (m: Match): Action => {
+      if (m.state.pending) return { type: 'choose', ...dummyAnswer(m.state)! } as Action;
+      const land = m.legal('a').find((a) => a.type === 'play_land') ?? m.legal('a').find((a) => a.type === 'cast');
+      return land ?? { type: 'pass', player: 'a' };
+    };
+    while (quick.state.turn < 12) {
+      const action = plain(quick);
+      while (waits(slow)) expect(slow.redo({ type: 'pass', player: slow.acting! }).ok).toBe(true);
+      expect(plain(slow)).toEqual(action);
+      expect(quick.redo(action).ok && slow.redo(action).ok).toBe(true);
+    }
+    while (waits(slow)) slow.redo({ type: 'pass', player: slow.acting! });
+    const bare = (m: Match): unknown => ({ turn: m.state.turn, step: m.state.step, zones: m.state.zones, objects: m.state.objects, life: Object.values(m.state.players).map((p) => p.life) });
+    expect(bare(quick)).toEqual(bare(slow));
+    expect(quick.log.length).toBeLessThan(slow.log.length / 5);
   });
 });

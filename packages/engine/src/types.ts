@@ -104,6 +104,11 @@ export interface PlayerState {
   /** Laboratory Maniac: "you win the game instead" — the game ends as state-based actions are next checked (CR 104.2b). */
   wonByEffect?: boolean;
   lost: boolean;
+  /**
+   * For simulations: this player passes without being asked — `always`, a seat nobody plays; `between_mains`, whenever it isn't
+   * their own main phase or there is nothing to answer in their own turn. The game goes on to the next thing somebody decides.
+   */
+  passes?: 'always' | 'between_mains';
   mulligans: number;
   keptHand: boolean;
   /** Clock values at the beginning of this player's last two upkeeps (CR 702.30a echo). */

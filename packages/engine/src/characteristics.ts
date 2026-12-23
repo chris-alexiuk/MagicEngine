@@ -810,7 +810,7 @@ export function charsChanged(): void {
 }
 
 /** MTG_SHADOW_CHARS=1 (tests, fuzz): every shared result is worked out again and compared — a stale or modified one throws. */
-const SHADOW = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.MTG_SHADOW_CHARS === '1';
+export const SHADOW = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.MTG_SHADOW_CHARS === '1';
 const charsText = (c: Characteristics): string => JSON.stringify(c, (_k, v) => (v instanceof Set ? [...v].sort() : v));
 function shadow(g: GameState, o: GameObject, kept: Characteristics): void {
   const outer = stable;

@@ -12,6 +12,7 @@ export function randomPolicy(seed: string | number = 1, name = 'random'): Policy
   const rnd = dice(seed);
   return {
     name,
+    brief: true,
     answer: ({ question: q, actions }) => {
       if (q.number) return [q.min + Math.floor(rnd() * (Math.min(q.max, q.min + 6) - q.min + 1))];
       if (q.kind === 'act') {
@@ -28,7 +29,7 @@ export function randomPolicy(seed: string | number = 1, name = 'random'): Policy
 
 /** Never does anything it doesn't have to: a table of these is a game played alone. */
 export function idlePolicy(name = 'idle'): Policy {
-  return { name, answer: ({ question: q }) => (q.number ? [q.min] : Array.from({ length: q.min }, (_, i) => (q.repeat ? 0 : i))) };
+  return { name, brief: true, answer: ({ question: q }) => (q.number ? [q.min] : Array.from({ length: q.min }, (_, i) => (q.repeat ? 0 : i))) };
 }
 
 const manaValue = (g: GameState, id: ObjectId): number => {
@@ -96,6 +97,7 @@ export function developPolicy(seed: string | number = 1, name = 'develop'): Poli
 
   return {
     name,
+    brief: true,
     answer: ({ question: q, state: g, seat: me, actions }: Asked): Reply => {
       if (g.turn !== turn) {
         turn = g.turn;

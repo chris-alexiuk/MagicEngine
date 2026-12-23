@@ -4,8 +4,8 @@ import { playerRule } from './player-rules.js';
 import type { AddManaEffect, Amount, ConditionNode, Cost, EffectNode, ObjectFilter, Ref, TriggeredAbility } from '@mtg/schema';
 import { amountOf } from './resolve.js';
 import { planManaOnly, settlePhyrexian, type PlannedActivation } from './autotap.js';
-import { abilityOfKeyword, canActivateTapAbilities, hasRule, hasType, isPermanentCard, lkiStats, manaAbilities, manaMultiplier, matchesFilter, objectAbilities, power, toughness, staticsOf, withStableChars } from './characteristics.js';
-import { anyColorChoices, parseManaCost, payFromPool, shortfall, type ManaCost } from './mana.js';
+import { abilityOfKeyword, anyManaTriggers, canActivateTapAbilities, hasRule, hasType, isPermanentCard, lkiStats, manaAbilities, manaMultiplier, matchesFilter, objectAbilities, power, toughness, staticsOf, withStableChars } from './characteristics.js';
+import { anyColorChoices, manaOption, parseManaCost, payFromPool, shortfall, type ManaCost } from './mana.js';
 import { usesOf } from './program.js';
 import { canPayMana, OTHER_PURPOSE, payMana, spendablePool, type ManaPurpose } from './spending.js';
 import { runEffect } from './registry.js';
@@ -812,6 +812,9 @@ export function runManaAbility(
 ): void {
   const { o, ability, onceKey, used, manaCost, payment } = withStableChars(g, () => manaAbilityWay(g, player, id, index, costChoices, tapForCost));
   if (ability.oncePerTurn || ability.maxPerTurn) (o.activations ??= {})[onceKey] = { turn: g.turn, n: used + 1 };
+  // CR 106.12: "tapped for mana" is activating an ability with {T} in its cost, whatever else it costs — a Treasure sacrificed for its
+  // mana was tapped for it. So what cares about that is found while the permanent is still there.
+  const tap = ability.cost.tap ? { times: manaMultiplier(g, player, o), land: hasType(g, o, 'Land'), triggers: manaTriggersOf(g, o), turn: turnTriggersOf(g, o) } : null;
   runPayment(g, player, payment, events);
   if (manaCost && !payMana(g, player, manaCost, 0, { kind: 'ability', source: o })) {
     throw new RulesError('Not enough mana in your pool to activate that.');
@@ -833,12 +836,12 @@ export function runManaAbility(
   const queue = [...ability.effects];
   // Damping Sphere: "If a land is tapped for two or more mana, it produces {C} instead of any other type and amount."
   const ps = g.players[player]!;
-  const damped = ability.cost.tap && o.zone === 'battlefield' && hasType(g, o, 'Land') && staticsOf(g, 'lands_make_colorless').length > 0;
+  const damped = Boolean(tap?.land) && staticsOf(g, 'lands_make_colorless').length > 0;
   const had = damped ? { pool: { ...ps.pool }, restricted: ps.restricted } : null;
   // "for each storage counter removed this way", "for each card revealed this way".
   const x = costChoices.counters ?? (ability.cost.other?.some((c) => c.type === 'reveal_from_hand' && c.amount === 'any') ? (costChoices.reveal?.length ?? 0) : 0);
   // CR 106.12b: "it produces three times as much of that mana instead" — for an ability tapping the permanent.
-  const times = ability.cost.tap && o.zone === 'battlefield' ? manaMultiplier(g, player, o) : 1;
+  const times = tap?.times ?? 1;
   while (queue.length) {
     const e = queue.shift()!;
     const ok = runEffect(e, { g, controller: player, source: o, ...(choice !== undefined ? { choice } : {}), events, targets: [], x, memo: {}, ...(lki ? { trigger: { lkiThisWay: lki } } : {}), ...(counted ? { manaAbilityKey: counted } : {}) });
@@ -859,15 +862,16 @@ export function runManaAbility(
     }
   }
   // CR 106.12a / 605.1b: "Whenever … is tapped for mana" — triggered mana abilities, resolved now too.
-  if (ability.cost.tap) {
+  if (tap) {
     const produced = events.slice(before).flatMap((ev) => (ev.type === 'mana_added' ? ev.mana : []));
-    if (produced.length) tappedForMana(g, o, produced, events, bonus);
+    if (produced.length) tappedForMana(g, o, tap, produced, events, bonus);
   }
 }
 
 /** The "whenever … is tapped for mana" abilities a permanent being tapped for mana triggers. */
 function manaTriggersOf(g: GameState, tapped: GameObject): { src: GameObject; a: TriggeredAbility }[] {
   const out: { src: GameObject; a: TriggeredAbility }[] = [];
+  if (!anyManaTriggers(g)) return out;
   for (const sid of abilitySources(g)) {
     const src = g.objects[sid];
     if (!src || src.zone !== 'battlefield') continue;
@@ -923,10 +927,53 @@ export function manaBonusAsks(g: GameState, tapped: GameObject): boolean {
   return manaTriggersOf(g, tapped).some(({ a }) => !a.trigger.producedColor && a.effects.some((x) => (x as AddManaEffect).produced || bonusChoice(x as AddManaEffect)));
 }
 
-function tappedForMana(g: GameState, tapped: GameObject, produced: ManaColor[], events: GameEvent[], bonus: readonly (number | ManaColor)[] = []): void {
+/**
+ * What tapping a permanent for `produced` adds on top for the player who taps it, as far as that can be told without doing it: each
+ * way it can go, with the choice (`bonus`) that makes it so. Null: only trying it tells.
+ */
+export function addedAsTapped(g: GameState, tapped: GameObject, produced: readonly ManaColor[]): { mana: ManaColor[]; bonus?: (number | ManaColor)[] }[] | null {
+  if (g.manaTriggers?.some((f) => f.turn === g.turn)) return null;
+  let ways: { mana: ManaColor[]; bonus?: (number | ManaColor)[] }[] = [{ mana: [] }];
+  const plus = (mana: ManaColor[]): void => void (ways = ways.map((w) => ({ ...w, mana: [...w.mana, ...mana] })));
+  for (const { src, a } of manaTriggersOf(g, tapped)) {
+    const wanted = a.trigger.producedColor === 'chosen' ? src.chosen?.color : a.trigger.producedColor;
+    if (a.trigger.producedColor && (!wanted || !produced.includes(wanted as ManaColor))) continue;
+    if (!a.effects.every((x) => x.type === 'add_mana')) continue;
+    if ((a.trigger.its ? tapped.controller : src.controller) !== tapped.controller) return null;
+    for (const e of a.effects as AddManaEffect[]) {
+      if (Object.keys(e).some((k) => !['type', 'produced', 'options', 'anyColor', 'identity', 'text'].includes(k))) return null;
+      const made = [...new Set(produced)];
+      const choices = e.produced ? (made.length > 1 ? made : null) : e.anyColor ? anyColorChoices(g, tapped.controller, e.identity, e, src) : null;
+      if (choices) {
+        // (One such choice; two of them, and it is tried out.)
+        if (ways.some((w) => w.bonus)) return null;
+        ways = choices.flatMap((c) => ways.map((w) => ({ mana: [...w.mana, ...Array.from({ length: e.anyColor ?? 1 }, () => c)], bonus: [c] })));
+      } else if (e.produced) plus(made.slice(0, 1));
+      else {
+        const only = e.options?.length === 1 ? manaOption(e.options[0]!, src) : null;
+        if (!only) return null;
+        plus(only);
+      }
+    }
+  }
+  return ways;
+}
+
+/** High Tide and the like, those that a permanent being tapped for mana triggers. */
+function turnTriggersOf(g: GameState, tapped: GameObject): NonNullable<GameState['manaTriggers']> {
+  return (g.manaTriggers ?? []).filter((f) => {
+    const subject = f.ability.trigger.subject as Ref;
+    return f.turn === g.turn && g.step !== 'cleanup' && subject.ref === 'all' && tapped.zone === 'battlefield' && matchesFilter(g, tapped, subject.filter, { controller: f.controller, source: null });
+  });
+}
+
+/** `on`: what this tap triggers, found as it was activated (the permanent may be gone by now). */
+function tappedForMana(g: GameState, tapped: GameObject, on: { triggers: { src: GameObject; a: TriggeredAbility }[]; turn: NonNullable<GameState['manaTriggers']> }, produced: ManaColor[], events: GameEvent[], bonus: readonly (number | ManaColor)[] = []): void {
   const first = events.length;
   let asked = 0;
-  for (const { src, a } of manaTriggersOf(g, tapped)) {
+  for (const { src, a } of on.triggers) {
+    // CR 603.10: the trigger's own source has to be there now, and an Aura still on what was tapped.
+    if (src.zone !== 'battlefield' || ((a.trigger.subject as Ref).ref === 'attached' && tapped.zone !== 'battlefield')) continue;
     // Forsaken Monument: "Whenever you tap a permanent for {C}" — only when that mana was made.
     // Caged Sun: "mana of the chosen color" — the color chosen as it entered.
     const wanted = a.trigger.producedColor === 'chosen' ? src.chosen?.color : a.trigger.producedColor;
@@ -964,10 +1011,7 @@ function tappedForMana(g: GameState, tapped: GameObject, produced: ManaColor[], 
     }
   }
   // High Tide: "Until end of turn, whenever a player taps an Island for mana, that player adds an additional {U}." (CR 514.2)
-  for (const f of g.manaTriggers ?? []) {
-    if (f.turn !== g.turn || g.step === 'cleanup') continue;
-    const subject = f.ability.trigger.subject as Ref;
-    if (subject.ref !== 'all' || tapped.zone !== 'battlefield' || !matchesFilter(g, tapped, subject.filter, { controller: f.controller, source: null })) continue;
+  for (const f of on.turn) {
     if (f.ability.trigger.producedColor && !produced.includes(f.ability.trigger.producedColor as ManaColor)) continue;
     const controller = f.ability.trigger.its ? tapped.controller : f.controller;
     for (const effect of f.ability.effects) {

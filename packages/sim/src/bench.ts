@@ -32,7 +32,7 @@ export function schedule({ agents, decks, rounds, seed, fill = 'develop' }: Sche
   const rnd = dice(`schedule ${seed}`);
   const out: PodSpec[] = [];
   let order: string[] = [];
-  let line: string[] = [];
+  let line: number[] = [];
   for (let round = 0; round < rounds; round++) {
     // Each deck once before any deck twice; each time the whole pool has been through, it sits one seat further on.
     if (order.length < 4) {
@@ -40,14 +40,14 @@ export function schedule({ agents, decks, rounds, seed, fill = 'develop' }: Sche
       order = [...order, ...next.filter((d) => !order.includes(d)), ...next.filter((d) => order.includes(d))];
     }
     const table = order.splice(0, 4);
-    // Agents likewise: four at a time, each as often as the others.
-    const four: string[] = [];
-    while (four.length < Math.min(4, agents.length)) {
-      if (!line.length) line = shuffled(rnd, agents);
-      const i = line.findIndex((a) => !four.includes(a));
-      if (i < 0) line.push(...shuffled(rnd, agents));
-      else four.push(...line.splice(i, 1));
+    // Agents likewise: four at a time, each as often as the others. (By their place in the list: one named twice sits twice.)
+    const chosen: number[] = [];
+    while (chosen.length < Math.min(4, agents.length)) {
+      const i = line.findIndex((a) => !chosen.includes(a));
+      if (i < 0) line.push(...shuffled(rnd, agents.map((_, k) => k)));
+      else chosen.push(...line.splice(i, 1));
     }
+    const four = chosen.map((k) => agents[k]!);
     while (four.length < 4) four.push(fill);
     for (let turn = 0; turn < 4; turn++) {
       out.push({ game: `r${round + 1}g${turn + 1}`, round, seed: `${seed}/${round}`, seats: table.map((deck, i) => ({ deck, agent: four[(i + turn) % 4]! })) });

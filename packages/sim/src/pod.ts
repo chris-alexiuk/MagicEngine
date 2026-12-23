@@ -26,6 +26,8 @@ export interface Policy {
   /** What plays, for the results. */
   name: string;
   answer(asked: Asked): Reply | Promise<Reply>;
+  /** It goes by the state and the actions: its options are said in few words, and it isn't told the news. (Words take time.) */
+  brief?: true;
   begin?(game: string, seat: PlayerId, setup: { players: { id: PlayerId; name: string; commanders: string[] }[]; deck: string[] }): void | Promise<void>;
   end?(game: string, seat: PlayerId, result: SeatResult): void | Promise<void>;
 }
@@ -86,6 +88,7 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
   const loops = new LoopWatch();
   const seats = new Map(order.map((id) => [id, { seat: id, policy: opts.policies[id]!.name, won: false, life: 0, mulligans: 0, decisions: 0, questions: 0, refused: 0, defaulted: 0, ms: 0 } as SeatResult]));
   const news = new Map<PlayerId, string[]>(order.map((id) => [id, []]));
+  const reading = order.filter((id) => !opts.policies[id]!.brief);
   const passOn = new Map<PlayerId, PassOn>();
   const maxTurns = opts.maxTurns ?? 40;
   const tries = opts.tries ?? 3;
@@ -98,11 +101,11 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
   const act = (seat: PlayerId, action: Action): string | null => {
     loops.note(match.state, action);
     // (Before and after as names only: what a line says of a card comes from the events a seat may see.)
-    const before = { ...match.state, objects: { ...match.state.objects }, players: { ...match.state.players } };
+    const before = reading.length ? { ...match.state, objects: { ...match.state.objects }, players: { ...match.state.players } } : null;
     const r = match.act(seat, action);
     if (!r.ok) return r.error;
     opts.watch?.(match, action);
-    for (const l of narrate(before, match.state, r.events, () => line++)) for (const id of order) if (lineFor(l, id)) news.get(id)!.push(l.text);
+    if (before) for (const l of narrate(before, match.state, r.events, () => line++)) for (const id of reading) if (lineFor(l, id)) news.get(id)!.push(l.text);
     for (const id of order) if (match.state.players[id]!.lost && seats.get(id)!.lostOnTurn === undefined) seats.get(id)!.lostOnTurn = match.state.turn;
     return null;
   };
@@ -172,7 +175,8 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
     for (let attempt = 0; ; attempt++) {
       const byDefault = attempt >= tries;
       if (byDefault) tally.defaulted++;
-      const asking = decide(state, as, pending ? [] : match.legal(as));
+      const menu = pending ? [] : priorityMenu(state, as, match.legal(as), policy.brief);
+      const asking = decide(state, as, [], policy.brief, menu);
       let next = asking.next();
       let failed: string | null = null;
       let repeat = 0;
@@ -186,7 +190,7 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
           const t0 = performance.now();
           const got = await within(
             opts.answerTime ?? 0,
-            policy.answer({ game, seat, question: asked, state, news: since, ...(q.kind === 'act' ? { actions: [...priorityMenu(state, as, match.legal(as)).map((m) => m.action), ...own.map(() => null)] } : {}), ...(problem ? { problem } : {}) }),
+            policy.answer({ game, seat, question: asked, state, news: since, ...(q.kind === 'act' ? { actions: [...menu.map((m) => m.action), ...own.map(() => null)] } : {}), ...(problem ? { problem } : {}) }),
           );
           tally.ms += performance.now() - t0;
           failed = got === LATE ? 'You took too long.' : replyProblem(asked, got);

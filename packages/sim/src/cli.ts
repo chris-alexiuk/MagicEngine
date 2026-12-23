@@ -146,7 +146,7 @@ switch (command) {
         const l = findLine(d, `${opt('seed', '1')}/${i}`, { cards: db, turns: Number(opt('turns', '4')), time: 1000 * Number(opt('time', '60')), combos, ...(weights ? { weights } : {}) });
         weights = l.weights;
         found.push(l.turn);
-        console.log(`${d.id}, hand ${i + 1}: ${l.turn === null ? 'no win found' : `wins on turn ${l.turn}`} (${l.games} games played to find it)`);
+        console.log(`${d.id}, hand ${i + 1}: ${l.turn === null ? 'no win found' : `wins on turn ${l.turn}`} (${l.games} games of ${l.actions} actions played to find it)`);
         if (l.turn !== null || has('all')) console.log(`${l.text.join('\n')}\n`);
         if (opt('out')) appendFileSync(opt('out'), `${JSON.stringify({ deck: d.id, seed: `${opt('seed', '1')}/${i}`, turn: l.turn, games: l.games, text: l.text })}\n`);
       }

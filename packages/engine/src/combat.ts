@@ -277,6 +277,48 @@ export function attackTax(g: GameState, attacks: readonly { attacker: ObjectId; 
   return out;
 }
 
+type Attacks = { attacker: ObjectId; target: AttackTarget }[];
+
+/** What a creature could be declared as attacking, on top of these attackers, at no cost. */
+function freeAttacks(g: GameState, o: GameObject, attacks: Attacks): AttackTarget[] {
+  if (!canAttack(g, o)) return [];
+  const { attackPlayer } = combatLimits(g);
+  const open = (t: AttackTarget) => t.kind !== 'player' || attacks.filter((a) => a.target.kind === 'player' && a.target.player === t.player).length < (attackPlayer[t.player] ?? Infinity);
+  return attackTargets(g).filter((t) => open(t) && !attackRestriction(g, o, t) && !attackTax(g, [{ attacker: o.id, target: t }]));
+}
+
+/** CR 508.1d: a creature that has to attack ("attacks each combat if able", goaded) and isn't among these attackers, if there is one. */
+function unmetAttacker(g: GameState, attacks: Attacks): GameObject | null {
+  const full = attacks.length >= combatLimits(g).attack;
+  for (const id of g.zones.battlefield) {
+    const o = g.objects[id]!;
+    // A cost to attack is never required, so a creature that would have to pay one isn't required to attack.
+    if (attacks.some((a) => a.attacker === id) || !canAttack(g, o) || !mustAttack(g, o) || !freeAttacks(g, o, attacks).length) continue;
+    // With a limit reached, the requirement is obeyed as far as possible: no creature without one in its place.
+    if (full && attacks.every((a) => mustAttack(g, g.objects[a.attacker]!))) continue;
+    // Bonded Construct: "can't attack alone" — required only if another creature could attack with it at no cost.
+    if (hasRule(g, o, 'cant_attack_alone') && !attacks.length && !g.zones.battlefield.some((x) => x !== id && freeAttacks(g, g.objects[x]!, attacks).length)) continue;
+    return o;
+  }
+  return null;
+}
+
+/** The smallest attack the rules allow: nobody, or those that have to. */
+export function fewestAttackers(g: GameState): Attacks {
+  const attacks: Attacks = [];
+  for (let o = unmetAttacker(g, attacks); o; o = unmetAttacker(g, attacks)) attacks.push({ attacker: o.id, target: freeAttacks(g, o, attacks)[0]! });
+  // One that can't attack alone takes another along.
+  if (attacks.length === 1 && hasRule(g, g.objects[attacks[0]!.attacker]!, 'cant_attack_alone')) {
+    for (const id of g.zones.battlefield) {
+      const [target] = id === attacks[0]!.attacker ? [] : freeAttacks(g, g.objects[id]!, attacks);
+      if (!target) continue;
+      attacks.push({ attacker: id, target });
+      break;
+    }
+  }
+  return attacks;
+}
+
 /**
  * Silent Arbiter: "No more than one creature can attack each combat." / "… can block each combat."; Crawlspace: "No more
  * than two creatures can attack you each combat." (CR 506.4 restrictions on how many creatures attack or block)
@@ -341,21 +383,8 @@ export function declareAttackers(
   for (const [p, n] of Object.entries(limits.attackPlayer)) {
     if (atPlayer(p) > n!) throw new RulesError(`No more than ${n === 1 ? 'one creature' : `${n} creatures`} can attack ${g.players[p]?.name ?? p} each combat.`);
   }
-  const full = attacks.length >= limits.attack;
-  const open = (t: AttackTarget) => t.kind !== 'player' || atPlayer(t.player) < (limits.attackPlayer[t.player] ?? Infinity);
-  // CR 508.1d: a creature that "attacks each combat if able" must attack if it can.
-  for (const id of g.zones.battlefield) {
-    const o = g.objects[id]!;
-    // CR 508.1d: a cost to attack is never required, so a creature that would have to pay one isn't required to attack.
-    if (!seen.has(id) && canAttack(g, o) && mustAttack(g, o) && legalTargets.some((t) => open(t) && !attackRestriction(g, o, t) && !attackTax(g, [{ attacker: id, target: t }]))) {
-      // With a limit reached, the requirement is obeyed as far as possible: no creature without one in its place (CR 508.1d).
-      if (full && attacks.every((a) => mustAttack(g, g.objects[a.attacker]!))) continue;
-      // Bonded Construct: "can't attack alone" — required only if another creature could attack with it at no cost (CR 508.1d).
-      const free = (other: string) => other !== id && canAttack(g, g.objects[other]!) && legalTargets.some((t) => open(t) && !attackRestriction(g, g.objects[other]!, t) && !attackTax(g, [{ attacker: other, target: t }]));
-      if (hasRule(g, o, 'cant_attack_alone') && !attacks.length && !g.zones.battlefield.some(free)) continue;
-      throw new RulesError(`${nameOf(g, o)} ${goaders(g, o).length ? 'is goaded and must attack' : 'attacks each combat'} if able.`);
-    }
-  }
+  const missing = unmetAttacker(g, attacks);
+  if (missing) throw new RulesError(`${nameOf(g, missing)} ${goaders(g, missing).length ? 'is goaded and must attack' : 'attacks each combat'} if able.`);
 
   for (const { attacker, target } of attacks) {
     const o = g.objects[attacker]!;

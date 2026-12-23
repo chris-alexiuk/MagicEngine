@@ -36,6 +36,8 @@ export interface MatchSeat {
   commanders?: string[];
   /** Sticker sheets, for a deck with cards that use them (at least ten; the usual ones if none are said). */
   stickers?: string[];
+  /** For simulations: when this seat passes without being asked (PlayerState.passes). */
+  passes?: 'always' | 'between_mains';
 }
 
 export interface MatchSetup {
@@ -95,7 +97,7 @@ export class Match {
       this.turnStart = { ...from.turnStart };
     } else {
       const game = createGame({
-        players: setup.seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck, ...(s.commanders?.length ? { commanders: s.commanders } : {}), ...(s.stickers?.length ? { stickers: s.stickers } : {}) })),
+        players: setup.seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck, ...(s.commanders?.length ? { commanders: s.commanders } : {}), ...(s.stickers?.length ? { stickers: s.stickers } : {}), ...(s.passes ? { passes: s.passes } : {}) })),
         cards: opts.cards,
         format: setup.format ?? 'commander',
         seed: setup.seed,

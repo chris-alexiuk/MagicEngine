@@ -15,6 +15,7 @@ import {
   type GameState,
   type ObjectId,
   type PlayerId,
+  type PlayerState,
 } from './types.js';
 import { createObject, drawCard, moveObject, nextPlayer, zoneList } from './zones.js';
 
@@ -27,6 +28,8 @@ export interface PlayerSetup {
   commanders?: string[];
   /** CR 123.2a: the sticker sheets they play with, by name — at least ten; the usual ones where the deck has a use for them and this says none. */
   stickers?: readonly string[];
+  /** For simulations: when this player passes without being asked (PlayerState). */
+  passes?: PlayerState['passes'];
 }
 
 export interface NewGameOptions {
@@ -121,6 +124,7 @@ export function createGame(opts: NewGameOptions): { state: GameState; events: Ga
       lost: false,
       mulligans: 0,
       keptHand: false,
+      ...(p.passes ? { passes: p.passes } : {}),
     };
     for (const zone of ['library', 'hand', 'graveyard'] as const) g.zones[zone][p.id] = [];
     // CR 108.3: the owner of a card is the player who started the game with it in their deck.

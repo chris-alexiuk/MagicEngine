@@ -1,7 +1,7 @@
 import { activationProhibited } from './cast-bans.js';
 import { auraTargetSpec } from './permanents.js';
 import type { ActivatedAbility, AddManaEffect, EffectNode, FaceDef, Program } from '@mtg/schema';
-import { planAutoTap } from './autotap.js';
+import { askingWhether, planAutoTap } from './autotap.js';
 import { isPermanentCard, manaAbilities, matchesFilter, withCharsCache, withStableChars } from './characteristics.js';
 import { fitsTarget } from './targets-filter.js';
 import { FACE_DOWN_KEYWORDS } from './face-down.js';
@@ -74,7 +74,7 @@ const X_LISTING_CAP = 40;
 export function legalActions(g: GameState, player: PlayerId): Action[] {
   // Read-only: each object's characteristics are worked out once for the whole listing.
   return withStableChars(g, () => {
-    const all = listLegalActions(g, player);
+    const all = askingWhether(() => listLegalActions(g, player));
     return splitSecond(g) ? all.filter((a) => a.type !== 'cast' && a.type !== 'activate') : all;
   });
 }

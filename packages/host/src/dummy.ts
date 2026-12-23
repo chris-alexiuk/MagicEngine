@@ -1,4 +1,4 @@
-import { apply, blockDeclarationProblem, relatedPick, type ChoiceAnswer, type GameState, type PendingChoice, type PlayerId, type Target, type TargetPrompt } from '@mtg/engine';
+import { apply, blockDeclarationProblem, fewestAttackers, relatedPick, type ChoiceAnswer, type GameState, type PendingChoice, type PlayerId, type Target, type TargetPrompt } from '@mtg/engine';
 import { liveCandidates } from './targets.js';
 
 /**
@@ -18,7 +18,8 @@ const firstTargets = (g: GameState, prompts: readonly TargetPrompt[]): Target[][
   return out;
 };
 
-function candidates(g: GameState, p: PendingChoice): ChoiceAnswer[] {
+/** The plainest answers to a question, the plainest first; not all of them need be allowed. */
+export function plainAnswers(g: GameState, p: PendingChoice): ChoiceAnswer[] {
   const me = p.player;
   const hand = [...(g.zones.hand[me] ?? [])];
   switch (p.kind) {
@@ -45,7 +46,7 @@ function candidates(g: GameState, p: PendingChoice): ChoiceAnswer[] {
     case 'manual_resolution':
       return [{ kind: 'manual_resolution', done: true }];
     case 'declare_attackers':
-      return [{ kind: 'declare_attackers', attacks: [] }];
+      return [{ kind: 'declare_attackers', attacks: fewestAttackers(g) }];
     case 'declare_blockers': {
       if (!blockDeclarationProblem(g, me, [])) return [{ kind: 'declare_blockers', blocks: [] }];
       // A block it's forced to make (a lure): the first creature able to block each attacker.
@@ -102,7 +103,7 @@ function candidates(g: GameState, p: PendingChoice): ChoiceAnswer[] {
 export function dummyAnswer(g: GameState): { player: PlayerId; answer: ChoiceAnswer } | null {
   const p = g.pending;
   if (!p) return null;
-  for (const answer of candidates(g, p)) {
+  for (const answer of plainAnswers(g, p)) {
     try {
       if (apply(g, { type: 'choose', player: p.player, answer }).ok) return { player: p.player, answer };
     } catch {

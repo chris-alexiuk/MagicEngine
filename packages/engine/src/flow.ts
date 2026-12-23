@@ -22,7 +22,7 @@ import { collectTriggers, stackTriggers, triggerContext } from './triggers.js';
 import type { ChoiceAnswer, ExtraTurn, GameEvent, GameObject, GameState, ManaColor, PlayerId, RestrictedMana, Step, StackEntry } from './types.js';
 import { STEPS } from './types.js';
 import { apnap } from './resolve.js';
-import { controlAsTurnBegins } from './control-player.js';
+import { controlAsTurnBegins, decidesFor } from './control-player.js';
 import { drawCard, faceOf, livePlayers, moveObject, nameOf, nextPlayer, obj, pairedPartner, setTapped, zoneList } from './zones.js';
 
 // ---------------------------------------------------------------------------
@@ -47,6 +47,7 @@ export function givePriority(g: GameState, player: PlayerId): void {
  * receives priority (CR 117.5).
  */
 export function settle(g: GameState, events: GameEvent[]): void {
+  let passed = 0;
   for (let guard = 0; guard < 1000; guard++) {
     if (g.over) return;
     returnExiledUntil(g, events);
@@ -70,10 +71,25 @@ export function settle(g: GameState, events: GameEvent[]): void {
       continue;
     }
     if (g.players[g.priority]!.lost) g.priority = nextPlayer(g, g.priority);
+    if (passed < 5000 && passesUnasked(g, g.priority)) {
+      passed++;
+      guard = 0;
+      passPriority(g, g.priority, events);
+      continue;
+    }
     events.push({ type: 'priority', player: g.priority });
     return;
   }
   throw new Error('settle did not converge');
+}
+
+/** For simulations: whether this player has said they'd pass here (PlayerState.passes). */
+function passesUnasked(g: GameState, player: PlayerId): boolean {
+  const how = g.players[player]!.passes;
+  if (!how || decidesFor(g, player) !== player) return false;
+  if (how === 'between_mains') return g.active !== player || (!g.stack.length && g.step !== 'main1' && g.step !== 'main2');
+  // (Somebody has to be asked something, some day.)
+  return livePlayers(g).some((p) => g.players[p]!.passes !== 'always');
 }
 
 /**

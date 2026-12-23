@@ -7,6 +7,7 @@ import {
   costPrompts,
   decidesFor,
   defaultChoiceAtX,
+  fewestAttackers,
   legalActions,
   parseManaCost,
   planAutoTap,
@@ -72,16 +73,15 @@ export function replyProblem(q: Question, reply: unknown): string | null {
 
 /**
  * The questions that lead to this player's next action. `g`: the game, or what the player sees of it (stateFromView).
- * `brief`: options said in as few words as will do (actionLabel).
+ * `brief`: options said in as few words as will do (actionLabel). `menu`: what there is to do, if that's been worked out.
  */
-export function* decide(g: GameState, player: PlayerId, listed: readonly Action[] = g.pending ? [] : legalActions(g, player), brief = false): Asking {
+export function* decide(g: GameState, player: PlayerId, listed: readonly Action[] = g.pending ? [] : legalActions(g, player), brief = false, menu = g.pending ? [] : priorityMenu(g, player, listed, brief)): Asking {
   // CR 723.5: for a player they control this turn.
   const named = decidesFor(g, player) === player ? '' : `You decide for ${g.players[player]!.name} this turn. `;
   if (g.pending) {
     const answer = yield* saying(named, answerPending(g, g.pending));
     return { type: 'choose', player: g.pending.player, answer };
   }
-  const menu = priorityMenu(g, player, listed, brief);
   const [at] = yield { kind: 'act', text: named ? `${named}They have priority. What do they do?` : 'You have priority. What do you do?', options: menu.map((m) => m.text), min: 1, max: 1 };
   return yield* saying(named, fillIn(g, menu[at!]!.action));
 }
@@ -346,8 +346,9 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
       return { kind: p.kind, choice: options.length === 1 ? options[0]! : options[(yield { kind: p.kind, text, options: options.map((o) => g.players[o]?.name ?? o), min: 1, max: 1 })[0]!]! };
     }
     case 'declare_attackers': {
+      const forced = fewestAttackers(g);
       const pairs = p.attackers.flatMap((attacker) => p.targets.filter((t) => !attackRestriction(g, g.objects[attacker]!, t)).map((target) => ({ attacker, target })));
-      const picks = pairs.length ? yield { kind: p.kind, text: 'Declare attackers: pick any number, each creature once (none: no attack).', options: pairs.map((x) => `${objectText(g, x.attacker)} attacks ${attackText(g, x.target)}`), min: 0, max: pairs.length } : [];
+      const picks = pairs.length ? yield { kind: p.kind, text: `Declare attackers: pick any number, each creature once (none: no attack).${forced.length ? ` Of these, each has to attack if it can: ${forced.map((x) => objectText(g, x.attacker)).join(', ')}.` : ''}`, options: pairs.map((x) => `${objectText(g, x.attacker)} attacks ${attackText(g, x.target)}`), min: 0, max: pairs.length } : [];
       const attacks: { attacker: string; target: AttackTarget }[] = [];
       for (const i of picks) if (!attacks.some((x) => x.attacker === pairs[i]!.attacker)) attacks.push(pairs[i]!);
       const exert = yield* some(g, p.kind, 'Exert any of these as they attack?', attacks.map((x) => x.attacker).filter((id) => p.exertable?.includes(id)), 0, 99);

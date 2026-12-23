@@ -26,7 +26,7 @@ export { chars, hasKeyword, hasProtectionFrom, hasRule, hasType, manaAbilities, 
 export type { Characteristics, FilterContext } from './characteristics.js';
 export { activatedAbilities, flatten, spellPrograms } from './program.js';
 export { canChooseTargets, defaultTargets, isLegalTarget, relatedPick, targetCandidates, targetingAs, targetPrompts, targetsRelated } from './targets.js';
-export { attackRestriction, attackTax, attackTargets, combatLimits, mustAttack, blockDeclarationProblem, defendingPlayers, evasionProblem as blockProblem } from './combat.js';
+export { attackRestriction, attackTax, fewestAttackers, attackTargets, combatLimits, mustAttack, blockDeclarationProblem, defendingPlayers, evasionProblem as blockProblem } from './combat.js';
 export { parseManaCost, payFromPool } from './mana.js';
 export { choiceModes, choicePrompts, costPromptOpen, costPrompts, defaultCastChoice, defaultChoiceAtX, whyNotActivated, withCharsCache, withCostAnswers, type CostPrompt } from './ui.js';
 export type { ModeMenu } from './ui.js';

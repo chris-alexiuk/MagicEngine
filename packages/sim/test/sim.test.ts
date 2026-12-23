@@ -46,6 +46,11 @@ describe('the schedule', () => {
     expect(new Set(count((y) => y.deck))).toEqual(new Set([32]));
     expect(new Set(count((y) => y.agent))).toEqual(new Set([128]));
   });
+  it('an agent named four times sits in all four seats', () => {
+    const s = schedule({ agents: ['a', 'a', 'a', 'a'], decks: ids, rounds: 3, seed: '1' });
+    expect(new Set(s.flatMap((x) => x.seats.map((y) => y.agent)))).toEqual(new Set(['a']));
+    expect(s).toHaveLength(12);
+  });
 });
 
 describe('the standings', () => {

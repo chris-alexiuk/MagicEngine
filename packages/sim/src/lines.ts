@@ -1,5 +1,5 @@
 import { manaAbilities, type Action, type GameState, type PlayerId } from '@mtg/engine';
-import { asYou, decide, dummyAnswer, lineFor, LoopWatch, Match, narrate, STEP_NAME, type Question, type Reply } from '@mtg/host';
+import { asYou, decide, lineFor, plainAnswers, LoopWatch, Match, narrate, STEP_NAME, type Question, type Reply } from '@mtg/host';
 import type { CardDef } from '@mtg/schema';
 import type { Cards } from './cards.js';
 import { seatWith, type SimDeck } from './decks.js';
@@ -41,8 +41,9 @@ export interface Line {
   /** The deck's own turn it won on, or null. */
   turn: number | null;
   score: number;
-  /** How many games were played to find it. */
+  /** How many games were played to find it, and how many actions in all of them. */
   games: number;
+  actions: number;
   /** What was done, in words, turn by turn. */
   text: string[];
   /** The whole game, to be played again (Match.replay). */
@@ -85,7 +86,7 @@ export function findLine(deck: SimDeck, seed: string, opts: LineOptions): Line {
   const defs: Record<string, CardDef> = { ...opts.cards.dungeons };
   const foes = opts.foes ?? 2;
   const turns = opts.turns ?? 5;
-  const seats = [seatWith(HERO, 'You', deck, opts.cards, defs), ...Array.from({ length: foes }, (_, i) => seatWith(`foe${i + 1}`, `Foe ${i + 1}`, deck, opts.cards, defs))];
+  const seats = [{ ...seatWith(HERO, 'You', deck, opts.cards, defs), passes: 'between_mains' as const }, ...Array.from({ length: foes }, (_, i) => ({ ...seatWith(`foe${i + 1}`, `Foe ${i + 1}`, deck, opts.cards, defs), passes: 'always' as const }))];
   const root = new Match({ seats, seed, firstPlayer: HERO }, { cards: defs, fast: true, turnLimit: 2500 });
   // The seven cards dealt are kept: another hand is another seed.
   settleOthers(root, true);
@@ -96,6 +97,7 @@ export function findLine(deck: SimDeck, seed: string, opts: LineOptions): Line {
   const time = opts.time ?? 30_000;
   const weights = new Map(opts.weights ?? []);
   let games = 0;
+  let actions = 0;
   let best: Game | null = null;
   let bestAt = 0;
   // First whether it can win on its first turn, then by its second … : a short game is played in no time, and what is learned
@@ -108,6 +110,7 @@ export function findLine(deck: SimDeck, seed: string, opts: LineOptions): Line {
     if (n === 0) {
       games++;
       const g = playOut(root, start, rnd, horizon, foes, aims, pieces);
+      actions += g.log.length;
       if (!best || g.turn !== null || horizon > bestAt) {
         best = g;
         bestAt = horizon;
@@ -132,7 +135,7 @@ export function findLine(deck: SimDeck, seed: string, opts: LineOptions): Line {
     if ((best as Game | null)?.turn) break;
   }
   const found = best as Game | null;
-  return { turn: found?.turn ?? null, score: found?.score ?? 0, games, text: found ? tell(root, found.log) : [], log: found?.log ?? [], weights };
+  return { turn: found?.turn ?? null, score: found?.score ?? 0, games, actions, text: found ? tell(root, found.log) : [], log: found?.log ?? [], weights };
 }
 
 /** The weights moved towards what this game chose, away from what else there was. */
@@ -155,8 +158,7 @@ function settleOthers(m: Match, keep = false): boolean {
     if (!seat || !p) return false;
     const pending = m.state.pending;
     if (p === HERO && !(keep && pending?.kind === 'mulligan')) return true;
-    const a: Action | null = !pending ? { type: 'pass', player: p } : keep && pending.kind === 'mulligan' ? { type: 'choose', player: p, answer: { kind: 'mulligan', keep: true } } : ((d) => d && ({ type: 'choose', player: d.player, answer: d.answer } as Action))(dummyAnswer(m.state));
-    if (!a || !m.act(seat, a).ok) return false;
+    if (!pending ? !m.act(seat, { type: 'pass', player: p }).ok : !plainAnswers(m.state, pending).some((answer) => m.act(seat, { type: 'choose', player: pending.player, answer }).ok)) return false;
   }
   return false;
 }

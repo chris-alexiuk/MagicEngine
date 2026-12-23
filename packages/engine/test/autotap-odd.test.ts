@@ -18,6 +18,9 @@ const CARDS = [
   makeCard({ name: 'Lord of Atlantis', type_line: 'Creature — Merfolk', mana_cost: '{U}{U}', cmc: 2, power: '2', toughness: '2', oracle_text: '' }),
   makeCard({ name: 'Farhaven Elf', type_line: 'Creature — Elf Druid', mana_cost: '{2}{G}', cmc: 3, power: '1', toughness: '1', oracle_text: '' }),
   makeCard({ name: 'Big Thing', type_line: 'Creature — Beast', mana_cost: '{3}{G}', cmc: 4, power: '4', toughness: '4', oracle_text: '' }),
+  makeCard({ name: 'Bigger Thing', type_line: 'Creature — Beast', mana_cost: '{4}{G}', cmc: 5, power: '5', toughness: '5', oracle_text: '' }),
+  makeCard({ name: 'Nyxbloom Ancient', type_line: 'Enchantment Creature — Elemental', mana_cost: '{4}{G}{G}{G}', cmc: 7, power: '5', toughness: '5', oracle_text: 'Trample\nIf you tap a permanent for mana, it produces three times as much of that mana instead.' }),
+  makeCard({ name: 'Simic Growth Chamber', type_line: 'Land', mana_cost: '', cmc: 0, oracle_text: 'This land enters tapped.\nWhen this land enters, return a land you control to its owner\'s hand.\n{T}: Add {G}{U}.' }),
   makeCard({ name: 'Bauble', type_line: 'Artifact', mana_cost: '{2}', cmc: 2, oracle_text: '' }),
 ];
 const main = () => toStep(start({ extra: CARDS }), 'main1', 'alice');
@@ -124,13 +127,34 @@ describe('auto-tap with mana that has to be tried, not counted', () => {
     expect(g.players.alice!.pool).toMatchObject({ U: 1, W: 0 });
   });
 
+  it('a land that makes two colors at once pays for both', () => {
+    let g = main();
+    const land = give(g, 'alice', 'Simic Growth Chamber', 'battlefield');
+    const kinnan = give(g, 'alice', 'Kinnan, Bonder Prodigy', 'hand');
+    expect(castable(g, kinnan)).toBe(true);
+    g = act(g, { type: 'cast', player: 'alice', object: kinnan, autoTap: true });
+    expect([tapped(g, land), floating(g)]).toEqual([true, 0]);
+  });
+
   it('what can’t be paid even with everything isn’t offered', () => {
     const g = main();
     give(g, 'alice', 'Kinnan, Bonder Prodigy', 'battlefield', { sick: false });
     give(g, 'alice', 'Llanowar Elves', 'battlefield', { sick: false });
     give(g, 'alice', 'Treasure Trove', 'battlefield');
-    // {G}{G} from the Elves and Kinnan, one more from the Treasure: three, not four.
-    expect(castable(g, give(g, 'alice', 'Big Thing', 'hand'))).toBe(false);
-    expect(castable(g, give(g, 'alice', 'Farhaven Elf', 'hand'))).toBe(true);
+    // {G}{G} from the Elves and Kinnan, and two more from the Treasure and Kinnan: it was tapped for mana too (CR 106.12). Four, not five.
+    expect(castable(g, give(g, 'alice', 'Bigger Thing', 'hand'))).toBe(false);
+    expect(castable(g, give(g, 'alice', 'Big Thing', 'hand'))).toBe(true);
+  });
+
+  it('a Treasure tapped and sacrificed for mana was tapped for mana: Kinnan adds one, and Nyxbloom Ancient makes it three', () => {
+    let g = main();
+    give(g, 'alice', 'Kinnan, Bonder Prodigy', 'battlefield', { sick: false });
+    const trove = give(g, 'alice', 'Treasure Trove', 'battlefield');
+    const one = act(g, { type: 'activate_mana', player: 'alice', object: trove, ability: 0, choice: 'U' });
+    expect(one.objects[trove]?.zone).toBe('graveyard');
+    expect(one.players.alice!.pool).toMatchObject({ U: 2 });
+    give(g, 'alice', 'Nyxbloom Ancient', 'battlefield', { sick: false });
+    g = act(g, { type: 'activate_mana', player: 'alice', object: trove, ability: 0, choice: 'U' });
+    expect(g.players.alice!.pool).toMatchObject({ U: 4 });
   });
 });
