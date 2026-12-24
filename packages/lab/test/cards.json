@@ -1,0 +1,2863 @@
+[
+{
+"name": "Ad Nauseam",
+"layout": "normal",
+"cmc": 5,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{3}{B}{B}",
+"oracle_text": "Reveal the top card of your library and put that card into your hand. You lose life equal to its mana value. You may repeat this process any number of times.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Aetherflux Reservoir",
+"layout": "normal",
+"cmc": 4,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{4}",
+"oracle_text": "Whenever you cast a spell, you gain 1 life for each spell you've cast this turn.\nPay 50 life: This artifact deals 50 damage to any target.",
+"colors": []
+},
+{
+"name": "Agatha's Soul Cauldron",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Artifact",
+"mana_cost": "{2}",
+"oracle_text": "You may spend mana as though it were mana of any color to activate abilities of creatures you control.\nCreatures you control with +1/+1 counters on them have all activated abilities of all creature cards exiled with Agatha's Soul Cauldron.\n{T}: Exile target card from a graveyard. When a creature card is exiled this way, put a +1/+1 counter on target creature you control.",
+"colors": []
+},
+{
+"name": "An Offer You Can't Refuse",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Counter target noncreature spell. Its controller creates two Treasure tokens. (They're artifacts with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+"colors": [
+"U"
+]
+},
+{
+"name": "Ancient Tomb",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add {C}{C}. This land deals 2 damage to you.",
+"colors": []
+},
+{
+"name": "Animate Dead",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Enchantment — Aura",
+"mana_cost": "{1}{B}",
+"oracle_text": "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets -1/-0.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Anthropological Mission",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Enchantment",
+"mana_cost": "{2}{U}",
+"oracle_text": "Whenever you cast a noncreature spell, put a quest counter on this enchantment. Draw a card. Then discard a card unless this enchantment has three or more quest counters on it.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Arcane Signet",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "{T}: Add one mana of any color in your commander's color identity.",
+"colors": []
+},
+{
+"name": "Arid Mesa",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Mountain or Plains card, put it onto the battlefield, then shuffle.",
+"colors": []
+},
+{
+"name": "Badlands",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"B",
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land — Swamp Mountain",
+"mana_cost": "",
+"oracle_text": "({T}: Add {B} or {R}.)",
+"colors": []
+},
+{
+"name": "Beseech the Mirror",
+"layout": "normal",
+"cmc": 4,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}{B}{B}",
+"oracle_text": "Bargain (You may sacrifice an artifact, enchantment, or token as you cast this spell.)\nSearch your library for a card, exile it face down, then shuffle. If this spell was bargained, you may cast the exiled card without paying its mana cost if that spell's mana value is 4 or less. Put the exiled card into your hand if it wasn't cast this way.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Blood Crypt",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"B",
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land — Swamp Mountain",
+"mana_cost": "",
+"oracle_text": "({T}: Add {B} or {R}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+"colors": []
+},
+{
+"name": "Bloodstained Mire",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Swamp or Mountain card, put it onto the battlefield, then shuffle.",
+"colors": []
+},
+{
+"name": "Borne Upon a Wind",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "You may cast spells this turn as though they had flash.\nDraw a card.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Brain Freeze",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Target player mills three cards.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)",
+"colors": [
+"U"
+]
+},
+{
+"name": "Brainstorm",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Draw three cards, then put two cards from your hand on top of your library in any order.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Bribery",
+"layout": "normal",
+"cmc": 5,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "Search target opponent's library for a creature card and put that card onto the battlefield under your control. Then that player shuffles.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Buried Alive",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{B}",
+"oracle_text": "Search your library for up to three creature cards, put them into your graveyard, then shuffle.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Burnt Offering",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"B",
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{B}",
+"oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nAdd X mana in any combination of {B} and/or {R}, where X is the sacrificed creature's mana value.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Cabal Ritual",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{B}",
+"oracle_text": "Add {B}{B}{B}.\nThreshold — Add {B}{B}{B}{B}{B} instead if there are seven or more cards in your graveyard.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Careful Study",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{U}",
+"oracle_text": "Draw two cards, then discard two cards.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Chain of Vapor",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Return target nonland permanent to its owner's hand. Then that permanent's controller may sacrifice a land of their choice. If the player does, they may copy this spell and may choose a new target for that copy.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Chaos Mutation",
+"layout": "normal",
+"cmc": 5,
+"color_identity": [
+"U",
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{3}{U}{R}",
+"oracle_text": "Exile any number of target creatures controlled by different players. For each creature exiled this way, its controller reveals cards from the top of their library until they reveal a creature card, puts that card onto the battlefield, then puts the rest on the bottom of their library in a random order.",
+"colors": [
+"U",
+"R"
+]
+},
+{
+"name": "Chrome Mox",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{0}",
+"oracle_text": "Imprint — When this artifact enters, you may exile a nonartifact, nonland card from your hand.\n{T}: Add one mana of any of the exiled card's colors.",
+"colors": []
+},
+{
+"name": "City of Brass",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
+"colors": []
+},
+{
+"name": "City of Traitors",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "When you play another land, sacrifice this land.\n{T}: Add {C}{C}.",
+"colors": []
+},
+{
+"name": "Command Tower",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add one mana of any color in your commander's color identity.",
+"colors": []
+},
+{
+"name": "Commandeer",
+"layout": "normal",
+"cmc": 7,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{5}{U}{U}",
+"oracle_text": "You may exile two blue cards from your hand rather than pay this spell's mana cost.\nGain control of target noncreature spell. You may choose new targets for it. (If that spell is an artifact, enchantment, or planeswalker, the permanent enters under your control.)",
+"colors": [
+"U"
+]
+},
+{
+"name": "Containment Priest",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"W"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Creature — Human Cleric",
+"mana_cost": "{1}{W}",
+"oracle_text": "Flash\nIf a nontoken creature would enter and it wasn't cast, exile it instead.",
+"colors": [
+"W"
+],
+"power": "2",
+"toughness": "2"
+},
+{
+"name": "Corpse Dance",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{2}{B}",
+"oracle_text": "Buyback {2} (You may pay an additional {2} as you cast this spell. If you do, put this card into your hand as it resolves.)\nReturn the top creature card of your graveyard to the battlefield. That creature gains haste until end of turn. Exile it at the beginning of the next end step.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Counterspell",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}{U}",
+"oracle_text": "Counter target spell.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Cruel Tutor",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{B}",
+"oracle_text": "Search your library for a card, then shuffle and put that card on top. You lose 2 life.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Crystal Vein",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add {C}.\n{T}, Sacrifice this land: Add {C}{C}.",
+"colors": []
+},
+{
+"name": "Culling the Weak",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{B}",
+"oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nAdd {B}{B}{B}{B}.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Dance of the Dead",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Enchantment — Aura",
+"mana_cost": "{1}{B}",
+"oracle_text": "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Put enchanted creature card onto the battlefield tapped under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets +1/+1 and doesn't untap during its controller's untap step.\nAt the beginning of the upkeep of enchanted creature's controller, that player may pay {1}{B}. If the player does, untap that creature.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Dark Ritual",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{B}",
+"oracle_text": "Add {B}{B}{B}.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Daze",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "You may return an Island you control to its owner's hand rather than pay this spell's mana cost.\nCounter target spell unless its controller pays {1}.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Deadly Rollick",
+"layout": "normal",
+"cmc": 4,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{3}{B}",
+"oracle_text": "If you control a commander, you may cast this spell without paying its mana cost.\nExile target creature.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Defense Grid",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "Each spell costs {3} more to cast except during its controller's turn.",
+"colors": []
+},
+{
+"name": "Deflecting Swat",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{2}{R}",
+"oracle_text": "If you control a commander, you may cast this spell without paying its mana cost.\nYou may choose new targets for target spell or ability.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Demonic Counsel",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}",
+"oracle_text": "Search your library for a Demon card, reveal it, put it into your hand, then shuffle.\nDelirium — If there are four or more card types among cards in your graveyard, instead search your library for any card, put it into your hand, then shuffle.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Demonic Tutor",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}",
+"oracle_text": "Search your library for a card, put that card into your hand, then shuffle.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Desperate Ritual",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant — Arcane",
+"mana_cost": "{1}{R}",
+"oracle_text": "Add {R}{R}{R}.\nSplice onto Arcane {1}{R} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)",
+"colors": [
+"R"
+]
+},
+{
+"name": "Diabolic Intent",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}",
+"oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nSearch your library for a card, put that card into your hand, then shuffle.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Dispel",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Counter target instant spell.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Divergent Transformations",
+"layout": "normal",
+"cmc": 7,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{6}{R}",
+"oracle_text": "Undaunted (This spell costs {1} less to cast for each opponent.)\nExile two target creatures. For each of those creatures, its controller reveals cards from the top of their library until they reveal a creature card, puts that card onto the battlefield, then shuffles the rest into their library.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Divert",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Change the target of target spell with a single target unless that spell's controller pays {2}.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Ebon Stronghold",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "This land enters tapped.\n{T}: Add {B}.\n{T}, Sacrifice this land: Add {B}{B}.",
+"colors": []
+},
+{
+"name": "Endurance",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"G"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Creature — Elemental Incarnation",
+"mana_cost": "{1}{G}{G}",
+"oracle_text": "Flash\nReach\nWhen this creature enters, up to one target player puts all the cards from their graveyard on the bottom of their library in a random order.\nEvoke—Exile a green card from your hand.",
+"colors": [
+"G"
+],
+"power": "3",
+"toughness": "4"
+},
+{
+"name": "Entomb",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{B}",
+"oracle_text": "Search your library for a card, put that card into your graveyard, then shuffle.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Exhume",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}",
+"oracle_text": "Each player puts a creature card from their graveyard onto the battlefield.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Exotic Orchard",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add one mana of any color that a land an opponent controls could produce.",
+"colors": []
+},
+{
+"name": "Faithless Looting",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{R}",
+"oracle_text": "Draw two cards, then discard two cards.\nFlashback {2}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+"colors": [
+"R"
+]
+},
+{
+"name": "Fellwar Stone",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "{T}: Add one mana of any color that a land an opponent controls could produce.",
+"colors": []
+},
+{
+"name": "Fierce Guardianship",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{2}{U}",
+"oracle_text": "If you control a commander, you may cast this spell without paying its mana cost.\nCounter target noncreature spell.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Final Fortune",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{R}{R}",
+"oracle_text": "Take an extra turn after this one. At the beginning of that turn's end step, you lose the game.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Firestorm",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{R}",
+"oracle_text": "As an additional cost to cast this spell, discard X cards.\nFirestorm deals X damage to each of X targets.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Flash Photography",
+"layout": "normal",
+"cmc": 4,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "You may cast this spell as though it had flash if it targets a permanent you control.\nCreate a token that's a copy of target permanent.\nFlashback {4}{U}{U}",
+"colors": [
+"U"
+]
+},
+{
+"name": "Flooded Strand",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Plains or Island card, put it onto the battlefield, then shuffle.",
+"colors": []
+},
+{
+"name": "Flusterstorm",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Counter target instant or sorcery spell unless its controller pays {1}.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)",
+"colors": [
+"U"
+]
+},
+{
+"name": "Forbidden Orchard",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add one mana of any color.\nWhenever you tap this land for mana, target opponent creates a 1/1 colorless Spirit creature token.",
+"colors": []
+},
+{
+"name": "Force of Negation",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "If it's not your turn, you may exile a blue card from your hand rather than pay this spell's mana cost.\nCounter target noncreature spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Force of Will",
+"layout": "normal",
+"cmc": 5,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "You may pay 1 life and exile a blue card from your hand rather than pay this spell's mana cost.\nCounter target spell.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Frantic Search",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{2}{U}",
+"oracle_text": "Draw two cards, then discard two cards. Untap up to three lands.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Gamble",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{R}",
+"oracle_text": "Search your library for a card, put that card into your hand, discard a card at random, then shuffle.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Gemstone Caverns",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Land",
+"mana_cost": "",
+"oracle_text": "If this card is in your opening hand and you're not the starting player, you may begin the game with Gemstone Caverns on the battlefield with a luck counter on it. If you do, exile a card from your hand.\n{T}: Add {C}. If Gemstone Caverns has a luck counter on it, instead add one mana of any color.",
+"colors": []
+},
+{
+"name": "Gemstone Mine",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "This land enters with three mining counters on it.\n{T}, Remove a mining counter from this land: Add one mana of any color. If there are no mining counters on this land, sacrifice it.",
+"colors": []
+},
+{
+"name": "Gitaxian Probe",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{U/P}",
+"oracle_text": "({U/P} can be paid with either {U} or 2 life.)\nLook at target player's hand.\nDraw a card.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Goryo's Vengeance",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant — Arcane",
+"mana_cost": "{1}{B}",
+"oracle_text": "Return target legendary creature card from your graveyard to the battlefield. That creature gains haste. Exile it at the beginning of the next end step.\nSplice onto Arcane {2}{B} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)",
+"colors": [
+"B"
+]
+},
+{
+"name": "Grafdigger's Cage",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{1}",
+"oracle_text": "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries.",
+"colors": []
+},
+{
+"name": "Grim Monolith",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "This artifact doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{4}: Untap this artifact.",
+"colors": []
+},
+{
+"name": "Grim Tutor",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}{B}",
+"oracle_text": "Search your library for a card, put that card into your hand, then shuffle. You lose 3 life.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Griselbrand",
+"layout": "normal",
+"cmc": 8,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Creature — Demon",
+"mana_cost": "{4}{B}{B}{B}{B}",
+"oracle_text": "Flying, lifelink\nPay 7 life: Draw seven cards.",
+"colors": [
+"B"
+],
+"power": "7",
+"toughness": "7"
+},
+{
+"name": "Guttural Response",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R",
+"G"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{R/G}",
+"oracle_text": "Counter target blue instant spell.",
+"colors": [
+"R",
+"G"
+]
+},
+{
+"name": "Imp's Mischief",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{B}",
+"oracle_text": "Change the target of target spell with a single target. You lose life equal to that spell's mana value.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Imperial Seal",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{B}",
+"oracle_text": "Search your library for a card, then shuffle and put that card on top. You lose 2 life.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Infernal Plunge",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{R}",
+"oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nAdd {R}{R}{R}.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Island",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Basic Land — Island",
+"mana_cost": "",
+"oracle_text": "({T}: Add {U}.)",
+"colors": []
+},
+{
+"name": "Jeska's Will",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{R}",
+"oracle_text": "Choose one. If you control a commander as you cast this spell, you may choose both instead.\n• Add {R} for each card in target opponent's hand.\n• Exile the top three cards of your library. You may play them this turn.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Jeweled Amulet",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{0}",
+"oracle_text": "{1}, {T}: Put a charge counter on this artifact. Note the type of mana spent to pay this activation cost. Activate only if there are no charge counters on this artifact.\n{T}, Remove a charge counter from this artifact: Add one mana of this artifact's last noted type.",
+"colors": []
+},
+{
+"name": "Last Chance",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{R}{R}",
+"oracle_text": "Take an extra turn after this one. At the beginning of that turn's end step, you lose the game.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Life // Death",
+"layout": "split",
+"cmc": 3,
+"color_identity": [
+"B",
+"G"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery // Sorcery",
+"card_faces": [
+{
+"name": "Life",
+"type_line": "Sorcery",
+"mana_cost": "{G}",
+"oracle_text": "All lands you control become 1/1 creatures until end of turn. They're still lands.",
+"colors": [
+"G"
+]
+},
+{
+"name": "Death",
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}",
+"oracle_text": "Return target creature card from your graveyard to the battlefield. You lose life equal to its mana value.",
+"colors": [
+"B"
+]
+}
+]
+},
+{
+"name": "Lightning Axe",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{R}",
+"oracle_text": "As an additional cost to cast this spell, discard a card or pay {5}.\nLightning Axe deals 5 damage to target creature.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Lightning Bolt",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{R}",
+"oracle_text": "Lightning Bolt deals 3 damage to any target.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Lion's Eye Diamond",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{0}",
+"oracle_text": "Discard your hand, Sacrifice this artifact: Add three mana of any one color. Activate only as an instant.",
+"colors": []
+},
+{
+"name": "Lotus Petal",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{0}",
+"oracle_text": "{T}, Sacrifice this artifact: Add one mana of any color.",
+"colors": []
+},
+{
+"name": "Lukka, Coppercoat Outcast",
+"layout": "normal",
+"cmc": 5,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Planeswalker — Lukka",
+"mana_cost": "{3}{R}{R}",
+"oracle_text": "+1: Exile the top three cards of your library. Creature cards exiled this way gain \"You may cast this card from exile as long as you control a Lukka planeswalker.\"\n−2: Exile target creature you control, then reveal cards from the top of your library until you reveal a creature card with greater mana value. Put that card onto the battlefield and the rest on the bottom of your library in a random order.\n−7: Each creature you control deals damage equal to its power to each opponent.",
+"colors": [
+"R"
+],
+"loyalty": "5"
+},
+{
+"name": "Mana Confluence",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}, Pay 1 life: Add one mana of any color.",
+"colors": []
+},
+{
+"name": "Mana Drain",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}{U}",
+"oracle_text": "Counter target spell. At the beginning of your next main phase, add an amount of {C} equal to that spell's mana value.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Mana Vault",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{1}",
+"oracle_text": "This artifact doesn't untap during your untap step.\nAt the beginning of your upkeep, you may pay {4}. If you do, untap this artifact.\nAt the beginning of your draw step, if this artifact is tapped, it deals 1 damage to you.\n{T}: Add {C}{C}{C}.",
+"colors": []
+},
+{
+"name": "Marsh Flats",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Plains or Swamp card, put it onto the battlefield, then shuffle.",
+"colors": []
+},
+{
+"name": "Mental Misstep",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U/P}",
+"oracle_text": "({U/P} can be paid with either {U} or 2 life.)\nCounter target spell with mana value 1.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Mindbreak Trap",
+"layout": "normal",
+"cmc": 4,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant — Trap",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "If an opponent cast three or more spells this turn, you may pay {0} rather than pay this spell's mana cost.\nExile any number of target spells.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Miscast",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Counter target instant or sorcery spell unless its controller pays {3}.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Misdirection",
+"layout": "normal",
+"cmc": 5,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "You may exile a blue card from your hand rather than pay this spell's mana cost.\nChange the target of target spell with a single target.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Misty Rainforest",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Forest or Island card, put it onto the battlefield, then shuffle.",
+"colors": []
+},
+{
+"name": "Mnemonic Betrayal",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U",
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{1}{U}{B}",
+"oracle_text": "Exile all opponents' graveyards. You may cast spells from among those cards this turn, and mana of any type can be spent to cast them. At the beginning of the next end step, if any of those cards remain exiled, return them to their owners' graveyards.\nExile Mnemonic Betrayal.",
+"colors": [
+"U",
+"B"
+]
+},
+{
+"name": "Mountain",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Basic Land — Mountain",
+"mana_cost": "",
+"oracle_text": "({T}: Add {R}.)",
+"colors": []
+},
+{
+"name": "Mox Amber",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Artifact",
+"mana_cost": "{0}",
+"oracle_text": "{T}: Add one mana of any color among legendary creatures and planeswalkers you control.",
+"colors": []
+},
+{
+"name": "Mox Diamond",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{0}",
+"oracle_text": "If this artifact would enter, you may discard a land card instead. If you do, put this artifact onto the battlefield. If you don't, put it into its owner's graveyard.\n{T}: Add one mana of any color.",
+"colors": []
+},
+{
+"name": "Mox Opal",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Artifact",
+"mana_cost": "{0}",
+"oracle_text": "Metalcraft — {T}: Add one mana of any color. Activate only if you control three or more artifacts.",
+"colors": []
+},
+{
+"name": "Mystic Remora",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Enchantment",
+"mana_cost": "{U}",
+"oracle_text": "Cumulative upkeep {1} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nWhenever an opponent casts a noncreature spell, you may draw a card unless that player pays {4}.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Mystical Tutor",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Search your library for an instant or sorcery card, reveal it, then shuffle and put that card on top.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Necrodominance",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Enchantment",
+"mana_cost": "{B}{B}{B}",
+"oracle_text": "Skip your draw step.\nAt the beginning of your end step, you may pay any amount of life. If you do, draw that many cards.\nYour maximum hand size is five.\nIf a card or token would be put into your graveyard from anywhere, exile it instead.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Necromancy",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Enchantment",
+"mana_cost": "{2}{B}",
+"oracle_text": "You may cast this spell as though it had flash. If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step.\nWhen this enchantment enters, if it's on the battlefield, it becomes an Aura with \"enchant creature put onto the battlefield with Necromancy.\" Put target creature card from a graveyard onto the battlefield under your control and attach this enchantment to it. When this enchantment leaves the battlefield, that creature's controller sacrifices it.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Necropotence",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Enchantment",
+"mana_cost": "{B}{B}{B}",
+"oracle_text": "Skip your draw step.\nWhenever you discard a card, exile that card from your graveyard.\nPay 1 life: Exile the top card of your library face down. Put that card into your hand at the beginning of your next end step.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Orcish Bowmasters",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Creature — Orc Archer",
+"mana_cost": "{1}{B}",
+"oracle_text": "Flash\nWhen this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, this creature deals 1 damage to any target. Then amass Orcs 1.",
+"colors": [
+"B"
+],
+"power": "1",
+"toughness": "1"
+},
+{
+"name": "Ornithopter",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact Creature — Thopter",
+"mana_cost": "{0}",
+"oracle_text": "Flying",
+"colors": [],
+"power": "0",
+"toughness": "2"
+},
+{
+"name": "Otawara, Soaring City",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add {U}.\nChannel — {3}{U}, Discard this card: Return target artifact, creature, enchantment, or planeswalker to its owner's hand. This ability costs {1} less to activate for each legendary creature you control.",
+"colors": []
+},
+{
+"name": "Pact of Negation",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{0}",
+"oracle_text": "Counter target spell.\nAt the beginning of your next upkeep, pay {3}{U}{U}. If you don't, you lose the game.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Pact of the Titan",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{0}",
+"oracle_text": "Create a 4/4 red Giant creature token.\nAt the beginning of your next upkeep, pay {4}{R}. If you don't, you lose the game.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Paradise Mantle",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact — Equipment",
+"mana_cost": "{0}",
+"oracle_text": "Equipped creature has \"{T}: Add one mana of any color.\"\nEquip {1}",
+"colors": []
+},
+{
+"name": "Peat Bog",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "This land enters tapped with two depletion counters on it.\n{T}, Remove a depletion counter from this land: Add {B}{B}. If there are no depletion counters on this land, sacrifice it.",
+"colors": []
+},
+{
+"name": "Personal Tutor",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{U}",
+"oracle_text": "Search your library for a sorcery card, reveal it, then shuffle and put that card on top.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Phyrexian Tower",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add {C}.\n{T}, Sacrifice a creature: Add {B}{B}.",
+"colors": []
+},
+{
+"name": "Polluted Delta",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Swamp card, put it onto the battlefield, then shuffle.",
+"colors": []
+},
+{
+"name": "Polymorph",
+"layout": "normal",
+"cmc": 4,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{3}{U}",
+"oracle_text": "Destroy target creature. It can't be regenerated. Its controller reveals cards from the top of their library until they reveal a creature card. The player puts that card onto the battlefield, then shuffles all other cards revealed this way into their library.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Praetor's Grasp",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}{B}",
+"oracle_text": "Search target opponent's library for a card and exile it face down. Then that player shuffles. You may play that card for as long as it remains exiled.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Proteus Staff",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{3}",
+"oracle_text": "{2}{U}, {T}: Put target creature on the bottom of its owner's library. That creature's controller reveals cards from the top of their library until they reveal a creature card. The player puts that card onto the battlefield and the rest on the bottom of their library in any order. Activate only as a sorcery.",
+"colors": []
+},
+{
+"name": "Pyretic Ritual",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{R}",
+"oracle_text": "Add {R}{R}{R}.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Pyroblast",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{R}",
+"oracle_text": "Choose one —\n• Counter target spell if it's blue.\n• Destroy target permanent if it's blue.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Rain of Filth",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{B}",
+"oracle_text": "Until end of turn, lands you control gain \"Sacrifice this land: Add {B}.\"",
+"colors": [
+"B"
+]
+},
+{
+"name": "Reality Scramble",
+"layout": "normal",
+"cmc": 4,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{R}{R}",
+"oracle_text": "Put target permanent you own on the bottom of your library. Reveal cards from the top of your library until you reveal a card that shares a card type with that permanent. Put that card onto the battlefield and the rest on the bottom of your library in a random order.\nRetrace (You may cast this card from your graveyard by discarding a land card in addition to paying its other costs.)",
+"colors": [
+"R"
+]
+},
+{
+"name": "Reanimate",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{B}",
+"oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Red Elemental Blast",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{R}",
+"oracle_text": "Choose one —\n• Counter target blue spell.\n• Destroy target blue permanent.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Redirect Lightning",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant — Lesson",
+"mana_cost": "{R}",
+"oracle_text": "As an additional cost to cast this spell, pay 5 life or pay {2}.\nChange the target of target spell or ability with a single target.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Rhystic Study",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Enchantment",
+"mana_cost": "{2}{U}",
+"oracle_text": "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Rite of Flame",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{R}",
+"oracle_text": "Add {R}{R}, then add {R} for each card named Rite of Flame in each graveyard.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Rograkh, Son of Rohgahh",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Creature — Kobold Warrior",
+"mana_cost": "{0}",
+"oracle_text": "First strike, menace, trample\nPartner (You can have two commanders if both have partner.)",
+"colors": [
+"R"
+],
+"power": "0",
+"toughness": "1"
+},
+{
+"name": "Sandstone Needle",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "This land enters tapped with two depletion counters on it.\n{T}, Remove a depletion counter from this land: Add {R}{R}. If there are no depletion counters on this land, sacrifice it.",
+"colors": []
+},
+{
+"name": "Saprazzan Skerry",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "This land enters tapped with two depletion counters on it.\n{T}, Remove a depletion counter from this land: Add {U}{U}. If there are no depletion counters on this land, sacrifice it.",
+"colors": []
+},
+{
+"name": "Scalding Tarn",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Mountain card, put it onto the battlefield, then shuffle.",
+"colors": []
+},
+{
+"name": "Scheming Symmetry",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{B}",
+"oracle_text": "Choose two target players. Each of them searches their library for a card, then shuffles and puts that card on top.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Seething Song",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{2}{R}",
+"oracle_text": "Add {R}{R}{R}{R}{R}.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Shallow Grave",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{B}",
+"oracle_text": "Return the top creature card of your graveyard to the battlefield. That creature gains haste until end of turn. Exile it at the beginning of the next end step.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Show and Tell",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{U}",
+"oracle_text": "Each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Silas Renn, Seeker Adept",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U",
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Artifact Creature — Human",
+"mana_cost": "{1}{U}{B}",
+"oracle_text": "Deathtouch\nWhenever Silas Renn deals combat damage to a player, choose target artifact card in your graveyard. You may cast that card this turn.\nPartner (You can have two commanders if both have partner.)",
+"colors": [
+"U",
+"B"
+],
+"power": "2",
+"toughness": "2"
+},
+{
+"name": "Snapback",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "You may exile a blue card from your hand rather than pay this spell's mana cost.\nReturn target creature to its owner's hand.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Sol Ring",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{1}",
+"oracle_text": "{T}: Add {C}{C}.",
+"colors": []
+},
+{
+"name": "Solve the Equation",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{U}",
+"oracle_text": "Search your library for an instant or sorcery card, reveal it, put it into your hand, then shuffle.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Spell Pierce",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Counter target noncreature spell unless its controller pays {2}.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Springleaf Drum",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{1}",
+"oracle_text": "{T}, Tap an untapped creature you control: Add one mana of any color.",
+"colors": []
+},
+{
+"name": "Starting Town",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land — Town",
+"mana_cost": "",
+"oracle_text": "This land enters tapped unless it's your first, second, or third turn of the game.\n{T}: Add {C}.\n{T}, Pay 1 life: Add one mana of any color.",
+"colors": []
+},
+{
+"name": "Steam Vents",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"U",
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land — Island Mountain",
+"mana_cost": "",
+"oracle_text": "({T}: Add {U} or {R}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+"colors": []
+},
+{
+"name": "Strike It Rich",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{R}",
+"oracle_text": "Create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")\nFlashback {2}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+"colors": [
+"R"
+]
+},
+{
+"name": "Stubborn Denial",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Counter target noncreature spell unless its controller pays {1}.\nFerocious — If you control a creature with power 4 or greater, counter that spell instead.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Swamp",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Basic Land — Swamp",
+"mana_cost": "",
+"oracle_text": "({T}: Add {B}.)",
+"colors": []
+},
+{
+"name": "Swan Song",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Counter target enchantment, instant, or sorcery spell. Its controller creates a 2/2 blue Bird creature token with flying.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Swords to Plowshares",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"W"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{W}",
+"oracle_text": "Exile target creature. Its controller gains life equal to its power.",
+"colors": [
+"W"
+]
+},
+{
+"name": "Tainted Pact",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{B}",
+"oracle_text": "Exile the top card of your library. You may put that card into your hand unless it has the same name as another card exiled this way. Repeat this process until you put a card into your hand or you exile two cards with the same name, whichever comes first.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Talisman of Creativity",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"U",
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "{T}: Add {C}.\n{T}: Add {U} or {R}. This artifact deals 1 damage to you.",
+"colors": []
+},
+{
+"name": "Talisman of Dominance",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"U",
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "{T}: Add {C}.\n{T}: Add {U} or {B}. This artifact deals 1 damage to you.",
+"colors": []
+},
+{
+"name": "Talisman of Indulgence",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B",
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "{T}: Add {C}.\n{T}: Add {B} or {R}. This artifact deals 1 damage to you.",
+"colors": []
+},
+{
+"name": "Talon Gates of Madara",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land — Gate",
+"mana_cost": "",
+"oracle_text": "When this land enters, up to one target creature phases out.\n{T}: Add {C}.\n{1}, {T}: Add one mana of any color.\n{4}: Put this card from your hand onto the battlefield.",
+"colors": []
+},
+{
+"name": "Tarnished Citadel",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add {C}.\n{T}: Add one mana of any color. This land deals 3 damage to you.",
+"colors": []
+},
+{
+"name": "Tendrils of Agony",
+"layout": "normal",
+"cmc": 4,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{B}{B}",
+"oracle_text": "Target player loses 2 life and you gain 2 life.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)",
+"colors": [
+"B"
+]
+},
+{
+"name": "The Last Agni Kai",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{R}",
+"oracle_text": "Target creature you control fights target creature an opponent controls. If the creature the opponent controls is dealt excess damage this way, add that much {R}.\nUntil end of turn, you don't lose unspent red mana as steps and phases end.",
+"colors": [
+"R"
+]
+},
+{
+"name": "The One Ring",
+"layout": "normal",
+"cmc": 4,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Legendary Artifact",
+"mana_cost": "{4}",
+"oracle_text": "Indestructible\nWhen The One Ring enters, if you cast it, you gain protection from everything until your next turn.\nAt the beginning of your upkeep, you lose 1 life for each burden counter on The One Ring.\n{T}: Put a burden counter on The One Ring, then draw a card for each burden counter on The One Ring.",
+"colors": []
+},
+{
+"name": "Thoughtseize",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{B}",
+"oracle_text": "Target player reveals their hand. You choose a nonland card from it. That player discards that card. You lose 2 life.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Through the Breach",
+"layout": "normal",
+"cmc": 5,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant — Arcane",
+"mana_cost": "{4}{R}",
+"oracle_text": "You may put a creature card from your hand onto the battlefield. That creature gains haste. Sacrifice that creature at the beginning of the next end step.\nSplice onto Arcane {2}{R}{R} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)",
+"colors": [
+"R"
+]
+},
+{
+"name": "Tibalt's Trickery",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{R}",
+"oracle_text": "Counter target spell. Choose 1, 2, or 3 at random. Its controller mills that many cards, then exiles cards from the top of their library until they exile a nonland card with a different name than that spell. They may cast that card without paying its mana cost. Then they put the exiled cards on the bottom of their library in a random order.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Timetwister",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{U}",
+"oracle_text": "Each player shuffles their hand and graveyard into their library, then draws seven cards. (Then put Timetwister into its owner's graveyard.)",
+"colors": [
+"U"
+]
+},
+{
+"name": "Transmogrify",
+"layout": "normal",
+"cmc": 4,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{3}{R}",
+"oracle_text": "Exile target creature. That creature's controller reveals cards from the top of their library until they reveal a creature card. That player puts that card onto the battlefield, then shuffles the rest into their library.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Underground Sea",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"U",
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land — Island Swamp",
+"mana_cost": "",
+"oracle_text": "({T}: Add {U} or {B}.)",
+"colors": []
+},
+{
+"name": "Underworld Breach",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Enchantment",
+"mana_cost": "{1}{R}",
+"oracle_text": "Each nonland card in your graveyard has escape. The escape cost is equal to the card's mana cost plus exile three other cards from your graveyard. (You may cast cards from your graveyard for their escape cost.)\nAt the beginning of the end step, sacrifice this enchantment.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Untimely Malfunction",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{1}{R}",
+"oracle_text": "Choose one —\n• Destroy target artifact.\n• Change the target of target spell or ability with a single target.\n• One or two target creatures can't block this turn.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Vampiric Tutor",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Instant",
+"mana_cost": "{B}",
+"oracle_text": "Search your library for a card, then shuffle and put that card on top. You lose 2 life.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Verdant Catacombs",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Swamp or Forest card, put it onto the battlefield, then shuffle.",
+"colors": []
+},
+{
+"name": "Vexing Bauble",
+"layout": "normal",
+"cmc": 1,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{1}",
+"oracle_text": "Whenever a player casts a spell, if no mana was spent to cast it, counter that spell.\n{1}, {T}, Sacrifice this artifact: Draw a card.",
+"colors": []
+},
+{
+"name": "Volcanic Island",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"U",
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land — Island Mountain",
+"mana_cost": "",
+"oracle_text": "({T}: Add {U} or {R}.)",
+"colors": []
+},
+{
+"name": "Warrior's Oath",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{R}{R}",
+"oracle_text": "Take an extra turn after this one. At the beginning of that turn's end step, you lose the game.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Watery Grave",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [
+"U",
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land — Island Swamp",
+"mana_cost": "",
+"oracle_text": "({T}: Add {U} or {B}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+"colors": []
+},
+{
+"name": "Wheel of Fortune",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"R"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{R}",
+"oracle_text": "Each player discards their hand, then draws seven cards.",
+"colors": [
+"R"
+]
+},
+{
+"name": "Windfall",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"U"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{U}",
+"oracle_text": "Each player discards their hand, then draws cards equal to the greatest number of cards a player discarded this way.",
+"colors": [
+"U"
+]
+},
+{
+"name": "Wishclaw Talisman",
+"layout": "normal",
+"cmc": 2,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{1}{B}",
+"oracle_text": "This artifact enters with three wish counters on it.\n{1}, {T}, Remove a wish counter from this artifact: Search your library for a card, put it into your hand, then shuffle. An opponent gains control of this artifact. Activate only during your turn.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Wooded Foothills",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Mountain or Forest card, put it onto the battlefield, then shuffle.",
+"colors": []
+},
+{
+"name": "Yawgmoth's Will",
+"layout": "normal",
+"cmc": 3,
+"color_identity": [
+"B"
+],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Sorcery",
+"mana_cost": "{2}{B}",
+"oracle_text": "Until end of turn, you may play lands and cast spells from your graveyard.\nIf a card would be put into your graveyard from anywhere this turn, exile that card instead.",
+"colors": [
+"B"
+]
+},
+{
+"name": "Zuran Orb",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Artifact",
+"mana_cost": "{0}",
+"oracle_text": "Sacrifice a land: You gain 2 life.",
+"colors": []
+}
+]

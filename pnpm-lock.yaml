@@ -121,6 +121,25 @@ importers:
         specifier: workspace:*
         version: link:../compiler
 
+  packages/lab:
+    dependencies:
+      '@mtg/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@mtg/host':
+        specifier: workspace:*
+        version: link:../host
+      '@mtg/schema':
+        specifier: workspace:*
+        version: link:../schema
+      '@mtg/sim':
+        specifier: workspace:*
+        version: link:../sim
+    devDependencies:
+      '@mtg/compiler':
+        specifier: workspace:*
+        version: link:../compiler
+
   packages/rules: {}
 
   packages/schema: {}

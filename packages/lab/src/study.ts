@@ -1,0 +1,229 @@
+import type { CardDef } from '@mtg/schema';
+import { FILTERS, FLAG, KINDS, PROTECT, Reader, TYPE, total, type Cost, type Sheet } from './sheets.js';
+
+/**
+ * A question about a deck: which card is it all about, by which turn, what else would do, and against whom. Everything the
+ * solver is told is made from this and the compiled cards; a new deck is a new study (studies/*.json), not new code.
+ */
+export interface Study {
+  name: string;
+  /** Where the list comes from. */
+  source?: string;
+  commanders: string[];
+  main: string[];
+  /** The card to have at work: Griselbrand. */
+  star: string;
+  /** By the end of which of your turns. */
+  turns: number;
+  /** Other things worth doing by then, if that doesn't come off: a card, and what it is called in the results. */
+  backups?: Backup[];
+  /** Cards no swap may take out: what wins once the star is at work. */
+  keep?: string[];
+  /** Cards a swap may bring in. */
+  candidates?: string[];
+}
+
+export interface Backup {
+  /** Any one of these resolving. */
+  cards: string[];
+  label: string;
+  /** Cards come at the end of turn (Necropotence): on turn one that leads on to the star on turn two. */
+  necro?: true;
+}
+
+/** What each value of a hand is about. */
+export interface Objective {
+  id: string;
+  label: string;
+  /** Names of goals: enablers of the star ("star"), or labels of backups. */
+  goals: string[];
+  lastTurn: number;
+  /** Answers that must still be in hand for it. */
+  layers: number;
+  /** Which pod it is played against (pods.ts), instead of counting layers. */
+  table?: number;
+  weight?: number;
+}
+
+export interface Settings {
+  /** Cards in the fullest opposing hand as Jeska's Will resolves. */
+  jeska: number;
+  /** Colours opponents' lands could make on your first, second and third turn (bits), for Exotic Orchard and Fellwar Stone. */
+  opponentMana: [number, number, number];
+  /** Cards that Mystic Remora or Rhystic Study, played on turn one, bring by turn two. */
+  feed: number;
+  necroCards: number;
+  /** How many ways a draw, Jeska's Will's three cards, a wheel, Necropotence are tried; and from how many positions a chance card. */
+  samples: { draw: number; exile: number; wheel: number; necro: number; places: number };
+  /** Positions looked at for a hand before chance is tried in fewer ways, and before the hand is cut short. */
+  soft: number;
+  budget: number;
+  /** First draws the parts of a hand are compared on when some of it has to go in a mulligan. */
+  picks: number;
+}
+export const SETTINGS: Settings = { jeska: 6, opponentMana: [7, 7, 7], feed: 0, necroCards: 18, samples: { draw: 6, exile: 6, wheel: 6, necro: 4, places: 2 }, soft: 200_000, budget: 3_000_000, picks: 10 };
+
+/** For each goal and each protection, whether it is a full answer on its own (the matrix the engine makes: pods.ts). */
+export type Covers = (goal: string, protection: string) => boolean;
+
+export interface Tables {
+  /** One entry per table, goal, turn and storm (three spells or more): sampled answers of a table of opponents. */
+  entries: { table: number; goal: number; turn: number; storm: 0 | 1; live: number; answers: number[][] }[];
+}
+
+/** A card that does nothing at all: what a slot is worth is measured against it. */
+export const BLANK = 'nothing';
+export const FIELDS = 40;
+/** Goals from this number on are other plans (solver.c). */
+export const BACKUP = 24;
+
+/** What the engine showed of cards whose words weren't read (Judge.finds). */
+export type Found = Record<string, { kind: 'poly' | 'reanimate' | 'show' | 'outlet' | 'entomb'; face: number }>;
+
+/** A card's sheet: as read, or as the engine showed it. */
+export function shown(reader: Reader, def: CardDef, found?: Found[string]): Sheet {
+  const s = reader.read(def);
+  if (!found || s.kind !== 'blank' || s.protect) return s;
+  const cost = found.face ? reader.cost(def.faces[found.face]!.manaCost) : s.cost;
+  const how = { poly: 'turns a creature of yours into the star', reanimate: 'brings it back from the graveyard', show: 'puts it from the hand onto the battlefield', outlet: 'discards it from the hand', entomb: 'puts it into the graveyard' }[found.kind];
+  const plays = found.kind === 'entomb' ? { kind: 'tutor' as const, dest: 2, useful: true } : found.kind === 'outlet' ? { kind: 'outlet' as const } : { kind: found.kind, goal: s.name, useful: true };
+  return { ...s, ...plays, cost, from: 'engine', how, tags: [found.kind === 'outlet' ? 'discard outlet' : found.kind === 'entomb' ? 'entomb' : 'enabler', ...(found.kind === 'show' || found.kind === 'poly' ? [] : ['reanimation'])] };
+}
+
+export class Model {
+  readonly sheets: Sheet[];
+  readonly colors: string[];
+  readonly commanders: Sheet[];
+  /** Goal names by number: enablers from 1, backups from BACKUP. */
+  readonly goals: (string | undefined)[] = [];
+  /** The cards that protect, by number. */
+  readonly protections: string[] = [];
+  readonly star: number;
+  private readonly cls: number[];
+
+  constructor(readonly study: Study, private readonly find: (name: string) => CardDef | undefined, readonly objectives: Objective[], readonly settings: Settings = SETTINGS, found: Found = {}) {
+    const get = (n: string): CardDef => {
+      const c = find(n);
+      if (!c) throw new Error(`no card named ${n}`);
+      return c;
+    };
+    const identity = [...new Set(study.commanders.flatMap((n) => get(n).colorIdentity as string[]))];
+    this.colors = ['W', 'U', 'B', 'R', 'G'].filter((c) => identity.includes(c));
+    if (this.colors.length > 3) throw new Error('the solver is built for three colours (NCOL in solver.c)');
+    const reader = new Reader(this.colors);
+    this.commanders = study.commanders.map((n) => reader.read(get(n)));
+    this.sheets = study.main.map((n) => (n === BLANK ? reader.nothing() : shown(reader, get(n), found[n])));
+    this.star = study.main.indexOf(study.star);
+    if (this.star < 0) throw new Error(`${study.star} isn't in the deck`);
+    for (const [i, b] of (study.backups ?? []).entries()) {
+      for (const name of b.cards) {
+        const s = this.sheets.find((x) => x.name === name);
+        if (!s) continue;
+        const spell = s.types & (TYPE.Instant | TYPE.Sorcery);
+        Object.assign(s, { kind: spell ? 'goalspell' : 'engine', goal: b.label, flags: s.flags | (b.necro ? FLAG.necro : 0), useful: true, from: 'sheet', how: `another plan: ${b.label}`, tags: [...new Set([...s.tags, 'backup plan'])] });
+      }
+      this.goals[BACKUP + i] = b.label;
+    }
+    // Enablers that can be answered in the same ways are told apart by name: which answers stop which is looked up by it.
+    for (const s of this.sheets) if (s.goal && !this.goals.includes(s.goal)) {
+      const free = Array.from({ length: BACKUP - 1 }, (_, i) => i + 1).find((i) => !this.goals[i]);
+      if (!free) throw new Error('more ways to the star than there are numbers for');
+      this.goals[free] = s.goal;
+    }
+    for (const s of this.sheets) if (s.protect && !this.protections.includes(s.name)) this.protections.push(s.name);
+    if (this.protections.length > 32) throw new Error('more than thirty-two cards that protect');
+    // Cards that play the same are one kind of card: what is found out for one holds for the other.
+    const kinds = new Map<string, number>();
+    this.cls = this.sheets.map((s, i) => {
+      const { name: _n, how: _h, from: _f, tags: _t, ...plays } = s;
+      const key = JSON.stringify([plays, s.protect ? s.name : '', i === this.star]);
+      return kinds.get(key) ?? (kinds.set(key, kinds.size), kinds.size - 1);
+    });
+  }
+
+  goalNumber(name: string): number {
+    return this.goals.indexOf(name);
+  }
+
+  private goalBits(o: Objective): number {
+    let bits = 0;
+    for (const g of o.goals) {
+      if (g === 'star') for (let i = 1; i < BACKUP; i++) bits |= this.goals[i] ? 1 << i : 0;
+      else if (this.goalNumber(g) > 0) bits |= 1 << this.goalNumber(g);
+    }
+    return bits;
+  }
+
+  /** Net mana the card could bring at best this turn: for giving up early. */
+  private gain(s: Sheet): number {
+    const c = total(s.cost);
+    if (s.kind === 'led') return 3;
+    if (s.kind === 'jeska') return Math.max(0, this.settings.jeska - c);
+    if (s.kind === 'ritual') return Math.max(0, Math.max(s.n, s.n2) - c);
+    if (s.kind === 'treasure') return Math.max(0, s.n - c);
+    if (s.kind === 'rock') return s.flags & FLAG.tapped ? 0 : Math.max(0, s.n - c);
+    if (s.kind === 'token') return 0;
+    return 0;
+  }
+
+  /** The numbers the solver reads (load() in solver.c). */
+  config(covers: Covers, tables: Tables = { entries: [] }): Int32Array {
+    const set = this.settings;
+    const out: number[] = [];
+    const n = this.colors.length;
+    const pips = (c: Cost) => [c.generic, ...c.pips];
+    const head = new Array<number>(32).fill(0);
+    [this.sheets.length, this.star, this.commanders.length, this.study.turns, set.jeska, 1, 0, set.feed, set.necroCards, ...set.opponentMana, set.samples.draw, set.samples.exile, set.samples.wheel, set.samples.necro, set.samples.places, set.budget, this.objectives.length, Math.max(...this.cls) + 1, set.soft, set.picks].forEach((v, i) => (head[i] = v));
+    out.push(...head);
+    const second = this.sheets.some((s) => s.flags & FLAG.two);
+    for (let i = 0; i < 2; i++) {
+      const c = this.commanders[i];
+      const row = new Array<number>(8).fill(0);
+      if (c) [...pips(c.cost), c.colors, i === 0 || second ? 1 : 0, c.mv].forEach((v, k) => (row[k] = v));
+      out.push(...row);
+    }
+    for (const o of this.objectives) out.push(this.goalBits(o), o.lastTurn, o.layers, o.table ?? -1, Math.round((o.weight ?? 1) * 1000), 0);
+    for (let g = 0; g < 32; g++) out.push(this.goals[g] ? this.protections.reduce((m, p, i) => (covers(this.goals[g]!, p) ? m | (1 << i) : m), 0) : 0);
+    this.sheets.forEach((s, i) => {
+      const row = new Array<number>(FIELDS).fill(0);
+      [KINDS.indexOf(s.kind), s.types, s.colors, s.mv, ...pips(s.cost)].forEach((v, k) => (row[k] = v));
+      row[10] = s.n; row[11] = s.mask; row[12] = s.n2; row[13] = s.mask2; row[14] = s.alt; row[15] = s.altMask; row[16] = s.flags;
+      row[17] = s.filter; row[18] = s.dest;
+      row[19] = s.protect ? this.protections.indexOf(s.name) + 1 : 0;
+      row[20] = s.protect;
+      pips(s.protectCost.pips.length ? s.protectCost : { generic: s.protectCost.generic, pips: new Array<number>(n).fill(0) }).forEach((v, k) => (row[21 + k] = v));
+      row[27] = s.goal ? this.goalNumber(s.goal) : 0;
+      row[28] = this.cls[i]!;
+      row[29] = s.sub; row[30] = s.seek; row[31] = s.trick; row[32] = this.gain(s); row[33] = s.useful ? 1 : 0; row[34] = s.blue ? 1 : 0;
+      row[35] = this.found(s);
+      out.push(...row);
+    });
+    const entries: number[] = [];
+    const answers: number[] = [];
+    for (const e of tables.entries) {
+      entries.push(e.table, e.goal, e.turn, e.storm, answers.length, e.answers.length, Math.round(e.live * 1e6));
+      for (const a of e.answers) answers.push(a.length, ...a);
+    }
+    out.push(tables.entries.length);
+    const all = new Int32Array(out.length + entries.length + answers.length);
+    all.set(out); all.set(entries, out.length); all.set(answers, out.length + entries.length);
+    return all;
+  }
+
+  /** Which tutors can find it (bits by FILTERS). */
+  private found(s: Sheet): number {
+    if (s.name === BLANK) return 1;
+    const def = this.find(s.name)!;
+    const f = def.faces[0]!;
+    const is = [true, f.types.includes('Instant') || f.types.includes('Sorcery'), f.types.includes('Sorcery'), f.types.includes('Artifact'), f.subtypes.includes('Demon'), f.types.includes('Instant')];
+    return FILTERS.reduce((m, _f, i) => (is[i] ? m | (1 << i) : m), 0);
+  }
+}
+
+/** The list with one card in another's place: the same hands hold it where they held the other. */
+export function swapped(study: Study, out: string, into: string): Study {
+  const at = study.main.indexOf(out);
+  if (at < 0) throw new Error(`${out} isn't in the deck`);
+  if (into !== BLANK && study.main.includes(into)) throw new Error(`${into} is in the deck already`);
+  return { ...study, main: study.main.map((n, i) => (i === at ? into : n)) };
+}

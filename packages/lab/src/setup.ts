@@ -1,0 +1,71 @@
+import { readFileSync } from 'node:fs';
+import type { CardDef } from '@mtg/schema';
+import { podsOf, seated, shares, Seatmate, type Dealt, type Pod } from './pods.js';
+import { unpack, type Field, type Packed, type Prepared } from './prepare.js';
+import { PROTECT, type Sheet } from './sheets.js';
+import { Model, SETTINGS, type Objective, type Settings, type Study } from './study.js';
+
+/** Everything a run needs, from the files of a study: the list, what the engine said about it, and who might sit across. */
+export class Setup {
+  readonly study: Study;
+  readonly prepared: Prepared;
+  readonly field: Field[];
+  readonly mates: Map<string, Seatmate>;
+  readonly pods: Pod[];
+  readonly kinds: Record<string, string>;
+  /** Every card in the list and among the candidates, for what doesn't depend on the list: goals, protections, tables. */
+  readonly all: Model;
+  private readonly tables = new Map<string, Dealt>();
+  private share?: Record<string, Record<string, number>>;
+
+  constructor(dir: string, name: string, fieldFile: string, readonly find: (n: string) => CardDef | undefined, readonly samples = 1500, readonly hold = 0.5) {
+    this.study = JSON.parse(readFileSync(`${dir}/${name}.json`, 'utf8')) as Study;
+    this.prepared = unpack(JSON.parse(readFileSync(`${dir}/${name}.survey.json`, 'utf8')) as Packed);
+    this.field = (JSON.parse(readFileSync(fieldFile, 'utf8')) as { decks: Field[] }).decks;
+    const mine: Field = { name: 'this list', commanders: this.study.commanders, main: Object.fromEntries(this.study.main.map((n) => [n, 1])), entries: 1 };
+    this.mates = new Map([...this.field, mine].map((d) => [d.name, new Seatmate(d, find, this.prepared)]));
+    const keys = Object.keys(this.prepared.answers).filter((k) => this.study.main.includes(k) && this.prepared.hate[k]);
+    ({ pods: this.pods, kinds: this.kinds } = podsOf(this.field, this.mates, keys, mine));
+    this.all = new Model({ ...this.study, main: [...new Set([...this.study.main, ...(this.study.candidates ?? [])])] }, find, [], SETTINGS, this.prepared.found);
+  }
+
+  private board(sheets: readonly Sheet[]): Record<string, 'free' | 'tax'> {
+    return Object.fromEntries(sheets.filter((s) => s.protect & PROTECT.board).map((s) => [s.name, s.flags & 65536 ? 'free' : 'tax']));
+  }
+
+  /** The tables from one seat, by the names of goals and protections of `all`. */
+  seat(seat: number): Dealt {
+    const key = `${seat}`;
+    const known = this.tables.get(key);
+    if (known) return known;
+    const mv = Object.fromEntries(this.all.sheets.map((s) => [s.name, s.mv]));
+    const d = seated(this.pods, seat, this.mates, this.prepared, this.all.goals, this.all.protections, this.board(this.all.sheets), { samples: this.samples, hold: this.hold, seed: this.study.name, mv });
+    this.tables.set(key, d);
+    return d;
+  }
+
+  /** Whether a protection is a layer against answers to that key spell: good against half of what the field has. */
+  readonly covers = (goal: string, protection: string): boolean => {
+    this.share ??= this.sharesOf(0);
+    return (this.share[this.goalLike(goal)]?.[protection] ?? 0) >= 0.5;
+  };
+  sharesOf(table: number): Record<string, Record<string, number>> {
+    const all = [0, 1, 2, 3].map((s) => this.seat(s));
+    return shares({ facts: [], entries: all.flatMap((d) => d.entries.filter((e) => e.table === table)) }, this.all.goals, this.all.protections);
+  }
+  /** Backups go by their label; what answers them is looked up by a card of that name. */
+  private goalLike(goal: string): string { return goal; }
+
+  /** A list's model, with tables for the pods from one seat if there are questions about them. */
+  config(main: readonly string[], objectives: Objective[], seat = -1, settings: Settings = SETTINGS): { model: Model; config: Int32Array } {
+    const model = new Model({ ...this.study, main: [...main] }, this.find, objectives, settings, this.prepared.found);
+    if (!objectives.some((o) => o.table !== undefined)) return { model, config: model.config(this.covers) };
+    const d = this.seat(seat);
+    // Goals and protections have other numbers in this list than among all the cards.
+    const goalOf = this.all.goals.map((g) => (g ? model.goals.indexOf(g) : -1));
+    const bitOf = this.all.protections.map((p) => model.protections.indexOf(p));
+    const wanted = new Set(objectives.map((o) => o.table));
+    const entries = d.entries.filter((e) => wanted.has(e.table) && goalOf[e.goal]! > 0).map((e) => ({ ...e, goal: goalOf[e.goal]!, answers: e.answers.map((a) => a.map((m) => bitOf.reduce((x, b, j) => (b >= 0 && m >>> j & 1 ? x | (1 << b) : x), 0))) }));
+    return { model, config: model.config(this.covers, { entries }) };
+  }
+}

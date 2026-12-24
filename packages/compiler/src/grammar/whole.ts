@@ -508,6 +508,41 @@ const READERS: Reader[] = [
       ];
     },
   ],
+  // Polymorph: "Destroy target creature. It can't be regenerated. Its controller reveals cards from the top of their library until
+  // they reveal a creature card. The player puts that card onto the battlefield, then shuffles all other cards revealed this way
+  // into their library."; Transmogrify; Proteus Staff ("… and the rest on the bottom of their library in any order"); Blessed
+  // Reincarnation ("… until a creature card is revealed"); Reality Scramble and Lukka, Coppercoat Outcast, for your own.
+  [
+    /^(.+?)(?:\.|, then) (its controller|that \w+'s controller|that player|reveal) (?:reveals )?cards from the top of (?:their|your) library until (?:(?:they|you) reveal an? (?:(.+?) )?card( with greater mana value| that shares a card type with that permanent)?|an? (.+?) card is revealed)(?:\. (?:The player|That player|They|Put)|, then|,)(?: puts?)? that card (onto the battlefield|into (?:their|your) hand|into (?:their|your) graveyard)( tapped)?(?:(,? then shuffles?(?: (?:the rest|all other cards revealed this way) into (?:their|your) library)?)|(?: and|, then)(?: puts?)? (?:the rest|all other cards revealed this way) (?:on the bottom of (?:their|your) library in (a random|any) order|into (?:their|your) graveyard))\.(?: (.+))?$/is,
+    (m, b) => {
+      const first = effectsOf(`${m[1]}.`, b);
+      if (!first?.length) return null;
+      const it = b.it?.ref === 'target' ? b.it : null;
+      const yours = /^reveal$/i.test(m[2]!);
+      // "Exile target creature an opponent controls. That player …": its controller.
+      const who = yours ? null : (parsePlayerRef(m[2]!.toLowerCase(), b) ?? (it && /^that player$/i.test(m[2]!) ? ({ ref: 'controller_of', of: it } as Ref) : null));
+      const like = m[3] ?? m[5];
+      const filter = like ? cards(`${like} card`, b) : {};
+      if ((!yours && !who) || !filter || (!like && !m[4]) || (m[4] && !it)) return null;
+      if (/greater/.test(m[4] ?? '')) filter.manaValue = { op: 'gt', n: manaValue(it!) };
+      else if (m[4]) filter.sharesCardTypeWith = it!;
+      const after = effectsOf(m[10], b);
+      const to = m[6]!.startsWith('onto') ? 'battlefield' : /hand$/.test(m[6]!) ? 'hand' : 'graveyard';
+      const rest = m[8] ? 'shuffle' : m[9] ? 'bottom' : 'graveyard';
+      return after && [...first, { type: 'reveal_until', filter, ...(who ? { who } : {}), to, ...(m[7] ? { tapped: true } : {}), rest, ...(m[9] === 'any' ? { order: 'any' } : {}) }, ...after];
+    },
+  ],
+  // Divergent Transformations: "Exile two target creatures. For each of those creatures, its controller reveals cards from the top of
+  // their library until they reveal a creature card, puts that card onto the battlefield, then shuffles the rest into their library.";
+  // Chaos Mutation: "Exile any number of target creatures controlled by different players. For each creature exiled this way, …"
+  [
+    /^(Exile .*target creatures?[^.]*)\. For each (?:of those creatures|creature exiled this way), its controller reveals cards from the top of their library until they reveal an? (.+? card), puts that card onto the battlefield, then (shuffles the rest into their library|puts the rest on the bottom of their library in a random order)\.$/s,
+    (m, b) => {
+      const first = effectsOf(`${m[1]}.`, b);
+      const filter = first && cards(m[2]!, b);
+      return filter ? [...first, { type: 'reveal_until', forEachMoved: { how: 'exiled', types: ['Creature'] }, filter, to: 'battlefield', rest: m[3]!.startsWith('shuffles') ? 'shuffle' : 'bottom' }] : null;
+    },
+  ],
   // Nick Fury, Agent of S.H.I.E.L.D.: "Put two +1/+1 counters on ~, then look at the top seven cards of your library. You may put …" —
   // the one, then the other.
   [

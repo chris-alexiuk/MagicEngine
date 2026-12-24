@@ -956,6 +956,16 @@ export function parseObjectRef(text: string, b: Binder, mode: RefMode = 'effect'
     // it this way" — what this resolution put counters on.
     const countered = /^each (?:creature|permanent) that had (?:an? )?(?:(double strike|first strike|\S+) )?counters? put on it this way$/i.exec(t);
     if (countered) return set(b, { ref: { ref: 'countered_this_way', ...(countered[1] ? { counter: countered[1].replace(/ /g, '_') } : {}) }, plural: true, targeted: false });
+    // Shallow Grave: "Return the top creature card of your graveyard to the battlefield. That creature gains haste …"
+    const topOf = /^the top (.+? card) of your graveyard$/i.exec(t);
+    if (topOf && mode === 'effect') {
+      const pf = parseFilter(`${topOf[1]} in your graveyard`, b);
+      if (!pf || pf.plural) return null;
+      const { zone: _z, owner: _o, ...filter } = pf.filter;
+      // "That creature", "it" from here on: what it became (the next one down is the top one now).
+      b.it = { ref: 'moved_onto' };
+      return { ref: { ref: 'graveyard_top', filter }, plural: false, targeted: false };
+    }
     if (PRONOUNS.test(t)) {
       const it = demonstrative(t, b);
       // A card never calls itself "that creature", "that land", "those cards": what's meant is something the text named
@@ -983,6 +993,20 @@ export function parseObjectRef(text: string, b: Binder, mode: RefMode = 'effect'
     }
 
     if (mode === 'effect') {
+      // Run Away Together: "two target creatures controlled by different players"; Secret Tunnel: "Two target creatures you
+      // control that share a creature type"; Shifting Loyalties: "two target permanents that share a card type"; Chaos Mutation: "any number
+      // of target creatures controlled by different players".
+      const related = /^(.+? target .+?) (controlled by different players|that share a creature type|that share a card type)$/i.exec(t);
+      if (related) {
+        const inner = parseObjectRef(related[1]!, b, mode);
+        const spec = inner?.targeted && inner.ref.ref === 'target' ? b.targets[inner.ref.index] : undefined;
+        if (!inner || !spec || !inner.plural || spec.what !== 'object' || (spec.count ?? 1) < 2 || spec.countX || spec.filter?.zone) return null;
+        if (related[2] === 'controlled by different players') spec.differentControllers = true;
+        else if (/creature type/.test(related[2]!)) spec.shareCreatureType = true;
+        else spec.shareCardType = true;
+        spec.text = t.replace(/^\w/, (c) => c.toLowerCase());
+        return inner;
+      }
       // "any number of target creatures" (CR 115.1d / 601.2c: as many as the player likes)
       const anyNumber = /^any number of (other )?target (.+)$/i.exec(t);
       if (anyNumber) {
@@ -1020,19 +1044,6 @@ export function parseObjectRef(text: string, b: Binder, mode: RefMode = 'effect'
         const spec = inner?.targeted && inner.ref.ref === 'target' ? b.targets[inner.ref.index] : undefined;
         if (!inner || !spec || (spec.what !== 'ability' && spec.filter?.zone !== 'stack')) return null;
         spec.targeting = want;
-        spec.text = t.replace(/^\w/, (c) => c.toLowerCase());
-        return inner;
-      }
-      // Run Away Together: "two target creatures controlled by different players"; Secret Tunnel: "Two target creatures you
-      // control that share a creature type"; Shifting Loyalties: "two target permanents that share a card type".
-      const related = /^(.+? target .+?) (controlled by different players|that share a creature type|that share a card type)$/i.exec(t);
-      if (related) {
-        const inner = parseObjectRef(related[1]!, b, mode);
-        const spec = inner?.targeted && inner.ref.ref === 'target' ? b.targets[inner.ref.index] : undefined;
-        if (!inner || !spec || !inner.plural || spec.what !== 'object' || (spec.count ?? 1) < 2 || spec.countX || spec.filter?.zone) return null;
-        if (related[2] === 'controlled by different players') spec.differentControllers = true;
-        else if (/creature type/.test(related[2]!)) spec.shareCreatureType = true;
-        else spec.shareCardType = true;
         spec.text = t.replace(/^\w/, (c) => c.toLowerCase());
         return inner;
       }

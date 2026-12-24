@@ -208,6 +208,12 @@ export function refObjects(ctx: EffectContext, ref: Ref): GameObject[] {
         .map((id) => g.objects[id]!)
         .filter((o) => o && (!owners || owners.includes(o.controller)) && (!ownedBy || ownedBy.includes(o.owner)) && matchesFilter(g, o, filter, { controller: ctx.controller, source: ctx.source ?? null }));
     }
+    case 'graveyard_top': {
+      // Shallow Grave: "Return the top creature card of your graveyard" — cards go on top as they are put there (CR 404.2).
+      const filter = bindFilter(ctx, { ...ref.filter, zone: 'graveyard' });
+      const top = [...(g.zones.graveyard[ctx.controller] ?? [])].reverse().find((id) => matchesFilter(g, g.objects[id]!, filter, { controller: ctx.controller, source: ctx.source ?? null }));
+      return top ? [g.objects[top]!] : [];
+    }
     case 'moved_onto': {
       // "Return all creature cards from your graveyard to the battlefield. They gain haste until end of turn."
       return (ctx.resolution?.movedOnto ?? ctx.trigger?.movedOnto ?? []).flatMap((r) => {
@@ -967,6 +973,15 @@ export function bindFilter(ctx: EffectContext, f: ObjectFilter): ObjectFilter {
     const { sharesCardTypeWithSacrificed: _s, ...rest } = f;
     const types = PERMANENT_CARD_TYPES.filter((t) => was.includes(t));
     return bindFilter(ctx, { ...rest, types: rest.types ? rest.types.filter((t) => types.includes(t)) : types });
+  }
+  if (f.sharesCardTypeWith) {
+    // Reality Scramble: "Put target permanent you own on the bottom of your library. Reveal cards … until you reveal a card
+    // that shares a card type with that permanent." — the types it last had on the battlefield (CR 608.2h).
+    const { sharesCardTypeWith, ...rest } = f;
+    const [r] = refRefs(ctx, sharesCardTypeWith as Ref);
+    const o = r ? (ctx.g.objects[r.id]?.zcc === r.zcc ? ctx.g.objects[r.id]! : asItLastWas(ctx.g, r)) : null;
+    const types = o ? chars(ctx.g, o).types : [];
+    return bindFilter(ctx, { ...rest, types: rest.types ? rest.types.filter((t) => types.includes(t)) : [...types] });
   }
   if (!f.sharesCreatureTypeWith && !f.otherThan && !f.sameNameAs && !f.differentNameAs && !f.radianceOf) return f;
   const out: ObjectFilter = { ...f };

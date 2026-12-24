@@ -333,7 +333,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   reveal_random: ['who'],
   reveal_top: ['life'],
   reveal_top_card: [],
-  reveal_until: ['amount', 'exile', 'filter', 'optional', 'rest', 'tapped', 'to', 'who', 'youCast'],
+  reveal_until: ['amount', 'exile', 'filter', 'forEachMoved', 'optional', 'order', 'rest', 'tapped', 'to', 'who', 'youCast'],
   ring_bearer: ['any', 'not'],
   ring_tempted: ['chose'],
   ring_tempts: [],

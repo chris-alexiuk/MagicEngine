@@ -563,6 +563,8 @@ export interface ObjectFilter {
   sharesTypeWithCommander?: true;
   /** Braids, Arisen Nightmare: "a permanent … that shares a card type with" what was sacrificed earlier this resolution. */
   sharesCardTypeWithSacrificed?: true;
+  /** Reality Scramble: "a card that shares a card type with that permanent" — as it last existed (CR 608.2h). */
+  sharesCardTypeWith?: Ref;
   /** Semblance Anvil: "that share a card type with the exiled card" — a card this object exiled (CR 607.2a). */
   sharesCardTypeWithExiled?: true;
   /** Shared Animosity: "that shares a creature type with it" (CR 205.3m) — it being this object. */
@@ -696,6 +698,8 @@ export type Ref =
   | { ref: 'countered_this_way'; counter?: string }
   /** "Return all creature cards from your graveyard to the battlefield. They gain haste …" — the permanents they became. */
   | { ref: 'moved_onto' }
+  /** Shallow Grave: "the top creature card of your graveyard" — the last such card put there (CR 404.2). */
+  | { ref: 'graveyard_top'; filter: ObjectFilter }
   /** CR 701.38: "each permanent with the most votes or tied for most votes". */
   | { ref: 'voted' }
   /** "Target player sacrifices a creature. You gain life equal to that creature's toughness." — what this effect sacrificed. */

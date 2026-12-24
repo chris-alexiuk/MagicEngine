@@ -4775,7 +4775,15 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
   // rest on the bottom of your library in a random order." — and "Exile cards … until you exile …" (CR 701.20a).
   reveal_until(node, ctx) {
     const g = ctx.g;
-    const memo = ctx.memo as { seen?: string[]; hit?: string | null; who?: PlayerId };
+    const memo = ctx.memo as { seen?: string[]; hit?: string | null; who?: PlayerId; placed?: true };
+    // Divergent Transformations: "For each of those creatures, its controller reveals cards …" — once for each creature exiled, in
+    // turn order (CR 101.4).
+    if (node.forEachMoved) {
+      const order = apnap(g);
+      const players = movedThisWay(ctx, node.forEachMoved as { how: string; types?: string[] }).map((m) => m.controller).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      const { forEachMoved: _f, ...rest } = node;
+      return { expand: players.map((p) => ({ ...plainCopy(rest), asPlayer: p })) };
+    }
     // Tibalt's Trickery: "Its controller … exiles cards from the top of their library until …. They may cast that card …"
     const who = (memo.who ??= node.who ? refPlayers(ctx, ref(node, 'who'))[0] : ctx.controller);
     if (!who) return true;
@@ -4823,7 +4831,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     const hit = memo.hit;
     const where = (id: string) => g.objects[id]?.zone;
     const from = node.exile ? 'exile' : 'library';
-    if (hit && where(hit) === from) {
+    if (hit && where(hit) === from && !memo.placed) {
       const to = String(node.to);
       if (to === 'cast') {
         // "You may cast that card without paying its mana cost."
@@ -4840,9 +4848,10 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
         if (to === 'battlefield') moveObject(g, hit, 'battlefield', ctx.events, { controller: ctx.controller, ...(node.tapped ? { tapped: true } : {}) });
         else moveObject(g, hit, to === 'graveyard' ? 'graveyard' : 'hand', ctx.events);
       }
+      memo.placed = true;
     }
     // The rest: on the bottom in a random order, into the graveyard, or shuffled in.
-    const rest = memo.seen!.filter((id) => where(id) === from);
+    const rest = memo.seen!.filter((id) => where(id) === from && (id !== hit || !memo.placed));
     const r = String(node.rest ?? 'bottom');
     if (r === 'graveyard') {
       for (const id of rest) moveObject(g, id, 'graveyard', ctx.events);
@@ -4855,6 +4864,13 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       if (from === 'exile') for (const id of rest) moveObject(g, id, 'library', ctx.events);
       shuffleInPlace(g, zoneList(g, 'library', owner));
       ctx.events.push({ type: 'shuffled', player: owner });
+    } else if (node.order === 'any' && rest.length > 1) {
+      // Proteus Staff: "… and the rest on the bottom of their library in any order" — the player orders them (CR 401.4).
+      const answer = answerOf(ctx, 'choose_objects');
+      if (!answer) return { ask: { kind: 'choose_objects', player: owner, candidates: rest, min: rest.length, max: rest.length, text: 'Order these cards for the bottom of your library (first chosen goes on top of the others).', ordered: true } };
+      const order = answer.objects;
+      if (order.length !== rest.length || !order.every((id) => rest.includes(id)) || new Set(order).size !== order.length) throw new RulesError('Put each of those cards in order.');
+      for (const id of order) moveObject(g, id, 'library', ctx.events, { position: 'bottom' });
     } else {
       shuffleInPlace(g, rest);
       for (const id of rest) moveObject(g, id, 'library', ctx.events, { position: 'bottom' });
