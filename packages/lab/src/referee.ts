@@ -13,9 +13,9 @@ import type { Model } from './study.js';
 
 export interface Told { op: Op; a: number; b: number; c: number; goal: number; set: number; chance: Chance; drew: number[] }
 export interface Line { hand: number; creature: boolean; value: number; /** The deck as it was shuffled: seven in hand, then the library. */ order: number[]; moves: Told[] }
-const OPS = ['none', 'land', 'cast', 'goal', 'trick', 'equip', 'claw', 'led', 'recast', 'end', 'upkeep', 'daze', 'chain'] as const;
+export const OPS = ['none', 'land', 'cast', 'goal', 'trick', 'equip', 'claw', 'led', 'recast', 'end', 'upkeep', 'daze', 'chain'] as const;
 type Op = (typeof OPS)[number];
-const CHANCES = ['none', 'draw', 'loot', 'exile', 'wheel', 'discard', 'pact', 'next'] as const;
+export const CHANCES = ['none', 'draw', 'loot', 'exile', 'wheel', 'discard', 'pact', 'next'] as const;
 type Chance = (typeof CHANCES)[number];
 
 export function readLines(text: string): Line[] {

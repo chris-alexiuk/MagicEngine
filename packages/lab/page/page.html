@@ -1,0 +1,483 @@
+<title>{{title}}</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze:wght@500;600;700&family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+:root {
+  --ground: #e9ecf1; --panel: #ffffff; --ink: #14171d; --soft: #535b69; --line: #cfd5df; --field: #dde2ea;
+  --l0: #aebfda; --l1: #4f7fc4; --l2: #173a78; --red: #a5231d; --on: #ffffff;
+  --display: "Grenze", "Iowan Old Style", Georgia, serif; --text: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --ground: #0e1015; --panel: #171a21; --ink: #eceff5; --soft: #9aa3b3; --line: #2c323e; --field: #222732;
+  --l0: #38496a; --l1: #6b9be6; --l2: #d3e3ff; --red: #ff8a7d; --on: #0e1015; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --ground: #0e1015; --panel: #171a21; --ink: #eceff5; --soft: #9aa3b3; --line: #2c323e; --field: #222732;
+  --l0: #38496a; --l1: #6b9be6; --l2: #d3e3ff; --red: #ff8a7d; --on: #0e1015; color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--ground); color: var(--ink); font: 400 16px/1.5 var(--text); -webkit-text-size-adjust: 100%; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 80px }
+main { max-width: 720px; margin: 0 auto; display: grid; gap: 52px }
+main > * { min-width: 0 }
+h1, h2, .big { font-family: var(--display); font-weight: 600; line-height: 1.02; text-wrap: balance; margin: 0 }
+h1 { font-size: clamp(42px, 12vw, 68px) }
+h2 { font-size: clamp(29px, 7.6vw, 38px); margin-bottom: 8px }
+h3 { font-size: 16px; font-weight: 700; margin: 0 0 6px }
+p { margin: 0 0 12px; max-width: 62ch }
+.soft { color: var(--soft) }
+.small { font-size: 14px; line-height: 1.45 }
+a { color: inherit }
+button, select, input { font: inherit; color: inherit }
+:focus-visible { outline: 3px solid var(--l1); outline-offset: 2px; border-radius: 4px }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap }
+
+/* the one choice that runs through the page */
+.through { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--ground); padding-block: 10px; margin-block: -10px }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--field); border-radius: 10px; padding: 3px }
+.seg button { border: 0; background: none; border-radius: 8px; padding: 9px 4px; font-weight: 600; font-size: 14.5px; line-height: 1.15; cursor: pointer; color: var(--soft) }
+.seg button[aria-pressed="true"] { background: var(--panel); color: var(--ink) }
+.key { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px }
+
+.answer { display: grid; gap: 14px; margin-top: 22px }
+.answer .big { font-size: clamp(76px, 25vw, 136px); letter-spacing: -.01em; line-height: .86 }
+.answer .say { max-width: 40ch }
+.bar { position: relative; height: 26px; border-radius: 5px; background: var(--field); overflow: hidden }
+.bar i { position: absolute; inset: 0 auto 0 0; display: block }
+.bar .a { background: var(--l0) } .bar .b { background: var(--l1) } .bar .c { background: var(--l2) }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px }
+.legend b { font-weight: 700 }
+
+.sizes { display: grid; gap: 14px }
+.size { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 2px 14px; align-items: center }
+.size svg { grid-row: span 2; width: 62px; height: 52px }
+.size .top { display: flex; justify-content: space-between; gap: 10px; font-weight: 600 }
+.size .bar { height: 14px }
+.size .bar.kept { opacity: 1 }
+.fan rect { fill: var(--panel); stroke: var(--ink); stroke-width: 1.4 }
+.fan .hot { fill: var(--l1) }
+
+.panel { background: var(--panel); border-radius: 12px; padding: 16px }
+.hand { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px }
+.hand button { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 9px 2px; cursor: pointer }
+.hand li:last-child button { border-bottom: 0 }
+.hand .dim { opacity: .42; text-decoration: line-through }
+.dot { width: 8px; height: 24px; border-radius: 2px; background: var(--line) }
+.dot.way, .dot.tutor { background: var(--l2) } .dot.mana { background: var(--l1) } .dot.land { background: var(--l0) } .dot.protection { background: var(--red) } .dot.star { background: var(--ink) }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px }
+.act { border: 1.5px solid var(--ink); background: var(--ink); color: var(--panel); border-radius: 9px; padding: 9px 16px; font-weight: 600; cursor: pointer }
+.act.plain { background: none; color: var(--ink) }
+.act:disabled { opacity: .45; cursor: default }
+.verdict { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); min-height: 92px }
+.verdict .line { font-size: 19px; font-weight: 600; line-height: 1.3 }
+ol.steps { margin: 6px 0 0; padding-left: 22px } ol.steps li { margin-bottom: 3px }
+dialog { border: 0; border-radius: 14px; background: var(--panel); color: var(--ink); padding: 0; width: min(440px, calc(100vw - 32px)); max-height: 74vh; overflow: hidden }
+dialog::backdrop { background: rgb(0 0 0 / .45) }
+dialog form { display: grid; grid-template-rows: auto minmax(0, 1fr); max-height: 74vh }
+dialog input { border: 0; border-bottom: 1px solid var(--line); background: none; padding: 14px 16px; width: 100%; font-size: 17px }
+dialog input:focus-visible { outline: 0; border-color: var(--l1) }
+dialog ul { list-style: none; margin: 0; padding: 6px 0; overflow: auto }
+dialog li button { width: 100%; text-align: left; background: none; border: 0; padding: 8px 16px; cursor: pointer; display: flex; justify-content: space-between; gap: 12px }
+dialog li button:hover { background: var(--field) }
+
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 10px }
+.chips button { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 5px 12px; font-size: 14px; cursor: pointer }
+.chips button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel) }
+table { border-collapse: collapse; width: 100% }
+.scroll { overflow-x: auto }
+th { text-align: right; font-size: 13px; font-weight: 600; color: var(--soft); padding: 6px 0 6px 10px; line-height: 1.2; vertical-align: bottom }
+th:first-child, td:first-child { text-align: left; padding-left: 0 }
+th button { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; text-align: right }
+th button[aria-pressed="true"] { color: var(--ink); text-decoration: underline; text-underline-offset: 3px }
+td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: right; vertical-align: top }
+.cards tbody tr.row { cursor: pointer }
+.cards td:first-child { min-width: 0 }
+.cards .name { font-weight: 600; line-height: 1.25 }
+.cards .mini { height: 5px; border-radius: 3px; background: var(--l1); margin-top: 5px; max-width: 100% }
+.cards .mini.less { background: var(--red) }
+.cards tr.more td { border-top: 0; padding-top: 0; text-align: left; color: var(--soft); font-size: 14px }
+.tight { font-size: 14px } .tight th { font-size: 12.5px } .tight th, .tight td { padding-left: 6px }
+.pts { font-weight: 700; font-size: 17px }
+.wide { width: 100%; margin-top: 10px }
+
+.tree { display: grid; gap: 0 }
+.tree details { border-top: 1px solid var(--line) }
+.tree details details { margin-left: 14px }
+.tree summary, .tree .leaf { display: grid; grid-template-columns: minmax(0, 1fr) 92px 44px; gap: 10px; align-items: center; padding: 8px 0; cursor: pointer; list-style: none }
+.tree .leaf { cursor: default; margin-left: 14px; border-top: 1px solid var(--line) }
+.tree summary::-webkit-details-marker { display: none }
+.tree summary span:first-child::before { content: "+"; display: inline-block; width: 16px; color: var(--soft); font-weight: 600 }
+.tree details[open] > summary span:first-child::before { content: "–" }
+.tree .leaf span:first-child { padding-left: 16px }
+.tree .m { height: 9px; border-radius: 3px; background: var(--l1) }
+.tree .num { text-align: right }
+
+.odd details { border-top: 1px solid var(--line); padding: 10px 0 }
+.odd summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: 16px minmax(0, 1fr) } .odd summary::-webkit-details-marker { display: none }
+.odd summary::before { content: "+"; color: var(--soft); font-weight: 600; grid-row: span 2 } .odd details[open] > summary::before { content: "–" }
+.odd h3 { font-size: 15px }
+.kinds { margin: 12px 0 18px; table-layout: fixed; border-collapse: separate; border-spacing: 3px } .kinds td, .kinds th { text-align: center; vertical-align: middle; padding: 8px 2px; border: 0 } .kinds td { border-radius: 4px } .kinds tbody th { text-align: left; font-weight: 500 }
+.pairs { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none }
+.pairs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; border-top: 1px solid var(--line); padding-top: 7px }
+
+.swap { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin-top: 12px }
+.swap ul { margin: 0; padding: 0; list-style: none } .swap li { border-top: 1px solid var(--line); padding: 5px 0; line-height: 1.3; display: flex; justify-content: space-between; gap: 8px }
+.two { display: grid; gap: 10px; margin: 14px 0 4px }
+.two .r { display: grid; grid-template-columns: 82px minmax(0, 1fr) 96px; gap: 10px; align-items: center }
+.two .bar { height: 14px }
+
+.heat { display: grid; grid-template-columns: minmax(92px, 1.2fr) repeat(4, minmax(0, 1fr)); gap: 3px; font-size: 15px }
+.heat > * { padding: 10px 4px; text-align: center; border-radius: 4px }
+.heat .h { font-size: 13px; color: var(--soft); font-weight: 600; padding: 4px 0; line-height: 1.2; align-self: end }
+.heat .n { text-align: left; padding: 10px 0; font-weight: 600 }
+.heat button { border: 0; cursor: pointer; font-weight: 600; font-variant-numeric: tabular-nums }
+.heat button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--ink) }
+.foot h3 { margin-top: 18px }
+.foot ul { padding-left: 20px; margin: 0 0 12px } .foot li { margin-bottom: 6px; max-width: 62ch }
+@media (min-width: 640px) { .size { grid-template-columns: 88px minmax(0, 1fr) } .size svg { width: 88px; height: 66px } .tree summary, .tree .leaf { grid-template-columns: minmax(0, 1fr) 200px 52px } }
+@media (prefers-reduced-motion: no-preference) { .bar i, .cards .mini, .tree .m { transition: width .35s ease } }
+</style>
+
+<main>
+  <header>
+    <h1>{{title}}</h1>
+    <p class="soft" id="who" style="margin-top:10px"></p>
+  </header>
+
+  <div class="through"><div class="seg" role="group" aria-label="How many answers {{he}} has to come through" id="seg"></div></div>
+
+  <section aria-labelledby="odds-h">
+    <h2 id="odds-h">How often {{he}} lands</h2>
+    <div class="answer">
+      <div class="big num" id="main"></div>
+      <p class="say" id="say"></p>
+      <div class="bar" id="mainbar" role="img"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="sizes-h">
+    <h2 id="sizes-h">Hand by hand</h2>
+    <p id="sizes-say"></p>
+    <div class="sizes" id="sizes"></div>
+  </section>
+
+  <section aria-labelledby="try-h">
+    <h2 id="try-h">Try a hand</h2>
+    <p>Worked out right here, card by card, over what you might draw. Tap a card to change it.</p>
+    <div class="panel">
+      <ul class="hand" id="hand"></ul>
+      <div class="acts"><button class="act" id="deal">Deal seven</button><button class="act plain" id="mull">Mulligan</button><button class="act plain" id="how">Show me how</button></div>
+      <div class="verdict" id="verdict" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="cards-h">
+    <h2 id="cards-h">What each card is worth</h2>
+    <p id="cards-say"></p>
+    <p class="small soft" id="cards-key"></p>
+    <div class="chips" id="roles" role="group" aria-label="Which cards"></div>
+    <table class="cards"><thead><tr id="cards-head"></tr></thead><tbody id="cards"></tbody></table>
+    <button class="act plain wide" id="more">Show all</button>
+  </section>
+
+  <section aria-labelledby="tree-h">
+    <h2 id="tree-h">How {{he}} gets there</h2>
+    <p id="tree-say"></p>
+    <div class="tree" id="tree"></div>
+    <p class="small" id="looked" style="margin-top:12px"></p>
+    <p class="small soft" id="tricks" style="margin-top:8px"></p>
+  </section>
+
+  <section aria-labelledby="odd-h">
+    <h2 id="odd-h">Lines you might miss</h2>
+    <p id="odd-say"></p>
+    <div class="odd" id="odd"></div>
+  </section>
+
+  <section aria-labelledby="pairs-h">
+    <h2 id="pairs-h">Better together, or in each other’s way</h2>
+    <p id="pairs-say"></p>
+    <div id="kinds" class="scroll"></div>
+    <div id="pairs"></div>
+  </section>
+
+  <section aria-labelledby="swaps-h">
+    <h2 id="swaps-h">The better list</h2>
+    <div id="swaps"></div>
+  </section>
+
+  <section aria-labelledby="pods-h">
+    <h2 id="pods-h">At real tables</h2>
+    <p id="pods-say"></p>
+    <div class="heat" id="heat"></div>
+    <p class="small" id="cell" style="margin-top:12px" aria-live="polite"></p>
+    <h3 style="margin-top:20px">The best protection, table by table</h3>
+    <p class="small soft">What the card in your opening hand adds to the chance at that table, going second, in percentage points. An asterisk marks what isn’t in the list.</p>
+    <div class="scroll"><table id="prot" class="tight"></table></div>
+    <div id="threats" hidden>
+      <h3 style="margin-top:20px">What stops {{him}} most</h3>
+      <p class="small soft" id="threats-say"></p>
+      <table id="threat"></table>
+    </div>
+  </section>
+
+  <section aria-labelledby="plans-h">
+    <h2 id="plans-h">When {{he}} doesn’t come</h2>
+    <p id="plans-say"></p>
+    <div class="scroll"><table id="plans"></table></div>
+  </section>
+
+  <section class="foot" aria-labelledby="foot-h">
+    <h2 id="foot-h">How this was counted</h2>
+    <div id="foot"></div>
+  </section>
+</main>
+
+<dialog id="pick"><form method="dialog"><input id="find" type="search" placeholder="Find a card" autocomplete="off" aria-label="Find a card"><ul id="found"></ul></form></dialog>
+
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+'use strict';
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v; else if (k.startsWith('aria') || k === 'role' || k === 'colspan') e.setAttribute(k, v); else e[k] = v; e.append(...kids.filter((x) => x != null)); return e; };
+const pct = (x, d) => { const v = 100 * x; return `${v.toFixed(d ?? (Math.abs(v) < 9.95 ? 1 : 0))}%`; };
+const pp = (x) => { const v = 100 * x; return `${v > 0.05 ? '+' : v < -0.05 ? '−' : ''}${Math.abs(v).toFixed(1)}`; };
+const THROUGH = ['No answers', 'Through one', 'Through two'];
+const SAID = ['with nobody answering', 'through one answer', 'through two answers'];
+let T = 1;
+try { const t = Number(localStorage.getItem('through')); if (t >= 0 && t < 3 && localStorage.getItem('through') !== null) T = t; } catch {}
+const row = new Map(D.cards.map((c) => [c.name, c]));
+const draws = [];
+const onThrough = (f) => { draws.push(f); f(); };
+
+/* the choice */
+THROUGH.forEach((t, i) => $('seg').append(el('button', { textContent: t, onclick: () => { T = i; try { localStorage.setItem('through', i); } catch {} seg(); draws.forEach((f) => f()); } })));
+const seg = () => [...$('seg').children].forEach((b, i) => b.setAttribute('aria-pressed', i === T));
+seg();
+$('who').textContent = D.text.who;
+
+const layered = (bar, v) => { bar.replaceChildren(...['a', 'b', 'c'].map((k, i) => el('i', { class: k, style: `width:${100 * v[i]}%` }))); bar.setAttribute('aria-label', `${pct(v[0])} ${SAID[0]}, ${pct(v[1])} ${SAID[1]}, ${pct(v[2])} ${SAID[2]}`); };
+
+/* the odds */
+const P = D.odds.policy;
+onThrough(() => {
+  $('main').textContent = pct(P.value[T], 0);
+  $('say').textContent = D.text.say[T];
+  layered($('mainbar'), P.value);
+  $('legend').replaceChildren(...[0, 1, 2].map((i) => el('span', {}, el('i', { class: 'key', style: `background:var(--l${i})` }), el('b', { class: 'num', textContent: pct(P.value[i], 0) }), ` ${SAID[i]}`)));
+});
+
+/* hand sizes */
+const fan = (n) => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 88 66'); s.setAttribute('class', 'fan'); s.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < n; i++) { const a = (i - (n - 1) / 2) * 9, r = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); r.setAttribute('x', 32); r.setAttribute('y', 8); r.setAttribute('width', 24); r.setAttribute('height', 34); r.setAttribute('rx', 2.6); r.setAttribute('transform', `rotate(${a} 44 78)`); s.append(r); }
+  return s;
+};
+const NAMES = ['First seven', 'Seven again, for free', 'Six', 'Five', 'Four'];
+onThrough(() => {
+  $('sizes-say').textContent = D.text.sizes[T];
+  $('sizes').replaceChildren(...P.steps.map((s, i) => {
+    const bar = el('div', { class: 'bar' }); layered(bar, s.from);
+    const next = P.steps[i + 1];
+    return el('div', { class: 'size' }, fan(s.size),
+      el('div', {}, el('div', { class: 'top' }, el('span', { textContent: NAMES[i] }), el('span', { class: 'num', textContent: pct(s.from[T]) })), bar),
+      el('div', { class: 'small soft', textContent: next ? `Kept whatever it is: ${pct(s.kept[T])}. Send it back under ${pct(next.from[T], 0)}, which is ${pct(1 - s.keeps[T], 0)} of them.` : `Kept whatever it is: ${pct(s.kept[T])}.` }));
+  }));
+});
+
+/* the cards */
+const ROLES = { all: 'All', way: 'Ways to {{him}}', tutor: 'Tutors', mana: 'Mana', land: 'Lands', protection: 'Protection', out: 'Not in the list' };
+let role = 'all', sort = 'hand', open = false;
+const inRole = (c) => role === 'all' ? c.in : role === 'out' ? !c.in : c.in && c.role === role;
+Object.entries(ROLES).forEach(([k, t]) => $('roles').append(el('button', { textContent: t, onclick: () => { role = k; cards(); } })));
+const COLS = [['points', 'Points'], ['hand', 'In hand'], ['slot', 'Slot'], ['share', 'Share']];
+const val = (c, k) => k === 'points' ? c.points[T] : c[k] ? c[k][T] : null;
+$('cards-key').textContent = D.text.key;
+function cards() {
+  [...$('roles').children].forEach((b, i) => b.setAttribute('aria-pressed', Object.keys(ROLES)[i] === role));
+  $('cards-head').replaceChildren(el('th', { textContent: 'Card' }), ...COLS.map(([k, t]) => el('th', {}, el('button', { textContent: t, 'aria-pressed': k === sort, onclick: () => { sort = k; cards(); } }))));
+  $('cards-say').textContent = D.text.cards[T];
+  const list = D.cards.filter(inRole).sort((a, b) => (val(b, sort) ?? -9) - (val(a, sort) ?? -9) || b.hand[T] - a.hand[T]);
+  const most = Math.max(...D.cards.map((c) => c.hand[T]));
+  const show = open ? list : list.slice(0, 15);
+  $('cards').replaceChildren(...show.flatMap((c) => {
+    const more = el('tr', { class: 'more', hidden: true }, el('td', { colspan: 5 }));
+    const tr = el('tr', { class: 'row' }, el('td', {}, el('div', { class: 'name', textContent: c.name }), el('div', { class: `mini${c.hand[T] < 0 ? ' less' : ''}`, style: `width:${Math.min(100, 100 * Math.abs(c.hand[T]) / most)}%` })), el('td', { class: 'num pts', textContent: c.points[T] }), el('td', { class: 'num', textContent: pp(c.hand[T]) }), el('td', { class: 'num', textContent: pp(c.slot[T]) }), el('td', { class: 'num', textContent: c.share ? pp(c.share[T]) : '–' }));
+    tr.onclick = () => { more.hidden = !more.hidden; more.firstChild.textContent = about(c); };
+    return [tr, more];
+  }));
+  $('more').hidden = list.length <= 15; $('more').textContent = open ? 'Show fewer' : `Show all ${list.length}`;
+}
+const about = (c) => {
+  const how = c.from === 'nothing' ? 'Does nothing in the first turns here but sit in the hand.' : `Counted as: ${c.how}.`;
+  const with_ = D.pairs.filter((p) => p.a === c.name || p.b === c.name), of = (p) => p.a === c.name ? p.b : p.a;
+  const good = with_.filter((p) => p.value[T] > 3 * p.error[T] && p.value[T] > .03).sort((a, b) => b.value[T] - a.value[T]).slice(0, 3).map((p) => `${of(p)} (${pp(p.value[T])})`);
+  const beats = c.beats === undefined ? '' : ` Beats ${pct(c.beats, 0)} of the answers met.`;
+  return `${how}${beats} In hand: ${[0, 1, 2].map((i) => `${pp(c.hand[i])} ${SAID[i]}`).join(', ')} (give or take ${(100 * c.error[T]).toFixed(1)}).${good.length ? ` Goes best with ${good.join(', ')}.` : ''}`;
+};
+$('more').onclick = () => { open = !open; cards(); };
+onThrough(cards);
+
+/* what there are no runs for isn't shown */
+const without = (id) => $(id).closest('section').remove();
+/* the tree */
+if (!D.tree) without('tree'); else onThrough(() => {
+  const F = T === 0 ? D.tree.any : D.tree.one;
+  $('tree-say').textContent = D.text.tree[T === 0 ? 0 : 1];
+  const node = (b, depth) => {
+    const line = [el('span', { textContent: b.name }), el('span', {}, el('div', { class: 'm', style: `width:${Math.max(2, 100 * b.share)}%` })), el('span', { class: 'num', textContent: pct(b.share, 0) })];
+    const kids = b.branches.filter((x) => x.share >= .01);
+    return kids.length && depth < 3 ? el('details', { open: false }, el('summary', {}, ...line), ...kids.map((x) => node(x, depth + 1))) : el('div', { class: 'leaf' }, ...line);
+  };
+  $('tree').replaceChildren(...F.tree.map((b) => node(b, 0)));
+  $('looked').textContent = D.text.looked[T === 0 ? 0 : 1];
+  $('tricks').textContent = D.text.tricks;
+});
+
+/* odd lines (each needs words(), further down) */
+function odd() {
+  $('odd-say').textContent = D.text.odd;
+  $('odd').replaceChildren(...D.odd.map((x) => el('details', {}, el('summary', {}, el('b', { textContent: x.kind }), el('span', { class: 'small soft', textContent: `${pct(x.share)} of the lines that get there. This hand: ${pct(x.with, 0)}, and ${pct(x.without, 0)} without the trick.` })), el('p', { class: 'small', style: 'margin-top:8px', textContent: `${x.hand.join(', ')}.` }), ...words({ first: x.first, steps: x.steps }))));
+}
+
+/* pairs */
+const KIND = { land: 'Land', mana: 'Mana', way: 'Way', tutor: 'Tutor', cards: 'Draw', protection: 'Prot.' };
+if (!D.pairs.length) without('pairs'); else onThrough(() => {
+  if (D.roles) {
+    const m = D.roles.matrix[T], k = D.roles.names, most = Math.max(...m.flat().map((x) => Math.abs(x ?? 0)));
+    const cell = (i, j) => { const x = m[Math.min(i, j)][Math.max(i, j)]; return el('td', { class: 'num', textContent: x === null ? '–' : pp(x), style: x === null ? '' : `background:color-mix(in oklab, transparent, var(${x < 0 ? '--red' : '--l1'}) ${Math.round(70 * Math.abs(x) / most)}%)` }); };
+    $('kinds').replaceChildren(el('table', { class: 'kinds' }, el('thead', {}, el('tr', {}, el('th', {}), ...k.map((n) => el('th', { textContent: KIND[n] })))), el('tbody', {}, ...k.map((n, i) => el('tr', {}, el('th', { textContent: KIND[n] }), ...k.map((_, j) => (j > i ? el('td', {}) : cell(i, j))))))));
+  }
+  $('pairs-say').textContent = D.text.pairs;
+  const list = (rows, title) => el('div', { style: 'margin-top:14px' }, el('h3', { textContent: title }), el('ul', { class: 'pairs' }, ...rows.map((p) => el('li', {}, el('span', { textContent: `${p.a} and ${p.b}` }), el('b', { class: 'num', textContent: pp(p.value[T]) })))));
+  const sure = D.pairs.filter((p) => Math.abs(p.value[T]) > 2.5 * p.error[T]).sort((a, b) => b.value[T] - a.value[T]);
+  $('pairs').replaceChildren(list(sure.slice(0, 10), 'More than the sum'), list(sure.slice(-8).reverse(), 'Less than the sum'));
+});
+
+/* swaps */
+if (!D.swaps) without('swaps'); else onThrough(() => {
+  const s = D.swaps[T === 2 ? 'two' : 'one'];
+  const box = $('swaps');
+  const bar = (v) => { const b = el('div', { class: 'bar' }); layered(b, v); return b; };
+  const cardsOf = (names) => el('ul', {}, ...names.map((c) => [c, row.get(c)?.slot[T === 2 ? 2 : 1] ?? 0]).sort((x, y) => y[1] - x[1]).map(([c, v]) => el('li', {}, el('span', { textContent: c }), el('span', { class: 'num soft', textContent: pp(v) }))));
+  const line = (t, v) => el('div', { class: 'r' }, el('span', { textContent: t }), bar(v), el('span', { class: 'num', style: 'text-align:right;font-weight:600', textContent: `${pct(v[1], 0)} · ${pct(v[2], 0)}` }));
+  box.replaceChildren(el('p', { textContent: s.say }), el('div', { class: 'two' }, line('As it is', s.before), line('Swapped', s.after), el('p', { class: 'small soft', textContent: 'The numbers: through one answer, through two.' })),
+    el('div', { class: 'swap' }, el('div', {}, el('h3', { textContent: 'Out' }), cardsOf(s.out)), el('div', {}, el('h3', { textContent: 'In' }), cardsOf(s.in))),
+    el('p', { class: 'small soft', textContent: 'Beside each card, what a slot with it is worth in the list as it is.' }),
+    ...s.notes.map((n) => el('p', { class: 'small soft', style: 'margin-top:10px', textContent: n })));
+});
+
+/* tables */
+if (!D.pods) without('heat'); else {
+  $('pods-say').textContent = D.text.pods;
+  const all = D.pods.rows.flatMap((r) => r.best), lo = Math.min(...all), hi = Math.max(...all);
+  const h = $('heat');
+  h.append(el('span', { class: 'h' }), ...['First', 'Second', 'Third', 'Fourth'].map((t) => el('span', { class: 'h', textContent: t })));
+  const tell = (r, s) => { $('cell').textContent = `${r.name}, going ${['first', 'second', 'third', 'fourth'][s]}: ${pct(r.best[s], 0)} with mulligans, ${pct(r.seven[s], 0)} from a random seven. The three of them have ${r.answers[s].toFixed(1)} answers by then on average; ${pct(r.none[s], 0)} of these tables have none. Most often: ${r.met[s].map(([n, x]) => `${n} (${pct(x, 0)})`).join(', ')}. ${r.who}`; };
+  D.pods.rows.forEach((r) => {
+    h.append(el('span', { class: 'n', textContent: r.name }));
+    r.best.forEach((v, s) => { const x = (v - lo) / (hi - lo || 1), b = el('button', { textContent: pct(v, 0), style: `background:color-mix(in oklab, var(--l0), var(--l1) ${Math.round(100 * x)}%);color:var(--ink)`, 'aria-label': `${r.name}, seat ${s + 1}: ${pct(v, 0)}` }); b.onclick = () => { [...h.querySelectorAll('button')].forEach((y) => y.setAttribute('aria-pressed', y === b)); tell(r, s); }; h.append(b); });
+  });
+  tell(D.pods.rows[0], 1);
+  const names = D.pods.rows.map((r) => r.short);
+  const top = D.pods.protections.slice(0, 14);
+  $('prot').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'Card' }), ...names.map((n) => el('th', { textContent: n })))), el('tbody', {}, ...top.map((p) => el('tr', {}, el('td', { textContent: p.name + (p.in ? '' : ' *') }), ...p.gain.map((g) => el('td', { class: 'num', textContent: pp(g) }))))));
+}
+
+if (D.pods?.threats.length) {
+  $('threats').hidden = false; $('threats-say').textContent = D.text.threats;
+  $('threat').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'Their card' }), el('th', { textContent: 'At the table' }), el('th', { textContent: 'Costs you' }))), el('tbody', {}, ...D.pods.threats.map((t) => el('tr', {}, el('td', { textContent: t.card }), el('td', { class: 'num', textContent: pct(t.met, 0) }), el('td', { class: 'num', textContent: (100 * t.cost).toFixed(1) })))));
+}
+
+/* other plans */
+$('plans-say').textContent = D.text.plans;
+$('plans').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'By turn two' }), el('th', { textContent: 'Random seven' }), el('th', { textContent: 'Mulliganing for {{him}}' }), el('th', { textContent: 'Mulliganing for it' }))), el('tbody', {}, ...D.plans.rows.map((r) => el('tr', {}, el('td', { textContent: r.name }), el('td', { class: 'num', textContent: pct(r.seven, 0) }), el('td', { class: 'num', textContent: pct(r.along, 0) }), el('td', { class: 'num', textContent: pct(r.best, 0) })))));
+for (const part of D.text.foot) $('foot').append(el('h3', { textContent: part.title }), el('ul', {}, ...part.points.map((t) => el('li', { textContent: t }))));
+
+/* a hand, worked out here */
+const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+const list = D.solver.list, order = [...list.keys()];
+const code = `let e;onmessage=async(m)=>{const q=m.data;if(q.wasm){const r=await WebAssembly.instantiate(q.wasm,{});e=r.instance.exports;new Int32Array(e.memory.buffer).set(q.config,e.config()/4);e.load();postMessage({ready:1});return}
+const a=new Uint8Array(e.memory.buffer,e.args(),256);
+if(q.do==='value'){a.set(q.hand);e.value(7,q.keep,q.draws,q.seed,q.main);const v=[...new Float32Array(e.memory.buffer,e.results(),3)];const k=[...new Uint8Array(e.memory.buffer,e.args()+128,7)].slice(0,q.keep);postMessage({id:q.id,v,kept:q.keep<7?k:q.hand})}
+else{let best=null;for(let t=0;t<q.tries&&!best;t++){const lib=q.library.slice();let s=q.seed+t*7919;for(let i=lib.length-1;i>0;i--){s=(Math.imul(s,1103515245)+12345)>>>0;const j=s%(i+1);[lib[i],lib[j]]=[lib[j],lib[i]]}
+a.set(q.hand);a.set(lib,q.hand.length);const n=e.tell(q.hand.length,lib.length,q.main,q.seed+t,-1);const won=new Float32Array(e.memory.buffer,e.results(),1)[0];if(won>0){const steps=[];for(let i=0;i<n;i++){const d=[];for(let k=0;k<e.told(i,7);k++)d.push(e.told(i,8+k));steps.push([0,1,2,3,4,5,6].map((w)=>e.told(i,w)).concat([d]))}best={steps,first:lib[0],t}}}
+postMessage({id:q.id,told:best})}}`;
+let worker = null, ready = null, asked = 0;
+const wait = new Map();
+function start() {
+  if (ready) return ready;
+  ready = new Promise((done, fail) => {
+    try { worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))); } catch (x) { fail(x); return; }
+    worker.onerror = (x) => fail(x);
+    worker.onmessage = (m) => { if (m.data.ready) done(); else { wait.get(m.data.id)?.(m.data); wait.delete(m.data.id); } };
+    worker.postMessage({ wasm: bytes(D.solver.wasm), config: new Int32Array(bytes(D.solver.config).buffer) });
+  });
+  return ready;
+}
+const ask = async (q) => { await start(); const id = ++asked; return new Promise((r) => { wait.set(id, r); worker.postMessage({ ...q, id }); }); };
+let hand = [], size = 7, step = 0, kept = null, turn = 0;
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function deal(next) { step = next; size = [7, 7, 6, 5, 4][step]; hand = shuffle(order.slice()).slice(0, 7); count(); }
+function drawHand() {
+  $('hand').replaceChildren(...hand.map((c, i) => { const r = row.get(list[c]); return el('li', {}, el('button', { onclick: () => pick(i), 'aria-label': `${list[c]}: change it` }, el('span', { class: `dot ${r.role}` }), el('span', { textContent: list[c], class: kept && !kept.includes(c) ? 'dim' : '' }), el('span', { class: 'num soft', textContent: `${r.points[T]} pt` }))); }));
+  $('mull').disabled = step >= 4;
+}
+async function count() {
+  const me = ++turn; kept = null; drawHand();
+  $('verdict').replaceChildren(el('p', { class: 'soft', textContent: 'Counting…' }));
+  const h = hand.slice();
+  try {
+    const quick = await ask({ do: 'value', hand: h, keep: size, draws: 2, seed: 7, main: T });
+    if (me !== turn) return;
+    kept = size < 7 ? quick.kept : null; drawHand(); say(quick.v);
+    const good = size === 7 ? await ask({ do: 'value', hand: h, keep: size, draws: 10, seed: 11, main: T }) : null;
+    if (me === turn && good) say(good.v);
+  } catch { $('verdict').replaceChildren(el('p', { textContent: 'This browser can’t run the counting here. The numbers above still hold.' })); }
+}
+function say(v) {
+  last = v;
+  const next = P.steps[step + 1], p = hand.map((c) => row.get(list[c]).points[T]).sort((a, b) => b - a).slice(0, size).reduce((n, x) => n + x, 0);
+  const keep = !next || v[T] >= next.from[T];
+  const has = (...roles) => hand.some((c) => roles.includes(row.get(list[c]).role)), lacks = !has('land') ? 'no land' : !has('way', 'tutor') ? 'no way to {{him}} and no tutor' : '';
+  const bar = el('div', { class: 'bar' }); layered(bar, v);
+  $('verdict').replaceChildren(el('div', { class: 'line', textContent: next ? (keep ? `Keep: ${pct(v[T], 0)} ${SAID[T]}. The next hand is worth ${pct(next.from[T], 0)}.` : `Send it back: ${pct(v[T], 0)} ${SAID[T]}, and the next hand is worth ${pct(next.from[T], 0)}.`) : `${pct(v[T], 0)} ${SAID[T]}. Four cards are kept.` }), bar, el('div', { class: 'small soft', textContent: `${[0, 1, 2].map((i) => `${pct(v[i], 0)} ${SAID[i]}`).join(', ')}. ${p} points${next ? (lacks ? `, but ${lacks}` : `; the rule of thumb keeps ${D.points.keep[T][step]} or more`) : ''}.` }));
+}
+let last = null;
+draws.push(() => { if (hand.length) { if (size < 7) count(); else { drawHand(); if (last) say(last); } } });
+$('deal').onclick = () => deal(0);
+$('mull').onclick = () => deal(Math.min(4, step + 1));
+const COLOR = ['blue', 'black', 'red'];
+$('how').onclick = async () => {
+  const mine = kept ?? hand, me = turn;
+  $('verdict').append(el('p', { class: 'soft', id: 'tell', textContent: 'Looking for a draw it works with…' }));
+  const r = await ask({ do: 'tell', hand: mine.slice(), library: order.filter((c) => !hand.includes(c)), main: T, tries: 40, seed: Math.floor(Math.random() * 1e6) });
+  if (me !== turn) return;
+  $('tell')?.remove(); document.querySelector('.told')?.remove();
+  $('verdict').append(el('div', { class: 'told' }, ...(r.told ? words(r.told) : [el('p', { textContent: 'Not in forty shuffles.' })])));
+};
+function words(t) {
+  const n = (c) => list[c] ?? '', blocks = [], CH = ['', 'draws', 'draws', 'exiles', 'draws', 'then discards', 'takes', ''];
+  let ol = el('ol', { class: 'steps' });
+  const open_ = (title) => { ol = el('ol', { class: 'steps' }); blocks.push(el('h3', { style: 'margin-top:10px', textContent: title }), ol); };
+  open_(`Turn one. You draw ${n(t.first)}.`);
+  let no = 1;
+  const top = D.solver.top;
+  for (const [op, a, b, c, goal, set, ch, drew] of t.steps) {
+    const got = drew.map(n).join(', ');
+    const line = op === 1 ? `Play ${n(a)}.` : op === 4 ? `Cast ${n(b)} and answer it yourself with ${n(a)}.` : op === 11 ? `Cast ${n(b)} and Daze it, taking ${n(c)} back to play again.` : op === 5 ? `Equip Paradise Mantle to ${D.me}.` : op === 6 ? 'Use Wishclaw Talisman.' : op === 7 ? `Crack Lion’s Eye Diamond for ${COLOR[a]}.` : op === 8 ? `Cast ${D.me} again.` : op === 12 ? `${n(a)} returns ${b} tapped rock${b > 1 ? 's' : ''} to play again.` : op === 3 ? `Use ${n(a)}.` : op === 2 ? `Cast ${n(a)}${b < 200 ? (D.solver.beseech.includes(a) ? `, and with it ${n(b)}` : ch === 5 ? `, finding ${n(b)}` : `, exiling or discarding ${n(b)}`) : ''}${c ? `, cracking Lion’s Eye Diamond for ${COLOR[c - 1]} in response` : ''}${ch && ch < 7 && got ? ` (${CH[ch]} ${got})` : top.includes(a) ? ' (it goes on top)' : ''}.` : '';
+    if (line) ol.append(el('li', { textContent: line }));
+    if (op === 9 || op === 10) { no++; const up = op === 10 ? `In the upkeep, cast ${n(a)}. ` : ''; open_(`${no === 2 ? 'Turn two' : `Turn ${no}`}. ${up}${got ? `You draw ${got}.` : 'You draw what you put on top.'}`); }
+    if (goal > 0) { const with_ = D.solver.protections.filter((_, i) => set >>> i & 1); ol.append(el('li', { style: 'font-weight:600', textContent: `${D.him}.${with_.length ? ` Still in hand to protect it: ${with_.join(', ')}.` : ''}` })); }
+  }
+  return blocks;
+}
+if (D.odd.length) odd(); else without('odd');
+/* choosing a card */
+let at = 0;
+function pick(i) { at = i; $('find').value = ''; found(); $('pick').showModal(); $('find').focus(); }
+function found() { const q = $('find').value.toLowerCase(); $('found').replaceChildren(...order.filter((c) => !hand.includes(c) && list[c].toLowerCase().includes(q)).sort((a, b) => list[a].localeCompare(list[b])).map((c) => el('li', {}, el('button', { type: 'button', onclick: () => { hand[at] = c; $('pick').close(); count(); } }, el('span', { textContent: list[c] }), el('span', { class: 'soft num', textContent: `${row.get(list[c]).points[T]} pt` }))))); }
+$('find').oninput = found;
+$('pick').onclick = (x) => { if (x.target === $('pick')) $('pick').close(); };
+/* a hand that shows what this is about, to begin with */
+hand = D.solver.first.map((n) => list.indexOf(n)); step = 0; size = 7; count();
+</script>

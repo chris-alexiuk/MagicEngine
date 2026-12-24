@@ -11,7 +11,7 @@ export interface Study {
   source?: string;
   commanders: string[];
   main: string[];
-  /** The card to have at work: Griselbrand. */
+  /** The card to have at work: a creature put onto the battlefield (Griselbrand), or a spell to resolve (Ad Nauseam). */
   star: string;
   /** By the end of which of your turns. */
   turns: number;
@@ -21,6 +21,16 @@ export interface Study {
   keep?: string[];
   /** Cards a swap may bring in. */
   candidates?: string[];
+  /** Candidates that no package takes, because they do something for the others that isn't counted here. */
+  not?: string[];
+  /** For the page: its title, how to speak of the star, a line under the title, a hand to begin with, and remarks. */
+  title?: string;
+  words?: { he: string; him: string; his: string };
+  byline?: string;
+  show?: string[];
+  swapNotes?: string[];
+  checks?: string[];
+  leaves?: string[];
 }
 
 export interface Backup {
@@ -55,13 +65,17 @@ export interface Settings {
   necroCards: number;
   /** How many ways a draw, Jeska's Will's three cards, a wheel, Necropotence are tried; and from how many positions a chance card. */
   samples: { draw: number; exile: number; wheel: number; necro: number; places: number };
-  /** Positions looked at for a hand before chance is tried in fewer ways, and before the hand is cut short. */
+  /** Positions looked at for each first draw of a hand before chance is tried in fewer ways, and before the search is cut short. */
   soft: number;
   budget: number;
   /** First draws the parts of a hand are compared on when some of it has to go in a mulligan. */
   picks: number;
+  /** The cards kept in a mulligan: the best for each question by itself, or those for the main one. */
+  onePart: boolean;
+  /** Whether you may counter your own spells for what that brings (Daze, An Offer You Can't Refuse, Swan Song) or bounce your own rocks (Chain of Vapor). */
+  tricks: boolean;
 }
-export const SETTINGS: Settings = { jeska: 6, opponentMana: [7, 7, 7], feed: 0, necroCards: 18, samples: { draw: 6, exile: 6, wheel: 6, necro: 4, places: 2 }, soft: 200_000, budget: 3_000_000, picks: 10 };
+export const SETTINGS: Settings = { jeska: 6, opponentMana: [7, 7, 7], feed: 0, necroCards: 18, samples: { draw: 6, exile: 6, wheel: 6, necro: 4, places: 2 }, soft: 100_000, budget: 1_500_000, picks: 10, onePart: false, tricks: true };
 
 /** For each goal and each protection, whether it is a full answer on its own (the matrix the engine makes: pods.ts). */
 export type Covers = (goal: string, protection: string) => boolean;
@@ -113,8 +127,12 @@ export class Model {
     const reader = new Reader(this.colors);
     this.commanders = study.commanders.map((n) => reader.read(get(n)));
     this.sheets = study.main.map((n) => (n === BLANK ? reader.nothing() : shown(reader, get(n), found[n])));
+    if (!settings.tricks) for (const s of this.sheets) s.trick = 0;
     this.star = study.main.indexOf(study.star);
     if (this.star < 0) throw new Error(`${study.star} isn't in the deck`);
+    // A star that isn't put onto the battlefield but cast is its own way there.
+    const lead = this.sheets[this.star]!;
+    if (!(lead.types & TYPE.Creature)) Object.assign(lead, { kind: lead.types & (TYPE.Instant | TYPE.Sorcery) ? 'goalspell' : 'engine', goal: lead.name, useful: true, from: 'sheet', how: 'what this is all about', tags: [...new Set([...lead.tags, 'enabler'])] });
     for (const [i, b] of (study.backups ?? []).entries()) {
       for (const name of b.cards) {
         const s = this.sheets.find((x) => x.name === name);
@@ -173,7 +191,8 @@ export class Model {
     const n = this.colors.length;
     const pips = (c: Cost) => [c.generic, ...c.pips];
     const head = new Array<number>(32).fill(0);
-    [this.sheets.length, this.star, this.commanders.length, this.study.turns, set.jeska, 1, 0, set.feed, set.necroCards, ...set.opponentMana, set.samples.draw, set.samples.exile, set.samples.wheel, set.samples.necro, set.samples.places, set.budget, this.objectives.length, Math.max(...this.cls) + 1, set.soft, set.picks].forEach((v, i) => (head[i] = v));
+    // (A star that is cast needs no looking after in the library, the graveyard or the hand: for that part, there is none.)
+    [this.sheets.length, this.sheets[this.star]!.types & TYPE.Creature ? this.star : this.sheets.length, this.commanders.length, this.study.turns, set.jeska, 1, 0, set.feed, set.necroCards, ...set.opponentMana, set.samples.draw, set.samples.exile, set.samples.wheel, set.samples.necro, set.samples.places, set.budget, this.objectives.length, Math.max(...this.cls) + 1, set.soft, set.picks, set.onePart ? 1 : 0].forEach((v, i) => (head[i] = v));
     out.push(...head);
     const second = this.sheets.some((s) => s.flags & FLAG.two);
     for (let i = 0; i < 2; i++) {

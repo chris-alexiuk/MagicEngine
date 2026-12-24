@@ -22,6 +22,8 @@ export interface HandsAsked {
   creature?: number;
   /** A place of the deck that is in every hand. */
   force?: number;
+  /** Another number, other draws for the same hands. */
+  salt?: number;
 }
 
 export interface Hands {
@@ -32,6 +34,8 @@ export interface Hands {
   kept: Uint8Array;
   /** Objectives per hand. */
   values: Float32Array;
+  /** The same over the first half of the draws: to decide on a hand by draws other than those it is counted by. */
+  halves: Float32Array;
   objectives: number;
   /** Hands on which the search was cut short. */
   cut: number;
@@ -74,18 +78,18 @@ export class NativeSolver {
 
   async hands(q: HandsAsked): Promise<Hands> {
     const first = q.first ?? 0;
-    const b = await this.share(q.count, (from, n) => ['hands', first + from, n, q.size ?? 7, q.draws ?? 6, q.main ?? 0, q.seat ?? -1, Math.round((q.creature ?? 0.8) * 1000), q.force ?? -1]);
-    const rec = 16 + 4 * this.objectives;
+    const b = await this.share(q.count, (from, n) => ['hands', first + from, n, q.size ?? 7, q.draws ?? 6, q.main ?? 0, q.seat ?? -1, Math.round((q.creature ?? 0.8) * 1000), q.force ?? -1, q.salt ?? 0]);
+    const rec = 16 + 8 * this.objectives;
     const count = b.length / rec;
-    const cards = new Uint8Array(count * 7), kept = new Uint8Array(count * 7), values = new Float32Array(count * this.objectives);
+    const cards = new Uint8Array(count * 7), kept = new Uint8Array(count * 7), values = new Float32Array(count * this.objectives), halves = new Float32Array(count * this.objectives);
     let cut = 0;
     for (let i = 0; i < count; i++) {
       const at = i * rec;
       for (let k = 0; k < 7; k++) (cards[i * 7 + k] = b[at + k]!), (kept[i * 7 + k] = b[at + 8 + k]!);
       cut += b[at + 7]!;
-      for (let o = 0; o < this.objectives; o++) values[i * this.objectives + o] = b.readFloatLE(at + 16 + 4 * o);
+      for (let o = 0; o < this.objectives; o++) (values[i * this.objectives + o] = b.readFloatLE(at + 16 + 4 * o)), (halves[i * this.objectives + o] = b.readFloatLE(at + 16 + 4 * (this.objectives + o)));
     }
-    return { count, cards, kept, values, objectives: this.objectives, cut };
+    return { count, cards, kept, values, halves, objectives: this.objectives, cut };
   }
 
   /** For each seven-card hand, what every part of it is worth by itself (128 parts, by bits). */
@@ -100,6 +104,12 @@ export class NativeSolver {
       for (let k = 0; k < 128 * this.objectives; k++) values[i * 128 * this.objectives + k] = b.readFloatLE(i * rec + 8 + 4 * k);
     }
     return { count, cards, values };
+  }
+
+  /** What these places of the deck are worth as a hand, over every first draw. */
+  async value(places: readonly number[]): Promise<number[]> {
+    const b = await this.run(['value', ...places]);
+    return Array.from({ length: this.objectives }, (_, o) => b.readFloatLE(4 * o));
   }
 
   async games(q: { first?: number; count: number; objective: number; seat?: number; creature?: number; force?: number }): Promise<string> {

@@ -1,0 +1,228 @@
+import { families } from './families.js';
+import type { Field } from './prepare.js';
+import { Referee, readLines, type Line } from './referee.js';
+import { NativeSolver, type Hands } from './native.js';
+import type { Setup } from './setup.js';
+import { PLAIN, difference, slotValue, star, type Mean, type Runs } from './run.js';
+import { SETTINGS, type Objective, type Study } from './study.js';
+
+/**
+ * The runs every study has, in the order they are most use in. Each can be made by itself; `scale` makes them all smaller (a
+ * first look at a new deck) or larger.
+ */
+
+/** How often some opponent has a creature by one's second turn, from each seat (pods.ts); and over all. */
+const CREATURE = [0.86, 0.93, 0.96, 0.98], ANY_SEAT = 0.93;
+
+/** The other plans as questions: each by itself, and the star or any lasting one. */
+export function plans(study: Study): Objective[] {
+  const backups = (study.backups ?? []).filter((b) => b.cards.some((c) => study.main.includes(c)));
+  const id = (label: string): string => ({ Necropotence: 'necro', 'Rhystic Study': 'rhystic', 'Mystic Remora': 'remora' })[label] ?? label;
+  // (Mystic Remora is there for the others' first turns.)
+  const each = backups.map((b): Objective => ({ id: id(b.label), label: b.label, goals: [b.label], lastTurn: b.label === 'Mystic Remora' ? 1 : study.turns, layers: 0 }));
+  return [star('t1', 0, study.turns - 1), ...each, { id: 'something', label: 'any of these', goals: ['star', ...backups.filter((b) => b.label !== 'Mystic Remora').map((b) => b.label)], lastTurn: study.turns, layers: 0 }];
+}
+
+/** Other plans none of whose cards are in the list. */
+export const missing = (study: Study): NonNullable<Study['backups']> => (study.backups ?? []).filter((b) => !b.cards.some((c) => study.main.includes(c)));
+
+/** Lines the engine played again: how many went through, how many weren't tried (and why), which didn't. */
+export interface Refereed { lines: number; through: number; left: Record<string, number>; lost: string[] }
+
+/** A slot whose card does nothing early: other cards are tried in it. */
+export function idleSlots(runs: Runs): [number, number] {
+  const { study, all } = runs.setup;
+  const idle = study.main.map((c, i) => ({ i, s: all.sheets.find((x) => x.name === c)! })).filter(({ s }) => ['blank', 'outlet'].includes(s.kind) && !s.protect && !s.blue && s.name !== study.star);
+  const first = study.main.indexOf('Firestorm') >= 0 ? study.main.indexOf('Firestorm') : idle[0]!.i;
+  return [first, idle.find(({ i, s }) => i !== first && s.types === 2)?.i ?? idle.find(({ i }) => i !== first)!.i];
+}
+
+export type Job = 'base' | 'strength' | 'parts' | 'plans' | 'pods' | 'games' | 'referee' | 'odd' | 'library' | 'pairs' | 'podsizes' | 'podcards' | 'threats' | 'swaps' | 'newtables' | 'checks';
+export const JOBS: readonly Job[] = ['base', 'plans', 'strength', 'pods', 'parts', 'games', 'referee', 'odd', 'library', 'podcards', 'threats', 'swaps', 'newtables', 'pairs', 'podsizes', 'checks'];
+
+export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) => void = () => undefined): Promise<void> {
+  const { study, pods } = runs.setup;
+  const n = (x: number): number => Math.max(20, Math.round(x * scale));
+  const [slot, second] = idleSlots(runs);
+  const tables = pods.map((p, i) => star(p.name, 0, study.turns, i));
+  const others = study.main.filter((c) => c !== study.star && c !== study.main[slot]);
+  const every = [...others, study.star, study.main[slot]!, ...(study.candidates ?? [])];
+  switch (job) {
+    case 'base': await sizes(runs, 'base', [...PLAIN, ...plans(study)], study.main, n(4000)); return;
+    case 'plans':
+      // Other plans the list doesn't have, but could: with the card in the idle slot.
+      for (const b of missing(study)) await sizes(runs, `plans/${b.label.replace(/[^A-Za-z]+/g, '-')}-`, [star('any', 0, study.turns), { id: b.label, label: b.label, goals: [b.label], lastTurn: study.turns, layers: 0 }], runs.at(slot, b.cards[0]!), n(2000));
+      return;
+    case 'strength': await runs.strength('strength', every, PLAIN, { count: n(500), slot }); return;
+    case 'parts':
+      await runs.make('parts', async () => { const r = await runs.solver(study.main, PLAIN).parts({ count: n(1000), draws: 1, creature: ANY_SEAT }); return { count: r.count, cards: [...r.cards], values: [...r.values].map((v) => Math.round(v * 1e4) / 1e4) }; });
+      return;
+    case 'games': for (const o of [0, 1]) await runs.make(`games-${o}`, async () => runs.solver(study.main, PLAIN).games({ count: n(4000), objective: o, creature: ANY_SEAT, first: 30000 })); return;
+    case 'referee': {
+      // The lines that got there, played again by the engine, each protection against an answer it is meant to beat.
+      const { model } = runs.setup.config(study.main, PLAIN);
+      for (const o of [0, 1]) await runs.make(`referee-${o}`, async () => {
+        const lines = readLines(runs.read<string>(`games-${o}`)).filter((l) => l.value > 0).slice(0, n(1200));
+        const out: Refereed = { lines: lines.length, through: 0, left: {}, lost: [] };
+        for (const l of lines) {
+          const r = new Referee(runs.setup.find, model, runs.setup.prepared.answers).replay(l, 900);
+          if (r.ok) out.through++;
+          else if (r.why.startsWith('not replayed')) out.left[r.why.slice(14)] = (out.left[r.why.slice(14)] ?? 0) + 1;
+          else out.lost.push(`${l.hand}: ${r.why}`);
+        }
+        return out;
+      });
+      return;
+    }
+    case 'library': {
+      // Cards that are looked for do something from the library too: what that is, for those a line in fifty turns to.
+      const { model } = runs.setup.config(study.main, PLAIN);
+      const looked = [0, 1].map((o) => families(readLines(runs.read<string>(`games-${o}`)), model).looked);
+      await runs.library('library', others.filter((c) => looked.some((l) => (l[c] ?? 0) >= 0.02)), PLAIN, { count: n(3000), slot });
+      return;
+    }
+    case 'odd': await runs.make('odd', () => oddLines(runs)); return;
+    case 'pods': for (const seat of [0, 1, 2, 3]) await runs.hands(`pods7-${seat}`, tables, { count: n(4000), size: 7, seat, creature: CREATURE[seat]! }); return;
+    case 'podsizes': for (const seat of [0, 1, 2, 3]) for (const size of [6, 5, 4]) await runs.hands(`pods${size}-${seat}`, tables, { count: n(800), size, draws: 2, seat, creature: CREATURE[seat]!, settings: { ...SETTINGS, picks: 6, onePart: true } }); return;
+    case 'podcards': await runs.strength('podcards', runs.setup.all.protections, tables, { count: n(1000), slot, seat: 1 }); return;
+    case 'threats': await threats(runs, n(2500)); return;
+    case 'pairs': {
+      const s = await runs.strength('strength', every, PLAIN, { count: n(500), slot });
+      const best = [...others].sort((a, b) => s[b]!.mean[1]! - s[a]!.mean[1]!);
+      // One of each sort of card that plays the same (a fetch land stands for all of them).
+      const model = runs.setup.all, seen = new Set<string>();
+      const apart = best.filter((c) => { const x = model.sheets.find((y) => y.name === c)!; const key = x.kind === 'fetch' ? 'fetch' : x.kind === 'land' && !x.alt && x.n === 1 ? 'land' : c; return !seen.has(key) && Boolean(seen.add(key)); });
+      await runs.pairs('pairs', apart.slice(0, 24), PLAIN, { count: n(250), slots: [slot, second] });
+      return;
+    }
+    case 'swaps': await swaps(runs, n(4000), say); return;
+    case 'newtables': for (const id of ['one', 'two']) await runs.hands(`swaps/${id}-tables`, tables, { count: n(4000), size: 7, seat: 1, creature: CREATURE[1]!, main: runs.read<Swap>(`swaps/${id}`).main }); return;
+    case 'checks':
+      // (The same hands and the same draws as in the odds, so that only what is asked about differs.)
+      await runs.hands('notricks7', PLAIN, { count: n(4000), size: 7, draws: 12, salt: 1, settings: { ...SETTINGS, tricks: false } });
+      await runs.hands('jeska4', PLAIN, { count: n(2000), size: 7, draws: 12, salt: 1, settings: { ...SETTINGS, jeska: 4 } });
+      await runs.hands('nocreature', PLAIN, { count: n(2000), size: 7, draws: 12, salt: 1, creature: 0 });
+      return;
+  }
+}
+
+/** What stops the star most: for the answers met most often in the field, how often one is there, and what it would be worth if nobody had it. */
+export interface Threat { card: string; met: number; cost: number; error: number }
+async function threats(runs: Runs, count: number): Promise<void> {
+  const { setup } = runs, { study } = setup, seat = 1, question = [star('field', 0, study.turns, 0)];
+  const ask = { count, draws: 2, seat, creature: CREATURE[seat]! };
+  const played = (s: Setup): Promise<Hands> => new NativeSolver(s.config(study.main, question, seat).config, 1).hands(ask);
+  const often = Object.entries(setup.seat(seat).facts.find((f) => f.pod === 'field')!.met).slice(0, 12);
+  let there: Promise<Hands> | undefined;
+  for (const [card, met] of often) await runs.make(`threats/${card.replace(/[^A-Za-z]+/g, '-')}`, async (): Promise<Threat> => {
+    const d = difference(await played(setup.but({ without: card })), await (there ??= played(setup)));
+    return { card, met, cost: d.mean[0]!, error: d.error[0]! };
+  });
+  // How much hangs on how often they leave mana open for an answer: never, and always.
+  for (const hold of [0, 1]) await runs.make(`threats/hold-${hold}`, async () => difference(await played(setup.but({ hold })), await (there ??= played(setup))));
+  await runs.make('threats', () => Promise.resolve(often.map(([card]) => runs.read<Threat>(`threats/${card.replace(/[^A-Za-z]+/g, '-')}`)).sort((a, b) => b.cost - a.cost)));
+}
+
+/**
+ * Hands of every size, for the odds with mulligans. What is kept is decided by what a hand is worth, so each is worked out over
+ * more draws than an average alone would need: judged on two, a hand is kept for the luck of those two. The draws are others
+ * than in the runs against the tables (`salt`), which go by the same hands.
+ */
+async function sizes(runs: Runs, name: string, objectives: Objective[], main: readonly string[], count: number): Promise<void> {
+  for (const [size, share, draws] of [[7, 1, 12], [6, 0.5, 12], [5, 0.4, 12], [4, 0.4, 6]] as const) await runs.hands(`${name}${size}`, objectives, { count: Math.max(20, Math.round(count * share)), size, draws, main, salt: 1 });
+}
+
+/**
+ * Lines that turn on answering or bouncing one's own cards: for each way of doing it, the game in which it is worth most — what
+ * the hand is worth with it, and without.
+ */
+export interface Odd { kind: string; share: number; hand: string[]; first: string; with: number; without: number; moves: Line['moves'] }
+async function oddLines(runs: Runs): Promise<Odd[]> {
+  const { study } = runs.setup;
+  const { model } = runs.setup.config(study.main, PLAIN);
+  const kindOf = (l: Line): string | undefined => {
+    const m = l.moves.find((x) => x.op === 'daze' || x.op === 'trick' || x.op === 'chain');
+    return m && (m.op === 'chain' ? 'Chain of Vapor on your own rocks' : `${model.sheets[m.a]!.name} on your own spell`);
+  };
+  const lines = [0, 1].flatMap((o) => readLines(runs.read<string>(`games-${o}`)).map((l) => ({ l, o }))).filter(({ l }) => l.value > 0.99);
+  const by = new Map<string, { l: Line; o: number }[]>();
+  for (const x of lines) { const k = kindOf(x.l); if (k) (by.get(k) ?? by.set(k, []).get(k)!).push(x); }
+  const out: Odd[] = [];
+  for (const [kind, all] of by) {
+    let best: Odd | null = null;
+    for (const { l, o } of all.slice(0, 40)) {
+      const ask = { first: l.hand, count: 1, draws: 0, creature: ANY_SEAT };
+      const [a, b] = [await runs.solver(study.main, PLAIN).hands(ask), await runs.solver(study.main, PLAIN, -1, { ...SETTINGS, tricks: false }).hands(ask)];
+      const x: Odd = { kind, share: all.length / lines.length, hand: l.order.slice(0, 7).map((c) => study.main[c]!), first: study.main[l.order[7]!]!, with: a.values[o]!, without: b.values[o]!, moves: l.moves };
+      if (!best || x.with - x.without > best.with - best.without) best = x;
+    }
+    if (best) out.push(best);
+  }
+  return out.sort((a, b) => b.share - a.share);
+}
+
+/** A list found for one question, and how it does against the list as it is on the same hands. */
+export interface Swap extends Mean { main: string[]; out: string[]; in: string[] }
+
+/** The list with these cards for those. */
+export function traded(main: readonly string[], out: readonly string[], into: readonly string[]): string[] {
+  const at = new Map(out.map((c, i) => [c, into[i]!]));
+  return main.map((c) => at.get(c) ?? c);
+}
+
+/**
+ * The best package for one layer and for two: the slots that do least for it given to the cards that would do most, more and
+ * more of them, each package counted whole. Then a second look: cards are weighed again in the list that came out best, and
+ * what no longer pulls its weight goes back.
+ */
+export async function swaps(runs: Runs, hands: number, say: (text: string) => void): Promise<void> {
+  const { study } = runs.setup, size = study.main.length;
+  const [slot, second] = idleSlots(runs);
+  const strength = await runs.strength('strength', [...study.main.filter((c) => c !== study.star && c !== study.main[slot]), study.star, study.main[slot]!, ...(study.candidates ?? [])], PLAIN, { count: 500, slot });
+  const fixed = new Set([study.star, ...(study.keep ?? [])]), never = new Set(study.not ?? []);
+  let asItIs: Promise<Hands> | undefined;
+  const count = (name: string, main: string[]): Promise<Swap> => runs.make(`swaps/${name}`, async () => {
+    const ask = { count: hands, draws: 2, creature: ANY_SEAT, first: 100000 };
+    const [a, b] = [await (asItIs ??= runs.solver(study.main, PLAIN).hands(ask)), await runs.solver(main, PLAIN).hands(ask)];
+    return { main, out: study.main.filter((c) => !main.includes(c)), in: main.filter((c) => !study.main.includes(c)), ...difference(b, a) };
+  });
+  const known: Swap[] = [];
+  for (const [o, id] of [[1, 'one'], [2, 'two']] as const) {
+    const value = (c: string): number => slotValue(c, strength[c]!, undefined, size).slot[o]!;
+    const cuts = study.main.filter((c) => !fixed.has(c)).sort((a, b) => value(a) - value(b));
+    const adds = (study.candidates ?? []).filter((c) => !never.has(c)).sort((a, b) => value(b) - value(a));
+    // (What did well for the question before may do better here than what looks good for this one card by card.)
+    let best = known.reduce<Swap | null>((x, y) => (!x || y.mean[o]! > x.mean[o]! ? y : x), null);
+    for (const k of [4, 8, 12, 16, 20]) {
+      if (!adds[k - 1] || value(adds[k - 1]!) <= value(cuts[k - 1]!)) break;
+      const r = await count(`${id}-${k}`, traded(study.main, cuts.slice(0, k), adds.slice(0, k)));
+      known.push(r);
+      say(`${id}, ${k} swaps: ${r.mean.map((m) => (100 * m).toFixed(1)).join(' / ')} (±${(100 * r.error[o]!).toFixed(1)})`);
+      if (!best || r.mean[o]! > best.mean[o]!) best = r;
+      else if (r.mean[o]! < best.mean[o]! - 2 * r.error[o]!) break;
+    }
+    if (!best) continue;
+    // A second look, in the list that came out best: what came in, what is next in line on either side, weighed again there.
+    for (let look = 0; look < 2; look++) {
+      const now: Swap = best;
+      const next = adds.filter((c) => !now.main.includes(c)).slice(0, 10), gone = now.out.filter((c) => !next.includes(c)).slice(-6), weak = cuts.filter((c) => now.main.includes(c)).slice(0, 10);
+      const again = await runs.strength(`swaps/${id}-weigh-${look}`, [...now.in, ...weak, ...gone, ...next], PLAIN, { count: Math.round(hands / 6), slot: second, main: now.main, first: 200000 });
+      const worth = (c: string): number => slotValue(c, again[c]!, undefined, size).slot[o]!;
+      const inside = [...now.in, ...weak].sort((a, b) => worth(a) - worth(b)), outside = [...gone, ...next].sort((a, b) => worth(b) - worth(a));
+      let k = 0;
+      while (k < 4 && worth(outside[k]!) > worth(inside[k]!) + 0.0005) k++;
+      if (!k) break;
+      const r = await count(`${id}-look-${look}`, traded(now.main, inside.slice(0, k), outside.slice(0, k)));
+      known.push(r);
+      say(`${id}, look ${look + 1}: ${outside.slice(0, k).join(', ')} for ${inside.slice(0, k).join(', ')}: ${r.mean.map((m) => (100 * m).toFixed(1)).join(' / ')}`);
+      if (r.mean[o]! <= now.mean[o]!) break;
+      best = r;
+    }
+    const found: Swap = best;
+    await runs.make(`swaps/${id}`, () => Promise.resolve(found));
+    await sizes(runs, `swaps/${id}-size`, PLAIN, found.main, Math.round(hands * 0.75));
+  }
+}
+
+/** For a look at the pods from outside: which lists each is made of. */
+export const listsOf = (from: Field[][]): string[] => [...new Set(from.flat().map((d) => d.name))];

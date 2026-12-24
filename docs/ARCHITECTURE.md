@@ -117,6 +117,7 @@ A card is graded fully automatic when every line was read **and** playing it sho
 - **Loops** (`loops.ts`, CR 732): what was gone through twice can be repeated a number of times. The engine plays it out.
 - `apps/server` keeps each room in a file, written before anyone is told, and runs games in threads that can be replaced ([README](../apps/server/README.md)).
 - `packages/sim` plays agents against each other and looks for lines ([README](../packages/sim/README.md)). Its search copies states by the thousand, so cards that lie still are frozen and shared between copies; whatever does move one gets a state with cards of its own first.
+- `packages/lab` counts a deck's first turns ([README](../packages/lab/README.md)). The engine is too thorough to play a hand's every line against every draw, a hundred thousand hands over; so a small solver in C does that with a *sheet* for each card — what it is for in the first turns, read from the same compiled text — and the engine keeps it honest from both sides: beforehand it says which card stops which spell and which protection beats that (`judge.ts`), afterwards it plays the solver's lines again, card by card (`referee.ts`). A line that doesn't go through is a mistake in a sheet or in the solver: that is how it came out that Rain of Filth gives nothing to a land played after it (CR 611.2c).
 
 ## Milestones
 

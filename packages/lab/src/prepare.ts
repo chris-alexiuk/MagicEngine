@@ -1,6 +1,6 @@
 import type { CardDef } from '@mtg/schema';
 import { Judge, type Key } from './judge.js';
-import { Reader, type Sheet } from './sheets.js';
+import { Reader, TYPE, type Sheet } from './sheets.js';
 import { shown, type Found, type Study } from './study.js';
 import { survey, type Survey } from './survey.js';
 
@@ -23,6 +23,7 @@ export function pieces(study: Study, find: (n: string) => CardDef | undefined, f
   const names = [...new Set([...study.main, ...(study.candidates ?? [])])];
   const sheets = names.map((n) => { const d = find(n); if (!d) throw new Error(`no card named ${n}`); return shown(reader, d, found[n]); });
   const backup = new Set((study.backups ?? []).flatMap((b) => b.cards));
+  for (const s of sheets) if (s.name === study.star && !(s.types & TYPE.Creature)) backup.add(s.name);
   const keys = sheets.filter((s) => s.goal || backup.has(s.name)).map((s): Key => ({ name: s.name, kind: backup.has(s.name) ? (s.types & 48 ? 'goalspell' : 'engine') : s.kind }));
   return { sheets, keys, protections: sheets.filter((s) => s.protect && s.kind !== 'board').map((s) => s.name) };
 }

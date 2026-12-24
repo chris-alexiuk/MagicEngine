@@ -18,9 +18,14 @@ export class Setup {
   private readonly tables = new Map<string, Dealt>();
   private share?: Record<string, Record<string, number>>;
 
-  constructor(dir: string, name: string, fieldFile: string, readonly find: (n: string) => CardDef | undefined, readonly samples = 1500, readonly hold = 0.5) {
+  /** `without`: a card that answers nothing here, for how much it matters that it does. */
+  constructor(private readonly dir: string, private readonly name: string, private readonly fieldFile: string, readonly find: (n: string) => CardDef | undefined, readonly samples = 1500, readonly hold = 0.5, without?: string) {
     this.study = JSON.parse(readFileSync(`${dir}/${name}.json`, 'utf8')) as Study;
     this.prepared = unpack(JSON.parse(readFileSync(`${dir}/${name}.survey.json`, 'utf8')) as Packed);
+    if (without) {
+      for (const a of Object.values(this.prepared.answers)) delete a[without];
+      for (const [k, h] of Object.entries(this.prepared.hate)) this.prepared.hate[k] = h.filter((c) => c !== without);
+    }
     this.field = (JSON.parse(readFileSync(fieldFile, 'utf8')) as { decks: Field[] }).decks;
     const mine: Field = { name: 'this list', commanders: this.study.commanders, main: Object.fromEntries(this.study.main.map((n) => [n, 1])), entries: 1 };
     this.mates = new Map([...this.field, mine].map((d) => [d.name, new Seatmate(d, find, this.prepared)]));
@@ -28,6 +33,9 @@ export class Setup {
     ({ pods: this.pods, kinds: this.kinds } = podsOf(this.field, this.mates, keys, mine));
     this.all = new Model({ ...this.study, main: [...new Set([...this.study.main, ...(this.study.candidates ?? [])])] }, find, [], SETTINGS, this.prepared.found);
   }
+
+  /** The same tables, dealt the same, if nobody could answer with this card, or if they left mana open more or less often. */
+  but(q: { without?: string; hold?: number }): Setup { return new Setup(this.dir, this.name, this.fieldFile, this.find, this.samples, q.hold ?? this.hold, q.without); }
 
   private board(sheets: readonly Sheet[]): Record<string, 'free' | 'tax'> {
     return Object.fromEntries(sheets.filter((s) => s.protect & PROTECT.board).map((s) => [s.name, s.flags & 65536 ? 'free' : 'tax']));

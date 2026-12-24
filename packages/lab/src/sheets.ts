@@ -274,7 +274,7 @@ export class Reader {
     if (first?.type === 'opponents_may' && first.everyone && first.effects?.[0]?.then === 'battlefield' && first.effects[0].filter?.types?.includes('Creature')) return { kind: 'show', flags, goal: f.name, how: 'puts it from the hand onto the battlefield', tags: ['enabler'], useful: true };
 
     // Tokens.
-    const token = all.find((e) => e.type === 'create_token' && !e.who);
+    const token = all.find((e) => e.type === 'create_token' && (!e.who || e.who.ref === 'you'));
     if (token && typeof token.amount === 'number') {
       if (token.token?.name === 'Treasure') return { kind: 'treasure', n: token.amount, flags, how: `${token.amount} Treasure`, tags: ['mana', ...(token.amount > total(base.cost) ? ['fast mana'] : [])], useful: token.amount > total(base.cost) };
       if (token.token?.types?.includes('Creature') && !total(base.cost)) return { kind: 'token', n: token.amount, flags, how: 'a creature for nothing', tags: ['creature'], useful: true };

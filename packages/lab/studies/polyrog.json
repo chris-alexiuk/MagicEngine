@@ -42,7 +42,17 @@
     }
   ],
   "keep": [
-    "Griselbrand"
+    "Griselbrand",
+    "Underworld Breach",
+    "Brain Freeze",
+    "Lion's Eye Diamond",
+    "Aetherflux Reservoir",
+    "Borne Upon a Wind",
+    "Burnt Offering",
+    "Final Fortune",
+    "Necropotence",
+    "Rhystic Study",
+    "Mystic Remora"
   ],
   "candidates": [
     "Ad Nauseam",
@@ -214,5 +224,39 @@
     "Watery Grave",
     "Wooded Foothills"
   ],
-  "considering": "the cards of the list's own maybe-board, and others of these colours that do one of the jobs"
+  "considering": "the cards of the list's own maybe-board, and others of these colours that do one of the jobs",
+  "not": [
+    "Scheming Symmetry",
+    "Windfall",
+    "Timetwister",
+    "Wheel of Fortune"
+  ],
+  "byline": "Sam Black’s Poly Rog Si list of 22 December 2026: Rograkh, Silas Renn, and every way to put Griselbrand onto the battlefield early.",
+  "show": [
+    "Transmogrify",
+    "Jeska's Will",
+    "Daze",
+    "Rhystic Study",
+    "Command Tower",
+    "City of Traitors",
+    "Marsh Flats"
+  ],
+  "title": "Griselbrand by turn two",
+  "words": {
+    "he": "he",
+    "him": "him",
+    "his": "his"
+  },
+  "swapNotes": [
+    "Never cut here: the cards that win once he is there (Underworld Breach, Brain Freeze, Lion's Eye Diamond, Aetherflux Reservoir, Borne Upon a Wind, Burnt Offering, Final Fortune) and the other plans (Necropotence, Rhystic Study, Mystic Remora).",
+    "Never brought in: Scheming Symmetry would rank among the best, but an opponent tutors too; Windfall, Timetwister and Wheel of Fortune fill three other hands."
+  ],
+  "leaves": [
+    "Opponents answer the key spell, not a tutor or a ritual on the way to it.",
+    "Cards that only slow you down (Deafening Silence, Drannith Magistrate, Collector Ouphe) aren't counted. By your second turn one is out at about 2 tables in 100.",
+    "An extra turn from Final Fortune is your third turn, so it doesn't count."
+  ],
+  "checks": [
+    "The search is cut short where that hardly matters. On 400 hands counted without any limit it was off by a tenth of a point."
+  ]
 }

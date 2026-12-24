@@ -13,3 +13,8 @@ export * from './native.js';
 export * from './referee.js';
 export * from './setup.js';
 export * from './run.js';
+export * from './analysis.js';
+export * from './families.js';
+export * from './suite.js';
+export * from './report.js';
+export * from './page.js';

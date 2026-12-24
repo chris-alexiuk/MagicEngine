@@ -37,6 +37,7 @@ typedef int32_t i32;
 
 /* ---- small things ------------------------------------------------------------------------------------------------ */
 #ifdef __wasm__
+typedef unsigned long size_t;
 void *memcpy(void *d, const void *s, unsigned long n) { u8 *a = d; const u8 *b = s; while (n--) *a++ = *b++; return d; }
 int memcmp(const void *x, const void *y, unsigned long n) { const u8 *a = x, *b = y; for (; n--; a++, b++) if (*a != *b) return *a - *b; return 0; }
 void *memset(void *d, int v, unsigned long n) { u8 *a = d; while (n--) *a++ = (u8)v; return d; }
@@ -1102,6 +1103,7 @@ static int QUICK;  /* only a glance: turns to come without the card they would b
 static int NEST;   /* how many things left to chance the search is inside of, before the last turn */
 static int DEEP;   /* the same, on the last turn */
 
+static int ONEPART; /* in a mulligan the same cards are kept for every question: the best ones for the main one */
 static int PICKS = 10; /* first draws each part of a hand is compared on in a mulligan */
 static int GLANCE; /* only a comparison: everything left to chance in few ways */
 static inline int late(void) { return GLANCE || nodes > SOFT; }
@@ -1134,31 +1136,40 @@ static void deal(State *t, int n, Set *into, int i) {
 }
 
 /* the average over the next card: every kind of card there is, or some cards (samples) */
+static float HALF[MAXO]; /* and over the first half of the samples: whoever judges a hand by one half and counts it by the other has seen nothing in advance */
+static int FIRST; /* the game's first draw: the limits of the search are for each card of it, however many are tried */
 static void overDraws(const State *t, int samples, float *v) {
+  int top = FIRST;
+  long sum = 0;
+  FIRST = 0;
   Set l = drawable(t);
-  int n = count(&l);
-  float w[MAXO], base[MAXO];
-  for (int o = 0; o < NO; o++) v[o] = 0;
-  if (!n) return;
+  int n = count(&l), half = samples / 2;
+  float w[MAXO], base[MAXO], h[MAXO];
+  for (int o = 0; o < NO; o++) v[o] = h[o] = 0;
+  if (!n) { memcpy(HALF, h, sizeof h); return; }
   if (samples && n > samples) {
     /* so many different cards, first in an order of their own */
     for (int k = 0, i = 0; k < NC && i < samples; k++) {
       int c = ORDER[ORDERS - 1][k];
       if (!has(&l, c)) continue;
       i++;
+      if (top) sum += nodes, nodes = 0;
       State u = *t;
       draw(&u, c);
       goOn(&u, w);
-      for (int o = 0; o < NO; o++) v[o] += w[o] / (float)samples;
+      for (int o = 0; o < NO; o++) { v[o] += w[o] / (float)samples; if (i <= half) h[o] += w[o] / (float)half; }
     }
+    if (top) nodes += sum;
+    memcpy(HALF, half ? h : v, sizeof(float) * (size_t)NO);
     return;
   }
   /* what comes of it without the card: no card makes it worse, but for the star itself */
   { State u = *t; goOn(&u, base); }
-  if (QUICK) { memcpy(v, base, sizeof(float) * (size_t)NO); return; }
+  if (QUICK) { memcpy(v, base, sizeof(float) * (size_t)NO); memcpy(HALF, v, sizeof(float) * (size_t)NO); return; }
   u8 first[MAXC]; u8 many[MAXC] = {0};
   EACH(c, l) { int k = S[c].cls; if (!many[k]) first[k] = (u8)c; many[k]++; }
   for (int k = 0; k < NCLS; k++) if (many[k]) {
+    if (top) sum += nodes, nodes = 0;
     State u = *t;
     int c = first[k];
     draw(&u, c);
@@ -1167,6 +1178,8 @@ static void overDraws(const State *t, int samples, float *v) {
     turnOf(&u, w, c == GRIS ? 0 : base);
     for (int o = 0; o < NO; o++) v[o] += w[o] * (float)many[k] / (float)n;
   }
+  if (top) nodes += sum;
+  memcpy(HALF, v, sizeof(float) * (size_t)NO);
 }
 
 #define BETTER for (int o_ = 0; o_ < NO; o_++) if (w[o_] > v[o_]) v[o_] = w[o_]
@@ -1675,7 +1688,10 @@ static void opening(const u8 *cards, int n, int nd, u64 seed, float *out) {
   forget();
   nodes = 0; TU = 0; nLater = 0; WAY.n = 0; NEST = 0; DEEP = 0; nRacer = nRun = 0;
   orders(seed);
+  FIRST = 1;
   overDraws(&s, nd, out);
+  float half[MAXO];
+  memcpy(half, HALF, sizeof half);
   /* Gemstone Caverns: on the battlefield before the game, for a card from the hand: which one is seen at a glance */
   if (!STARTING) EACH(c, s.H) if (S[c].flags & F_LUCK) {
     u8 done[MAXC] = {0};
@@ -1693,23 +1709,25 @@ static void opening(const u8 *cards, int n, int nd, u64 seed, float *out) {
       float v[MAXO];
       del(&t.H, c); add(&t.U, c); del(&t.H, x); t.fl |= FL_LUCK;
       QUICK = quick || !pass;
+      FIRST = 1;
       overDraws(&t, nd, v);
       QUICK = quick;
       for (int o = 0; o < NO; o++) {
         if (!pass && v[o] > top[o] + 1e-6f) top[o] = v[o], which[o] = x;
-        if ((pass || quick) && v[o] > out[o]) out[o] = v[o];
+        if ((pass || quick) && v[o] > out[o]) out[o] = v[o], half[o] = HALF[o];
       }
     }
   }
+  memcpy(HALF, half, sizeof half);
 }
 
 /* seven cards seen, n kept, the rest on the bottom (CR 103.5): the best n for each question, compared at a glance over draws of their own, then judged properly */
 static void keepBest(const u8 *seven, int n, int nd, u64 seed, int main, float *out, u8 *kept) {
   if (n == 7) { memset(&BOTTOM, 0, sizeof BOTTOM); opening(seven, 7, nd, seed, out); if (kept) memcpy(kept, seven, 7); return; }
-  float best[MAXO], v[MAXO];
+  float best[MAXO], v[MAXO], half[MAXO];
   int which[MAXO];
   long all = 0;
-  for (int o = 0; o < NO; o++) best[o] = -1, which[o] = 0, out[o] = 0;
+  for (int o = 0; o < NO; o++) best[o] = -1, which[o] = 0, out[o] = half[o] = 0;
   GLANCE = 1;
   for (int m = 0; m < 128; m++) {
     if (__builtin_popcount((unsigned)m) != n) continue;
@@ -1722,6 +1740,7 @@ static void keepBest(const u8 *seven, int n, int nd, u64 seed, int main, float *
   }
   GLANCE = 0;
   u8 done[128] = {0};
+  if (ONEPART) for (int o = 0; o < NO; o++) which[o] = which[main], best[o] = 0;
   for (int o = 0; o < NO; o++) {
     int m = which[o];
     if (best[o] <= 0 && o != main) continue;
@@ -1732,10 +1751,11 @@ static void keepBest(const u8 *seven, int n, int nd, u64 seed, int main, float *
     for (int i = 0; i < 7; i++) if (m >> i & 1) k[j++] = seven[i]; else add(&BOTTOM, seven[i]);
     opening(k, n, nd, seed, v);
     all += nodes;
-    for (int p = 0; p < NO; p++) if (which[p] == m) out[p] = v[p];
+    for (int p = 0; p < NO; p++) if (which[p] == m) out[p] = v[p], half[p] = HALF[p];
     if (which[main] == m && kept) memcpy(kept, k, (size_t)n);
   }
   nodes = all;
+  memcpy(HALF, half, sizeof(float) * (size_t)NO);
   memset(&BOTTOM, 0, sizeof BOTTOM);
 }
 
@@ -1850,7 +1870,11 @@ static void newTurnTold(State *s, int obj, Told *t) {
 }
 
 /* ---- the sheets come in ---------------------------------------------------------------------------------------------------- */
+#ifdef __wasm__
+#define INMAX (1 << 17)
+#else
 #define INMAX (1 << 22)
+#endif
 static i32 IN[INMAX];
 i32 *config(void) { return IN; }
 int load(void) {
@@ -1858,7 +1882,7 @@ int load(void) {
   NC = p[0]; GRIS = p[1]; NCMD = p[2]; HORIZON = p[3]; JESKA_N = p[4]; OPPCRE = p[5]; STARTING = p[6]; FEED = p[7]; NECRO_N = p[8];
   OPPMASK[1] = p[9]; OPPMASK[2] = p[10]; OPPMASK[3] = p[11];
   S_DRAW1 = p[12]; S_JESKA = p[13]; S_WHEEL = p[14]; S_NECRO = p[15]; S_PLACES = p[16]; BUDGET = p[17];
-  NO = p[18]; NCLS = p[19]; SOFT = p[20]; if (p[21]) PICKS = p[21];
+  NO = p[18]; NCLS = p[19]; SOFT = p[20]; if (p[21]) PICKS = p[21]; ONEPART = p[22];
   p += 32;
   for (int i = 0; i < 2; i++, p += 8) { CMD[i].g = p[0]; for (int c = 0; c < NCOL; c++) CMD[i].p[c] = p[1 + c]; CMDCOL[i] = p[1 + NCOL]; CMDUSE[i] = p[2 + NCOL]; CMDMV[i] = p[3 + NCOL]; }
   for (int o = 0; o < NO; o++, p += 6) O[o] = (Objective){(u32)p[0], p[1], p[2], p[3], (float)p[4] / 1000.0f};

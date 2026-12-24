@@ -24,7 +24,8 @@
     "fuzz": "pnpm --filter @mtg/engine fuzz -- ../../apps/web/public/cards.json.gz",
     "cards:check": "pnpm --filter @mtg/engine sandbox -- ../../apps/web/public/cards.json.gz",
     "demo": "pnpm --filter @mtg/engine demo -- ../../apps/web/public/cards.json.gz ../../.cache/replay.json && node tools/replay/build.cjs tools/replay/template.html .cache/replay.json docs/rules/rules.json .cache/replay.html",
-    "sim": "pnpm --silent --filter @mtg/sim build && node packages/sim/dist/sim.mjs"
+    "sim": "pnpm --silent --filter @mtg/sim build && node packages/sim/dist/sim.mjs",
+    "lab": "pnpm --silent --filter @mtg/lab build && pnpm --silent --filter @mtg/lab lab"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

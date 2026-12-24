@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Judge, Model, Reader, Referee, readLines, shown, swapped, type Objective } from '../src/index.js';
+import { Judge, Model, Reader, Referee, families, readLines, shown, swapped, type Branch, type Objective } from '../src/index.js';
 import { find, prepared, study } from './cards.js';
 
 const reader = new Reader(['U', 'B', 'R']);
@@ -79,7 +79,7 @@ describe('the solver, and the engine as its referee', () => {
     writeFileSync(join(dir, 'config.bin'), new Uint8Array(c.buffer, c.byteOffset, c.byteLength));
     return execFileSync(join(dir, 'solver'), [join(dir, 'config.bin'), ...args.map(String)], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
   };
-  const values = (b: Buffer): number[][] => Array.from({ length: b.length / 28 }, (_, i) => [0, 1, 2].map((o) => b.readFloatLE(i * 28 + 16 + 4 * o)));
+  const values = (b: Buffer): number[][] => Array.from({ length: b.length / 40 }, (_, i) => [0, 1, 2].map((o) => b.readFloatLE(i * 40 + 16 + 4 * o)));
 
   it('more to ask for is never likelier; a card that does nothing never helps', () => {
     const all = values(run(model, 'hands', 0, 60, 7, 2, 0, -1, 800, -1));
@@ -95,5 +95,21 @@ describe('the solver, and the engine as its referee', () => {
     expect(lines.length).toBeGreaterThan(20);
     const lost = lines.map((l) => ({ l, r: new Referee(find, model, prepared.answers).replay(l) })).filter(({ r }) => !r.ok && !r.why.startsWith('not replayed'));
     expect(lost.map(({ l, r }) => `hand ${l.hand}: ${r.why}`)).toEqual([]);
+    // Sorted into families, each line is in one: the branches add up at every fork.
+    const { tree, reached } = families(lines, model);
+    const sum = (b: Branch[]): number => b.reduce((n, x) => n + x.share, 0);
+    expect(reached).toBe(1);
+    expect(sum(tree)).toBeCloseTo(1);
+    expect(tree[0]!.name).toBe('Rograkh becomes Griselbrand');
+    for (const b of tree) for (const c of b.branches) { expect(sum(b.branches)).toBeCloseTo(b.share); expect(sum(c.branches)).toBeCloseTo(c.share); }
   }, 240_000);
+
+  it('a hand one can count on one’s fingers: Rograkh, a Mox for red, Dark Ritual off a Badlands, Transmogrify', () => {
+    const hand = ['Badlands', 'Mox Amber', 'Dark Ritual', 'Transmogrify'];
+    const worth = (cards: string[]): number[] => { const b = run(model, 'value', ...cards.map((c) => study.main.indexOf(c))); return [0, 1, 2].map((o) => b.readFloatLE(4 * o)); };
+    expect(worth(hand)[0]).toBeGreaterThan(0.95); // all but the draw that is Griselbrand himself
+    expect(worth(hand)[1]).toBeLessThan(0.5);
+    expect(worth(['Badlands', 'Mox Amber', 'Dark Ritual'])[0]).toBeLessThan(0.6);
+    expect(worth([...hand, 'Pact of Negation'])[1]).toBeGreaterThan(0.95);
+  });
 });

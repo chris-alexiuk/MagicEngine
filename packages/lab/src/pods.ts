@@ -234,8 +234,8 @@ export interface Pod { name: string; /** The lists each of the three opponents i
 export interface Dealt {
   /** By pod and seat. */
   entries: Tables['entries'];
-  /** For each pod and seat: how often an opponent has a creature by my turn two, the fullest opposing hand then, and how many answers there are to the first key spell. */
-  facts: { pod: string; seat: number; creature: number; hand: number; answers: number; none: number }[];
+  /** For each pod and seat: how often an opponent has a creature by my turn two, the fullest opposing hand then, how many answers there are to the first key spell, and how often each of them is at the table (if it is the third spell of the turn: Mindbreak Trap is free then). */
+  facts: { pod: string; seat: number; creature: number; hand: number; answers: number; none: number; met: Record<string, number> }[];
 }
 
 /**
@@ -248,7 +248,7 @@ export function seated(pods: readonly Pod[], seat: number, mates: ReadonlyMap<st
   const facts: Dealt['facts'] = [];
   pods.forEach((pod, table) => {
     const rnd = dice(`${q.seed} ${pod.name} ${seat}`);
-    const sums = { creature: 0, hand: 0, answers: 0, none: 0 };
+    const sums = { creature: 0, hand: 0, answers: 0, none: 0 }, met: Record<string, number> = {};
     for (const turn of [1, 2]) {
       const lists = new Map<string, number[][]>();
       for (let i = 0; i < q.samples; i++) {
@@ -260,6 +260,7 @@ export function seated(pods: readonly Pod[], seat: number, mates: ReadonlyMap<st
           for (const storm of [0, 1] as const) {
             const all = at.flatMap((p) => answersOf(p, goal, storm === 1, prepared, q.mv?.[goal] ?? 4)).slice(0, 14);
             if (turn === 2 && storm === 0 && goal === goals.find((x) => x)) { sums.answers += all.length; sums.none += Number(!all.length); }
+            if (turn === 2 && storm === 1 && goal === goals.find((x) => x)) for (const n of new Set(all.map((a) => a.name))) met[n] = (met[n] ?? 0) + 1 / q.samples;
             const masks = all.map((a) => protections.reduce((m, p, j) => (a.beaten.includes(p) || (a.spell && board[p] === 'free' && a.free) || (a.spell && board[p] === 'tax' && a.spare < 3) ? m | (1 << j) : m), 0));
             const key = `${g} ${storm}`;
             (lists.get(key) ?? lists.set(key, []).get(key)!).push(masks);
@@ -268,7 +269,7 @@ export function seated(pods: readonly Pod[], seat: number, mates: ReadonlyMap<st
       }
       for (const [key, answers] of lists) { const [g, storm] = key.split(' ').map(Number) as [number, 0 | 1]; entries.push({ table, goal: g, turn, storm, live: 1, answers }); }
     }
-    facts.push({ pod: pod.name, seat, creature: sums.creature / q.samples, hand: sums.hand / q.samples, answers: sums.answers / q.samples, none: sums.none / q.samples });
+    facts.push({ pod: pod.name, seat, creature: sums.creature / q.samples, hand: sums.hand / q.samples, answers: sums.answers / q.samples, none: sums.none / q.samples, met: Object.fromEntries(Object.entries(met).sort((a, b) => b[1] - a[1])) });
   });
   return { entries, facts };
 }
