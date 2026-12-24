@@ -60,6 +60,8 @@ function isDestroyed(g: GameState, o: GameObject, events: GameEvent[], opts: { n
 /** CR 506.4: a permanent removed from combat stops being an attacking or blocking creature. */
 export function removeFromCombat(g: GameState, id: ObjectId): void {
   if (!g.combat) return;
+  const was = g.combat.attackers[id];
+  if (was) (g.combat.removed ??= {})[id] = { zcc: was.zcc, target: was.target };
   delete g.combat.attackers[id];
   delete g.combat.blockers[id];
   for (const a of Object.values(g.combat.attackers)) a.blockers = a.blockers.filter((b) => b.id !== id);

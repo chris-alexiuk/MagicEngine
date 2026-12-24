@@ -24,6 +24,7 @@ import {
   apply,
   choiceModes,
   choicePrompts,
+  cloneState,
   createGame,
   defaultChoiceAtX,
   forgetCards,
@@ -49,7 +50,7 @@ import { checkRules } from './rule-checks.js';
 // The cards the board is made of
 // ---------------------------------------------------------------------------
 
-function make(name: string, type_line: string, mana_cost = '', oracle_text = '', extra: Partial<ScryfallCard> = {}): CardDef {
+export function make(name: string, type_line: string, mana_cost = '', oracle_text = '', extra: Partial<ScryfallCard> = {}): CardDef {
   const symbols = [...mana_cost.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]!);
   const cmc = symbols.reduce((n, sym) => n + (/^\d+$/.test(sym) ? Number(sym) : 1), 0);
   const colors = [...new Set(`${mana_cost}${oracle_text}`.match(/[WUBRG](?=[^{}]*\})/g) ?? [])];
@@ -113,6 +114,8 @@ export const ME: PlayerId = 'p1';
 const P2: PlayerId = 'p2';
 const P3: PlayerId = 'p3';
 const SEATS: PlayerId[] = [ME, P2, P3];
+/** The other players, in turn order. */
+export const OTHERS: readonly PlayerId[] = [P2, P3];
 
 export type BoardName = 'main' | 'respond' | 'mine' | 'charging' | 'attacking' | 'aftermath' | 'attacked' | 'defending';
 
@@ -127,7 +130,7 @@ export interface Board {
 /** A copy of the state that can be changed freely (card definitions are shared: they never change). */
 export function copyOf(g: GameState): GameState {
   const { cards, ...rest } = g;
-  return { ...structuredClone(rest), cards: { ...cards } };
+  return { ...cloneState(rest), cards: { ...cards } } as GameState;
 }
 
 function must(g: GameState, action: Action): GameState {
@@ -546,6 +549,10 @@ interface Played {
   nothing: boolean;
   /** Not played: what the engine said to it. */
   refused?: string;
+  action?: Action;
+  start?: GameState;
+  /** How many of the events came with taking the action. */
+  own?: number;
 }
 
 const FLOOD = { W: 30, U: 30, B: 30, R: 30, G: 30, C: 30 };
@@ -761,7 +768,7 @@ function play(board: Board, start: GameState, self: string, action: Action, labe
   if (action.type === 'activate_mana') {
     if (!events.some((e) => e.type === 'mana_added')) notes.push(`${label}: adds no mana on this board`);
   } else if (stacked && run.outcome === 'resolved' && !arrived && !effects.length && !later && !asked) nothing = true;
-  return { run, issues, warnings, notes, end: g, events, self, nothing };
+  return { run, issues, warnings, notes, end: g, events, self, nothing, action, start, own };
 }
 
 /**
@@ -824,6 +831,21 @@ export interface CheckOptions {
   maxRuns?: number;
   /** Keep every event of every run (for looking at one card). */
   trace?: boolean;
+  /** Told of every play that counts, with the game before and after it (second-reader.ts). */
+  watch?: (play: Watched) => void;
+}
+
+export interface Watched {
+  label: string;
+  outcome: string;
+  action: Action;
+  /** The card's object. */
+  self: string;
+  /** Before the action was taken; and once everything it led to had resolved. */
+  start: GameState;
+  end: GameState;
+  /** What happened once it had been cast or activated: paying for it comes before. */
+  events: GameEvent[];
 }
 
 let tracing = false;
@@ -875,6 +897,7 @@ export function checkCard(card: CardDef, boards: Board[], opts: CheckOptions = {
       return;
     }
     runs.push(p.run);
+    if (opts.watch && p.end && p.start && p.action) opts.watch({ label: p.run.label, outcome: p.run.outcome, action: p.action, self: p.self, start: p.start, end: p.end, events: p.events.slice(p.own ?? 0) });
     issues.push(...p.issues);
   };
 

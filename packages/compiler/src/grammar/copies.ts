@@ -1,4 +1,4 @@
-import type { Color, CopyExcept, ObjectFilter } from '@mtg/schema';
+import type { Color, CopyExcept, ObjectFilter, Ref } from '@mtg/schema';
 import type { Binder } from './binder.js';
 import { parseFilter, parseKeywordList } from './nouns.js';
 import { COLOR_WORDS, SUPERTYPE_WORDS, subtypeOf, TYPE_NOUNS } from './words.js';
@@ -8,6 +8,9 @@ import { COLOR_WORDS, SUPERTYPE_WORDS, subtypeOf, TYPE_NOUNS } from './words.js'
  * "enter as a copy of any creature on the battlefield", and the exceptions that follow
  * ("except it isn't legendary", "except it's a 4/4 black Zombie", CR 707.9).
  */
+
+/** "a copy of that card", of what a trigger was about: the card it is now, not the creature it was as it died (Myrkul). */
+export const ofCard = (text: string, ref: Ref): { ofCard?: true } => (ref.ref === 'trigger_object' && /^(?:that|the exiled) card$/i.test(text) ? { ofCard: true } : {});
 
 /** Splits "it's white, it has no mana cost, and it's a Zombie …" into its parts (not inside quotes). */
 function exceptParts(text: string): string[] {

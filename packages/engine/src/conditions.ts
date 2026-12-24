@@ -1,7 +1,7 @@
 import type { AmountExpr, ConditionNode, ObjectFilter, Ref } from '@mtg/schema';
-import { chars, creatureTypesOf, matchesFilter, power, toughness } from './characteristics.js';
+import { attackOf, chars, chosenFor, creatureTypesOf, matchesFilter, power, toughness } from './characteristics.js';
 import type { EffectContext } from './registry.js';
-import { amountOf, refObjects, refPlayers } from './resolve.js';
+import { amountOf, bindFilter, howCast, refAsLast, refObjects, refPlayers } from './resolve.js';
 import type { GameEvent, GameObject, GameState, LKIStats, ObjectId, PlayerId } from './types.js';
 import { faceOf, livePlayers, manaValueOf, meldPartners, nameOf, notePlusCounters, pairedPartner, zoneList } from './zones.js';
 import { isRingBearer } from './ring.js';
@@ -121,13 +121,15 @@ const cmp = (v: number, c: ConditionNode) =>
 export function evalCondition(cond: ConditionNode, ctx: EffectContext): boolean {
   const { g, controller } = ctx;
   const source = ctx.source;
+  /** One object that has left, as it last existed on the battlefield. (Not a target: those are found or they aren't.) */
+  const asLeft = (of: Ref) => (of?.ref === 'self' || of?.ref === 'trigger_object' || of?.ref === 'attached' || of?.ref === 'chosen_object' ? refAsLast(ctx, of) : null);
   switch (cond.type) {
     case 'kicked':
       // CR 702.33d: the spell (or the permanent it became) was kicked.
-      return Boolean(source?.cast?.kicked);
+      return Boolean(howCast(ctx)?.kicked);
     // Ana Battlemage: "if it was kicked with its {2}{U} kicker" (CR 702.33c).
     case 'kicked_with':
-      return Boolean(source?.cast?.kickedWith?.includes(String(cond.cost)));
+      return Boolean(howCast(ctx)?.kickedWith?.includes(String(cond.cost)));
     // Necromancy: "If you cast it any time a sorcery couldn't have been cast" (CR 307.5).
     case 'most_of': {
       // Battle Angels of Tyr: more than each other player (still in the game, CR 800.4a).
@@ -139,12 +141,13 @@ export function evalCondition(cond: ConditionNode, ctx: EffectContext): boolean 
     }
     case 'chosen_word':
       // The Sieges: "• Khans — …" — while "Khans" is what was chosen as it entered (CR 614.12).
-      return source?.chosen?.word === cond.word;
+      return chosenFor(g, source)?.word === cond.word;
     case 'cast_off_sorcery_timing':
-      return Boolean(source?.cast?.offSorceryTiming && !source.cast.copy && source.cast.by === controller);
-    case 'cast_in_main_phase':
+    case 'cast_in_main_phase': {
       // Addendum: "If you cast this spell during your main phase" — a copy wasn't cast (CR 707.10).
-      return Boolean(source?.cast?.mainPhase && !source.cast.copy && source.cast.by === controller);
+      const how = howCast(ctx);
+      return Boolean((cond.type === 'cast_in_main_phase' ? how?.mainPhase : how?.offSorceryTiming) && !how!.copy && how!.by === controller);
+    }
     case 'arrived_since_upkeep': {
       // CR 702.30a: it came under your control after your previous upkeep began (or you've had none).
       const upkeeps = g.players[controller]?.upkeeps ?? [];
@@ -339,18 +342,10 @@ export function evalCondition(cond: ConditionNode, ctx: EffectContext): boolean 
       return cmp(amountOf(ctx, cond.amount), typeof cond.n === 'object' && cond.n ? { ...cond, n: amountOf(ctx, cond.n as AmountExpr) } : cond);
     case 'compare_stats': {
       // CR 702.100a (evolve): either stat greater.
-      const [a] = refObjects(ctx, cond.of as never);
-      const [b] = refObjects(ctx, cond.than as never);
-      if (!a || !b) return false;
       // Pelt Collector: "Whenever another creature you control … dies, if that creature's power is greater than this
-      // creature's" — the creature as it last existed (CR 603.10a).
-      const last = (o: typeof a) => (o.zone !== 'battlefield' ? g.lastKnown?.[o.id] : undefined);
-      const stat = (o: typeof a, k: string) => {
-        const l = last(o);
-        if (l && (l.zcc === o.zcc || l.zcc === o.zcc - 1)) return k === 'power' ? l.power : l.toughness;
-        return k === 'power' ? power(g, o) : toughness(g, o);
-      };
-      return (cond.stats as string[]).some((k) => stat(a, k) > stat(b, k));
+      // creature's" — the creature as it last existed (CR 603.10a); and one that has gone since it entered (CR 608.2h).
+      const stat = (of: unknown, k: string) => amountOf(ctx, { kind: 'stat', stat: k, of } as AmountExpr);
+      return (cond.stats as string[]).some((k) => stat(cond.of, k) > stat(cond.than, k));
     }
     case 'day_night':
       // CR 731: "if it's night"
@@ -375,21 +370,22 @@ export function evalCondition(cond: ConditionNode, ctx: EffectContext): boolean 
       return g.active === controller && (g.combat?.declaredPower ?? 0) >= Number(cond.n);
     case 'spent_colors': {
       // Wistfulness: "if {G}{G} was spent to cast it"; Mythos of Snapdax: "If {B}{R} was spent to cast this spell".
-      const spent = source?.cast?.spent ?? {};
+      const spent = howCast(ctx)?.spent ?? {};
       // Adamant: "at least three mana of the same color" — any one color.
       if (cond.anyColor !== undefined) return (['W', 'U', 'B', 'R', 'G'] as const).some((c) => (spent[c] ?? 0) >= Number(cond.anyColor));
       return Object.entries(cond.need as Record<string, number>).every(([c, n]) => (spent[c as 'W'] ?? 0) >= n);
     }
     case 'paid':
       // "if its evoke cost was paid" — the spell, or the permanent it became (CR 601.2f).
-      return Boolean(source?.cast?.paid?.includes(String(cond.cost))) !== Boolean(cond.not);
+      return Boolean(howCast(ctx)?.paid?.includes(String(cond.cost))) !== Boolean(cond.not);
     case 'cast_by_you': {
       // "if you cast it" — the spell or permanent itself, or what "it" names.
-      const o = cond.of ? refObjects(ctx, cond.of as never)[0] : source;
-      return !o?.cast?.copy && o?.cast !== undefined && (cond.anyone || o.cast.by === controller) && (!cond.fromHand || o.cast.from === 'hand') && (!cond.from || o.cast.from === cond.from);
+      const how = howCast(ctx, cond.of as Ref | undefined);
+      return how !== undefined && !how.copy && (cond.anyone || how.by === controller) && (!cond.fromHand || how.from === 'hand') && (!cond.from || how.from === cond.from);
     }
     case 'self_tapped':
-      return Boolean(source && source.zone === 'battlefield' && source.tapped === cond.tapped);
+      // Howling Mine, survival: gone, it is tapped or not as it last was.
+      return ((o) => Boolean(o && o.zone === 'battlefield' && o.tapped === cond.tapped))(source?.zone === 'battlefield' ? source : refAsLast(ctx, { ref: 'self' }));
     case 'your_turn': {
       // Tataru Taru: "if it isn't that player's turn" — whose turn it is, for another player.
       const whose = cond.who ? refPlayers(ctx, cond.who as Ref)[0] : controller;
@@ -399,11 +395,14 @@ export function evalCondition(cond: ConditionNode, ctx: EffectContext): boolean 
       // "three or more creatures are attacking": everyone's (who 'all').
       const players =
         cond.who === 'you' ? [controller] : cond.who === 'all' ? livePlayers(g) : livePlayers(g).filter((p) => p !== controller);
+      // Valakut: "at least five other Mountains" — than the one that entered.
+      const f = cond.filter as ObjectFilter;
+      const filter = f.otherThan ? bindFilter(ctx, f) : f;
       const counts = players.map(
         (p) =>
           g.zones.battlefield.filter((id) => {
             const o = g.objects[id]!;
-            return o.controller === p && matchesFilter(g, o, cond.filter as ObjectFilter, { controller: p, source: source ?? null });
+            return o.controller === p && matchesFilter(g, o, filter, { controller: p, source: source ?? null });
           }).length,
       );
       // "your opponents control" — all of theirs together.
@@ -426,8 +425,8 @@ export function evalCondition(cond: ConditionNode, ctx: EffectContext): boolean 
       // Cosmos Elixir: "if your life total is greater than your starting life total" (CR 103.4).
       // Scourge of the Throne: "if it's attacking the player with the most life or tied for most life" (CR 702.105a's test).
       if (cond.attackingMost) {
-        const a = source ? g.combat?.attackers[source.id] : undefined;
-        if (!a || a.zcc !== source!.zcc || a.target.kind !== 'player') return false;
+        const a = source ? attackOf(g, source.id, ctx.sourceZcc ?? source.zcc) : undefined;
+        if (a?.target.kind !== 'player') return false;
         const p = a.target.player;
         return livePlayers(g).every((q) => g.players[q]!.life <= g.players[p]!.life);
       }
@@ -534,7 +533,7 @@ export function evalCondition(cond: ConditionNode, ctx: EffectContext): boolean 
     // permanent counts once for each of its colors (with no colored permanents, all five are tied at zero).
     // Silumgar's Scorn: "or controlled a Dragon as you cast this spell" — recorded as it was cast.
     case 'controlled_at_cast':
-      return Boolean(source?.cast?.controlledAtCast?.some((t) => (cond.subtypes as string[]).includes(t)));
+      return Boolean(howCast(ctx)?.controlledAtCast?.some((t) => (cond.subtypes as string[]).includes(t)));
     case 'most_common_color': {
       const counts: Record<string, number> = { W: 0, U: 0, B: 0, R: 0, G: 0 };
       for (const id of g.zones.battlefield) for (const c of chars(g, g.objects[id]!).colors) if (c in counts) counts[c]!++;
@@ -573,7 +572,8 @@ export function evalCondition(cond: ConditionNode, ctx: EffectContext): boolean 
       return all.some((o) => o.controller === controller && manaValueOf(g, o) === most);
     }
     case 'unique_name': {
-      const [o] = refObjects(ctx, cond.of as Ref);
+      // (Guardian Project, once the creature has left: the name it last had, CR 608.2h.)
+      const o = refAsLast(ctx, cond.of as Ref);
       if (!o) return false;
       const name = nameOf(g, o);
       const others = [
@@ -705,7 +705,8 @@ export function evalCondition(cond: ConditionNode, ctx: EffectContext): boolean 
       // "if it had no -1/-1 counters on it" asks about the object as it last existed on the battlefield (CR 603.10a).
       const of = cond.of as { ref: string };
       const lki = of.ref === 'trigger_object' ? ctx.trigger?.lki : undefined;
-      const counters = lki?.counters ?? refObjects(ctx, cond.of as never)[0]?.counters ?? {};
+      // Archfiend of the Dross: "Then if it has no oil counters on it, you lose the game" — gone, it has those it last had.
+      const counters = lki?.counters ?? (refObjects(ctx, cond.of as never)[0] ?? asLeft(cond.of as Ref))?.counters ?? {};
       // No kind named: "a counter on it" — any kind.
       const n = cond.counter === undefined ? Object.values(counters).reduce((a, b) => a + b, 0) : (counters[String(cond.counter)] ?? 0);
       return cmp(n, cond);
@@ -730,7 +731,9 @@ export function evalCondition(cond: ConditionNode, ctx: EffectContext): boolean 
         const moved = card && (ctx.resolution?.moves ?? []).some((m) => m.id === card.id && m.to === 'hand' && card.zone === 'hand');
         return Boolean(moved && matchesFilter(g, card!, cond.filter as ObjectFilter, { controller, source: source ?? null, anyZone: true }));
       }
-      return Boolean(o && matchesFilter(g, o, cond.filter as ObjectFilter, { controller, source: source ?? null, anyZone: o.zone !== 'battlefield', ...(cond.was ? { lookBack: true } : {}) }));
+      // "If that creature entered this turn", "if this creature attacked this turn": gone, it still did (CR 608.2h).
+      const it = o ?? asLeft(cond.of as Ref);
+      return Boolean(it && matchesFilter(g, it, cond.filter as ObjectFilter, { controller, source: source ?? null, anyZone: it.zone !== 'battlefield', ...(cond.was ? { lookBack: true } : {}) }));
     }
     case 'has_attached': {
       // "~ is equipped" (CR 301.5) / "~ is enchanted" (CR 303.4): an Equipment or Aura is attached to it.

@@ -121,7 +121,11 @@ function parseProgramText(text: string, b: Binder): Program | null {
     const roll = top?.effects[top.effects.length - 1];
     if (!top || top.modes || roll?.type !== 'roll_die') return null;
     const table: { min: number; max: number; effects: EffectNode[] }[] = [];
+    // Only one row happens: Contraband Livestock's "its controller" is the exiled creature's in every row, not that of the
+    // token an earlier row would have made.
+    const { it, other, player, named } = b;
     for (const row of bullets) {
+      Object.assign(b, { it, other, player, named });
       const m = ROW.exec(row)!;
       const effects = parseEffectText(m[4]!, b);
       if (!effects) return null;
@@ -2550,7 +2554,8 @@ export const triggeredRule: GrammarRule = {
           if (condition.type === 'is' && JSON.stringify((condition as unknown as { of: Ref }).of) === '{"ref":"self"}' && /^it becomes /.test(iff[2]!)) b.it = { ref: 'self' };
           // Howl of the Hunt: "When this Aura enters, if enchanted creature is a Wolf or Werewolf, untap that creature." —
           // "that creature" is the one the condition is about.
-          if (/^(?:enchanted|equipped) creature is /.test(iff[1]!) && condition.type === 'is') b.named['that creature'] = (condition as unknown as { of: Ref }).of;
+          // Narcolepsy: "At the beginning of each upkeep, if enchanted creature is untapped, tap it." — so is "it".
+          if (/^(?:enchanted|equipped) creature is /.test(iff[1]!) && condition.type === 'is') b.it = b.named['that creature'] = (condition as unknown as { of: Ref }).of;
           // Valakut Exploration: "if there are cards exiled with this enchantment, put them into …".
           if (/^there (?:are|is) (?:one or more )?cards? exiled with ~$/.test(iff[1]!)) b.named['them'] ??= { ref: 'exiled_with' };
           effectText = iff[2]!;

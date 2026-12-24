@@ -2,7 +2,7 @@ import { dredgeOptions } from './dredge.js';
 import { phasingStep } from './phasing.js';
 import { checkDungeonDone } from './dungeons.js';
 import type { ConditionNode } from '@mtg/schema';
-import { chars, charsChanged, hasKeyword, hasRule, hasType, isPermanentCard, letGo, matchesFilter, printedAbilities, SHADOW, toughness, typesSettled, withStableChars } from './characteristics.js';
+import { abilitySource, chars, charsChanged, hasKeyword, hasRule, hasType, isPermanentCard, letGo, matchesFilter, printedAbilities, SHADOW, toughness, typesSettled, withStableChars } from './characteristics.js';
 import { needsSecondDamageStep, newCombat, promptAttackers, promptNextBlocker, startBlockers, startCombatDamage } from './combat.js';
 import { emptyPool } from './mana.js';
 import { canAttach, canEnchantPlayer, destroyTogether } from './permanents.js';
@@ -199,8 +199,10 @@ export function resolveTop(g: GameState, events: GameEvent[]): void {
 
   // CR 603.4: an intervening "if" is checked again; if it's false now, the ability does nothing.
   if (entry.kind === 'ability' && entry.condition) {
-    const source = g.objects[entry.source.id];
-    const ok = source ? evalCondition(entry.condition, { ...triggerContext(g, entry.controller, source, entry.trigger ?? {}), x: entry.x }) : false;
+    // (Whether or not its source is still there: CR 113.7a. How it was cast, its power, what was chosen for it — as it
+    // last existed, CR 608.2h.)
+    const source = abilitySource(g, entry.source.id);
+    const ok = source ? evalCondition(entry.condition, { ...triggerContext(g, entry.controller, source, entry.trigger ?? {}), sourceZcc: entry.source.zcc, x: entry.x }) : false;
     if (!ok) {
       finishResolution(g, entry, events);
       return;
@@ -1077,6 +1079,10 @@ function findLegendRuleGroup(
 function removeObjectEntirely(g: GameState, id: string): void {
   const o = g.objects[id];
   if (!o) return;
+  // A copied spell's "Whenever a creature dies this turn, …" goes on without it.
+  if (o.spellCopy && (g.turnTriggers?.some((t) => t.source.id === id) || g.delayed.some((d) => d.source.id === id))) {
+    (g.ceased ??= {})[id] = { card: o.card, face: o.face, ...(o.copyOf ? { copyOf: { ...o.copyOf } } : {}), owner: o.owner, controller: o.controller, zcc: o.zcc };
+  }
   if (o.zone === 'stack') g.stack = g.stack.filter((e) => !(e.kind === 'spell' && e.object === id));
   else {
     const list = zoneList(g, o.zone, o.owner);

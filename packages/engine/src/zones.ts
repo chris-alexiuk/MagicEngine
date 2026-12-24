@@ -8,6 +8,7 @@ import { DRAW_RULES, drawerPrefers } from './instead-draws.js';
 import { MADNESS, MOVE_RULES, moveChooser, moveQuestion } from './instead-moves.js';
 import { onEnterBattlefield } from './registry.js';
 import { chars, isModified, matchesFilter, objectAbilities } from './characteristics.js';
+import { copiable } from './copies.js';
 import { addLore } from './sagas.js';
 import { counterBlocked, replaceQuantity } from './quantities.js';
 import { playerRule } from './player-rules.js';
@@ -353,6 +354,10 @@ function makeMove(g: GameState, settled: SettledMove, events: GameEvent[]): Move
       zcc: o.zcc,
       power: c.power,
       toughness: c.toughness,
+      // "You gain life equal to its mana value": a Clone's is that of what it copied (CR 202.3).
+      mv: manaValueOf(g, o),
+      ...(c.name !== g.cards[o.card]?.faces[0]?.name ? { name: c.name } : {}),
+      ...(o.tapped ? { tapped: true } : {}),
       // Essence Sliver: "its controller gains that much life" after the Sliver died in that combat.
       controller: o.controller,
       // CR 603.10a: "Whenever a creature with a +1/+1 counter on it dies", "a modified creature" — as it last existed.
@@ -370,11 +375,15 @@ function makeMove(g: GameState, settled: SettledMove, events: GameEvent[]): Move
       ...(o.attachedToPlayer ? { enchantedPlayer: o.attachedToPlayer } : {}),
       ...(o.attachedTo ? { attachedTo: { ...o.attachedTo } } : {}),
       ...(o.copyOf ? { copyOf: o.copyOf } : {}),
+      // "Return target creature to its owner's hand. You create a token that's a copy of that creature."
+      copy: copiable(o),
       ...(o.textBox !== undefined ? { textBox: o.textBox } : {}),
       ...(granted.length ? { granted } : {}),
       ...(o.faceDown ? { faceDown: o.faceDown } : {}),
       // Floating Shield: "Sacrifice this Aura: … protection from the chosen color" — what was chosen as it entered.
       ...(o.chosen ? { chosen: { ...o.chosen } } : {}),
+      // Gatekeeper of Malakir: "When this creature enters, if it was kicked" — how what it was as a spell was cast.
+      ...(o.cast ? { cast: o.cast } : {}),
     };
   }
   // "for each creature destroyed this way": the resolving effect that moved it, and what it was.

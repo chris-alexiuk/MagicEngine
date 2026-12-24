@@ -11,7 +11,7 @@ import { CARD_TYPE_PLURALS, CORE_NODES, readQuality, splitQualities } from '@mtg
 import { cardNames, queueAsEnters } from './as-enters.js';
 import { landsAllowed, playerRule } from './player-rules.js';
 import { applyLifeGain, lifeLoss, putPlayerCounters, replaceQuantity } from './quantities.js';
-import { abilityOfKeyword, bindQualityKeywords, chars, lentBy, lkiStats, hasKeyword, hasRule, hasType, matchesFilter, power, toughness, objectAbilities, colorsAmong, isKeywordCounter, printedStatics, staticsOf } from './characteristics.js';
+import { abilitySource, abilityOfKeyword, bindQualityKeywords, chars, lentBy, lkiStats, hasKeyword, hasRule, hasType, matchesFilter, power, toughness, objectAbilities, colorsAmong, isKeywordCounter, printedStatics, staticsOf } from './characteristics.js';
 import { damageBeforeExcess, dealDamage } from './combat.js';
 import { evalCondition } from './conditions.js';
 import { applyControlEffects } from './control.js';
@@ -30,7 +30,7 @@ import { freeStickers } from './stickers.js';
 import { chooseTargets, targetingAs, targetPrompts } from './targets.js';
 import { announceTargets } from './triggers.js';
 import { installPlugin, matchTrigger, runEffect, type EffectContext, type EffectResult, type MechanicPlugin, type TriggerCheck } from './registry.js';
-import { amountOf, apnap, bindFilter, lastKnownSpell, movedThisWay, PERMANENT_CARD_TYPES, refEntries, refObjects, refPlayers, refRecipients } from './resolve.js';
+import { amountOf, apnap, bindFilter, howCast, lastKnownSpell, movedThisWay, PERMANENT_CARD_TYPES, refAsLast, refCopiables, refEntries, refObjects, refPlayers, refRecipients } from './resolve.js';
 import { nextRandom, shuffleInPlace } from './rng.js';
 import { RulesError, type AttackTarget, type ChoiceAnswer, type DamageRecipient, type GameEvent, type GameObject, type GameState, type ManaColor, type ObjectId, type ObjectRef, type PlayerId, type StackEntry, type Target, type TargetRef, type TriggerInfo, type TargetPrompt } from './types.js';
 import { cantLose, cantWin, playerLoses } from './flow.js';
@@ -301,20 +301,13 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
 
   deal_damage(node, ctx) {
     // "Target creature you control deals damage equal to its power to …": that creature is the source.
-    let source = node.from ? refObjects(ctx, ref(node, 'from'))[0] : ctx.source;
-    // CR 113.7a: Wrathful Red Dragon — "Whenever a Dragon you control is dealt damage, it deals that much damage …" — a
-    // Dragon that died of it still deals the damage (as the object it became, just put there).
-    let left = false;
-    const tobj = ctx.trigger?.object;
-    if (!source && node.from && (node.from as Ref).ref === 'trigger_object' && tobj && ctx.trigger?.amount !== undefined) {
-      const o = ctx.g.objects[tobj.id];
-      if (o && o.zcc === tobj.zcc + 1 && o.zone !== 'battlefield' && ctx.g.lastKnown?.[o.id]?.zcc === tobj.zcc) {
-        source = o;
-        left = true;
-      }
-    }
+    // CR 608.2h, 113.7a: one that has left deals it as it last existed: Wrathful Red Dragon ("Whenever a Dragon you control
+    // is dealt damage, it deals that much damage …"), Warstorm Surge, "When this creature dies, it deals …" with lifelink.
+    const source = node.from ? refAsLast(ctx, ref(node, 'from')) : ctx.source && ctx.source.zone !== 'stack' ? (refAsLast(ctx, { ref: 'self' }) ?? ctx.source) : ctx.source;
     if (!source) return true;
-    if (node.from && source.zone !== 'battlefield' && !left) return true;
+    // Selfless Exorcist: "Exile target creature card from a graveyard. That card deals damage equal to its power …" — a card
+    // can be the source of damage too, where this effect has put it (CR 400.7j).
+    if (node.from && source.zone !== 'battlefield' && !ctx.resolution?.moves?.some((m) => m.id === source.id)) return true;
     // CR 107.1b: "X damage, where X is … minus 4" — a negative amount is no damage.
     const nAll = Math.max(0, amountOf(ctx, node.amount));
     let dealt = 0;
@@ -1006,9 +999,17 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     // "Creatures without flying can't block this turn" (Magmatic Chasm) applies to creatures that enter later too.
     const what = ref(node, 'what');
     const rulesOnly = (Array.isArray(node.rules) || node.combat) && CHARACTERISTIC_FIELDS.every((k) => node[k] === undefined) && !node.double;
-    const live = rulesOnly && what.ref === 'all' && what.filter && !JSON.stringify(what.filter).includes('"ref"') && !JSON.stringify(what.filter).includes('chosen') ? (what.filter as ObjectFilter) : undefined;
+    // Intimidation Bolt: "Other creatures can't attack this turn" — than its target, whatever enters later.
+    let affects = what.ref === 'all' ? (what.filter as ObjectFilter | undefined) : undefined;
+    if (rulesOnly && affects?.otherThan) (({ otherThan: _o, ...rest }) => (affects = rest))(bindFilter(ctx, affects));
+    const live = rulesOnly && affects && !JSON.stringify(affects).includes('"ref"') && !JSON.stringify(affects).includes('chosen') ? affects : undefined;
     if (!objects.length && !live) return true;
     const g = ctx.g;
+    // Timothar, Baron of Bats: 'It gains "When this token deals combat damage to a player, … return the exiled card …"' — the
+    // card this resolution exiled is linked to what now has the ability (CR 607.2a), not to Timothar.
+    if (objects.length === 1 && JSON.stringify(node.keywords ?? null).includes('"ref":"exiled_with"')) {
+      for (const m of ctx.resolution?.moves ?? []) if (m.to === 'exile' && g.objects[m.id]?.zone === 'exile') g.objects[m.id]!.exiledBy = { id: objects[0]!.id, zcc: battlefieldZcc(g, objects[0]!) };
+    }
     // Quicksilver Elemental: "gains all activated abilities of target creature until end of turn" — those it has now.
     const lent = node.abilitiesOf ? lentBy(g, refObjects(ctx, node.abilitiesOf as Ref), node.except as undefined) : [];
     // CR 611.2b: a "for as long as" that has already ended, and the effect does nothing.
@@ -1157,9 +1158,8 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     const attachTo = node.attachTo ? refObjects(ctx, ref(node, 'attachTo'))[0] : undefined;
     if (node.attachTo && !attachTo) return true; // nothing to attach it to: it isn't created
     // CR 707.2: "a token that's a copy of …" — of the object's copiable values, with this effect's exceptions.
-    // "this card" still means the card after a cost moved it (embalm exiles it from the graveyard).
     // Second Harvest: "For each token you control, create a token that's a copy of that permanent." — one of each.
-    const originals = node.copyOf ? (ref(node, 'copyOf').ref === 'self' ? (ctx.source ? [ctx.source] : []) : refObjects(ctx, ref(node, 'copyOf'))) : [undefined];
+    const originals = node.copyOf ? refCopiables(ctx, ref(node, 'copyOf'), Boolean(node.ofCard)) : [undefined];
     // Saw in Half: "except their base power is half that creature's power …, rounded up" — as it last existed (CR 608.2h).
     let except = node.except as CopyExcept | undefined;
     if (except?.halfStats && node.copyOf) {
@@ -1169,7 +1169,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       except = { ...rest, power: half('power'), toughness: half('toughness') };
     }
     const sources = node.copyEach ? originals : originals.slice(0, 1);
-    const copies = sources.map((original) => (original ? withExceptions(ctx.g, copiable(original), except) : undefined));
+    const copies = sources.map((original) => (original ? withExceptions(ctx.g, original.copy, except) : undefined));
     if (!copies.length) return true;
     const created: ObjectRef[] = [];
     // CR 614.1a: "create X Halflings and X Foods" is one event — "those tokens plus an additional Food token" (Peregrin
@@ -1974,6 +1974,8 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       if (list.length > n) return { ask: { kind: 'choose_objects', player: ctx.controller, candidates: list, min: n, max: n, text: `Choose ${n === 1 ? 'a permanent' : `${n} permanents`} to return to ${n === 1 ? 'its' : 'their'} owner's hand.` } };
       chosen = list;
     }
+    // "… equal to that creature's power": the one that was returned.
+    if (chosen.length === 1 && ctx.resolution) ctx.resolution.chosenObject = { id: chosen[0]!, zcc: g.objects[chosen[0]!]!.zcc };
     for (const id of chosen) moveObject(g, id, 'hand', ctx.events);
     return true;
   },
@@ -2366,7 +2368,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
   // player; the tokens are exiled at end of combat. (The bots and the engine always create them.)
   myriad(_node, ctx) {
     const g = ctx.g;
-    const src = ctx.source;
+    const src = refCopiables(ctx, { ref: 'self' })[0];
     const defending = ctx.trigger?.player;
     if (!src || !g.combat) return true;
     const made: ObjectRef[] = [];
@@ -2375,7 +2377,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     for (const p of livePlayers(g)) {
       if (p === ctx.controller || p === defending) continue;
       // CR 614.1a: token doublers apply to each (Parallel Lives: two attacking that player); one event in all.
-      createTokenCopies(g, ctx.controller, copiable(src), 1, ctx.events, {
+      createTokenCopies(g, ctx.controller, src.copy, 1, ctx.events, {
         tapped: true,
         event: adds,
         each: (t) => {
@@ -3215,7 +3217,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
   // CR 707.2 / 613.2a: "~ becomes a copy of target creature [until end of turn][, except …]" — layer 1.
   become_copy(node, ctx) {
     const g = ctx.g;
-    const of = refObjects(ctx, ref(node, 'of'))[0];
+    const of = refCopiables(ctx, ref(node, 'of'), Boolean(node.ofCard))[0];
     if (!of) return true;
     const except = { ...((node.except ?? {}) as CopyExcept) };
     if (except.keepThisAbility) {
@@ -3225,7 +3227,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
       const ability = ctx.source && text ? faceOf(g, ctx.source).abilities.find((a) => a.text === text) : undefined;
       if (ability) except.abilities = [plainCopy(ability)];
     }
-    const to = withExceptions(g, copiable(of), except);
+    const to = withExceptions(g, of.copy, except);
     for (const o of refObjects(ctx, ref(node, 'what'))) {
       if (o.zone !== 'battlefield') continue;
       if (node.until === 'eot') (o.copyRevert ??= []).push(o.copyOf ? { ...o.copyOf } : null);
@@ -3236,7 +3238,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
 
   // CR 702.174: the promised opponent gets the gift ("Gift a card": they draw a card; "Gift a Food": they create a Food).
   give_gift(node, ctx) {
-    const to = ctx.source?.cast?.giftTo;
+    const to = howCast(ctx)?.giftTo;
     if (!to || !livePlayers(ctx.g).includes(to)) return true;
     for (const effect of (node.effects ?? []) as EffectNode[]) {
       const r = runEffect(effect, { ...ctx, controller: to, memo: {} });
@@ -3970,7 +3972,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     // A copied spell is known by its object, a copied ability by its stack id.
     const entryOf = (id: string) => g.stack.find((s) => (s.kind === 'spell' ? s.object === id : s.id === id));
     // The object targets are checked against: the spell, or the ability's source (CR 707.10b).
-    const sourceObj = (entry: StackEntry) => (entry.kind === 'spell' ? g.objects[entry.object] : g.objects[entry.source.id]) ?? null;
+    const sourceObj = (entry: StackEntry) => (entry.kind === 'spell' ? g.objects[entry.object] : abilitySource(g, entry.source.id)) ?? null;
     const answer = answerOf(ctx, 'copy_targets');
     if (answer) {
       const id = made[ctx.memo.index as number]!;
@@ -4021,7 +4023,7 @@ const effects: Record<string, (node: EffectNode, ctx: EffectContext) => EffectRe
     const entry = refEntries(ctx, ref(node, 'what'))[0];
     if (!entry?.program?.specs.length) return true;
     const id = entry.kind === 'spell' ? entry.object : entry.id;
-    const source = (entry.kind === 'spell' ? g.objects[entry.object] : g.objects[entry.source.id]) ?? null;
+    const source = (entry.kind === 'spell' ? g.objects[entry.object] : abilitySource(g, entry.source.id)) ?? null;
     const answer = answerOf(ctx, 'copy_targets');
     // CR 115.7a: "change the target" — to another legal target if there is one; otherwise it stays.
     const current0 = entry.targets.flat()[0];
@@ -5669,7 +5671,7 @@ function copiesNewTargetsForExtra(g: GameState, player: PlayerId): boolean {
 }
 
 /** CR 614.1c: a copy exception's "it enters with an additional +1/+1 counter on it" for a token copy — those counters, replaced. */
-function copyEntersWith(ctx: EffectContext, except: CopyExcept | undefined, face: FaceDef | undefined, player: PlayerId, original: GameObject | undefined): Record<string, number> | undefined {
+function copyEntersWith(ctx: EffectContext, except: CopyExcept | undefined, face: FaceDef | undefined, player: PlayerId, original: { controller: PlayerId } | undefined): Record<string, number> | undefined {
   if (!except?.entersWith?.length) return undefined;
   const out: Record<string, number> = {};
   for (const w of except.entersWith) {
@@ -6465,7 +6467,8 @@ const triggers: Record<string, (t: TriggerNode, check: TriggerCheck) => TriggerI
     if (t.self && o.id !== check.source.id) return [];
     // CR 702.110b: "When ~ exploits a creature" — sacrificed as its exploit ability resolved.
     if (t.exploit && e.exploitedBy !== check.source.id) return [];
-    if (t.filter && !matchesFilter(check.g, o, t.filter as ObjectFilter, { controller: check.controller, anyZone: true, lastController: e.player })) return [];
+    // (CR 603.10a: as it last existed on the battlefield — a land that had become a creature, a copy of an artifact.)
+    if (t.filter && !matchesFilter(check.g, o, t.filter as ObjectFilter, { controller: check.controller, anyZone: true, lastController: e.player, lookBack: true })) return [];
     // "Whenever you sacrifice one or more Foods": once for those sacrificed at the same time (CR 603.2c).
     if (t.batch) {
       const first = (check.batch ?? [e]).find((x) => {
@@ -6473,7 +6476,7 @@ const triggers: Record<string, (t: TriggerNode, check: TriggerCheck) => TriggerI
         if (t.who === 'opponent' ? x.player === check.controller : t.who !== 'any' && x.player !== check.controller) return false;
         const xo = check.g.objects[x.object];
         if (!xo || (t.other && xo.id === check.source.id)) return false;
-        return !t.filter || matchesFilter(check.g, xo, t.filter as ObjectFilter, { controller: check.controller, anyZone: true, lastController: x.player });
+        return !t.filter || matchesFilter(check.g, xo, t.filter as ObjectFilter, { controller: check.controller, anyZone: true, lastController: x.player, lookBack: true });
       });
       return first === e ? [{}] : [];
     }

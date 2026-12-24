@@ -581,13 +581,16 @@ export interface ObjectFilter {
   /** Tibalt's Trickery: "a nonland card with a different name than that spell" — `differentName` is set by the engine. */
   differentNameAs?: Ref;
   differentName?: string;
-  /** "each other attacking creature that shares a creature type with it": other than it, not other than the source. */
+  /**
+   * "each other attacking creature that shares a creature type with it": other than it, not other than the source (`other`).
+   * A card that can't be among the objects its text speaks of never means itself (compiler: grammar/other.ts).
+   */
   otherThan?: Ref;
   /** "enchanted creature" where a filter is asked for: what the source is attached to. */
   attachedToSource?: true;
-  /** Set by the engine as an effect applies: the creature types `sharesCreatureTypeWith` stands for, and `otherThan`'s id. */
+  /** Set by the engine as an effect applies: the creature types `sharesCreatureTypeWith` stands for, and `otherThan`'s ids. */
   sharesCreatureTypes?: string[];
-  notObject?: string;
+  notObject?: string | string[];
   /** "a creature dealt damage by ~ this turn" */
   damagedBySource?: true;
   /** Vengeful Ancestor: "a goaded creature" (CR 701.15). */

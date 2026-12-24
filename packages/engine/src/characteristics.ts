@@ -25,7 +25,7 @@ import { evalCondition } from './conditions.js';
 import { allPrinted, ALSO_PLAYER, inGame } from './kinds.js';
 import { amountOf } from './resolve.js';
 import { attacksBy, casts, damageDealt, dealtBy, putIntoGraveyard } from './history.js';
-import type { GameObject, GameState, LKIStats, ManaColor, PlayerId } from './types.js';
+import type { AttackTarget, GameObject, GameState, LKIStats, ManaColor, ObjectRef, PlayerId } from './types.js';
 import { abilitySources, battlefieldZcc, faceOf, manaValueOf, nameOf, pairedPartner } from './zones.js';
 
 /**
@@ -823,6 +823,8 @@ function resolvedEffects(g: GameState): ActiveEffect[] {
  * effects that need them.
  */
 export function chars(g: GameState, o: GameObject): Characteristics {
+  // An object as it last existed (`asItLastWas`) has the characteristics it had then.
+  if (o.last !== undefined) return o.last;
   // A lookup made while a condition or a count is being worked out leaves out the ability being worked on (see
   // `checking`): it isn't the object's characteristics, and isn't kept or reused.
   const kept = stable && stable.g === g && !checking.length && !counting.length && !SPELL_CONDITIONS.size ? stable.of : null;
@@ -1409,6 +1411,88 @@ export function combatPartners(g: GameState, id: string): string[] {
   return out;
 }
 
+/** A permanent's characteristics as it last existed on the battlefield (CR 608.2h), where they are kept. */
+const asLastKnown = (now: Characteristics, then: NonNullable<GameState['lastKnown']>[string]): Characteristics => ({
+  ...now,
+  ...(then.name !== undefined ? { name: then.name } : {}),
+  types: then.types ?? [],
+  subtypes: then.subtypes ?? [],
+  supertypes: then.supertypes ?? [],
+  colors: (then.colors ?? []) as Characteristics['colors'],
+  keywords: (then.keywords ?? []).map((id) => now.keywords.find((k) => k.id === id) ?? { id }),
+  power: then.power,
+  toughness: then.toughness,
+});
+
+/**
+ * The object this was (CR 608.2h): as it is, or — once it has left the battlefield — as it last existed there: its
+ * controller, counters, name and characteristics, so that a creature that has died still deals its damage with
+ * lifelink. Not in any zone's list: something to ask about, never to change. Null when nothing is known of it.
+ */
+export function asItLastWas(g: GameState, r: ObjectRef): GameObject | null {
+  const o = g.objects[r.id];
+  if (o && o.zcc === r.zcc) return o;
+  const lk = g.lastKnown?.[r.id];
+  if (!lk || lk.zcc !== r.zcc) return null;
+  // (A token has ceased to exist: its copiable values say what it was.)
+  const base = o ?? { id: r.id, card: lk.copy.card, face: lk.copy.face, owner: lk.controller ?? '', controller: lk.controller ?? '', zone: 'graveyard', zcc: r.zcc, tapped: false, sick: false, damage: 0, counters: {}, timestamp: 0, token: true };
+  return {
+    ...(base as GameObject),
+    zone: 'battlefield',
+    zcc: r.zcc,
+    controller: lk.controller ?? base.controller,
+    counters: { ...lk.counters },
+    copyOf: { ...lk.copy },
+    ...(lk.faceDown ? { faceDown: lk.faceDown } : {}),
+    tapped: Boolean(lk.tapped),
+    attachedTo: lk.attachedTo,
+    chosen: lk.chosen,
+    cast: lk.cast,
+    last: asLastKnown(chars(g, base as GameObject), lk),
+  };
+}
+
+/**
+ * What the source of an ability is attached to, and what was chosen for it as it entered — for one that has just left the
+ * battlefield, as it last existed there (CR 608.2h): "Whenever equipped creature attacks, tap target creature defending
+ * player controls" goes on without the Equipment.
+ */
+const justLeft = (g: GameState, s: GameObject) => (s.zone !== 'battlefield' && s.zone !== 'stack' && g.lastKnown?.[s.id]?.zcc === s.zcc - 1 ? g.lastKnown[s.id] : undefined);
+const hostOf = (g: GameState, s: GameObject | null | undefined): ObjectRef | undefined => (s ? (s.attachedTo ?? justLeft(g, s)?.attachedTo) : undefined);
+export const chosenFor = (g: GameState, s: GameObject | null | undefined): GameObject['chosen'] => (s ? (s.chosen ?? justLeft(g, s)?.chosen) : undefined);
+
+/** What a creature is attacking — or was, before it left or was removed from combat (CR 508.5). */
+export function attackOf(g: GameState, id: string, zcc?: number): { zcc: number; target: AttackTarget } | undefined {
+  const a = g.combat?.attackers[id] ?? g.combat?.removed?.[id];
+  return a && (zcc === undefined || a.zcc === zcc) ? a : undefined;
+}
+
+const defenderOf = (g: GameState, a: { target: AttackTarget }): PlayerId | undefined => (a.target.kind === 'player' ? a.target.player : g.objects[a.target.object]?.controller);
+/**
+ * "Whenever equipped creature attacks, … target creature defending player controls": the player the creature the trigger is
+ * about attacks, or attacked before it left (CR 508.5) — by then the Equipment is on nothing. Else it is asked of the source.
+ */
+export function boundDefender(g: GameState, f: ObjectFilter, about: ObjectRef | undefined): ObjectFilter {
+  const a = f.controller === 'defending' && about ? attackOf(g, about.id) : undefined;
+  if (!a) return f;
+  const { controller: _c, ...rest } = f;
+  return { ...rest, controllerPlayer: defenderOf(g, a) ?? '\u0000none' };
+}
+
+/**
+ * The source of an ability, or of a trigger set up for later: the object it is now — or, for a token or a copy of a spell
+ * that has ceased to exist (CR 111.7, 704.5e), a stand-in for the object it would be now. An ability doesn't need its
+ * source to be there (CR 113.7a): a Devil token's "When this token dies, it deals 1 damage" still has something to deal it.
+ * The stand-in is in no zone's list, and can only be asked about.
+ */
+export function abilitySource(g: GameState, id: string): GameObject | undefined {
+  const o = g.objects[id];
+  if (o) return o;
+  const lk = g.lastKnown?.[id];
+  const was = lk ? { card: lk.copy.card, face: lk.copy.face, copyOf: { ...lk.copy }, owner: lk.controller ?? '', controller: lk.controller ?? '', zcc: lk.zcc } : g.ceased?.[id];
+  return was ? { id, ...was, zone: 'graveyard', zcc: was.zcc + 1, tapped: false, sick: false, damage: 0, counters: {}, timestamp: 0, token: true } : undefined;
+}
+
 export function matchesFilter(
   g: GameState,
   o: GameObject,
@@ -1429,13 +1513,17 @@ export function matchesFilter(
     if (f.controller === 'you' && controller !== ctx.controller) return false;
     if (f.controller === 'opponent' && controller === ctx.controller) return false;
     if (f.token !== undefined && Boolean(o.token) !== f.token) return false;
-    if (f.tapped !== undefined && o.tapped !== f.tapped) return false;
+    if (f.tapped !== undefined && o.tapped !== f.tapped && !ctx.lookBack) return false;
     if (f.types || f.notTypes) {
       const types = o.zone === 'battlefield' ? typesNow(g, o) : null;
       if (types && ((f.types && !f.types.some((t) => types.includes(t))) || f.notTypes?.some((t) => types.includes(t)))) return false;
     }
   }
-  const c = known ?? chars(g, o);
+  // CR 603.10a: looking back, it's the permanent it was that is asked about: a Vehicle that was crewed died as a creature,
+  // a God without the devotion didn't, a Clone died as what it had copied.
+  const last = ctx.lookBack && o.zone !== 'battlefield' ? g.lastKnown?.[o.id] : undefined;
+  const then = last && last.zcc === o.zcc - 1 ? last : undefined;
+  const c = known ?? (then ? asLastKnown(chars(g, o), then) : chars(g, o));
   if (f.types && !f.types.some((t) => c.types.includes(t))) return false;
   if (f.allTypes && !f.allTypes.every((t) => c.types.includes(t))) return false;
   if (f.notTypes?.some((t) => c.types.includes(t))) return false;
@@ -1488,15 +1576,14 @@ export function matchesFilter(
   if (f.controller === 'defending') {
     // CR 506.2: the player the source is attacking (or whose planeswalker it's attacking).
     // Mjölnir: an Equipment's or Aura's "defending player" is the one its attacking creature attacks.
-    const host = ctx.source?.attachedTo && g.objects[ctx.source.attachedTo.id]?.zcc === ctx.source.attachedTo.zcc ? ctx.source.attachedTo.id : undefined;
-    const a = ctx.source ? (g.combat?.attackers[ctx.source.id] ?? (host ? g.combat?.attackers[host] : undefined)) : undefined;
-    const defender = a ? (a.target.kind === 'player' ? a.target.player : g.objects[a.target.object]?.controller) : undefined;
-    if (!defender || controller !== defender) return false;
+    const host = hostOf(g, ctx.source);
+    const a = ctx.source ? (attackOf(g, ctx.source.id) ?? (host ? attackOf(g, host.id, host.zcc) : undefined)) : undefined;
+    if (!a || controller !== defenderOf(g, a)) return false;
   }
   if (f.owner === 'you' && o.owner !== ctx.controller) return false;
   if (f.owner === 'opponent' && o.owner === ctx.controller) return false;
   if (f.other && ctx.source && ctx.source.id === o.id) return false;
-  if (f.tapped !== undefined && o.tapped !== f.tapped) return false;
+  if (f.tapped !== undefined && (then ? Boolean(then.tapped) : o.tapped) !== f.tapped) return false;
   if (f.token !== undefined && Boolean(o.token) !== f.token) return false;
   if (f.commander && !o.commander) return false;
   // Slash the Ranks: "except for commanders" (CR 903.3).
@@ -1543,11 +1630,9 @@ export function matchesFilter(
   // ability, counted now from its source (as an effect resolves, bindFilter has counted it already).
   const counted = (k: { op: string; n: unknown }) => (typeof k.n === 'object' && k.n && ctx.source ? { op: k.op, n: staticAmount(g, k.n as Amount, ctx.source) } : k);
   // Massacre Girl, Known Killer: "if its toughness was less than 1" — looking back, as it last existed (CR 603.10a).
-  const lastPT = ctx.lookBack && o.zone !== 'battlefield' ? g.lastKnown?.[o.id] : undefined;
-  const thenPT = lastPT && lastPT.zcc === o.zcc - 1 ? lastPT : undefined;
-  if (f.power && !compare(thenPT ? thenPT.power : c.power, counted(f.power))) return false;
-  if (f.toughness && !compare(thenPT ? thenPT.toughness : c.toughness, counted(f.toughness))) return false;
-  if (f.manaValue && !compare(manaValueOf(g, o), counted(f.manaValue))) return false;
+  if (f.power && !compare(c.power, counted(f.power))) return false;
+  if (f.toughness && !compare(c.toughness, counted(f.toughness))) return false;
+  if (f.manaValue && !compare(then ? then.mv : manaValueOf(g, o), counted(f.manaValue))) return false;
   if (f.firstCastThisTurn) {
     // Maelstrom Nexus: the first spell its controller cast this turn (from that zone) — this one, as a spell on the stack.
     if (o.zone !== 'stack' || !o.cast || o.cast.copy) return false;
@@ -1558,8 +1643,9 @@ export function matchesFilter(
   }
   if (f.combatWithSource) {
     // Trailblazer's Torch: "each creature blocking it" — the equipped creature.
-    const at = f.combatWithAttached ? ctx.source?.attachedTo : undefined;
-    const src = f.combatWithAttached ? (at && g.objects[at.id]?.zcc === at.zcc ? g.objects[at.id] : undefined) : ctx.source;
+    const at = f.combatWithAttached ? hostOf(g, ctx.source) : undefined;
+    const host = at ? g.objects[at.id] : undefined;
+    const src = f.combatWithAttached ? (host && (host.zcc === at!.zcc || justLeft(g, host)?.zcc === at!.zcc) ? host : undefined) : ctx.source;
     const cb = g.combat;
     if (!src || !cb) return false;
     // Tinder Wall: "{R}, Sacrifice this creature: It deals 2 damage to target creature it's blocking." — as it last
@@ -1574,7 +1660,7 @@ export function matchesFilter(
     if (f.combatWithSource === 'blocking' ? !blocking : f.combatWithSource === 'blocked' ? !blocked : !blocking && !blocked) return false;
   }
   if (f.statIsChosenNumber) {
-    const n = ctx.source?.chosen?.number;
+    const n = chosenFor(g, ctx.source)?.number;
     if (n === undefined || (manaValueOf(g, o) !== n && !(c.types.includes('Creature') && (c.power === n || c.toughness === n)))) return false;
   }
   if (f.manaValueAtMostControllersGraveyard && manaValueOf(g, o) > (g.zones.graveyard[o.controller]?.length ?? 0)) return false;
@@ -1588,8 +1674,6 @@ export function matchesFilter(
   if (f.notName && (g.cards[o.card]?.faces.some((x) => x.name === f.notName) || g.cards[o.card]?.name === f.notName)) return false;
   if (f.manaCostIs && !f.manaCostIs.includes(faceOf(g, o).manaCost)) return false;
   // "with a +1/+1 counter on it" (CR 122.1); looking back, the counters it had on the battlefield (CR 603.10a).
-  const last = ctx.lookBack && o.zone !== 'battlefield' ? g.lastKnown?.[o.id] : undefined;
-  const then = last && last.zcc === o.zcc - 1 ? last : undefined;
   const counters = then ? (then.counters ?? {}) : o.counters;
   if (f.counter && !(f.counter === 'any' ? Object.values(counters).some((n) => n > 0) : (counters[f.counter] ?? 0) > 0)) return false;
   if (f.notCounter && (f.notCounter === 'any' ? Object.values(counters).some((n) => n > 0) : (counters[f.notCounter] ?? 0) > 0)) return false;
@@ -1661,9 +1745,9 @@ export function matchesFilter(
   }
   // "of the chosen type/color": what the source's controller chose as it entered (CR 614.12).
   // Cloud Key: the chosen card type (CR 205.2a), otherwise the chosen creature type.
-  const chosenCard = ctx.source?.chosen?.cardType;
-  if (f.chosenType && !(chosenCard ? c.types.includes(chosenCard) : ctx.source?.chosen?.creatureType && c.subtypes.includes(ctx.source.chosen.creatureType))) return false;
-  if (f.notChosenType && ctx.source?.chosen?.creatureType && c.subtypes.includes(ctx.source.chosen.creatureType)) return false;
+  const chosen = f.chosenType || f.notChosenType || f.chosenColor || f.chosenName ? chosenFor(g, ctx.source) : undefined;
+  if (f.chosenType && !(chosen?.cardType ? c.types.includes(chosen.cardType) : chosen?.creatureType && c.subtypes.includes(chosen.creatureType))) return false;
+  if (f.notChosenType && chosen?.creatureType && c.subtypes.includes(chosen.creatureType)) return false;
   // Oran-Rief: "that entered this turn" — on the battlefield since it entered this turn.
   if (f.enteredThisTurn && !(o.zone === 'battlefield' && Object.values(g.turnLog.entered ?? {}).some((ids) => ids.includes(o.id)))) return false;
   // Let the Galaxy Burn: "each creature that didn't enter this turn".
@@ -1689,12 +1773,17 @@ export function matchesFilter(
   if (f.sameNameAs && f.sameName === undefined) return false;
   if (f.radianceOf && !(f.radiance && (f.radiance.id === o.id || c.colors.some((x) => f.radiance!.colors.includes(x))))) return false;
   if (f.differentName !== undefined && nameOf(g, o) === f.differentName) return false;
-  if (f.otherThan && f.notObject === undefined && !((f.otherThan as { ref?: string }).ref === 'self' && ctx.source && ctx.source.id !== o.id)) return false;
-  if (f.notObject !== undefined && f.notObject === o.id) return false;
+  if (f.otherThan && f.notObject === undefined) {
+    // (What a static ability compares with is there to be asked; anything else was bound as the effect applied.)
+    const than = (f.otherThan as { ref?: string }).ref;
+    const id = than === 'self' ? ctx.source?.id : than === 'attached' ? (hostOf(g, ctx.source)?.id ?? '') : undefined;
+    if (id === undefined || id === o.id) return false;
+  }
+  if (f.notObject !== undefined && (typeof f.notObject === 'string' ? f.notObject === o.id : f.notObject.includes(o.id))) return false;
   if (f.among && !f.among.includes(o.id)) return false;
-  if (f.chosenColor && !(ctx.source?.chosen?.color && c.colors.includes(ctx.source.chosen.color))) return false;
+  if (f.chosenColor && !(chosen?.color && c.colors.includes(chosen.color))) return false;
   // (What it's called now: a copy has the name of what it copies, CR 707.2.)
-  if (f.chosenName && !(ctx.source?.chosen?.cardName && g.cards[(o.copyOf ?? o).card]?.faces.some((x) => x.name === ctx.source!.chosen!.cardName) && !o.faceDown)) return false;
+  if (f.chosenName && !(chosen?.cardName && g.cards[(o.copyOf ?? o).card]?.faces.some((x) => x.name === chosen.cardName) && !o.faceDown)) return false;
   return true;
 }
 

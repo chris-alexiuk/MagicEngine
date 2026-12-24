@@ -857,7 +857,7 @@ export type RefMode = 'effect' | 'static';
 
 // Wan Shi Tong: "put X +1/+1 counters on him".
 // Sneak Attack: "Sacrifice the creature at the beginning of the next end step." — the one just mentioned.
-const PRONOUNS = /^(?:it|him|her|them|they|the creature|that (?:creature|permanent|card|spell|token|land|artifact|enchantment|planeswalker|spell or ability)|those (?:creatures|permanents|cards|tokens))$/i;
+export const PRONOUNS = /^(?:it|him|her|them|they|the creature|that (?:creature|permanent|card|spell|token|land|artifact|enchantment|planeswalker|spell or ability)|those (?:creatures|permanents|cards|tokens))$/i;
 
 export interface ParsedRef {
   ref: Ref;
@@ -958,14 +958,12 @@ export function parseObjectRef(text: string, b: Binder, mode: RefMode = 'effect'
     if (countered) return set(b, { ref: { ref: 'countered_this_way', ...(countered[1] ? { counter: countered[1].replace(/ /g, '_') } : {}) }, plural: true, targeted: false });
     if (PRONOUNS.test(t)) {
       const it = demonstrative(t, b);
-      // An instant or sorcery is never "that creature" (Code of Constraint's addendum, read apart from its target), nor is a
-      // noncreature permanent "that creature" (Jaya's "… to that creature" is what she targeted).
-      if (it?.ref === 'self' && /^(?:that|those|the) (?:creatures?|permanents?|artifact|enchantment|land|planeswalker)$/i.test(t) && /\b(?:Instant|Sorcery)\b/.test(b.env.typeLine)) return null;
-      if (it?.ref === 'self' && /^(?:that|those) creatures?$/i.test(t) && !/\b(?:Creature|Vehicle)\b/.test(b.env.typeLine)) return null;
+      // A card never calls itself "that creature", "that land", "those cards": what's meant is something the text named
+      // that was read without being kept in mind (Code of Constraint's addendum, read apart from its target; Jaya's "… to
+      // that creature", which is what she targeted; the land just earthbent). Better unread than done to the wrong thing.
+      if (it?.ref === 'self' && /^(?:that|those|the) /i.test(t)) return null;
       // Rivalry: "… this enchantment deals 2 damage to them" — one permanent is never "them" (that player is, when named).
       if (it?.ref === 'self' && /^(?:them|they)$/i.test(t)) return null;
-      // Nor "those creatures" (Sabotage Strategist: the creatures attacking you).
-      if (it?.ref === 'self' && /^those /i.test(t)) return null;
       // Fiery Annihilation: "Exile up to one target Equipment attached to that creature. If that creature would die this turn,
       // …" — an Equipment target isn't "that creature": the creature target before it is.
       if (it?.ref === 'target' && /^that creature$/i.test(t)) {

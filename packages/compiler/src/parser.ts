@@ -7,6 +7,7 @@ import { setAsideQuotes } from './grammar/quoted.js';
 import { parseCondition } from './grammar/conditions.js';
 import { parseCount } from './grammar/amounts.js';
 import { parseCost } from './grammar/lines.js';
+import { settleOther } from './grammar/other.js';
 import { capitalise, subtypeOf, TYPE_NOUNS } from './grammar/words.js';
 import { KEYWORD_DEFINITIONS, RULES_KEYWORDS, type KeywordDefinition } from './keyword-definitions.js';
 import { ACTION_DEFINITIONS } from './action-definitions.js';
@@ -1078,7 +1079,7 @@ export class ParserRegistry {
     const read = (): AbilityNode | null => {
       for (const rule of this.rules) {
         const node = rule.parse(normalised, original, ctx);
-        if (node && !exiledCostMissing(node)) return node;
+        if (node && !exiledCostMissing(node)) return settleOther(node, env.typeLine);
       }
       return null;
     };

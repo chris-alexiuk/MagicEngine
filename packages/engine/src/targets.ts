@@ -1,7 +1,7 @@
 import type { EffectNode, KeywordInstance, ObjectFilter, TargetSpec } from '@mtg/schema';
 import type { EffectContext } from './registry.js';
 import { amountOf } from './resolve.js';
-import { chars, creatureTypesOf, filterZones, hasHexproofFrom, hasKeyword, hasProtectionFrom, matchesFilter, withStableChars } from './characteristics.js';
+import { boundDefender, abilitySource, chars, creatureTypesOf, filterZones, hasHexproofFrom, hasKeyword, hasProtectionFrom, matchesFilter, withStableChars } from './characteristics.js';
 import { RulesError, type GameObject, type GameState, type PlayerId, type StackEntry, type Target, type TargetPrompt, type TargetRef, type TargetsRelation, type TriggerInfo } from './types.js';
 import { playerProtectedFrom, playerRule } from './player-rules.js';
 import { faceOf, livePlayers, manaValueOf, nameOf, zoneList } from './zones.js';
@@ -152,7 +152,7 @@ function playerOfTarget(g: GameState, t: Target | TargetRef | undefined): Player
 
 function countedFilter(g: GameState, controller: PlayerId, given: ObjectFilter, source: GameObject | null): ObjectFilter {
   // Ink-Eyes: "target creature card from that player's graveyard" — the player the trigger is about.
-  let filter = given;
+  let filter = boundDefender(g, given, triggerInfo?.object);
   if (filter.ownedBy) {
     const { ownedBy, ...rest } = filter;
     const r = ownedBy as { ref?: string; index?: number };
@@ -266,7 +266,7 @@ function canTargetAbility(g: GameState, controller: PlayerId, spec: TargetSpec, 
   if (spec.player === 'you' && entry.controller !== controller) return false;
   if (spec.player === 'opponent' && entry.controller === controller) return false;
   if (spec.source) {
-    const src = g.objects[entry.source.id];
+    const src = abilitySource(g, entry.source.id);
     if (!src || !matchesFilter(g, src, spec.source, { controller, anyZone: true })) return false;
   }
   return true;
@@ -590,7 +590,7 @@ export function relatedPick(g: GameState, spec: Related, candidates: Target[], n
 
 /** "another target creature": not one chosen for an earlier "target" of the same spell or ability.
  * Arm the Cathars, Relic Crush: "… and up to one other target …" — the same (CR 115.3). */
-const another = (spec: TargetSpec) => /\b(?:another|other) target\b/i.test(spec.text ?? '');
+const another = (spec: TargetSpec) => /\b(?:another|other) targets?\b/i.test(spec.text ?? '');
 
 const sameTarget = (a: Target, b: Target) =>
   a.kind === b.kind &&

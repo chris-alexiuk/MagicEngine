@@ -1,7 +1,7 @@
 import { copyChoicePending } from './as-enters.js';
 import { inGame } from './kinds.js';
 import type { Amount, ConditionNode, ContinuousEffectNode, KeywordInstance, TargetSpec, TriggeredAbility, TriggerExtraNode, TriggerNode } from '@mtg/schema';
-import { abilitiesOf, chars, hasPrintedTrigger, matchesFilter, printedAbilities, staticsOf, withStableChars } from './characteristics.js';
+import { abilitySource, abilitiesOf, chars, hasPrintedTrigger, matchesFilter, printedAbilities, staticsOf, withStableChars } from './characteristics.js';
 import { evalCondition, loggedUpTo, logTurnEvents } from './conditions.js';
 import { recordHistory } from './history.js';
 import type { EffectContext } from './registry.js';
@@ -384,7 +384,7 @@ function putOnStack(g: GameState, t: PendingTrigger, events: GameEvent[], answer
 
 function putOnStackNow(g: GameState, t: PendingTrigger, events: GameEvent[], answer?: { modes?: number[]; targets: Target[][] }): void {
   const ability = abilityOf(g, t);
-  const source = g.objects[t.source.id] ?? null;
+  const source = abilitySource(g, t.source.id) ?? null;
   const specs = ability.targets ?? [];
 
   if (t.boundTargets) {
@@ -507,7 +507,7 @@ export function answerTriggerTargets(g: GameState, player: PlayerId, modes: numb
       const used = usedModes(g, t.source, ability);
       const anyLegal = ability.modes.options.some((m, i) =>
         !used.includes(i) && (m.targets ?? []).every((s) => {
-          const c = targetingAs(true, () => targetCandidates(g, t.controller, s, g.objects[t.source.id] ?? null));
+          const c = targetingAs(true, () => targetCandidates(g, t.controller, s, abilitySource(g, t.source.id) ?? null));
           return c.length >= targetsRequired(g, t.controller, s, c);
         }),
       );
@@ -640,7 +640,7 @@ function collectTurnTriggers(g: GameState, batch: GameEvent[]): void {
   if (g.turnTriggers.some((t) => t.turn < g.turn)) g.turnTriggers = g.turnTriggers.filter((t) => t.turn >= g.turn);
   for (const event of batch) {
     for (const t of g.turnTriggers ?? []) {
-      const source = g.objects[t.source.id];
+      const source = abilitySource(g, t.source.id);
       if (!source || !programRuns(t.ability)) continue;
       const infos = matchTrigger(t.ability.trigger, { g, event, source, controller: t.controller, sourceLeft: false, batch, ...(t.targets ? { targets: t.targets } : {}) });
       for (const info of infos) {

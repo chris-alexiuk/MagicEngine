@@ -1,11 +1,12 @@
 import { plainCopy } from './clone.js';
 import type { Amount, AmountExpr, EffectNode, ObjectFilter, Ref } from '@mtg/schema';
-import { chars, colorsAmong, creatureTypesOf, filterZones, hasType, matchesFilter, power, toughness } from './characteristics.js';
+import { abilitySource, asItLastWas, attackOf, boundDefender, chars, colorsAmong, creatureTypesOf, filterZones, hasType, matchesFilter, power, toughness } from './characteristics.js';
 import { enteredThisTurn, unrecorded } from './conditions.js';
 import { attackers, attacksBy, attacksMade, castMatches, castOf, casts, combatHits, countHappened, damageDealt, damageTaken, dealtBy, discards, lifeChange, otherCasts, ownCast } from './history.js';
 import { runEffect, type EffectContext } from './registry.js';
 import { checkingOnResolution, isLegalTarget, targetingAs, withPriorTargets, withTargetX, withTriggerInfo } from './targets.js';
-import type { ChoiceAnswer, DamageRecipient, GameEvent, GameObject, GameState, ObjectId, PlayerId, Resolution, StackEntry, TargetRef } from './types.js';
+import type { ChoiceAnswer, DamageRecipient, GameEvent, GameObject, GameState, ObjectId, ObjectRef, PlayerId, Resolution, StackEntry, TargetRef } from './types.js';
+import { copiable, type CopyRef } from './copies.js';
 import { uniqueVowels } from './stickers.js';
 import { battlefieldZcc, faceOf, livePlayers, manaValueOf, nameOf, nextPlayer, zoneList } from './zones.js';
 
@@ -37,7 +38,8 @@ const foundNow = (ctx: EffectContext, o: GameObject) => ctx.resolution?.found?.[
 
 function sourceOf(ctx: EffectContext): GameObject | null {
   const s = ctx.source;
-  if (!s) return null;
+  // (One that has ceased to exist can be asked about — refAsLast — but not found.)
+  if (!s || !ctx.g.objects[s.id]) return null;
   // CR 400.7: once it has changed zones it's a new object that "~" no longer refers to (unless 400.7j finds it).
   if (ctx.sourceZcc === undefined || s.zcc === ctx.sourceZcc || foundNow(ctx, s)) return s;
   // CR 400.7f: "When enchanted creature dies, return this card to its owner's hand" — the Aura put into its owner's
@@ -90,6 +92,66 @@ export function lastKnownSpell(ctx: EffectContext, ref: Ref): { entry: StackEntr
   return s?.object && s.entry ? { entry: s.entry, object: s.object } : null;
 }
 
+/** The copiable values of the object this was (CR 707.2): as it is, or as it last existed on the battlefield (CR 608.2h). */
+export function copiableThen(g: GameState, r: ObjectRef): { copy: CopyRef; controller: PlayerId } | null {
+  const o = g.objects[r.id];
+  if (o?.zcc === r.zcc) return { copy: copiable(o), controller: o.controller };
+  const lk = g.lastKnown?.[r.id];
+  return lk?.zcc === r.zcc ? { copy: lk.copy, controller: lk.controller ?? '' } : null;
+}
+
+/** What an Aura or Equipment is on, or was on as it left (CR 603.10a). */
+function attachedRef(ctx: EffectContext): ObjectRef | undefined {
+  const s = sourceOf(ctx);
+  const src = ctx.source;
+  // CR 603.10a: Oathkeeper — "When Oathkeeper is put into a graveyard from the battlefield, exile equipped creature." —
+  // what it was attached to as it left.
+  const lk = src ? ctx.g.lastKnown?.[src.id] : undefined;
+  if (src && src.zone !== 'battlefield' && lk && (s ? lk.zcc === src.zcc - 1 : lk.zcc === ctx.sourceZcc)) return lk.attachedTo;
+  return s?.attachedTo;
+}
+
+/**
+ * What an effect copies: "a token that's a copy of that creature". That takes only information about the object, so one
+ * that has left the battlefield is copied as it last existed there (CR 608.2h) — moved by this very effect (Supplant
+ * Form), dead (Ratadrabik), or gone in response (Miirym). `card`: "a copy of that card", what it is where it now is.
+ */
+export function refCopiables(ctx: EffectContext, ref: Ref, card = false): { copy: CopyRef; controller: PlayerId }[] {
+  const { g } = ctx;
+  const now = (): { copy: CopyRef; controller: PlayerId }[] => refObjects(ctx, ref).map((o) => ({ copy: copiable(o), controller: o.controller }));
+  const then = (rs: readonly (ObjectRef | undefined)[]) => rs.flatMap((r) => (r ? (copiableThen(g, r) ?? []) : []));
+  switch (ref.ref) {
+    case 'self': {
+      const s = ctx.source;
+      if (!s) return [];
+      // "this card" still means the card after a cost moved it (embalm exiles it from the graveyard).
+      return [(ctx.sourceZcc === undefined ? null : copiableThen(g, { id: s.id, zcc: ctx.sourceZcc })) ?? { copy: copiable(s), controller: s.controller }];
+    }
+    case 'trigger_object': {
+      const r = ctx.trigger?.object;
+      if (!r || card) return now();
+      // "Whenever a creature dies, … a copy of that creature": the trigger knows the card it has become.
+      const lk = g.lastKnown?.[r.id];
+      if (lk?.zcc === r.zcc - 1) return [{ copy: lk.copy, controller: lk.controller ?? '' }];
+      const was = then([r]);
+      return was.length ? was : now();
+    }
+    case 'target': {
+      const ts = (ctx.targets[ref.index] ?? []).flatMap((t) => (t.kind === 'object' ? [t] : []));
+      return ts.flatMap((t) => {
+        const o = g.objects[t.id];
+        return copiableThen(g, t) ?? (o && foundNow(ctx, o) ? { copy: copiable(o), controller: o.controller } : []);
+      });
+    }
+    case 'attached':
+      return then([attachedRef(ctx)]);
+    case 'created':
+      return then(ctx.resolution?.created ?? ctx.trigger?.created ?? []);
+    default:
+      return now();
+  }
+}
+
 /** The objects a reference means right now (CR 608.2h). */
 export function refObjects(ctx: EffectContext, ref: Ref): GameObject[] {
   const { g } = ctx;
@@ -120,13 +182,7 @@ export function refObjects(ctx: EffectContext, ref: Ref): GameObject[] {
     case 'affected':
       return ctx.affected ? [ctx.affected] : [];
     case 'attached': {
-      const s = sourceOf(ctx);
-      let r = s?.attachedTo;
-      // CR 603.10a: Oathkeeper — "When Oathkeeper is put into a graveyard from the battlefield, exile equipped creature." —
-      // what it was attached to as it left.
-      const src = ctx.source;
-      const lk = src ? g.lastKnown?.[src.id] : undefined;
-      if (src && src.zone !== 'battlefield' && lk && (s ? lk.zcc === src.zcc - 1 : lk.zcc === ctx.sourceZcc)) r = lk.attachedTo;
+      const r = attachedRef(ctx);
       const o = r ? g.objects[r.id] : undefined;
       return o && r && o.zcc === r.zcc ? [o] : [];
     }
@@ -200,8 +256,7 @@ export function refObjects(ctx: EffectContext, ref: Ref): GameObject[] {
       return (ctx.resolution?.counteredSources ?? []).flatMap((r) => (g.objects[r.id]?.zcc === r.zcc && g.objects[r.id]!.zone === 'battlefield' ? [g.objects[r.id]!] : []));
     case 'convoked': {
       // CR 702.51c: the creatures that convoked the spell (or the spell this permanent was) — as they are now.
-      const src = ctx.source;
-      return (src?.cast?.convoked ?? []).flatMap((r) => (g.objects[r.id]?.zcc === r.zcc && g.objects[r.id]!.zone === 'battlefield' ? [g.objects[r.id]!] : []));
+      return (howCast(ctx)?.convoked ?? []).flatMap((r) => (g.objects[r.id]?.zcc === r.zcc && g.objects[r.id]!.zone === 'battlefield' ? [g.objects[r.id]!] : []));
     }
     case 'exiled_with': {
       // CR 607.2a: the cards this very spell or ability's cost exiled ("the exiled card") …
@@ -313,8 +368,13 @@ export function refPlayers(ctx: EffectContext, ref: Ref): PlayerId[] {
               : refObjects(ctx, of).map((o) => ({ kind: 'object' as const, id: o.id, zcc: o.zcc }));
       for (const t of objects) {
         const o = g.objects[t.id];
-        if (!o) continue;
-        const last = g.lastKnown?.[o.id];
+        const last = g.lastKnown?.[t.id];
+        // (A token that has ceased to exist.)
+        if (!o) {
+          const p = last?.zcc === t.zcc ? last.controller : undefined;
+          if (p && live.includes(p) && !out.includes(p)) out.push(p);
+          continue;
+        }
         const p = ref.ref === 'owner_of' ? o.owner : o.zcc === t.zcc ? o.controller : (ctx.resolution?.lki[o.id] ?? (last?.zcc === t.zcc ? last.controller : undefined) ?? o.owner);
         if (live.includes(p) && !out.includes(p)) out.push(p);
       }
@@ -329,9 +389,10 @@ export function refPlayers(ctx: EffectContext, ref: Ref): PlayerId[] {
 export function refRecipients(ctx: EffectContext, ref: Ref): DamageRecipient[] {
   // Raid Bombardment, Myr Battlesphere: "the player or planeswalker that creature is attacking".
   if (ref.ref === 'attacked_by') {
-    const o = refObjects(ctx, ref.of as Ref)[0];
-    const a = o ? ctx.g.combat?.attackers[o.id] : undefined;
-    if (!o || !a || a.zcc !== o.zcc) return [];
+    // Scorch Spitter, gone before its ability resolves: what it was attacking (CR 508.5).
+    const [r] = refRefs(ctx, ref.of as Ref);
+    const a = r ? attackOf(ctx.g, r.id, r.zcc) : undefined;
+    if (!a) return [];
     if (a.target.kind === 'player') return livePlayers(ctx.g).includes(a.target.player) ? [{ kind: 'player', player: a.target.player }] : [];
     const t = ctx.g.objects[a.target.object];
     return t && t.zone === 'battlefield' ? [{ kind: 'permanent', object: t.id }] : [];
@@ -359,7 +420,36 @@ function refRefs(ctx: EffectContext, ref: Ref): { id: ObjectId; zcc: number }[] 
   if (ref.ref === 'target') return (ctx.targets[ref.index] ?? []).flatMap((t) => (t.kind === 'object' ? [{ id: t.id, zcc: t.zcc }] : []));
   if (ref.ref === 'trigger_object') return ctx.trigger?.object ? [ctx.trigger.object] : [];
   if (ref.ref === 'self' && ctx.source) return [{ id: ctx.source.id, zcc: ctx.sourceZcc ?? ctx.source.zcc }];
+  if (ref.ref === 'chosen_object') return ctx.resolution?.chosenObject ? [ctx.resolution.chosenObject] : [];
+  if (ref.ref === 'attached') {
+    const r = attachedRef(ctx);
+    return r ? [r] : [];
+  }
   return refObjects(ctx, ref).map((o) => ({ id: o.id, zcc: o.zcc }));
+}
+
+/**
+ * The one object a reference means, where only its information is needed (CR 608.2h): as it is, or as it last existed on
+ * the battlefield — "Whenever a creature you control enters, it deals damage equal to its power" has a creature to deal
+ * it, and a power, even if that creature is gone. Not for a target: one that has left is no longer legal (CR 608.2b).
+ */
+export function refAsLast(ctx: EffectContext, ref: Ref): GameObject | null {
+  const [now] = refObjects(ctx, ref);
+  if (now?.zone === 'battlefield' || ref.ref === 'target') return now ?? null;
+  const [r] = refRefs(ctx, ref);
+  if (!r) return now ?? null;
+  // A leaves-the-battlefield trigger points at the new object; the one just before it was on the battlefield.
+  const before = ctx.trigger?.lki && r.id === (ref.ref === 'trigger_object' ? ctx.trigger.object?.id : ctx.source?.id) ? asItLastWas(ctx.g, { id: r.id, zcc: r.zcc - 1 }) : null;
+  return before ?? asItLastWas(ctx.g, r) ?? now ?? null;
+}
+
+/**
+ * How the source of an ability (or what a reference means) was cast: "if it was kicked", "if you cast it", "the amount of
+ * mana spent to cast it" — a permanent's too that has left since its ability triggered (CR 603.4, 608.2h), and not that of
+ * the new object it may have come back as (CR 400.7).
+ */
+export function howCast(ctx: EffectContext, ref: Ref = { ref: 'self' }): GameObject['cast'] {
+  return refAsLast(ctx, ref)?.cast;
 }
 
 /** CR 608.2h: an object's power/toughness now, or as it last existed on the battlefield. */
@@ -374,14 +464,14 @@ function statOf(ctx: EffectContext, ref: Ref, stat: 'power' | 'toughness' | 'man
   // resolution took off the stack, as it last was there: its X counts (CR 202.3e), and a copy has ceased to exist.
   const left = stat === 'mana_value' && (!o || o.zcc !== r.zcc) ? (ctx.resolution?.moves ?? []).find((m) => m.id === r.id && m.from === 'stack' && m.mv !== undefined) : undefined;
   if (left) return left.mv!;
-  if (stat === 'mana_value') return o ? manaValueOf(g, o) : 0;
-  // Ramos, Dragon Engine: "for each of that spell's colors" (CR 105.2).
-  if (stat === 'colors') return o ? chars(g, o).colors.length : 0;
-  if (o && o.zcc === r.zcc && o.zone === 'battlefield') return chars(g, o)[stat];
+  const now = (x: GameObject): number =>
+    // Ramos, Dragon Engine: "for each of that spell's colors" (CR 105.2).
+    stat === 'mana_value' ? manaValueOf(g, x) : stat === 'colors' ? chars(g, x).colors.length : chars(g, x)[stat];
+  if (o && o.zcc === r.zcc && o.zone === 'battlefield') return now(o);
   const last = g.lastKnown?.[r.id];
   // A leaves-the-battlefield trigger points at the new object; the one just before it was on the battlefield.
-  if (last && (last.zcc === r.zcc || (ref.ref === 'trigger_object' && last.zcc === r.zcc - 1))) return last[stat];
-  return o ? chars(g, o)[stat] : 0;
+  if (last && (last.zcc === r.zcc || ((ref.ref === 'trigger_object' || (ref.ref === 'self' && ctx.trigger?.lki)) && last.zcc === r.zcc - 1))) return stat === 'mana_value' ? last.mv : stat === 'colors' ? (last.colors ?? []).length : last[stat];
+  return o ? now(o) : 0;
 }
 
 /** CR 700.5: mana symbols of those colors among the mana costs of permanents you control (hybrid counts). */
@@ -428,15 +518,15 @@ function count(ctx: EffectContext, e: AmountExpr): number {
     case 'stat':
       return statOf(ctx, e.of, e.stat);
     case 'mana_spent': {
-      const o = refObjects(ctx, e.of)[0];
+      const how = howCast(ctx, e.of);
       // Grandmother Goby: the spell a cast trigger is about, after it's countered — as it was cast.
-      if (!o?.cast && e.of.ref === 'trigger_object' && ctx.trigger?.manaSpent !== undefined) return ctx.trigger.manaSpent;
-      return o?.cast?.manaSpent ?? 0;
+      if (!how && e.of.ref === 'trigger_object' && ctx.trigger?.manaSpent !== undefined) return ctx.trigger.manaSpent;
+      return how?.manaSpent ?? 0;
     }
     case 'convoked':
-      return refObjects(ctx, e.of)[0]?.cast?.convoked?.length ?? 0;
+      return howCast(ctx, e.of)?.convoked?.length ?? 0;
     case 'sacrificed_to_cast':
-      return refObjects(ctx, e.of)[0]?.cast?.sacrificed ?? 0;
+      return howCast(ctx, e.of)?.sacrificed ?? 0;
     case 'sum':
       return e.parts.reduce((n, p) => n + amountOf(ctx, p), 0);
     case 'max':
@@ -481,9 +571,9 @@ function count(ctx: EffectContext, e: AmountExpr): number {
       // Cleopatra: "Whenever a legendary creature with counters on it dies, draw a card for each counter on it" (CR 603.10a).
       if (!o && e.of.ref === 'trigger_object' && ctx.trigger?.lki) counters = ctx.trigger.lki.counters;
       if (!o && !counters) {
-        const was = e.of.ref === 'self' && ctx.source ? { id: ctx.source.id, zcc: ctx.sourceZcc } : e.of.ref === 'target' ? (ctx.targets[e.of.index] ?? []).map((t) => (t.kind === 'object' ? { id: t.id, zcc: t.zcc } : null))[0] : null;
+        const [was] = refRefs(ctx, e.of);
         const lk = was ? g.lastKnown?.[was.id] : undefined;
-        if (lk && (was!.zcc === undefined || lk.zcc === was!.zcc)) counters = lk.counters;
+        if (lk && lk.zcc === was!.zcc) counters = lk.counters;
       }
       counters ??= {};
       return e.counter ? (counters[e.counter] ?? 0) : Object.values(counters).reduce((a, b) => a + b, 0);
@@ -772,13 +862,13 @@ function count(ctx: EffectContext, e: AmountExpr): number {
     }
     case 'colors_spent':
       // CR 702.44a: colors of mana spent to cast it.
-      return ctx.source?.cast?.colors ?? 0;
+      return howCast(ctx)?.colors ?? 0;
     case 'paid_times':
       // "for each time its replicate cost was paid" (CR 702.56a), "… its squad cost was paid" (CR 702.157a)
-      return (ctx.source?.cast?.paid ?? []).filter((p) => p === e.cost).length;
+      return (howCast(ctx)?.paid ?? []).filter((p) => p === e.cost).length;
     case 'kicks':
       // CR 702.33c: how many times the spell (or the permanent it became) was kicked.
-      return ctx.source?.cast?.kicks ?? (ctx.source?.cast?.kicked ? 1 : 0);
+      return howCast(ctx)?.kicks ?? (howCast(ctx)?.kicked ? 1 : 0);
     case 'total_power': {
       // Ghalta: "the total power of creatures you control"
       let n = 0;
@@ -822,6 +912,7 @@ function count(ctx: EffectContext, e: AmountExpr): number {
 export const PERMANENT_CARD_TYPES = ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Land', 'Planeswalker'];
 
 export function bindFilter(ctx: EffectContext, f: ObjectFilter): ObjectFilter {
+  if (f.controller === 'defending' && ctx.trigger?.object) f = boundDefender(ctx.g, f, ctx.trigger.object);
   // Fell the Mighty: "with power greater than target creature's power" — counted as the effect applies (CR 608.2h);
   // Day of Black Sun: "each creature with mana value X or less" — the X paid.
   const counted = (['power', 'toughness', 'manaValue'] as const).filter((k) => f[k] && (typeof f[k]!.n === 'object' || f[k]!.n === 'X'));
@@ -888,7 +979,11 @@ export function bindFilter(ctx: EffectContext, f: ObjectFilter): ObjectFilter {
     const [o] = refObjects(ctx, f.sharesCreatureTypeWith as Ref);
     out.sharesCreatureTypes = o ? [...creatureTypesOf(chars(ctx.g, o))] : [];
   }
-  if (f.otherThan) out.notObject = refObjects(ctx, f.otherThan as Ref)[0]?.id ?? '';
+  if (f.otherThan) {
+    // (Martial Coup: every token it created.)
+    const ids = refObjects(ctx, f.otherThan as Ref).map((o) => o.id);
+    out.notObject = ids.length > 1 ? ids : (ids[0] ?? '');
+  }
   return out;
 }
 
@@ -949,7 +1044,7 @@ export function amountOf(ctx: EffectContext, a: Amount | unknown): number {
 
 function contextFor(g: GameState, entry: StackEntry, r: Resolution, events: GameEvent[], answer?: ChoiceAnswer, node?: EffectNode): EffectContext {
   const sourceId = entry.kind === 'spell' ? entry.object : entry.source.id;
-  const source = g.objects[sourceId];
+  const source = abilitySource(g, sourceId);
   const ctx: EffectContext = {
     g,
     // An effect done by another player as if they were "you" ("does the same").
@@ -980,7 +1075,7 @@ export function recheckTargets(g: GameState, entry: StackEntry): TargetRef[][] |
   // Nothing targeted: keep any objects it was bound to (a delayed trigger, CR 603.7c).
   if (program.specs.length === 0) return entry.targets;
   const sourceId = entry.kind === 'spell' ? entry.object : entry.source.id;
-  const source = g.objects[sourceId] ?? null;
+  const source = abilitySource(g, sourceId) ?? null;
   let chosen = 0;
   let legal = 0;
   // CR 608.2b: "with mana value X or less" — the X it was cast or activated with.

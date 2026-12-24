@@ -1,6 +1,7 @@
 import type { RngState, Seed } from './rng.js';
 import type { PlayerRule } from '@mtg/schema';
 import type { AbilityNode, Amount, AsEntersNode, ManaSpend, ObjectFilter, CardDef, Color, CombatRules, ConditionNode, EffectNode, KeywordInstance, RuleFlag, TargetSpec, TriggeredAbility } from '@mtg/schema';
+import type { Characteristics } from './characteristics.js';
 import type { TurnLog } from './conditions.js';
 import type { Happening } from './history.js';
 
@@ -232,6 +233,8 @@ export interface GameObject {
   stickers?: string[];
   /** Deadpool, Trading Card: the card (and face) whose rules text is in its text box instead of its own; null: none is (layer 3). */
   textBox?: { card: string; face: number } | null;
+  /** Only of an object as it last existed (`asItLastWas`), which is in no zone: the characteristics it had. */
+  last?: Characteristics;
   /** CR 707.2: the card (and face) whose copiable values this permanent has, if it's a copy. */
   copyOf?: { card: string; face: number };
   /** CR 611.2a: what it was a copy of before an "until end of turn" copy effect (restored at cleanup). */
@@ -363,6 +366,8 @@ export interface CombatState {
   damageQueue?: { player: PlayerId; choices: DamageChoice[] }[];
   assigned?: Record<ObjectId, DamageAssignment[]>;
   attackersDeclared: boolean;
+  /** CR 508.5: attackers since removed from combat, and what each was attacking. */
+  removed?: Record<ObjectId, { zcc: number; target: AttackTarget }>;
   /** Kytheon: the creatures declared as attackers this combat (CR 508.1). */
   declared?: { id: ObjectId; zcc: number }[];
   /** Pack tactics: the attackers' total power as they were declared. */
@@ -1218,7 +1223,9 @@ export interface GameState {
   /** Animate Dead: the creature an Aura put onto the battlefield — the only thing it can enchant now, and what it sacrifices (CR 607.2). */
   reanimated?: { aura: ObjectRef; creature: ObjectRef }[];
   /** CR 608.2h: power and toughness of permanents as they last existed on the battlefield, by object. */
-  lastKnown?: Record<ObjectId, { zcc: number; controller?: PlayerId; power: number; toughness: number; counters?: Record<string, number>; modified?: boolean; /** Koll, the Forgemaster: "if it was enchanted or equipped". */ enchanted?: true; equipped?: true; types?: string[]; subtypes?: string[]; supertypes?: string[]; colors?: string[]; keywords?: string[]; enchantedPlayer?: PlayerId; attachedTo?: ObjectRef; copyOf?: { card: string; face: number }; textBox?: GameObject['textBox']; granted?: AbilityNode[]; faceDown?: GameObject['faceDown']; chosen?: GameObject['chosen'] }>;
+  lastKnown?: Record<ObjectId, { zcc: number; controller?: PlayerId; power: number; toughness: number; mv: number; /** Unless it's its card's. */ name?: string; tapped?: true; counters?: Record<string, number>; modified?: boolean; /** Koll, the Forgemaster: "if it was enchanted or equipped". */ enchanted?: true; equipped?: true; types?: string[]; subtypes?: string[]; supertypes?: string[]; colors?: string[]; keywords?: string[]; enchantedPlayer?: PlayerId; attachedTo?: ObjectRef; copyOf?: { card: string; face: number }; /** CR 707.2: its copiable values. */ copy: { card: string; face: number }; textBox?: GameObject['textBox']; granted?: AbilityNode[]; faceDown?: GameObject['faceDown']; chosen?: GameObject['chosen']; cast?: GameObject['cast'] }>;
+  /** CR 704.5e: copies of spells that have ceased to exist, where something they set up for later still speaks of them. */
+  ceased?: Record<ObjectId, { card: string; face: number; copyOf?: GameObject['copyOf']; owner: PlayerId; controller: PlayerId; zcc: number }>;
   /** Cards a player may play or cast from where they are (impulse draw: "you may play that card this turn"). */
   /** `firstTurn`: "During your next turn, you may play that card" starts later. */
   /** `free`: "… without paying its mana cost" (Dauthi Voidwalker). */

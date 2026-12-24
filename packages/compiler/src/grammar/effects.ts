@@ -4,9 +4,9 @@ import { parseManaProduction } from '../rules/mana.js';
 import { attempt, bindTargetsX, type Binder } from './binder.js';
 import { bindX, parseCount, parseForEach, scaleBy } from './amounts.js';
 import { parseCombatRule } from './combat.js';
-import { parseCopyExcept } from './copies.js';
+import { ofCard, parseCopyExcept } from './copies.js';
 import { parseCondition } from './conditions.js';
-import { keywordIds, parseFilter, parseKeywordList, parseObjectRef, parsePlayerRef, parseRecipients } from './nouns.js';
+import { keywordIds, PRONOUNS, parseFilter, parseKeywordList, parseObjectRef, parsePlayerRef, parseRecipients } from './nouns.js';
 import { quotedLivePT, setAsideQuotes } from './quoted.js';
 import { ACTION_DEFINITIONS, RULES_ACTIONS } from '../action-definitions.js';
 import { GETS_DESIGNATION } from '../designations.js';
@@ -1841,9 +1841,10 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
         continue;
       }
       // "Look at the top card of your library. You may put that card into your graveyard." (a one-card surveil)
-      const mayPut = topCard && sentences[i + 1] ? /^You may put (?:that card|it) (into your graveyard|into your hand)$/.exec(sentences[i + 1]!) : null;
+      // Puresight Merrow: "You may exile that card."
+      const mayPut = topCard && sentences[i + 1] ? /^You may (?:put (?:that card|it) (into your graveyard|into your hand)|exile (?:that card|it))$/.exec(sentences[i + 1]!) : null;
       if (topCard && mayPut) {
-        out.push(...(topFirstFx ?? []), { type: 'dig', amount: 1, take: 1, to: mayPut[1] === 'into your hand' ? 'hand' : 'graveyard', rest: 'top', optional: true, ...(/^[Rr]eveal/.test(topCard[1]!) ? { reveal: true } : {}) });
+        out.push(...(topFirstFx ?? []), { type: 'dig', amount: 1, take: 1, to: mayPut[1] === 'into your hand' ? 'hand' : mayPut[1] ? 'graveyard' : 'exile', rest: 'top', optional: true, ...(/^[Rr]eveal/.test(topCard[1]!) ? { reveal: true } : {}) });
         i += 1;
         continue;
       }
@@ -1856,9 +1857,10 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
         // Thrasios: "Otherwise, draw a card." (the card stays on top); Nylea, Keen-Eyed: "Otherwise, you may put it into
         // your graveyard." — what happens when the card wasn't taken.
         const otherwiseDraw = !otherwise && sentences[i + 2] ? /^Otherwise, draw a card$/.test(sentences[i + 2]!) : false;
-        const otherwiseMay = !otherwise && sentences[i + 2] ? /^Otherwise, you may put (?:it|that card) into your graveyard$/.test(sentences[i + 2]!) : false;
         // Lurking Predators: "Otherwise, you may put that card on the bottom of your library." — keep it on top, or not.
-        const otherwiseBottom = !otherwise && sentences[i + 2] ? /^Otherwise, you may put (?:it|that card) on the bottom of your library$/.test(sentences[i + 2]!) : false;
+        const instead = !otherwise && sentences[i + 2] ? /^Otherwise, you may put (?:it|that card) (into your graveyard|on the bottom of your library)$/.exec(sentences[i + 2]!)?.[1] : undefined;
+        const otherwiseMay = instead === 'into your graveyard';
+        const otherwiseBottom = instead === 'on the bottom of your library';
         // Aid from the Cowl: "… you may put it onto the battlefield. Otherwise, …" — a permanent card left on top isn't
         // "otherwise".
         if (otherwiseBottom && ifIts[2]) return null;
@@ -2988,8 +2990,10 @@ function parseCounted(s: string, b: Binder, parseInner: InnerParse = parseSenten
     for (const [what, rest] of options) {
       const r =
         attempt(b, (b) => {
+          // Might of the Nephilim: "Target creature gets +2/+2 until end of turn for each of its colors" — the target's.
+          const first = what === 'of its colors' && pointsBack('its power', s.slice(0, at)) ? parseInner(s.slice(0, at) + rest, b) : null;
           const expr = parseForEach(what, b);
-          const inner = expr && parseInner(s.slice(0, at) + rest, b);
+          const inner = expr && (first ?? parseInner(s.slice(0, at) + rest, b));
           // "each opponent … for each creature that player controls": "that player" is each of them (below).
           if (inner?.length === 1 && (inner[0] as { who?: Ref }).who?.ref === 'players' && /\b(?:that player|they|their)\b/.test(what)) return null;
           const out = inner && expr ? scaleBy(inner, expr) : null;
@@ -3030,6 +3034,9 @@ function parseCounted(s: string, b: Binder, parseInner: InnerParse = parseSenten
       const m = re.exec(s);
       if (!m) continue;
       const [text, what] = rewrite(m);
+      // Aria of Flame: "put a verse counter on this enchantment, then it deals damage equal to the number of verse counters
+      // on it to …" — clause by clause: what "it" is, the first clause says.
+      if (/ on it$/.test(what) && /\bon ~, then it /.test(text)) return null;
       const r = attempt(b, (b) => {
         // "gains life equal to its toughness" — "its" is read after the instruction it's about.
         if (perEach(what, text, b)) return null;
@@ -4231,14 +4238,23 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
     /^[Uu]ntil end of turn, (.+?) (?:becomes?|become) a copy of (.+?)()(?:, except (.+))?$/.exec(s);
   if (becomeCopy && !/^[Uu]ntil /.test(becomeCopy[1]!)) {
     const r = attempt(b, (b) => {
+      // "Choose target creature you control. Each other creature becomes a copy of that creature", "whenever a Dragon you
+      // control enters, you may have Sarkhan become a copy of it": what is copied was named before this sentence, never
+      // the thing that becomes the copy.
+      const pronoun = PRONOUNS.test(becomeCopy[2]!) ? parseObjectRef(becomeCopy[2]!, b) : null;
       const what = parseObjectRef(becomeCopy[1]!, b);
-      const of = what ? parseObjectRef(becomeCopy[2]!, b) : null;
-      if (!what || !of || of.plural) return null;
+      const of = pronoun ?? (what ? parseObjectRef(becomeCopy[2]!, b) : null);
+      if (!what || !of || of.plural || JSON.stringify(of.ref) === JSON.stringify(what.ref)) return null;
+      // (Each creature other than *that* one, not other than this card.)
+      if (pronoun && of.ref.ref !== 'self' && what.ref.ref === 'all' && what.ref.filter.other) {
+        const { other: _o, ...filter } = what.ref.filter;
+        what.ref = { ref: 'all', filter: { ...filter, otherThan: of.ref } };
+      }
       const except = becomeCopy[4] ? parseCopyExcept(becomeCopy[4], b) : undefined;
       // "enters with an additional counter" applies only as a permanent enters as a copy.
       if ((becomeCopy[4] && !except) || except?.entersWith) return null;
       const until = becomeCopy[3] || /^[Uu]ntil end of turn, /.test(s) ? 'eot' : undefined;
-      return [{ type: 'become_copy', what: what.ref, of: of.ref, ...(until ? { until } : {}), ...(except ? { except } : {}) }];
+      return [{ type: 'become_copy', what: what.ref, of: of.ref, ...ofCard(becomeCopy[2]!, of.ref), ...(until ? { until } : {}), ...(except ? { except } : {}) }];
     });
     if (r) return r;
   }
@@ -4981,6 +4997,8 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
       const pf = parseFilter(chosen[2]!, b);
       if (typeof amount !== 'number' || !pf || pf.plural !== amount > 1 || pf.filter.controller !== 'you' || (pf.filter.zone && pf.filter.zone !== 'battlefield')) return null;
       if (chosen[1] === 'another') pf.filter.other = true;
+      // First Responder: "… equal to that creature's power" — as it last existed on the battlefield (CR 608.2h).
+      if (amount === 1 && pf.filter.types?.includes('Creature')) b.named = { ...b.named, 'that creature': { ref: 'chosen_object' } };
       return [{ type: 'move_chosen', filter: pf.filter, amount, to: 'hand' }];
     });
     if (r) return r;
@@ -6014,7 +6032,7 @@ const VERBS: Record<string, VerbHandler> = {
       if (!of || of.plural) return null;
       const except = copy[4] ? parseCopyExcept(copy[4], b) : undefined;
       if (except === null) return null;
-      const node: EffectNode = { type: 'create_token', amount, copyOf: of.ref, who };
+      const node: EffectNode = { type: 'create_token', amount, copyOf: of.ref, ...ofCard(copy[3]!, of.ref), who };
       if (except) node.except = except;
       if (copy[2]) node.tapped = true;
       if (copyAttacking) {
@@ -6086,11 +6104,14 @@ const VERBS: Record<string, VerbHandler> = {
       node.attacking = true;
       if (attackingPlayer) node.attackingPlayer = attackingPlayer;
     }
+    // Monstrous Rage: "Target creature gets +2/+0 until end of turn. Create a Monster Role token attached to it." — what the
+    // text was about before this token was mentioned, never the token.
+    const to = attached ? parseObjectRef(attached[2]!, b) : null;
+    if (attached && (!to || to.plural || !token.face.subtypes.includes('Aura'))) return null;
     createdTokens(b);
-    if (attached) {
-      const to = parseObjectRef(attached[2]!, b);
-      if (!to || to.plural || !token.face.subtypes.includes('Aura')) return null;
+    if (to) {
       node.attachTo = to.ref;
+      b.it = to.ref;
     }
     return [node];
   },
@@ -6391,6 +6412,8 @@ const VERBS: Record<string, VerbHandler> = {
       const { zone: _z, owner: _o, ...filter } = pf.filter;
       // Kellan Joins Up: "If you do, it becomes plotted." — the exiled card.
       b.it = { ref: 'created' };
+      // Nexus of Becoming: "a copy of the exiled card" — this one, not one it exiled in an earlier turn.
+      b.named = { ...b.named, 'the exiled card': b.it };
       return [{ type: 'choose_from_hand', who: { ref: 'you' }, filter, amount: 1, then: 'exile' }];
     }
     // CR 610.3: "exile target creature until ~ leaves the battlefield" (Banishing Light).
@@ -6590,7 +6613,8 @@ const VERBS: Record<string, VerbHandler> = {
     if (!m) return null;
     // Krosan Verge: "a Forest card and a Plains card" — one of each.
     // Shard Convergence: "a Plains card, an Island card, a Swamp card, and a Mountain card" — one of each too.
-    const series = /^(?:a|an) (.+? card)(?:, (?:a|an) (.+? card))?(?:, (?:a|an) (.+? card))?,? and (?:a|an) (.+? card)$/.exec(m[1]!);
+    // Invent, Axgard Armory: "an instant card and/or a sorcery card" — both can be found, not one of them.
+    const series = /^(?:a|an) (.+? card)(?:, (?:a|an) (.+? card))?(?:, (?:a|an) (.+? card))?,? and(?:\/or)? (?:a|an) (.+? card)$/.exec(m[1]!);
     const pair = series && !series.slice(1, 4).some((x) => x && /,/.test(x)) ? series.slice(1).filter((x): x is string => Boolean(x)) : null;
     if (pair) {
       const fs = pair.map((t) => parseFilter(`${t} in your library`, b));
@@ -6955,6 +6979,8 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
     const amount = parseAmount(earthbend[1]!);
     if (amount === null) return null;
     const land = b.addTarget({ what: 'object', filter: { types: ['Land'], controller: 'you' }, text: 'target land you control' });
+    // Avatar Kyoshi: "earthbend 8, then untap that land".
+    b.it = land;
     return [
       { type: 'modify', what: land, types: ['Creature'], subtypes: [], retainTypes: true, setPower: 0, setToughness: 0, keywords: [{ id: 'haste' }], until: 'game' },
       { type: 'add_counters', what: land, counter: '+1/+1', amount },
@@ -7404,8 +7430,13 @@ function parseBecomes(c: string, b: Binder): EffectNode[] | null {
     }
     const pt = (v: string) => (v === 'X' ? 'X' : Number(v));
     const node: EffectNode = { type: 'modify', what: what.ref, types, subtypes, ...(m[2] ? { setPower: pt(m[2]), setToughness: pt(m[3]!) } : {}), until: m[8] ? 'eot' : 'game' };
-    // An artifact that becomes an artifact creature is still what it was (CR 205.1b).
-    if (!m[2] && types.includes('Artifact') && !loseAll) node.retainTypes = true;
+    // CR 205.1b: what becomes an "artifact creature" is still everything it was (Tezzeret the Seeker leaves an artifact land a
+    // land), and one that becomes an "Angel artifact creature" only loses its other creature types (Majestic Metamorphosis).
+    if (types.includes('Artifact') && !loseAll && !m[7]) {
+      node.retainTypes = true;
+      const kinds = subtypes.filter((s) => (SUBTYPES.creature as readonly string[]).includes(s));
+      if (kinds.length) Object.assign(node, { creatureTypes: kinds, subtypes: subtypes.filter((s) => !kinds.includes(s)) });
+    }
     if (loseAll) node.loseAbilities = true;
     if (colors.length) node.colors = colors;
     if (m[6] || m[7]) node.retainTypes = true;
