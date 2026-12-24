@@ -4,6 +4,7 @@ import { Referee, readLines, type Line } from './referee.js';
 import { NativeSolver, type Hands } from './native.js';
 import type { Setup } from './setup.js';
 import { PLAIN, difference, slotValue, star, type Mean, type Runs } from './run.js';
+import { TRICK } from './sheets.js';
 import { SETTINGS, type Objective, type Study } from './study.js';
 
 /**
@@ -82,7 +83,7 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
       await runs.library('library', others.filter((c) => looked.some((l) => (l[c] ?? 0) >= 0.02)), PLAIN, { count: n(2500), slot });
       return;
     }
-    case 'odd': await runs.make('odd', () => oddLines(runs)); return;
+    case 'odd': await make(runs, 'checks', scale, say); await runs.make('odd', () => oddLines(runs)); return;
     case 'pods': for (const seat of [0, 1, 2, 3]) await runs.hands(`pods7-${seat}`, tables, { count: n(2500), size: 7, seat, creature: CREATURE[seat]! }); return;
     case 'podsizes': for (const seat of [0, 1, 2, 3]) for (const size of [6, 5, 4]) await runs.hands(`pods${size}-${seat}`, tables, { count: n(500), size, draws: 2, seat, creature: CREATURE[seat]!, settings: { ...SETTINGS, picks: 6, onePart: true } }); return;
     case 'podcards': await runs.strength('podcards', runs.setup.all.protections, tables, { count: n(700), slot, seat: 1 }); return;
@@ -134,28 +135,31 @@ async function sizes(runs: Runs, name: string, objectives: Objective[], main: re
 }
 
 /**
- * Lines that turn on answering or bouncing one's own cards: for each way of doing it, the game in which it is worth most — what
- * the hand is worth with it, and without.
+ * Lines that turn on answering or bouncing one's own cards: for each card that does it, how many of the lines do, and a hand it is
+ * worth much to, with the line. `with` and `without`: what the hand is worth over every draw, with the trick and if it weren't allowed.
  */
 export interface Odd { kind: string; share: number; hand: string[]; first: string; with: number; without: number; moves: Line['moves'] }
 async function oddLines(runs: Runs): Promise<Odd[]> {
   const { study } = runs.setup;
   const { model } = runs.setup.config(study.main, PLAIN);
-  const kindOf = (l: Line): string | undefined => {
-    const m = l.moves.find((x) => x.op === 'daze' || x.op === 'trick' || x.op === 'chain');
-    return m && (m.op === 'chain' ? 'Chain of Vapor on your own rocks' : `${model.sheets[m.a]!.name} on your own spell`);
-  };
-  const lines = [0, 1].flatMap((o) => readLines(runs.read<string>(`games-${o}`)).map((l) => ({ l, o }))).filter(({ l }) => l.value > 0.99);
-  const by = new Map<string, { l: Line; o: number }[]>();
-  for (const x of lines) { const k = kindOf(x.l); if (k) (by.get(k) ?? by.set(k, []).get(k)!).push(x); }
+  const ops = (l: Line) => l.moves.filter((x) => x.op === 'daze' || x.op === 'trick' || x.op === 'chain').map((m) => m.a);
+  const lines = [0, 1].flatMap((o) => readLines(runs.read<string>(`games-${o}`))).filter((l) => l.value > 0);
+  // The hands of the odds, counted with the tricks and without: where the two are furthest apart.
+  const [there, gone] = ['base7', 'notricks7'].map((f) => runs.read<{ cards: number[][]; values: number[][] }>(f)) as [{ cards: number[][]; values: number[][] }, { cards: number[][]; values: number[][] }];
   const out: Odd[] = [];
-  for (const [kind, all] of by) {
+  for (const [c, s] of model.sheets.entries()) if (s.trick) {
+    const kind = s.trick === TRICK.chain ? `${s.name} on your own rocks` : `${s.name} on your own spell`;
+    const share = lines.filter((l) => ops(l).includes(c)).length / lines.length;
+    const far = gone.cards.map((h, i) => ({ i, h, by: [0, 1].map((o) => there.values[i]![o]! - gone.values[i]![o]!) })).filter((x) => x.h.includes(c)).sort((x, y) => Math.max(...y.by) - Math.max(...x.by)).slice(0, 25);
     let best: Odd | null = null;
-    for (const { l, o } of all.slice(0, 40)) {
-      const ask = { first: l.hand, count: 1, draws: 0, creature: ANY_SEAT };
+    for (const { i, h, by } of far) for (const o of by[0]! >= by[1]! ? [0, 1] : [1, 0]) {
+      if (best) break;
+      const l = readLines(await runs.solver(study.main, PLAIN).games({ first: i, count: 1, objective: o, creature: ANY_SEAT }))[0];
+      if (!l || l.value < 0.99 || !ops(l).includes(c)) continue;
+      const ask = { first: i, count: 1, draws: 0, creature: ANY_SEAT };
       const [a, b] = [await runs.solver(study.main, PLAIN).hands(ask), await runs.solver(study.main, PLAIN, -1, { ...SETTINGS, tricks: false }).hands(ask)];
-      const x: Odd = { kind, share: all.length / lines.length, hand: l.order.slice(0, 7).map((c) => study.main[c]!), first: study.main[l.order[7]!]!, with: a.values[o]!, without: b.values[o]!, moves: l.moves };
-      if (!best || x.with - x.without > best.with - best.without) best = x;
+      if (a.values[o]! - b.values[o]! < 0.02) continue;
+      best = { kind, share, hand: h.map((x) => study.main[x]!), first: study.main[l.order[7]!]!, with: a.values[o]!, without: b.values[o]!, moves: l.moves };
     }
     if (best) out.push(best);
   }
@@ -169,6 +173,29 @@ export interface Swap extends Mean { main: string[]; out: string[]; in: string[]
 export function traded(main: readonly string[], out: readonly string[], into: readonly string[]): string[] {
   const at = new Map(out.map((c, i) => [c, into[i]!]));
   return main.map((c) => at.get(c) ?? c);
+}
+
+/**
+ * Cards that play the same for these questions are a tie, and chance alone would settle it. A list keeps its own of them rather
+ * than trade one for its like, and first what beats more of the answers met at the tables. What the list does stays the same.
+ */
+export function settled({ setup }: Runs, s: Swap): Swap {
+  const { study, all } = setup, fixed = new Set([study.star, ...(study.keep ?? [])]);
+  const like = (card: string): string => {
+    const { name: _n, how: _h, from: _f, tags: _t, ...plays } = all.sheets.find((x) => x.name === card)!;
+    return JSON.stringify([plays, plays.protect ? all.goals.map((g) => Boolean(g) && setup.covers(g!, card)) : []]);
+  };
+  const kinds = new Map<string, string[]>();
+  for (const c of [...study.main, ...s.in]) if (!fixed.has(c)) (kinds.get(like(c)) ?? kinds.set(like(c), []).get(like(c))!).push(c);
+  const into = new Map<string, string>();
+  for (const cards of kinds.values()) {
+    const kept = cards.filter((c) => s.main.includes(c)), own = (c: string): number => Number(study.main.includes(c));
+    const first = [...cards].sort((a, b) => own(b) - own(a) || setup.beats(b) - setup.beats(a)).slice(0, kept.length);
+    const back = first.filter((c) => !kept.includes(c));
+    kept.filter((c) => !first.includes(c)).forEach((c, i) => into.set(c, back[i]!));
+  }
+  const main = s.main.map((c) => into.get(c) ?? c);
+  return { ...s, main, out: study.main.filter((c) => !main.includes(c)), in: main.filter((c) => !study.main.includes(c)) };
 }
 
 /**
@@ -219,7 +246,7 @@ export async function swaps(runs: Runs, hands: number, say: (text: string) => vo
       if (r.mean[o]! <= now.mean[o]!) break;
       best = r;
     }
-    const found: Swap = best;
+    const found = settled(runs, best);
     await runs.make(`swaps/${id}`, () => Promise.resolve(found));
     await sizes(runs, `swaps/${id}-size`, PLAIN, found.main, Math.round(hands * 0.75));
   }

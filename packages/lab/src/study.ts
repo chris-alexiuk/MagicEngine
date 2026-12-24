@@ -23,10 +23,11 @@ export interface Study {
   candidates?: string[];
   /** Candidates that no package takes, because they do something for the others that isn't counted here. */
   not?: string[];
-  /** For the page: its title, how to speak of the star, a line under the title, a hand to begin with, and remarks. */
+  /** For the page: its title, how to speak of the star, a line under the title, what it is for whoever searches, a hand to begin with, and remarks. */
   title?: string;
   words?: { he: string; him: string; his: string };
   byline?: string;
+  about?: string;
   show?: string[];
   swapNotes?: string[];
   checks?: string[];

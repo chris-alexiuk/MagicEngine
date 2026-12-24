@@ -3,7 +3,7 @@ import type { CardDef } from '@mtg/schema';
 import { podsOf, seated, shares, Seatmate, type Dealt, type Pod } from './pods.js';
 import { unpack, type Field, type Packed, type Prepared } from './prepare.js';
 import { PROTECT, type Sheet } from './sheets.js';
-import { Model, SETTINGS, type Objective, type Settings, type Study } from './study.js';
+import { BACKUP, Model, SETTINGS, type Objective, type Settings, type Study } from './study.js';
 
 /** Everything a run needs, from the files of a study: the list, what the engine said about it, and who might sit across. */
 export class Setup {
@@ -60,6 +60,12 @@ export class Setup {
   sharesOf(table: number): Record<string, Record<string, number>> {
     const all = [0, 1, 2, 3].map((s) => this.seat(s));
     return shares({ facts: [], entries: all.flatMap((d) => d.entries.filter((e) => e.table === table)) }, this.all.goals, this.all.protections);
+  }
+  /** The share of the answers met at the tables that a protection beats, over the list's ways to the star. */
+  beats(protection: string): number {
+    this.share ??= this.sharesOf(0);
+    const ways = this.all.goals.slice(1, BACKUP).filter((g) => g && this.study.main.includes(g));
+    return ways.reduce((n, g) => n + (this.share![g!]?.[protection] ?? 0), 0) / ways.length;
   }
   /** Backups go by their label; what answers them is looked up by a card of that name. */
   private goalLike(goal: string): string { return goal; }

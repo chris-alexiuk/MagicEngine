@@ -2,7 +2,7 @@ import { alongside, policyBy, policyFair, shapley, together, type Policy, type S
 import { families, type Families } from './families.js';
 import { readLines } from './referee.js';
 import { slotValue, type Mean, type Runs } from './run.js';
-import { BACKUP, BLANK } from './study.js';
+import { BLANK } from './study.js';
 
 /** What the page shows of a study: made from the files of its runs. Chances are 0–1; differences too. */
 export interface Report {
@@ -14,7 +14,8 @@ export interface Report {
   /** With other plans: ids of the questions, and the same two things for them. */
   plans: { ids: string[]; seven: number[]; best: number[] ; /** Mulliganing for the star alone: how often each of these is there at the hand kept. */ along: number[] };
   cards: CardRow[];
-  points: { unit: number; keep: number[][]; value: number[]; best: number[]; curve: { points: number; odds: number[]; share: number }[] };
+  /** What a point is, how many to keep a hand with (by hand size), whether it also needs a land and a way or a tutor, and how far that rule gets. */
+  points: { unit: number[]; keep: number[][]; able: boolean[]; value: number[] };
   tree: { any: Families; one: Families } | null;
   pairs: { a: string; b: string; value: number[]; error: number }[];
   /** How much more two cards of one kind and another are worth in the same hand than apart, for each question. */
@@ -50,7 +51,7 @@ export function roleOf(s: { kind: string; protect: number; dest: number }): stri
 
 interface HandsFile { ids: string[]; size: number; count: number; cards: number[][]; kept: number[][]; values: number[][]; halves?: number[][] }
 
-export function report(runs: Runs, unit = 0.03): Report {
+export function report(runs: Runs): Report {
   const { study, all } = runs.setup;
   const sizes = [7, 6, 5, 4].map((s) => runs.read<HandsFile>(`base${s}`));
   const other = runs.has('other4') ? [7, 6, 5, 4].map((s) => runs.read<HandsFile>(`other${s}`)) : [];
@@ -90,28 +91,20 @@ export function report(runs: Runs, unit = 0.03): Report {
     if (a) strengths.set(s.card, { n: a.n + s.n, mean: a.mean.map((m, o) => (m * a.n + s.mean[o]! * s.n) / (a.n + s.n)), error: a.error.map((e, o) => Math.hypot(e * a.n, s.error[o]! * s.n) / (a.n + s.n)) });
   }
   const library = (card: string): Mean | undefined => { const f = `library/${card.replace(/[^A-Za-z]+/g, '-')}`; return runs.has(f) ? runs.read<Mean>(f) : undefined; };
-  const met = runs.setup.sharesOf(0), ways = all.goals.slice(1, BACKUP).filter((g): g is string => Boolean(g) && study.main.includes(g!));
   const cards: CardRow[] = [...strengths].filter(([c]) => c !== BLANK).map(([name, hand]) => {
     const s = all.sheets.find((x) => x.name === name)!, at = study.main.indexOf(name);
     const v = slotValue(name, hand, library(name), study.main.length);
-    return { name, role: name === study.star ? 'star' : roleOf(s), in: at >= 0, hand: hand.mean, error: hand.error, slot: v.slot, share: at >= 0 && parts ? share[at]! : null, points: hand.mean.map((x) => Math.round(x / unit)), how: s.how, from: s.from, tags: s.tags, ...(s.protect ? { beats: ways.reduce((x, g) => x + (met[g]?.[name] ?? 0), 0) / ways.length } : {}) };
+    return { name, role: name === study.star ? 'star' : roleOf(s), in: at >= 0, hand: hand.mean, error: hand.error, slot: v.slot, share: at >= 0 && parts ? share[at]! : null, points: [], how: s.how, from: s.from, tags: s.tags, ...(s.protect ? { beats: runs.setup.beats(name) } : {}) };
   });
 
-  // Points: how well mulligans go by them alone — in hands that have a land, and a way to the star or a tutor: no number of
-  // points makes up for either.
+  // Points: one for so many percentage points in hand, few enough for the best cards to stand apart. Then how well mulligans go by
+  // them alone, and in hands that have a land, and a way to the star or a tutor; whichever does better.
+  const unit = [0, 1, 2].map((o) => { const top = Math.max(...cards.map((c) => c.hand[o]!)); return [0.03, 0.02].find((u) => top >= 7 * u) ?? 0.01; });
+  for (const c of cards) c.points = c.hand.map((x, o) => Math.round(x / unit[o]!));
   const pointOf = study.main.map((c) => cards.find((x) => x.name === c)?.points ?? [0, 0, 0]);
-  const able = (hand: readonly number[]): boolean => hand.some((c) => role[c] === 'land') && hand.some((c) => role[c] === 'way' || role[c] === 'tutor');
-  const keep: number[][] = [], value: number[] = [];
-  for (const o of [0, 1, 2]) {
-    const by = policyBy(sizes.map((h) => ({ ...three(h), points: h.cards.map((seen) => (able(seen) ? seen.map((c) => pointOf[c]![o]!).sort((a, b) => b - a).slice(0, h.size).reduce((x, y) => x + y, 0) : -99)) })), o);
-    keep.push(by.keep); value.push(by.value);
-  }
-  const buckets = new Map<number, { n: number; sum: number[] }>();
-  seven.cards.forEach((h, i) => {
-    const p = Math.floor(h.reduce((x, c) => x + pointOf[c]![0]!, 0) / 5) * 5;
-    const b = buckets.get(p) ?? buckets.set(p, { n: 0, sum: [0, 0, 0] }).get(p)!;
-    b.n++; for (const o of [0, 1, 2]) b.sum[o]! += seven.values[i]![o]!;
-  });
+  const fits = (hand: readonly number[]): boolean => hand.some((c) => role[c] === 'land') && hand.some((c) => role[c] === 'way' || role[c] === 'tutor');
+  const rule = (o: number, needs: boolean) => policyBy(sizes.map((h) => ({ ...three(h), points: h.cards.map((seen) => (!needs || fits(seen) ? seen.map((c) => pointOf[c]![o]!).sort((a, b) => b - a).slice(0, h.size).reduce((x, y) => x + y, 0) : -99)) })), o);
+  const rules = [0, 1, 2].map((o) => { const plain = rule(o, false), fit = rule(o, true); return fit.value >= plain.value ? { ...fit, able: true } : { ...plain, able: false }; });
 
   const tree = runs.has('games-0') && runs.has('games-1') ? { any: families(readLines(runs.read<string>('games-0')), modelOf(runs)), one: families(readLines(runs.read<string>('games-1')), modelOf(runs)) } : null;
   const pf = runs.has('pairs') ? runs.read<{ cards: string[]; two: Record<string, { mean: number[]; error: number[] }> }>('pairs') : null;
@@ -121,7 +114,7 @@ export function report(runs: Runs, unit = 0.03): Report {
     name: study.name, source: study.source ?? '', commanders: study.commanders, star: study.star,
     odds: { seven: means.slice(0, 3), error: error.slice(0, 3), policy: p3 },
     plans: { ids: other[0]?.ids.slice(1) ?? [], seven: other[0] ? other[0].ids.slice(1).map((_, o) => other[0]!.values.reduce((x, v) => x + v[o + 1]!, 0) / other[0]!.count) : [], best: other.length ? policyFair(other).value.slice(1) : [], along },
-    cards, points: { unit, keep, value, best: p3.value, curve: [...buckets].sort((a, b) => a[0] - b[0]).map(([points, b]) => ({ points, odds: b.sum.map((x) => x / b.n), share: b.n / n })) },
+    cards, points: { unit, keep: rules.map((x) => x.keep), able: rules.map((x) => x.able), value: rules.map((x) => x.value) },
     tree, pairs, roles: parts ? { names: roles, matrix: [0, 1, 2].map((o) => meets.map((r) => r.map((c) => (c[3]! > 30 ? c[o]! / c[3]! : null)))) } : null,
   };
 }

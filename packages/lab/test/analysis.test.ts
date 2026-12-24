@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { policy, policyApart, policyBy, policyGiven, weights, Seatmate, answersOf, sit, shapley, together, type Field } from '../src/index.js';
+import { Model, SETTINGS, policy, policyApart, policyBy, policyGiven, settled, traded, weights, Seatmate, answersOf, sit, shapley, together, type Field, type Runs } from '../src/index.js';
 import { dice } from '@mtg/sim';
 import { find, prepared, study } from './cards.js';
 
@@ -67,5 +67,17 @@ describe('opponents', () => {
     expect(one.names.has('Fierce Guardianship')).toBe(true);
     expect(one.names.has('Mindbreak Trap')).toBe(false);
     expect(met(1, true).names.has('Mindbreak Trap')).toBe(true);
+  });
+});
+
+describe('a better list', () => {
+  it('keeps its own of two cards that play the same, and of its own what beats more', () => {
+    const all = new Model({ ...study, main: [...study.main, ...study.candidates!] }, find, [], SETTINGS, prepared.found);
+    const runs = { setup: { study, all, covers: () => true, beats: (c: string) => (c === 'Flusterstorm' ? 0.96 : 0.9) } } as unknown as Runs;
+    const swap = (out: string[], into: string[]) => settled(runs, { main: traded(study.main, out, into), out, in: into, n: 0, mean: [], error: [] });
+    // Flusterstorm, Divert and Dispel each stop an answer for one blue mana.
+    expect(swap(['Flusterstorm'], ['Dispel']).in).toEqual([]);
+    expect(swap(['Flusterstorm', 'Firestorm'], ['Dispel', 'Seething Song'])).toMatchObject({ out: ['Firestorm'], in: ['Seething Song'] });
+    expect(swap(['Flusterstorm'], ['Seething Song'])).toMatchObject({ out: [expect.not.stringMatching('Flusterstorm')], in: ['Seething Song'] });
   });
 });

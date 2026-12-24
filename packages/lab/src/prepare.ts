@@ -36,7 +36,8 @@ export function judgeOf(study: Study, find: (n: string) => CardDef | undefined):
 export function prepare(study: Study, find: (n: string) => CardDef | undefined, field: readonly Field[], say: (text: string) => void, part = 0, of = 1): Prepared {
   const judge = judgeOf(study, find);
   const found: Found = {};
-  for (const s of pieces(study, find, {}).sheets) if (s.kind === 'blank' && !s.protect && s.types & 48) { const f = judge.finds(s.name); if (f) found[s.name] = f; }
+  // (What an unread spell does to the star is worth knowing of a creature; a spell is only ever cast.)
+  if (find(study.star)!.faces[0]!.types.includes('Creature')) for (const s of pieces(study, find, {}).sheets) if (s.kind === 'blank' && !s.protect && s.types & 48) { const f = judge.finds(s.name); if (f) found[s.name] = f; }
   const { keys, protections } = pieces(study, find, found);
   const cards = [...new Set([...field.flatMap((d) => Object.keys(d.main)), ...study.main])].sort().map((n) => find(n)).filter((c): c is CardDef => Boolean(c));
   return { found, ...survey(judge, { keys: keys.filter((_, i) => i % of === part), cards, protections }, say) };

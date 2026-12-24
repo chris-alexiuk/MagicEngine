@@ -38,7 +38,7 @@ if (command === 'prepare') {
   // What each card was read as: this is what everything after rests on, so somebody should look it over.
   const { sheets } = pieces(study, find, prepared.found);
   const idle = sheets.filter((s) => s.kind === 'blank' && !s.protect && s.name !== study.star);
-  for (const s of sheets) if (!idle.includes(s)) say(`${s.name}: ${s.how}`);
+  for (const s of sheets) if (!idle.includes(s) && s.name !== study.star) say(`${s.name}: ${s.how}`);
   say(`Nothing to do in the first turns: ${idle.map((s) => s.name).join(', ')}`);
 } else {
   const setup = new Setup(studies, name, fieldFile, find);

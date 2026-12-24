@@ -5,7 +5,8 @@ through how much disruption, against which table — and what each card adds to 
 Silas list with Griselbrand (`studies/polyrog.json`).
 
 A new deck is a new study file: commanders, list, the card it is all about (`star`), by which turn, other plans (`backups`),
-cards a swap may bring in (`candidates`). The star is a creature to be put onto the battlefield, or a spell to resolve. The
+cards a swap may bring in (`candidates`). The star is a creature to be put onto the battlefield, or a spell to resolve; the second
+study is Ad Nauseam in a tournament list of the same commanders (`studies/rogsi-ad-nauseam.json`). The
 counting names no card, but for a dozen whose early use isn't in their words alone (`SITUATIONAL` in `src/sheets.ts`); the
 report knows a few more by name, to say things about them.
 
@@ -41,8 +42,10 @@ One number can't say it, so there are four, all in percentage points of the chan
 - **Slot**: what the list loses with a blank in its place, drawn or not. How much the deck would miss it; this is what swaps go by.
 - **Share**: its Shapley value: averaged over every order in which a hand's seven cards could be handed out, what it adds. The
   shares of the whole list add up to the chance of an average seven, so nothing is counted twice.
-- **Points**: the first of these, rounded to one point per three. For counting a hand at the table; the report says how many
-  points to keep, and how much of the best mulligans' odds that rule of thumb gets.
+- **Points**: the first of these, one point per three (per one where even the best cards add little). For counting a hand at the
+  table; the report says how many points to keep, and how much of the best mulligans' odds that rule of thumb gets. It isn't all
+  (30 of 37% in the first study), but little more is to be had from which cards there are: weights fitted to every card, every
+  pair of kinds and every card beside every kind get one or two percentage points more. The rest is in the lines.
 
 A pair's *synergy* is what two cards in one hand are worth beyond what each adds by itself.
 
@@ -72,4 +75,4 @@ pnpm --filter @mtg/lab test                 # sheets, judge, solver, and lines r
 
 - Decks of four or five colours (`NCOL` in `solver/solver.c`), a commander as the star, two cards together as the goal.
 - Opponents answer the key spell, not what leads up to it, and don't win first.
-- Some cards aren't read, though they'd do something early: Demonic Consultation, Intuition, High Tide and Bubbling Muck.
+- Some cards aren't read, though they'd do something early: Demonic Consultation, Intuition, Birgi, High Tide and Bubbling Muck.

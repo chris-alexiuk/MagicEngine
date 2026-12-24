@@ -1,22 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
 <title>{{title}}</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="{{about}}">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze:wght@500;600;700&family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
 <style>
+/* Oxblood and bone. One ramp for how much a hand gets through (l0 nothing, l1 one answer, l2 two); --cool for what takes away. */
 :root {
-  --ground: #e9ecf1; --panel: #ffffff; --ink: #14171d; --soft: #535b69; --line: #cfd5df; --field: #dde2ea;
-  --l0: #aebfda; --l1: #4f7fc4; --l2: #173a78; --red: #a5231d; --on: #ffffff;
+  --ground: #ffffff; --panel: #f7f1ef; --ink: #1c1012; --soft: #6a575a; --line: #e3d6d3; --field: #f0e6e3;
+  --deep: #4b0d17; --bone: #fff3ea; --faint: #d9a9a6; --edge: #8a3b43;
+  --l0: #f1c6bc; --l1: #cd4531; --l2: #5a0f1a; --cool: #1b6c78; --h0: #f9e6e0; --h1: #e2836d; --c1: #9ccfd4; color-scheme: light;
   --display: "Grenze", "Iowan Old Style", Georgia, serif; --text: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --ground: #0e1015; --panel: #171a21; --ink: #eceff5; --soft: #9aa3b3; --line: #2c323e; --field: #222732;
-  --l0: #38496a; --l1: #6b9be6; --l2: #d3e3ff; --red: #ff8a7d; --on: #0e1015; color-scheme: dark } }
+  --ground: #170b0d; --panel: #251316; --ink: #f8ece8; --soft: #c0a29f; --line: #43282b; --field: #311b1e;
+  --l0: #6b2f31; --l1: #e36a52; --l2: #ffe6d6; --cool: #79cdd3; --h0: #351a1d; --h1: #a8402f; --c1: #1d5c66; color-scheme: dark } }
 :root[data-theme="dark"] {
-  --ground: #0e1015; --panel: #171a21; --ink: #eceff5; --soft: #9aa3b3; --line: #2c323e; --field: #222732;
-  --l0: #38496a; --l1: #6b9be6; --l2: #d3e3ff; --red: #ff8a7d; --on: #0e1015; color-scheme: dark }
+  --ground: #170b0d; --panel: #251316; --ink: #f8ece8; --soft: #c0a29f; --line: #43282b; --field: #311b1e;
+  --l0: #6b2f31; --l1: #e36a52; --l2: #ffe6d6; --cool: #79cdd3; --h0: #351a1d; --h1: #a8402f; --c1: #1d5c66; color-scheme: dark }
+[hidden] { display: none !important }
 * { box-sizing: border-box }
-body { background: var(--ground); color: var(--ink); font: 400 16px/1.5 var(--text); -webkit-text-size-adjust: 100%; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 80px }
-main { max-width: 720px; margin: 0 auto; display: grid; gap: 52px }
-main > * { min-width: 0 }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 400 16px/1.5 var(--text); -webkit-text-size-adjust: 100%; overflow-x: clip }
+main, .band { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+main { display: grid; gap: 56px; padding-block: 48px 80px; grid-template-columns: minmax(0, 720px); justify-content: center }
+main > *, section > * { min-width: 0 }
+.band { background: var(--deep); color: var(--bone) }
+.band > * { max-width: 720px; margin-inline: auto }
 h1, h2, .big { font-family: var(--display); font-weight: 600; line-height: 1.02; text-wrap: balance; margin: 0 }
 h1 { font-size: clamp(42px, 12vw, 68px) }
 h2 { font-size: clamp(29px, 7.6vw, 38px); margin-bottom: 8px }
@@ -30,20 +41,30 @@ button, select, input { font: inherit; color: inherit }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap }
 
 /* the one choice that runs through the page */
-.through { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--ground); padding-block: 10px; margin-block: -10px }
-.seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--field); border-radius: 10px; padding: 3px }
-.seg button { border: 0; background: none; border-radius: 8px; padding: 9px 4px; font-weight: 600; font-size: 14.5px; line-height: 1.15; cursor: pointer; color: var(--soft) }
-.seg button[aria-pressed="true"] { background: var(--panel); color: var(--ink) }
+.top { padding-top: calc(26px + env(safe-area-inset-top, 0px)) }
+.top p { color: var(--faint); margin: 10px 0 0 }
+.top p, .answer .say { max-width: 46ch }
+.through { position: sticky; top: 0; z-index: 5; padding-block: calc(10px + env(safe-area-inset-top, 0px)) 10px }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; border: 1.5px solid var(--edge); border-radius: 10px; padding: 3px }
+.seg button { border: 0; background: none; border-radius: 7px; min-height: 40px; padding: 6px 4px; font-weight: 600; font-size: 15px; line-height: 1.15; cursor: pointer; color: var(--faint) }
+.seg button[aria-pressed="true"] { background: var(--bone); color: var(--deep) }
+.seg :focus-visible { outline-color: var(--bone) }
 .key { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px }
 
-.answer { display: grid; gap: 14px; margin-top: 22px }
-.answer .big { font-size: clamp(76px, 25vw, 136px); letter-spacing: -.01em; line-height: .86 }
-.answer .say { max-width: 40ch }
+.answer { padding-block: 10px 34px }
+.answer > div { display: grid; gap: 12px }
+.answer .big { font-size: clamp(84px, 27vw, 148px); letter-spacing: -.01em; line-height: .84 }
+.answer .say { margin-bottom: 4px }
+/* a hundred games, a card for each */
+.games { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: clamp(3px, .7vw, 5px) }
+.games i { aspect-ratio: 5 / 7; border-radius: 12%/9%; border: 1px solid var(--edge) }
+.games .a { background: #8f3f45; border-color: #8f3f45 } .games .b { background: #ef8a72; border-color: #ef8a72 } .games .c { background: var(--bone); border-color: var(--bone) }
+.games .off { background: none; border-color: currentColor; color: #8f3f45 }
 .bar { position: relative; height: 26px; border-radius: 5px; background: var(--field); overflow: hidden }
 .bar i { position: absolute; inset: 0 auto 0 0; display: block }
 .bar .a { background: var(--l0) } .bar .b { background: var(--l1) } .bar .c { background: var(--l2) }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px }
-.legend b { font-weight: 700 }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; color: var(--faint) }
+.legend b { font-weight: 700; color: var(--bone) }
 
 .sizes { display: grid; gap: 14px }
 .size { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 2px 14px; align-items: center }
@@ -51,8 +72,7 @@ button, select, input { font: inherit; color: inherit }
 .size .top { display: flex; justify-content: space-between; gap: 10px; font-weight: 600 }
 .size .bar { height: 14px }
 .size .bar.kept { opacity: 1 }
-.fan rect { fill: var(--panel); stroke: var(--ink); stroke-width: 1.4 }
-.fan .hot { fill: var(--l1) }
+.fan rect { fill: var(--l2); stroke: var(--ground); stroke-width: 1.6 }
 
 .panel { background: var(--panel); border-radius: 12px; padding: 16px }
 .hand { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px }
@@ -60,9 +80,9 @@ button, select, input { font: inherit; color: inherit }
 .hand li:last-child button { border-bottom: 0 }
 .hand .dim { opacity: .42; text-decoration: line-through }
 .dot { width: 8px; height: 24px; border-radius: 2px; background: var(--line) }
-.dot.way, .dot.tutor { background: var(--l2) } .dot.mana { background: var(--l1) } .dot.land { background: var(--l0) } .dot.protection { background: var(--red) } .dot.star { background: var(--ink) }
-.acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px }
-.act { border: 1.5px solid var(--ink); background: var(--ink); color: var(--panel); border-radius: 9px; padding: 9px 16px; font-weight: 600; cursor: pointer }
+.dot.way, .dot.tutor { background: var(--l2) } .dot.mana { background: var(--l1) } .dot.land { background: var(--l0) } .dot.protection { background: var(--cool) } .dot.star { background: var(--ink) }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px } .acts .act { padding-inline: 12px; font-size: 15px }
+.act { border: 1.5px solid var(--ink); background: var(--ink); color: var(--ground); border-radius: 9px; min-height: 44px; padding: 9px 16px; font-weight: 600; cursor: pointer }
 .act.plain { background: none; color: var(--ink) }
 .act:disabled { opacity: .45; cursor: default }
 .verdict { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); min-height: 92px }
@@ -78,8 +98,8 @@ dialog li button { width: 100%; text-align: left; background: none; border: 0; p
 dialog li button:hover { background: var(--field) }
 
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 10px }
-.chips button { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 5px 12px; font-size: 14px; cursor: pointer }
-.chips button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel) }
+.chips button { border: 1px solid var(--line); background: none; border-radius: 999px; min-height: 38px; padding: 5px 13px; font-size: 14px; cursor: pointer }
+.chips button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ground) }
 table { border-collapse: collapse; width: 100% }
 .scroll { overflow-x: auto }
 th { text-align: right; font-size: 13px; font-weight: 600; color: var(--soft); padding: 6px 0 6px 10px; line-height: 1.2; vertical-align: bottom }
@@ -91,9 +111,9 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
 .cards td:first-child { min-width: 0 }
 .cards .name { font-weight: 600; line-height: 1.25 }
 .cards .mini { height: 5px; border-radius: 3px; background: var(--l1); margin-top: 5px; max-width: 100% }
-.cards .mini.less { background: var(--red) }
+.cards .mini.less { background: var(--cool) }
 .cards tr.more td { border-top: 0; padding-top: 0; text-align: left; color: var(--soft); font-size: 14px }
-.tight { font-size: 14px } .tight th { font-size: 12.5px } .tight th, .tight td { padding-left: 6px }
+.tight { font-size: 14px } .tight th { font-size: 13px } .tight th:not(:first-child), .tight td:not(:first-child) { padding-left: 6px }
 .pts { font-weight: 700; font-size: 17px }
 .wide { width: 100%; margin-top: 10px }
 
@@ -121,7 +141,8 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
 .swap ul { margin: 0; padding: 0; list-style: none } .swap li { border-top: 1px solid var(--line); padding: 5px 0; line-height: 1.3; display: flex; justify-content: space-between; gap: 8px }
 .two { display: grid; gap: 10px; margin: 14px 0 4px }
 .two .r { display: grid; grid-template-columns: 82px minmax(0, 1fr) 96px; gap: 10px; align-items: center }
-.two .bar { height: 14px }
+.two .bar, .parts { height: 14px } .parts { display: flex; border-radius: 5px; overflow: hidden; background: var(--field) }
+#have .r { grid-template-columns: minmax(92px, 1.2fr) minmax(0, 4fr) 34px } #have-key { color: var(--soft) }
 
 .heat { display: grid; grid-template-columns: minmax(92px, 1.2fr) repeat(4, minmax(0, 1fr)); gap: 3px; font-size: 15px }
 .heat > * { padding: 10px 4px; text-align: center; border-radius: 4px }
@@ -131,84 +152,122 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
 .heat button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--ink) }
 .foot h3 { margin-top: 18px }
 .foot ul { padding-left: 20px; margin: 0 0 12px } .foot li { margin-bottom: 6px; max-width: 62ch }
+@media (min-width: 1060px) {
+  .band > * { max-width: 1120px }
+  .top p, .answer .say { max-width: 52ch }
+  .answer > div { grid-template-columns: 340px minmax(0, 1fr); gap: 12px 56px; align-items: start } .answer .big, .answer .say { grid-column: 1 } .games { grid-column: 2; grid-row: 1 / span 2 } .legend { grid-column: 2 }
+  main { grid-template-columns: minmax(0, 1120px); gap: 84px }
+  main > section { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 0 56px; align-items: start }
+}
 @media (min-width: 640px) { .size { grid-template-columns: 88px minmax(0, 1fr) } .size svg { width: 88px; height: 66px } .tree summary, .tree .leaf { grid-template-columns: minmax(0, 1fr) 200px 52px } }
 @media (prefers-reduced-motion: no-preference) { .bar i, .cards .mini, .tree .m { transition: width .35s ease } }
 </style>
+</head>
+<body>
+<header class="band top"><div>
+  <h1>{{title}}</h1>
+  <p id="who"></p>
+</div></header>
+<div class="band through"><div class="seg" role="group" aria-label="How many answers {{he}} has to come through" id="seg"></div></div>
+<section class="band answer" aria-label="How often {{he}} lands"><div>
+  <div class="big num" id="main"></div>
+  <p class="say" id="say"></p>
+  <div class="games" id="games" role="img"></div>
+  <div class="legend" id="legend"></div>
+</div></section>
 
 <main>
-  <header>
-    <h1>{{title}}</h1>
-    <p class="soft" id="who" style="margin-top:10px"></p>
-  </header>
 
-  <div class="through"><div class="seg" role="group" aria-label="How many answers {{he}} has to come through" id="seg"></div></div>
-
-  <section aria-labelledby="odds-h">
-    <h2 id="odds-h">How often {{he}} lands</h2>
-    <div class="answer">
-      <div class="big num" id="main"></div>
-      <p class="say" id="say"></p>
-      <div class="bar" id="mainbar" role="img"></div>
-      <div class="legend" id="legend"></div>
+  <section aria-labelledby="sizes-h">
+    <div class="head">
+    <h2 id="sizes-h">Hand by hand</h2>
+    <p id="sizes-say"></p>
+    </div>
+    <div>
+    <div class="sizes" id="sizes"></div>
     </div>
   </section>
 
-  <section aria-labelledby="sizes-h">
-    <h2 id="sizes-h">Hand by hand</h2>
-    <p id="sizes-say"></p>
-    <div class="sizes" id="sizes"></div>
-  </section>
-
   <section aria-labelledby="try-h">
+    <div class="head">
     <h2 id="try-h">Try a hand</h2>
     <p>Worked out right here, card by card, over what you might draw. Tap a card to change it.</p>
+    </div>
+    <div>
     <div class="panel">
       <ul class="hand" id="hand"></ul>
       <div class="acts"><button class="act" id="deal">Deal seven</button><button class="act plain" id="mull">Mulligan</button><button class="act plain" id="how">Show me how</button></div>
       <div class="verdict" id="verdict" aria-live="polite"></div>
     </div>
+    </div>
   </section>
 
   <section aria-labelledby="cards-h">
+    <div class="head">
     <h2 id="cards-h">What each card is worth</h2>
     <p id="cards-say"></p>
+    </div>
+    <div>
     <p class="small soft" id="cards-key"></p>
     <div class="chips" id="roles" role="group" aria-label="Which cards"></div>
     <table class="cards"><thead><tr id="cards-head"></tr></thead><tbody id="cards"></tbody></table>
     <button class="act plain wide" id="more">Show all</button>
+    </div>
   </section>
 
   <section aria-labelledby="tree-h">
+    <div class="head">
     <h2 id="tree-h">How {{he}} gets there</h2>
     <p id="tree-say"></p>
+    </div>
+    <div>
     <div class="tree" id="tree"></div>
     <p class="small" id="looked" style="margin-top:12px"></p>
     <p class="small soft" id="tricks" style="margin-top:8px"></p>
+    </div>
   </section>
 
   <section aria-labelledby="odd-h">
+    <div class="head">
     <h2 id="odd-h">Lines you might miss</h2>
     <p id="odd-say"></p>
+    </div>
+    <div>
     <div class="odd" id="odd"></div>
+    </div>
   </section>
 
   <section aria-labelledby="pairs-h">
+    <div class="head">
     <h2 id="pairs-h">Better together, or in each other’s way</h2>
     <p id="pairs-say"></p>
+    </div>
+    <div>
     <div id="kinds" class="scroll"></div>
     <div id="pairs"></div>
+    </div>
   </section>
 
   <section aria-labelledby="swaps-h">
+    <div class="head">
     <h2 id="swaps-h">The better list</h2>
+    </div>
+    <div>
     <div id="swaps"></div>
+    </div>
   </section>
 
   <section aria-labelledby="pods-h">
+    <div class="head">
     <h2 id="pods-h">At real tables</h2>
     <p id="pods-say"></p>
+    </div>
+    <div>
     <div class="heat" id="heat"></div>
     <p class="small" id="cell" style="margin-top:12px" aria-live="polite"></p>
+    <h3 id="have-h" style="margin-top:20px"></h3>
+    <div class="two" id="have"></div>
+    <div class="legend" id="have-key"></div>
     <h3 style="margin-top:20px">The best protection, table by table</h3>
     <p class="small soft">What the card in your opening hand adds to the chance at that table, going second, in percentage points. An asterisk marks what isn’t in the list.</p>
     <div class="scroll"><table id="prot" class="tight"></table></div>
@@ -217,17 +276,26 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
       <p class="small soft" id="threats-say"></p>
       <table id="threat"></table>
     </div>
+    </div>
   </section>
 
   <section aria-labelledby="plans-h">
+    <div class="head">
     <h2 id="plans-h">When {{he}} doesn’t come</h2>
     <p id="plans-say"></p>
+    </div>
+    <div>
     <div class="scroll"><table id="plans"></table></div>
+    </div>
   </section>
 
   <section class="foot" aria-labelledby="foot-h">
+    <div class="head">
     <h2 id="foot-h">How this was counted</h2>
+    </div>
+    <div>
     <div id="foot"></div>
+    </div>
   </section>
 </main>
 
@@ -262,8 +330,11 @@ const P = D.odds.policy;
 onThrough(() => {
   $('main').textContent = pct(P.value[T], 0);
   $('say').textContent = D.text.say[T];
-  layered($('mainbar'), P.value);
-  $('legend').replaceChildren(...[0, 1, 2].map((i) => el('span', {}, el('i', { class: 'key', style: `background:var(--l${i})` }), el('b', { class: 'num', textContent: pct(P.value[i], 0) }), ` ${SAID[i]}`)));
+  /* a hundred games: how far each gets, the ones that don't count for the question asked in outline */
+  const n = P.value.map((x) => Math.round(100 * x)), kind = (i) => (i < n[2] ? 2 : i < n[1] ? 1 : i < n[0] ? 0 : -1);
+  $('games').replaceChildren(...Array.from({ length: 100 }, (_, i) => { const k = kind(i); return el('i', { class: k < 0 ? '' : k < T ? `${'abc'[k]} off` : 'abc'[k] }); }));
+  $('games').setAttribute('aria-label', `Of a hundred games: ${[0, 1, 2].map((i) => `${n[i]} ${SAID[i]}`).join(', ')}.`);
+  $('legend').replaceChildren(...[2, 1, 0].map((i) => el('span', {}, el('i', { class: 'key', style: `background:${['#8f3f45', '#ef8a72', 'var(--bone)'][i]}` }), el('b', { class: 'num', textContent: pct(P.value[i], 0) }), ` ${SAID[i]}`)));
 });
 
 /* hand sizes */
@@ -291,11 +362,10 @@ const inRole = (c) => role === 'all' ? c.in : role === 'out' ? !c.in : c.in && c
 Object.entries(ROLES).forEach(([k, t]) => $('roles').append(el('button', { textContent: t, onclick: () => { role = k; cards(); } })));
 const COLS = [['points', 'Points'], ['hand', 'In hand'], ['slot', 'Slot'], ['share', 'Share']];
 const val = (c, k) => k === 'points' ? c.points[T] : c[k] ? c[k][T] : null;
-$('cards-key').textContent = D.text.key;
 function cards() {
   [...$('roles').children].forEach((b, i) => b.setAttribute('aria-pressed', Object.keys(ROLES)[i] === role));
   $('cards-head').replaceChildren(el('th', { textContent: 'Card' }), ...COLS.map(([k, t]) => el('th', {}, el('button', { textContent: t, 'aria-pressed': k === sort, onclick: () => { sort = k; cards(); } }))));
-  $('cards-say').textContent = D.text.cards[T];
+  $('cards-say').textContent = D.text.cards[T]; $('cards-key').textContent = D.text.key[T];
   const list = D.cards.filter(inRole).sort((a, b) => (val(b, sort) ?? -9) - (val(a, sort) ?? -9) || b.hand[T] - a.hand[T]);
   const most = Math.max(...D.cards.map((c) => c.hand[T]));
   const show = open ? list : list.slice(0, 15);
@@ -344,7 +414,7 @@ const KIND = { land: 'Land', mana: 'Mana', way: 'Way', tutor: 'Tutor', cards: 'D
 if (!D.pairs.length) without('pairs'); else onThrough(() => {
   if (D.roles) {
     const m = D.roles.matrix[T], k = D.roles.names, most = Math.max(...m.flat().map((x) => Math.abs(x ?? 0)));
-    const cell = (i, j) => { const x = m[Math.min(i, j)][Math.max(i, j)]; return el('td', { class: 'num', textContent: x === null ? '–' : pp(x), style: x === null ? '' : `background:color-mix(in oklab, transparent, var(${x < 0 ? '--red' : '--l1'}) ${Math.round(70 * Math.abs(x) / most)}%)` }); };
+    const cell = (i, j) => { const x = m[Math.min(i, j)][Math.max(i, j)]; return el('td', { class: 'num', textContent: x === null ? '–' : pp(x), style: x === null ? '' : `background:color-mix(in oklab, transparent, var(${x < 0 ? '--c1' : '--h1'}) ${Math.round(100 * Math.abs(x) / most)}%)` }); };
     $('kinds').replaceChildren(el('table', { class: 'kinds' }, el('thead', {}, el('tr', {}, el('th', {}), ...k.map((n) => el('th', { textContent: KIND[n] })))), el('tbody', {}, ...k.map((n, i) => el('tr', {}, el('th', { textContent: KIND[n] }), ...k.map((_, j) => (j > i ? el('td', {}) : cell(i, j))))))));
   }
   $('pairs-say').textContent = D.text.pairs;
@@ -362,6 +432,7 @@ if (!D.swaps) without('swaps'); else onThrough(() => {
   const line = (t, v) => el('div', { class: 'r' }, el('span', { textContent: t }), bar(v), el('span', { class: 'num', style: 'text-align:right;font-weight:600', textContent: `${pct(v[1], 0)} · ${pct(v[2], 0)}` }));
   box.replaceChildren(el('p', { textContent: s.say }), el('div', { class: 'two' }, line('As it is', s.before), line('Swapped', s.after), el('p', { class: 'small soft', textContent: 'The numbers: through one answer, through two.' })),
     el('div', { class: 'swap' }, el('div', {}, el('h3', { textContent: 'Out' }), cardsOf(s.out)), el('div', {}, el('h3', { textContent: 'In' }), cardsOf(s.in))),
+    el('p', { class: 'small', style: 'margin-top:10px', textContent: s.kinds }),
     el('p', { class: 'small soft', textContent: 'Beside each card, what a slot with it is worth in the list as it is.' }),
     ...s.notes.map((n) => el('p', { class: 'small soft', style: 'margin-top:10px', textContent: n })));
 });
@@ -372,10 +443,17 @@ if (!D.pods) without('heat'); else {
   const all = D.pods.rows.flatMap((r) => r.best), lo = Math.min(...all), hi = Math.max(...all);
   const h = $('heat');
   h.append(el('span', { class: 'h' }), ...['First', 'Second', 'Third', 'Fourth'].map((t) => el('span', { class: 'h', textContent: t })));
-  const tell = (r, s) => { $('cell').textContent = `${r.name}, going ${['first', 'second', 'third', 'fourth'][s]}: ${pct(r.best[s], 0)} with mulligans, ${pct(r.seven[s], 0)} from a random seven. The three of them have ${r.answers[s].toFixed(1)} answers by then on average; ${pct(r.none[s], 0)} of these tables have none. Most often: ${r.met[s].map(([n, x]) => `${n} (${pct(x, 0)})`).join(', ')}. ${r.who}`; };
+  const tell = (r, s) => { $('cell').textContent = `${r.name}, going ${['first', 'second', 'third', 'fourth'][s]}: ${pct(r.best[s], 0)} with mulligans, ${pct(r.seven[s], 0)} from a random seven. What they answer with most often: ${r.met[s].map(([n, x]) => `${n} (${pct(x, 0)})`).join(', ')}. ${r.who}`; have(s); };
+  /* what each table can stop him with, from that seat */
+  const MANY = ['none', 'one', 'two', 'three or more'], tint = (i) => `background:color-mix(in oklab, var(--field), var(--cool) ${[0, 38, 70, 100][i]}%)`;
+  const have = (s) => {
+    $('have-h').textContent = `Answers against you, going ${['first', 'second', 'third', 'fourth'][s]}`;
+    $('have').replaceChildren(...D.pods.rows.map((r) => el('div', { class: 'r' }, el('span', { textContent: r.name }), el('div', { class: 'parts', role: 'img', 'aria-label': MANY.map((m, i) => `${m}: ${pct(r.spread[s][i], 0)}`).join(', ') }, ...r.spread[s].map((x, i) => el('i', { style: `width:${100 * x}%;${tint(i)}` }))), el('span', { class: 'num', style: 'text-align:right;font-weight:600', textContent: r.answers[s].toFixed(1) }))));
+  };
+  $('have-key').append(...MANY.map((m, i) => el('span', {}, el('i', { class: 'key', style: tint(i) }), m)), el('span', { textContent: 'At the end of each row: on average.' }));
   D.pods.rows.forEach((r) => {
     h.append(el('span', { class: 'n', textContent: r.name }));
-    r.best.forEach((v, s) => { const x = (v - lo) / (hi - lo || 1), b = el('button', { textContent: pct(v, 0), style: `background:color-mix(in oklab, var(--l0), var(--l1) ${Math.round(100 * x)}%);color:var(--ink)`, 'aria-label': `${r.name}, seat ${s + 1}: ${pct(v, 0)}` }); b.onclick = () => { [...h.querySelectorAll('button')].forEach((y) => y.setAttribute('aria-pressed', y === b)); tell(r, s); }; h.append(b); });
+    r.best.forEach((v, s) => { const x = (v - lo) / (hi - lo || 1), b = el('button', { textContent: pct(v, 0), style: `background:color-mix(in oklab, var(--h0), var(--h1) ${Math.round(100 * x)}%)`, 'aria-label': `${r.name}, seat ${s + 1}: ${pct(v, 0)}` }); b.onclick = () => { [...h.querySelectorAll('button')].forEach((y) => y.setAttribute('aria-pressed', y === b)); tell(r, s); }; h.append(b); });
   });
   tell(D.pods.rows[0], 1);
   const names = D.pods.rows.map((r) => r.short);
@@ -438,7 +516,7 @@ function say(v) {
   last = v;
   const next = P.steps[step + 1], p = hand.map((c) => row.get(list[c]).points[T]).sort((a, b) => b - a).slice(0, size).reduce((n, x) => n + x, 0);
   const keep = !next || v[T] >= next.from[T];
-  const has = (...roles) => hand.some((c) => roles.includes(row.get(list[c]).role)), lacks = !has('land') ? 'no land' : !has('way', 'tutor') ? 'no way to {{him}} and no tutor' : '';
+  const has = (...roles) => hand.some((c) => roles.includes(row.get(list[c]).role)), lacks = !D.points.able[T] ? '' : !has('land') ? 'no land' : !has('way', 'tutor') ? 'no way to {{him}} and no tutor' : '';
   const bar = el('div', { class: 'bar' }); layered(bar, v);
   $('verdict').replaceChildren(el('div', { class: 'line', textContent: next ? (keep ? `Keep: ${pct(v[T], 0)} ${SAID[T]}. The next hand is worth ${pct(next.from[T], 0)}.` : `Send it back: ${pct(v[T], 0)} ${SAID[T]}, and the next hand is worth ${pct(next.from[T], 0)}.`) : `${pct(v[T], 0)} ${SAID[T]}. Four cards are kept.` }), bar, el('div', { class: 'small soft', textContent: `${[0, 1, 2].map((i) => `${pct(v[i], 0)} ${SAID[i]}`).join(', ')}. ${p} points${next ? (lacks ? `, but ${lacks}` : `; the rule of thumb keeps ${D.points.keep[T][step]} or more`) : ''}.` }));
 }
@@ -469,7 +547,7 @@ function words(t) {
     if (op === 9 || op === 10) { no++; const up = op === 10 ? `In the upkeep, cast ${n(a)}. ` : ''; open_(`${no === 2 ? 'Turn two' : `Turn ${no}`}. ${up}${got ? `You draw ${got}.` : 'You draw what you put on top.'}`); }
     if (goal > 0) { const with_ = D.solver.protections.filter((_, i) => set >>> i & 1); ol.append(el('li', { style: 'font-weight:600', textContent: `${D.him}.${with_.length ? ` Still in hand to protect it: ${with_.join(', ')}.` : ''}` })); }
   }
-  return blocks;
+  return [...blocks, el('p', { class: 'small soft', style: 'margin:10px 0 0', textContent: `${D.free ? `${D.me} and artifacts` : 'Artifacts'} that cost nothing are cast as soon as they can be.` })];
 }
 if (D.odd.length) odd(); else without('odd');
 /* choosing a card */
@@ -481,3 +559,5 @@ $('pick').onclick = (x) => { if (x.target === $('pick')) $('pick').close(); };
 /* a hand that shows what this is about, to begin with */
 hand = D.solver.first.map((n) => list.indexOf(n)); step = 0; size = 7; count();
 </script>
+</body>
+</html>

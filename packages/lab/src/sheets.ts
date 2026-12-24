@@ -149,6 +149,9 @@ export class Reader {
     if (typeof most === 'number') s.n2 = most;
     const protect = this.protection(f, abilities, s);
     if (protect) Object.assign(s, protect, s.from === 'nothing' ? { from: 'text', how: 'stops an answer to the key spell' } : {}, { tags: [...s.tags, 'protection'] });
+    // Simian Spirit Guide: mana from the hand, though a creature card all the same.
+    const guide = abilities.find((a) => a.mana && a.zone === 'hand' && !a.cost.mana), gives = guide && this.made(guide.effects[0]);
+    if (gives && s.kind === 'blank') Object.assign(s, { kind: 'ritual', cost: { generic: 0, pips: this.colors.map(() => 0) }, n: gives.n, mask: gives.mask, how: `${mana(gives, this)}, exiled from the hand`, from: 'text', tags: ['mana', 'fast mana'], useful: true });
     if (f.types.includes('Creature') && s.kind === 'blank') Object.assign(s, { kind: 'creature', how: 'a creature card: a Polymorph could find it instead', from: 'text' });
     return s;
   }
