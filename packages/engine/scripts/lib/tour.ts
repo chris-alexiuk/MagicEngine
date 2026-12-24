@@ -9,7 +9,7 @@
  * is every event of the stop.
  */
 import type { CardDef } from '@mtg/schema';
-import { apply, chars, legalActions, type Action, type ChoiceAnswer, type GameEvent, type GameState, type StackEntry, type Target } from '../../src/index.js';
+import { activatedAbilities, apply, chars, legalActions, type Action, type ChoiceAnswer, type GameEvent, type GameState, type StackEntry, type Target } from '../../src/index.js';
 import { createObject } from '../../src/zones.js';
 import { createBot } from './bot.js';
 import { copyOf, make, ME, OTHERS } from './sandbox.js';
@@ -66,6 +66,13 @@ const SPELLS: Record<string, CardDef> = Object.fromEntries(
       ['Tour Requiem', 'Instant', "Exile target player's graveyard."],
       ['Tour Wheel', 'Instant', 'Cycling {0}'],
       ['Tour Tithe', 'Instant', 'Sacrifice an artifact. Sacrifice an enchantment. Sacrifice a land.'],
+      ['Tour Echo', 'Sorcery', 'You gain 1 life.\nFlashback {0}'],
+      ['Tour Volley', 'Instant', 'Kicker {1}\nYou gain 1 life. If this spell was kicked, you gain 3 life instead.'],
+      ['Tour Surge', 'Instant', 'You gain X life.', '{X}'],
+      ['Tour Mantle', 'Enchantment — Aura', 'Flash\nEnchant creature\nEnchanted creature gets +1/+1.'],
+      ['Tour Buckler', 'Artifact — Equipment', 'Flash\nEquipped creature gets +1/+1.\nEquip {1}'],
+      ['Tour Larder', 'Instant', 'Create a Food token. Create a Clue token. Create a Treasure token. Create a Blood token.'],
+      ['Tour Feast', 'Instant', 'Sacrifice all tokens you control.'],
     ] as readonly (readonly [name: string, type: string, text: string, cost?: string])[]
   ).map(([name, type, text, cost]) => [name, make(name, type, cost ?? '{0}', text, type.includes('Creature') ? { power: cost ? '7' : '3', toughness: cost ? '7' : '3', colors: cost ? ['W', 'U', 'B', 'R', 'G'] : [] } : cost ? { colors: ['W', 'U', 'B', 'R', 'G'] } : {})]),
 );
@@ -159,10 +166,15 @@ class Walk {
   }
 
   /** That player casts one of the tour's spells, as soon as they can. */
-  cast(player: string, name: string, target?: Target): void {
+  cast(player: string, name: string, target?: Target, how: Partial<Extract<Action, { type: 'cast' }>> = {}): void {
     const o = { id: this.deal(player, name) };
-    this.act({ type: 'cast', player, object: o.id, autoTap: true, ...(target ? { targets: [[target]] } : {}) } as Action);
+    this.act({ type: 'cast', player, object: o.id, autoTap: true, ...(target ? { targets: [[target]] } : {}), ...how } as Action);
     this.settle();
+  }
+
+  /** On to that player's next turn. */
+  turnOf(player: string, script?: (g: GameState) => ChoiceAnswer | undefined): void {
+    this.on((g) => g.active === player && g.step === 'main1' && g.priority !== null && !g.stack.length && !g.pending, script);
   }
 }
 
@@ -210,8 +222,33 @@ const named = (w: Walk, p: string, card: string): string => {
   if (!id) throw new Error('nothing there to aim at');
   return id;
 };
+/** A stop this card doesn't make: it has no crew ability, it is attached to nothing. */
+class NotForIt extends Error {}
+/** What the card is attached to. */
+const host = (w: Walk, self: string): Target => {
+  const at = w.g.objects[self]?.attachedTo;
+  if (!at) throw new NotForIt();
+  return obj(at.id);
+};
+/** One creature of theirs attacks me, and the card — or what it is on, or a creature of mine — blocks it. */
+const defend = (self: string, card: string) => (g: GameState): ChoiceAnswer | undefined => {
+  const p = g.pending!;
+  if (p.kind === 'declare_attackers') {
+    if (p.player === ME) return { kind: 'declare_attackers', attacks: [] };
+    const attacker = p.attackers.find((id) => g.objects[id]!.card === card);
+    return { kind: 'declare_attackers', attacks: attacker ? [{ attacker, target: { kind: 'player', player: ME } }] : [] };
+  }
+  if (p.kind !== 'declare_blockers') return undefined;
+  const attacker = Object.keys(g.combat?.attackers ?? {})[0];
+  const can = (id: string | undefined): id is string => Boolean(id && g.objects[id]?.zone === 'battlefield' && !g.objects[id]!.tapped && g.objects[id]!.controller === ME && chars(g, g.objects[id]!).types.includes('Creature'));
+  const blocker = p.player !== ME ? undefined : [self, g.objects[self]?.attachedTo?.id, ...g.zones.battlefield.filter((id) => g.objects[id]!.card === 'Sandbox Drake' || g.objects[id]!.card === 'Sandbox Giant')].find(can);
+  return { kind: 'declare_blockers', blocks: attacker && blocker ? [{ blocker, attacker }] : [] };
+};
 /** On to combat, and through it to my second main phase. */
 const attack = (w: Walk, self: string, how: 'alone' | 'blocked'): void => w.on((g) => (g.step === 'main2' || g.active !== ME) && !g.stack.length && !g.pending, combat(self, how));
+
+/** What an activated ability of it says. */
+const activated = (g: GameState, id: string, index: number | undefined): string => activatedAbilities(g, g.objects[id]!)[index ?? -1]?.text ?? '';
 
 type Route = [name: string, go: (w: Walk, self: string) => void];
 const mine = (w: Walk, self: string) => obj(creatureOf(w.g, ME, self, 'Sandbox Soldier'));
@@ -265,6 +302,36 @@ export const ROUTES: Route[] = [
   ['I sacrifice others', (w) => w.cast(ME, 'Tour Tithe')],
   ['it attacks and is blocked', (w, s) => attack(w, s, 'blocked')],
   ['it attacks alone', (w, s) => attack(w, s, 'alone')],
+  ['it blocks', (w, s) => (w.turnOf(P2), w.on((g) => g.step === 'main2' || g.active !== P2, defend(s, 'Sandbox Giant')))],
+  ['it blocks a flyer', (w, s) => (w.turnOf(P2), w.on((g) => g.step === 'main2' || g.active !== P2, defend(s, 'Sandbox Drake')))],
+  ['its host is destroyed', (w, s) => w.cast(P2, 'Tour Doom', host(w, s))],
+  ['its host is stung', (w, s) => w.cast(P2, 'Tour Sting', host(w, s))],
+  [
+    'it is crewed and attacks',
+    (w, s) => {
+      if (chars(w.g, w.g.objects[s]!).types.includes('Creature')) throw new NotForIt();
+      const crew = legalActions(w.g, ME).find((a) => a.type === 'activate' && a.object === s && /^Crew/i.test(activated(w.g, s, a.ability)));
+      if (!crew) throw new NotForIt();
+      w.act(crew);
+      w.settle();
+      attack(w, s, 'alone');
+    },
+  ],
+  ['my spells in their turn', (w) => (w.turnOf(P2), w.cast(ME, 'Tour Elixir'), w.cast(ME, 'Tour Beast'))],
+  [
+    'a spell from my graveyard',
+    (w) => {
+      w.cast(ME, 'Tour Echo');
+      const card = w.g.zones.graveyard[ME]!.find((id) => w.g.objects[id]!.card === 'Tour Echo');
+      const again = legalActions(w.g, ME).find((a) => a.type === 'cast' && a.object === card);
+      if (!again) throw new Error('no flashback');
+      w.act({ ...again, autoTap: true } as Action);
+      w.settle();
+    },
+  ],
+  ['a kicked spell, and one with X', (w) => (w.cast(ME, 'Tour Volley', undefined, { extras: ['kicker'] }), w.cast(ME, 'Tour Surge', undefined, { x: 2 }))],
+  ['my Aura and Equipment', (w, s) => (w.cast(ME, 'Tour Mantle', chars(w.g, w.g.objects[s]!).types.includes('Creature') ? obj(s) : mine(w, s)), w.cast(ME, 'Tour Buckler'))],
+  ['Food, Clue, Treasure and Blood', (w) => (w.cast(ME, 'Tour Larder'), w.cast(ME, 'Tour Feast'))],
   [
     'a round of turns',
     (w, s) => {
@@ -285,15 +352,16 @@ export function tour(from: GameState, self: string, only?: (name: string) => boo
   if (chars(base, o).subtypes.includes('Equipment') && !o.attachedTo && giant) o.attachedTo = { id: giant, zcc: base.objects[giant]!.zcc };
   // The spells of the tour are the only ones that matter: a land can be played on it too.
   base.players[ME]!.landsPlayedThisTurn = 0;
-  return ROUTES.filter(([name]) => !only || only(name)).map(([name, go]) => {
+  return ROUTES.filter(([name]) => !only || only(name)).flatMap(([name, go]) => {
     const w = new Walk(copyOf(base), self);
     const stop: Stop = { name, fired: w.fired, events: w.events, end: w.g };
     try {
       go(w, self);
     } catch (err) {
+      if (err instanceof NotForIt) return [];
       stop.trouble = String((err as Error).message ?? err).split('\n')[0]!;
     }
     stop.end = w.g;
-    return stop;
+    return [stop];
   });
 }

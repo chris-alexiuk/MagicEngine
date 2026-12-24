@@ -1,7 +1,7 @@
 /**
  * A second opinion on what cards do.
  *
- *   tsx scripts/second-reader.ts <cards.json.gz> [--card NAME]... [--text REGEX] [--top N] [--jobs N] [--tour] [--never] [--silent] [--all] [--accept]
+ *   tsx scripts/second-reader.ts <cards.json.gz> [--card NAME]... [--text REGEX] [--top N] [--jobs N] [--tour [--stops REGEX]] [--never] [--silent] [--all] [--accept]
  *
  * A card is fully automatic when the compiler read every line of it. If it read a line wrongly, or the engine carries it
  * out wrongly, nothing else notices: the same reading is behind the play and behind every check of it. So the plainest
@@ -17,7 +17,7 @@
  *
  * --tour: permanents with abilities that trigger on something else than entering are taken on the tour (lib/tour.ts), and
  * read twice over: what each ability did when it resolved, and — for the commonest conditions (lib/when.ts) — how many
- * times it triggered against how many times its condition was met. --never lists the abilities no stop set off, --silent
+ * times it triggered against how many times its condition was met. --stops: only the stops named so. --never lists the abilities no stop set off, --silent
  * those that did and changed nothing at any of them.
  */
 import { spawn } from 'node:child_process';
@@ -349,6 +349,8 @@ const top = Number(opt('--top') ?? '0');
 const part = opt('--part');
 /** Only cards with something in their text. */
 const text = opt('--text') === undefined ? null : new RegExp(opt('--text')!, 'i');
+/** Only these stops of the tour. */
+const STOPS = opt('--stops') === undefined ? null : new RegExp(opt('--stops')!, 'i');
 let cards = db.cards.filter((c) => c.automation === 'full' && (!only.size || only.has(c.name)) && (!text || c.faces.some((f) => text.test(f.oracle))));
 if (top) cards = [...cards].sort((a, b) => ((a as { rank?: number }).rank ?? 1e9) - ((b as { rank?: number }).rank ?? 1e9)).slice(0, top);
 
@@ -394,7 +396,7 @@ function takeTour(card: CardDef, from: Watched, tally: Tally): void {
   // ("Choose one —" and its options are one ability, and one line here.)
   const first = (text: string) => plain(card, text.split('\n')[0]!);
   const same = (text: string) => lines.find((l) => l.text === first(text));
-  for (const stop of tour(from.end, from.self)) {
+  for (const stop of tour(from.end, from.self, STOPS ? (name) => STOPS.test(name) : undefined)) {
     for (const f of stop.fired) {
       const line = same(f.text);
       if (!line) continue;

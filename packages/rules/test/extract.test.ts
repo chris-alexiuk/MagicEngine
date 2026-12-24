@@ -14,8 +14,11 @@ describe('data the compiler reads from the Comprehensive Rules', () => {
     expect(lists.land).toEqual(expect.arrayContaining(['Forest', 'Island', 'Plains', 'Swamp', 'Mountain']));
     expect(lists.artifact).toContain('Equipment');
     expect(lists.enchantment).toContain('Aura');
+    // Spelled as type lines spell them, with a straight apostrophe.
+    expect(lists.land).toContain("Urza's");
+    expect(lists.creature).toContain("C'tan");
     // No stray phrases from the surrounding sentences.
-    for (const list of Object.values(lists)) expect(list.every((t) => /^[A-Z][\w’'-]*(?: [A-Z][\w’'-]*)*$/.test(t))).toBe(true);
+    for (const list of Object.values(lists)) expect(list.every((t) => /^[A-Z][\w'-]*(?: [A-Z][\w'-]*)*$/.test(t))).toBe(true);
   });
 
   it('keyword definitions (CR 702)', () => {

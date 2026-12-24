@@ -27,7 +27,8 @@ export function extractSubtypes(doc: RulesDoc): SubtypeLists {
     const items = m[1]!
       .replace(/\s*\(see rules? [^)]*\)/g, '')
       .split(/,\s*(?:and\s+)?|\s+and\s+/)
-      .map((s) => s.trim())
+      // The rules are set with curly apostrophes, type lines with straight ones: "Urza's", "C'tan".
+      .map((s) => s.trim().replace(/’/g, "'"))
       .filter(Boolean);
     // CR 205.3m: "One creature type is two words long: Time Lord."
     if (kind === 'creature') {

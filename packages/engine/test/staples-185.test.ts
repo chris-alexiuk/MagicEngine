@@ -93,7 +93,7 @@ const CARDS = [
   makeCard({ name: 'Masked Vandal', type_line: 'Creature — Shapeshifter', mana_cost: '{0}', power: '1', toughness: '3', oracle_text: 'Changeling\nWhen this creature enters, you may exile a creature card from your graveyard. If you do, exile target artifact or enchantment an opponent controls.' }),
   makeCard({ name: 'Knights Lite', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: 'Other creatures you control get +2/+2 until end of turn. Put an indestructible counter on each of them.' }),
   makeCard({ name: "Urza's Workshop", type_line: 'Land', mana_cost: '', oracle_text: "Metalcraft — {T}: Add {C} for each Urza's land you control. Activate only if you control three or more artifacts." }),
-  makeCard({ name: "Urza's Mine", type_line: 'Land — Urza’s Mine', mana_cost: '', oracle_text: '' }),
+  makeCard({ name: "Urza's Mine", type_line: "Land — Urza's Mine", mana_cost: '', oracle_text: '' }),
   makeCard({ name: 'Lignify', type_line: 'Tribal Enchantment — Treefolk Aura', mana_cost: '{0}', oracle_text: 'Enchant creature\nEnchanted creature is a Treefolk with base power and toughness 0/4 and loses all abilities.' }),
   makeCard({ name: 'Spiteful Visions', type_line: 'Enchantment', mana_cost: '{0}', oracle_text: 'At the beginning of each player\'s draw step, that player draws an additional card.\nWhenever a player draws a card, this enchantment deals 1 damage to that player.' }),
   makeCard({ name: 'Auramancy Lite', type_line: 'Enchantment', mana_cost: '{0}', oracle_text: 'Enchanted creatures you control have shroud.' }),
@@ -7333,7 +7333,7 @@ describe('Sieges', () => {
     const g = toStep(start({ extra: CARDS }), 'main1', 'alice');
     const inHand = give(g, 'alice', 'Planar Nexus Lite', 'hand');
     const onField = give(g, 'alice', 'Planar Nexus Lite', 'battlefield');
-    for (const id of [inHand, onField]) expect(chars(g, g.objects[id]!).subtypes).toEqual(expect.arrayContaining(['Gate', 'Desert', 'Cave', 'Locus', 'Urza’s']));
+    for (const id of [inHand, onField]) expect(chars(g, g.objects[id]!).subtypes).toEqual(expect.arrayContaining(['Gate', 'Desert', 'Cave', 'Locus', "Urza's"]));
     expect(chars(g, g.objects[onField]!).subtypes).not.toContain('Forest');
   });
 

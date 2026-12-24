@@ -179,6 +179,9 @@ What they print is a card to read, not a bug. A disagreement read and found righ
 lists the abilities no stop set off and `--silent` those that triggered and changed nothing; `in-response.ts --token` makes the
 source a token, so that nothing of it is left to ask.
 
+A third opinion, for what a card says rather than how it plays: [`compare/`](compare/README.md) holds the compiled pool against
+Forge's hand-written card scripts, read from a clone outside this repository. Worth a run on each new set.
+
 # The hosted copy
 
 `tools/dev/hosted-build.sh OUT DB_DIR ART_DIR` builds the app as the hosted copy is laid out (relative paths; the card

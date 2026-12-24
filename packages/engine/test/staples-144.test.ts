@@ -4,9 +4,9 @@ import type { GameState } from '../src/index.js';
 import { act, give, illegal, makeCard, start, toStep } from './helpers.js';
 
 const CARDS = [
-  makeCard({ name: 'Tower', type_line: 'Land — Urza’s Tower', mana_cost: '', oracle_text: "{T}: Add {C}. If you control an Urza's Mine and an Urza's Power-Plant, add {C}{C}{C} instead." }),
-  makeCard({ name: 'Mine', type_line: 'Land — Urza’s Mine', mana_cost: '', oracle_text: '{T}: Add {C}.' }),
-  makeCard({ name: 'Plant', type_line: 'Land — Urza’s Power-Plant', mana_cost: '', oracle_text: '{T}: Add {C}.' }),
+  makeCard({ name: 'Tower', type_line: "Land — Urza's Tower", mana_cost: '', oracle_text: "{T}: Add {C}. If you control an Urza's Mine and an Urza's Power-Plant, add {C}{C}{C} instead." }),
+  makeCard({ name: 'Mine', type_line: "Land — Urza's Mine", mana_cost: '', oracle_text: '{T}: Add {C}.' }),
+  makeCard({ name: 'Plant', type_line: "Land — Urza's Power-Plant", mana_cost: '', oracle_text: '{T}: Add {C}.' }),
   makeCard({ name: 'Rite of Flame', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: 'Add {R}{R}, then add {R} for each card named Rite of Flame in each graveyard.' }),
   makeCard({ name: 'Restoration', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: 'Draw cards equal to the number of cards in your hand plus one. You have no maximum hand size for the rest of the game.' }),
   makeCard({ name: 'Castle', type_line: 'Land', mana_cost: '', oracle_text: '{T}: Add {G}.\n{T}: Add six {G}. Spend this mana only to cast creature spells or activate abilities of creatures.' }),

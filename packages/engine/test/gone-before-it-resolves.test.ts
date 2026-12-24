@@ -17,9 +17,15 @@ const CARDS = [
   makeCard({ name: 'Kindred Boon', type_line: 'Enchantment', mana_cost: '{2}{W}{W}', cmc: 4, oracle_text: 'As this enchantment enters, choose a creature type.\n{1}{W}: Put a divinity counter on target creature you control of the chosen type.\nEach creature you control with a divinity counter on it has indestructible.' }),
   makeCard({ name: 'Dance with Devils', type_line: 'Instant', mana_cost: '{3}{R}', cmc: 4, oracle_text: "Create two 1/1 red Devil creature tokens. They have \"When this token dies, it deals 1 damage to any target.\"" }),
   makeCard({ name: 'Moon-Circuit Hacker', type_line: 'Enchantment Creature — Human Ninja', mana_cost: '{1}{U}', cmc: 2, power: '2', toughness: '1', oracle_text: 'Ninjutsu {U} ({U}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)\nWhenever this creature deals combat damage to a player, you may draw a card. If you do, discard a card unless this creature entered this turn.' }),
+  makeCard({ name: 'Blazing Sunsteel', type_line: 'Artifact — Equipment', mana_cost: '{1}{R}', cmc: 2, oracle_text: 'Equipped creature gets +1/+0 for each opponent you have.\nWhenever equipped creature is dealt damage, it deals that much damage to any target.\nEquip {4}' }),
+  makeCard({ name: 'Binding Agony', type_line: 'Enchantment — Aura', mana_cost: '{1}{B}', cmc: 2, oracle_text: "Enchant creature\nWhenever enchanted creature is dealt damage, this Aura deals that much damage to that creature's controller." }),
+  makeCard({ name: 'Gimli, Counter of Kills', type_line: 'Legendary Creature — Dwarf Warrior', mana_cost: '{3}{R}', cmc: 4, power: '4', toughness: '3', oracle_text: "Trample\nWhenever a creature an opponent controls dies, Gimli deals 1 damage to that creature's controller." }),
+  makeCard({ name: 'Hangarback Walker', type_line: 'Artifact Creature — Construct', mana_cost: '{X}{X}', cmc: 0, power: '0', toughness: '0', oracle_text: 'This creature enters with X +1/+1 counters on it.\nWhen this creature dies, create a 1/1 colorless Thopter artifact creature token with flying for each +1/+1 counter on this creature.\n{1}, {T}: Put a +1/+1 counter on this creature.' }),
+  makeCard({ name: 'Arcbound Worker', type_line: 'Artifact Creature — Construct', mana_cost: '{1}', cmc: 1, power: '0', toughness: '0', oracle_text: 'Modular 1 (This creature enters with a +1/+1 counter on it. When it dies, you may put its +1/+1 counters on target artifact creature.)' }),
   // --- helpers ---
   makeCard({ name: 'Undo', type_line: 'Instant', mana_cost: '{0}', cmc: 0, oracle_text: 'Destroy target permanent.' }),
   makeCard({ name: 'Bear', type_line: 'Creature — Bear', mana_cost: '{1}{G}', cmc: 2, power: '2', toughness: '2', oracle_text: 'Haste' }),
+  makeCard({ name: 'Blast', type_line: 'Instant', mana_cost: '{0}', cmc: 0, oracle_text: 'Blast deals 6 damage to target creature.' }),
   makeCard({ name: 'Pup', type_line: 'Creature — Dog', mana_cost: '{0}', cmc: 0, power: '1', toughness: '1' }),
 ];
 
@@ -155,5 +161,50 @@ describe('the source is gone before its ability resolves', () => {
     g = settle(g);
     expect(g.objects[devil]).toBeUndefined();
     expect(g.players.bob!.life).toBe(19);
+  });
+
+  it('"Whenever equipped creature is dealt damage, it …": the creature it was on, dead of that damage', () => {
+    for (const [name, aim] of [['Blazing Sunsteel', bob], ['Binding Agony', undefined]] as const) {
+      let g = setup();
+      const bear = give(g, 'bob', 'Bear', 'battlefield');
+      const it = give(g, 'alice', name, 'battlefield');
+      g = { ...g, objects: { ...g.objects, [it]: { ...g.objects[it]!, attachedTo: { id: bear, zcc: g.objects[bear]!.zcc } } } };
+      g = settle(act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Blast', 'hand'), targets: [[obj(bear)]] }), aim);
+      expect(g.objects[bear]!.zone).toBe('graveyard');
+      expect(g.players.bob!.life).toBe(14);
+    }
+  });
+
+  it('"Whenever a creature dies, its controller …": who controlled it as it died — a token, or a stolen creature', () => {
+    // A token has ceased to exist by the time the ability resolves.
+    let g = setup();
+    give(g, 'alice', 'Gimli, Counter of Kills', 'battlefield');
+    const token = give(g, 'bob', 'Bear', 'battlefield');
+    g = { ...g, objects: { ...g.objects, [token]: { ...g.objects[token]!, token: true } }, fleeting: [...(g.fleeting ?? []), token] };
+    g = settle(act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Undo', 'hand'), targets: [[obj(token)]] }));
+    expect(g.objects[token]).toBeUndefined();
+    expect(g.players.bob!.life).toBe(19);
+    // Alice's card, under Bob's control as it dies: it goes to Alice's graveyard, and Bob controlled it.
+    g = setup();
+    give(g, 'alice', 'Gimli, Counter of Kills', 'battlefield');
+    const stolen = give(g, 'alice', 'Bear', 'battlefield');
+    g = { ...g, objects: { ...g.objects, [stolen]: { ...g.objects[stolen]!, controller: 'bob', baseController: 'bob' } } };
+    g = settle(act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Undo', 'hand'), targets: [[obj(stolen)]] }));
+    expect(g.zones.graveyard.alice).toContain(stolen);
+    expect([g.players.alice!.life, g.players.bob!.life]).toEqual([20, 19]);
+  });
+
+  it('a token copy of Hangarback Walker, or of a modular creature, still had its counters as it died', () => {
+    let g = setup();
+    const worker = give(g, 'alice', 'Arcbound Worker', 'battlefield');
+    const [walker, heir] = [give(g, 'alice', 'Hangarback Walker', 'battlefield'), give(g, 'alice', 'Hangarback Walker', 'battlefield')];
+    const token = (id: string, n: number) => ({ ...g.objects[id]!, token: true as const, counters: { '+1/+1': n } });
+    g = { ...g, objects: { ...g.objects, [worker]: token(worker, 1), [walker]: token(walker, 3), [heir]: { ...g.objects[heir]!, counters: { '+1/+1': 1 } } }, fleeting: [...(g.fleeting ?? []), worker, walker] };
+    const before = g.zones.battlefield.length;
+    g = settle(act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Undo', 'hand'), targets: [[obj(walker)]] }));
+    expect(g.objects[walker]).toBeUndefined();
+    expect(g.zones.battlefield).toHaveLength(before - 1 + 3);
+    g = settle(act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Undo', 'hand'), targets: [[obj(worker)]] }), obj(heir));
+    expect(g.objects[heir]!.counters['+1/+1']).toBe(2);
   });
 });

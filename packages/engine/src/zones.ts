@@ -360,6 +360,7 @@ function makeMove(g: GameState, settled: SettledMove, events: GameEvent[]): Move
       ...(o.tapped ? { tapped: true } : {}),
       // Essence Sliver: "its controller gains that much life" after the Sliver died in that combat.
       controller: o.controller,
+      ...(o.owner !== o.controller ? { owner: o.owner } : {}),
       // CR 603.10a: "Whenever a creature with a +1/+1 counter on it dies", "a modified creature" — as it last existed.
       ...(Object.keys(o.counters).length ? { counters: { ...o.counters } } : {}),
       ...(isModified(g, o) ? { modified: true } : {}),

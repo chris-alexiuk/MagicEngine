@@ -102,12 +102,15 @@ export function copiableThen(g: GameState, r: ObjectRef): { copy: CopyRef; contr
 
 /** What an Aura or Equipment is on, or was on as it left (CR 603.10a). */
 function attachedRef(ctx: EffectContext): ObjectRef | undefined {
+  // Blazing Sunsteel: "Whenever equipped creature is dealt damage, it deals that much damage to any target." — the creature
+  // that was dealt it, dead by now and the Equipment on nothing.
+  if (ctx.trigger?.host) return ctx.trigger.host;
   const s = sourceOf(ctx);
   const src = ctx.source;
   // CR 603.10a: Oathkeeper — "When Oathkeeper is put into a graveyard from the battlefield, exile equipped creature." —
   // what it was attached to as it left.
   const lk = src ? ctx.g.lastKnown?.[src.id] : undefined;
-  if (src && src.zone !== 'battlefield' && lk && (s ? lk.zcc === src.zcc - 1 : lk.zcc === ctx.sourceZcc)) return lk.attachedTo;
+  if (src && src.zone !== 'battlefield' && lk && (s ? lk.zcc === src.zcc - 1 : lk.zcc === ctx.sourceZcc || (ctx.trigger?.lki && lk.zcc === (ctx.sourceZcc ?? 0) - 1))) return lk.attachedTo;
   return s?.attachedTo;
 }
 
@@ -357,7 +360,7 @@ export function refPlayers(ctx: EffectContext, ref: Ref): PlayerId[] {
       // CR 608.2h: an object that has left uses its last known information.
       // Orcish Mine: "destroy enchanted land and this Aura deals 2 damage to that land's controller" — the Aura still
       // remembers what it was attached to after the land has gone.
-      const attachedTo = of.ref === 'attached' ? sourceOf(ctx)?.attachedTo : undefined;
+      const attachedTo = of.ref === 'attached' ? attachedRef(ctx) : undefined;
       const objects =
         of.ref === 'target'
           ? (ctx.targets[of.index] ?? []).flatMap((t) => (t.kind === 'object' ? [t] : []))
@@ -369,14 +372,17 @@ export function refPlayers(ctx: EffectContext, ref: Ref): PlayerId[] {
       for (const t of objects) {
         const o = g.objects[t.id];
         const last = g.lastKnown?.[t.id];
-        // (A token that has ceased to exist.)
-        if (!o) {
-          const p = last?.zcc === t.zcc ? last.controller : undefined;
-          if (p && live.includes(p) && !out.includes(p)) out.push(p);
-          continue;
-        }
-        const p = ref.ref === 'owner_of' ? o.owner : o.zcc === t.zcc ? o.controller : (ctx.resolution?.lki[o.id] ?? (last?.zcc === t.zcc ? last.controller : undefined) ?? o.owner);
-        if (live.includes(p) && !out.includes(p)) out.push(p);
+        // "Whenever a creature dies, its controller …": the trigger points at the card in the graveyard, which nobody
+        // controls — or at a token, which has ceased to exist. Whoever controlled it as it died (CR 603.10a).
+        const died = ctx.trigger?.lki && t.id === (of.ref === 'trigger_object' ? ctx.trigger.object?.id : of.ref === 'self' ? ctx.source?.id : undefined) && last?.zcc === t.zcc - 1;
+        const was = last?.zcc === t.zcc || died ? last : undefined;
+        const p =
+          ref.ref === 'owner_of'
+            ? (o?.owner ?? was?.owner ?? was?.controller)
+            : o && o.zcc === t.zcc && !died
+              ? o.controller
+              : ((o ? ctx.resolution?.lki[o.id] : undefined) ?? was?.controller ?? o?.owner);
+        if (p && live.includes(p) && !out.includes(p)) out.push(p);
       }
       return out;
     }
@@ -573,7 +579,8 @@ function count(ctx: EffectContext, e: AmountExpr): number {
       if (!o && !counters) {
         const [was] = refRefs(ctx, e.of);
         const lk = was ? g.lastKnown?.[was.id] : undefined;
-        if (lk && lk.zcc === was!.zcc) counters = lk.counters;
+        // Modular, Hangarback Walker as a token: gone from the graveyard too by now, where the trigger points (CR 704.5d).
+        if (lk && (lk.zcc === was!.zcc || (ctx.trigger?.lki && lk.zcc === was!.zcc - 1))) counters = lk.counters;
       }
       counters ??= {};
       return e.counter ? (counters[e.counter] ?? 0) : Object.values(counters).reduce((a, b) => a + b, 0);
@@ -976,7 +983,8 @@ export function bindFilter(ctx: EffectContext, f: ObjectFilter): ObjectFilter {
     out.differentName = o ? nameOf(ctx.g, o) : '\u0000';
   }
   if (f.sharesCreatureTypeWith) {
-    const [o] = refObjects(ctx, f.sharesCreatureTypeWith as Ref);
+    // Heirloom Blade: "a creature card that shares a creature type with it" — with the creature that died, as it was.
+    const o = refAsLast(ctx, f.sharesCreatureTypeWith as Ref);
     out.sharesCreatureTypes = o ? [...creatureTypesOf(chars(ctx.g, o))] : [];
   }
   if (f.otherThan) {

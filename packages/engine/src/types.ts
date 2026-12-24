@@ -419,6 +419,8 @@ export interface TriggerInfo {
   entry?: string;
   /** A "becomes the target" trigger: the permanent that became a target ("that creature"). */
   targeted?: ObjectRef;
+  /** "Whenever equipped creature …, it …": what the source was attached to as it triggered — "it", though that dies or the Equipment moves on. */
+  host?: ObjectRef;
   /** CR 603.10a: the object as it last existed on the battlefield. */
   lki?: { counters: Record<string, number> };
   /** How much happened ("that much life", "that many +1/+1 counters"): damage dealt, life gained or lost. */
@@ -1223,7 +1225,7 @@ export interface GameState {
   /** Animate Dead: the creature an Aura put onto the battlefield — the only thing it can enchant now, and what it sacrifices (CR 607.2). */
   reanimated?: { aura: ObjectRef; creature: ObjectRef }[];
   /** CR 608.2h: power and toughness of permanents as they last existed on the battlefield, by object. */
-  lastKnown?: Record<ObjectId, { zcc: number; controller?: PlayerId; power: number; toughness: number; mv: number; /** Unless it's its card's. */ name?: string; tapped?: true; counters?: Record<string, number>; modified?: boolean; /** Koll, the Forgemaster: "if it was enchanted or equipped". */ enchanted?: true; equipped?: true; types?: string[]; subtypes?: string[]; supertypes?: string[]; colors?: string[]; keywords?: string[]; enchantedPlayer?: PlayerId; attachedTo?: ObjectRef; copyOf?: { card: string; face: number }; /** CR 707.2: its copiable values. */ copy: { card: string; face: number }; textBox?: GameObject['textBox']; granted?: AbilityNode[]; faceDown?: GameObject['faceDown']; chosen?: GameObject['chosen']; cast?: GameObject['cast'] }>;
+  lastKnown?: Record<ObjectId, { zcc: number; controller?: PlayerId; /** Where that isn't its controller. */ owner?: PlayerId; power: number; toughness: number; mv: number; /** Unless it's its card's. */ name?: string; tapped?: true; counters?: Record<string, number>; modified?: boolean; /** Koll, the Forgemaster: "if it was enchanted or equipped". */ enchanted?: true; equipped?: true; types?: string[]; subtypes?: string[]; supertypes?: string[]; colors?: string[]; keywords?: string[]; enchantedPlayer?: PlayerId; attachedTo?: ObjectRef; copyOf?: { card: string; face: number }; /** CR 707.2: its copiable values. */ copy: { card: string; face: number }; textBox?: GameObject['textBox']; granted?: AbilityNode[]; faceDown?: GameObject['faceDown']; chosen?: GameObject['chosen']; cast?: GameObject['cast'] }>;
   /** CR 704.5e: copies of spells that have ceased to exist, where something they set up for later still speaks of them. */
   ceased?: Record<ObjectId, { card: string; face: number; copyOf?: GameObject['copyOf']; owner: PlayerId; controller: PlayerId; zcc: number }>;
   /** Cards a player may play or cast from where they are (impulse draw: "you may play that card this turn"). */

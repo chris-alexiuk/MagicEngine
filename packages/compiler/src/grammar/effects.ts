@@ -6718,7 +6718,7 @@ const VERBS: Record<string, VerbHandler> = {
     const pf = parseFilter(m[5]!.replace(/^(?:other )?target /, '').replace(/ and\/or /g, ' or '), b);
     if (!pf || !pf.plural || pf.filter.zone) return null;
     if (other) pf.filter.other = true;
-    const what = b.addTarget({ what: 'object', filter: pf.filter, text: m[5]!, count: Math.min(most, amount), upTo: true, min: 1 });
+    const what = b.addTarget({ what: 'object', filter: pf.filter, text: m[5]!, count: Math.min(most, amount), ...howMany(m[3]!) });
     // Rhino, Terrible Trampler: "… among up to three other target creatures. They gain trample until end of turn."
     b.it = what;
     return [{ type: 'add_counters', what, counter: m[2]!.replace(/−/g, '-'), amount, divided: true }];
@@ -7634,13 +7634,19 @@ function perPlayerCount(inner: EffectNode[], expr: AmountExpr): AmountExpr | nul
   return JSON.parse(js.split(w).join('{"ref":"each_player"}')) as AmountExpr;
 }
 
+/**
+ * "among one, two, or three target creatures": at least one. "among any number of target creatures" (CR 107.1c) and
+ * "among up to three": none, too — Fury entering with no other creature around needn't hit itself (CR 115.6).
+ */
+const howMany = (words: string): Pick<TargetSpec, 'upTo' | 'min'> => ({ upTo: true, ...(/^one/.test(words) ? { min: 1 } : {}) });
+
 /** "~ deals 3 damage to any target", "… to target creature and 2 damage to its controller". */
 function parseDamage(c: string, b: Binder): EffectNode[] | null {
   // Fireball: "~ deals X damage divided evenly, rounded down, among any number of targets." — each gets the same share of
   // the targets chosen as it was cast (an illegal one's share is lost).
   const evenly = /^(?:~|[Ii]t) deals X damage divided evenly, rounded down, among any number of targets$/.exec(c);
   if (evenly && (/^~/.test(c) || b.it?.ref === 'self')) {
-    const to = b.addTarget({ what: 'any', filter: { types: ['Creature', 'Planeswalker', 'Battle'] }, text: 'any number of targets', count: 100, upTo: true, min: 1 });
+    const to = b.addTarget({ what: 'any', filter: { types: ['Creature', 'Planeswalker', 'Battle'] }, text: 'any number of targets', count: 100, upTo: true });
     return [{ type: 'deal_damage', amount: 'X', to, evenly: true }];
   }
   // CR 601.2d: "~ deals 3 damage divided as you choose among one, two, or three targets."
@@ -7655,12 +7661,12 @@ function parseDamage(c: string, b: Binder): EffectNode[] | null {
       // Each target gets at least 1, so there can't be more targets than damage.
       const count = typeof amount === 'number' ? Math.min(most, amount) : most;
       let spec: TargetSpec;
-      if (divided[5] === 'targets') spec = { what: 'any', filter: { types: ['Creature', 'Planeswalker', 'Battle'] }, text: 'any target', count, upTo: true, min: 1 };
+      if (divided[5] === 'targets') spec = { what: 'any', filter: { types: ['Creature', 'Planeswalker', 'Battle'] }, text: 'any target', count, ...howMany(divided[3]!) };
       else {
         const what = divided[5]!.replace(/^target /, '');
         const pf = parseFilter(what.replace(/ and\/or /g, ' or '), b);
         if (!pf || !pf.plural) return null;
-        spec = { what: 'object', filter: pf.filter, text: divided[5]!, count, upTo: true, min: 1 };
+        spec = { what: 'object', filter: pf.filter, text: divided[5]!, count, ...howMany(divided[3]!) };
       }
       const to = b.addTarget(spec);
       return [{ type: 'deal_damage', amount, to, divided: true }];

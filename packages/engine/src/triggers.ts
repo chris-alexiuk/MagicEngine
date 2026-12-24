@@ -178,7 +178,9 @@ function collect(g: GameState, events: GameEvent[]): void {
           (c.o.triggeredTurn ??= {})[index] = g.turn;
           infos.splice(1);
         }
-        for (const info of infos) {
+        const host = infos.length && aboutHost(ability.trigger) ? (c.o.attachedTo ?? (c.left ? g.lastKnown?.[c.o.id]?.attachedTo : undefined)) : undefined;
+        for (const found of infos) {
+          const info: TriggerInfo = host ? { ...found, host: { ...host } } : found;
           // CR 603.2d: Panharmonicon & co. — it may trigger additional times (or, under Torpor Orb, not at all).
           const times = extras.length && !info.state ? triggerTimes(g, extras, event, info, c) : 1;
           // CR 603.3a: controlled by whoever controlled the source when it triggered.
@@ -201,6 +203,9 @@ function collect(g: GameState, events: GameEvent[]): void {
     }
   }
 }
+
+/** "Whenever equipped creature …", "Whenever ~ or enchanted creature …". */
+const aboutHost = (t: TriggerNode): boolean => (t.subject as { ref?: string } | undefined)?.ref === 'attached' || (t.type === 'either' && (t.of as TriggerNode[]).some(aboutHost));
 
 interface TriggerExtra {
   node: TriggerExtraNode;
