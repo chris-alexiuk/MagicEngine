@@ -53,14 +53,15 @@ interface HandsFile { ids: string[]; size: number; count: number; cards: number[
 export function report(runs: Runs, unit = 0.03): Report {
   const { study, all } = runs.setup;
   const sizes = [7, 6, 5, 4].map((s) => runs.read<HandsFile>(`base${s}`));
+  const other = runs.has('other4') ? [7, 6, 5, 4].map((s) => runs.read<HandsFile>(`other${s}`)) : [];
   const three = (h: HandsFile): Sized => ({ size: h.size, count: h.count, values: h.values.map((v) => v.slice(0, 3)), ...(h.halves ? { halves: h.halves } : {}) });
-  const p3 = policyFair(sizes.map(three)), full = policyFair(sizes);
+  const p3 = policyFair(sizes.map(three));
   const seven = sizes[0]!, n = seven.count, k = seven.ids.length;
   const means = Array.from({ length: k }, (_, o) => seven.values.reduce((x, v) => x + v[o]!, 0) / n);
   const error = means.map((m, o) => Math.sqrt(seven.values.reduce((x, v) => x + (v[o]! - m) ** 2, 0) / n / n));
 
   // Mulliganing for the star, what else the hand kept can do.
-  const along = alongside(sizes);
+  const along = other.length ? alongside(other).slice(1) : [];
 
   // Fair shares, and how cards of one sort and another go together.
   const parts = runs.has('parts') ? runs.read<{ count: number; cards: number[]; values: number[] }>('parts') : null;
@@ -119,7 +120,7 @@ export function report(runs: Runs, unit = 0.03): Report {
   return {
     name: study.name, source: study.source ?? '', commanders: study.commanders, star: study.star,
     odds: { seven: means.slice(0, 3), error: error.slice(0, 3), policy: p3 },
-    plans: { ids: seven.ids.slice(3), seven: means.slice(3), best: full.value.slice(3), along: along.slice(3) },
+    plans: { ids: other[0]?.ids.slice(1) ?? [], seven: other[0] ? other[0].ids.slice(1).map((_, o) => other[0]!.values.reduce((x, v) => x + v[o + 1]!, 0) / other[0]!.count) : [], best: other.length ? policyFair(other).value.slice(1) : [], along },
     cards, points: { unit, keep, value, best: p3.value, curve: [...buckets].sort((a, b) => a[0] - b[0]).map(([points, b]) => ({ points, odds: b.sum.map((x) => x / b.n), share: b.n / n })) },
     tree, pairs, roles: parts ? { names: roles, matrix: [0, 1, 2].map((o) => meets.map((r) => r.map((c) => (c[3]! > 30 ? c[o]! / c[3]! : null)))) } : null,
   };

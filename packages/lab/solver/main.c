@@ -31,10 +31,7 @@ static void shuffled(int i, int force) {
     u8 x = deck[k]; deck[k] = deck[j]; deck[j] = x;
   }
 }
-static void table(int i, int seat, int pcre) {
-  STARTING = (seat < 0 ? i & 3 : seat) == 0;
-  OPPCRE = (int)(mix((u64)i * 77 + 5) % 1000) < pcre;
-}
+static void table(int i, int seat, int pcre) { opponents(seat < 0 ? i & 3 : seat, i, pcre); }
 
 int main(int argc, char **argv) {
   if (argc < 5) { fprintf(stderr, "solver CONFIG hands|subsets|games ...\n"); return 2; }

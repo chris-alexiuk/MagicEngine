@@ -235,7 +235,7 @@ export interface Dealt {
   /** By pod and seat. */
   entries: Tables['entries'];
   /** For each pod and seat: how often an opponent has a creature by my turn two, the fullest opposing hand then, how many answers there are to the first key spell, and how often each of them is at the table (if it is the third spell of the turn: Mindbreak Trap is free then). */
-  facts: { pod: string; seat: number; creature: number; hand: number; answers: number; none: number; met: Record<string, number> }[];
+  facts: { pod: string; seat: number; creature: number; hand: number; answers: number; none: number; met: Record<string, number>; /** On my first turn and my second: how often their lands could make each colour (WUBRG). */ lands: [number[], number[]] }[];
 }
 
 /**
@@ -248,12 +248,14 @@ export function seated(pods: readonly Pod[], seat: number, mates: ReadonlyMap<st
   const facts: Dealt['facts'] = [];
   pods.forEach((pod, table) => {
     const rnd = dice(`${q.seed} ${pod.name} ${seat}`);
-    const sums = { creature: 0, hand: 0, answers: 0, none: 0 }, met: Record<string, number> = {};
+    const sums = { creature: 0, hand: 0, answers: 0, none: 0 }, met: Record<string, number> = {}, lands: [number[], number[]] = [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]];
     for (const turn of [1, 2]) {
       const lists = new Map<string, number[][]>();
       for (let i = 0; i < q.samples; i++) {
         const others = [0, 1, 2, 3].filter((s) => s !== seat);
         const at = others.map((s, k) => sit(mates.get(weighted(rnd, pod.from[k]!).name)!, s < seat ? turn : turn - 1, rnd, wants, q.hold));
+        const made = at.flatMap((p) => p.board).reduce((m, c) => (c.land && c.sheet.kind === 'land' ? m | c.sheet.mask : m), 0);
+        lands[turn - 1]!.forEach((n, c, all) => (all[c] = n + (made >> c & 1) / q.samples));
         if (turn === 2) { sums.creature += Number(at.some((p) => p.creature)); sums.hand += Math.max(...at.map((p) => p.hand.length)); }
         goals.forEach((goal, g) => {
           if (!goal || !prepared.answers[goal]) return;
@@ -269,7 +271,7 @@ export function seated(pods: readonly Pod[], seat: number, mates: ReadonlyMap<st
       }
       for (const [key, answers] of lists) { const [g, storm] = key.split(' ').map(Number) as [number, 0 | 1]; entries.push({ table, goal: g, turn, storm, live: 1, answers }); }
     }
-    facts.push({ pod: pod.name, seat, creature: sums.creature / q.samples, hand: sums.hand / q.samples, answers: sums.answers / q.samples, none: sums.none / q.samples, met: Object.fromEntries(Object.entries(met).sort((a, b) => b[1] - a[1])) });
+    facts.push({ pod: pod.name, seat, creature: sums.creature / q.samples, hand: sums.hand / q.samples, answers: sums.answers / q.samples, none: sums.none / q.samples, met: Object.fromEntries(Object.entries(met).sort((a, b) => b[1] - a[1])), lands });
   });
   return { entries, facts };
 }

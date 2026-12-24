@@ -58,8 +58,6 @@ export interface Objective {
 export interface Settings {
   /** Cards in the fullest opposing hand as Jeska's Will resolves. */
   jeska: number;
-  /** Colours opponents' lands could make on your first, second and third turn (bits), for Exotic Orchard and Fellwar Stone. */
-  opponentMana: [number, number, number];
   /** Cards that Mystic Remora or Rhystic Study, played on turn one, bring by turn two. */
   feed: number;
   necroCards: number;
@@ -75,7 +73,7 @@ export interface Settings {
   /** Whether you may counter your own spells for what that brings (Daze, An Offer You Can't Refuse, Swan Song) or bounce your own rocks (Chain of Vapor). */
   tricks: boolean;
 }
-export const SETTINGS: Settings = { jeska: 6, opponentMana: [7, 7, 7], feed: 0, necroCards: 18, samples: { draw: 6, exile: 6, wheel: 6, necro: 4, places: 2 }, soft: 100_000, budget: 1_500_000, picks: 10, onePart: false, tricks: true };
+export const SETTINGS: Settings = { jeska: 6, feed: 0, necroCards: 18, samples: { draw: 6, exile: 6, wheel: 6, necro: 4, places: 2 }, soft: 100_000, budget: 1_500_000, picks: 10, onePart: false, tricks: true };
 
 /** For each goal and each protection, whether it is a full answer on its own (the matrix the engine makes: pods.ts). */
 export type Covers = (goal: string, protection: string) => boolean;
@@ -84,6 +82,9 @@ export interface Tables {
   /** One entry per table, goal, turn and storm (three spells or more): sampled answers of a table of opponents. */
   entries: { table: number; goal: number; turn: number; storm: 0 | 1; live: number; answers: number[][] }[];
 }
+
+/** By seat, on one's first turn and on later ones: how often opponents' lands could make each of the deck's colours (Exotic Orchard, Fellwar Stone). */
+export type Lands = readonly (readonly (readonly number[])[])[];
 
 /** A card that does nothing at all: what a slot is worth is measured against it. */
 export const BLANK = 'nothing';
@@ -185,20 +186,21 @@ export class Model {
   }
 
   /** The numbers the solver reads (load() in solver.c). */
-  config(covers: Covers, tables: Tables = { entries: [] }): Int32Array {
+  config(covers: Covers, tables: Tables = { entries: [] }, lands?: Lands): Int32Array {
     const set = this.settings;
     const out: number[] = [];
     const n = this.colors.length;
-    const pips = (c: Cost) => [c.generic, ...c.pips];
+    const pips = (c: Cost) => [c.generic, ...c.pips, ...new Array<number>(3 - n).fill(0)];
     const head = new Array<number>(32).fill(0);
     // (A star that is cast needs no looking after in the library, the graveyard or the hand: for that part, there is none.)
-    [this.sheets.length, this.sheets[this.star]!.types & TYPE.Creature ? this.star : this.sheets.length, this.commanders.length, this.study.turns, set.jeska, 1, 0, set.feed, set.necroCards, ...set.opponentMana, set.samples.draw, set.samples.exile, set.samples.wheel, set.samples.necro, set.samples.places, set.budget, this.objectives.length, Math.max(...this.cls) + 1, set.soft, set.picks, set.onePart ? 1 : 0].forEach((v, i) => (head[i] = v));
+    [this.sheets.length, this.sheets[this.star]!.types & TYPE.Creature ? this.star : this.sheets.length, this.commanders.length, this.study.turns, set.jeska, 1, 0, set.feed, set.necroCards, 0, 0, 0, set.samples.draw, set.samples.exile, set.samples.wheel, set.samples.necro, set.samples.places, set.budget, this.objectives.length, Math.max(...this.cls) + 1, set.soft, set.picks, set.onePart ? 1 : 0].forEach((v, i) => (head[i] = v));
     out.push(...head);
+    for (let seat = 0; seat < 4; seat++) for (const turn of [0, 1]) for (let c = 0; c < 3; c++) out.push(Math.round(1000 * (lands?.[seat]?.[turn]?.[c] ?? (turn || seat ? 1 : 0))));
     const second = this.sheets.some((s) => s.flags & FLAG.two);
     for (let i = 0; i < 2; i++) {
       const c = this.commanders[i];
       const row = new Array<number>(8).fill(0);
-      if (c) [...pips(c.cost), c.colors, i === 0 || second ? 1 : 0, c.mv].forEach((v, k) => (row[k] = v));
+      if (c) [...pips(c.cost), c.colors, i === 0 || second ? 1 : 0, c.mv, c.types === TYPE.Creature ? 1 : 0].forEach((v, k) => (row[k] = v));
       out.push(...row);
     }
     for (const o of this.objectives) out.push(this.goalBits(o), o.lastTurn, o.layers, o.table ?? -1, Math.round((o.weight ?? 1) * 1000), 0);

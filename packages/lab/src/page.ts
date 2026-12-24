@@ -120,13 +120,13 @@ function texts(runs: Runs, r: Report) {
     cards: [0, 1, 2].map((o) => `${by(o).slice(0, 4).join(', ')} do most. For a rule of thumb, add up the points of a seven: with a land, a way to ${him} or a tutor, and ${r.points.keep[o]![0]} points, keep it. That alone gets ${pct(r.points.value[o]!, o === 2 ? 1 : 0)}; counting every line gets ${pct(v[o]!, o === 2 ? 1 : 0)}.`),
     key: `Points: one for every ${Math.round(100 * r.points.unit)} percentage points in your opening hand. In hand: how much the chance rises with the card in place of a blank, with six random others. Slot: what the list loses if that slot is a blank. Share: its fair part of the whole, so that all shares add up to the chance of an average seven. All in percentage points; tap a card for more.`,
     tree: tree && [`Of the hands that get there with nobody answering: ${way(tree.any)}.`, `Of the hands that get there through one answer: ${way(tree.one)}.`],
-    looked: tree && [tree.any, tree.one].map((f) => `What the tutors go for: ${Object.entries(f.looked).slice(0, 8).map(([k, x]) => `${k} (${pct(x)})`).join(', ')}.`),
+    looked: tree && [tree.any, tree.one].map((f) => `What the tutors go for: ${Object.entries(f.looked).slice(0, 7).map(([k, x]) => `${k} (${pct(x)})`).join(', ')}. Where two would do, the tree has them find the first in the list.`),
     tricks: tree && `${Object.entries(tree.any.tricks).slice(0, 6).map(([k, x]) => `${k}: ${pct(x, x < 0.0995 ? 1 : 0)}`).join('. ')}. ${pct(tree.any.spells.three)} of these turns cast three spells or more, which makes an opposing Mindbreak Trap free.`,
     odd: `Answering your own spell, or bouncing your own rocks, is worth ${trick ? `${(100 * trick[0]!).toFixed(1)} points over all hands` : 'a little over all hands'}, but some hands need it. For each trick, the hand it did most for.`,
     pairs: 'How much more two cards are worth in the same hand than apart, in percentage points: first by kind, then the pairs that stand out from chance.',
     pods: `The chance that ${he} gets through what three real opponents have in hand and open on your second turn, by seat. They use every answer they have on the key spell; you use the protection you hold.`,
     threats: `At the table: how often one of the three can answer with it on your second turn, counting Mindbreak Trap as free (it is once the key spell is your third). Costs you: how many points likelier ${he} would be if nobody played it, going second, from a random seven.`,
-    plans: `Mulliganing for ${him}, you have ${him}, Necropotence or Rhystic Study by turn two in ${pct(r.plans.along[r.plans.ids.indexOf('something')]!)} of games.`,
+    plans: !r.plans.ids.length ? '' : `Mulliganing for ${him}, you have ${him}, Necropotence or Rhystic Study by turn two in ${pct(r.plans.along[r.plans.ids.indexOf('something')]!)} of games.`,
     foot: [
       { title: 'What counts', points: [
         `${star} counts once on the battlefield, or once a creature of yours can do what ${he} does, by the end of your second turn.`,
@@ -136,7 +136,7 @@ function texts(runs: Runs, r: Report) {
       { title: 'How it was checked', points: [
         `The cards’ rules are read from the engine’s own compiled text.${!lines ? '' : ` ${lines} lines that got there were played again by the engine, each protection against an answer: ${through} went through${left ? `, ${left} are of a kind it can’t replay yet` : ''}, ${lines - through - left || 'none'} didn’t.`}`,
         'Which card stops which spell, and which protection beats that, was played out in the engine for every card of the field, not taken from a list.',
-        'Every hand was judged on twelve first draws. A mulligan decided by a few draws is too kind to hands those draws happen to suit; that was measured, by judging on six and counting on the other six, and taken off.',
+        'Every hand was judged on eight first draws. A mulligan decided by a few draws is too kind to hands those draws happen to suit; that was measured, by judging on four and counting on the other four, and taken off.',
         ...(runs.setup.study.checks ?? []),
       ] },
       { title: 'What it leaves out', points: [

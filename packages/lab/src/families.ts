@@ -13,9 +13,9 @@ export interface Families {
   tree: Branch[];
   /** Card → the share of the lines that got there it was used in. */
   used: Record<string, number>;
-  /** Card → the share of the lines it was looked for in: used, and neither in the opening hand nor drawn. */
+  /** Card → the share of the lines it was looked for in: used, and neither in the opening hand nor drawn. Where two would do, the first in the list is found. */
   looked: Record<string, number>;
-  /** Share of the lines that countered or bounced a spell or rock of one's own. */
+  /** Share of the lines that countered or bounced a spell or rock of one's own, and the like. */
   tricks: Record<string, number>;
   /** Spells cast on the last turn, on average; and how often three or more. */
   spells: { mean: number; three: number };
@@ -45,9 +45,10 @@ export function families(lines: readonly Line[], model: Model): Families {
     const kinds = cards.map((i) => sheet(i)!);
     const mana = kinds.some((s) => s.kind === 'jeska') ? "Jeska's Will" : kinds.some((s) => s.kind === 'ritual' || s.kind === 'filth') ? 'rituals' : kinds.some((s) => s.kind === 'led') ? "Lion's Eye Diamond" : kinds.some((s) => s.tags.includes('fast mana') && s.kind === 'rock') ? 'fast rocks' : kinds.some((s) => s.tags.includes('fast land')) ? 'fast lands' : 'lands and small rocks';
     add(count, way); add(count, `${way}|${goal}`); add(count, `${way}|${goal}|${how}`); add(count, `${way}|${goal}|${how}|${mana}`);
-    for (const i of cards) { add(used, name(i)); if (!hand.has(i) && name(i) !== model.study.star) add(looked, name(i)); }
-    // Lands and rocks that only lay there count as well: whatever was played.
-    for (const m of l.moves) { if (m.op === 'daze' || m.op === 'trick') add(tricks, `${name(m.a)} on ${name(m.b)}`); if (m.op === 'chain') add(tricks, 'Chain of Vapor on own rocks'); if (m.op === 'led' || (m.op === 'cast' && m.c > 0 && m.c < 4)) add(tricks, "Lion's Eye Diamond"); if (m.op === 'recast') add(tricks, `${me} cast again`); }
+    for (const i of cards) { add(used, name(i)); if (!hand.has(i) && name(i) !== model.study.star) add(looked, sheet(i)!.kind === 'poly' ? 'a Polymorph of any name' : name(i)); }
+    const own = new Set<string>();
+    for (const m of l.moves) { if (m.op === 'daze' || m.op === 'trick') own.add(`${name(m.a)} on your own spell`); if (m.op === 'chain') own.add('Chain of Vapor on your own rocks'); if (m.op === 'led' || (m.op === 'cast' && m.c > 0 && m.c < 4)) own.add("Lion's Eye Diamond cracked"); if (m.op === 'recast') own.add(`${me} cast again`); }
+    for (const t of own) add(tricks, t);
     let end = 0;
     l.moves.forEach((m, i) => { if (m.op === 'end' || m.op === 'upkeep') end = i + 1; });
     const cast = l.moves.slice(end).reduce((n, m) => n + (['cast', 'recast', 'goal', 'claw'].includes(m.op) ? (m.op === 'claw' || (m.op === 'goal' && ['staff', 'cauldron'].includes(key.kind)) ? 0 : m.b < 200 && sheet(m.a)?.kind === 'beseech' ? 2 : 1) : ['trick', 'daze'].includes(m.op) ? 2 : 0), 0);

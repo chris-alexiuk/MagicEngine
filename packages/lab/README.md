@@ -29,7 +29,7 @@ report knows a few more by name, to say things about them.
   least half of the answers the field has to it. A Daze used for mana is no protection.
 - **No peeking**: a line may not know what will be drawn. A value is the average over draws of the best play.
 - **Mulligans**: the first one free, then six, five, four (CR 103.5, 103.5c). A hand goes back if the next one is worth more. What
-  a hand is worth is judged on a dozen first draws, and a judgement on some draws is kind to the hands those draws suit; how much
+  a hand is worth is judged on eight first draws, and a judgement on some draws is kind to the hands those draws suit; how much
   is measured by judging on half of them and counting on the other half, and taken off (`policyFair`).
 - Cards that nothing in the model has a use for early do nothing here but be there.
 

@@ -389,8 +389,8 @@ if (D.pods?.threats.length) {
 }
 
 /* other plans */
-$('plans-say').textContent = D.text.plans;
-$('plans').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'By turn two' }), el('th', { textContent: 'Random seven' }), el('th', { textContent: 'Mulliganing for {{him}}' }), el('th', { textContent: 'Mulliganing for it' }))), el('tbody', {}, ...D.plans.rows.map((r) => el('tr', {}, el('td', { textContent: r.name }), el('td', { class: 'num', textContent: pct(r.seven, 0) }), el('td', { class: 'num', textContent: pct(r.along, 0) }), el('td', { class: 'num', textContent: pct(r.best, 0) })))));
+if (!D.plans.rows.length) without('plans');
+else { $('plans-say').textContent = D.text.plans; $('plans').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'By turn two' }), el('th', { textContent: 'Random seven' }), el('th', { textContent: 'Mulliganing for {{him}}' }), el('th', { textContent: 'Mulliganing for it' }))), el('tbody', {}, ...D.plans.rows.map((r) => el('tr', {}, el('td', { textContent: r.name }), el('td', { class: 'num', textContent: pct(r.seven, 0) }), el('td', { class: 'num', textContent: pct(r.along, 0) }), el('td', { class: 'num', textContent: pct(r.best, 0) }))))); }
 for (const part of D.text.foot) $('foot').append(el('h3', { textContent: part.title }), el('ul', {}, ...part.points.map((t) => el('li', { textContent: t }))));
 
 /* a hand, worked out here */

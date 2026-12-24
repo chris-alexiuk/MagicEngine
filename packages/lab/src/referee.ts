@@ -47,6 +47,8 @@ const USUAL = ['Counterspell', 'Swords to Plowshares', 'Swan Song', 'Lightning B
 
 export class Referee {
   private steps = 0;
+  /** Whether what makes mana only as long as something else is there is also tried tapped before that is given up. */
+  private careful = false;
   private far = { at: 0, why: '' };
   private order: string[] = [];
   private moves: Told[] = [];
@@ -59,25 +61,39 @@ export class Referee {
   }
 
   private name(i: number): string { return this.model.study.main[i] ?? ''; }
+  /** Necropotence: a card for each life paid, whenever one likes (Necrodominance asks for it at the end of the turn). */
+  private pays(name: string): boolean { return this.find(name)!.faces[0]!.abilities.some((a) => a.kind === 'activated'); }
+  /** The cards the line goes on with after this move. */
+  private later(i: number): Set<string> {
+    const rest = this.moves.slice(i + 1), set = rest[rest.length - 1]?.set ?? 0;
+    const goal = this.model.goals[rest[rest.length - 1]?.goal ?? 0];
+    return new Set([...(this.model.sheets.some((s) => s.goal === goal && s.kind === 'show') ? [this.model.study.star] : []), ...rest.flatMap((m) => (['recast', 'end', 'led', 'chain'].includes(m.op) ? (m.op === 'chain' ? [m.a] : []) : [m.a, m.b])).map((c) => this.name(c)), ...this.model.protections.filter((_, k) => set >>> k & 1)]);
+  }
 
   replay(line: Line, most = 1500): Ruling {
     const { study } = this.model;
-    this.steps = most; this.far = { at: 0, why: '' };
     this.order = line.order.map((i) => this.name(i));
     this.moves = line.moves;
     const last = line.moves[line.moves.length - 1]!, key = this.model.goals[last.goal] ?? '';
     const tried = this.model.protections.flatMap((p, k) => { const a = last.set >>> k & 1 ? this.against(key, p) : undefined; return a ? [a, a] : []; });
-    if (line.moves.some((m) => m.op === 'chain')) return { ok: false, at: 0, why: 'not replayed: Chain of Vapor', steps: 0 };
-    const necro = (c: number): boolean => Boolean((this.model.sheets[c]?.flags ?? 0) & FLAG.necro);
-    if (line.moves.some((m, i) => m.op === 'end' && line.moves.slice(0, i).some((x) => x.op === 'cast' && (necro(x.a) || necro(x.b))))) return { ok: false, at: 0, why: 'not replayed: Necropotence', steps: 0 };
-    let g = deal(this.find, { commanders: study.commanders, mine: this.order, foes: [[...tried, ...LANDS], [...tried, ...LANDS], [...(line.creature ? ['Ornithopter'] : []), ...LANDS]], islands: 9 });
+    // An opposing creature, if there is one — or if the key spell has no need of it: that a removal spell can be sent elsewhere is
+    // taken for granted (nineteen tables in twenty have a creature by then: pods.ts).
+    const creature = line.creature || !this.model.sheets.some((s) => s.goal === key && s.flags & FLAG.two);
+    let g = deal(this.find, { commanders: study.commanders, mine: this.order, foes: [[...tried, ...LANDS], [...tried, ...LANDS], [...(creature ? ['Ornithopter'] : []), ...LANDS]], islands: 9 });
     for (const [i, f] of FOES.entries()) for (const l of LANDS) g = put(g, f, l, i < 3 ? 'battlefield' : 'hand');
-    if (line.creature) g = put(g, FOES[2], 'Ornithopter', 'battlefield');
+    if (creature) g = put(g, FOES[2], 'Ornithopter', 'battlefield');
     for (let i = 0; i < 6; i++) g = put(g, FOES[0], 'Island', 'hand');
     for (const n of this.order.slice(0, 8)) g = put(g, ME, n, 'hand');
     g = stacked(g, ME, this.order);
-    const ok = this.go(g, 0);
-    return { ok, ...this.far, steps: most - this.steps };
+    // First in the ways that come to mind, then in more of them, then for longer.
+    let used = 0;
+    for (const [careful, patience] of [[false, 1], [true, 1], [false, 8]] as const) {
+      this.careful = careful; this.steps = most * patience; this.far = { at: 0, why: '' };
+      const ok = this.go(g, 0);
+      used += most * patience - this.steps;
+      if (ok) return { ok, ...this.far, steps: used };
+    }
+    return { ok: false, ...this.far, steps: used };
   }
 
   /** What the solver takes for granted: a commander and artifacts that cost nothing are cast at once (unless one is wanted to be countered). */
@@ -90,7 +106,9 @@ export class Referee {
       const free = s ? !tricky && !total(s.cost) && (s.kind === 'rock' || s.kind === 'led' || s.kind === 'mantle') && !(s.flags & (FLAG.imprint | FLAG.diamond)) : name === study.commanders[0] && !g.zones.battlefield.some((id) => g.objects[id]!.card === name) && !total(this.model.commanders[0]!.cost);
       if (!free) continue;
       const next = does(g, a);
-      if (next && Object.values(next.players[ME]!.pool).join() === Object.values(g.players[ME]!.pool).join() && next.zones.battlefield.filter((id) => next.objects[id]!.tapped).length === g.zones.battlefield.filter((id) => g.objects[id]!.tapped).length) return this.granted(this.calm(next));
+      // (For nothing: no mana spent, nothing tapped, no Treasure gone for a commander's tax.)
+      const mine = (t: GameState): number => t.zones.battlefield.filter((id) => t.objects[id]!.controller === ME).length;
+      if (next && mine(next) >= mine(g) && Object.values(next.players[ME]!.pool).join() === Object.values(g.players[ME]!.pool).join() && next.zones.battlefield.filter((id) => next.objects[id]!.tapped).length === g.zones.battlefield.filter((id) => g.objects[id]!.tapped).length) return this.granted(this.calm(next));
     }
     return g;
   }
@@ -107,7 +125,7 @@ export class Referee {
   }
 
   /** `top`: a card a tutor has put on top of the library, not drawn yet. */
-  private go(g: GameState, i: number, top?: string): boolean {
+  private go(g: GameState, i: number, top?: string, back: ReadonlySet<string> = new Set()): boolean {
     if (this.steps-- <= 0) return this.fail(i, 'too many ways to try');
     const m = this.moves[i];
     g = this.granted(g);
@@ -115,11 +133,19 @@ export class Referee {
     let any = false;
     for (const next of this.ways(g, m, i)) {
       any = true;
-      const on = m.op === 'cast' && this.toTop(m.a) ? next.objects[next.zones.library[ME]![0]!]?.card : top;
-      if (this.go(stacked(next, ME, on ? [on, ...this.order] : this.order), i + 1, on)) return true;
+      const put = m.op === 'cast' && m.chance === 'loot' && this.model.sheets[m.a]!.dest === 1 ? this.back(g, next, m) : null;
+      const on = m.op === 'cast' && this.toTop(m.a) ? next.objects[next.zones.library[ME]![0]!]?.card : put ? put.find((n) => n !== this.model.study.star) : top;
+      const away = put ? new Set([...back, ...put]) : back; // (one of them is drawn next, the rest go under)
+      if (this.go(stacked(next, ME, [...(on ? [on] : []), ...this.order.filter((n) => !away.has(n))]), i + 1, on, away)) return true;
       if (this.steps <= 0) return false;
     }
     return any || this.far.at > i || (this.far.at === i && this.far.why) ? false : this.fail(i, `${m.op} ${this.name(m.a)}${m.b < 200 ? ` / ${this.name(m.b)}` : ''}`);
+  }
+
+  /** The cards put back on top of the library (Brainstorm). */
+  private back(before: GameState, after: GameState, m: Told): string[] {
+    const had = new Set([...before.zones.hand[ME]!.map((id) => before.objects[id]!.card), ...m.drew.map((c) => this.name(c))]);
+    return after.zones.library[ME]!.map((id) => after.objects[id]!.card).filter((n) => had.has(n));
   }
 
   /** The cards the rest of the line uses that aren't there yet and won't be drawn: what a tutor is for. */
@@ -170,8 +196,9 @@ export class Referee {
       let t: GameState | null = does(g, a);
       for (let n = 0; t && !t.pending && t.stack.length && n < 8; n++) t = must(t, { type: 'pass', player: t.priority! });
       if (t?.pending?.kind === 'search') {
-        const seen = new Set<string>();
-        for (const land of t.pending.candidates) {
+        const seen = new Set<string>(), drawn = new Set(this.moves.flatMap((m) => [...m.drew, ...(m.op === 'land' ? [m.a] : [])]).map((c) => this.name(c)));
+        // (Not the one that is drawn later, if another does as well.)
+        for (const land of [...t.pending.candidates].sort((a, b) => Number(drawn.has(t!.objects[a]!.card)) - Number(drawn.has(t!.objects[b]!.card)))) {
           const s = this.model.sheets[this.model.study.main.indexOf(t.objects[land]!.card)], key = `${s?.mask} ${s?.sub}`;
           if (seen.has(key)) continue;
           seen.add(key);
@@ -188,6 +215,18 @@ export class Referee {
   private *special(g: GameState, deep = 4, from = ''): Generator<GameState> {
     yield g;
     if (!deep) return;
+    // Mox Amber before the commander goes, Mox Opal before the third artifact, a creature that taps for mana before it is sacrificed.
+    if (this.careful && !from) for (const id of g.zones.battlefield) {
+      const o = g.objects[id]!, s = this.of(g, id);
+      if (o.controller !== ME || o.tapped || !(s ? s.flags & (FLAG.amber | FLAG.metal | FLAG.drum) : manaAbilities(g, o).length)) continue;
+      const seen = new Set<string>();
+      for (const a of legalActions(g, ME)) if (a.type === 'activate_mana' && a.object === id) for (const full of everyWay(g, ME, a, 6)) {
+        const next = does(g, full), key = next ? JSON.stringify(next.players[ME]!.pool) : '';
+        if (!next || next.pending || seen.has(key)) continue;
+        seen.add(key);
+        yield* this.special(next, deep - 1);
+      }
+    }
     for (const a of legalActions(g, ME)) {
       if (a.type !== 'activate_mana' || `${a.object} ${a.ability}` < from) continue;
       const o = g.objects[a.object]!, ab = manaAbilities(g, o).find((x, i) => ((x as { index?: number }).index ?? i) === a.ability) as { cost?: { other?: { type: string }[] } } | undefined;
@@ -226,7 +265,7 @@ export class Referee {
   private *resolves(g: GameState, m: Told, i: number, until = 0): Generator<GameState> {
     let n = 0;
     while (g.pending || g.stack.length > until) {
-      if (n++ > 60) return;
+      if (n++ > (m.chance === 'pact' ? 400 : 60)) return; // (Tainted Pact asks for each card)
       const p = g.pending;
       if (!p) { g = must(g, { type: 'pass', player: g.priority! }); continue; }
       if (p.player !== ME) { g = plainly(g); continue; }
@@ -246,8 +285,24 @@ export class Referee {
         g = must(g, { type: 'choose', player: ME, answer: { kind: 'may', yes: card(top) === this.name(m.drew[0]!) } });
         continue;
       }
+      if (m.op === 'chain' && p.kind === 'choose_objects') {
+        // A land for another copy: one that is tapped; none once all are back that should be.
+        const back = g.zones.hand[ME]!.filter((id) => this.of(g, id)?.kind === 'rock' && this.of(g, id)!.useful).length, land = back < m.c ? p.candidates.find((id) => g.objects[id]!.tapped) : undefined;
+        g = must(g, { type: 'choose', player: ME, answer: { kind: 'choose_objects', objects: land ? [land] : [] } });
+        continue;
+      }
+      if (m.op === 'chain' && p.kind === 'may') { g = must(g, { type: 'choose', player: ME, answer: { kind: 'may', yes: true } }); continue; }
+      if (m.chance === 'loot' && (p.kind === 'choose_objects' || p.kind === 'discard')) {
+        // What is put back or discarded: the star, then what the line has no use for.
+        const keep = this.later(i), hand = [...g.zones.hand[ME]!], n = p.kind === 'discard' ? p.count : p.max, star = this.model.study.star, last = this.model.goals[this.moves[this.moves.length - 1]!.goal];
+        const use = (id: ObjectId): number => (card(id) === star ? (this.model.sheets.some((s) => s.goal === last && s.kind === 'show') ? 3 : 0) : keep.has(card(id)) ? 2 : 1);
+        const gone = hand.sort((a, b) => use(a) - use(b)).slice(0, n);
+        g = must(g, { type: 'choose', player: ME, answer: p.kind === 'discard' ? { kind: 'discard', objects: gone } : { kind: 'choose_objects', objects: gone } });
+        continue;
+      }
       if (p.kind === 'cast_free') g = stacked(g, ME, this.order); // (shuffled after the search)
       let ways = everyWay(g, ME, null, 40);
+      if (m.op === 'chain' && p.kind === 'copy_targets') ways = ways.filter((a) => g.zones.battlefield.some((id) => g.objects[id]!.controller === ME && g.objects[id]!.tapped && this.of(g, id)?.kind === 'rock' && JSON.stringify(a).includes(`"${id}"`)));
       if (m.b < 200 && (p.kind === 'as_enters' || p.kind === 'choose_objects')) {
         const id = named(g, ME, this.name(m.b), 'hand');
         const with_ = ways.filter((a) => id && JSON.stringify(a).includes(`"${id}"`));
@@ -287,13 +342,17 @@ export class Referee {
           let t = s;
           if (m.c > 0 && m.c < 4) for (let n = 0; t.pending?.player === ME && n < 4; n++) t = t.pending.kind === 'commander_zone' ? must(t, { type: 'choose', player: ME, answer: { kind: 'commander_zone', move: true } }) : plainly(t);
           if (m.c > 0 && m.c < 4) { const led = this.led(t, m.c - 1); if (!led) continue; t = led; }
-          for (const r of this.resolves(t, m, i)) yield m.chance === 'discard' ? this.lost(r, m) : r;
+          for (const r of this.resolves(t, m, i)) {
+            // Jeweled Amulet is given its mana at once: any kind there is.
+            if (a === 'Jeweled Amulet') for (const c of this.activates(r, a)) yield* this.resolves(c, { ...m, b: 255 }, i);
+            else yield m.chance === 'discard' ? this.lost(r, m) : r;
+          }
         }
         return;
       }
       case 'goal': { yield* this.fought(this.activates(g, a), m, i); return; }
       case 'equip': case 'claw': { for (const s of this.activates(g, m.op === 'equip' ? 'Paradise Mantle' : a)) yield* this.resolves(s, m, i); return; }
-      case 'led': { const next = this.led(g, m.a); if (next) yield next; return; }
+      case 'led': { const next = this.led(g, m.a); if (next) yield this.calm(next); return; } // (what Necropotence does with the cards discarded comes first)
       case 'recast': { for (const s of this.casts(g, this.model.study.commanders[m.a]!)) yield* this.resolves(s, m, i); return; }
       case 'trick': case 'daze': {
         const own = this.name(m.b);
@@ -303,8 +362,21 @@ export class Referee {
         }
         return;
       }
+      case 'chain': {
+        // As many of my tapped rocks as the line has it, a land sacrificed for each after the first.
+        const rocks = (t: GameState): number => t.zones.hand[ME]!.filter((id) => this.sheet(this.model.study.main.indexOf(t.objects[id]!.card)) === 'rock').length, had = rocks(g);
+        const mine = g.zones.battlefield.filter((id) => g.objects[id]!.controller === ME && this.of(g, id)?.kind === 'rock');
+        for (const s of this.casts(g, a, (x) => mine.some((id) => JSON.stringify(x).includes(`"${id}"`)))) for (const r of this.resolves(s, { ...m, b: 255, c: had + m.b }, i)) if (rocks(r) === had + m.b) yield r;
+        return;
+      }
       case 'end': case 'upkeep': {
-        let next = this.until(g, m.op === 'upkeep' ? 'upkeep' : 'main1');
+        const necro = g.zones.battlefield.find((id) => g.objects[id]!.controller === ME && (this.of(g, id)?.flags ?? 0) & FLAG.necro && this.pays(g.objects[id]!.card));
+        if (necro) for (let n = 0; n < this.model.settings.necroCards; n++) {
+          const pay = legalActions(g, ME).find((x) => x.type === 'activate' && x.object === necro);
+          if (!pay) return;
+          g = this.calm(must(g, pay));
+        }
+        let next = this.until(g, m.op === 'upkeep' ? 'upkeep' : 'main1', this.later(i));
         if (!next) return;
         if (m.op === 'end') { yield next; return; }
         for (const s of this.casts(next, a)) for (const r of this.resolves(s, m, i)) { next = this.until(stacked(r, ME, [r.objects[r.zones.library[ME]![0]!]!.card, ...this.order]), 'main1'); if (next) yield next; }
@@ -333,7 +405,7 @@ export class Referee {
       let t = g;
       // What was set off by paying for it (City of Brass) comes first.
       const isKey = (e: { kind: string; object?: ObjectId; sourceName?: string }): boolean => (e.kind === 'spell' ? t.objects[e.object!]!.card : e.sourceName) === goal;
-      for (let n = 0; n < 24 && t.stack.length > 1 && !t.pending && !isKey(t.stack[t.stack.length - 1] as never); n++) t = must(t, { type: 'pass', player: t.priority! });
+      for (let n = 0; n < 24 && (t.pending || (t.stack.length > 1 && !isKey(t.stack[t.stack.length - 1] as never))); n++) t = t.pending ? plainly(t) : must(t, { type: 'pass', player: t.priority! }); // (Forbidden Orchard asks whose Spirit it is)
       for (let n = 0; n < 4 && t.priority !== ME && !t.pending; n++) t = must(t, { type: 'pass', player: t.priority! });
       if (t.pending || !t.stack.length) return [];
       if (!named(t, foe, answer, 'hand')) for (const z of ['library', 'graveyard'] as const) { const id = named(t, foe, answer, z); if (id) { t = must(t, { type: 'manual', player: ME, op: { kind: 'move', object: id, to: 'hand' } }); break; } }
@@ -346,8 +418,8 @@ export class Referee {
       if (!counter) return [];
       t = must(rich(t, [foe]), counter);
       for (let n = 0; n < 4 && t.priority !== ME; n++) t = must(t, { type: 'pass', player: t.priority! });
-      const out: GameState[] = [];
-      for (const s of this.casts(t, cards[k]!)) {
+      const out: GameState[] = [], theirs = [...t.stack].reverse().map((e) => (e as { object?: ObjectId }).object).find((o) => o && t.objects[o]!.card === answer && t.objects[o]!.owner === foe); // (Rhystic Study may have something to say on top of it)
+      for (const s of this.casts(t, cards[k]!, (x) => JSON.stringify(x).includes(`"${theirs}"`))) { // (Deflecting Swat could take the key spell itself for its target)
         for (const r of this.resolves(s, { ...m, op: 'none', b: 255, chance: 'none' }, i, low)) {
           if (r.stack.length !== low || (r.stack[low - 1] as { object?: ObjectId }).object !== key.object) continue; // (it was the key spell that got countered)
           out.push(...layer(r, k + 1)); // (each way to use it: which of them saves the key spell shows at the end)
@@ -383,11 +455,17 @@ export class Referee {
   }
 
   /** Nothing happens until that step of my next turn. */
-  private until(g: GameState, step: 'upkeep' | 'main1'): GameState | null {
+  private until(g: GameState, step: 'upkeep' | 'main1', keep: ReadonlySet<string> = new Set()): GameState | null {
     const turn = g.turn;
     for (let i = 0; i < 400; i++) {
       if (g.active === ME && g.step === step && g.priority === ME && !g.pending && !g.stack.length && (g.turn > turn || (step === 'main1' && i > 0))) return g;
-      g = g.pending ? plainly(g) : must(g, { type: 'pass', player: g.priority! });
+      if (g.pending?.kind === 'discard_to_hand_size' && g.pending.player === ME) {
+        // (Blue cards rather than others: one may have to pay for a Force of Will.)
+        const use = (id: ObjectId): number => (keep.has(g.objects[id]!.card) ? 2 : this.of(g, id)?.blue ? 1 : 0), hand = [...g.zones.hand[ME]!].sort((a, b) => use(a) - use(b));
+        g = must(g, { type: 'choose', player: ME, answer: { kind: 'discard_to_hand_size', objects: hand.slice(0, g.pending.count) } });
+      } else if (g.pending?.kind === 'pay' && g.pending.x && g.pending.player === ME && keep.size) {
+        g = must(g, { type: 'choose', player: ME, answer: { kind: 'pay', pay: true, x: this.model.settings.necroCards } });
+      } else g = g.pending ? plainly(g) : must(g, { type: 'pass', player: g.priority! });
     }
     return null;
   }

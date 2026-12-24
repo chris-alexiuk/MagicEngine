@@ -23,7 +23,7 @@ export type Kind = (typeof KINDS)[number];
 export const TYPE = { Land: 1, Artifact: 2, Creature: 4, Enchantment: 8, Instant: 16, Sorcery: 32, Planeswalker: 64 } as const;
 export const FLAG = {
   tapped: 1, stays: 2, sacSelf: 4, drum: 8, metal: 16, amber: 32, oppLand: 64, city: 128, tower: 256, sacCreature: 512, imprint: 1024, diamond: 2048, luck: 4096,
-  artifactOnly: 8192, necro: 16384, two: 32768, bauble: 65536, instant: 131072, noGraveyard: 262144, threshold: 524288, upkeep: 1048576,
+  artifactOnly: 8192, necro: 16384, two: 32768, bauble: 65536, instant: 131072, noGraveyard: 262144, threshold: 524288, upkeep: 1048576, kind: 2097152, noDiscard: 4194304, debt: 8388608,
 } as const;
 export const PROTECT = { mana: 1, free: 2, commander: 4, pitch1: 8, pitch2: 16, island: 32, board: 64 } as const;
 export const TRICK = { offer: 1, daze: 2, chain: 3, swan: 4 } as const;
@@ -140,6 +140,13 @@ export class Reader {
     const s: Sheet = { ...base, ...(known ?? {}) };
     if (known && s.from === 'nothing') s.from = def.name in SITUATIONAL ? 'sheet' : 'text';
     if (f.keywords.some((k: Node) => k.id === 'cumulative_upkeep')) s.flags |= FLAG.upkeep;
+    // What it does to my graveyard and my hand while it lies there: Necropotence exiles what is discarded, Necrodominance anything that would be buried, and leaves five cards.
+    if (abilities.some((a) => a.effect?.type === 'exile_instead' && a.effect.owner === 'you')) s.flags |= FLAG.noGraveyard;
+    if (abilities.some((a) => a.trigger?.type === 'discard' && a.trigger.who === 'you' && a.effects?.[0]?.to === 'exile')) s.flags |= FLAG.noDiscard;
+    // A Pact is paid for in the next upkeep, or the game is lost: only for the turn it is all about.
+    if (abilities.some((a) => a.effects?.some((e: Node) => e.type === 'delayed' && e.step === 'upkeep' && e.whose === 'you' && e.effects?.some((x: Node) => x.else?.some((y: Node) => y.type === 'game_result'))))) s.flags |= FLAG.debt;
+    const most = abilities.find((a) => a.effect?.type === 'player_rule' && a.effect.rule === 'max_hand_size' && a.effect.who === 'you')?.effect.amount;
+    if (typeof most === 'number') s.n2 = most;
     const protect = this.protection(f, abilities, s);
     if (protect) Object.assign(s, protect, s.from === 'nothing' ? { from: 'text', how: 'stops an answer to the key spell' } : {}, { tags: [...s.tags, 'protection'] });
     if (f.types.includes('Creature') && s.kind === 'blank') Object.assign(s, { kind: 'creature', how: 'a creature card: a Polymorph could find it instead', from: 'text' });
@@ -264,8 +271,9 @@ export class Reader {
     // One creature for another.
     const until = all.find((e) => e.type === 'reveal_until' && e.to === 'battlefield' && (e.filter?.types?.includes('Creature') || e.filter?.sharesCardTypeWith));
     if (until && targets.some((t) => t.what === 'object' && t.filter?.controller !== 'opponent')) {
+      // (Reality Scramble finds a card of any type its target has: a creature that is an artifact too finds the first artifact.)
       const two = targets[0]?.count === 2;
-      return { kind: 'poly', flags: flags | (two ? FLAG.two : 0), goal: f.name, how: `turns a creature of yours into the first creature card of the library${two ? '; needs a second creature on the table' : ''}`, tags: ['enabler', 'polymorph'], useful: true };
+      return { kind: 'poly', flags: flags | (two ? FLAG.two : 0) | (until.filter?.sharesCardTypeWith ? FLAG.kind : 0), goal: f.name, how: `turns a creature of yours into the first creature card of the library${two ? '; needs a second creature on the table' : ''}`, tags: ['enabler', 'polymorph'], useful: true };
     }
     // Back from the graveyard, or down from the hand.
     const back = all.some((e) => e.type === 'move' && e.to === 'battlefield' && (e.what?.ref === 'graveyard_top' || targets[e.what?.index]?.filter?.zone === 'graveyard')) || abilities.some((a) => a.effects?.some((e: Node) => e.type === 'reanimate_attach'));
@@ -336,8 +344,8 @@ export const SITUATIONAL: Record<string, (base: Sheet, r: Reader) => Partial<She
   'Paradise Mantle': (b) => ({ kind: 'mantle', n: 1, how: 'for {1}, a creature that was there at the start of the turn taps for any colour', tags: ['mana', 'artifact for nothing'], useful: false, cost: b.cost }),
   // Return tapped mana rocks and play them again; sacrifice a tapped land to do it once more.
   'Chain of Vapor': () => ({ trick: TRICK.chain, how: 'returns tapped mana rocks to play them again, a tapped land for each one more', tags: ['mana', 'bounce'] }),
-  // Store a mana for the next turn.
-  'Jeweled Amulet': (_b, r) => ({ kind: 'rock', cost: { generic: 1, pips: r.colors.map(() => 0) }, n: 1, mask: (1 << r.colors.length) - 1, flags: FLAG.tapped, how: 'keeps one mana for the next turn', tags: ['mana'], useful: false }),
+  // Store a mana for the next turn. It comes back as the kind that was paid; it is counted as colourless, which it can always be used for.
+  'Jeweled Amulet': (_b, r) => ({ kind: 'rock', cost: { generic: 1, pips: r.colors.map(() => 0) }, n: 1, mask: 0, flags: FLAG.tapped, how: 'keeps one mana for the next turn', tags: ['mana'], useful: false }),
   // The mana value of what is sacrificed: nothing for Rograkh. For after the goal is reached.
   'Burnt Offering': () => ({ from: 'text', how: 'nothing for Rograkh, who costs nothing; eight mana for Griselbrand afterwards', tags: ['after'] }),
   'Zuran Orb': () => ({ kind: 'rock', n: 0, flags: FLAG.tapped, how: 'an artifact for nothing', tags: ['artifact for nothing'] }),

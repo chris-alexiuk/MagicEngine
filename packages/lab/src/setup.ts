@@ -67,13 +67,15 @@ export class Setup {
   /** A list's model, with tables for the pods from one seat if there are questions about them. */
   config(main: readonly string[], objectives: Objective[], seat = -1, settings: Settings = SETTINGS): { model: Model; config: Int32Array } {
     const model = new Model({ ...this.study, main: [...main] }, this.find, objectives, settings, this.prepared.found);
-    if (!objectives.some((o) => o.table !== undefined)) return { model, config: model.config(this.covers) };
+    // What opponents' lands could make: as in the field, for the deck's own colours.
+    const lands = [0, 1, 2, 3].map((s) => this.seat(s).facts.find((f) => f.pod === 'field')!.lands.map((by) => model.colors.map((c) => by['WUBRG'.indexOf(c)]!)));
+    if (!objectives.some((o) => o.table !== undefined)) return { model, config: model.config(this.covers, undefined, lands) };
     const d = this.seat(seat);
     // Goals and protections have other numbers in this list than among all the cards.
     const goalOf = this.all.goals.map((g) => (g ? model.goals.indexOf(g) : -1));
     const bitOf = this.all.protections.map((p) => model.protections.indexOf(p));
     const wanted = new Set(objectives.map((o) => o.table));
     const entries = d.entries.filter((e) => wanted.has(e.table) && goalOf[e.goal]! > 0).map((e) => ({ ...e, goal: goalOf[e.goal]!, answers: e.answers.map((a) => a.map((m) => bitOf.reduce((x, b, j) => (b >= 0 && m >>> j & 1 ? x | (1 << b) : x), 0))) }));
-    return { model, config: model.config(this.covers, { entries }) };
+    return { model, config: model.config(this.covers, { entries }, lands) };
   }
 }

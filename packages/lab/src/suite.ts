@@ -48,14 +48,15 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
   const others = study.main.filter((c) => c !== study.star && c !== study.main[slot]);
   const every = [...others, study.star, study.main[slot]!, ...(study.candidates ?? [])];
   switch (job) {
-    case 'base': await sizes(runs, 'base', [...PLAIN, ...plans(study)], study.main, n(4000)); return;
+    case 'base': await sizes(runs, 'base', PLAIN, study.main, n(4000)); return;
     case 'plans':
+      await sizes(runs, 'other', [star('any', 0, study.turns), ...plans(study)], study.main, n(2000));
       // Other plans the list doesn't have, but could: with the card in the idle slot.
-      for (const b of missing(study)) await sizes(runs, `plans/${b.label.replace(/[^A-Za-z]+/g, '-')}-`, [star('any', 0, study.turns), { id: b.label, label: b.label, goals: [b.label], lastTurn: study.turns, layers: 0 }], runs.at(slot, b.cards[0]!), n(2000));
+      for (const b of missing(study)) await sizes(runs, `plans/${b.label.replace(/[^A-Za-z]+/g, '-')}-`, [star('any', 0, study.turns), { id: b.label, label: b.label, goals: [b.label], lastTurn: study.turns, layers: 0 }], runs.at(slot, b.cards[0]!), n(1500));
       return;
     case 'strength': await runs.strength('strength', every, PLAIN, { count: n(500), slot }); return;
     case 'parts':
-      await runs.make('parts', async () => { const r = await runs.solver(study.main, PLAIN).parts({ count: n(1000), draws: 1, creature: ANY_SEAT }); return { count: r.count, cards: [...r.cards], values: [...r.values].map((v) => Math.round(v * 1e4) / 1e4) }; });
+      await runs.make('parts', async () => { const r = await runs.solver(study.main, PLAIN).parts({ count: n(800), draws: 1, creature: ANY_SEAT }); return { count: r.count, cards: [...r.cards], values: [...r.values].map((v) => Math.round(v * 1e4) / 1e4) }; });
       return;
     case 'games': for (const o of [0, 1]) await runs.make(`games-${o}`, async () => runs.solver(study.main, PLAIN).games({ count: n(4000), objective: o, creature: ANY_SEAT, first: 30000 })); return;
     case 'referee': {
@@ -78,14 +79,14 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
       // Cards that are looked for do something from the library too: what that is, for those a line in fifty turns to.
       const { model } = runs.setup.config(study.main, PLAIN);
       const looked = [0, 1].map((o) => families(readLines(runs.read<string>(`games-${o}`)), model).looked);
-      await runs.library('library', others.filter((c) => looked.some((l) => (l[c] ?? 0) >= 0.02)), PLAIN, { count: n(3000), slot });
+      await runs.library('library', others.filter((c) => looked.some((l) => (l[c] ?? 0) >= 0.02)), PLAIN, { count: n(2500), slot });
       return;
     }
     case 'odd': await runs.make('odd', () => oddLines(runs)); return;
-    case 'pods': for (const seat of [0, 1, 2, 3]) await runs.hands(`pods7-${seat}`, tables, { count: n(4000), size: 7, seat, creature: CREATURE[seat]! }); return;
-    case 'podsizes': for (const seat of [0, 1, 2, 3]) for (const size of [6, 5, 4]) await runs.hands(`pods${size}-${seat}`, tables, { count: n(800), size, draws: 2, seat, creature: CREATURE[seat]!, settings: { ...SETTINGS, picks: 6, onePart: true } }); return;
-    case 'podcards': await runs.strength('podcards', runs.setup.all.protections, tables, { count: n(1000), slot, seat: 1 }); return;
-    case 'threats': await threats(runs, n(2500)); return;
+    case 'pods': for (const seat of [0, 1, 2, 3]) await runs.hands(`pods7-${seat}`, tables, { count: n(2500), size: 7, seat, creature: CREATURE[seat]! }); return;
+    case 'podsizes': for (const seat of [0, 1, 2, 3]) for (const size of [6, 5, 4]) await runs.hands(`pods${size}-${seat}`, tables, { count: n(500), size, draws: 2, seat, creature: CREATURE[seat]!, settings: { ...SETTINGS, picks: 6, onePart: true } }); return;
+    case 'podcards': await runs.strength('podcards', runs.setup.all.protections, tables, { count: n(700), slot, seat: 1 }); return;
+    case 'threats': await threats(runs, n(2000)); return;
     case 'pairs': {
       const s = await runs.strength('strength', every, PLAIN, { count: n(500), slot });
       const best = [...others].sort((a, b) => s[b]!.mean[1]! - s[a]!.mean[1]!);
@@ -95,13 +96,13 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
       await runs.pairs('pairs', apart.slice(0, 24), PLAIN, { count: n(250), slots: [slot, second] });
       return;
     }
-    case 'swaps': await swaps(runs, n(4000), say); return;
-    case 'newtables': for (const id of ['one', 'two']) await runs.hands(`swaps/${id}-tables`, tables, { count: n(4000), size: 7, seat: 1, creature: CREATURE[1]!, main: runs.read<Swap>(`swaps/${id}`).main }); return;
+    case 'swaps': await swaps(runs, n(2500), say); return;
+    case 'newtables': for (const id of ['one', 'two']) await runs.hands(`swaps/${id}-tables`, tables, { count: n(2500), size: 7, seat: 1, creature: CREATURE[1]!, main: runs.read<Swap>(`swaps/${id}`).main }); return;
     case 'checks':
       // (The same hands and the same draws as in the odds, so that only what is asked about differs.)
-      await runs.hands('notricks7', PLAIN, { count: n(4000), size: 7, draws: 12, salt: 1, settings: { ...SETTINGS, tricks: false } });
-      await runs.hands('jeska4', PLAIN, { count: n(2000), size: 7, draws: 12, salt: 1, settings: { ...SETTINGS, jeska: 4 } });
-      await runs.hands('nocreature', PLAIN, { count: n(2000), size: 7, draws: 12, salt: 1, creature: 0 });
+      await runs.hands('notricks7', PLAIN, { count: n(3000), size: 7, draws: 8, salt: 1, settings: { ...SETTINGS, tricks: false } });
+      await runs.hands('jeska4', PLAIN, { count: n(1500), size: 7, draws: 8, salt: 1, settings: { ...SETTINGS, jeska: 4 } });
+      await runs.hands('nocreature', PLAIN, { count: n(1500), size: 7, draws: 8, salt: 1, creature: 0 });
       return;
   }
 }
@@ -129,7 +130,7 @@ async function threats(runs: Runs, count: number): Promise<void> {
  * than in the runs against the tables (`salt`), which go by the same hands.
  */
 async function sizes(runs: Runs, name: string, objectives: Objective[], main: readonly string[], count: number): Promise<void> {
-  for (const [size, share, draws] of [[7, 1, 12], [6, 0.5, 12], [5, 0.4, 12], [4, 0.4, 6]] as const) await runs.hands(`${name}${size}`, objectives, { count: Math.max(20, Math.round(count * share)), size, draws, main, salt: 1 });
+  for (const [size, share, draws] of [[7, 1, 8], [6, 0.5, 8], [5, 0.4, 8], [4, 0.4, 4]] as const) await runs.hands(`${name}${size}`, objectives, { count: Math.max(20, Math.round(count * share)), size, draws, main, salt: 1 });
 }
 
 /**
