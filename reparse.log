@@ -1,0 +1,15 @@
+
+> magic-engine@ cards:reparse /home/runner/work/MagicEngine/MagicEngine
+> pnpm --filter @mtg/compiler reparse -- ../../apps/web/public/cards.json.gz --as-is
+
+
+> @mtg/compiler@0.1.0 reparse /home/runner/work/MagicEngine/MagicEngine/packages/compiler
+> tsx scripts/reparse.ts -- ../../apps/web/public/cards.json.gz --as-is
+
+32979 cards, as compiled
+  full      26603  80.7%  (was 26603)
+  partial    3930  11.9%  (was 3930)
+  manual     2446   7.4%  (was 2446)
+  lines: 54697 compiled, 7147 unparsed
+  by hand: 185 compiled lines with one sentence left to the player; 1898 unread lines whose trigger the engine knows
+  parameters: 417 names in 1167 places on nodes; 69 used by one card alone

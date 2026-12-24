@@ -1,0 +1,36 @@
+
+> magic-engine@ cards:check /home/runner/work/MagicEngine/MagicEngine
+> pnpm --filter @mtg/engine sandbox -- ../../apps/web/public/cards.json.gz --jobs 4 --commit 09baaf76ba2691289adfcd3d837696524a941e35 --out /tmp/checks.json.gz --baseline /tmp/last/checks.json.gz --previous-pool /tmp/last/cards.json.gz --report /tmp/changes.md --save ../../apps/web/public --strict --allow-regrades 0
+
+
+> @mtg/engine@0.1.0 sandbox /home/runner/work/MagicEngine/MagicEngine/packages/engine
+> tsx scripts/sandbox.ts -- ../../apps/web/public/cards.json.gz --jobs 4 --commit 09baaf76ba2691289adfcd3d837696524a941e35 --out /tmp/checks.json.gz --baseline /tmp/last/checks.json.gz --previous-pool /tmp/last/cards.json.gz --report /tmp/changes.md --save ../../apps/web/public --strict --allow-regrades 0
+
+32979 cards, 4289 played in 49 s (25.6 ms each when played), 45562 runs
+Played again: 4289 of 32979 cards (4276 whose last play ran through code that changed; 13 whose definition changed). The rest keep the result of the run before.
+What changed in the code: 32 block(s) of code changed or went (core-plugin: reveal_until; core-plugin: reveal_until > if; core-plugin: reveal_until > if > for; core-plugin: reveal_until > if > if; 8 more); 1 more use a declaration that changed; node-fields.ts: NODE_FIELDS changed.
+  read in full:  26603 cards, 2 with a certain problem, 204 more to look at
+  read in part:   3930 cards, 2 with a certain problem, 885 more to look at
+  read not at all:   2446 cards, 1 with a certain problem, 1074 more to look at
+
+Certain problems, cards read in full:
+      2  can't be cast: Paying {S} isn’t supported yet. Use manual moves for this card.
+         Arcum's Astrolabe, Icehide Golem
+
+To look at, cards read in full:
+    197  resolved and changed nothing
+         Command Beacon, Dauthi Voidwalker, Pyroblast, Nesting Grounds, Basalt Monolith
+      4  enters and dies with -N toughness on this board
+         Death's Shadow, Enemy of Enlightenment, Dread Slag, Mogg Squad
+      3  enters and dies with N toughness on this board
+         Activated Sleeper, Force of Savagery, Cryptborn Horror
+
+Certain problems, other cards:
+      1  can't be cast: Paying {D} isn’t supported yet. Use manual moves for this card.
+         Boulder Jockey
+      1  can't be cast: Paying {C/P}{C/P} isn’t supported yet. Use manual moves for this card.
+         Kozilek, Compleated
+      1  can't be cast: Paying {S} isn’t supported yet. Use manual moves for this card.
+         Wowzer, the Aspirational
+
+Since the last run: 0 left the pool, 0 no longer fully automatic, 12 fully automatic now, 0 new problems, 0 problems gone, 1 played differently

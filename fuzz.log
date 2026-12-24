@@ -1,0 +1,55 @@
+
+> magic-engine@ fuzz /home/runner/work/MagicEngine/MagicEngine
+> pnpm --filter @mtg/engine fuzz -- ../../apps/web/public/cards.json.gz --as-is --jobs 4 --games 60 --probe 120 --seed 227 --report-unlisted
+
+
+> @mtg/engine@0.1.0 fuzz /home/runner/work/MagicEngine/MagicEngine/packages/engine
+> tsx scripts/fuzz.ts -- ../../apps/web/public/cards.json.gz --as-is --jobs 4 --games 60 --probe 120 --seed 227 --report-unlisted
+
+--- job 1 of 4
+15 games, 566 turns, 18626 actions in 62.6 s (3.36 ms/action)
+  slowest action: 21 ms (game 2) 
+  triggers 85, auto-resolved 371, manual 7, fizzled 0, tokens 21
+  X: 1 casts and activations with X above 0 (of 1 tried)
+  crash: 0
+  rejected: 0
+  invariant: 0
+  leak: 0 (looked for in 1862 states)
+  unlisted: 0 (looked for in 152 states)
+--- job 2 of 4
+15 games, 576 turns, 19527 actions in 64.9 s (3.32 ms/action)
+  slowest action: 29 ms (game 3) 
+  triggers 130, auto-resolved 487, manual 20, fizzled 2, tokens 24
+  X: 0 casts and activations with X above 0 (of 0 tried)
+  crash: 0
+  rejected: 0
+  invariant: 0
+  leak: 0 (looked for in 1952 states)
+  unlisted: 0 (looked for in 159 states)
+--- job 3 of 4
+15 games, 595 turns, 19777 actions in 65.4 s (3.31 ms/action)
+  slowest action: 18 ms (game 3) 
+  triggers 88, auto-resolved 401, manual 10, fizzled 3, tokens 27
+  X: 1 casts and activations with X above 0 (of 1 tried)
+  crash: 0
+  rejected: 0
+  invariant: 0
+  leak: 0 (looked for in 1977 states)
+  unlisted: 0 (looked for in 161 states)
+--- job 4 of 4
+15 games, 550 turns, 18172 actions in 60.2 s (3.31 ms/action)
+  slowest action: 21 ms (game 4) 
+  triggers 88, auto-resolved 325, manual 3, fizzled 1, tokens 13
+  X: 0 casts and activations with X above 0 (of 0 tried)
+  crash: 0
+  rejected: 0
+  invariant: 0
+  leak: 0 (looked for in 1817 states)
+  unlisted: 0 (looked for in 148 states)
+--- all 4 jobs
+60 games, 2287 turns, 76102 actions in 67.2 s (3.33 ms/action in each job)
+  crash: 0
+  rejected: 0
+  invariant: 0
+  leak: 0
+  unlisted: 0 (looked for in 620 states)
