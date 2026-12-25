@@ -5,7 +5,7 @@ import { loadCards } from '@mtg/sim';
 import { NativeSolver } from './native.js';
 import { pack, pieces, prepare, type Field } from './prepare.js';
 import { page } from './page.js';
-import { PLAIN, Runs } from './run.js';
+import { plain, Runs } from './run.js';
 import { Setup } from './setup.js';
 import { JOBS, make, type Job } from './suite.js';
 import type { Study } from './study.js';
@@ -56,7 +56,7 @@ if (command === 'prepare') {
     const main = [...hand, ...setup.study.main.filter((c) => !hand.includes(c))];
     const missing = hand.filter((c) => !setup.study.main.includes(c));
     if (missing.length || hand.length > 7) { console.error(missing.length ? `not in the list: ${missing.join(', ')}` : 'seven cards at most'); process.exit(2); }
-    const { config } = setup.config(main, PLAIN);
+    const { config } = setup.config(main, plain(setup.study));
     const v = await new NativeSolver(config, 3).value(hand.map((_, i) => i));
     console.log(`with nobody answering ${(100 * v[0]!).toFixed(0)}%, through one answer ${(100 * v[1]!).toFixed(0)}%, through two ${(100 * v[2]!).toFixed(0)}%`);
   } else { console.error(`there is no ${command}`); process.exit(2); }

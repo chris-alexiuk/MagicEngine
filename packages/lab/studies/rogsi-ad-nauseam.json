@@ -29,6 +29,10 @@
       "label": "Mystic Remora"
     }
   ],
+  "wins": [
+    "Necropotence"
+  ],
+  "slow": "Rhystic Study",
   "main": [
     "Ad Nauseam",
     "An Offer You Can't Refuse",

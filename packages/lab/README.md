@@ -1,11 +1,11 @@
 # The lab: how likely is that, and which cards make it so
 
-Counts what a deck can do in its first turns: how often it has one card at work by a given turn, from every size of hand,
-through how much disruption, against which table — and what each card adds to that. The first study is Sam Black's Rograkh /
-Silas list with Griselbrand (`studies/polyrog.json`).
+Counts what a deck can do in its first turns: how often it has a win by a given turn, from every size of hand, through how much
+disruption, against which table — and what each card adds to that. The first study is Sam Black's Rograkh / Silas list with
+Griselbrand (`studies/polyrog.json`).
 
-A new deck is a new study file: commanders, list, the card it is all about (`star`), by which turn, other plans (`backups`),
-cards a swap may bring in (`candidates`). The star is a creature to be put onto the battlefield, or a spell to resolve; the second
+A new deck is a new study file: commanders, list, the card it is all about (`star`), by which turn, other plans (`backups`), which
+of those are as good as a win (`wins`), which one is for a longer game (`slow`), cards a swap may bring in (`candidates`). The star is a creature to be put onto the battlefield, or a spell to resolve; the second
 study is Ad Nauseam in a tournament list of the same commanders (`studies/rogsi-ad-nauseam.json`). The
 counting names no card, but for a dozen whose early use isn't in their words alone (`SITUATIONAL` in `src/sheets.ts`); the
 report knows a few more by name, to say things about them.
@@ -17,15 +17,17 @@ report knows a few more by name, to say things about them.
 | Sheets | `src/sheets.ts` | What a card is for in the first turns, read from its compiled rules text: mana, tutor, enabler, protection … Tags are for people; the solver never looks at them. |
 | Judge | `src/judge.ts`, `survey.ts` | Asks the engine: which of the field's cards stop which key spell, which protection beats which answer, what an unread spell does to the star. Kept in `studies/NAME.survey.json`. |
 | Solver | `solver/solver.c` | Expectimax over the first turns of a hand: the player's choices are searched, the library's are averaged, nobody peeks. C, for the long runs and as WebAssembly. |
-| Pods | `src/pods.ts` | Opponents dealt from real lists (`packages/sim/decks/cedh-2026.json`), with the turns their seat has given them: what they could answer with, and how they'd pay. |
+| Pods | `src/pods.ts` | Opponents dealt from real lists (`packages/sim/decks/cedh-2026.json`), with the turns their seat has given them: what they could answer with, how they'd pay, and how many spells they cast into a Rhystic Study. |
 | Referee | `src/referee.ts` | Plays the solver's lines again in the engine, card by card, each protection against an answer it is meant to beat. |
 | Runs | `src/run.ts`, `setup.ts`, `suite.ts` | The questions of a study, resumable, the same hands for every list so that swaps are compared fairly. |
-| Report | `src/analysis.ts`, `families.ts`, `report.ts` | Mulligans played as well as can be, each card's fair share, points, pairs, the lines sorted into a tree. |
+| Report | `src/analysis.ts`, `scores.ts`, `strength.ts`, `families.ts`, `report.ts` | Mulligans played as well as can be, three scores for each card, hands sorted into wins, keeps and mulligans, pairs, the lines sorted into a tree. |
 | Page | `src/page.ts`, `page/page.html` | All of it on one page, with the solver along to try hands. |
 
 ## What counts
 
-- **At work**: the star on the battlefield, or something of yours that can do what it does, by the end of that turn of yours.
+- **A win**: the star at work — on the battlefield, or something of yours that can do what it does — or a plan resolved that is as
+  good (`wins`: Necropotence, Ad Nauseam), by the end of that turn of yours. How the game is closed from there isn't counted; the
+  cards that close it are never cut (`keep`).
 - **A layer of protection**: a separate card, still castable with what is left while the key spell is on the stack, that beats at
   least half of the answers the field has to it. A Daze used for mana is no protection.
 - **No peeking**: a line may not know what will be drawn. A value is the average over draws of the best play.
@@ -34,18 +36,32 @@ report knows a few more by name, to say things about them.
   is measured by judging on half of them and counting on the other half, and taken off (`policyFair`).
 - Cards that nothing in the model has a use for early do nothing here but be there.
 
+## What a hand is
+
+- **A win**: a protected win by turn two is likelier than not.
+- **Good enough to keep**: it isn't, but the hand is stronger than what the next one would come to.
+- **A mulligan**: everything else.
+
+A hand's **strength** is how often it has won by turn six at a table of three decks from the field, a win counting for less the later
+it comes: a round after turn two is taken to go by without anyone else winning three times in four. What the others do to win isn't
+in it, so the page shows the same for one time in two and for nine in ten, table by table.
+
+The longer game (`playOn` in `solver.c`) plays a hand on with the library as it lies, each turn for the best chance by the end of the
+next one, against what the table can answer with by then. Rhystic Study and Mystic Remora draw what the pod casts into them; it pays
+with mana it has to spare. If a win is stopped, the game goes on without the key spell and what was cast for it. That takes too long
+to do for any hand on the page, so `src/strength.ts` tells a hand's strength from what it can do by turn two and from what its cards
+bring besides, fitted to the thousands that were played on.
+
 ## What a card is worth
 
-One number can't say it, so there are four, all in percentage points of the chance (`src/run.ts`, `analysis.ts`):
+A card has four jobs, each measured in percentage points against a card that does nothing: a win by turn two that nobody answers,
+the same through answers, a win by turn six at a real table, the slow plan with protection by turn two. The best card of the list
+at a job is a 10 there (`src/scores.ts`).
 
-- **In hand**: the card in the opening seven against a blank, the other six the same. How strong it is when you have it.
-- **Slot**: what the list loses with a blank in its place, drawn or not. How much the deck would miss it; this is what swaps go by.
-- **Share**: its Shapley value: averaged over every order in which a hand's seven cards could be handed out, what it adds. The
-  shares of the whole list add up to the chance of an average seven, so nothing is counted twice.
-- **Points**: the first of these, one point per three (per one where even the best cards add little). For counting a hand at the
-  table; the report says how many points to keep, and how much of the best mulligans' odds that rule of thumb gets. It isn't all
-  (30 of 37% in the first study), but little more is to be had from which cards there are: weights fitted to every card, every
-  pair of kinds and every card beside every kind get one or two percentage points more. The rest is in the lines.
+- **Power**: the job it does best.
+- **Flexibility**: the average over all four.
+- **Opener**: what it adds to the strength of an opening seven. The openers of a hand can be added up; the report says how many to
+  keep, and how far that rule of thumb gets.
 
 A pair's *synergy* is what two cards in one hand are worth beyond what each adds by itself.
 
@@ -64,15 +80,18 @@ pnpm --filter @mtg/lab test                 # sheets, judge, solver, and lines r
 
 ## A new deck
 
-1. `studies/NAME.json`: `commanders`, `main` (99 cards, or 98 with two commanders), `star`, `turns`. Optional: `backups`,
-   `candidates`, `keep` (never cut), `not` (never brought in), and the words for the page.
+1. `studies/NAME.json`: `commanders`, `main` (99 cards, or 98 with two commanders), `star`, `turns`. Optional: `backups`, `wins`,
+   `slow`, `candidates`, `keep` (never cut), `not` (never brought in), and the words for the page.
 2. `pnpm lab prepare NAME`. It ends with what every card was read as, and which it has no use for early. Look that over: where it
    is wrong, the reader needs a line for that wording (`src/sheets.ts`), or the solver a new kind of move.
-3. A run with `--scale 0.05`, then the referee's list of lines that didn't go through. Each is a mistake in a sheet or in the
-   solver. Only then the long runs.
+3. A run with `--scale 0.05`, then the referee's list of lines that didn't go through (`referee-0.json`, `lost`). Each is a mistake
+   in a sheet, in the solver, or a way to pay that the referee didn't think of; which one takes a look at the line. Only then the
+   long runs. The second study needed this: a spell as the star was given up on too early, a land that enters tapped was fetched
+   and tapped at once, and Simian Spirit Guide lay in the graveyard.
 
 ## What it can't do yet
 
 - Decks of four or five colours (`NCOL` in `solver/solver.c`), a commander as the star, two cards together as the goal.
 - Opponents answer the key spell, not what leads up to it, and don't win first.
+- After turn two only samples: the search is too big to look three turns ahead at once.
 - Some cards aren't read, though they'd do something early: Demonic Consultation, Intuition, Birgi, High Tide and Bubbling Muck.

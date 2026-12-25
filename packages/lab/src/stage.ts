@@ -12,10 +12,10 @@ export const ME = 'you';
 export const FOES = ['left', 'across', 'right'] as const;
 export type Find = (name: string) => CardDef | undefined;
 
-/** The top of my first turn's main phase; every card in its owner's library (as listed, from the top), twelve Islands under them. */
-export function deal(find: Find, seats: { commanders: readonly string[]; mine: readonly string[]; foes?: readonly (readonly string[])[]; islands?: number }): GameState {
-  const pad = Array.from({ length: seats.islands ?? 12 }, () => 'Island');
-  const foes = FOES.map((id, i) => ({ id, deck: [...(seats.foes?.[i] ?? []), ...pad] }));
+/** The top of my first turn's main phase; every card in its owner's library (as listed, from the top), twelve Islands under them (`theirs`: under the opponents'). */
+export function deal(find: Find, seats: { commanders: readonly string[]; mine: readonly string[]; foes?: readonly (readonly string[])[]; islands?: number; theirs?: number }): GameState {
+  const islands = (n: number): string[] => Array.from({ length: n }, () => 'Island'), pad = islands(seats.islands ?? 12);
+  const foes = FOES.map((id, i) => ({ id, deck: [...(seats.foes?.[i] ?? []), ...(seats.theirs ? islands(seats.theirs) : pad)] }));
   const mine = [...seats.commanders, ...seats.mine, ...pad];
   const cards: Record<string, CardDef> = {};
   for (const n of new Set([...seats.commanders, ...mine, ...foes.flatMap((f) => f.deck)])) {

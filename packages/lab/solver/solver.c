@@ -66,13 +66,17 @@ static int below(int n) { return (int)(((rnd() >> 32) * (u64)n) >> 32); }
 /* ---- sheets ------------------------------------------------------------------------------------------------------- */
 enum {
   BLANK, LAND, FETCH, ROCK, RITUAL, TUTOR, DRAW, POLY, REANIMATE, SHOW, CAULDRON, STAFF, CLAW, BESEECH, GAMBLE, PACT, JESKA, FILTH,
-  LED, OUTLET, ENGINE, GOALSPELL, EXTRA, WHEEL, TOKEN, TREASURE, BOARD, MANTLE, CREATURE, SONG
+  LED, OUTLET, ENGINE, GOALSPELL, EXTRA, WHEEL, TOKEN, TREASURE, BOARD, MANTLE, CREATURE, SONG,
+  /* and sets of cards that aren't a kind of their own: look for a card; put one on top; draw as others play; put the star in the
+     graveyard; counter free spells; are the star, a spell cast for what it does */
+  LOOKS, TOPS, FEEDS, BURIES, BAUBLES, STARS, NKINDS
 };
 enum { T_LAND = 1, T_ART = 2, T_CRE = 4, T_ENC = 8, T_INS = 16, T_SOR = 32, T_PW = 64 };
 enum {
   F_TAPPED = 1, F_STAYS = 2 /* doesn't untap */, F_SACSELF = 4, F_DRUM = 8, F_METAL = 16, F_AMBER = 32, F_OPPLAND = 64, F_CITY = 128,
   F_TOWER = 256, F_SACCRE = 512, F_IMPRINT = 1024, F_DIAMOND = 2048, F_LUCK = 4096, F_ARTONLY = 8192, F_NECRO = 16384, F_TWO = 32768 /* needs two creatures */,
-  F_BAUBLE = 65536, F_INSTANT = 131072, F_NOGY = 262144 /* exiles what would be buried */, F_THRESHOLD = 524288, F_UPKEEP = 1048576 /* gone in the next upkeep */, F_KIND = 2097152 /* wants a creature that is nothing else */, F_NODISC = 4194304 /* exiles what is discarded */, F_DEBT = 8388608 /* to be paid for next upkeep, with the game */
+  F_BAUBLE = 65536, F_INSTANT = 131072, F_NOGY = 262144 /* exiles what would be buried */, F_THRESHOLD = 524288, F_UPKEEP = 1048576 /* gone in the next upkeep */, F_KIND = 2097152 /* wants a creature that is nothing else */, F_NODISC = 4194304 /* exiles what is discarded */, F_DEBT = 8388608 /* to be paid for next upkeep, with the game */,
+  F_GUIDE = 16777216 /* not cast, but exiled from the hand */, F_EARLY = 33554432 /* enters tapped from turn four on */
 };
 enum { TRICK_OFFER = 1, TRICK_DAZE, TRICK_CHAIN, TRICK_SWAN };
 enum { TO_HAND, TO_TOP, TO_GRAVE };
@@ -83,7 +87,7 @@ typedef struct { u8 g, p[NCOL]; } Cost;
 typedef struct {
   u8 kind, types, colors, mv;
   Cost cost;
-  u8 n, mask, n2, mask2, alt, altMask, filter, dest, prot, protWays, goal, cls, sub, seek, trick, gain, useful;
+  u8 n, mask, n2, mask2, alt, altMask, filter, dest, prot, protWays, goal, cls, sub, seek, trick, gain, useful, feeds;
   Cost protCost;
   u32 flags;
 } Sheet;
@@ -93,29 +97,39 @@ static Sheet S[MAXC];
 static int NC, NCLS, GRIS;              /* cards in the library at first; kinds of card; the card this is all about */
 static Cost CMD[2]; static u8 CMDCOL[2]; static int NCMD, CMDUSE[2], CMDMV[2], CMDONLY[2];
 static Set ALL, FILT[NF], LANDS, ARTS, CRES, BLUE, PROTS, ISLANDS, USEFUL, TOPINST, FREEART, SAFEPERM, DRAWS, TAKE;
-static Set KINDS[32]; /* by kind; and 27: looks for a card, 28: puts one on top, 29: draws as others play, 30: puts the star in the graveyard, 31: counters free spells */
+static Set KINDS[NKINDS]; /* the cards of each kind */
 static int LASTTURN = 2; /* the last turn any question counts */
-static int HORIZON = 2, JESKA_N = 6, OPPCRE = 1, STARTING = 0, FEED = 0, NECRO_N = 18;
-static int OPPMASK[4] = {0, 0, ANY, ANY}, OPPLAND[4][2][NCOL]; /* the colours opponents' lands could make on each of your turns; and how often in a thousand, by seat, on your first and later */
+static Set WEARS; static u8 NTHWEAR[MAXC]; static int WEAR; /* lands that last two or three turns (Sandstone Needle, Gemstone Mine), and whether that is looked at: only in a game that goes on */
+static u32 NOSTEP; /* of ENDS, those the game being played on is about: cast to win, not to go on from */
+static u32 ENDS; /* the goals that are won as soon as the card lies there and goes on giving (Necropotence): what is done with it later is no other win */
+#define TURNS 7 /* turns are numbered from 1 and may go up to 6 */
+static int HORIZON = 2, JESKA_N = 6, OPPCRE = 1, STARTING = 0, NECRO_N = 18;
+/* what lies there and draws a card as the others play (Rhystic Study, Mystic Remora: `feeds` 1 and 2): so many cards from the end
+   of that turn of mine to the next, in some cases */
+#define NFED 2
+#define CASES 6
+static u8 FED[4][NFED][TURNS][CASES]; /* from each seat */
+static int SEAT = 1;
+static int OPPMASK[TURNS] = {0, 0, ANY, ANY, ANY, ANY, ANY}, OPPLAND[4][2][NCOL]; /* the colours opponents' lands could make on each of your turns; and how often in a thousand, by seat, on your first and later */
 static int S_DRAW1 = 6, S_JESKA = 6, S_WHEEL = 6, S_NECRO = 4, S_PLACES = 2;
 static long BUDGET = 4000000;
 static long CLOSE = 4000; /* positions looked at in one last turn */
 static long SOFT = 200000; /* after so many positions for a hand, chance is tried in fewer ways */
 
 /* ---- objectives --------------------------------------------------------------------------------------------------- */
-typedef struct { u32 goals; int last; int layers; int table; float weight; } Objective;
+typedef struct { u32 goals; int last; int layers; int table; float weight; float still[TURNS]; } Objective; /* still: how likely the game still goes on by that turn, and nobody has won it */
 static Objective O[MAXO];
 static int NO;
 static u32 FULL[32];     /* for each goal, which protections are a layer for it */
 #define NTAB 64
 /* a table: for a goal and a turn, samples of what the opponents answer with; each answer is the protections that beat it */
 typedef struct { int off, n; float live; } Table;
-static Table TAB[NTAB][32][4][2]; /* table, goal, turn, storm of three or more */
+static Table TAB[NTAB][32][TURNS][2]; /* table, goal, turn, storm of three or more */
 static u32 *ANSWERS; /* n answers, then each one's beaten-by mask */
 
 /* ---- a position ---------------------------------------------------------------------------------------------------- */
 enum { AWAY, SICK, READY, SPENT }; /* a commander: in the command zone, just arrived, untapped, tapped */
-enum { FL_FED = 1 /* cards came of what the others did (FEED) */, FL_MANTLE = 2, FL_EXTRA = 4, FL_LUCK = 8, FL_NECRO = 16, FL_LAST = 32, FL_AFAR = 64 /* a card looked for lies in exile: it can be played, not given up */, FL_BACK = 128 /* the next draw is a card put back on top (Brainstorm): one not wanted now, so nothing new */ };
+enum { FL_MANTLE = 2, FL_EXTRA = 4, FL_LUCK = 8, FL_NECRO = 16, FL_LAST = 32, FL_AFAR = 64 /* a card looked for lies in exile: it can be played, not given up */, FL_BACK = 128 /* the next draw is a card put back on top (Brainstorm): one not wanted now, so nothing new */ };
 typedef struct {
   Set H, E, U, T, G, L; /* hand, exiled and playable, battlefield untapped, tapped, graveyard, library */
   u8 pool[NM];
@@ -123,7 +137,9 @@ typedef struct {
   u8 cz[2], tax[2];
   u8 wild[NF];
   u8 top, storm, imp, fl, art, lim;
-  u8 pad[4];
+  u8 fed; /* which of them (`feeds`, bits) lay there while the others played: cards still to come */
+  u8 worn; /* two bits for each land that wears out (WEARS): counters gone; 3: it came this turn, tapped */
+  u8 pad[2];
 } State;
 _Static_assert(sizeof(State) == 128, "a position is 128 bytes");
 
@@ -137,12 +153,13 @@ typedef struct { Move m[MAXPATH]; int n; } Path;
 
 static long nodes, spent_out;
 static int JESKA_MASK = 4;
-static int final(const State *s) { return s->turn >= HORIZON && !(s->fl & FL_EXTRA); }
+/* the last turn there is: of those that count, or before the game is lost for an extra turn (Final Fortune) */
+static int final(const State *s) { return (s->turn >= HORIZON || s->fl & FL_LAST) && !(s->fl & FL_EXTRA); }
 static inline int onBoard(int z) { return z != AWAY; }
 static inline int myCreatures(const State *s) { return s->tok + onBoard(s->cz[0]) + (NCMD > 1 && onBoard(s->cz[1])); }
 /* one that this Polymorph can use */
 static inline int fit(const State *s, u32 flags) { return flags & F_KIND ? s->tok || (CMDONLY[0] && onBoard(s->cz[0])) || (NCMD > 1 && CMDONLY[1] && onBoard(s->cz[1])) : myCreatures(s) > 0; }
-static inline int bauble(const State *s) { Set b = or(s->U, s->T); return hits(&b, &KINDS[31]); }
+static inline int bauble(const State *s) { Set b = or(s->U, s->T); return hits(&b, &KINDS[BAUBLES]); }
 
 /* lim: how many cards of the hand may be used yet (after Necropotence seven are kept, whichever they turn out to be); 255 all, OVER one too many */
 #define OVER 128
@@ -222,7 +239,7 @@ static int manual(const State *s, Man *out) {
     } else if (h->kind == FETCH) {
       u8 seen[NM * 2] = {0};
       EACH(l, and(s->L, LANDS)) {
-        if (!(S[l].sub & h->seek)) continue;
+        if (!(S[l].sub & h->seek) || S[l].flags & F_TAPPED) continue;
         int key = S[l].mask + (S[l].sub & 2 ? NM : 0);
         if (seen[key]) continue;
         seen[key] = 1;
@@ -337,7 +354,7 @@ static void settle(State *s) {
         /* the last turn: whichever of its lands has the colour that is wanted (unless it matters which: manual) */
         if (island) continue;
         int pick = -1, any = 0;
-        EACH(l, and(s->L, LANDS)) if (S[l].sub & h->seek) { any |= S[l].mask; if (pick < 0 || (!(S[l].sub & 2) && S[pick].sub & 2)) pick = l; }
+        EACH(l, and(s->L, LANDS)) if (S[l].sub & h->seek && !(S[l].flags & F_TAPPED)) { any |= S[l].mask; if (pick < 0 || (!(S[l].sub & 2) && S[pick].sub & 2)) pick = l; }
         if (pick < 0) continue;
         s->pool[any]++;
         del(&s->U, c); add(&s->G, c); del(&s->L, pick); add(&s->T, pick);
@@ -392,7 +409,7 @@ static int beats(const u32 *a, int n, u32 set) {
 static float worth(int o, int goal, int turn, int storm, u32 set) {
   const Objective *q = &O[o];
   if (!(q->goals >> goal & 1) || turn > q->last) return 0;
-  if (q->table < 0) return __builtin_popcount(set & FULL[goal]) >= q->layers ? q->weight : 0;
+  if (q->table < 0) return __builtin_popcount(set & FULL[goal]) >= q->layers ? q->weight * q->still[turn] : 0;
   u64 key = 1 + set + ((u64)goal << 32) + ((u64)turn << 38) + ((u64)(storm > 2) << 42) + ((u64)q->table << 44);
   u32 at = (u32)(mix(key) >> (64 - TVB));
   while (TV[at].key && TV[at].key != key) at = (at + 1) & ((1 << TVB) - 1);
@@ -411,7 +428,7 @@ static float worth(int o, int goal, int turn, int storm, u32 set) {
     TV[at].key = key;
     TV[at].v = t->n ? t->live * (float)good / (float)t->n : t->live;
   }
-  return TV[at].v * q->weight;
+  return TV[at].v * q->weight * q->still[turn];
 }
 /* the most that could be had against a table with these protections, whatever the goal */
 typedef struct { u64 key; float v[MAXO]; } Most;
@@ -434,7 +451,7 @@ static const float *most(int turn, u32 set) {
 #define FAR 99
 static int MAXGAIN = 3; /* the most mana any card brings, less its cost */
 static u8 TOT[MAXC], PIPS[MAXC]; /* a card's cost in all, and the colours it can't do without */
-static u8 BYCOST[32][MAXC], NBY[32]; /* the cards of each kind, the cheapest first */
+static u8 BYCOST[NKINDS][MAXC], NBY[NKINDS]; /* the cards of each kind, the cheapest first */
 static int least(const Set *z, int kind, int cols) {
   if (!hits(z, &KINDS[kind])) return FAR;
   for (int i = 0; i < NBY[kind]; i++) { int c = BYCOST[kind][i]; if (has(z, c) && !(PIPS[c] & ~cols)) return TOT[c]; }
@@ -452,7 +469,7 @@ static void route(const State *s, int wild, int cols, int *tut, int *need) {
   tut[0] = tut[1] = tut[2] = tut[3] = FAR;
   need[0] = need[1] = need[2] = FAR;
 #define TUTOR_AT(x_) do { int x = (x_), k = 3; if (x < tut[3]) { while (k && tut[k - 1] > x) tut[k] = tut[k - 1], k--; tut[k] = x; } } while (0)
-  EACH(c, and(hand, KINDS[27])) if (!(PIPS[c] & ~cols)) TUTOR_AT(TOT[c] + (S[c].kind == CLAW));
+  EACH(c, and(hand, KINDS[LOOKS])) if (!(PIPS[c] & ~cols)) TUTOR_AT(TOT[c] + (S[c].kind == CLAW));
   if (hits(&s->U, &KINDS[CLAW])) TUTOR_AT(1);
   for (int i = 0; i < wild && i < 4; i++) TUTOR_AT(0);
 #define NEED(k, x) do { int x_ = (x); if (x_ < need[k]) need[k] = x_; } while (0)
@@ -463,8 +480,11 @@ static void route(const State *s, int wild, int cols, int *tut, int *need) {
     if (hits(&hand, &KINDS[BESEECH])) NEED(0, body + 4);
     if (tut[0] < FAR) NEED(1, body + tut[0] + least(&s->L, POLY, cols));
   }
+  /* the star itself, if it is a spell */
+  NEED(0, least(&hand, STARS, cols));
+  if (tut[0] < FAR) NEED(1, tut[0] + least(&s->L, STARS, cols));
   int led = hits(&s->U, &KINDS[LED]) || hits(&hand, &KINDS[LED]), gamble = hits(&hand, &KINDS[GAMBLE]);
-  int entomb = inG ? 0 : inL ? least(&hand, 30, cols) : inH ? (led || hits(&hand, &KINDS[WHEEL]) ? 0 : least(&hand, OUTLET, cols)) : FAR;
+  int entomb = inG ? 0 : inL ? least(&hand, BURIES, cols) : inH ? (led || hits(&hand, &KINDS[WHEEL]) ? 0 : least(&hand, OUTLET, cols)) : FAR;
   int back = least(&hand, REANIMATE, cols);
   if (back > body && hits(&s->U, &KINDS[CAULDRON])) back = body;
   if (back > body + 2 && hits(&hand, &KINDS[CAULDRON])) back = body + 2;
@@ -475,7 +495,7 @@ static void route(const State *s, int wild, int cols, int *tut, int *need) {
     if (tut[1] < FAR) NEED(2, tut[0] + tut[1] + 1);
   }
   if (tut[0] < FAR) {
-    int entL = inL ? least(&s->L, 30, cols) : inH ? (hits(&s->L, &KINDS[LED]) ? -3 : least(&s->L, OUTLET, cols)) : FAR, backL = least(&s->L, REANIMATE, cols);
+    int entL = inL ? least(&s->L, BURIES, cols) : inH ? (hits(&s->L, &KINDS[LED]) ? -3 : least(&s->L, OUTLET, cols)) : FAR, backL = least(&s->L, REANIMATE, cols);
     if (backL > body + 2 && hits(&s->L, &KINDS[CAULDRON])) backL = body + 2;
     NEED(1, tut[0] + entomb + backL);
     NEED(1, tut[0] + entL + back);
@@ -486,7 +506,11 @@ static void route(const State *s, int wild, int cols, int *tut, int *need) {
 
 /* `cap`: at most this can come of it, for each question. Only a last turn is judged by its mana. */
 static int bound(const State *s, float *cap) {
-  if (!final(s)) { for (int o = 0; o < NO; o++) cap[o] = O[o].weight; return 1; }
+  if (!final(s)) {
+    int some = 0;
+    for (int o = 0; o < NO; o++) { cap[o] = s->fl & FL_NECRO && O[o].goals & ENDS ? 0 : O[o].weight; if (cap[o] > 0) some = 1; }
+    return some;
+  }
   Set hand = or(s->H, s->E), field = or(s->U, s->T);
   int m = s->art + s->tre, cols = s->tre ? ANY : 0, landBest = 0, wild = 0, blue = 0;
   for (int i = 0; i < NM; i++) if (s->pool[i]) m += s->pool[i], cols |= i;
@@ -551,7 +575,7 @@ static int bound(const State *s, float *cap) {
   for (int o = 0; o < NO; o++) {
     const Objective *q = &O[o];
     float c = 0;
-    if (s->turn <= q->last) {
+    if (s->turn <= q->last && !(s->fl & FL_NECRO && q->goals & ENDS)) {
       if (gris && q->goals & ((1u << BACKUP) - 1)) {
         if (q->table >= 0) { if (!top) top = most(s->turn, bits); c = top[o]; }
         else {
@@ -594,7 +618,7 @@ typedef struct {
   int from, log;
   long until;
   /* when a line is told: for which question, and the best way found */
-  int rec, goal, what, card; float recv; u32 set; Path path; State at;
+  int rec, goal, what, card; float recv; u32 set; Path path; State at, spent; /* spent: with the protection cast as well */
 } Turn;
 static Turn *TU;
 static Path WAY; /* the moves on the way to where the search is */
@@ -699,10 +723,11 @@ static void pitch(const State *s, Fight *f, int i, u32 with, int k) {
 static void fightRec(const State *s, Fight *f, int i, u32 set) {
   if (i == f->n) {
     for (int o = 0; o < NO; o++) {
+      if (s->fl & FL_NECRO && O[o].goals & ENDS) continue;
       float v = f->prob * worth(o, f->goal, s->turn, s->storm, set);
       if (v > TU->best[o]) TU->best[o] = v;
       if (o == TU->rec && v > TU->recv + 1e-6f) {
-        TU->recv = v; TU->goal = f->goal; TU->set = set; TU->what = CH_NONE; TU->path = WAY; TU->at = *f->at;
+        TU->recv = v; TU->goal = f->goal; TU->set = set; TU->what = CH_NONE; TU->path = WAY; TU->at = *f->at; TU->spent = *s;
         if (WAY.n < MAXPATH) TU->path.m[TU->path.n++] = f->m;
       }
     }
@@ -788,7 +813,7 @@ static void resolve(State *t, int c, Move m) {
       int n = h->n;
       if (h->flags & F_THRESHOLD && count(&t->G) >= 7) n = h->n2;
       t->pool[h->mask] += n;
-      add(&t->G, c);
+      if (h->flags & F_GUIDE) t->storm--; else add(&t->G, c);
       child(t, m);
       return;
     }
@@ -805,7 +830,7 @@ static void resolve(State *t, int c, Move m) {
       int daze = 0;
       EACH(x, t->H) if (S[x].protWays & P_ISLAND) daze = 1;
       add(&t->G, c);
-      EACH(x, l) if (!(daze && has(&ISLANDS, x))) { del(&t->U, x); del(&t->T, x); add(&t->G, x); t->pool[h->mask]++; }
+      EACH(x, l) if (!(daze && has(&ISLANDS, x)) && !(WEAR && has(&WEARS, x) && has(&t->T, x) && (t->worn >> 2 * NTHWEAR[x] & 3) + 1 >= S[x].n2)) { del(&t->U, x); del(&t->T, x); add(&t->G, x); t->pool[h->mask]++; }
       child(t, m); /* (only the lands that are there: CR 611.2c) */
       return;
     }
@@ -839,7 +864,7 @@ static void resolve(State *t, int c, Move m) {
     case ENGINE:
       add(&t->U, c);
       goal(t, h->goal, 1, m);
-      if (final(t)) return;
+      if (final(t) || (NOSTEP >> h->goal & 1 && h->flags & F_NECRO)) return;
       if (h->flags & F_NECRO) t->fl |= FL_NECRO;
       child(t, m);
       return;
@@ -894,7 +919,7 @@ static void act(const State *s, int c) {
     take(&t, c);
     t.land = 0;
     EACH(x, and(or(t.U, t.T), LANDS)) if (S[x].flags & F_CITY) { del(&t.U, x); del(&t.T, x); add(&t.G, x); }
-    if (h->flags & F_TAPPED) add(&t.T, c); else add(&t.U, c);
+    if (h->flags & F_TAPPED || (h->flags & F_EARLY && t.turn > 3)) add(&t.T, c); else add(&t.U, c);
     child(&t, (Move){M_LAND, (u8)c, 255, 0});
     return;
   }
@@ -915,7 +940,7 @@ static void act(const State *s, int c) {
       break;
     default: break;
   }
-  if ((h->flags & F_SACCRE && !myCreatures(s)) || (!TOT[c] && bauble(s)) || (h->flags & F_DEBT && !final(s))) return;
+  if ((h->flags & F_SACCRE && !myCreatures(s)) || (!TOT[c] && bauble(s) && !(h->flags & F_GUIDE)) || (h->flags & F_DEBT && !final(s))) return;
   States ps;
   pay(s, h->cost, h->types & T_ART, &ps);
   for (int i = 0; i < ps.n && !full(); i++) {
@@ -1002,14 +1027,33 @@ static void tricks(const State *s, int c) {
   }
 }
 
+/* a land with counters loses one for its mana, unless that much was left over: not counting what a rock or a ritual of this turn
+   made, which came after (HAD: what lay there as the turn began, on the battlefield or in the graveyard) */
+static Set HAD;
+static void wear(State *t) {
+  Set mana = and(minus(or(t->T, t->G), HAD), or(KINDS[ROCK], or(KINDS[RITUAL], KINDS[FILTH])));
+  EACH(c, and(t->T, WEARS)) {
+    const Sheet *h = &S[c];
+    int i = 2 * NTHWEAR[c], used = t->worn >> i & 3, left = 0;
+    t->worn &= (u8)~(3 << i);
+    if (used == 3) continue;
+    for (int m = 0; m < NM; m++) if ((m & h->mask) == h->mask) left += t->pool[m];
+    EACH(r, mana) if (S[r].mask & h->mask) left -= S[r].kind == FILTH ? 9 : S[r].n;
+    if (left >= h->n) { for (int m = NM - 1, k = h->n; m >= 0 && k; m--) while ((m & h->mask) == h->mask && t->pool[m] && k) t->pool[m]--, k--; }
+    else if (++used >= h->n2) { del(&t->T, c); add(&t->G, c); continue; }
+    t->worn |= (u8)(used << i);
+  }
+}
 static void nextTurn(State *t) {
+  if (WEAR) wear(t);
   t->turn++;
   if (t->fl & FL_EXTRA) t->fl = (t->fl & ~FL_EXTRA) | FL_LAST;
   memset(t->pool, 0, NM);
   t->art = 0; t->land = 1; t->storm = 0;
   memset(&t->E, 0, sizeof t->E);
-  t->fl &= ~(FL_FED | FL_AFAR);
-  { Set en = and(or(t->U, t->T), KINDS[29]); if (FEED && !none(&en)) t->fl |= FL_FED; }
+  t->fl &= ~FL_AFAR;
+  t->fed = 0;
+  EACH(c, and(or(t->U, t->T), KINDS[FEEDS])) t->fed |= 1 << (S[c].feeds - 1);
   EACH(c, and(or(t->U, t->T), KINDS[ENGINE])) if (S[c].flags & F_UPKEEP) { del(&t->U, c); del(&t->T, c); add(&t->G, c); }
   EACH(c, t->T) if (!(S[c].flags & F_STAYS)) { del(&t->T, c); add(&t->U, c); }
   for (int i = 0; i < 2; i++) if (t->cz[i] != AWAY) t->cz[i] = READY;
@@ -1019,7 +1063,7 @@ static void nextTurn(State *t) {
 static void choices(const State *s) {
   Set hand = or(s->H, s->E);
   /* a card for nothing first of all: it can only help (but one that is put on top first is drawn with it) */
-  if (!s->top && !hits(&hand, &KINDS[28]) && !bauble(s)) EACH(c, and(hand, DRAWS)) if (S[c].kind == DRAW && S[c].n == 1 && !TOT[c]) { act(s, c); return; }
+  if (!s->top && !hits(&hand, &KINDS[TOPS]) && !bauble(s)) EACH(c, and(hand, DRAWS)) if (S[c].kind == DRAW && S[c].n == 1 && !TOT[c]) { act(s, c); return; }
   /* what is on the battlefield */
   States ps;
   EACH(c, s->U) {
@@ -1063,7 +1107,7 @@ static void choices(const State *s) {
       int k = S[c].kind, end = k == POLY || k == REANIMATE || k == SHOW || k == GOALSPELL;
       if (end != !pass || has(&done, S[c].cls)) continue;
       add(&done, S[c].cls);
-      if (must && !end && k != CAULDRON && k != STAFF && k != BESEECH && k != ENGINE && !has(&KINDS[30], c)) continue;
+      if (must && !end && k != CAULDRON && k != STAFF && k != BESEECH && k != ENGINE && !has(&KINDS[BURIES], c)) continue;
       State t = *s;
       t.wild[w]--; del(&t.L, c); add(&t.H, c); had(&t);
       act(&t, c);
@@ -1085,7 +1129,7 @@ static void choices(const State *s) {
   /* the turn may end, unless something plainly better is still to be done with mana that would be lost */
   if (s->land && hits(&hand, &LANDS)) return;
   EACH(c, and(s->H, SAFEPERM)) if (s->lim != 0 && !(S[c].flags & (F_IMPRINT | F_DIAMOND)) && (TOT[c] || !bauble(s)) && payable(s->pool, S[c].cost)) return;
-  if (!s->top) EACH(c, and(s->H, KINDS[28])) if (payable(s->pool, S[c].cost)) return;
+  if (!s->top) EACH(c, and(s->H, KINDS[TOPS])) if (payable(s->pool, S[c].cost)) return;
   State t = *s;
   nextTurn(&t);
   later(&t, CH_NEXT, 255, (Move){M_END, 0, 255, 0});
@@ -1097,6 +1141,8 @@ static int covers(const State *a, const State *b) {
   if (a->tre < b->tre || a->tok < b->tok || a->land < b->land || a->art < b->art) return 0;
   if ((a->top != b->top && b->top) || a->lim != b->lim) return 0;
   for (int i = 0; i < 2; i++) if (a->cz[i] != b->cz[i] || a->tax[i] > b->tax[i]) return 0;
+  if (b->fed & ~a->fed) return 0;
+  for (int i = 0; i < 8 && a->worn; i += 2) if ((a->worn >> i & 3) > (b->worn >> i & 3)) return 0;
   if ((a->fl & ~FL_MANTLE) != (b->fl & ~FL_MANTLE) || (b->fl & FL_MANTLE && !(a->fl & FL_MANTLE)) || (b->imp & ~a->imp)) return 0;
   for (int i = 0; i < NM; i++) if (a->pool[i] < b->pool[i]) return 0;
   for (int i = 0; i < NF; i++) if (a->wild[i] < b->wild[i]) return 0;
@@ -1240,6 +1286,8 @@ static int keeps(const State *t) {
   EACH(c, and(or(t->U, t->T), NECROS)) if (S[c].n2 && S[c].n2 < k) k = S[c].n2;
   return k;
 }
+/* the cards that came of what the others played since that turn of mine, in case i */
+static int fedCards(int fed, int turn, int i) { int n = 0; for (int k = 0; k < NFED; k++) if (fed >> k & 1) n += FED[SEAT][k][turn][i]; return n; }
 /* a new turn: its upkeep, its draw, and all that follows */
 static void newTurn(const State *t0, float *v) {
   State t = *t0;
@@ -1256,22 +1304,27 @@ static void newTurn(const State *t0, float *v) {
     }
     return;
   }
+  if (t.fed) {
+    /* Mystic Remora, Rhystic Study: so many cards from what the others did in between, and the draw. (A card put on top comes first.) */
+    int fed = t.fed, back = t.fl & FL_BACK ? 2 : 0; /* (Brainstorm's two come first, and are nothing new) */
+    t.fed = 0; t.fl &= ~FL_BACK;
+    for (int i = 0; i < CASES; i++) {
+      State u = t;
+      int n = 1 + fedCards(fed, t.turn - 1, i) - back;
+      if (n < 0) n = 0;
+      if (u.top && n) u.wild[u.top - 1]++, u.top = 0, n--;
+      deal(&u, n, &u.H, i);
+      goOn(&u, w);
+      for (int o = 0; o < NO; o++) v[o] += w[o] / (float)CASES;
+    }
+    return;
+  }
   int back = t.fl & FL_BACK;
   t.fl &= ~FL_BACK;
   upkeep(&t, v);
   if (back && !t.top) { goOn(&t, w); BETTER; return; }
   if (t.top) { t.wild[t.top - 1]++; t.top = 0; goOn(&t, w); BETTER; return; }
-  if (t.fl & FL_FED) {
-    /* Mystic Remora, Rhystic Study: so many cards from what the others did in between */
-    float a[MAXO] = {0};
-    for (int i = 0; i < S_JESKA; i++) {
-      State u = t;
-      deal(&u, FEED + 1, &u.H, i);
-      goOn(&u, w);
-      for (int o = 0; o < NO; o++) a[o] += w[o] / (float)S_JESKA;
-    }
-    memcpy(w, a, sizeof w);
-  } else overDraws(&t, 0, w);
+  overDraws(&t, 0, w);
   BETTER;
 }
 
@@ -1492,7 +1545,7 @@ static int nRacer;
 static int RACE = 1;
 static const u8 ROUND[] = {5, 11, 19, 30, 255}, PLACES[] = {16, 7, 4, 3, 2};
 static int plain(const State *t) {
-  return !(t->fl & (FL_NECRO | FL_FED)) && !t->top;
+  return !(t->fl & FL_NECRO) && !t->fed && !t->top;
 }
 static inline float estimate(const Racer *r, int o) { float e = r->w > 0 ? r->sum[o] / r->w : 0; return e > r->up[o] ? e : r->up[o]; }
 /* returns whether it could be done this way (there is room) */
@@ -1819,6 +1872,7 @@ static float play(State s, const u8 *order, int n, int obj, u64 seed) {
       case CH_LOOT: case CH_EXILE: case CH_WHEEL: k = S[t.card].n; break;
       case CH_NEXT:
         if (s.fl & FL_NECRO) { k = NECRO_N; s.lim = (u8)keeps(&s); }
+        else if (s.fed) { k = 1 + fedCards(s.fed, s.turn - 1, (int)(dice % CASES)) - (s.fl & FL_BACK ? 2 : 0); if (k < 0) k = 0; dice = mix(dice); s.fed = 0; s.fl &= ~FL_BACK; }
         else { newTurnTold(&s, obj, last); k = s.pad[1]; s.pad[1] = 0; }
         break;
       default: break;
@@ -1899,6 +1953,165 @@ static void newTurnTold(State *s, int obj, Told *t) {
   *s = pick;
 }
 
+/* ---- a game that goes on ------------------------------------------------------------------------------------------------- */
+/*
+ * Turn after turn with the library as it lies, each turn played for the best chance by the end of the next one: what a hand comes
+ * to if it isn't there by turn two. ON[t]: how likely the goal is reached on turn t, if nobody else has won by then. Against a table
+ * an attempt gets through so often; if it doesn't, the game goes on without the key spell and what was cast for it. A turn from
+ * which nothing can be hoped for yet is spent on lands, mana and cards.
+ */
+static float ON[TURNS];
+static int ONCE; /* the game is told up to the first attempt */
+static int ONFED; /* cards a Rhystic Study or Mystic Remora brought */
+static int promise(const State *s) {
+  int n = 0;
+  EACH(c, and(or(s->U, s->T), ALL)) { const Sheet *h = &S[c]; if ((h->kind == LAND && !(h->flags & F_CITY)) || (h->kind == ROCK && !(h->flags & (F_SACSELF | F_STAYS)))) n += 4 * (h->n > 0 ? h->n : 1); else if (h->kind == FETCH) n += 4; else if (h->feeds) n += 12; else n += 2; }
+  return n + 3 * count(&s->H) + 3 * s->tre + (s->fed ? 6 : 0) + (s->top ? 2 : 0);
+}
+/* down to seven cards at the end of a turn: first the star (he may come back from the graveyard) and what does nothing, then lands past the second */
+static void downTo(State *s, int most) {
+  while (count(&s->H) > most) {
+    int x = -1, low = 99, lands = 0;
+    EACH(c, and(s->H, LANDS)) lands++;
+    EACH(c, s->H) {
+      const Sheet *h = &S[c];
+      int v = c == GRIS || (h->kind == BLANK && !h->prot) || h->kind == CREATURE || h->kind == SONG ? 0 : h->types & T_LAND ? (lands > 2 ? 1 : 5) : h->prot ? 4 : 3;
+      if (v < low) low = v, x = c;
+    }
+    del(&s->H, x); drop(s, x);
+  }
+}
+/* the turn spent as well as may be: of the positions it can end in, the one with most to go on with; and how */
+static int develop(const State *root, State *out, Path *how) {
+  Turn t;
+  memset(&t, 0, sizeof t);
+  for (int o = 0; o < NO; o++) t.cap[o] = O[o].weight;
+  t.salt = mix(++salts); t.from = nLater; t.log = nLog; t.rec = 0; t.goal = -1; t.until = nodes + 20000; /* (rec: so that the ways are kept) */
+  TU = &t; WAY.n = 0;
+  int cut = spent_out;
+  visit(root);
+  spent_out = cut;
+  while (nLog > t.log) SEEN[LOG[--nLog]].key = 0;
+  int best = -1, at = -1;
+  for (int i = t.from; i < nLater; i++) if (LATER[i].what == CH_NEXT) { int p = promise(&LATER[i].s); if (p > best) best = p, at = i; }
+  if (at >= 0) *out = LATER[at].s, *how = LPATH[at];
+  nLater = t.from; TU = 0;
+  return at >= 0;
+}
+/* what was done from there on, told in order. A land in hand is played first: the search doesn't mind when its mana comes (but Daze
+   takes one back, and City of Traitors goes with the next) */
+static void tellPath(const Path *p, const State *root) {
+  int from = nTold, first = 1;
+  Set field = or(root->U, root->T);
+  EACH(c, field) if (S[c].flags & F_CITY) first = 0;
+  for (int i = 0; i < p->n; i++) if (p->m[i].op == M_DAZE) first = 0;
+  for (int i = 0; i < p->n && nTold < MAXM; i++) {
+    int at = nTold++;
+    if (first && p->m[i].op == M_LAND && has(&root->H, p->m[i].a)) for (; at > from; at--) TOLD[at] = TOLD[at - 1];
+    TOLD[at] = (Told){p->m[i], -1, 0, 0, {0}, 0};
+  }
+}
+/* the key spell was stopped: it is gone, what was cast for it too, and the mana. (An ability of an artifact was: the creature it was for is gone, the artifact is not.) */
+static State failed(const Turn *t) {
+  State s = t->spent;
+  Move m = t->path.m[t->path.n - 1];
+  memset(s.pool, 0, NM); s.art = 0;
+  if (m.op == M_GOAL) {
+    if (S[m.a].kind == CAULDRON) add(&s.G, GRIS);
+    for (int i = 0; i < 2; i++) if (onBoard(s.cz[i])) { s.cz[i] = AWAY; s.tax[i]++; break; }
+  } else for (int i = 0; i < 2; i++) {
+    int c = i ? m.a : m.b;
+    if (c >= NC || S[c].goal != t->goal) continue;
+    del(&s.H, c); del(&s.E, c); del(&s.U, c); del(&s.T, c); add(&s.G, c);
+    break;
+  }
+  return s;
+}
+static float playOn(State s, const u8 *order, int n, int obj, int first, u64 seed, int last) {
+  int at = 0, horizon = HORIZON, lastturn = LASTTURN;
+  Path how;
+  nTold = 0; WEAR = !none(&WEARS); NOSTEP = O[obj].goals & ENDS;
+  float w[MAXO], sum = 0, alive = 1;
+  u64 dice = mix(seed ^ 0xd1ceull);
+  for (int t = 0; t < TURNS; t++) ON[t] = 0;
+  ONFED = 0;
+  HAD = or(or(s.U, s.T), s.G);
+  for (int steps = 0; steps < 24 && s.turn <= last; steps++) {
+    HORIZON = LASTTURN = s.turn < last ? s.turn + 1 : last;
+    /* (the first two turns may be played for another question: Rhystic Study rather than a win) */
+    int ask = s.turn < HORIZON && s.turn == 1 ? first : obj;
+    forget(); nodes = 0;
+    settle(&s);
+    TELL = ask; turnOf(&s, w, 0);
+    Turn t = LAST;
+    if (LAST.recv <= 0 && ask != obj) { TELL = obj; turnOf(&s, w, 0); t = LAST; }
+    if (LAST.recv <= 0) {
+      State root = s;
+      if (s.turn >= last || final(&s) || !develop(&root, &s, &how)) break;
+      t.what = CH_NEXT; t.goal = -1;
+      tellPath(&how, &root);
+    } else {
+      tellPath(&t.path, &s);
+      if (t.goal >= 0 && (O[obj].goals >> t.goal & 1)) {
+        float p = t.recv / O[obj].still[s.turn];
+        sum += alive * t.recv; ON[s.turn] += alive * p; alive *= 1 - p;
+        TOLD[nTold - 1].goal = t.goal; TOLD[nTold - 1].set = t.set;
+        if (ONCE || s.turn >= last || s.fl & FL_LAST || alive * O[obj].still[s.turn + 1] < 0.08f) break;
+        t.at = failed(&t);
+      }
+      if (t.goal >= 0) { /* it was the other plan: it lies there now, and the turn goes on */
+        State u = t.at;
+        if (!develop(&u, &s, &how)) break;
+        t.what = CH_NEXT;
+        tellPath(&how, &u);
+      } else s = t.at;
+    }
+    int k = 0;
+    Told *told = &TOLD[nTold - 1];
+    told->chance = t.what;
+    switch (t.what) {
+      case CH_DRAW: k = 1; break;
+      case CH_LOOT: case CH_EXILE: case CH_WHEEL: k = S[t.card].n; break;
+      case CH_NEXT:
+        if (s.fl & FL_LAST) goto over;
+        downTo(&s, 7);
+        if (s.fl & FL_NECRO) { k = NECRO_N; s.lim = (u8)keeps(&s); }
+        else if (s.fed) { int c = fedCards(s.fed, s.turn - 1, (int)(dice % CASES)); ONFED += c; k = 1 + c - (s.fl & FL_BACK ? 2 : 0); if (k < 0) k = 0; dice = mix(dice); s.fed = 0; s.fl &= ~FL_BACK; }
+        else { forget(); HORIZON = LASTTURN = s.turn < last ? s.turn + 1 : last; newTurnTold(&s, obj, told); k = s.pad[1]; s.pad[1] = 0; }
+        HAD = or(or(s.U, s.T), s.G);
+        break;
+      default: break;
+    }
+    if (s.top && k) { s.wild[s.top - 1]++; s.top = 0; k--; if (t.what == CH_EXILE) s.fl |= FL_AFAR; }
+    for (int i = 0; i < k; i++) {
+      int c = drawFrom(&s, order, n, &at);
+      if (c < 0) break;
+      if (told->nd < MAXD) told->drew[told->nd++] = (u8)c;
+      if (t.what == CH_EXILE) add(&s.E, c); else if (t.what == CH_DRAW) arrive(&s, c); else add(&s.H, c);
+    }
+    if (t.what == CH_LOOT) letGo(&s, S[t.card].n2, S[t.card].dest == TO_TOP);
+    if (t.what == CH_LOOT && S[t.card].dest == TO_TOP) s.fl |= FL_BACK;
+    if (t.what == CH_DISCARD) {
+      int x = (int)t.set;
+      told->m.b = (u8)x;
+      draw(&s, x);
+      int m = count(&s.H), r = (int)(dice % (u64)m), i = 0;
+      dice = mix(dice);
+      EACH(y, s.H) if (i++ == r) { del(&s.H, y); drop(&s, y); told->drew[told->nd++] = (u8)y; }
+    }
+    if (t.what == CH_PACT) for (;;) {
+      int c = drawFrom(&s, order, n, &at);
+      if (c < 0 || c == GRIS) goto over;
+      State u = s;
+      arrive(&u, c); goOn(&u, w);
+      if (w[obj] >= t.recv - 1e-6f) { arrive(&s, c); told->drew[told->nd++] = (u8)c; break; }
+    }
+  }
+over:
+  HORIZON = horizon; LASTTURN = lastturn; WEAR = 0; NOSTEP = 0;
+  return sum;
+}
+
 /* ---- the sheets come in ---------------------------------------------------------------------------------------------------- */
 #ifdef __wasm__
 #define INMAX (1 << 17)
@@ -1909,30 +2122,37 @@ static i32 IN[INMAX];
 i32 *config(void) { return IN; }
 /* what hand i meets at the table: a creature, and lands of these colours, as often as they are there */
 static void opponents(int seat, int i, int pcre) {
+  SEAT = seat;
   STARTING = seat == 0;
   OPPCRE = (int)(mix((u64)i * 77 + 5) % 1000) < pcre;
-  for (int t = 1; t < 4; t++) OPPMASK[t] = 0;
+  for (int t = 1; t < TURNS; t++) OPPMASK[t] = 0;
   for (int c = 0; c < NCOL; c++) {
     int roll = (int)(mix((u64)i * 131 + 11 + (u64)c * 7919) % 1000);
-    for (int t = 1; t < 4; t++) if (roll < OPPLAND[seat][t > 1][c]) OPPMASK[t] |= 1 << c;
+    for (int t = 1; t < TURNS; t++) if (roll < OPPLAND[seat][t > 1][c]) OPPMASK[t] |= 1 << c;
   }
 }
 int load(void) {
   const i32 *p = IN;
-  NC = p[0]; GRIS = p[1]; NCMD = p[2]; HORIZON = p[3]; JESKA_N = p[4]; OPPCRE = p[5]; STARTING = p[6]; FEED = p[7]; NECRO_N = p[8];
+  NC = p[0]; GRIS = p[1]; NCMD = p[2]; HORIZON = p[3]; JESKA_N = p[4]; OPPCRE = p[5]; STARTING = p[6]; NECRO_N = p[8];
   S_DRAW1 = p[12]; S_JESKA = p[13]; S_WHEEL = p[14]; S_NECRO = p[15]; S_PLACES = p[16]; BUDGET = p[17];
   NO = p[18]; NCLS = p[19]; SOFT = p[20]; if (p[21]) PICKS = p[21]; ONEPART = p[22];
   p += 32;
   for (int s = 0; s < 4; s++) for (int t = 0; t < 2; t++) for (int c = 0; c < NCOL; c++) OPPLAND[s][t][c] = *p++;
+  for (int s = 0; s < 4; s++) for (int k = 0; k < NFED; k++) for (int t = 0; t < TURNS; t++) for (int i = 0; i < CASES; i++) FED[s][k][t][i] = (u8)*p++;
   opponents(1, 0, 1000);
   for (int i = 0; i < 2; i++, p += 8) { CMD[i].g = p[0]; for (int c = 0; c < NCOL; c++) CMD[i].p[c] = p[1 + c]; CMDCOL[i] = p[1 + NCOL]; CMDUSE[i] = p[2 + NCOL]; CMDMV[i] = p[3 + NCOL]; CMDONLY[i] = p[4 + NCOL]; }
-  for (int o = 0; o < NO; o++, p += 6) O[o] = (Objective){(u32)p[0], p[1], p[2], p[3], (float)p[4] / 1000.0f};
+  for (int o = 0; o < NO; o++, p += 6) {
+    O[o] = (Objective){(u32)p[0], p[1], p[2], p[3], (float)p[4] / 1000.0f, {0}};
+    for (int t = 0; t < 3; t++) O[o].still[t] = 1;
+    for (int t = 3; t < TURNS; t++) O[o].still[t] = O[o].still[t - 1] * (p[5] ? (float)p[5] / 1000.0f : 1.0f);
+  }
   LASTTURN = 0;
   for (int o = 0; o < NO; o++) if (O[o].last > LASTTURN) LASTTURN = O[o].last;
   for (int g = 0; g < 32; g++) FULL[g] = (u32)*p++;
   memset(&ALL, 0, sizeof ALL);
   memset(FILT, 0, sizeof FILT); memset(KINDS, 0, sizeof KINDS);
   Set z = {{0, 0}};
+  WEARS = z; ENDS = 0;
   LANDS = ARTS = CRES = BLUE = PROTS = ISLANDS = USEFUL = TOPINST = FREEART = SAFEPERM = DRAWS = TAKE = BOTTOM = ASIDE = NODISC = NOGY = NECROS = z;
   for (int c = 0; c < NC; c++, p += FIELDS) {
     Sheet *h = &S[c];
@@ -1940,7 +2160,7 @@ int load(void) {
     h->cost.g = p[4]; for (int i = 0; i < NCOL; i++) h->cost.p[i] = p[5 + i];
     h->n = p[10]; h->mask = p[11]; h->n2 = p[12]; h->mask2 = p[13]; h->alt = p[14]; h->altMask = p[15]; h->flags = (u32)p[16];
     h->filter = p[17]; h->dest = p[18]; h->prot = p[19]; h->protWays = p[20]; h->protCost.g = p[21]; for (int i = 0; i < NCOL; i++) h->protCost.p[i] = p[22 + i];
-    h->goal = p[27]; h->cls = p[28]; h->sub = p[29]; h->seek = p[30]; h->trick = p[31]; h->gain = p[32]; h->useful = p[33];
+    h->goal = p[27]; h->cls = p[28]; h->sub = p[29]; h->seek = p[30]; h->trick = p[31]; h->gain = p[32]; h->useful = p[33]; h->feeds = p[36];
     if (!c) MAXGAIN = 1;
     if (h->gain > MAXGAIN) MAXGAIN = h->gain;
     TOT[c] = (u8)cost(h->cost); PIPS[c] = 0;
@@ -1949,6 +2169,8 @@ int load(void) {
     add(&KINDS[h->kind], c);
     if (h->kind == JESKA) JESKA_MASK = h->mask;
     if (h->types & T_LAND) add(&LANDS, c);
+    if (h->kind == LAND && h->n2 && count(&WEARS) < 4) NTHWEAR[c] = (u8)count(&WEARS), add(&WEARS, c);
+    if (h->flags & F_NECRO && h->goal) ENDS |= 1u << h->goal;
     if (h->types & T_ART) add(&ARTS, c);
     if (h->types & T_CRE) add(&CRES, c);
     if (p[34]) add(&BLUE, c); /* may be exiled to pay for a free counterspell */
@@ -1957,14 +2179,15 @@ int load(void) {
     if (h->useful) add(&USEFUL, c);
     if (h->useful || h->prot || h->types & T_LAND || h->kind == TUTOR || h->kind == CLAW || h->kind == GAMBLE || h->kind == DRAW) add(&TAKE, c); /* worth stopping at with Tainted Pact */
     if (h->kind == DRAW || h->kind == WHEEL || h->kind == JESKA) add(&DRAWS, c);
-    if (h->kind == TUTOR && h->dest == TO_TOP) { add(&KINDS[28], c); if (h->flags & F_INSTANT) add(&TOPINST, c); }
-    if (h->kind == TUTOR && h->dest == TO_GRAVE) add(&KINDS[30], c);
-    if ((h->kind == TUTOR && h->dest == TO_HAND) || h->kind == CLAW || h->kind == GAMBLE || h->kind == PACT || h->kind == BESEECH) add(&KINDS[27], c);
-    if (h->flags & F_BAUBLE) add(&KINDS[31], c);
+    if (h->kind == TUTOR && h->dest == TO_TOP) { add(&KINDS[TOPS], c); if (h->flags & F_INSTANT) add(&TOPINST, c); }
+    if (h->kind == TUTOR && h->dest == TO_GRAVE) add(&KINDS[BURIES], c);
+    if ((h->kind == TUTOR && h->dest == TO_HAND) || h->kind == CLAW || h->kind == GAMBLE || h->kind == PACT || h->kind == BESEECH) add(&KINDS[LOOKS], c);
+    if (h->flags & F_BAUBLE) add(&KINDS[BAUBLES], c);
+    if ((h->kind == GOALSPELL || h->kind == ENGINE) && h->goal && h->goal < BACKUP) add(&KINDS[STARS], c);
     if (h->flags & F_NODISC) add(&NODISC, c);
     if (h->flags & F_NOGY) add(&NOGY, c);
     if (h->flags & F_NECRO) add(&NECROS, c);
-    if (h->kind == ENGINE && !(h->flags & F_NECRO)) add(&KINDS[29], c);
+    if (h->feeds) add(&KINDS[FEEDS], c);
     if ((h->kind == ROCK || h->kind == LED || h->kind == MANTLE) && !cost(h->cost) && !(h->flags & (F_IMPRINT | F_DIAMOND))) add(&FREEART, c);
     if (h->kind == ROCK || h->kind == ENGINE || h->kind == CLAW || h->kind == STAFF || h->kind == CAULDRON || (h->kind == BOARD && !(h->flags & F_BAUBLE))) add(&SAFEPERM, c);
     for (int f = 0; f < NF; f++) if (p[35] >> f & 1) add(&FILT[f], c);
@@ -1972,7 +2195,7 @@ int load(void) {
   LASTING = 0;
   EACH(c, PROTS) if (S[c].protWays & P_BOARD) LASTING |= 1u << (S[c].prot - 1);
   memset(NBY, 0, sizeof NBY);
-  for (int k = 0; k < 32; k++) EACH(c, KINDS[k]) { int i = NBY[k]++; while (i && TOT[BYCOST[k][i - 1]] > TOT[c]) BYCOST[k][i] = BYCOST[k][i - 1], i--; BYCOST[k][i] = (u8)c; }
+  for (int k = 0; k < NKINDS; k++) EACH(c, KINDS[k]) { int i = NBY[k]++; while (i && TOT[BYCOST[k][i - 1]] > TOT[c]) BYCOST[k][i] = BYCOST[k][i - 1], i--; BYCOST[k][i] = (u8)c; }
   /* what the opponents answer with, as sampled by the caller */
   nTV = 0;
   memset(TV, 0, sizeof TV); memset(MOST, 0, sizeof MOST); memset(TAB, 0, sizeof TAB);
@@ -1994,6 +2217,7 @@ void value(int n, int keep, int nd, int seed, int main) {
   if (n == 7 && keep < 7) keepBest(ARG, keep, nd, (u64)(u32)seed, main, RES, kept), memcpy(ARG + 128, kept, 7);
   else opening(ARG, n, nd, (u64)(u32)seed, RES);
 }
+static int drewOn(const Told *t, int c) { for (int i = 0; i < t->nd; i++) if (t->drew[i] == c) return 1; return 0; }
 /* plays the hand in ARG (n cards) with the library behind it; returns how many moves there are to tell */
 int tell(int n, int m, int obj, int seed, int first) {
   State s;
@@ -2007,6 +2231,17 @@ int tell(int n, int m, int obj, int seed, int first) {
   int at = 0, c = drawFrom(&s, ARG + n, m, &at);
   if (c >= 0) add(&s.H, c);
   RES[0] = play(s, ARG + n + at, m - at, obj, (u64)(u32)seed);
+  /* A fetch land shuffles. The search doesn't mind when in the turn it is played; told in order, it comes before a card is put on
+     top of the library, unless it was drawn since. */
+  for (int j = 1; j < nTold; j++) {
+    Told land = TOLD[j];
+    int to = j;
+    if (land.m.op != M_LAND || S[land.m.a].kind != FETCH) continue;
+    for (int i = j - 1; i >= 0 && TOLD[i].m.op != M_END && TOLD[i].m.op != M_UPKEEP && !drewOn(&TOLD[i], land.m.a); i--)
+      if (TOLD[i].m.op == M_CAST && S[TOLD[i].m.a].kind == TUTOR && S[TOLD[i].m.a].dest == TO_TOP) to = i;
+    for (int i = j; i > to; i--) TOLD[i] = TOLD[i - 1];
+    TOLD[to] = land;
+  }
   return nTold;
 }
 int told(int i, int what) {

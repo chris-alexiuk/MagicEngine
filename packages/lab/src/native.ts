@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TURNS } from './study.js';
 
 /** The solver as a program of its own (pnpm --filter @mtg/lab build), a run shared out over the processors. */
 const PROGRAM = process.env.LAB_SOLVER ?? fileURLToPath(new URL('../dist/solver', import.meta.url));
@@ -40,6 +41,10 @@ export interface Hands {
   /** Hands on which the search was cut short. */
   cut: number;
 }
+
+/** A hand to be played on: a number for its luck, the places of the deck that are kept, and those on the bottom. */
+export interface PlayedHand { id: number; kept: readonly number[]; under: readonly number[] }
+export interface PlayedOn { id: number; /** How likely the goal was reached on turn 1, 2, 3, 4. */ by: number[]; fed: number; drawn: number[] }
 
 export class NativeSolver {
   private readonly file: string;
@@ -112,8 +117,33 @@ export class NativeSolver {
     return Array.from({ length: this.objectives }, (_, o) => b.readFloatLE(4 * o));
   }
 
-  async games(q: { first?: number; count: number; objective: number; seat?: number; creature?: number; force?: number }): Promise<string> {
+  /**
+   * Hands played on to turn `last`, each turn for the best chance by the end of the next one (playOn in solver.c), each with
+   * `times` libraries; the first turn for the question `begin`. What came of it, turn by turn; cards drawn off the others' spells;
+   * the first three cards of the library.
+   */
+  async on(hands: readonly PlayedHand[], q: { objective: number; begin?: number; seat: number; creature: number; times: number; last: number }): Promise<PlayedOn[]> {
+    const size = Math.max(1, Math.ceil(hands.length / (cpus().length * 6)));
+    const parts = Array.from({ length: Math.ceil(hands.length / size) }, (_, i) => hands.slice(i * size, i * size + size));
+    const out: PlayedOn[][] = new Array(parts.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: cpus().length }, async () => {
+      while (next < parts.length) {
+        const i = next++, file = join(this.file, '..', `hands-${i}.txt`);
+        writeFileSync(file, `${parts[i]!.map((h) => [h.id, h.kept.length, ...h.kept, h.under.length, ...h.under].join(' ')).join('\n')}\n`);
+        const text = (await this.run(['on', file, q.objective, q.begin ?? q.objective, q.seat, Math.round(1000 * q.creature), q.times, q.last])).toString();
+        out[i] = text.trim().split('\n').flatMap((l) => {
+          const [id, ...v] = l.split(' ').map(Number) as [number, ...number[]];
+          return Array.from({ length: v.length / (TURNS + 3) }, (_, k): PlayedOn => { const one = v.slice((TURNS + 3) * k, (TURNS + 3) * (k + 1)); return { id, by: one.slice(0, TURNS - 1), fed: one[TURNS - 1]!, drawn: one.slice(TURNS) }; });
+        });
+      }
+    }));
+    return out.flat();
+  }
+
+  /** Games played out, a hand each; with `salt`, all of the hand `first`, the library in other orders. */
+  async games(q: { first?: number; count: number; objective: number; seat?: number; creature?: number; force?: number; salt?: number }): Promise<string> {
     const first = q.first ?? 0;
-    return (await this.share(q.count, (from, n) => ['games', first + from, n, q.objective, q.seat ?? -1, Math.round((q.creature ?? 0.8) * 1000), q.force ?? -1])).toString();
+    return (await this.share(q.count, (from, n) => ['games', q.salt ? first : first + from, n, q.objective, q.seat ?? -1, Math.round((q.creature ?? 0.8) * 1000), q.force ?? -1, q.salt ? q.salt + from : 0])).toString();
   }
 }

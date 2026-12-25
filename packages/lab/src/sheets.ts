@@ -23,7 +23,7 @@ export type Kind = (typeof KINDS)[number];
 export const TYPE = { Land: 1, Artifact: 2, Creature: 4, Enchantment: 8, Instant: 16, Sorcery: 32, Planeswalker: 64 } as const;
 export const FLAG = {
   tapped: 1, stays: 2, sacSelf: 4, drum: 8, metal: 16, amber: 32, oppLand: 64, city: 128, tower: 256, sacCreature: 512, imprint: 1024, diamond: 2048, luck: 4096,
-  artifactOnly: 8192, necro: 16384, two: 32768, bauble: 65536, instant: 131072, noGraveyard: 262144, threshold: 524288, upkeep: 1048576, kind: 2097152, noDiscard: 4194304, debt: 8388608,
+  artifactOnly: 8192, necro: 16384, two: 32768, bauble: 65536, instant: 131072, noGraveyard: 262144, threshold: 524288, upkeep: 1048576, kind: 2097152, noDiscard: 4194304, debt: 8388608, guide: 16777216, early: 33554432,
 } as const;
 export const PROTECT = { mana: 1, free: 2, commander: 4, pitch1: 8, pitch2: 16, island: 32, board: 64 } as const;
 export const TRICK = { offer: 1, daze: 2, chain: 3, swan: 4 } as const;
@@ -71,7 +71,10 @@ export interface Sheet {
   blue: boolean;
   /** The goal casting it is for, by name (study.ts). */
   goal?: string;
+  /** Draws a card for every spell an opponent casts, unless they pay (Rhystic Study; Mystic Remora: not for creatures). */
+  feed?: Feed;
 }
+export interface Feed { creatures: boolean; tax: number }
 
 /* The compiled text is read as plain data here: what isn't recognised is left alone. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -147,11 +150,14 @@ export class Reader {
     if (abilities.some((a) => a.effects?.some((e: Node) => e.type === 'delayed' && e.step === 'upkeep' && e.whose === 'you' && e.effects?.some((x: Node) => x.else?.some((y: Node) => y.type === 'game_result'))))) s.flags |= FLAG.debt;
     const most = abilities.find((a) => a.effect?.type === 'player_rule' && a.effect.rule === 'max_hand_size' && a.effect.who === 'you')?.effect.amount;
     if (typeof most === 'number') s.n2 = most;
+    // A card for every spell of an opponent's, unless they pay.
+    const fed = abilities.find((a) => a.trigger?.type === 'cast' && a.trigger.who === 'opponent' && !a.trigger.nth && a.effects?.[0]?.type === 'unless_pays' && a.effects[0].effects?.flatMap((e: Node) => (e.type === 'may' ? e.effects : [e])).some((e: Node) => e.type === 'draw'));
+    if (fed) s.feed = { creatures: !(fed.trigger.filter?.notTypes ?? []).includes('Creature'), tax: total(this.cost(fed.effects[0].cost)) };
     const protect = this.protection(f, abilities, s);
     if (protect) Object.assign(s, protect, s.from === 'nothing' ? { from: 'text', how: 'stops an answer to the key spell' } : {}, { tags: [...s.tags, 'protection'] });
     // Simian Spirit Guide: mana from the hand, though a creature card all the same.
     const guide = abilities.find((a) => a.mana && a.zone === 'hand' && !a.cost.mana), gives = guide && this.made(guide.effects[0]);
-    if (gives && s.kind === 'blank') Object.assign(s, { kind: 'ritual', cost: { generic: 0, pips: this.colors.map(() => 0) }, n: gives.n, mask: gives.mask, how: `${mana(gives, this)}, exiled from the hand`, from: 'text', tags: ['mana', 'fast mana'], useful: true });
+    if (gives && s.kind === 'blank') Object.assign(s, { kind: 'ritual', cost: { generic: 0, pips: this.colors.map(() => 0) }, n: gives.n, mask: gives.mask, flags: s.flags | FLAG.guide, how: `${mana(gives, this)}, exiled from the hand`, from: 'text', tags: ['mana', 'fast mana'], useful: true });
     if (f.types.includes('Creature') && s.kind === 'blank') Object.assign(s, { kind: 'creature', how: 'a creature card: a Polymorph could find it instead', from: 'text' });
     return s;
   }
@@ -159,10 +165,11 @@ export class Reader {
   private land(f: Node, abilities: Node[], base: Sheet): Partial<Sheet> | null {
     const sub = (f.subtypes as string[]).reduce((m, t) => m | (BASIC[t]?.bit ?? 0), 0);
     const intrinsic = (f.subtypes as string[]).filter((t) => BASIC[t]).map((t) => BASIC[t]!.color);
-    let flags = 0;
+    let flags = 0, uses = 0;
     for (const a of abilities) {
       const e = a.effect;
-      if (e?.type === 'enters_tapped' && e.unless?.type !== 'early_turn') flags |= FLAG.tapped;
+      if (e?.type === 'enters_with_counters' && abilities.some((x) => x.mana && x.cost.other?.some((y: Node) => y.type === 'remove_counters_self' && y.counter === e.counter))) uses = e.amount;
+      if (e?.type === 'enters_tapped') flags |= e.unless?.type === 'early_turn' ? FLAG.early : FLAG.tapped; // (Starting Town: tapped from turn four on)
       if (e?.type === 'enters_with_counters' && e.tapped) flags |= FLAG.tapped;
       if (e?.type === 'begin_on_battlefield') flags |= FLAG.luck;
       if (a.trigger?.type === 'land_played' && a.effects?.[0]?.type === 'sacrifice') flags |= FLAG.city;
@@ -187,8 +194,8 @@ export class Reader {
     }
     const best = main.sort((x, y) => y.n - x.n || bitsIn(y.mask) - bitsIn(x.mask))[0];
     if (!best) return { kind: 'land', how: 'a land that makes no mana', tags: ['land'], sub, flags };
-    const how = [`${mana(best, this)}${flags & FLAG.tapped ? ', enters tapped' : ''}`, alt.n ? `or once ${mana(alt, this)}${flags & FLAG.tower ? ' for a creature' : ''}` : '', flags & FLAG.luck ? 'on the battlefield from the start for a card, if not the first player' : '', flags & FLAG.city ? 'gone with the next land' : ''].filter(Boolean).join('; ');
-    return { kind: 'land', n: best.n, mask: best.mask, alt: alt.n > best.n ? alt.n : 0, altMask: alt.mask, sub, flags, how, tags: ['land', ...(best.n > 1 || alt.n > 1 ? ['fast land'] : [])], useful: best.n > 1 || alt.n > 1 || best.mask === this.any };
+    const how = [`${mana(best, this)}${flags & FLAG.tapped ? ', enters tapped' : ''}${uses ? `, ${uses} times` : ''}`, alt.n ? `or once ${mana(alt, this)}${flags & FLAG.tower ? ' for a creature' : ''}` : '', flags & FLAG.luck ? 'on the battlefield from the start for a card, if not the first player' : '', flags & FLAG.city ? 'gone with the next land' : ''].filter(Boolean).join('; ');
+    return { kind: 'land', n: best.n, mask: best.mask, n2: uses, alt: alt.n > best.n ? alt.n : 0, altMask: alt.mask, sub, flags, how, tags: ['land', ...(best.n > 1 || alt.n > 1 ? ['fast land'] : [])], useful: best.n > 1 || alt.n > 1 || best.mask === this.any };
   }
 
   /** Artifacts that make mana, look for a card, or turn a creature into another; enchantments that stop spells. */

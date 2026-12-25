@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { NativeSolver, type Hands } from './native.js';
 import type { Setup } from './setup.js';
-import { BLANK, SETTINGS, type Objective, type Settings } from './study.js';
+import { BLANK, SETTINGS, type Objective, type Settings, type Study } from './study.js';
 
 /**
  * The runs a study is made of. Each writes one file, and a file that is there isn't made again: a study can be stopped and gone
@@ -11,8 +11,10 @@ import { BLANK, SETTINGS, type Objective, type Settings } from './study.js';
  * Hand number i is the same places of the deck in every run, so lists that differ by a card are compared on the same hands.
  */
 
-export const star = (id: string, layers: number, lastTurn = 2, table?: number): Objective => ({ id, label: id, goals: ['star'], lastTurn, layers, ...(table === undefined ? {} : { table }) });
-export const PLAIN: Objective[] = [star('any', 0), star('one', 1), star('two', 2)];
+/** What a win is, for a study: the star, and the plans that are as good. */
+export const won = (study: Study): string[] => ['star', ...(study.wins ?? [])];
+/** The three questions everything is counted for: a win at all, through one answer, through two. */
+export const plain = (study: Study): Objective[] => [0, 1, 2].map((layers) => ({ id: ['any', 'one', 'two'][layers]!, label: '', goals: won(study), lastTurn: study.turns, layers }));
 
 /** Means and spread of some values per hand. */
 export interface Mean { n: number; mean: number[]; error: number[] }
@@ -44,14 +46,14 @@ export class Runs {
     return out;
   }
 
-  solver(main: readonly string[], objectives: Objective[], seat = -1, settings: Settings = SETTINGS): NativeSolver {
-    return new NativeSolver(this.setup.config(main, objectives, seat, settings).config, objectives.length);
+  solver(main: readonly string[], objectives: Objective[], seat = -1, settings: Settings = SETTINGS, pod = 'field', pay = true): NativeSolver {
+    return new NativeSolver(this.setup.config(main, objectives, seat, settings, pod, pay).config, objectives.length);
   }
 
   /** What hands of each size are worth, each hand by itself: for the odds, the mulligans, and the shape of it. */
-  hands(name: string, objectives: Objective[], q: { count: number; size: number; draws?: number; seat?: number; main?: readonly string[]; settings?: Settings; first?: number; creature?: number; salt?: number }): Promise<{ ids: string[]; size: number; count: number; cut: number; cards: number[][]; kept: number[][]; values: number[][]; halves?: number[][] }> {
+  hands(name: string, objectives: Objective[], q: { count: number; size: number; draws?: number; seat?: number; main?: readonly string[]; settings?: Settings; first?: number; creature?: number; salt?: number; force?: number; pod?: string }): Promise<{ ids: string[]; size: number; count: number; cut: number; cards: number[][]; kept: number[][]; values: number[][]; halves?: number[][] }> {
     return this.make(name, async () => {
-      const h = await this.solver(q.main ?? this.setup.study.main, objectives, q.seat ?? -1, q.settings).hands({ count: q.count, size: q.size, draws: q.draws ?? 2, seat: q.seat ?? -1, creature: q.creature ?? 0.93, first: q.first ?? 0, salt: q.salt ?? 0 });
+      const h = await this.solver(q.main ?? this.setup.study.main, objectives, q.seat ?? -1, q.settings, q.pod).hands({ count: q.count, size: q.size, draws: q.draws ?? 2, seat: q.seat ?? -1, creature: q.creature ?? 0.93, first: q.first ?? 0, salt: q.salt ?? 0, force: q.force ?? -1 });
       const k = h.objectives, rows = Array.from({ length: h.count }, (_, i) => i);
       const of = (v: Float32Array, i: number): number[] => [...v.subarray(i * k, i * k + k)].map((x) => Math.round(x * 1e4) / 1e4);
       return { ids: objectives.map((o) => o.id), size: q.size, count: h.count, cut: h.cut, cards: rows.map((i) => [...h.cards.subarray(i * 7, i * 7 + 7)]), kept: q.size < 7 ? rows.map((i) => [...h.kept.subarray(i * 7, i * 7 + q.size)]) : [], values: rows.map((i) => of(h.values, i)), ...((q.draws ?? 2) >= 4 ? { halves: rows.map((i) => of(h.halves, i)) } : {}) };
@@ -61,21 +63,6 @@ export class Runs {
   /** The list with this card in the slot that is looked at, and nothing where it was. */
   at(slot: number, card: string, main: readonly string[] = this.setup.study.main): string[] {
     return main.map((n, i) => (i === slot ? card : n === card && card !== BLANK ? BLANK : n));
-  }
-
-  /** What cards do from the library: random hands that don't have the slot, with the card in it and with a blank. */
-  async library(name: string, cards: readonly string[], objectives: Objective[], q: { count: number; slot: number; first?: number }): Promise<Record<string, Mean>> {
-    const ask = { count: q.count, draws: 2, creature: 0.93, first: q.first ?? 0 };
-    const base = await this.solver(this.at(q.slot, BLANK), objectives).hands(ask);
-    const out: Record<string, Mean> = {};
-    for (const card of cards) out[card] = await this.make(`${name}/${card.replace(/[^A-Za-z]+/g, '-')}`, async () => {
-      // A card of the list: what is lost with a blank where it is. Another card: what is won with it in the slot.
-      const old = this.setup.study.main.indexOf(card), at = old < 0 ? q.slot : old;
-      const h = await this.solver(old < 0 ? this.at(q.slot, card) : this.at(q.slot, BLANK).map((n, i) => (i === old ? BLANK : n)), objectives).hands(ask);
-      const free = (k: number): boolean => !h.cards.subarray(k * 7, k * 7 + 7).includes(at);
-      return { card, ...(old < 0 ? difference(h, base, free) : difference(base, h, free)) };
-    });
-    return out;
   }
 
   /** Two cards in two slots at once, for how much more they are worth together than apart. `with_(a, b)`: means over the same five others. */
@@ -126,14 +113,8 @@ export class Runs {
 }
 
 /**
- * What a slot of the list is worth with a card in it: the card in the opening hand (seven times in ninety-eight), and what it
- * does from the library — drawn later, or looked for — in the hands that don't have it.
+ * What a slot of the list is worth with a card in it, less a blank there: the card in the opening hand (seven times in ninety-eight),
+ * or seen on one of the two draws, about as often as they come, and worth about as much then. (What it does as something to be
+ * looked for isn't in it.)
  */
-export interface SlotValue { card: string; /** In the opening hand, against a blank. */ hand: Mean; /** In the library, against a blank. */ library?: Mean; /** The list with it, less the list with a blank there. */ slot: number[]; error: number[] }
-export function slotValue(card: string, hand: Mean, library: Mean | undefined, size: number): SlotValue {
-  const p = 7 / size;
-  // Without a run of its own: seen on one of the two draws about as often as they come, and worth about as much then.
-  const slot = hand.mean.map((h, o) => p * h + (1 - p) * (library ? library.mean[o]! : (1.7 / (size - 7)) * h));
-  const error = hand.error.map((e, o) => Math.hypot(p * e, (1 - p) * (library ? library.error[o]! : (1.7 / (size - 7)) * e)));
-  return { card, hand, ...(library ? { library } : {}), slot, error };
-}
+export const slotValue = (hand: Mean, size: number): number[] => hand.mean.map((h) => (7 / size + (1 - 7 / size) * (1.7 / (size - 7))) * h);

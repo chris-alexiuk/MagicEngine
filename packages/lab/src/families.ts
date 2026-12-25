@@ -35,8 +35,8 @@ export function families(lines: readonly Line[], model: Model): Families {
   for (const l of won) {
     const last = l.moves[l.moves.length - 1]!;
     const goal = model.goals[last.goal] ?? '';
-    const key = model.sheets.find((s) => s.name === goal)!;
-    const way = key.kind === 'poly' ? `${me} becomes ${star}` : key.kind === 'staff' || key.kind === 'cauldron' ? key.name : key.kind === 'reanimate' ? 'From the graveyard' : key.kind === 'show' ? 'From the hand' : key.kind;
+    const key = model.sheets.find((s) => s.goal === goal)!;
+    const way = key.kind === 'poly' ? `${me} becomes ${star}` : key.kind === 'staff' || key.kind === 'cauldron' ? key.name : key.kind === 'reanimate' ? 'From the graveyard' : key.kind === 'show' ? 'From the hand' : goal; // (another plan goes by its name)
     const hand = new Set([...l.order.slice(0, 8), ...l.moves.flatMap((m) => m.drew)]);
     const at = model.study.main.indexOf(goal);
     const how = l.moves.some((m) => m.op === 'cast' && m.b < 200 && sheet(m.a)?.kind === 'beseech' && name(m.b) === goal) ? 'cast by Beseech the Mirror' : hand.has(at) ? 'drawn' : 'looked for';

@@ -74,11 +74,12 @@ describe('the solver, and the engine as its referee', () => {
   const dir = mkdtempSync(join(tmpdir(), 'lab-'));
   execFileSync('sh', [new URL('../solver/build.sh', import.meta.url).pathname, dir, 'native']);
   const model = new Model(study, find, objectives, undefined, prepared.found);
-  const run = (m: Model, ...args: (string | number)[]): Buffer => {
-    const c = m.config(covers);
+  const run = (m: Model, ...args: (string | number)[]): Buffer => { set(m.config(covers)); return solver(...args); };
+  const set = (c: Int32Array): void => {
     writeFileSync(join(dir, 'config.bin'), new Uint8Array(c.buffer, c.byteOffset, c.byteLength));
-    return execFileSync(join(dir, 'solver'), [join(dir, 'config.bin'), ...args.map(String)], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
   };
+  const solver = (...args: (string | number)[]): Buffer => execFileSync(join(dir, 'solver'), [join(dir, 'config.bin'), ...args.map(String)], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
+  const worthOf = (m: Model, cards: string[]): number[] => { const b = run(m, 'value', ...cards.map((c) => study.main.indexOf(c))); return m.objectives.map((_, o) => b.readFloatLE(4 * o)); };
   const values = (b: Buffer): number[][] => Array.from({ length: b.length / 40 }, (_, i) => [0, 1, 2].map((o) => b.readFloatLE(i * 40 + 16 + 4 * o)));
 
   it('more to ask for is never likelier; a card that does nothing never helps', () => {
@@ -104,12 +105,53 @@ describe('the solver, and the engine as its referee', () => {
     for (const b of tree) for (const c of b.branches) { expect(sum(b.branches)).toBeCloseTo(b.share); expect(sum(c.branches)).toBeCloseTo(c.share); }
   }, 240_000);
 
+  it('a star that is a spell is worth what the same card is as another plan, and its lines go through too', () => {
+    const asking = (goal: string): Objective[] => [0, 1, 2].map((layers) => ({ id: `${layers}`, label: '', goals: [goal], lastTurn: 2, layers }));
+    const plan = new Model(study, find, asking('Rhystic Study'), undefined, prepared.found);
+    const lead = new Model({ ...study, star: 'Rhystic Study', backups: [] }, find, asking('star'), undefined, prepared.found);
+    const [a, b] = [plan, lead].map((m) => values(run(m, 'hands', 0, 80, 7, 2, 0, -1, 800, -1)).reduce((n, v) => n.map((x, o) => x + v[o]! / 80), [0, 0, 0])) as [number[], number[]];
+    expect(a[0]).toBeGreaterThan(0.2);
+    for (const o of [0, 1, 2]) expect(Math.abs(a[o]! - b[o]!)).toBeLessThan(0.02);
+    const lines = readLines(run(lead, 'games', 0, 80, 0, -1, 1000, -1).toString()).filter((l) => l.value === 1);
+    expect(lines.length).toBeGreaterThan(10);
+    expect(lines.map((l) => new Referee(find, lead, prepared.answers).replay(l)).filter((r) => !r.ok)).toEqual([]);
+  }, 120_000);
+
   it('a hand one can count on one’s fingers: Rograkh, a Mox for red, Dark Ritual off a Badlands, Transmogrify', () => {
     const hand = ['Badlands', 'Mox Amber', 'Dark Ritual', 'Transmogrify'];
-    const worth = (cards: string[]): number[] => { const b = run(model, 'value', ...cards.map((c) => study.main.indexOf(c))); return [0, 1, 2].map((o) => b.readFloatLE(4 * o)); };
+    const worth = (cards: string[]): number[] => worthOf(model, cards);
     expect(worth(hand)[0]).toBeGreaterThan(0.95); // all but the draw that is Griselbrand himself
     expect(worth(hand)[1]).toBeLessThan(0.5);
     expect(worth(['Badlands', 'Mox Amber', 'Dark Ritual'])[0]).toBeLessThan(0.6);
     expect(worth([...hand, 'Pact of Negation'])[1]).toBeGreaterThan(0.95);
   });
+
+  it('Necropotence is a win as soon as it resolves: what is done with its cards is no better one', () => {
+    const ask = (goals: string[], layers: number): Objective => ({ id: `${goals.length}${layers}`, label: '', goals, lastTurn: 2, layers });
+    const m = new Model(study, find, [ask(['star', 'Necropotence'], 0), ask(['star', 'Necropotence'], 1), ask(['star'], 1)], undefined, prepared.found);
+    const [any, one, star] = worthOf(m, ['Badlands', 'Dark Ritual', 'Necropotence']) as [number, number, number];
+    expect(any).toBeGreaterThan(0.99); // on turn one
+    expect(star).toBeGreaterThan(0.2); // eighteen cards later he may be there with a spell to protect him
+    expect(one).toBeLessThan(star); // but an answer would have been for Necropotence
+    expect(worthOf(m, ['Badlands', 'Dark Ritual', 'Necropotence', 'Pact of Negation'])[1]).toBeGreaterThan(0.99);
+  }, 120_000);
+
+  it('a longer game: Rhystic Study draws off what others cast, and the lines go through in the engine', () => {
+    const last = 5, m = new Model(study, find, [{ id: 'long', label: '', goals: ['star', 'Necropotence'], lastTurn: last, layers: 0 }, { id: 'keep', label: '', goals: ['Rhystic Study'], lastTurn: 2, layers: 0 }], undefined, prepared.found);
+    const hand = ['Command Tower', 'Badlands', 'Sandstone Needle', 'Rhystic Study', 'Talisman of Dominance', 'Commandeer', 'Firestorm'].map((c) => study.main.indexOf(c));
+    writeFileSync(join(dir, 'hands.txt'), Array.from({ length: 12 }, (_, i) => `${i} 7 ${hand.join(' ')} 0\n`).join(''));
+    const played = (cards: number): number[][] => {
+      set(m.config(covers, undefined, undefined, [0, 1, 2, 3].map(() => () => Array.from({ length: 7 }, () => new Array<number>(6).fill(cards)))));
+      return solver('on', join(dir, 'hands.txt'), 0, 1, 1, 1000, 1, last).toString().trim().split('\n').map((l) => l.split(' ').map(Number));
+    };
+    const [none, two] = [played(0), played(2)], fed = (rows: number[][]): number => rows.reduce((n, r) => n + r[7]!, 0), wins = (rows: number[][]): number => rows.reduce((n, r) => n + r.slice(1, 7).reduce((a, b) => a + b, 0), 0);
+    expect(fed(none)).toBe(0);
+    expect(fed(two)).toBeGreaterThan(10);
+    expect(wins(two)).toBeGreaterThan(wins(none));
+    for (const r of [...none, ...two]) expect(r.slice(1, 7).reduce((a, b) => a + b, 0)).toBeLessThan(1.0001);
+    const lines = readLines(solver('online', join(dir, 'hands.txt'), 0, 1, 1, 1000, 1, last).toString());
+    expect(lines.length).toBeGreaterThan(5);
+    expect(lines.some((l) => l.moves.some((x) => x.op === 'end' && x.drew.length === 3))).toBe(true);
+    expect(lines.map((l) => new Referee(find, m, prepared.answers).replay(l)).filter((r) => !r.ok)).toEqual([]);
+  }, 240_000);
 });

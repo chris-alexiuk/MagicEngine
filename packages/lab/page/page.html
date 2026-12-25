@@ -41,14 +41,15 @@ button, select, input { font: inherit; color: inherit }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap }
 
 /* the one choice that runs through the page */
-.top { padding-top: calc(26px + env(safe-area-inset-top, 0px)) }
-.top p { color: var(--faint); margin: 10px 0 0 }
-.top p, .answer .say { max-width: 46ch }
+.band.top { padding-top: calc(26px + env(safe-area-inset-top, 0px)) }
+.band.top p { color: var(--faint); margin: 10px 0 0 }
+.band.top p, .answer .say { max-width: 46ch }
 .through { position: sticky; top: 0; z-index: 5; padding-block: calc(10px + env(safe-area-inset-top, 0px)) 10px }
 .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; border: 1.5px solid var(--edge); border-radius: 10px; padding: 3px }
 .seg button { border: 0; background: none; border-radius: 7px; min-height: 40px; padding: 6px 4px; font-weight: 600; font-size: 15px; line-height: 1.15; cursor: pointer; color: var(--faint) }
 .seg button[aria-pressed="true"] { background: var(--bone); color: var(--deep) }
 .seg :focus-visible { outline-color: var(--bone) }
+.pace { border-color: var(--line); max-width: 420px } .pace button { color: var(--soft) } .pace button[aria-pressed="true"] { background: var(--ink); color: var(--ground) } .pace :focus-visible { outline-color: var(--l1) }
 .key { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px }
 
 .answer { padding-block: 10px 34px }
@@ -71,7 +72,15 @@ button, select, input { font: inherit; color: inherit }
 .size svg { grid-row: span 2; width: 62px; height: 52px }
 .size .top { display: flex; justify-content: space-between; gap: 10px; font-weight: 600 }
 .size .bar { height: 14px }
-.size .bar.kept { opacity: 1 }
+.alone { color: var(--faint) }
+.tiers { display: grid; gap: 16px }
+.tier .top { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; margin-bottom: 4px }
+.stack { display: flex; height: 22px; border-radius: 5px; overflow: hidden; background: var(--field) }
+.stack i { display: block } .w { background: var(--l1) } .k { background: var(--cool) } .m { background: var(--field) }
+.sorts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; margin: 0 0 14px } .sorts .key.m { box-shadow: inset 0 0 0 1px var(--line) } .sorts .key.h { box-shadow: inset 0 0 0 1.5px var(--cool) }
+.samples { display: grid; gap: 8px } .samples button { display: grid; grid-template-columns: 5px minmax(0, 1fr); gap: 2px 12px; text-align: left; background: var(--panel); border: 0; border-radius: 9px; padding: 11px 14px 11px 11px; cursor: pointer; line-height: 1.4 }
+.samples i { grid-row: span 2; border-radius: 3px } .samples i.m { background: var(--line) } .samples b { font-weight: 700 }
+.defs { display: grid; gap: 10px; margin: 0 0 14px } .defs dt { font-weight: 700 } .defs dd { margin: 0; max-width: 62ch }
 .fan rect { fill: var(--l2); stroke: var(--ground); stroke-width: 1.6 }
 
 .panel { background: var(--panel); border-radius: 12px; padding: 16px }
@@ -95,7 +104,7 @@ dialog input { border: 0; border-bottom: 1px solid var(--line); background: none
 dialog input:focus-visible { outline: 0; border-color: var(--l1) }
 dialog ul { list-style: none; margin: 0; padding: 6px 0; overflow: auto }
 dialog li button { width: 100%; text-align: left; background: none; border: 0; padding: 8px 16px; cursor: pointer; display: flex; justify-content: space-between; gap: 12px }
-dialog li button:hover { background: var(--field) }
+dialog li button:hover { background: var(--field) } dialog .none { padding: 8px 16px }
 
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 10px }
 .chips button { border: 1px solid var(--line); background: none; border-radius: 999px; min-height: 38px; padding: 5px 13px; font-size: 14px; cursor: pointer }
@@ -110,11 +119,14 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
 .cards tbody tr.row { cursor: pointer }
 .cards td:first-child { min-width: 0 }
 .cards .name { font-weight: 600; line-height: 1.25 }
-.cards .mini { height: 5px; border-radius: 3px; background: var(--l1); margin-top: 5px; max-width: 100% }
-.cards .mini.less { background: var(--cool) }
+.cards td { vertical-align: middle }
+.jobs { display: inline-grid; grid-template-columns: repeat(4, 7px); gap: 2px; height: 24px; vertical-align: middle }
+.jobs i { position: relative; background: var(--field); border-radius: 1.5px; overflow: hidden } .jobs i::after { content: ""; position: absolute; inset: auto 0 0 0; height: calc(var(--v) * 1%); background: var(--l1) }
+.jobs i:nth-child(4)::after { background: var(--cool) }
+.sample { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; margin: 0 0 14px } .sample .jobs { height: 30px }
 .cards tr.more td { border-top: 0; padding-top: 0; text-align: left; color: var(--soft); font-size: 14px }
 .tight { font-size: 14px } .tight th { font-size: 13px } .tight th:not(:first-child), .tight td:not(:first-child) { padding-left: 6px }
-.pts { font-weight: 700; font-size: 17px }
+.pts { font-weight: 700; font-size: 17px } .cards th:nth-child(n+3), .cards td:nth-child(n+3) { width: 50px }
 .wide { width: 100%; margin-top: 10px }
 
 .tree { display: grid; gap: 0 }
@@ -126,7 +138,7 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
 .tree summary span:first-child::before { content: "+"; display: inline-block; width: 16px; color: var(--soft); font-weight: 600 }
 .tree details[open] > summary span:first-child::before { content: "–" }
 .tree .leaf span:first-child { padding-left: 16px }
-.tree .m { height: 9px; border-radius: 3px; background: var(--l1) }
+.tree .m { height: 9px; border-radius: 3px; background: var(--l1) } .keeps td { vertical-align: middle } .keeps b.k, .keeps b.m, .keeps b.h { display: inline-block; border-radius: 5px; padding: 3px 8px; font-size: 14px } .keeps b.k { color: var(--ground) } .keeps b.h { box-shadow: inset 0 0 0 1.5px var(--cool) }
 .tree .num { text-align: right }
 
 .odd details { border-top: 1px solid var(--line); padding: 10px 0 }
@@ -154,13 +166,13 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
 .foot ul { padding-left: 20px; margin: 0 0 12px } .foot li { margin-bottom: 6px; max-width: 62ch }
 @media (min-width: 1060px) {
   .band > * { max-width: 1120px }
-  .top p, .answer .say { max-width: 52ch }
+  .band.top p, .answer .say { max-width: 52ch }
   .answer > div { grid-template-columns: 340px minmax(0, 1fr); gap: 12px 56px; align-items: start } .answer .big, .answer .say { grid-column: 1 } .games { grid-column: 2; grid-row: 1 / span 2 } .legend { grid-column: 2 }
   main { grid-template-columns: minmax(0, 1120px); gap: 84px }
   main > section { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 0 56px; align-items: start }
 }
 @media (min-width: 640px) { .size { grid-template-columns: 88px minmax(0, 1fr) } .size svg { width: 88px; height: 66px } .tree summary, .tree .leaf { grid-template-columns: minmax(0, 1fr) 200px 52px } }
-@media (prefers-reduced-motion: no-preference) { .bar i, .cards .mini, .tree .m { transition: width .35s ease } }
+@media (prefers-reduced-motion: no-preference) { .bar i, .tree .m { transition: width .35s ease } }
 </style>
 </head>
 <body>
@@ -168,15 +180,33 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
   <h1>{{title}}</h1>
   <p id="who"></p>
 </div></header>
-<div class="band through"><div class="seg" role="group" aria-label="How many answers {{he}} has to come through" id="seg"></div></div>
-<section class="band answer" aria-label="How often {{he}} lands"><div>
+<div class="band through"><div class="seg" role="group" aria-label="How many answers it has to come through" id="seg"></div></div>
+<section class="band answer" aria-label="How often you have a win by turn two"><div>
   <div class="big num" id="main"></div>
   <p class="say" id="say"></p>
+  <p class="alone" id="alone" hidden></p>
   <div class="games" id="games" role="img"></div>
   <div class="legend" id="legend"></div>
 </div></section>
 
 <main>
+
+  <section aria-labelledby="tiers-h">
+    <div class="head">
+    <h2 id="tiers-h">Win, keep or mulligan</h2>
+    <p id="tiers-what"></p>
+    <p class="small soft" id="tiers-strength"></p>
+    </div>
+    <div>
+    <div class="sorts"><span><i class="key w"></i>A win</span><span><i class="key k"></i>Good enough to keep</span><span><i class="key m"></i>Mulligan</span></div>
+    <div class="tiers" id="tiers"></div>
+    <p id="tiers-end" style="margin-top:18px"></p>
+    <p class="small soft" id="tiers-does"></p>
+    <h3 style="margin-top:18px">One of each</h3>
+    <p class="small soft">Tap a hand to open it below.</p>
+    <div class="samples" id="samples"></div>
+    </div>
+  </section>
 
   <section aria-labelledby="sizes-h">
     <div class="head">
@@ -205,10 +235,14 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
   <section aria-labelledby="cards-h">
     <div class="head">
     <h2 id="cards-h">What each card is worth</h2>
-    <p id="cards-say"></p>
+    <p>Three numbers for each card, from 0 to 10.</p>
+    <dl class="defs" id="defs"></dl>
+    <p class="small" id="rule"></p>
     </div>
     <div>
-    <p class="small soft" id="cards-key"></p>
+    <p id="best"></p>
+    <div class="sample small"><span class="jobs" aria-hidden="true"><i style="--v:80"></i><i style="--v:60"></i><i style="--v:45"></i><i style="--v:30"></i></span><span id="jobs"></span></div>
+    <p class="small soft" id="closes"></p>
     <div class="chips" id="roles" role="group" aria-label="Which cards"></div>
     <table class="cards"><thead><tr id="cards-head"></tr></thead><tbody id="cards"></tbody></table>
     <button class="act plain wide" id="more">Show all</button>
@@ -217,7 +251,7 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
 
   <section aria-labelledby="tree-h">
     <div class="head">
-    <h2 id="tree-h">How {{he}} gets there</h2>
+    <h2 id="tree-h">How you get there</h2>
     <p id="tree-say"></p>
     </div>
     <div>
@@ -268,11 +302,34 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
     <h3 id="have-h" style="margin-top:20px"></h3>
     <div class="two" id="have"></div>
     <div class="legend" id="have-key"></div>
-    <h3 style="margin-top:20px">The best protection, table by table</h3>
-    <p class="small soft">What the card in your opening hand adds to the chance at that table, going second, in percentage points. An asterisk marks what isn’t in the list.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="keeps-h">
+    <div class="head">
+    <h2 id="keeps-h">How good is a {{slow}} keep?</h2>
+    <p id="keeps-say"></p>
+    </div>
+    <div>
+    <p class="small" id="pace-h" style="margin-bottom:6px">Rounds that go by without anyone else winning</p>
+    <div class="seg pace" role="group" aria-labelledby="pace-h" id="pace"></div>
+    <div class="scroll" style="margin-top:12px"><table id="keeps" class="tight keeps"></table></div>
+    <div class="sorts" style="margin:12px 0 0"><span><i class="key k"></i>Keep it over this</span><span id="keeps-half"><i class="key h"></i>Only if they don’t pay</span><span><i class="key m"></i>Mulligan</span></div>
+    <p id="keeps-end" style="margin-top:14px" aria-live="polite"></p>
+    <p class="small soft" id="keeps-draws"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="prot-h">
+    <div class="head">
+    <h2 id="prot-h">For and against</h2>
+    </div>
+    <div>
+    <h3>The best protection, table by table</h3>
+    <p class="small soft">What the card in your opening hand adds to the chance of a win at that table, going second, in percentage points. An asterisk marks what isn’t in the list.</p>
     <div class="scroll"><table id="prot" class="tight"></table></div>
     <div id="threats" hidden>
-      <h3 style="margin-top:20px">What stops {{him}} most</h3>
+      <h3 style="margin-top:20px">What stops you most</h3>
       <p class="small soft" id="threats-say"></p>
       <table id="threat"></table>
     </div>
@@ -281,7 +338,7 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
 
   <section aria-labelledby="plans-h">
     <div class="head">
-    <h2 id="plans-h">When {{he}} doesn’t come</h2>
+    <h2 id="plans-h">Plan by plan</h2>
     <p id="plans-say"></p>
     </div>
     <div>
@@ -308,12 +365,16 @@ const D = JSON.parse(document.getElementById('data').textContent);
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v; else if (k.startsWith('aria') || k === 'role' || k === 'colspan') e.setAttribute(k, v); else e[k] = v; e.append(...kids.filter((x) => x != null)); return e; };
 const pct = (x, d) => { const v = 100 * x; return `${v.toFixed(d ?? (Math.abs(v) < 9.95 ? 1 : 0))}%`; };
-const pp = (x) => { const v = 100 * x; return `${v > 0.05 ? '+' : v < -0.05 ? '−' : ''}${Math.abs(v).toFixed(1)}`; };
+const pp = (x, d = 1) => { const v = 100 * x, least = 10 ** -d / 2; return `${v > least ? '+' : v < -least ? '−' : ''}${Math.abs(v).toFixed(d)}`; };
+const pts = (n) => String(n).replace('-', '−');
+const of100 = (x) => (100 * x).toFixed(0);
 const THROUGH = ['No answers', 'Through one', 'Through two'];
 const SAID = ['with nobody answering', 'through one answer', 'through two answers'];
 let T = 1;
 try { const t = Number(localStorage.getItem('through')); if (t >= 0 && t < 3 && localStorage.getItem('through') !== null) T = t; } catch {}
 const row = new Map(D.cards.map((c) => [c.name, c]));
+/* what there are no runs for isn't shown */
+const without = (id) => $(id).closest('section').remove();
 const draws = [];
 const onThrough = (f) => { draws.push(f); f(); };
 
@@ -330,6 +391,7 @@ const P = D.odds.policy;
 onThrough(() => {
   $('main').textContent = pct(P.value[T], 0);
   $('say').textContent = D.text.say[T];
+  $('alone').hidden = !D.text.alone; $('alone').textContent = D.text.alone?.[T] ?? '';
   /* a hundred games: how far each gets, the ones that don't count for the question asked in outline */
   const n = P.value.map((x) => Math.round(100 * x)), kind = (i) => (i < n[2] ? 2 : i < n[1] ? 1 : i < n[0] ? 0 : -1);
   $('games').replaceChildren(...Array.from({ length: 100 }, (_, i) => { const k = kind(i); return el('i', { class: k < 0 ? '' : k < T ? `${'abc'[k]} off` : 'abc'[k] }); }));
@@ -355,24 +417,43 @@ onThrough(() => {
   }));
 });
 
+/* win, keep or mulligan */
+if (!D.tiers) without('tiers'); else {
+  const t = D.tiers;
+  [$('tiers-what').textContent, $('tiers-strength').textContent, $('tiers-end').textContent, $('tiers-does').textContent] = D.text.tiers;
+  $('tiers').append(...t.steps.map((s, i) => el('div', { class: 'tier' },
+    el('div', { class: 'top' }, el('span', { textContent: NAMES[i] }), el('span', { class: 'num', textContent: i < 4 ? `${pct(s.share.win, 0)} win, ${pct(s.share.keep, 0)} good enough` : `${pct(s.share.win, 0)} win` })),
+    el('div', { class: 'stack', role: 'img', 'aria-label': `${pct(s.share.win, 0)} a win, ${pct(s.share.keep, 0)} good enough to keep, ${pct(s.share.back, 0)} neither` }, ...[['w', 'win'], ['k', 'keep'], ['m', 'back']].map(([c, k]) => el('i', { class: c, style: `width:${100 * s.share[k]}%` }))))));
+}
+
+const SORT = { win: ['w', 'A win'], near: ['k', 'Good enough'], slow: ['k', `Good enough: ${D.slow}`], back: ['m', 'Looks good, goes back'] };
+$('samples').append(...D.examples.map((x) => el('button', { onclick: () => { step = 0; size = 7; hand = x.cards.slice(); count(); $('try-h').scrollIntoView({ block: 'start' }); } }, el('i', { class: SORT[x.sort][0] }),
+  el('b', { textContent: `${SORT[x.sort][1]}. Strength ${of100(x.strong)}; ${x.sort === 'slow' ? `${pct(x.keep, 0)} for it with protection` : `${pct(x.one, 0)} for a protected win by turn two`}` }), el('span', { class: 'small', textContent: x.cards.map((c) => D.solver.list[c]).join(', ') }))));
+
 /* the cards */
 const ROLES = { all: 'All', way: 'Ways to {{him}}', tutor: 'Tutors', mana: 'Mana', land: 'Lands', protection: 'Protection', out: 'Not in the list' };
-let role = 'all', sort = 'hand', open = false;
+let role = 'all', sort = 'power', open = false;
 const inRole = (c) => role === 'all' ? c.in : role === 'out' ? !c.in : c.in && c.role === role;
 Object.entries(ROLES).forEach(([k, t]) => $('roles').append(el('button', { textContent: t, onclick: () => { role = k; cards(); } })));
-const COLS = [['points', 'Points'], ['hand', 'In hand'], ['slot', 'Slot'], ['share', 'Share']];
-const val = (c, k) => k === 'points' ? c.points[T] : c[k] ? c[k][T] : null;
+const COLS = [['power', 'Power'], ['flex', 'Flex.'], ['opener', 'Opener']];
+const JOBS = [['fast', 'a win if nobody answers'], ['protected', 'a win through answers'], ['long', `a win by turn ${D.last} at a real table`], ...(D.slow ? [['keep', `a protected ${D.slow}`]] : [])];
+const ten = (x) => String(Math.round(x)).replace('-', '−');
+const opener = (c) => Math.round(c.opener);
+D.text.cards.forEach(([k, t]) => $('defs').append(el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: t }))));
+$('rule').textContent = D.text.rule; $('best').textContent = D.text.best; $('closes').textContent = D.text.closes;
+$('jobs').textContent = `The four bars beside a card are its four jobs, in this order: ${JOBS.map((j) => j[1]).join('; ')}.`;
+const glyph = (c) => el('span', { class: 'jobs', role: 'img', 'aria-label': JOBS.map(([k, t]) => `${t}: ${c.work[k] === null ? 'not counted' : ten(c.work[k])}`).join(', ') }, ...JOBS.map(([k]) => el('i', { style: `--v:${10 * (c.work[k] ?? 0)}` })));
 function cards() {
   [...$('roles').children].forEach((b, i) => b.setAttribute('aria-pressed', Object.keys(ROLES)[i] === role));
-  $('cards-head').replaceChildren(el('th', { textContent: 'Card' }), ...COLS.map(([k, t]) => el('th', {}, el('button', { textContent: t, 'aria-pressed': k === sort, onclick: () => { sort = k; cards(); } }))));
-  $('cards-say').textContent = D.text.cards[T]; $('cards-key').textContent = D.text.key[T];
-  const list = D.cards.filter(inRole).sort((a, b) => (val(b, sort) ?? -9) - (val(a, sort) ?? -9) || b.hand[T] - a.hand[T]);
-  const most = Math.max(...D.cards.map((c) => c.hand[T]));
+  $('cards-head').replaceChildren(el('th', { textContent: 'Card' }), el('th', { textContent: 'Jobs' }), ...COLS.map(([k, t]) => el('th', {}, el('button', { textContent: t, 'aria-pressed': k === sort, onclick: () => { sort = k; cards(); } }))));
+  /* (what wins the game later has no power of its own here: it comes last in that order) */
+  const val = (c) => sort === 'power' && c.closes ? -1 : c[sort];
+  const list = D.cards.filter((c) => inRole(c) && c.role !== 'star').sort((a, b) => Math.round(val(b)) - Math.round(val(a)) || b.power + b.flex + b.opener - a.power - a.flex - a.opener);
   const show = open ? list : list.slice(0, 15);
   $('cards').replaceChildren(...show.flatMap((c) => {
     const more = el('tr', { class: 'more', hidden: true }, el('td', { colspan: 5 }));
-    const tr = el('tr', { class: 'row' }, el('td', {}, el('div', { class: 'name', textContent: c.name }), el('div', { class: `mini${c.hand[T] < 0 ? ' less' : ''}`, style: `width:${Math.min(100, 100 * Math.abs(c.hand[T]) / most)}%` })), el('td', { class: 'num pts', textContent: c.points[T] }), el('td', { class: 'num', textContent: pp(c.hand[T]) }), el('td', { class: 'num', textContent: pp(c.slot[T]) }), el('td', { class: 'num', textContent: c.share ? pp(c.share[T]) : '–' }));
-    tr.onclick = () => { more.hidden = !more.hidden; more.firstChild.textContent = about(c); };
+    const tr = el('tr', { class: 'row' }, el('td', {}, el('div', { class: 'name', textContent: c.name })), el('td', {}, glyph(c)), el('td', { class: 'num pts', textContent: c.closes ? 'W' : ten(c.power) }), el('td', { class: 'num pts', textContent: ten(c.flex) }), el('td', { class: 'num pts', textContent: ten(c.opener) }));
+    tr.onclick = () => { more.hidden = !more.hidden; more.firstChild.replaceChildren(...about(c)); };
     return [tr, more];
   }));
   $('more').hidden = list.length <= 15; $('more').textContent = open ? 'Show fewer' : `Show all ${list.length}`;
@@ -380,15 +461,15 @@ function cards() {
 const about = (c) => {
   const how = c.from === 'nothing' ? 'Does nothing in the first turns here but sit in the hand.' : `Counted as: ${c.how}.`;
   const with_ = D.pairs.filter((p) => p.a === c.name || p.b === c.name), of = (p) => p.a === c.name ? p.b : p.a;
-  const good = with_.filter((p) => p.value[T] > 3 * p.error[T] && p.value[T] > .03).sort((a, b) => b.value[T] - a.value[T]).slice(0, 3).map((p) => `${of(p)} (${pp(p.value[T])})`);
-  const beats = c.beats === undefined ? '' : ` Beats ${pct(c.beats, 0)} of the answers met.`;
-  return `${how}${beats} In hand: ${[0, 1, 2].map((i) => `${pp(c.hand[i])} ${SAID[i]}`).join(', ')} (give or take ${(100 * c.error[T]).toFixed(1)}).${good.length ? ` Goes best with ${good.join(', ')}.` : ''}`;
+  const good = with_.filter((p) => p.value[1] > 2.5 * p.error[1] && p.value[1] > .02).sort((a, b) => b.value[1] - a.value[1]).slice(0, 3).map(of);
+  const said = [`${how}${c.closes ? ' It wins the game later on.' : ''}${c.beats === undefined ? '' : ` Beats ${pct(c.beats, 0)} of the answers met.`}`,
+    `By job: ${JOBS.map(([k, t]) => `${t} ${c.work[k] === null ? 'not counted' : ten(c.work[k])}`).join(', ')}.`,
+    `In your opening hand it adds, in percentage points: ${[0, 1, 2].map((i) => `${pp(c.hand[i])} to a win ${SAID[i]}`).join(', ')}${c.hand[3] === undefined ? '' : `, ${pp(c.hand[3])} to a protected ${D.slow}`} (give or take ${(100 * c.error[1]).toFixed(1)}).${c.long === null ? '' : ` Seen early: ${pp(c.long)} to a win by turn ${D.last}.`}${good.length ? ` Goes best with ${good.join(', ')}.` : ''}`];
+  return said.map((t) => el('p', { style: 'margin:0 0 6px', textContent: t }));
 };
 $('more').onclick = () => { open = !open; cards(); };
-onThrough(cards);
+cards();
 
-/* what there are no runs for isn't shown */
-const without = (id) => $(id).closest('section').remove();
 /* the tree */
 if (!D.tree) without('tree'); else onThrough(() => {
   const F = T === 0 ? D.tree.any : D.tree.one;
@@ -406,7 +487,7 @@ if (!D.tree) without('tree'); else onThrough(() => {
 /* odd lines (each needs words(), further down) */
 function odd() {
   $('odd-say').textContent = D.text.odd;
-  $('odd').replaceChildren(...D.odd.map((x) => el('details', {}, el('summary', {}, el('b', { textContent: x.kind }), el('span', { class: 'small soft', textContent: `${pct(x.share)} of the lines that get there. This hand: ${pct(x.with, 0)}, and ${pct(x.without, 0)} without the trick.` })), el('p', { class: 'small', style: 'margin-top:8px', textContent: `${x.hand.join(', ')}.` }), ...words({ first: x.first, steps: x.steps }))));
+  $('odd').replaceChildren(...D.odd.map((x) => el('details', {}, el('summary', {}, el('b', { textContent: x.kind }), el('span', { class: 'small soft', textContent: `${pct(x.share)} of the lines that get there; ${pp(x.worth[0])} to a hand that has the card. This one: ${pct(x.with, 0)} ${SAID[x.layers]}, and ${pct(x.without, 0)} without the trick.` })), el('p', { class: 'small', style: 'margin-top:8px', textContent: `${x.hand.join(', ')}.` }), ...words({ first: x.first, steps: x.steps }))), nothing());
 }
 
 /* pairs */
@@ -418,9 +499,9 @@ if (!D.pairs.length) without('pairs'); else onThrough(() => {
     $('kinds').replaceChildren(el('table', { class: 'kinds' }, el('thead', {}, el('tr', {}, el('th', {}), ...k.map((n) => el('th', { textContent: KIND[n] })))), el('tbody', {}, ...k.map((n, i) => el('tr', {}, el('th', { textContent: KIND[n] }), ...k.map((_, j) => (j > i ? el('td', {}) : cell(i, j))))))));
   }
   $('pairs-say').textContent = D.text.pairs;
-  const list = (rows, title) => el('div', { style: 'margin-top:14px' }, el('h3', { textContent: title }), el('ul', { class: 'pairs' }, ...rows.map((p) => el('li', {}, el('span', { textContent: `${p.a} and ${p.b}` }), el('b', { class: 'num', textContent: pp(p.value[T]) })))));
+  const list = (rows, title) => !rows.length ? '' : el('div', { style: 'margin-top:14px' }, el('h3', { textContent: title }), el('ul', { class: 'pairs' }, ...rows.map((p) => el('li', {}, el('span', { textContent: `${p.a} and ${p.b}` }), el('b', { class: 'num', textContent: pp(p.value[T]) })))));
   const sure = D.pairs.filter((p) => Math.abs(p.value[T]) > 2.5 * p.error[T]).sort((a, b) => b.value[T] - a.value[T]);
-  $('pairs').replaceChildren(list(sure.slice(0, 10), 'More than the sum'), list(sure.slice(-8).reverse(), 'Less than the sum'));
+  $('pairs').replaceChildren(list(sure.filter((p) => p.value[T] > 0).slice(0, 10), 'More than the sum'), list(sure.filter((p) => p.value[T] < 0).slice(-8).reverse(), 'Less than the sum'));
 });
 
 /* swaps */
@@ -428,12 +509,12 @@ if (!D.swaps) without('swaps'); else onThrough(() => {
   const s = D.swaps[T === 2 ? 'two' : 'one'];
   const box = $('swaps');
   const bar = (v) => { const b = el('div', { class: 'bar' }); layered(b, v); return b; };
-  const cardsOf = (names) => el('ul', {}, ...names.map((c) => [c, row.get(c)?.slot[T === 2 ? 2 : 1] ?? 0]).sort((x, y) => y[1] - x[1]).map(([c, v]) => el('li', {}, el('span', { textContent: c }), el('span', { class: 'num soft', textContent: pp(v) }))));
+  const cardsOf = (names) => el('ul', {}, ...names.map((c) => row.get(c)).sort((x, y) => y.power - x.power).map((c) => el('li', {}, el('span', { textContent: c.name }), el('span', { class: 'num soft', textContent: ten(c.power) }))));
   const line = (t, v) => el('div', { class: 'r' }, el('span', { textContent: t }), bar(v), el('span', { class: 'num', style: 'text-align:right;font-weight:600', textContent: `${pct(v[1], 0)} · ${pct(v[2], 0)}` }));
   box.replaceChildren(el('p', { textContent: s.say }), el('div', { class: 'two' }, line('As it is', s.before), line('Swapped', s.after), el('p', { class: 'small soft', textContent: 'The numbers: through one answer, through two.' })),
     el('div', { class: 'swap' }, el('div', {}, el('h3', { textContent: 'Out' }), cardsOf(s.out)), el('div', {}, el('h3', { textContent: 'In' }), cardsOf(s.in))),
     el('p', { class: 'small', style: 'margin-top:10px', textContent: s.kinds }),
-    el('p', { class: 'small soft', textContent: 'Beside each card, what a slot with it is worth in the list as it is.' }),
+    el('p', { class: 'small soft', textContent: 'Beside each card, its power in the list as it is.' }),
     ...s.notes.map((n) => el('p', { class: 'small soft', style: 'margin-top:10px', textContent: n })));
 });
 
@@ -461,6 +542,36 @@ if (!D.pods) without('heat'); else {
   $('prot').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'Card' }), ...names.map((n) => el('th', { textContent: n })))), el('tbody', {}, ...top.map((p) => el('tr', {}, el('td', { textContent: p.name + (p.in ? '' : ' *') }), ...p.gain.map((g) => el('td', { class: 'num', textContent: pp(g) }))))));
 }
 
+/* how strong hands are, table by table, and how that turns on how fast the others are */
+const worth = (parts, still) => parts.reduceRight((later, p) => p + still * later, 0);
+if (!D.keeps || !D.keeps.rows[0].slow) without('keeps'); else {
+  const K = D.keeps, PACE = ['One in two', 'Three in four', 'Nine in ten'];
+  let pace = 1;
+  $('keeps-say').textContent = D.text.keeps;
+  const draw = () => {
+    [...$('pace').children].forEach((b, i) => b.setAttribute('aria-pressed', i === pace));
+    const rows = K.rows.map((r) => ({ r, win: worth(r.win, K.stills[pace]), slow: worth(r.slow, K.stills[pace]), free: r.free ? worth(r.free, K.stills[pace]) : null, next: [r.onward[pace][1], r.onward[pace][2]] }));
+    /* keep it; only if they don't pay; send it back */
+    const kind = (x, next) => x.slow >= next ? 'k' : x.free !== null && x.free >= next ? 'h' : 'm', SAY = { k: 'keep', h: 'keep if they don’t pay', m: 'mulligan' };
+    $('keeps').replaceChildren(el('thead', {}, el('tr', {}, ...['Table', 'A win', D.slow, 'New seven', 'Six cards'].map((t) => el('th', { textContent: t })))),
+      el('tbody', {}, ...rows.map((x) => el('tr', {}, el('td', { textContent: x.r.name }), el('td', { class: 'num', textContent: of100(x.win) }), el('td', { class: 'num pts', textContent: x.free === null ? of100(x.slow) : `${of100(x.slow)}–${of100(Math.max(x.slow, x.free))}` }),
+        ...x.next.map((n) => el('td', {}, el('b', { class: `num ${kind(x, n)}`, textContent: of100(n), 'aria-label': `${of100(n)}: ${SAY[kind(x, n)]}` })))))));
+    /* what to do with it, on the first seven and on the second */
+    const names = (l) => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`;
+    const at = (k) => {
+      const of = (c) => rows.filter((x) => kind(x, x.next[k]) === c).map((x) => x.r.at), [yes, half, no] = ['k', 'h', 'm'].map(of);
+      if (yes.length === rows.length) return 'keep it at every table';
+      if (no.length === rows.length) return 'send it back at every table';
+      return [yes.length && `keep it against ${names(yes)}`, half.length && `keep it ${half.length === rows.length ? 'only if they don’t pay' : `against ${names(half)} if they don’t pay`}`, no.length && `send it back against ${names(no)}`].filter(Boolean).join('; ');
+    };
+    $('keeps-end').textContent = `On your first seven, when a fresh one is free: ${at(0)}. On the second, when six come next: ${at(1)}.`;
+  };
+  PACE.forEach((t, i) => $('pace').append(el('button', { textContent: t, onclick: () => { pace = i; draw(); } })));
+  draw();
+  $('keeps-half').hidden = K.rows.every((r) => !r.free);
+  $('keeps-draws').textContent = D.text.draws;
+}
+
 if (D.pods?.threats.length) {
   $('threats').hidden = false; $('threats-say').textContent = D.text.threats;
   $('threat').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'Their card' }), el('th', { textContent: 'At the table' }), el('th', { textContent: 'Costs you' }))), el('tbody', {}, ...D.pods.threats.map((t) => el('tr', {}, el('td', { textContent: t.card }), el('td', { class: 'num', textContent: pct(t.met, 0) }), el('td', { class: 'num', textContent: (100 * t.cost).toFixed(1) })))));
@@ -468,7 +579,7 @@ if (D.pods?.threats.length) {
 
 /* other plans */
 if (!D.plans.rows.length) without('plans');
-else { $('plans-say').textContent = D.text.plans; $('plans').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'By turn two' }), el('th', { textContent: 'Random seven' }), el('th', { textContent: 'Mulliganing for {{him}}' }), el('th', { textContent: 'Mulliganing for it' }))), el('tbody', {}, ...D.plans.rows.map((r) => el('tr', {}, el('td', { textContent: r.name }), el('td', { class: 'num', textContent: pct(r.seven, 0) }), el('td', { class: 'num', textContent: pct(r.along, 0) }), el('td', { class: 'num', textContent: pct(r.best, 0) }))))); }
+else { $('plans-say').textContent = D.text.plans; $('plans').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'By turn two' }), el('th', { textContent: 'Random seven' }), el('th', { textContent: 'Mulliganing for a win' }), el('th', { textContent: 'Mulliganing for it' }))), el('tbody', {}, ...D.plans.rows.map((r) => el('tr', {}, el('td', { textContent: r.name }), el('td', { class: 'num', textContent: pct(r.seven, 0) }), el('td', { class: 'num', textContent: pct(r.along, 0) }), el('td', { class: 'num', textContent: pct(r.best, 0) }))))); }
 for (const part of D.text.foot) $('foot').append(el('h3', { textContent: part.title }), el('ul', {}, ...part.points.map((t) => el('li', { textContent: t }))));
 
 /* a hand, worked out here */
@@ -476,7 +587,7 @@ const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const list = D.solver.list, order = [...list.keys()];
 const code = `let e;onmessage=async(m)=>{const q=m.data;if(q.wasm){const r=await WebAssembly.instantiate(q.wasm,{});e=r.instance.exports;new Int32Array(e.memory.buffer).set(q.config,e.config()/4);e.load();postMessage({ready:1});return}
 const a=new Uint8Array(e.memory.buffer,e.args(),256);
-if(q.do==='value'){a.set(q.hand);e.value(7,q.keep,q.draws,q.seed,q.main);const v=[...new Float32Array(e.memory.buffer,e.results(),3)];const k=[...new Uint8Array(e.memory.buffer,e.args()+128,7)].slice(0,q.keep);postMessage({id:q.id,v,kept:q.keep<7?k:q.hand})}
+if(q.do==='value'){a.set(q.hand);e.value(7,q.keep,q.draws,q.seed,q.main);const v=[...new Float32Array(e.memory.buffer,e.results(),q.many)];const k=[...new Uint8Array(e.memory.buffer,e.args()+128,7)].slice(0,q.keep);postMessage({id:q.id,v,kept:q.keep<7?k:q.hand})}
 else{let best=null;for(let t=0;t<q.tries&&!best;t++){const lib=q.library.slice();let s=q.seed+t*7919;for(let i=lib.length-1;i>0;i--){s=(Math.imul(s,1103515245)+12345)>>>0;const j=s%(i+1);[lib[i],lib[j]]=[lib[j],lib[i]]}
 a.set(q.hand);a.set(lib,q.hand.length);const n=e.tell(q.hand.length,lib.length,q.main,q.seed+t,-1);const won=new Float32Array(e.memory.buffer,e.results(),1)[0];if(won>0){const steps=[];for(let i=0;i<n;i++){const d=[];for(let k=0;k<e.told(i,7);k++)d.push(e.told(i,8+k));steps.push([0,1,2,3,4,5,6].map((w)=>e.told(i,w)).concat([d]))}best={steps,first:lib[0],t}}}
 postMessage({id:q.id,told:best})}}`;
@@ -497,7 +608,7 @@ let hand = [], size = 7, step = 0, kept = null, turn = 0;
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function deal(next) { step = next; size = [7, 7, 6, 5, 4][step]; hand = shuffle(order.slice()).slice(0, 7); count(); }
 function drawHand() {
-  $('hand').replaceChildren(...hand.map((c, i) => { const r = row.get(list[c]); return el('li', {}, el('button', { onclick: () => pick(i), 'aria-label': `${list[c]}: change it` }, el('span', { class: `dot ${r.role}` }), el('span', { textContent: list[c], class: kept && !kept.includes(c) ? 'dim' : '' }), el('span', { class: 'num soft', textContent: `${r.points[T]} pt` }))); }));
+  $('hand').replaceChildren(...hand.map((c, i) => { const r = row.get(list[c]); return el('li', {}, el('button', { onclick: () => pick(i), 'aria-label': `${list[c]}: change it` }, el('span', { class: `dot ${r.role}` }), el('span', { textContent: list[c], class: kept && !kept.includes(c) ? 'dim' : '' }), el('span', { class: 'num soft', textContent: ten(r.opener), 'aria-label': `opener ${ten(r.opener)}` }))); }));
   $('mull').disabled = step >= 4;
 }
 async function count() {
@@ -505,33 +616,40 @@ async function count() {
   $('verdict').replaceChildren(el('p', { class: 'soft', textContent: 'Counting…' }));
   const h = hand.slice();
   try {
-    const quick = await ask({ do: 'value', hand: h, keep: size, draws: 2, seed: 7, main: T });
+    const quick = await ask({ do: 'value', hand: h, keep: size, draws: 2, seed: 7, main: 1, many: D.solver.questions });
     if (me !== turn) return;
     kept = size < 7 ? quick.kept : null; drawHand(); say(quick.v);
-    const good = size === 7 ? await ask({ do: 'value', hand: h, keep: size, draws: 10, seed: 11, main: T }) : null;
+    const good = size === 7 ? await ask({ do: 'value', hand: h, keep: size, draws: 10, seed: 11, main: 1, many: D.solver.questions }) : null;
     if (me === turn && good) say(good.v);
   } catch { $('verdict').replaceChildren(el('p', { textContent: 'This browser can’t run the counting here. The numbers above still hold.' })); }
 }
-function say(v) {
-  last = v;
-  const next = P.steps[step + 1], p = hand.map((c) => row.get(list[c]).points[T]).sort((a, b) => b - a).slice(0, size).reduce((n, x) => n + x, 0);
-  const keep = !next || v[T] >= next.from[T];
-  const has = (...roles) => hand.some((c) => roles.includes(row.get(list[c]).role)), lacks = !D.points.able[T] ? '' : !has('land') ? 'no land' : !has('way', 'tutor') ? 'no way to {{him}} and no tutor' : '';
-  const bar = el('div', { class: 'bar' }); layered(bar, v);
-  $('verdict').replaceChildren(el('div', { class: 'line', textContent: next ? (keep ? `Keep: ${pct(v[T], 0)} ${SAID[T]}. The next hand is worth ${pct(next.from[T], 0)}.` : `Send it back: ${pct(v[T], 0)} ${SAID[T]}, and the next hand is worth ${pct(next.from[T], 0)}.`) : `${pct(v[T], 0)} ${SAID[T]}. Four cards are kept.` }), bar, el('div', { class: 'small soft', textContent: `${[0, 1, 2].map((i) => `${pct(v[i], 0)} ${SAID[i]}`).join(', ')}. ${p} points${next ? (lacks ? `, but ${lacks}` : `; the rule of thumb keeps ${D.points.keep[T][step]} or more`) : ''}.` }));
+/* what a hand comes to at each table (strength.ts), and the next one */
+function strengths(v, mine) {
+  const x = [1, v[0], v[1], v[2], v[3] ?? 0, mine.reduce((n, c) => n + D.strength.beyond[c], 0), 7 - mine.length];
+  return D.strength.tables.map((t, i) => ({ name: D.keeps.rows[i].name, strong: worth(t.told.parts.map((p) => Math.max(0, p.reduce((n, b, k) => n + b * x[k], 0))), D.keeps.stills[1]), next: t.onward[1][step + 1] }));
 }
-let last = null;
-draws.push(() => { if (hand.length) { if (size < 7) count(); else { drawHand(); if (last) say(last); } } });
+function say(v) {
+  const mine = kept ?? hand, slow = D.slow ? v[3] : 0, sum = mine.map((c) => opener(row.get(list[c]))).reduce((n, x) => n + x, 0), last = step === 4;
+  const at = D.strength ? strengths(v, mine) : null, next = at ? at[0].next : P.steps[step + 1]?.from[1], strong = at ? at[0].strong : v[1];
+  /* the same lines as in the counts */
+  const sort = v[1] >= .5 ? 'A win' : last ? 'Four cards are kept' : strong >= next ? 'Good enough to keep' : 'Mulligan', new_ = step === 0 ? 'a new seven' : `${['', 'six', 'five', 'four'][step]} cards`;
+  const why = v[1] >= .5 ? `${pct(v[1], 0)} for a protected one by turn two.` : !at ? `${pct(v[1], 0)} for a protected win by turn two.` : last ? `strength ${of100(strong)}.` : `strength ${of100(strong)}; ${new_} would come to ${of100(next)}.`;
+  const bar = el('div', { class: 'bar' }); layered(bar, v);
+  const keep = D.rule ? ` Its openers add up to ${pts(sum)}${last ? '' : ` (keep ${D.rule.keep[step]} or more)`}.` : '';
+  $('verdict').replaceChildren(el('div', { class: 'line', textContent: `${sort}: ${why}` }), bar, el('div', { class: 'small soft', textContent: `A win by turn two: ${[0, 1, 2].map((i) => `${pct(v[i], 0)} ${SAID[i]}`).join(', ')}.${D.slow ? ` A protected ${D.slow}: ${pct(slow, 0)}.` : ''}${v[1] >= .5 && at ? ` Strength ${of100(strong)}.` : ''}${keep}` }));
+  if (at && !last) $('verdict').append(el('details', { class: 'each', open: each, ontoggle: (e) => { each = e.target.open; } }, el('summary', { textContent: 'Table by table' }), el('table', { class: 'tight keeps' }, el('tbody', {}, ...at.map((t) => el('tr', {}, el('td', { textContent: t.name }), el('td', { class: 'num', textContent: `${of100(t.strong)} against ${of100(t.next)}` }), el('td', {}, el('b', { class: t.strong >= t.next || v[1] >= .5 ? 'k' : 'm', textContent: t.strong >= t.next || v[1] >= .5 ? 'Keep' : 'Mulligan' }))))))));
+}
+let each = false;
 $('deal').onclick = () => deal(0);
 $('mull').onclick = () => deal(Math.min(4, step + 1));
 const COLOR = ['blue', 'black', 'red'];
 $('how').onclick = async () => {
   const mine = kept ?? hand, me = turn;
   $('verdict').append(el('p', { class: 'soft', id: 'tell', textContent: 'Looking for a draw it works with…' }));
-  const r = await ask({ do: 'tell', hand: mine.slice(), library: order.filter((c) => !hand.includes(c)), main: T, tries: 40, seed: Math.floor(Math.random() * 1e6) });
+  const r = await ask({ do: 'tell', hand: mine.slice(), library: order.filter((c) => !hand.includes(c)), main: Math.max(1, T), tries: 40, seed: Math.floor(Math.random() * 1e6) });
   if (me !== turn) return;
   $('tell')?.remove(); document.querySelector('.told')?.remove();
-  $('verdict').append(el('div', { class: 'told' }, ...(r.told ? words(r.told) : [el('p', { textContent: 'Not in forty shuffles.' })])));
+  $('verdict').append(el('div', { class: 'told' }, ...(r.told ? [...words(r.told), nothing()] : [el('p', { textContent: 'Not in forty shuffles.' })])));
 };
 function words(t) {
   const n = (c) => list[c] ?? '', blocks = [], CH = ['', 'draws', 'draws', 'exiles', 'draws', 'then discards', 'takes', ''];
@@ -545,15 +663,19 @@ function words(t) {
     const line = op === 1 ? `Play ${n(a)}.` : op === 4 ? `Cast ${n(b)} and answer it yourself with ${n(a)}.` : op === 11 ? `Cast ${n(b)} and Daze it, taking ${n(c)} back to play again.` : op === 5 ? `Equip Paradise Mantle to ${D.me}.` : op === 6 ? 'Use Wishclaw Talisman.' : op === 7 ? `Crack Lion’s Eye Diamond for ${COLOR[a]}.` : op === 8 ? `Cast ${D.me} again.` : op === 12 ? `${n(a)} returns ${b} tapped rock${b > 1 ? 's' : ''} to play again.` : op === 3 ? `Use ${n(a)}.` : op === 2 ? `Cast ${n(a)}${b < 200 ? (D.solver.beseech.includes(a) ? `, and with it ${n(b)}` : ch === 5 ? `, finding ${n(b)}` : `, exiling or discarding ${n(b)}`) : ''}${c ? `, cracking Lion’s Eye Diamond for ${COLOR[c - 1]} in response` : ''}${ch && ch < 7 && got ? ` (${CH[ch]} ${got})` : top.includes(a) ? ' (it goes on top)' : ''}.` : '';
     if (line) ol.append(el('li', { textContent: line }));
     if (op === 9 || op === 10) { no++; const up = op === 10 ? `In the upkeep, cast ${n(a)}. ` : ''; open_(`${no === 2 ? 'Turn two' : `Turn ${no}`}. ${up}${got ? `You draw ${got}.` : 'You draw what you put on top.'}`); }
-    if (goal > 0) { const with_ = D.solver.protections.filter((_, i) => set >>> i & 1); ol.append(el('li', { style: 'font-weight:600', textContent: `${D.him}.${with_.length ? ` Still in hand to protect it: ${with_.join(', ')}.` : ''}` })); }
+    if (goal > 0) { const with_ = D.solver.protections.filter((_, i) => set >>> i & 1); ol.append(el('li', { style: 'font-weight:600', textContent: `${D.solver.goals[goal] ? `${D.solver.goals[goal]} resolves` : D.him}.${with_.length ? ` Still in hand to protect it: ${with_.join(', ')}.` : ''}` })); }
   }
-  return [...blocks, el('p', { class: 'small soft', style: 'margin:10px 0 0', textContent: `${D.free ? `${D.me} and artifacts` : 'Artifacts'} that cost nothing are cast as soon as they can be.` })];
+  return blocks;
 }
+const nothing = () => el('p', { class: 'small soft', style: 'margin:10px 0 0', textContent: `${D.free ? `${D.me} and artifacts` : 'Artifacts'} that cost nothing are cast as soon as they can be.` });
 if (D.odd.length) odd(); else without('odd');
 /* choosing a card */
 let at = 0;
 function pick(i) { at = i; $('find').value = ''; found(); $('pick').showModal(); $('find').focus(); }
-function found() { const q = $('find').value.toLowerCase(); $('found').replaceChildren(...order.filter((c) => !hand.includes(c) && list[c].toLowerCase().includes(q)).sort((a, b) => list[a].localeCompare(list[b])).map((c) => el('li', {}, el('button', { type: 'button', onclick: () => { hand[at] = c; $('pick').close(); count(); } }, el('span', { textContent: list[c] }), el('span', { class: 'soft num', textContent: `${row.get(list[c]).points[T]} pt` }))))); }
+function found() {
+  const q = $('find').value.toLowerCase(), fit = order.filter((c) => !hand.includes(c) && list[c].toLowerCase().includes(q)).sort((a, b) => list[a].localeCompare(list[b]));
+  $('found').replaceChildren(...(fit.length ? fit.map((c) => el('li', {}, el('button', { type: 'button', onclick: () => { hand[at] = c; $('pick').close(); count(); } }, el('span', { textContent: list[c] }), el('span', { class: 'soft num', textContent: ten(row.get(list[c]).opener) })))) : [el('li', { class: 'none soft', textContent: 'No card of the list has that in its name, or it is in the hand already.' })]));
+}
 $('find').oninput = found;
 $('pick').onclick = (x) => { if (x.target === $('pick')) $('pick').close(); };
 /* a hand that shows what this is about, to begin with */

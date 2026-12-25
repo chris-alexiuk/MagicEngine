@@ -41,6 +41,11 @@
       "label": "The One Ring"
     }
   ],
+  "wins": [
+    "Necropotence",
+    "Ad Nauseam"
+  ],
+  "slow": "Rhystic Study",
   "keep": [
     "Griselbrand",
     "Underworld Breach",
@@ -50,6 +55,7 @@
     "Borne Upon a Wind",
     "Burnt Offering",
     "Final Fortune",
+    "Praetor's Grasp",
     "Necropotence",
     "Rhystic Study",
     "Mystic Remora"
@@ -232,7 +238,7 @@
     "Wheel of Fortune"
   ],
   "byline": "Sam Black’s Poly Rog Si list of 22 December 2026: Rograkh, Silas Renn, and every way to put Griselbrand onto the battlefield early.",
-  "about": "How often one Commander deck, Rograkh and Silas Renn with Griselbrand, has him on the battlefield by the end of turn two: from seven cards down to four, and through one or two answers. Deal or build an opening hand and its chance is worked out on the page. Points for every card, a better list, odds by table and seat, and the lines that get there. A deep red page with a grid of a hundred small cards; also a mulligan calculator, hand odds, a goldfish study of turbo Griselbrand.",
+  "about": "How often one Commander deck, Rograkh and Silas Renn with Griselbrand, has a win by the end of turn two: Griselbrand on the battlefield, or Necropotence. From seven cards down to four, and through one or two answers. Which hands to keep and how strong they are at each kind of table; three scores for every card; a better list; the lines that get there. Deal or build an opening hand and it is worked out on the page. A deep red page with a grid of a hundred small cards; also a mulligan calculator, hand odds, a goldfish study of turbo Griselbrand, Rhystic Study keeps.",
   "show": [
     "Transmogrify",
     "Jeska's Will",
@@ -249,15 +255,19 @@
     "his": "his"
   },
   "swapNotes": [
-    "Never cut here: the cards that win once he is there (Underworld Breach, Brain Freeze, Lion's Eye Diamond, Aetherflux Reservoir, Borne Upon a Wind, Burnt Offering, Final Fortune) and the other plans (Necropotence, Rhystic Study, Mystic Remora).",
+    "The price: what goes out is mostly answers for other players’ turns.",
+    "Never cut here: the cards that close the game (Underworld Breach, Brain Freeze, Lion’s Eye Diamond, Aetherflux Reservoir, Borne Upon a Wind, Burnt Offering, Final Fortune, Praetor’s Grasp) and the other plans (Necropotence, Rhystic Study, Mystic Remora).",
     "Never brought in: Scheming Symmetry would rank among the best, but an opponent tutors too; Windfall, Timetwister and Wheel of Fortune fill three other hands."
   ],
   "leaves": [
+    "Casting Griselbrand for all eight mana isn’t counted as a way.",
     "Opponents answer the key spell, not a tutor or a ritual on the way to it.",
+    "Opponents use Pact of Negation like any other answer, though paying for it usually costs them the game.",
     "Cards that only slow you down (Deafening Silence, Drannith Magistrate, Collector Ouphe) aren’t counted. By your second turn one is out at about 2 tables in 100.",
     "An extra turn from Final Fortune is your third turn, so it doesn’t count."
   ],
   "checks": [
-    "The search is cut short where that hardly matters. On 400 hands counted without any limit it was off by a tenth of a point."
+    "So were 2,501 lines of the two better lists, with the cards they bring in: all went through too.",
+    "The search is cut short where that hardly matters. On 400 hands counted without any limit it was off by a tenth of a percentage point."
   ]
 }

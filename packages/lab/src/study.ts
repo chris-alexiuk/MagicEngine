@@ -1,5 +1,5 @@
 import type { CardDef } from '@mtg/schema';
-import { FILTERS, FLAG, KINDS, PROTECT, Reader, TYPE, total, type Cost, type Sheet } from './sheets.js';
+import { FILTERS, FLAG, KINDS, PROTECT, Reader, TYPE, total, type Cost, type Feed, type Sheet } from './sheets.js';
 
 /**
  * A question about a deck: which card is it all about, by which turn, what else would do, and against whom. Everything the
@@ -17,6 +17,10 @@ export interface Study {
   turns: number;
   /** Other things worth doing by then, if that doesn't come off: a card, and what it is called in the results. */
   backups?: Backup[];
+  /** Which of the backups are as good as the star: with one of these, too, the game is as good as won (labels). */
+  wins?: string[];
+  /** A plan for a longer game (a label): a hand that has it by then with a spell to protect it is good enough to keep. */
+  slow?: string;
   /** Cards no swap may take out: what wins once the star is at work. */
   keep?: string[];
   /** Cards a swap may bring in. */
@@ -54,13 +58,13 @@ export interface Objective {
   /** Which pod it is played against (pods.ts), instead of counting layers. */
   table?: number;
   weight?: number;
+  /** For questions that go on past turn two: how often, each round after it, the game still goes on (nobody else has won). */
+  still?: number;
 }
 
 export interface Settings {
   /** Cards in the fullest opposing hand as Jeska's Will resolves. */
   jeska: number;
-  /** Cards that Mystic Remora or Rhystic Study, played on turn one, bring by turn two. */
-  feed: number;
   necroCards: number;
   /** How many ways a draw, Jeska's Will's three cards, a wheel, Necropotence are tried; and from how many positions a chance card. */
   samples: { draw: number; exile: number; wheel: number; necro: number; places: number };
@@ -74,7 +78,7 @@ export interface Settings {
   /** Whether you may counter your own spells for what that brings (Daze, An Offer You Can't Refuse, Swan Song) or bounce your own rocks (Chain of Vapor). */
   tricks: boolean;
 }
-export const SETTINGS: Settings = { jeska: 6, feed: 0, necroCards: 18, samples: { draw: 6, exile: 6, wheel: 6, necro: 4, places: 2 }, soft: 100_000, budget: 1_500_000, picks: 10, onePart: false, tricks: true };
+export const SETTINGS: Settings = { jeska: 6, necroCards: 18, samples: { draw: 6, exile: 6, wheel: 6, necro: 4, places: 2 }, soft: 100_000, budget: 1_500_000, picks: 10, onePart: false, tricks: true };
 
 /** For each goal and each protection, whether it is a full answer on its own (the matrix the engine makes: pods.ts). */
 export type Covers = (goal: string, protection: string) => boolean;
@@ -86,6 +90,10 @@ export interface Tables {
 
 /** By seat, on one's first turn and on later ones: how often opponents' lands could make each of the deck's colours (Exotic Orchard, Fellwar Stone). */
 export type Lands = readonly (readonly (readonly number[])[])[];
+
+/** What opponents' spells bring a card like Rhystic Study or Mystic Remora between one turn of yours and the next: by turn (from 1), so many cards in each of CASES cases, from few to many. */
+export type Feeds = (feed: Feed) => readonly (readonly number[])[];
+export const CASES = 6, TURNS = 7;
 
 /** A card that does nothing at all: what a slot is worth is measured against it. */
 export const BLANK = 'nothing';
@@ -115,6 +123,8 @@ export class Model {
   /** The cards that protect, by number. */
   readonly protections: string[] = [];
   readonly star: number;
+  /** The ways there are to draw off what others cast. */
+  readonly feeds: Feed[] = [];
   private readonly cls: number[];
 
   constructor(readonly study: Study, private readonly find: (name: string) => CardDef | undefined, readonly objectives: Objective[], readonly settings: Settings = SETTINGS, found: Found = {}) {
@@ -152,6 +162,8 @@ export class Model {
     }
     for (const s of this.sheets) if (s.protect && !this.protections.includes(s.name)) this.protections.push(s.name);
     if (this.protections.length > 32) throw new Error('more than thirty-two cards that protect');
+    for (const { feed } of this.sheets) if (feed && !this.feeds.some((f) => f.creatures === feed.creatures && f.tax === feed.tax)) this.feeds.push(feed);
+    if (this.feeds.length > 2) throw new Error('more than two ways to draw off what others cast (NFED in solver.c)');
     // Cards that play the same are one kind of card: what is found out for one holds for the other.
     const kinds = new Map<string, number>();
     this.cls = this.sheets.map((s, i) => {
@@ -187,16 +199,17 @@ export class Model {
   }
 
   /** The numbers the solver reads (load() in solver.c). */
-  config(covers: Covers, tables: Tables = { entries: [] }, lands?: Lands): Int32Array {
+  config(covers: Covers, tables: Tables = { entries: [] }, lands?: Lands, /** From each seat. */ feeds?: readonly Feeds[]): Int32Array {
     const set = this.settings;
     const out: number[] = [];
     const n = this.colors.length;
     const pips = (c: Cost) => [c.generic, ...c.pips, ...new Array<number>(3 - n).fill(0)];
     const head = new Array<number>(32).fill(0);
     // (A star that is cast needs no looking after in the library, the graveyard or the hand: for that part, there is none.)
-    [this.sheets.length, this.sheets[this.star]!.types & TYPE.Creature ? this.star : this.sheets.length, this.commanders.length, this.study.turns, set.jeska, 1, 0, set.feed, set.necroCards, 0, 0, 0, set.samples.draw, set.samples.exile, set.samples.wheel, set.samples.necro, set.samples.places, set.budget, this.objectives.length, Math.max(...this.cls) + 1, set.soft, set.picks, set.onePart ? 1 : 0].forEach((v, i) => (head[i] = v));
+    [this.sheets.length, this.sheets[this.star]!.types & TYPE.Creature ? this.star : this.sheets.length, this.commanders.length, Math.max(this.study.turns, ...this.objectives.map((o) => o.lastTurn)), set.jeska, 1, 0, 0, set.necroCards, 0, 0, 0, set.samples.draw, set.samples.exile, set.samples.wheel, set.samples.necro, set.samples.places, set.budget, this.objectives.length, Math.max(...this.cls) + 1, set.soft, set.picks, set.onePart ? 1 : 0].forEach((v, i) => (head[i] = v));
     out.push(...head);
     for (let seat = 0; seat < 4; seat++) for (const turn of [0, 1]) for (let c = 0; c < 3; c++) out.push(Math.round(1000 * (lands?.[seat]?.[turn]?.[c] ?? (turn || seat ? 1 : 0))));
+    for (let seat = 0; seat < 4; seat++) for (let k = 0; k < 2; k++) { const by = this.feeds[k] && feeds?.[seat]?.(this.feeds[k]!); for (let t = 0; t < TURNS; t++) for (let i = 0; i < CASES; i++) out.push(by?.[t]?.[i] ?? 0); }
     const second = this.sheets.some((s) => s.flags & FLAG.two);
     for (let i = 0; i < 2; i++) {
       const c = this.commanders[i];
@@ -204,7 +217,7 @@ export class Model {
       if (c) [...pips(c.cost), c.colors, i === 0 || second ? 1 : 0, c.mv, c.types === TYPE.Creature ? 1 : 0].forEach((v, k) => (row[k] = v));
       out.push(...row);
     }
-    for (const o of this.objectives) out.push(this.goalBits(o), o.lastTurn, o.layers, o.table ?? -1, Math.round((o.weight ?? 1) * 1000), 0);
+    for (const o of this.objectives) out.push(this.goalBits(o), o.lastTurn, o.layers, o.table ?? -1, Math.round((o.weight ?? 1) * 1000), o.still === undefined ? 0 : Math.max(1, Math.round(1000 * o.still)));
     for (let g = 0; g < 32; g++) out.push(this.goals[g] ? this.protections.reduce((m, p, i) => (covers(this.goals[g]!, p) ? m | (1 << i) : m), 0) : 0);
     this.sheets.forEach((s, i) => {
       const row = new Array<number>(FIELDS).fill(0);
@@ -216,7 +229,7 @@ export class Model {
       pips(s.protectCost.pips.length ? s.protectCost : { generic: s.protectCost.generic, pips: new Array<number>(n).fill(0) }).forEach((v, k) => (row[21 + k] = v));
       row[27] = s.goal ? this.goalNumber(s.goal) : 0;
       row[28] = this.cls[i]!;
-      row[29] = s.sub; row[30] = s.seek; row[31] = s.trick; row[32] = this.gain(s); row[33] = s.useful ? 1 : 0; row[34] = s.blue ? 1 : 0;
+      row[29] = s.sub; row[30] = s.seek; row[31] = s.trick; row[32] = this.gain(s); row[33] = s.useful ? 1 : 0; row[34] = s.blue ? 1 : 0; row[36] = s.feed ? this.feeds.findIndex((f) => f.creatures === s.feed!.creatures && f.tax === s.feed!.tax) + 1 : 0;
       row[35] = this.found(s);
       out.push(...row);
     });

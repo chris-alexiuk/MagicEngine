@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Model, SETTINGS, policy, policyApart, policyBy, policyGiven, settled, traded, weights, Seatmate, answersOf, sit, shapley, together, type Field, type Runs } from '../src/index.js';
+import { Model, Reader, SETTINGS, beyond, longWorth, policy, policyApart, policyBy, policyGiven, rowsOf, scores, settled, table, tier, tiers, told, features, traded, weights, worth, Seatmate, answersOf, fed, sit, together, type Field, type Known, type Long, type Runs } from '../src/index.js';
 import { dice } from '@mtg/sim';
 import { find, prepared, study } from './cards.js';
 
@@ -33,16 +33,77 @@ describe('mulligans', () => {
   });
 });
 
-describe('fair shares', () => {
-  it('add up to the whole; what only works together is split evenly', () => {
-    // The hand works with cards 0 and 1 together, or card 2 alone half the time.
+describe('cards together', () => {
+  it('two that only work with each other are worth more together; one that does without them, less', () => {
+    // The hand works with cards 0 and 1 together, or with card 2 half the time.
     const worth = (m: number): number => Math.max((m & 3) === 3 ? 1 : 0, m & 4 ? 0.5 : 0);
-    const s = shapley(worth);
-    expect(s.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
-    expect(s[0]).toBeCloseTo(s[1]!);
-    expect(s[5]).toBeCloseTo(0);
     expect(together(worth, 0, 1)).toBeGreaterThan(0.5);
     expect(together(worth, 0, 2)).toBeLessThan(0);
+    expect(together(worth, 0, 5)).toBeCloseTo(0);
+  });
+});
+
+describe('three numbers for a card', () => {
+  const none = { fast: 0, one: 0, two: 0, long: 0, keep: 0, opener: 0 };
+  it('power is the best job, flexibility the average of all; the best card at a job is a 10', () => {
+    const all = new Map([['ritual', { ...none, fast: 0.2, one: 0.1, long: 0.05, opener: 0.06 }], ['counter', { ...none, one: 0.05, two: 0.04, long: 0.1, keep: 0.05, opener: 0.03 }], ['idle', none], ['worse', { ...none, one: -0.05, opener: -0.03 }]]);
+    const s = scores(all, [...all.keys()]);
+    expect(s.get('ritual')).toMatchObject({ power: 10, opener: 10, work: { fast: 10, protected: 5, long: 5, keep: 0 } });
+    expect(s.get('ritual')!.flex).toBeCloseTo(5);
+    expect(s.get('counter')).toMatchObject({ power: 10, opener: 5, work: { fast: 0, protected: 7.5, long: 10, keep: 10 } });
+    expect(s.get('idle')).toMatchObject({ power: 0, flex: 0, opener: 0 });
+    expect(s.get('worse')).toMatchObject({ power: 0, opener: -5 });
+  });
+  it('the slow plan’s own card doesn’t set the scale for the others; a job that wasn’t measured is left out', () => {
+    const all = new Map([['study', { ...none, keep: 0.5 }], ['island', { ...none, keep: 0.05 }], ['new', { ...none, fast: 0.1, long: null }]]);
+    const s = scores(all, ['study', 'island'], ['study']);
+    expect([s.get('study')!.work.keep, s.get('island')!.work.keep]).toEqual([10, 10]);
+    expect(s.get('new')!.flex).toBeCloseTo(10 / 3); // of three jobs
+  });
+  it('what each card is worth in the longer game is found from what the hands with it came to', () => {
+    const sheets = ['Dark Ritual', 'Firestorm', 'Underworld Breach', 'City of Brass', 'Mana Confluence'].map((n) => new Reader(['U', 'B', 'R']).read(find(n)!));
+    // Each hand two of the five: a ritual brings 0.4, a land of any colour 0.1 and 0.3 (the same card to play), the others nothing.
+    const cards = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]], worth = [0.4, 0, 0, 0.1, 0.3];
+    const w = longWorth({ ids: [], cards, kept: [], values: [] }, { ids: cards.map((_, i) => 100 + i), by: cards.map((c) => [0, 0, 0, worth[c[0]!]! + worth[c[1]!]!]), fed: [], drawn: cards.map(() => []) }, 100, sheets);
+    expect(w.map((x) => Math.round(100 * x) + 0)).toEqual([40, 0, 0, 20, 20]);
+  });
+});
+
+describe('how strong a hand is', () => {
+  // Three sorts of hands, as many of each: a win that comes off on turn two; one with the slow plan, three times in four on turn four; one that never gets there.
+  const sorts = [[0.9, 0.9, 0, 0], [0, 0, 0, 0.9], [0, 0, 0, 0]], came = [[0, 1, 0, 0, 0, 0], [0, 0, 0, 0.75, 0, 0], [0, 0, 0, 0, 0, 0]];
+  const known = (size: number): Known & { size: number; count: number } => ({ size, count: 30, ids: ['any', 'one', 'two', 'keep'], cards: Array.from({ length: 30 }, (_, i) => [i % 3, 3 + (i % 2)]), kept: [], values: Array.from({ length: 30 }, (_, i) => sorts[i % 3]!) });
+  const played: Long = { ids: Array.from({ length: 30 }, (_, i) => i), by: Array.from({ length: 30 }, (_, i) => came[i % 3]!), fed: [], drawn: [] };
+  const dealt = [7, 6, 5, 4].flatMap((size) => rowsOf({ known: known(size), played, size })), nothing = [0, 0, 0, 0, 0], t = table(dealt, [], nothing, [0.5, 1]);
+  it('a win on a later turn counts for less the likelier somebody else has won by then', () => {
+    expect(worth([0.5, 0, 0.4], 1)).toBeCloseTo(0.9);
+    expect(worth([0.5, 0, 0.4], 0.5)).toBeCloseTo(0.6);
+    expect(told(t.told, features(sorts[0]!, 0, 7), 0.5)).toBeCloseTo(1);
+    expect(told(t.told, features(sorts[1]!, 0, 7), 0.5)).toBeCloseTo(0.1875); // three rounds in two halves
+  });
+  it('the slow hand is kept where the game is slow enough, and goes back where it isn’t', () => {
+    // Sure that the game goes on: of five cards the slow hand is kept, as four are worth less than its 0.75; of six it isn't, as five are worth more.
+    const four = 1.75 / 3, five = (1.75 + four) / 3, six = (1 + 2 * five) / 3;
+    expect(t.onward[1]!.slice(2).map((x) => x.toFixed(4))).toEqual([six, five, four].map((x) => x.toFixed(4)));
+    // One round in two: it is worth 0.1875, less than any next hand.
+    const last = 1.1875 / 3;
+    expect(t.onward[0]![3]).toBeCloseTo((1 + 2 * last) / 3);
+    expect([t.slow, t.hands.slow]).toEqual([[0, 0, 0, 0, 0], 0]); // (none were looked for)
+  });
+  it('a win if that is likelier than not, good enough if it is stronger than the next hand', () => {
+    expect([tier(0.6, 0.1, 0.4), tier(0.4, 0.5, 0.4), tier(0.4, 0.3, 0.4)]).toEqual(['win', 'keep', 'back']);
+    const x = tiers([7, 6, 5, 4].map(known), nothing, t.told, t.onward[1]!, 1);
+    expect(x.steps[0]!.share).toEqual({ win: 1 / 3, keep: 0, back: 2 / 3 });
+    expect(x.steps[3]).toMatchObject({ size: 5, share: { win: 1 / 3, keep: 1 / 3, back: 1 / 3 }, slow: 1 });
+    expect(x.end.win + x.end.keep + x.end.back).toBeCloseTo(1);
+    expect(x.end.back).toBeCloseTo((2 / 3) ** 3 * (1 / 3) * (2 / 3)); // (four cards are a win or nothing)
+  });
+  it('what a card brings besides is told apart from what the hand can do by turn two', () => {
+    // The same hands; those with card 4 come off a tenth more often on turn two than those with card 3.
+    const more = { ...played, by: played.by.map((b, i) => b.map((x, k) => x + (k === 1 ? 0.1 * (i % 2) : 0))) };
+    const w = beyond([7, 6, 5, 4].flatMap((size) => rowsOf({ known: known(size), played: more, size })), 5);
+    expect(w[4]! - w[3]!).toBeGreaterThan(0.05);
+    expect(w[4]! - w[3]!).toBeLessThan(0.1); // (drawn towards nothing: there are few hands)
   });
 });
 
@@ -67,6 +128,24 @@ describe('opponents', () => {
     expect(one.names.has('Fierce Guardianship')).toBe(true);
     expect(one.names.has('Mindbreak Trap')).toBe(false);
     expect(met(1, true).names.has('Mindbreak Trap')).toBe(true);
+  });
+});
+
+describe('what others cast into a Rhystic Study', () => {
+  const mirror: Field = { name: 'mirror', commanders: study.commanders, main: Object.fromEntries(study.main.map((n) => [n, 1])), entries: 1 };
+  const mates = new Map([['mirror', new Seatmate(mirror, find, prepared)]]), pod = { name: 'mirror', from: [[mirror], [mirror], [mirror]] };
+  const at = (seat: number, creatures: boolean, tax: number) => fed(pod, seat, mates, prepared, { creatures, tax }, { samples: 400, hold: 0.5, seed: 'fed' });
+  it('it draws less if they pay, a Mystic Remora only for what isn’t a creature', () => {
+    const study_ = at(1, true, 1), remora = at(1, false, 4);
+    expect(study_.mean[2]).toBeGreaterThan(0.5);
+    expect(study_.mean[2]).toBeLessThan(study_.most[2]!);
+    expect(remora.most[2]).toBeLessThan(study_.most[2]!);
+    expect(study_.cases[2]).toHaveLength(6);
+    expect([...study_.cases[2]!].sort((a, b) => a - b)).toEqual(study_.cases[2]);
+  });
+  it('the first player’s first turn is followed by three first turns; the last player’s by three second ones', () => {
+    // Rograkh and the free artifacts are cast on turn one.
+    expect(at(0, true, 1).spells[1]).toBeGreaterThan(at(3, true, 1).spells[1]! + 1);
   });
 });
 

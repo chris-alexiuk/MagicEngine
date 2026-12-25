@@ -3,13 +3,15 @@
  *
  *   solver CONFIG hands   FIRST COUNT SIZE DRAWS MAIN SEAT PCRE FORCE SALT   what random hands are worth, over all draws and over half
  *   solver CONFIG subsets FIRST COUNT DRAWS SEAT PCRE FORCE              what each part of a seven-card hand is worth
- *   solver CONFIG games   FIRST COUNT OBJECTIVE SEAT PCRE FORCE          games played out, move by move
+ *   solver CONFIG games   FIRST COUNT OBJECTIVE SEAT PCRE FORCE SALT     games played out, move by move
+ *   solver CONFIG on      FILE OBJECTIVE FIRST SEAT PCRE TIMES LAST      hands of a file played on to turn LAST, each with TIMES libraries (playOn)
+ *   solver CONFIG online  FILE OBJECTIVE FIRST SEAT PCRE TIMES LAST      the same, those that came off told move by move, as games are
  *   solver CONFIG value   CARD CARD …                                    what these places of the deck are worth as a hand (every first draw)
  *
  * Hand number i is always the same places of the deck, whatever cards are in them: two lists that differ by a card differ only
  * where that card matters. SEAT is 0-3, or -1 for each in turn. PCRE: how often in a thousand an opponent has a creature by the
  * second turn. FORCE: a place of the deck that is in every hand, or -1; with another one, that place + 1000 * (the other + 1).
- * SALT: another number, other draws for the same hands.
+ * SALT: another number, other draws for the same hands. Games with one are all of hand FIRST, each with the library in another order.
  */
 #include "solver.c"
 #include <stdio.h>
@@ -29,6 +31,19 @@ static void shuffled(int i, int force) {
   for (int k = from; k < NC - 1; k++) {
     int j = k + below(NC - k);
     u8 x = deck[k]; deck[k] = deck[j]; deck[j] = x;
+  }
+}
+/* the same hand, the library in another order */
+static void again(int salt) {
+  rng = mix(rng ^ (u64)salt * 0x9e3779b97f4a7c15ull);
+  for (int k = 7; k < NC - 1; k++) { int j = k + below(NC - k); u8 x = deck[k]; deck[k] = deck[j]; deck[j] = x; }
+}
+static void lines(int n) {
+  for (int k = 0; k < n; k++) {
+    const Told *t = &TOLD[k];
+    printf("  %d %d %d %d %d %u %d", t->m.op, t->m.a, t->m.b, t->m.c, t->goal, t->set, t->chance);
+    for (int d = 0; d < t->nd; d++) printf(" %d", t->drew[d]);
+    printf("\n");
   }
 }
 static void table(int i, int seat, int pcre) { opponents(seat < 0 ? i & 3 : seat, i, pcre); }
@@ -75,6 +90,47 @@ int main(int argc, char **argv) {
       }
       Set z = {{0, 0}}; ASIDE = z;
     }
+  } else if (what[0] == 'o') {
+    /* a line of the file: the hand's number, how many cards are kept and which, how many are on the bottom and which */
+    int obj = a[1], begin = a[2], seat = a[3], pcre = a[4], times = a[5], last = a[6], i, n, c, tell = what[2] == 'l';
+    ONCE = tell;
+    FILE *h = fopen(argv[3], "r");
+    if (!h) return 2;
+    while (fscanf(h, "%d %d", &i, &n) == 2) {
+      u8 hand[8]; Set out = {{0, 0}}, under = {{0, 0}};
+      for (int k = 0; k < n; k++) { if (fscanf(h, "%d", &c) != 1) return 2; hand[k & 7] = (u8)c; add(&out, c); }
+      int m; if (fscanf(h, "%d", &m) != 1) return 2;
+      for (int k = 0; k < m; k++) { if (fscanf(h, "%d", &c) != 1) return 2; add(&under, c); }
+      if (!tell) printf("%d", i);
+      for (int r = 0; r < times; r++) {
+        int left = 0;
+        for (int k = 0; k < NC; k++) if (!has(&out, k) && !has(&under, k)) deck[left++] = (u8)k;
+        rng = mix(0x9d8a7f3c11ull + (u64)i * 0xe7037ed1a0b428dbull + (u64)r * 0x9e3779b97f4a7c15ull);
+        for (int k = 0; k < left - 1; k++) { int j = k + below(left - k); u8 x = deck[k]; deck[k] = deck[j]; deck[j] = x; }
+        u64 seed = mix(rng);
+        table(i, seat, pcre);
+        State s;
+        startWith(&s, hand, n);
+        BOTTOM = under;
+        TU = 0; nLater = 0; WAY.n = 0; NEST = 0; DEEP = 0; nRacer = nRun = 0; spent_out = 0;
+        orders(seed);
+        draw(&s, deck[0]);
+        float won = playOn(s, deck + 1, left - 1, obj, begin, seed, last);
+        if (tell) {
+          if (won <= 0) continue;
+          printf("%d %d %.4f", i, OPPCRE, (double)won);
+          for (int k = 0; k < n; k++) printf(" %d", hand[k]);
+          for (int k = 0; k < left; k++) printf(" %d", deck[k]);
+          printf("\n");
+          lines(nTold);
+          continue;
+        }
+        for (int t = 1; t < TURNS; t++) printf(" %.4f", (double)ON[t]);
+        printf(" %d %d %d %d", ONFED, deck[0], deck[1], deck[2]);
+        over += spent_out;
+      }
+      if (!tell) printf("\n");
+    }
   } else if (what[0] == 'v') {
     float v[MAXO];
     u8 k[7]; int n = 0;
@@ -82,21 +138,18 @@ int main(int argc, char **argv) {
     opening(k, n, 0, 1, v);
     fwrite(v, 4, (size_t)NO, stdout);
   } else {
-    int obj = a[2], seat = a[3], pcre = a[4], force = a[5];
-    for (int i = first; i < first + many; i++) {
+    int obj = a[2], seat = a[3], pcre = a[4], force = a[5], salt = a[6];
+    for (int g = 0; g < many; g++) {
+      int i = salt ? first : first + g;
       shuffled(i, force);
+      if (salt) again(salt + g);
       table(i, seat, pcre);
       memcpy(ARG, deck, (size_t)NC);
-      int n = tell(7, NC - 7, obj, i, -1);
+      int n = tell(7, NC - 7, obj, salt ? salt + g : i, -1);
       printf("%d %d %.4f", i, OPPCRE, (double)RES[0]);
       for (int k = 0; k < NC; k++) printf(" %d", deck[k]);
       printf("\n");
-      for (int k = 0; k < n; k++) {
-        const Told *t = &TOLD[k];
-        printf("  %d %d %d %d %d %u %d", t->m.op, t->m.a, t->m.b, t->m.c, t->goal, t->set, t->chance);
-        for (int d = 0; d < t->nd; d++) printf(" %d", t->drew[d]);
-        printf("\n");
-      }
+      lines(n);
     }
   }
   fprintf(stderr, "%ld positions, %ld hands cut short\n", all, over);

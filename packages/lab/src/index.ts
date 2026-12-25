@@ -16,5 +16,7 @@ export * from './run.js';
 export * from './analysis.js';
 export * from './families.js';
 export * from './suite.js';
+export * from './scores.js';
+export * from './strength.js';
 export * from './report.js';
 export * from './page.js';

@@ -1,69 +1,90 @@
 import { readFileSync } from 'node:fs';
 import { alongside, policyFair, policyGiven, weights } from './analysis.js';
 import type { Families } from './families.js';
-import { report, roleOf, type Report } from './report.js';
-import { PLAIN, type Mean, type Runs } from './run.js';
-import { total } from './sheets.js';
-import { SETTINGS } from './study.js';
 import { CHANCES, OPS } from './referee.js';
-import { listsOf, missing, type Odd, type Refereed, type Swap, type Threat } from './suite.js';
+import { report, roleOf, type Report } from './report.js';
+import { plain, type Mean, type Runs } from './run.js';
+import { total } from './sheets.js';
+import { STILLS } from './strength.js';
+import { SETTINGS } from './study.js';
+import { LAST, listsOf, missing, weighed, type Known, type Long, type Odd, type Refereed, type Swap, type Threat } from './suite.js';
 
 /** The page of a study: the report, the solver as WebAssembly to try hands with, and what there is to say about it. */
 
 interface HandsFile { size: number; count: number; values: number[][]; halves?: number[][] }
 const short = (n: string): string => n.split(',')[0]!;
 const pct = (x: number, d = 0): string => `${(100 * x).toFixed(d)}%`;
+/** A strength, as it is said: of a hundred. */
+const hundred = (x: number): string => (100 * x).toFixed(0);
 const SHORT: Record<string, string> = { field: 'All', turbo: 'Turbo', midrange: 'Mid', disruption: 'Disr.', balanced: 'Mixed', mirror: 'Mirror' };
+const AT: Record<string, string> = { field: 'the field', turbo: 'turbo', midrange: 'midrange', disruption: 'disruption', balanced: 'one of each', mirror: 'the mirror' };
 const NAME: Record<string, string> = { field: 'The field', turbo: 'Turbo', midrange: 'Midrange', disruption: 'Disruption', balanced: 'One of each', mirror: 'Mirror' };
+const list = (names: readonly string[], and = 'and'): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${and} ${names[names.length - 1]}`);
 
 export function page(runs: Runs, here: string): string {
   const { setup } = runs, { study } = setup;
   const r = report(runs);
-  const { model, config } = setup.config(study.main, PLAIN, -1, { ...SETTINGS, soft: 20_000, budget: 300_000, picks: 6 });
+  const { model, config } = setup.config(study.main, weighed(study), -1, { ...SETTINGS, soft: 20_000, budget: 300_000, picks: 6 });
   const wasm = readFileSync(`${here}dist/solver.wasm`);
   const places = (f: (kind: string, dest: number) => boolean): number[] => model.sheets.flatMap((s, i) => (f(s.kind, s.dest) ? [i] : []));
+  const keeps = r.strength ? keepsOf(runs, r) : null;
   const data = {
-    ...r, me: short(study.commanders[0]!), him: short(study.star), free: !total(setup.all.commanders[0]!.cost),
+    ...r, me: short(study.commanders[0]!), him: short(study.star), free: !total(setup.all.commanders[0]!.cost), slow: study.slow ?? null, last: NUMBER[LAST],
     // (Runs that weren't made leave their part of the page out.)
     swaps: ['one', 'two'].every((id) => runs.has(`swaps/${id}-size4`)) ? { one: swapOf(runs, 'one', r), two: swapOf(runs, 'two', r) } : null,
-    pods: runs.has('pods4-3') && runs.has('podcards/0') ? podsOf(runs) : null, plans: { rows: plansOf(runs, r) },
-    text: texts(runs, r),
-    odd: runs.has('odd') ? runs.read<Odd[]>('odd').map((x) => ({ kind: x.kind, share: x.share, hand: x.hand, with: x.with, without: x.without, first: study.main.indexOf(x.first), steps: x.moves.map((m) => [OPS.indexOf(m.op), m.a, m.b, m.c, m.goal, m.set, CHANCES.indexOf(m.chance), m.drew]) })) : [],
+    pods: runs.has('pods4-3') && runs.has('podcards/0') ? podsOf(runs) : null, keeps, plans: { rows: plansOf(runs, r) },
+    text: { ...texts(runs, r), draws: keeps && study.slow ? drawn(keeps.rows, study.slow) : null },
+    odd: runs.has('odd') ? runs.read<Odd[]>('odd').map((x) => ({ kind: x.kind, share: x.share, worth: x.worth, hand: x.hand, layers: x.layers, with: x.with, without: x.without, first: study.main.indexOf(x.first), steps: x.moves.map((m) => [OPS.indexOf(m.op), m.a, m.b, m.c, m.goal, m.set, CHANCES.indexOf(m.chance), m.drew]) })) : [],
     solver: {
-      wasm: wasm.toString('base64'), config: Buffer.from(config.buffer, config.byteOffset, config.byteLength).toString('base64'), list: study.main, protections: model.protections,
-      top: places((k, d) => k === 'tutor' && d === 1), beseech: places((k) => k === 'beseech'), first: study.show ?? study.main.slice(1, 8),
+      wasm: wasm.toString('base64'), config: Buffer.from(config.buffer, config.byteOffset, config.byteLength).toString('base64'), list: study.main, protections: model.protections, goals: model.goals.map((g, i) => (i >= 24 ? g ?? null : null)),
+      questions: weighed(study).length, top: places((k, d) => k === 'tutor' && d === 1), beseech: places((k) => k === 'beseech'), first: study.show ?? study.main.slice(1, 8),
     },
   };
   const round = (_: string, v: unknown): unknown => (typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1e5) / 1e5 : v);
   const w = study.words ?? { he: 'it', him: 'it', his: 'its' };
-  const said: Record<string, string> = { ...w, title: study.title ?? study.name, about: study.about ?? `How likely a deck is to have ${study.star} at work by turn ${study.turns}, from every size of hand and through disruption; what each card adds to that, which swaps help, and a tester for hands.`, He: w.he[0]!.toUpperCase() + w.he.slice(1) };
+  const said: Record<string, string> = { ...w, title: study.title ?? study.name, about: study.about ?? `How likely a deck is to have ${study.star} at work by turn ${study.turns}, from every size of hand and through disruption; what each card adds to that, which swaps help, and a tester for hands.`, He: w.he[0]!.toUpperCase() + w.he.slice(1), slow: study.slow ?? '' };
   return readFileSync(`${here}page/page.html`, 'utf8').replace(/\{\{(\w+)\}\}/g, (all, k: string) => said[k] ?? all).replace('/*DATA*/', () => JSON.stringify(data, round).replace(/</g, '\\u003c'));
 }
+
+/** What counts as a win, in words: of the plans that do, those that are in the list. */
+function wins(runs: Runs): { are: string; one: string; others: string[] } {
+  const { study } = runs.setup, others = (study.wins ?? []).filter((w) => study.backups?.find((b) => b.label === w)?.cards.some((c) => study.main.includes(c)));
+  return { are: list([short(study.star), ...others], 'or'), one: others.length ? 'a win' : short(study.star), others };
+}
+
+const mean = (h: HandsFile, o: number): number => h.values.reduce((x, v) => x + v[o]!, 0) / h.count;
 
 function swapOf(runs: Runs, id: 'one' | 'two', r: Report) {
   const s = runs.read<Swap>(`swaps/${id}`), o = id === 'one' ? 1 : 2, { study, all } = runs.setup;
   // The gain is measured on the hands both lists were dealt, and added to what is known best.
-  const swapped = [7, 6, 5, 4].map((z) => runs.read<HandsFile>(`swaps/${id}-size${z}`));
-  const asItIs = swapped.map((h) => { const b = runs.read<HandsFile>(`base${h.size}`); return { ...h, values: b.values.slice(0, h.count).map((v) => v.slice(0, 3)), ...(b.halves ? { halves: b.halves.slice(0, h.count) } : {}) }; });
+  const three = (h: HandsFile): HandsFile => ({ ...h, values: h.values.map((v) => v.slice(0, 3)), ...(h.halves ? { halves: h.halves.map((v) => v.slice(0, 3)) } : {}) });
+  const base = new Map([7, 6, 5, 4].map((z) => [z, three(runs.read<HandsFile>(`base${z}`))]));
+  const swapped = [7, 6, 5, 4].map((z) => { const h = three(runs.read<HandsFile>(`swaps/${id}-size${z}`)), n = Math.min(h.values.length, base.get(z)!.values.length); return { ...h, count: n, values: h.values.slice(0, n), ...(h.halves ? { halves: h.halves.slice(0, n) } : {}) }; });
+  const asItIs = swapped.map((h) => { const b = base.get(h.size)!; return { ...h, values: b.values.slice(0, h.count), ...(b.halves ? { halves: b.halves.slice(0, h.count) } : {}) }; });
   const before = r.odds.policy.value, a = policyFair(swapped).value, b = policyFair(asItIs).value, after = before.map((x, i) => x + a[i]! - b[i]!);
   // (Other hands than those the swaps were chosen by, so the choice can't flatter itself.)
-  const seven = r.odds.seven[o]!, gain = [0, 1, 2].map((i) => swapped[0]!.values.reduce((x, v, j) => x + v[i]! - asItIs[0]!.values[j]![i]!, 0) / swapped[0]!.count);
-  // At a table of what is played, going second: both lists from the same hands.
-  const at = (name: string): number => { const h = runs.read<HandsFile>(name); return h.values.reduce((x, v) => x + v[0]!, 0) / h.count; };
-  const table = runs.has(`swaps/${id}-tables`) && runs.has('pods7-1') ? ` Against what is played, going second, a random seven goes from ${pct(at('pods7-1'), 1)} to ${pct(at(`swaps/${id}-tables`), 1)}.` : '';
+  const seven = r.odds.seven[o]!, gain = [0, 1, 2].map((i) => mean(swapped[0]!, i) - mean(asItIs[0]!, i));
+  // At a table of what is played, going second, and by turn six: both lists from the same hands.
+  const at = (name: string): number => mean(runs.read<HandsFile>(name), 0);
+  const met = (which: string): number | null => (runs.has(`swaps/${which}-tables`) && runs.has('pods7-1') ? at(`swaps/${which}-tables`) : null);
+  const mine = met(id), other = met(id === 'one' ? 'two' : 'one');
+  const table = mine === null ? '' : ` Against the field, going second, a random seven goes from ${pct(at('pods7-1'), 1)} to ${pct(mine, 1)}${other !== null && other > mine + 0.01 ? `; the list for ${id === 'one' ? 'two answers' : 'one answer'} does better there, ${pct(other, 1)}` : ''}.`;
+  const later = (name: string, only: ReadonlySet<number> | null): number => { const p = runs.read<Long>(`long/${name}`), rows = p.by.filter((_, i) => !only || only.has(p.ids[i]!)); return rows.reduce((n, b) => n + b.reduce((x, y) => x + y, 0), 0) / rows.length; };
+  const four = runs.has(`long/${id}`) ? ` By turn ${NUMBER[LAST]}, any seat, it goes from ${pct(later('more', new Set(runs.read<Long>(`long/${id}`).ids)))} to ${pct(later(id, null))}.` : '';
   // How far fewer swaps go: the best cards first.
   const fewer = [4, 8, 12, 16].filter((k) => k < s.in.length && runs.has(`swaps/${id}-${k}`)).map((k, i) => { const x = pct(runs.read<Swap>(`swaps/${id}-${k}`).mean[o]! / s.mean[o]!); return i ? `${k} bring ${x}` : `${k} swaps alone bring ${x} of that`; });
   const steps = fewer.length ? ` ${fewer.join(', ')}.` : '';
   // What that makes the list of, by kind.
   const kind = (c: string): string => (c === study.star ? 'star' : roleOf(all.sheets.find((x) => x.name === c)!));
-  const many = (k: string, list: readonly string[]): number => list.filter((c) => kind(c) === k).length;
+  const many = (k: string, cards: readonly string[]): number => cards.filter((c) => kind(c) === k).length;
   const kinds = [['land', 'lands'], ['mana', 'other mana'], ['way', `ways to ${study.words?.him ?? 'it'}`], ['tutor', 'tutors'], ['protection', 'protection']].map(([k, name]) => `${name} ${many(k!, study.main)} to ${many(k!, s.main)}`).join(', ');
   return {
     out: s.out, in: s.in, before, after, gain, kinds: `By kind: ${kinds}.`,
-    say: `${s.in.length} swaps take ${study.words?.him ?? 'it'} from ${pct(before[o]!)} to ${pct(after[o]!)} ${o === 1 ? 'through one answer' : 'through two'}, mulliganing for that. From a random seven it is ${pct(seven, 1)} and ${pct(seven + gain[o]!, 1)}.${table}${steps}`,
+    say: `${s.in.length} swaps take a win from ${pct(before[o]!)} to ${pct(after[o]!)} ${o === 1 ? 'through one answer' : 'through two'}, mulliganing for that. From a random seven it goes from ${pct(seven, 1)} to ${pct(seven + gain[o]!, 1)}.${table}${four}${steps}`,
     notes: [...(study.swapNotes ?? []), 'The best list found, not surely the best there is: cards were weighed one by one, then again in the list that came out, and each package was counted whole.'],
   };
 }
+const NUMBER = ['none', 'one', 'two', 'three', 'four', 'five', 'six'];
 
 function podsOf(runs: Runs) {
   const { pods, kinds, field, study } = runs.setup;
@@ -74,8 +95,8 @@ function podsOf(runs: Runs) {
       // Whether a hand is kept goes by its odds through none, one and two answers, weighed the way this table bears them out;
       // what it comes to is what happens at the table, on draws the odds have not seen.
       const sizes = [7, 6, 5, 4].map((z) => runs.read<HandsFile>(`pods${z}-${seat}`)).map((h) => {
-        const by = h.values.map((_, j) => odds.get(h.size)!.values[j]!.slice(0, 3)), w = weights(by, h.values.map((v) => v[i]!));
-        return { size: h.size, count: h.count, values: h.values.map((v) => [v[i]!]), expected: by.map((x) => w.reduce((n, b, o) => n + b * x[o]!, 0)) };
+        const known = h.values.map((_, j) => odds.get(h.size)!.values[j]!.slice(0, 3)), w = weights(known, h.values.map((v) => v[i]!));
+        return { size: h.size, count: h.count, values: h.values.map((v) => [v[i]!]), expected: known.map((x) => w.reduce((n, b, o) => n + b * x[o]!, 0)) };
       });
       best.push(policyGiven(sizes));
       seven.push(sizes[0]!.values.reduce((x, v) => x + v[0]!, 0) / sizes[0]!.count);
@@ -92,65 +113,105 @@ function podsOf(runs: Runs) {
   return { rows, protections, kinds, threats: runs.has('threats') ? runs.read<Threat[]>('threats').filter((t) => t.cost > 2 * t.error).slice(0, 8) : [] };
 }
 
+/** How strong hands are, table by table: a win, a hand kept for the slow plan, and the next hand (strength.ts). */
+function keepsOf(runs: Runs, r: Report) {
+  const { study } = runs.setup, { tables } = r.strength!;
+  const feed = study.slow && runs.setup.all.sheets.find((s) => s.feed && study.backups!.find((b) => b.label === study.slow)!.cards.includes(s.name))?.feed;
+  return {
+    stills: STILLS,
+    rows: tables.map((t) => {
+      // Cards it draws from my turn two to my turn four: if they pay with what they have to spare, and if nobody does.
+      const seats = feed ? [0, 1, 2, 3].map((s) => runs.setup.fed(t.name, s, feed)) : [], two = (x: readonly number[]): number => x[2]! + x[3]!;
+      const avg = (f: (x: (typeof seats)[number]) => number): number => seats.reduce((n, x) => n + f(x), 0) / Math.max(1, seats.length);
+      return { name: NAME[t.name] ?? t.name, short: SHORT[t.name] ?? t.name, at: AT[t.name] ?? t.name, draws: feed ? [avg((x) => two(x.mean)), avg((x) => two(x.most))] : null, win: t.win, slow: t.hands.slow ? t.slow : null, free: t.free, onward: t.onward, n: t.hands };
+    }),
+  };
+}
+
+/** What the slow plan draws, in words. */
+function drawn(rows: ReturnType<typeof keepsOf>['rows'], slow: string): string | null {
+  const [field, ...others] = rows.filter((r) => r.draws), two = (r: (typeof rows)[number], and: string): string => `${r.draws![0]!.toFixed(1)}${and}${r.draws![1]!.toFixed(1)}`;
+  return field ? `From your second turn to your fourth, ${slow} draws ${two(field, ' cards in the field if they pay whenever they have the mana to spare, and ')} if they never pay. ${others.map((r) => `${r.name}: ${two(r, ' and ')}`).join('. ')}.` : null;
+}
+
 function plansOf(runs: Runs, r: Report) {
-  const label: Record<string, string> = { t1: `${r.star} on turn one`, necro: 'Necropotence', rhystic: 'Rhystic Study', remora: 'Mystic Remora on turn one', something: `${r.star}, Necropotence or Rhystic Study` };
+  const star = short(r.star), slow = runs.setup.study.slow;
+  const label: Record<string, string> = { star0: star, t1: 'A win on turn one', 'Mystic Remora': 'Mystic Remora on turn one', keep: `${slow} with a spell to protect it`, either: `A protected win, or a protected ${slow}` };
   const rows = r.plans.ids.map((id, i) => ({ name: label[id] ?? id, seven: r.plans.seven[i]!, along: r.plans.along[i]!, best: r.plans.best[i]! }));
   for (const b of missing(runs.setup.study)) {
     const file = (z: number): string => `plans/${b.label.replace(/[^A-Za-z]+/g, '-')}-${z}`;
     if (!runs.has(file(4))) continue;
     const sizes = [7, 6, 5, 4].map((z) => runs.read<HandsFile>(file(z)));
-    rows.push({ name: `${b.label}, if it were in the list`, seven: sizes[0]!.values.reduce((x, v) => x + v[1]!, 0) / sizes[0]!.count, along: alongside(sizes)[1]!, best: policyFair(sizes).value[1]! });
+    rows.push({ name: `${b.label}, if it were in the list`, seven: mean(sizes[0]!, 1), along: alongside(sizes)[1]!, best: policyFair(sizes).value[1]! });
   }
   return rows;
 }
 
 function texts(runs: Runs, r: Report) {
-  const { study } = runs.setup, P = r.odds.policy, v = P.value;
-  const by = (o: number): string[] => [...r.cards].filter((c) => c.in).sort((a, b) => b.hand[o]! - a.hand[o]!).map((c) => c.name);
+  const { study } = runs.setup, P = r.odds.policy, v = P.value, W = wins(runs), slow = study.slow;
+  const top = (f: (c: Report['cards'][number]) => number, n: number): string[] => r.cards.filter((c) => c.in && !c.closes && c.role !== 'star').sort((a, b) => f(b) - f(a)).slice(0, n).map((c) => c.name);
   const { tree } = r, me = short(study.commanders[0]!), star = short(study.star);
   const { he, him } = study.words ?? { he: 'it', him: 'it' };
   const phrase = (name: string): string => (name === `${me} becomes ${star}` ? `by turning ${me} into ${him}` : name.startsWith('From') ? name.toLowerCase() : `with ${name}`);
-  const way = (f: Families): string => f.tree.slice(0, 3).map((b) => `${pct(b.share)} ${phrase(b.name)}`).join(', ');
-  const ref = [0, 1].filter((o) => runs.has(`referee-${o}`)).map((o) => runs.read<Refereed>(`referee-${o}`));
+  const way = (f: Families): string => f.tree.slice(0, 4).map((b) => `${pct(b.share)} ${phrase(b.name)}`).join(', ');
+  const ref = [0, 1, 'slow'].filter((o) => runs.has(`referee-${o}`)).map((o) => runs.read<Refereed>(`referee-${o}`));
   const lines = ref.reduce((n, x) => n + x.lines, 0), through = ref.reduce((n, x) => n + x.through, 0), left = ref.reduce((n, x) => n + Object.values(x.left).reduce((a, b) => a + b, 0), 0);
-  const plain = runs.has('notricks7') ? runs.read<HandsFile>('notricks7') : null, base = runs.read<HandsFile>('base7');
-  const trick = plain ? [0, 1].map((o) => { let d = 0; for (let i = 0; i < plain.count; i++) d += base.values[i]![o]! - plain.values[i]![o]!; return d / plain.count; }) : null;
+  // What the odds of an average seven lose, in percentage points, if something about the count is otherwise; on the same hands and draws.
+  const base = runs.read<HandsFile>('base7');
+  const lose = (name: string, o: number): string | null => { if (!runs.has(name)) return null; const h = runs.read<HandsFile>(name); return (100 * h.values.reduce((d, x, i) => d + base.values[i]![o]! - x[o]!, 0) / h.count).toFixed(1); };
   const hold = (h: number): number => runs.read<Mean>(`threats/hold-${h}`).mean[0]!;
-  const held = runs.has('threats/hold-1') ? ` (Never would make ${him} ${(100 * hold(0)).toFixed(1)} percentage points likelier, always ${(-100 * hold(1)).toFixed(1)} less likely.)` : '';
+  const held = runs.has('threats/hold-1') ? ` (Never would make a win ${(100 * hold(0)).toFixed(1)} percentage points likelier, always ${(-100 * hold(1)).toFixed(1)} less likely.)` : '';
+  const T = r.tiers;
+  const by2 = 'by the end of your second turn';
   return {
     who: runs.setup.study.byline ?? r.source,
     say: [
-      `of games, ${he} is on the battlefield by the end of your second turn: nobody answers, and you mulligan for ${him} as well as can be.`,
-      `of games, ${he} is there by the end of your second turn with a spell left over to beat an answer, if that is what you mulligan for.`,
-      `of games, ${he} is there by the end of your second turn through two answers, if that is what you mulligan for.`,
+      `of games, you have ${W.are} ${by2}, if nobody answers and you mulligan for it as well as can be.`,
+      `of games, you have ${W.are} ${by2} with a spell left over to beat an answer, if that is what you mulligan for.`,
+      `of games, you have ${W.are} ${by2} through two answers, if that is what you mulligan for.`,
     ],
+    alone: r.alone ? [0, 1, 2].map((o) => `${star} alone: ${pct(r.alone!.best[o]!)}.`) : null,
     sizes: [0, 1, 2].map((o) => `An average seven gets there ${pct(P.steps[0]!.kept[o]!, o ? 1 : 0)} of the time, an average six ${pct(P.steps[2]!.kept[o]!, o ? 1 : 0)}: you see seven cards either way. The bars are the chance from that hand on, sending back whatever is worth less than the next one.`),
-    cards: [0, 1, 2].map((o) => `${by(o).slice(0, 4).join(', ')} do most. For a rule of thumb, add up the points of a seven: with ${r.points.able[o] ? `a land, a way to ${him} or a tutor, and ` : ''}${r.points.keep[o]![0]} points${r.points.able[o] ? '' : ' or more'}, keep it. That alone gets ${pct(r.points.value[o]!, o === 2 ? 1 : 0)}; counting every line gets ${pct(v[o]!, o === 2 ? 1 : 0)}.`),
-    key: r.points.unit.map((u) => `Points: one for every ${u > 0.011 ? `${Math.round(100 * u)} percentage points` : 'percentage point'} in your opening hand. In hand: how much the chance rises with the card in place of a blank, with six random others. Slot: what the list loses if that slot is a blank. Share: its fair part of the whole, so that all shares add up to the chance of an average seven. All in percentage points; tap a card for more.`),
+    tiers: T && [
+      `A win: ${W.are} by turn two, with a spell to protect it, is likelier than not. Good enough to keep: not that, but stronger than what a new hand would come to. Everything else goes back.`,
+      `Strength is how often a hand has won by turn ${NUMBER[LAST]} at a table of three decks from the field. A win counts for less the later it comes, by a quarter for every round after your second turn, since someone else may have won by then.`,
+      `Mulligan like this and you keep a win in ${pct(T.end.win)} of games and a hand that is good enough in ${pct(T.end.keep)}. In the other ${pct(T.end.back)} you are down to four cards that are neither.`,
+      `A first seven that is a win has a strength of ${hundred(T.steps[0]!.does.win[2]!)}, one that is good enough ${hundred(T.steps[0]!.does.keep[2]!)}, and one that goes back ${hundred(T.steps[0]!.does.back[2]!)}. A new seven comes to ${hundred(r.strength!.tables[0]!.onward[1]![1]!)}, six cards to ${hundred(r.strength!.tables[0]!.onward[1]![2]!)}.`,
+    ],
+    cards: [
+      ['Power', `How good the card is at what it does best. There are four jobs: a win by turn two if nobody answers, a win by turn two through answers, a win by turn ${NUMBER[LAST]} at a real table${slow ? `, and a protected ${slow} by turn two` : ''}. The best card in the list at a job is a 10.`],
+      ['Flexibility', 'Its average over all the jobs. High: it helps whatever you are doing. Low: it does one thing.'],
+['Opener', `What it adds to the strength of an opening seven; the best card is a 10.${r.rule ? ` Add up your seven and keep ${r.rule.keep[0]} or more.` : ''}`],
+    ],
+rule: r.rule && `For the second seven ${r.rule.keep[1]}, for six cards ${r.rule.keep[2]}, for five ${r.rule.keep[3]}. Going by that sum alone, the hand you keep has a strength of ${hundred(r.rule.value)} on average. Counting every line, as the tester does, gets ${hundred(r.rule.best)}, and never mulliganing ${hundred(r.rule.average)}.`,
+    best: `Most power: ${top((c) => c.power + c.flex / 100, 6).join(', ')}. Most flexible: ${top((c) => c.flex, 6).join(', ')}. Best in the opener: ${top((c) => c.opener, 6).join(', ')}.`,
+    closes: 'W marks the cards that win the game once you have what you came for. They stay in, and that part of what they do isn’t scored.',
     tree: tree && [`Of the hands that get there with nobody answering: ${way(tree.any)}.`, `Of the hands that get there through one answer: ${way(tree.one)}.`],
     looked: tree && [tree.any, tree.one].map((f) => `What the tutors go for: ${Object.entries(f.looked).slice(0, 7).map(([k, x]) => `${k} (${pct(x)})`).join(', ')}. Where two would do, the tree has them find the first in the list.`),
     tricks: tree && `${Object.entries(tree.any.tricks).slice(0, 6).map(([k, x]) => `${k}: ${pct(x, x < 0.0995 ? 1 : 0)}`).join('. ')}. ${pct(tree.any.spells.three)} of these turns cast three spells or more, which makes an opposing Mindbreak Trap free.`,
-    odd: `Answering your own spell, or bouncing your own rocks, is worth ${trick ? `${(100 * trick[0]!).toFixed(1)} percentage points over all hands` : 'a little over all hands'}, but some hands need it. For each trick, the hand it did most for.`,
+    odd: `Answering your own spell, or bouncing your own rocks, is worth ${runs.has('notricks7') ? `${lose('notricks7', 0)} percentage points over all hands` : 'a little over all hands'}, but some hands need it. For each trick, a hand it does much for.`,
     pairs: 'How much more two cards are worth in the same hand than apart, in percentage points: first by kind, then the pairs that stand out from chance.',
-    pods: `The chance that ${he} gets through what three real opponents have in hand and open on your second turn, by seat. They use every answer they have on the key spell; you use the protection you hold. Tap a number for more.`,
-    threats: `At the table: how often one of the three can answer with it on your second turn, counting Mindbreak Trap as free (it is once the key spell is your third). Costs you: how many percentage points likelier ${he} would be if nobody played it, going second, from a random seven.`,
-    plans: !r.plans.ids.length ? '' : `Mulliganing for ${him}, you have ${him}, Necropotence or Rhystic Study by turn two in ${pct(r.plans.along[r.plans.ids.indexOf('something')]!)} of games.`,
+    pods: 'The chance of a win by turn two through what three real opponents have in hand and open, by seat. They use every answer they have on the key spell; you use the protection you hold. Tap a number for more.',
+    threats: `At the table: how often one of the three can answer with it on your second turn, counting Mindbreak Trap as free (it is once the key spell is your third). Costs you: how many percentage points likelier a win would be if nobody played it, going second, from a random seven.`,
+    keeps: slow && `The strength of a hand that is likelier than not to have a protected ${slow} by turn two, without being a win: first if they pay whenever they have the mana to spare, then if nobody ever pays. Beside it a hand that is a win, and what a new seven or six cards would come to. The faster the others are, the less a later turn is worth.`,
+    plans: !r.plans.ids.length ? '' : 'Each plan by itself, by turn two: from a random seven, at the hand you keep if you mulligan for a protected win, and if that plan is what you mulligan for.',
     foot: [
       { title: 'What counts', points: [
-        `${star} counts once on the battlefield, or once a creature of yours can do what ${he} does, by the end of your second turn.`,
+        `A win is ${W.are}: ${star} once on the battlefield, or once a creature of yours can do what ${he} does${W.others.length ? `; ${list(W.others)} once resolved` : ''}.${(study.wins ?? []).filter((w) => !W.others.includes(w)).map((w) => ` ${w} would count too, but isn’t in the list.`).join('')} How the game is closed from there isn’t counted.`,
         'One answer means: a separate card still castable with what is left while the key spell is on the stack, good against at least half of the answers the field has. A Daze spent for mana protects nothing.',
         'The next card is never known: every number is the average over what you might draw, playing as well as can be without knowing. First mulligan free, then six, five, four, choosing what to keep of seven.',
+        ...(slow ? [`Played on to turn ${NUMBER[LAST]}, each turn is played for the best chance by the end of the next one, against what that table can answer with by then. If a win is stopped, the game goes on without the key spell and what was cast for it.`] : []),
       ] },
       { title: 'How it was checked', points: [
         `The cards’ rules are read from the engine’s own compiled text.${!lines ? '' : ` ${lines.toLocaleString('en')} lines that got there were played again by the engine, each protection against an answer: ${through === lines ? 'all went through' : `${through} went through${left ? `, ${left} are of a kind it can’t replay yet` : ''}, ${lines - through - left || 'none'} didn’t`}.`}`,
+        ...(runs.setup.study.checks ?? []),
         'Which card stops which spell, and which protection beats that, was played out in the engine for every card of the field, not taken from a list.',
         'Every hand was judged on eight first draws. A mulligan decided by a few draws is too kind to hands those draws happen to suit; that was measured, by judging on four and counting on the other four, and taken off.',
-        ...(runs.setup.study.checks ?? []),
       ] },
       { title: 'What it leaves out', points: [
-        'Lines with Underworld Breach or Praetor’s Grasp, and what opponents do on their own turns: hate they play is counted, a win of theirs before your second turn is not.',
+        'Lines with Underworld Breach or Praetor’s Grasp, and what opponents do on their own turns: hate they play is counted, a win of theirs is not.',
         `Opponents are dealt from ${runs.setup.field.length} lists of the last year. They keep hands with two to five sources of mana, and leave mana open for an answer half the time.${held}`,
-        'Jeska’s Will counts six cards in the fullest hand. If all the hands were dealt again, the odds would move by about half a percentage point, and what a card adds in hand by a little under one.',
+        `Jeska’s Will counts six cards in the fullest hand${runs.has('jeska4') ? ` (with four, a win would be ${lose('jeska4', 1)} percentage points less likely through one answer)` : ''}. If all the hands were dealt again, the odds would move by about half a percentage point, and a card’s score by about half a point.`,
         ...(runs.setup.study.leaves ?? []),
       ] },
     ],

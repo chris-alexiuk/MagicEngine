@@ -1,8 +1,8 @@
 import type { CardDef } from '@mtg/schema';
 import { dice, shuffled, type Dice } from '@mtg/sim';
 import type { Field, Prepared } from './prepare.js';
-import { Reader, total, type Cost, type Sheet } from './sheets.js';
-import type { Tables } from './study.js';
+import { Reader, total, type Cost, type Feed, type Sheet } from './sheets.js';
+import { CASES, TURNS, type Tables } from './study.js';
 
 /**
  * Who sits at the table: opponents from real lists, dealt real hands, who have had as many turns as their seat gives them, and
@@ -11,7 +11,9 @@ import type { Tables } from './study.js';
  *
  * What is assumed here, and nowhere else: they keep hands with two to five sources of mana (one free mulligan, then six); each
  * turn they play a land, then what makes mana, then their commander, then whatever else is cheap; with an answer in hand that
- * the mana would pay for, they leave it open with the chance `hold`. They use every answer they have, on the key spell.
+ * the mana would pay for, they leave it open with the chance `hold`. They use every answer they have, on the key spell. What
+ * they cast into a Rhystic Study is that too, and tutors and cantrips with the mana that is left; they pay for it with mana they
+ * have over, and don't hold a spell back for its sake. A turn in which one of them goes for the win isn't in it.
  */
 
 const WUBRG = ['W', 'U', 'B', 'R', 'G'] as const;
@@ -131,7 +133,12 @@ function pay(open: readonly Source[], cost: Cost): Source[] | null {
 const bits = (m: number): number => m.toString(2).replace(/0/g, '').length;
 const source = (c: Card): Source | null => (c.sheet.kind === 'land' && c.sheet.n ? { n: c.sheet.n, mask: c.sheet.mask } : c.sheet.kind === 'fetch' ? { n: 1, mask: 31 } : c.sheet.kind === 'rock' ? { n: c.sheet.n, mask: c.sheet.flags & 32 ? 31 : c.sheet.mask } : null);
 
-export function sit(mate: Seatmate, turns: number, rnd: Dice, wants: ReadonlySet<string>, hold: number): Position {
+/** One turn of an opponent's: spells cast, those that were creatures, mana left over that isn't kept for an answer. */
+export interface Spent { spells: number; creatures: number; spare: number }
+const LOOKING = new Set(['tutor', 'draw', 'gamble', 'wheel', 'beseech', 'jeska', 'treasure']);
+
+/** `log`: every spell counts, so tutors and cards that draw are cast too, and what each turn came to is written down. */
+export function sit(mate: Seatmate, turns: number, rnd: Dice, wants: ReadonlySet<string>, hold: number, log?: Spent[]): Position {
   let deck: Card[] = [], hand: Card[] = [];
   const sources = (h: Card[]): number => h.filter((c) => c.land || (source(c) && total(c.cost) <= 1) || c.dork).length;
   for (let tries = 0; tries < 3; tries++) {
@@ -156,10 +163,11 @@ export function sit(mate: Seatmate, turns: number, rnd: Dice, wants: ReadonlySet
       const s = source(land);
       if (s) { steady.push(s); if (!(land.sheet.flags & 1)) open.push({ ...s }); }
     }
-    const keeping = rnd() < hold;
+    const keeping = rnd() < hold, spent: Spent = { spells: 0, creatures: 0, spare: 0 };
+    // An answer that this mana would pay for: kept open for, or not.
+    const kept = (): Card | undefined => (keeping ? hand.find((c) => c.instant && wants.has(c.name) && !c.free.length && pay(open, c.cost)) : undefined);
     for (;;) {
-      // An answer that this mana would pay for: kept open for, or not.
-      const held = keeping ? hand.find((c) => c.instant && wants.has(c.name) && !c.free.length && pay(open, c.cost)) : undefined;
+      const held = kept();
       const rank = (c: Card): number => (c.sheet.kind === 'rock' && c.sheet.n >= total(c.cost) ? 0 : c.dork || c.sheet.kind === 'rock' ? 1 : c.permanent && !c.land ? 3 : 9);
       const next = [...hand.map((c) => ({ c, r: rank(c) })), ...mate.commanders.slice(out, out + 1).map((c) => ({ c, r: 2 }))]
         .filter((x) => x.r < 9 && !x.c.instant && !(x.c.sheet.flags & 2048 && !hand.some((y) => y.land)) && !(x.c.sheet.flags & 1024 && !hand.some((y) => y !== x.c && y.colors && !y.land)))
@@ -172,12 +180,26 @@ export function sit(mate: Seatmate, turns: number, rnd: Dice, wants: ReadonlySet
       if (next.r === 2) out++;
       else hand.splice(hand.indexOf(next.c), 1);
       board.push(next.c);
-      if (next.c.creature) creature = true;
+      spent.spells++;
+      if (next.c.creature) { creature = true; spent.creatures++; }
       if (next.c.sheet.flags & 2048) hand.splice(hand.findIndex((y) => y.land), 1); // Mox Diamond
       if (next.c.sheet.flags & 1024) hand.splice(hand.findIndex((y) => y.colors && !y.land && !wants.has(y.name)) >= 0 ? hand.findIndex((y) => y.colors && !y.land && !wants.has(y.name)) : hand.findIndex((y) => y.colors && !y.land), 1); // Chrome Mox
       const s = next.c.dork ?? source(next.c);
       if (s && next.c.dork) comes.push(s);
       else if (s) { open.push({ ...s }); if (!(next.c.sheet.flags & 6)) steady.push(s); }
+    }
+    if (log) {
+      const held = kept(), can = (c: Card): Source[] | null => { const left = pay(open, c.cost); return left && (!held || pay(left, held.cost)) ? left : null; };
+      for (;;) {
+        const c = hand.filter((x) => LOOKING.has(x.sheet.kind) && !wants.has(x.name)).sort((a, b) => total(a.cost) - total(b.cost)).find(can);
+        if (!c) break;
+        open = can(c)!;
+        hand.splice(hand.indexOf(c), 1);
+        if (c.sheet.kind === 'draw') hand.push(...deck.splice(0, Math.max(1, c.sheet.n - c.sheet.n2)));
+        spent.spells++;
+      }
+      spent.spare = ((held && pay(open, held.cost)) || open).reduce((n, s) => n + s.n, 0);
+      log.push(spent);
     }
     steady.push(...comes);
   }
@@ -229,6 +251,33 @@ export function shares(d: Dealt, goals: readonly (string | undefined)[], protect
   return out;
 }
 
+/** What a card that draws off others' spells brings between one turn of mine and the next (by turn, from 1). */
+export interface Fed { /** Six cases, from few to many (study.ts: Feeds). */ cases: number[][]; mean: number[]; /** If nobody ever paid. */ most: number[]; /** Spells cast in between. */ spells: number[] }
+
+export function fed(pod: Pod, seat: number, mates: ReadonlyMap<string, Seatmate>, prepared: Prepared, feed: Feed, q: { samples: number; hold: number; seed: string }): Fed {
+  const wants = new Set(Object.values(prepared.answers).flatMap((a) => Object.keys(a)));
+  const rnd = dice(`${q.seed} ${pod.name} ${seat} fed`);
+  const got: number[][] = Array.from({ length: TURNS }, () => []), most = got.map(() => 0), spells = got.map(() => 0);
+  for (let i = 0; i < q.samples; i++) {
+    const logs = [0, 1, 2, 3].filter((s) => s !== seat).map((s, k) => {
+      const log: Spent[] = [];
+      sit(mates.get(weighted(rnd, pod.from[k]!).name)!, TURNS, rnd, wants, q.hold, log);
+      return { s, log };
+    });
+    for (let t = 1; t < TURNS; t++) {
+      let n = 0;
+      for (const { s, log } of logs) {
+        const { spells: all, creatures, spare } = log[(s > seat ? t : t + 1) - 1]!, on = feed.creatures ? all : all - creatures;
+        n += Math.max(0, on - Math.floor(spare / feed.tax));
+        most[t]! += on / q.samples; spells[t]! += all / q.samples;
+      }
+      got[t]!.push(n);
+    }
+  }
+  for (const g of got) g.sort((a, b) => a - b);
+  return { cases: got.map((g) => (g.length ? Array.from({ length: CASES }, (_, i) => g[Math.floor(((i + 0.5) / CASES) * g.length)]!) : [])), mean: got.map((g) => (g.length ? g.reduce((a, b) => a + b, 0) / g.length : 0)), most, spells };
+}
+
 export interface Pod { name: string; /** The lists each of the three opponents is drawn from. */ from: Field[][] }
 
 export interface Dealt {
@@ -242,20 +291,20 @@ export interface Dealt {
  * The tables the solver plays against: one for each pod, from one seat. `goals`: the key spells by number; `protections` and
  * `board` (those that lie on the battlefield: 'free' counters what nobody paid for, 'tax' makes every spell cost three more).
  */
-export function seated(pods: readonly Pod[], seat: number, mates: ReadonlyMap<string, Seatmate>, prepared: Prepared, goals: readonly (string | undefined)[], protections: readonly string[], board: Readonly<Record<string, 'free' | 'tax'>>, q: { samples: number; hold: number; seed: string; /** The key spells' mana values. */ mv?: Readonly<Record<string, number>> }): Dealt {
+export function seated(pods: readonly Pod[], seat: number, mates: ReadonlyMap<string, Seatmate>, prepared: Prepared, goals: readonly (string | undefined)[], protections: readonly string[], board: Readonly<Record<string, 'free' | 'tax'>>, q: { samples: number; hold: number; seed: string; /** The key spells' mana values. */ mv?: Readonly<Record<string, number>>; /** Up to which turn of mine (2). */ turns?: number }): Dealt {
   const wants = new Set(Object.values(prepared.answers).flatMap((a) => Object.keys(a)));
   const entries: Tables['entries'] = [];
   const facts: Dealt['facts'] = [];
   pods.forEach((pod, table) => {
     const rnd = dice(`${q.seed} ${pod.name} ${seat}`);
     const sums = { creature: 0, hand: 0, answers: 0 }, spread = [0, 0, 0, 0], met: Record<string, number> = {}, lands: [number[], number[]] = [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]];
-    for (const turn of [1, 2]) {
+    for (let turn = 1; turn <= (q.turns ?? 2); turn++) {
       const lists = new Map<string, number[][]>();
       for (let i = 0; i < q.samples; i++) {
         const others = [0, 1, 2, 3].filter((s) => s !== seat);
         const at = others.map((s, k) => sit(mates.get(weighted(rnd, pod.from[k]!).name)!, s < seat ? turn : turn - 1, rnd, wants, q.hold));
         const made = at.flatMap((p) => p.board).reduce((m, c) => (c.land && c.sheet.kind === 'land' ? m | c.sheet.mask : m), 0);
-        lands[turn - 1]!.forEach((n, c, all) => (all[c] = n + (made >> c & 1) / q.samples));
+        lands[turn - 1]?.forEach((n, c, all) => (all[c] = n + (made >> c & 1) / q.samples));
         if (turn === 2) { sums.creature += Number(at.some((p) => p.creature)); sums.hand += Math.max(...at.map((p) => p.hand.length)); }
         goals.forEach((goal, g) => {
           if (!goal || !prepared.answers[goal]) return;

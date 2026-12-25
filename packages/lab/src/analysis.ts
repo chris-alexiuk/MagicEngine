@@ -1,5 +1,5 @@
 /**
- * What the runs come to: the odds with mulligans, how a deck's chance divides among its cards, points for a hand.
+ * What the runs come to: the odds with mulligans, how much more cards are worth together, points for a hand.
  */
 
 export interface Policy {
@@ -74,16 +74,8 @@ export function policyFair(sizes: readonly Sized[], last = 4): Policy {
   return { value: steps[0]!.from, steps };
 }
 
-/** The Shapley value of each of the seven cards of a hand, from what each part of the hand is worth: they add up to the whole hand less an empty one. */
-const FACTORIAL = [1, 1, 2, 6, 24, 120, 720, 5040];
+const FACTORIAL = [1, 1, 2, 6, 24, 120, 720];
 const bits = (m: number): number => { let n = 0; for (; m; m &= m - 1) n++; return n; };
-export function shapley(parts: (mask: number) => number): number[] {
-  return Array.from({ length: 7 }, (_, j) => {
-    let sum = 0;
-    for (let m = 0; m < 128; m++) if (!(m >> j & 1)) sum += (FACTORIAL[bits(m)]! * FACTORIAL[6 - bits(m)]!) / FACTORIAL[7]! * (parts(m | 1 << j) - parts(m));
-    return sum;
-  });
-}
 /** How much more two cards of a hand are worth together than apart (the Shapley interaction index). */
 export function together(parts: (mask: number) => number, a: number, b: number): number {
   let sum = 0;
@@ -105,10 +97,10 @@ export function policyGiven(sizes: readonly (Sized & { expected: number[] })[], 
   return next;
 }
 
-/** y ≈ Σ b·x with a few plain numbers for x (least squares). */
-export function weights(x: readonly (readonly number[])[], y: readonly number[]): number[] {
+/** y ≈ Σ b·x with a few plain numbers for x (least squares). `pull`: how hard each b is drawn to nothing, where there are many of them and few hands. */
+export function weights(x: readonly (readonly number[])[], y: readonly number[], pull: readonly number[] = []): number[] {
   const k = x[0]!.length;
-  const A = Array.from({ length: k }, (_, a) => [...Array.from({ length: k }, (_, b) => x.reduce((n, r) => n + r[a]! * r[b]!, a === b ? 1e-9 : 0)), x.reduce((n, r, i) => n + r[a]! * y[i]!, 0)]);
+  const A = Array.from({ length: k }, (_, a) => [...Array.from({ length: k }, (_, b) => x.reduce((n, r) => n + r[a]! * r[b]!, a === b ? 1e-9 + (pull[a] ?? 0) : 0)), x.reduce((n, r, i) => n + r[a]! * y[i]!, 0)]);
   for (let i = 0; i < k; i++) for (let r = 0; r < k; r++) if (r !== i) { const m = A[r]![i]! / A[i]![i]!; for (let c = i; c <= k; c++) A[r]![c]! -= m * A[i]![c]!; }
   return A.map((r, i) => r[k]! / r[i]!);
 }
