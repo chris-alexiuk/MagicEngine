@@ -14,11 +14,11 @@ const polymorph = { name: 'Polymorph', kind: 'poly' as const }, reanimate = { na
 describe('sheets: what a card is for in the first turns, from its words', () => {
   it('mana', () => {
     expect(sheet('Dark Ritual')).toMatchObject({ kind: 'ritual', n: 3, mask: 2, cost: { generic: 0, pips: [0, 1, 0] } });
-    expect(sheet('Mana Vault')).toMatchObject({ kind: 'rock', n: 3, mask: 0, how: '3 colourless once' });
+    expect(sheet('Mana Vault')).toMatchObject({ kind: 'rock', n: 3, mask: 0, how: '3 colourless mana once' });
     expect(sheet('Ancient Tomb')).toMatchObject({ kind: 'land', n: 2, mask: 0 });
     expect(sheet('Arid Mesa')).toMatchObject({ kind: 'fetch' });
     expect(sheet("Jeska's Will")).toMatchObject({ kind: 'jeska', n: 3, mask: 4 });
-    expect(sheet('Culling the Weak').how).toBe('4 B, for a creature');
+    expect(sheet('Culling the Weak').how).toBe('4 black mana, for a creature');
   });
   it('ways to the star, and to a card', () => {
     expect(sheet('Polymorph')).toMatchObject({ kind: 'poly', goal: 'Polymorph' });

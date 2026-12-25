@@ -150,7 +150,7 @@ function plansOf(runs: Runs, r: Report) {
 
 /** The cards the list would miss most, or least: what cutting them costs. */
 function cut(r: Report, sign: 1 | -1, n: number): string {
-  return r.cards.filter((c) => c.in && c.gone && (sign < 0 || !c.closes)).sort((a, b) => sign * (a.gone![1]! - b.gone![1]!)).slice(0, n).map((c) => (sign < 0 ? `${c.name} (${(100 * c.gone![1]!).toFixed(1)})` : c.name)).join(', ');
+  return r.cards.filter((c) => c.in && c.gone && (sign < 0 || (!c.closes && c.role !== 'other plan'))).sort((a, b) => sign * (a.gone![1]! - b.gone![1]!)).slice(0, n).map((c) => (sign < 0 ? `${short(c.name)} (${(100 * c.gone![1]!).toFixed(1)})` : short(c.name))).join(', ');
 }
 
 function texts(runs: Runs, r: Report) {

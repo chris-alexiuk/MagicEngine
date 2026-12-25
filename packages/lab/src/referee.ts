@@ -239,12 +239,14 @@ export class Referee {
   private *tapped(g: GameState, cost: string, less: number, after: readonly string[]): Generator<GameState> {
     const c = parseManaCost(cost);
     c.generic = Math.max(0, c.generic - less);
-    const sources = g.zones.battlefield.filter((id) => g.objects[id]!.controller === ME && !g.objects[id]!.tapped && manaAbilities(g, g.objects[id]!).length);
+    const all = g.zones.battlefield.filter((id) => g.objects[id]!.controller === ME && !g.objects[id]!.tapped && manaAbilities(g, g.objects[id]!).length);
+    // (Lion's Eye Diamond only when the line says so: the hand goes with it.)
+    const leds = all.filter((id) => this.of(g, id)?.kind === 'led'), sources = all.filter((id) => !leds.includes(id));
     const seen = new Set<string>();
     // First what comes back every turn: a Treasure or a Lotus Petal is worth keeping, and so is a counter on Gemstone Mine.
     const once = sources.filter((id) => manaAbilities(g, g.objects[id]!).every((x) => (x as { cost?: { other?: { type: string }[] } }).cost?.other?.some((y) => y.type === 'sacrifice_self')));
     const planned = (t: GameState, out: readonly ObjectId[]): GameState | null => {
-      const plan = planAutoTap(t, ME, c, 0, out);
+      const plan = planAutoTap(t, ME, c, 0, [...out, ...leds]);
       let next: GameState | null = plan && t;
       for (const p of plan ?? []) next = next && this.tap(next, { type: 'activate_mana', player: ME, object: p.object, ability: p.ability, ...(p.choice === undefined ? {} : { choice: p.choice }), ...(p.costs ? { costs: p.costs } : {}) });
       return next;
@@ -267,7 +269,7 @@ export class Referee {
     const outs: (ObjectId[] | 'as it would')[] = [...(once.length ? [once] : []), 'as it would', [], ...sources.map((s) => [s]), ...sources.flatMap((s, i) => sources.slice(i + 1).map((t) => [s, t])), ...(sources.length > 4 ? sources.flatMap((s, i) => sources.slice(i + 1).flatMap((t, j) => sources.slice(i + j + 2).map((u) => [s, t, u]))) : [])];
     for (const out of outs) {
       if (typeof out === 'string') { yield g; continue; }
-      const plan = planAutoTap(g, ME, c, 0, out);
+      const plan = planAutoTap(g, ME, c, 0, [...out, ...leds]);
       if (!plan?.length) continue;
       const key = plan.map((p) => `${p.object} ${p.ability} ${p.choice ?? ''}`).sort().join();
       if (seen.has(key)) continue;
@@ -315,7 +317,9 @@ export class Referee {
       if (m.goal >= 0) out.push(...this.dues(g, m));
       if (m.op === 'cast' && s && ['ritual', 'jeska', 'rock', 'filth', 'led'].includes(s.kind)) break;
     }
-    return out.map((c) => (c.match(/\{[UBR]\}/g) ?? []).join('')).filter((c) => c);
+    // (Not of a colour that this very spell makes.)
+    const now = this.moves[i]!, s = now.op === 'cast' ? this.model.sheets[now.a] : undefined, made = s && ['ritual', 'jeska'].includes(s.kind) ? this.model.colors.filter((_, k) => s.mask >> k & 1) : [];
+    return out.map((c) => (c.match(/\{[UBR]\}/g) ?? []).filter((x) => !made.includes(x[1]!)).join('')).filter((c) => c);
   }
   /** What the protections cost that have to be paid for with mana: there is no other way, or not here (no blue card to spare, no Island). */
   private dues(g: GameState, m: Told): string[] {
@@ -393,7 +397,7 @@ export class Referee {
 
   /** Under Rain of Filth, for the spell it is all about: every land tapped, for the colours that are needed if it can, then all of them sacrificed. */
   private *razed(g: GameState, need: string): Generator<GameState> {
-    const gone = (t: GameState): Action | undefined => legalActions(t, ME).find((x) => sacrifices(t, x) && this.of(t, (x as { object: ObjectId }).object)?.kind !== 'rock');
+    const gone = (t: GameState): Action | undefined => legalActions(t, ME).find((x) => sacrifices(t, x) && ['land', 'fetch'].includes(this.of(t, (x as { object: ObjectId }).object)?.kind ?? ''));
     if (!gone(g)) return;
     let ways = [g];
     for (const id of g.zones.battlefield) if (g.objects[id]!.controller === ME && !g.objects[id]!.tapped && this.of(g, id)?.kind === 'land') {

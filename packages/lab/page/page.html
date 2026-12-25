@@ -466,7 +466,7 @@ const about = (c) => {
   const said = [`${how}${c.closes ? ' It wins the game later on.' : ''}${c.beats === undefined ? '' : ` Beats ${pct(c.beats, 0)} of the answers met.`}`,
     `By job: ${JOBS.map(([k, t]) => `${t} ${c.work[k] === null ? 'not counted' : ten(c.work[k])}`).join(', ')}.`,
     `In your opening hand it adds, in percentage points: ${[0, 1, 2].map((i) => `${pp(c.hand[i])} to a win ${SAID[i]}`).join(', ')}${c.hand[3] === undefined ? '' : `, ${pp(c.hand[3])} to a protected ${D.slow}`} (give or take ${(100 * c.error[1]).toFixed(1)}).${c.long === null ? '' : ` On later turns: ${pp(c.long)}.`}${good.length ? ` Goes best with ${good.join(', ')}.` : ''}`,
-    ...(c.gone ? [`Cut it for a card that does nothing, and a random seven loses ${[0, 1, 2].map((i) => `${pp(c.gone[i]).replace(/^\+/, '')} of a win ${SAID[i]}`).join(', ')}${c.gone[3] === undefined ? '' : `, ${pp(c.gone[3]).replace(/^\+/, '')} of a protected ${D.slow}`}.`] : [])];
+    ...(c.gone ? [`Cut it for a card that does nothing, and a random seven loses, in percentage points: ${[0, 1, 2].map((i) => `${pp(c.gone[i]).replace(/^\+/, '')} ${SAID[i]}`).join(', ')}${c.gone[3] === undefined ? '' : `, ${pp(c.gone[3]).replace(/^\+/, '')} of a protected ${D.slow}`}.`] : [])];
   return said.map((t) => el('p', { style: 'margin:0 0 6px', textContent: t }));
 };
 $('more').onclick = () => { open = !open; cards(); };

@@ -339,8 +339,8 @@ const TRICKS: Record<string, number> = { "An Offer You Can't Refuse": TRICK.offe
 const bitsIn = (m: number): number => m.toString(2).replace(/0/g, '').length;
 export const total = (c: Cost): number => c.generic + c.pips.reduce((a, b) => a + b, 0);
 function mana(m: { n: number; mask: number }, r: Reader): string {
-  const which = r.colors.filter((_, i) => m.mask & (1 << i));
-  return `${m.n} ${!m.mask ? 'colourless' : which.length === r.colors.length ? 'of any colour' : which.join(' or ')}`;
+  const which = r.colors.filter((_, i) => m.mask & (1 << i)), word: Record<string, string> = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+  return !m.mask ? `${m.n} colourless mana` : which.length === r.colors.length ? `${m.n} mana of any colour` : `${m.n} ${which.map((c) => word[c]).join(' or ')} mana`;
 }
 
 /**
