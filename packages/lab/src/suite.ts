@@ -5,7 +5,7 @@ import type { Setup } from './setup.js';
 import { difference, plain, slotValue, won, type Mean, type Runs } from './run.js';
 import { TRICK } from './sheets.js';
 import { alike } from './scores.js';
-import { BLANK, SETTINGS, type Model, type Objective, type Study } from './study.js';
+import { BLANK, FINE, SETTINGS, type Model, type Objective, type Study } from './study.js';
 
 /**
  * The runs every study has, in the order they are most use in. Each can be made by itself; `scale` makes them all smaller (a
@@ -40,6 +40,9 @@ export const missing = (study: Study): NonNullable<Study['backups']> => (study.b
 /** Lines the engine played again: how many went through, how many weren't tried (and why), which didn't. */
 export interface Refereed { lines: number; through: number; left: Record<string, number>; lost: string[] }
 
+/** Hands played out: how often the best play won, against what was counted for the same hands; and how far apart chance alone would put the two. */
+export interface Dealing { n: number; counted: number[]; played: number[]; error: number[] }
+
 function again(runs: Runs, lines: readonly Line[], model: Model): Refereed {
   const out: Refereed = { lines: lines.length, through: 0, left: {}, lost: [] };
   for (const l of lines) {
@@ -59,8 +62,8 @@ export function idleSlots(runs: Runs): [number, number] {
   return [first, idle.find(({ i, s }) => i !== first && s.types === 2)?.i ?? idle.find(({ i }) => i !== first)!.i];
 }
 
-export type Job = 'base' | 'long' | 'longer' | 'strength' | 'parts' | 'plans' | 'pods' | 'games' | 'referee' | 'odd' | 'pairs' | 'podsizes' | 'podcards' | 'threats' | 'swaps' | 'newtables' | 'checks' | 'slots';
-export const JOBS: readonly Job[] = ['base', 'plans', 'strength', 'pods', 'long', 'parts', 'games', 'referee', 'odd', 'podcards', 'threats', 'swaps', 'newtables', 'longer', 'pairs', 'podsizes', 'checks', 'slots'];
+export type Job = 'base' | 'long' | 'longer' | 'strength' | 'parts' | 'plans' | 'pods' | 'games' | 'referee' | 'odd' | 'pairs' | 'podsizes' | 'podcards' | 'threats' | 'swaps' | 'newtables' | 'checks' | 'slots' | 'dealt';
+export const JOBS: readonly Job[] = ['base', 'plans', 'strength', 'pods', 'long', 'parts', 'games', 'referee', 'odd', 'podcards', 'threats', 'swaps', 'newtables', 'longer', 'pairs', 'podsizes', 'checks', 'slots', 'dealt'];
 
 export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) => void = () => undefined): Promise<void> {
   const { study, pods } = runs.setup;
@@ -141,6 +144,17 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
     }
     case 'swaps': await swaps(runs, n(2500), say); return;
     case 'newtables': for (const id of ['one', 'two']) await runs.hands(`swaps/${id}-tables`, tables, { count: n(2500), size: 7, seat: 1, creature: CREATURE[1]!, main: runs.read<Swap>(`swaps/${id}`).main }); return;
+    case 'dealt':
+      // Hands dealt and played out, one card after the other, against what the same hands are counted at.
+      await runs.make('dealt', async (): Promise<Dealing> => {
+        const ask = { count: n(5000), creature: ANY_SEAT, first: 800000 }, counted = await runs.solver(study.main, plain(study)).hands({ ...ask, draws: 2 });
+        const fine = runs.solver(study.main, plain(study), -1, FINE), wins: number[][] = [];
+        for (const [objective] of plain(study).entries()) wins.push(await fine.dealt({ ...ask, objective }));
+        const k = counted.objectives, sum = (f: (i: number) => number): number => { let x = 0; for (let i = 0; i < ask.count; i++) x += f(i); return x / ask.count; };
+        const off = wins.map((w, o) => (i: number): number => w[i]! - counted.values[i * k + o]!);
+        return { n: ask.count, counted: wins.map((_, o) => sum((i) => counted.values[i * k + o]!)), played: wins.map((w) => sum((i) => w[i]!)), error: off.map((f) => Math.sqrt((sum((i) => f(i) ** 2) - sum(f) ** 2) / ask.count)) };
+      });
+      return;
     case 'checks':
       // (The same hands and the same draws as in the odds, so that only what is asked about differs.)
       await runs.hands('notricks7', plain(study), { count: n(3000), size: 7, draws: 8, salt: 1, settings: { ...SETTINGS, tricks: false } });
@@ -242,11 +256,12 @@ async function sizes(runs: Runs, name: string, objectives: Objective[], main: re
 export interface Odd { kind: string; share: number; worth: number[]; hand: string[]; first: string; layers: number; with: number; without: number; moves: Line['moves'] }
 async function oddLines(runs: Runs): Promise<Odd[]> {
   const { study } = runs.setup, { model } = runs.setup.config(study.main, plain(study));
-  const uses = (l: Line, c: number): boolean => l.moves.some((x) => (x.op === 'daze' || x.op === 'trick' || x.op === 'chain') && x.a === c);
+  const diamond = (c: number): boolean => model.sheets[c]!.kind === 'led';
+  const uses = (l: Line, c: number): boolean => l.moves.some((x) => (diamond(c) ? (x.op === 'cast' || x.op === 'claw') && x.c > 0 && x.c < 4 : (x.op === 'daze' || x.op === 'trick' || x.op === 'chain') && x.a === c));
   const lines = [0, 1].flatMap((o) => readLines(runs.read<string>(`games-${o}`))).filter((l) => l.value > 0);
   // The hands of the odds, counted with the tricks and without.
   const [there, gone] = ['base7', 'notricks7'].map((f) => runs.read<{ cards: number[][]; values: number[][] }>(f)) as [{ cards: number[][]; values: number[][] }, { cards: number[][]; values: number[][] }];
-  const tricks = model.sheets.flatMap((s, c) => (s.trick ? [c] : []));
+  const tricks = model.sheets.flatMap((s, c) => (s.trick || diamond(c) ? [c] : []));
   const out: Odd[] = [];
   for (const c of tricks) {
     const s = model.sheets[c]!, by = (i: number): number[] => [0, 1].map((o) => there.values[i]![o]! - gone.values[i]![o]!);
@@ -260,7 +275,7 @@ async function oddLines(runs: Runs): Promise<Odd[]> {
       const [a, b] = [await runs.solver(study.main, plain(study)).hands(ask), await runs.solver(study.main, plain(study), -1, { ...SETTINGS, tricks: false }).hands(ask)];
       if (a.values[o]! - b.values[o]! < 0.02) continue;
       const l = readLines(await runs.solver(study.main, plain(study)).games({ first: i, count: 80, objective: o, creature: ANY_SEAT, salt: 1 })).filter((x) => x.value > 0.99 && uses(x, c)).sort((x, y) => x.moves.length - y.moves.length)[0];
-      if (l) found = { kind: s.trick === TRICK.chain ? `${s.name} on your own rocks` : `${s.name} on your own spell`, share: lines.filter((x) => uses(x, c)).length / lines.length, worth, hand: l.order.slice(0, 7).map((x) => study.main[x]!), first: study.main[l.order[7]!]!, layers: o, with: a.values[o]!, without: b.values[o]!, moves: l.moves };
+      if (l) found = { kind: diamond(c) ? `${s.name}, cracked while a tutor looks` : s.trick === TRICK.chain ? `${s.name} on your own rocks` : `${s.name} on your own spell`, share: lines.filter((x) => uses(x, c)).length / lines.length, worth, hand: l.order.slice(0, 7).map((x) => study.main[x]!), first: study.main[l.order[7]!]!, layers: o, with: a.values[o]!, without: b.values[o]!, moves: l.moves };
     }
     if (found) out.push(found);
   }

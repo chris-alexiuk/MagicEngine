@@ -134,7 +134,26 @@ describe('the solver, and the engine as its referee', () => {
     expect(star).toBeGreaterThan(0.2); // eighteen cards later he may be there with a spell to protect him
     expect(one).toBeLessThan(star); // but an answer would have been for Necropotence
     expect(worthOf(m, ['Badlands', 'Dark Ritual', 'Necropotence', 'Pact of Negation'])[1]).toBeGreaterThan(0.99);
-    expect(worthOf(m, ['Watery Grave', 'Imperial Seal', 'Necropotence'])[0]).toBeGreaterThan(0.99); // the Seal finds the Ritual: with Necropotence in hand it need not be a way to Griselbrand
+  }, 120_000);
+
+  it('a card looked for may be one that pays, or looks for another; a blue one is kept for Force of Will', () => {
+    const ask = (layers: number): Objective => ({ id: `${layers}`, label: '', goals: ['star', 'Necropotence'], lastTurn: 2, layers });
+    const m = new Model(study, find, [ask(0), ask(1)], undefined, prepared.found);
+    // The Seal finds Dark Ritual.
+    expect(worthOf(m, ['Watery Grave', 'Imperial Seal', 'Necropotence'])[0]).toBeGreaterThan(0.99);
+    // Mystical Tutor finds Demonic Tutor, and Lion's Eye Diamond is cracked for black while that one looks for Necropotence.
+    expect(worthOf(m, ['Watery Grave', 'Mystical Tutor', "Lion's Eye Diamond", 'Lotus Petal'])[0]).toBeGreaterThan(0.99);
+    // The same for a card that draws what Vampiric Tutor put on top.
+    expect(worthOf(m, ['Watery Grave', 'Vampiric Tutor', "Lion's Eye Diamond", 'Gitaxian Probe'])[0]).toBeGreaterThan(0.99);
+    // Mystic Remora could be cast on turn one, and isn't.
+    expect(worthOf(m, ['Underground Sea', 'Badlands', 'Mox Amber', 'Arcane Signet', 'Polymorph', 'Force of Will', 'Mystic Remora'])[1]).toBeGreaterThan(0.95);
+  }, 120_000);
+
+  it('Lion’s Eye Diamond cracked while a tutor looks: the engine plays those lines too', () => {
+    const m = new Model(study, find, [{ id: '0', label: '', goals: ['star', 'Necropotence'], lastTurn: 2, layers: 0 }], undefined, prepared.found);
+    const lines = readLines(run(m, 'games', 0, 90, 0, -1, 1000, study.main.indexOf("Lion's Eye Diamond")).toString()).filter((l) => l.value === 1 && l.moves.some((x) => x.op === 'cast' && x.c > 0 && x.c < 4));
+    expect(lines.length).toBeGreaterThan(10);
+    expect(lines.map((l) => new Referee(find, m, prepared).replay(l)).filter((r) => !r.ok)).toEqual([]);
   }, 120_000);
 
   it('a longer game: Rhystic Study draws off what others cast, and the lines go through in the engine', () => {

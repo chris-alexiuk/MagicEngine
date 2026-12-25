@@ -7,13 +7,18 @@ import { plain, type Mean, type Runs } from './run.js';
 import { total } from './sheets.js';
 import { STILLS, pace, partsOf, worth } from './strength.js';
 import { SETTINGS } from './study.js';
-import { LAST, listsOf, missing, weighed, type Known, type Long, type Odd, type Refereed, type Swap, type Threat } from './suite.js';
+import { LAST, listsOf, missing, weighed, type Dealing, type Known, type Long, type Odd, type Refereed, type Swap, type Threat } from './suite.js';
 
 /** The page of a study: the report, the solver as WebAssembly to try hands with, and what there is to say about it. */
 
 interface HandsFile { size: number; count: number; values: number[][]; halves?: number[][] }
 const short = (n: string): string => n.split(',')[0]!;
 const pct = (x: number, d = 0): string => `${(100 * x).toFixed(d)}%`;
+/** Hands dealt and played to the end against what the same hands were counted at. */
+const dealtOut = (d: Dealing): string => {
+  const told = (v: number[]): string => list(v.map((x) => pct(x, 1)));
+  return `${d.n.toLocaleString('en')} random sevens were also dealt out and played, one card after the other, without knowing the next. A win came ${told(d.played)} of the time (through none, one and two answers); counted, the same hands come to ${told(d.counted)}. Chance alone can put the two ${(200 * d.error[0]!).toFixed(1)}, ${(200 * d.error[1]!).toFixed(1)} and ${(200 * d.error[2]!).toFixed(1)} percentage points apart.`;
+};
 /** A strength, as it is said: of a hundred. */
 const hundred = (x: number): string => (100 * x).toFixed(0);
 const SHORT: Record<string, string> = { field: 'All', turbo: 'Turbo', midrange: 'Mid', disruption: 'Disr.', balanced: 'Mixed', mirror: 'Mirror' };
@@ -198,7 +203,7 @@ rule: r.rule && `For the second seven ${r.rule.keep[1]}, for six cards ${r.rule.
     tree: tree && [`Of the hands that get there with nobody answering: ${way(tree.any)}.`, `Of the hands that get there through one answer: ${way(tree.one)}.`],
     looked: tree && [tree.any, tree.one].map((f) => `What the tutors go for: ${Object.entries(f.looked).slice(0, 7).map(([k, x]) => `${k} (${pct(x)})`).join(', ')}. Where two would do, the tree has them find the first in the list.`),
     tricks: tree && `${Object.entries(tree.any.tricks).slice(0, 6).map(([k, x]) => `${k}: ${pct(x, x < 0.0995 ? 1 : 0)}`).join('. ')}. ${pct(tree.any.spells.three)} of these turns cast three spells or more, which makes an opposing Mindbreak Trap free.`,
-    odd: `Answering your own spell, or bouncing your own rocks, is worth ${runs.has('notricks7') ? `${lose('notricks7', 0)} percentage points over all hands` : 'a little over all hands'}, but some hands need it. For each trick, a hand it does much for.`,
+    odd: `Answering your own spell, bouncing your own rocks${runs.setup.all.sheets.some((s) => s.kind === 'led' && study.main.includes(s.name)) ? ', or cracking the Diamond while a tutor looks,' : ''} is worth ${runs.has('notricks7') ? `${lose('notricks7', 0)} percentage points over all hands` : 'a little over all hands'}, but some hands need it. For each trick, a hand it does much for.`,
     pairs: 'How much more two cards are worth in the same hand than apart, in percentage points: first by kind, then the pairs that stand out from chance.',
     pods: 'The chance of a win by turn two through what three real opponents have in hand and open, by seat. They use every answer they have on the key spell; you use the protection you hold. Tap a number for more.',
     threats: `At the table: how often one of the three can answer with it on your second turn, counting Mindbreak Trap as free (it is once the key spell is your third). Costs you: how many percentage points likelier a win would be if nobody played it, going second, from a random seven.`,
@@ -215,6 +220,7 @@ rule: r.rule && `For the second seven ${r.rule.keep[1]}, for six cards ${r.rule.
         `The cards’ rules are read from the engine’s own compiled text.${!lines ? '' : ` ${lines.toLocaleString('en')} lines that got there were played again by the engine, each protection against an answer: ${through === lines ? 'all went through' : `${through} went through${left ? `, ${left} are of a kind it can’t replay yet` : ''}, ${lines - through - left || 'none'} didn’t`}.${more ? ` ${more[0]!.toUpperCase()}${more.slice(1)}.` : ''}`}`,
         ...(runs.setup.study.checks ?? []),
         'Which card stops which spell, and which protection beats that, was played out in the engine for every card of the field, not taken from a list.',
+        ...(runs.has('dealt') ? [dealtOut(runs.read<Dealing>('dealt'))] : []),
         'Every hand was judged on eight first draws. A mulligan decided by a few draws is too kind to hands those draws happen to suit; that was measured, by judging on four and counting on the other four, and taken off.',
       ] },
       { title: 'What it leaves out', points: [

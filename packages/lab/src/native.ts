@@ -147,6 +147,12 @@ export class NativeSolver {
     return out;
   }
 
+  /** What came of hands played out one card after the other, never knowing the next: 1 for a win (or the odds of the spell that is for it). */
+  async dealt(q: { first?: number; count: number; objective: number; seat?: number; creature?: number }): Promise<number[]> {
+    const text = (await this.share(q.count, (from, n) => ['played', (q.first ?? 0) + from, n, q.objective, q.seat ?? -1, Math.round((q.creature ?? 0.8) * 1000)])).toString();
+    return text.trim().split('\n').map((l) => Number(l.split(' ')[1]));
+  }
+
   /** Games played out, a hand each; with `salt`, all of the hand `first`, the library in other orders. */
   async games(q: { first?: number; count: number; objective: number; seat?: number; creature?: number; force?: number; salt?: number }): Promise<string> {
     const first = q.first ?? 0;

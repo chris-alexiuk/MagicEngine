@@ -70,6 +70,16 @@ of one's own; the packages the report proposes are counted whole.
 
 A pair's *synergy* is what two cards in one hand are worth beyond what each adds by itself.
 
+## How it is kept right
+
+- **Every line it tells is a line**: the referee plays them in the engine (`referee`).
+- **It isn't too hopeful**: hands are dealt out and played one card after the other, and must win as often as they were counted to
+  (`dealt`). With few samples of what a card draws, a line can look good for suiting just those; `FINE` in `src/study.ts` takes more.
+- **It misses little**: the referee can't show that. Switch one shortcut of `solver.c` off in a copy, count the same few hundred
+  hands with both, and look at the hands that do better without it. A shortcut may cost time, never a line that a player would find.
+  A tutor for a tutor (with Lion's Eye Diamond cracked in response), a Mox held back for the card to put under it, and Gitaxian
+  Probe kept as the blue card for Force of Will were all found that way.
+
 ## Running it
 
 Needs a C compiler; the page also needs clang with wasm-ld. `CARDS` is a built card pool (`pnpm cards:build`).

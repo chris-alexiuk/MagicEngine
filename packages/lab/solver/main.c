@@ -4,6 +4,7 @@
  *   solver CONFIG hands   FIRST COUNT SIZE DRAWS MAIN SEAT PCRE FORCE SALT   what random hands are worth, over all draws and over half
  *   solver CONFIG subsets FIRST COUNT DRAWS SEAT PCRE FORCE              what each part of a seven-card hand is worth
  *   solver CONFIG games   FIRST COUNT OBJECTIVE SEAT PCRE FORCE SALT     games played out, move by move
+ *   solver CONFIG played  FIRST COUNT OBJECTIVE SEAT PCRE                the same, only what came of each (and begun with Gemstone Caverns if it's there)
  *   solver CONFIG on      FILE OBJECTIVE FIRST SEAT PCRE TIMES LAST      hands of a file played on to turn LAST, each with TIMES libraries (playOn)
  *   solver CONFIG online  FILE OBJECTIVE FIRST SEAT PCRE TIMES LAST      the same, those that came off told move by move, as games are
  *   solver CONFIG value   CARD CARD …                                    what these places of the deck are worth as a hand (every first draw)
@@ -138,14 +139,15 @@ int main(int argc, char **argv) {
     opening(k, n, 0, 1, v);
     fwrite(v, 4, (size_t)NO, stdout);
   } else {
-    int obj = a[2], seat = a[3], pcre = a[4], force = a[5], salt = a[6];
+    int obj = a[2], seat = a[3], pcre = a[4], bare = what[0] == 'p', force = bare ? -1 : a[5], salt = bare ? 0 : a[6];
     for (int g = 0; g < many; g++) {
       int i = salt ? first : first + g;
       shuffled(i, force);
       if (salt) again(salt + g);
       table(i, seat, pcre);
       memcpy(ARG, deck, (size_t)NC);
-      int n = tell(7, NC - 7, obj, salt ? salt + g : i, -1);
+      int n = tell(7, NC - 7, obj, salt ? salt + g : i, bare ? -2 : -1);
+      if (bare) { printf("%d %.4f\n", i, (double)RES[0]); continue; }
       printf("%d %d %.4f", i, OPPCRE, (double)RES[0]);
       for (int k = 0; k < NC; k++) printf(" %d", deck[k]);
       printf("\n");

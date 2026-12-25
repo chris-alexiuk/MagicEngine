@@ -97,11 +97,13 @@ static Sheet S[MAXC];
 static int NC, NCLS, GRIS;              /* cards in the library at first; kinds of card; the card this is all about */
 static Cost CMD[2]; static u8 CMDCOL[2]; static int NCMD, CMDUSE[2], CMDMV[2], CMDONLY[2];
 static Set ALL, FILT[NF], LANDS, ARTS, CRES, BLUE, PROTS, ISLANDS, USEFUL, TOPINST, FREEART, SAFEPERM, DRAWS, TAKE;
+static Set WANTING; /* what is paid for with a card of a colour from the hand */
+static int APART; /* Lion's Eye Diamond isn't cracked while a tutor looks: to see what that is worth */
+static Set SEEKERS; /* cards that look for a card and do nothing else: looked for themselves only with Lion's Eye Diamond, or by what finds only some cards */
 static Set KINDS[NKINDS]; /* the cards of each kind */
 static int LASTTURN = 2; /* the last turn any question counts */
 static Set WEARS; static u8 NTHWEAR[MAXC]; static int WEAR; /* lands that last two or three turns (Sandstone Needle, Gemstone Mine), and whether that is looked at: only in a game that goes on */
 static u32 NOSTEP; /* of ENDS, those the game being played on is about: cast to win, not to go on from */
-static Set PLANS; /* the cards of other plans that are asked about */
 static u32 ENDS; /* the goals that are won as soon as the card lies there and goes on giving (Necropotence): what is done with it later is no other win */
 #define TURNS 7 /* turns are numbered from 1 and may go up to 6 */
 static int HORIZON = 2, JESKA_N = 6, OPPCRE = 1, STARTING = 0, NECRO_N = 18;
@@ -759,6 +761,18 @@ static void fightRec(const State *s, Fight *f, int i, u32 set) {
   }
   fightRec(s, f, i + 1, set);
 }
+/* with cards looked for and not needed otherwise: any protection, or two */
+static void fightFound(const State *s, const Fight *f, u32 set, int from, int most) {
+  for (int w = from; w < NF; w++) if (s->wild[w] && !full()) EACH(c, and(and(s->L, FILT[w]), PROTS)) {
+    if (S[c].protWays & P_BOARD || !S[c].protWays) continue;
+    State t = *s;
+    t.wild[w]--; del(&t.L, c); arrive(&t, c);
+    Fight k = *f;
+    k.cards[k.n++] = c;
+    fightRec(&t, &k, 0, set);
+    if (most > 1) fightFound(&t, &k, set, w, most - 1);
+  }
+}
 static void goal(const State *s, int g, float prob, Move m) {
   if (s->lim == OVER) return;
   Fight f = {s, g, prob, {0}, 0, m};
@@ -766,15 +780,7 @@ static void goal(const State *s, int g, float prob, Move m) {
   EACH(c, and(or(s->U, s->T), PROTS)) if (S[c].protWays & P_BOARD) set |= 1u << (S[c].prot - 1);
   EACH(c, and(s->H, PROTS)) if (f.n < 9 && !(S[c].protWays & P_BOARD) && S[c].protWays) f.cards[f.n++] = c;
   fightRec(s, &f, 0, set);
-  for (int w = 0; w < NF; w++) if (s->wild[w] && !full()) EACH(c, and(and(s->L, FILT[w]), PROTS)) {
-    /* a card looked for and not needed otherwise: any protection */
-    if (S[c].protWays & P_BOARD || !S[c].protWays) continue;
-    State t = *s;
-    t.wild[w]--; del(&t.L, c); arrive(&t, c);
-    Fight k = f;
-    k.cards[k.n++] = c;
-    fightRec(&t, &k, 0, set);
-  }
+  fightFound(s, &f, set, 0, 2);
 }
 
 /* ---- playing a card -------------------------------------------------------------------------------------------------- */
@@ -786,13 +792,15 @@ static void ledInto(State *t, int col) {
   del(&t->U, led); add(&t->G, led);
   EACH(c, t->H) drop(t, c);
   memset(&t->H, 0, sizeof t->H);
-  memset(t->wild, 0, sizeof t->wild);
+  int found = 0;
+  for (int w = 0; w < NF; w++) found += t->wild[w];
+  if (!(t->fl & FL_AFAR && found == 1)) memset(t->wild, 0, sizeof t->wild); /* (one that lies in exile stays) */
   if (t->lim != 255) { t->lim = 0; memset(&t->E, 0, sizeof t->E); }
   t->pool[1 << col] += 3;
 }
 /* a card comes to the hand from the library: chosen later (wild) */
 static void found(State *t, int filter, Move m) {
-  if (hits(&t->U, &KINDS[LED])) {
+  if (hits(&t->U, &KINDS[LED]) && !APART) {
     /* Lion's Eye Diamond in response: the hand is gone, the card isn't there yet */
     for (int col = 0; col < NCOL; col++) {
       State u = *t;
@@ -842,7 +850,7 @@ static void resolve(State *t, int c, Move m) {
       return;
     case DRAW:
       add(&t->G, c);
-      if (h->n == 1 && t->top) { t->wild[t->top - 1]++; t->top = 0; child(t, m); return; }
+      if (h->n == 1 && t->top) { int w = t->top - 1; t->top = 0; found(t, w, m); return; } /* (the card put on top) */
       later(t, h->n == 1 ? CH_DRAW : CH_LOOT, c, m);
       return;
     case JESKA:
@@ -861,7 +869,11 @@ static void resolve(State *t, int c, Move m) {
     case GAMBLE:
       if (t->lim != 255) return; /* (which seven are kept isn't settled, so neither is what goes at random) */
       add(&t->G, c); later(t, CH_DISCARD, c, m); return;
-    case PACT: add(&t->G, c); later(t, CH_PACT, c, m); return;
+    case PACT:
+      add(&t->G, c);
+      later(t, CH_PACT, c, m);
+      if (hits(&t->U, &KINDS[LED]) && !APART) for (int col = 0; col < NCOL; col++) { State u = *t; Move k = m; ledInto(&u, col); k.c = (u8)(1 + col); later(&u, CH_PACT, c, k); }
+      return;
     case ENGINE:
       add(&t->U, c);
       goal(t, h->goal, 1, m);
@@ -876,14 +888,13 @@ static void resolve(State *t, int c, Move m) {
       /* bargained: whatever costs four or less is cast at once for nothing */
       add(&t->G, c);
       State u0 = *t;
+      /* for it, an artifact that has done its work; or else a Treasure, a creature, one that hasn't */
       int fodder = 1, pick = -1;
-      if (u0.tre) u0.tre--;
-      else if (u0.tok) u0.tok--;
-      else {
-        /* the artifact that has done its work: a tapped one first */
-        EACH(x, and(or(u0.U, u0.T), or(ARTS, KINDS[ENGINE]))) if (pick < 0 || (has(&u0.T, x) && !has(&u0.T, pick)) || (S[pick].protWays & P_BOARD)) pick = x;
-        if (pick >= 0) { del(&u0.U, pick); del(&u0.T, pick); add(&u0.G, pick); if (S[pick].kind == MANTLE) u0.fl &= ~FL_MANTLE; } else fodder = 0;
-      }
+      EACH(x, and(or(u0.U, u0.T), or(ARTS, KINDS[ENGINE]))) if (pick < 0 || (has(&u0.T, x) && !has(&u0.T, pick)) || (S[pick].protWays & P_BOARD)) pick = x;
+      if (u0.tre && (pick < 0 || !has(&u0.T, pick) || S[pick].protWays & P_BOARD)) u0.tre--;
+      else if (u0.tok && (pick < 0 || !has(&u0.T, pick) || S[pick].protWays & P_BOARD)) u0.tok--;
+      else if (pick >= 0) { del(&u0.U, pick); del(&u0.T, pick); add(&u0.G, pick); if (S[pick].kind == MANTLE) u0.fl &= ~FL_MANTLE; }
+      else fodder = 0;
       if (fodder && !bauble(&u0)) {
         Set done = {{0, 0}};
         EACH(x, and(u0.L, USEFUL)) {
@@ -935,8 +946,11 @@ static void act(const State *s, int c) {
       if (h->dest == TO_GRAVE && !has(&s->L, GRIS)) return;
       if (h->dest == TO_TOP) {
         if (s->top) return;
+        /* on the last turn something must draw it: a card in hand, or one that was looked for */
         Set hand = or(s->H, s->E);
-        if (final(s) && !hits(&hand, &DRAWS)) return;
+        int found = 0;
+        for (int w = 0; w < NF; w++) found |= s->wild[w];
+        if (final(s) && !found && !hits(&hand, &DRAWS)) return;
       }
       break;
     default: break;
@@ -1060,11 +1074,15 @@ static void nextTurn(State *t) {
   for (int i = 0; i < 2; i++) if (t->cz[i] != AWAY) t->cz[i] = READY;
 }
 
+/* Lion's Eye Diamond, there or to come: it pays for a card that is only then looked for */
+static int diamond(const State *s) { if (APART) return 0; Set x = or(s->U, or(s->H, s->E)); return hits(&x, &KINDS[LED]); }
+
 /* every choice there is */
 static void choices(const State *s) {
   Set hand = or(s->H, s->E);
-  /* a card for nothing first of all: it can only help (but one that is put on top first is drawn with it) */
-  if (!s->top && !hits(&hand, &KINDS[TOPS]) && !bauble(s)) EACH(c, and(hand, DRAWS)) if (S[c].kind == DRAW && S[c].n == 1 && !TOT[c]) { act(s, c); return; }
+  /* a card for nothing first of all: it can only help (but one that is put on top first is drawn with it, and there may be a
+     free counterspell or a Mox that would have it) */
+  if (!s->top && !hits(&hand, &KINDS[TOPS]) && !hits(&hand, &WANTING) && !bauble(s)) EACH(c, and(hand, DRAWS)) if (S[c].kind == DRAW && S[c].n == 1 && !TOT[c]) { act(s, c); return; }
   /* what is on the battlefield */
   States ps;
   EACH(c, s->U) {
@@ -1098,17 +1116,13 @@ static void choices(const State *s) {
     act(s, c);
     if (full()) return;
   }
-  int fin = final(s), tut[4], need[3];
-  /* nothing in hand leads to the star, and no other plan that is asked about is there: a card of choice must */
-  route(s, 0, ANY, tut, need);
-  int must = fin && need[0] == FAR && need[1] == FAR && need[2] == FAR && !hits(&hand, &PLANS);
+  int led = diamond(s);
   for (int w = 0; w < NF; w++) if (s->wild[w]) {
     memset(&done, 0, sizeof done);
-    for (int pass = 0; pass < 2; pass++) EACH(c, and(and(s->L, FILT[w]), USEFUL)) {
+    for (int pass = 0; pass < 2; pass++) EACH(c, and(and(s->L, FILT[w]), w || led ? or(USEFUL, SEEKERS) : USEFUL)) {
       int k = S[c].kind, end = k == POLY || k == REANIMATE || k == SHOW || k == GOALSPELL;
       if (end != !pass || has(&done, S[c].cls)) continue;
       add(&done, S[c].cls);
-      if (must && !end && k != CAULDRON && k != STAFF && k != BESEECH && k != ENGINE && !has(&KINDS[BURIES], c)) continue;
       State t = *s;
       t.wild[w]--; del(&t.L, c); add(&t.H, c); had(&t);
       act(&t, c);
@@ -1126,11 +1140,12 @@ static void choices(const State *s) {
     State t = *s; ledInto(&t, col);
     child(&t, (Move){M_LED, (u8)col, 255, 0});
   }
-  if (fin) return;
-  /* the turn may end, unless something plainly better is still to be done with mana that would be lost */
+  if (final(s)) return;
+  /* the turn may end, unless something plainly better is still to be done with mana that would be lost (but a blue card may be
+     kept to pay for a free counterspell) */
   if (s->land && hits(&hand, &LANDS)) return;
-  EACH(c, and(s->H, SAFEPERM)) if (s->lim != 0 && !(S[c].flags & (F_IMPRINT | F_DIAMOND)) && (TOT[c] || !bauble(s)) && payable(s->pool, S[c].cost)) return;
-  if (!s->top) EACH(c, and(s->H, KINDS[TOPS])) if (payable(s->pool, S[c].cost)) return;
+  EACH(c, and(s->H, SAFEPERM)) if (s->lim != 0 && (TOT[c] || !bauble(s)) && payable(s->pool, S[c].cost)) return;
+  if (!s->top) EACH(c, minus(and(s->H, KINDS[TOPS]), BLUE)) if (payable(s->pool, S[c].cost)) return;
   State t = *s;
   nextTurn(&t);
   later(&t, CH_NEXT, 255, (Move){M_END, 0, 255, 0});
@@ -1164,6 +1179,7 @@ static int SURE; /* the floor given next is no more than what the position is re
 static Set BOTTOM; /* put on the bottom in a mulligan: not drawn */
 static int QUICK;  /* only a glance: turns to come without the card they would bring */
 static int NEST;   /* how many things left to chance the search is inside of, before the last turn */
+static int GAMBLES; /* how many of them are cards given up at random, or sought from the top */
 static int DEEP;   /* the same, on the last turn */
 
 static int ONEPART; /* in a mulligan the same cards are kept for every question: the best ones for the main one */
@@ -1406,7 +1422,9 @@ static void weigh(const Later *l, const float *best, float *v) {
     case CH_DISCARD: {
       float ub[MAXO], pick[MAXO];
       if (!hopeful(t, best, ub)) return;
-      Set can = and(t->L, or(USEFUL, PROTS));
+      Set can = or(USEFUL, PROTS);
+      if (diamond(t)) can = or(can, SEEKERS);
+      can = and(can, t->L);
       u8 done[MAXC] = {0}, which[MAXO];
       u8 *hint = HINT[sortOf(t)];
       int fin = final(t), quick = QUICK;
@@ -1703,10 +1721,11 @@ static void turnOf(const State *root, float *out, const float *floor) {
     n++;
   }
   {
-    /* a card that brings others is best played before what they might change: from the few positions with most still to do */
+    /* a card that brings others is best played before what they might change: from the few positions with most still to do (and
+       from as many with the hand given up for it, to Lion's Eye Diamond) */
     for (int i = t.from; i < n; i++) {
-      int more = 0, h = count(&LATER[i].s.H) * 8 + total(LATER[i].s.pool);
-      for (int j = t.from; j < n; j++) if (j != i && LATER[j].card == LATER[i].card && LATER[i].what != CH_NEXT) { int k = count(&LATER[j].s.H) * 8 + total(LATER[j].s.pool); more += k > h || (k == h && j < i); }
+      int more = 0, h = count(&LATER[i].s.H) * 8 + total(LATER[i].s.pool), bare = none(&LATER[i].s.H);
+      for (int j = t.from; j < n; j++) if (j != i && LATER[j].card == LATER[i].card && LATER[i].what != CH_NEXT && none(&LATER[j].s.H) == bare) { int k = count(&LATER[j].s.H) * 8 + total(LATER[j].s.pool); more += k > h || (k == h && j < i); }
       if (more >= (DEEP || late() ? 1 : S_PLACES)) LATER[i].what |= 128;
     }
     for (int i = t.from; i < n; i++) if (LATER[i].what & 128) { n--; LATER[i] = LATER[n]; LPATH[i] = LPATH[n]; i--; }
@@ -1728,15 +1747,14 @@ static void turnOf(const State *root, float *out, const float *floor) {
       if (o == NO && rec < 0) continue;
     }
     /* a gamble within a gamble before the last turn: left for the last turn */
-    int chance = LATER[i].what != CH_NEXT && !final(&LATER[i].s);
-    if (chance && NEST + (QUICK != 0) && (LATER[i].what == CH_DISCARD || LATER[i].what == CH_PACT)) continue;
-    if (!chance && DEEP > (late() ? 0 : 1) && (LATER[i].what == CH_DISCARD || LATER[i].what == CH_PACT)) continue;
+    int chance = LATER[i].what != CH_NEXT && !final(&LATER[i].s), gamble = LATER[i].what == CH_DISCARD || LATER[i].what == CH_PACT;
+    if (gamble && (chance ? GAMBLES : DEEP > 1)) continue;
     int deep = LATER[i].what != CH_NEXT && final(&LATER[i].s);
-    NEST += chance; DEEP += deep;
+    NEST += chance; DEEP += deep; GAMBLES += gamble;
     TU = &t;
     weigh(&LATER[i], t.best, v);
     TU = &t;
-    NEST -= chance; DEEP -= deep;
+    NEST -= chance; DEEP -= deep; GAMBLES -= gamble;
     for (o = 0; o < NO; o++) if (v[o] > t.best[o]) t.best[o] = v[o];
     if (rec >= 0 && v[rec] > t.recv + 1e-6f) {
       t.recv = v[rec]; t.goal = -1; t.what = LATER[i].what; t.card = LATER[i].card == 255 ? 255 : LATER[i].card; t.path = LPATH[i]; t.at = LATER[i].s;
@@ -1766,7 +1784,7 @@ static void opening(const u8 *cards, int n, int nd, u64 seed, float *out) {
   startWith(&s, cards, n);
   s.L = minus(s.L, ASIDE);
   forget();
-  nodes = 0; TU = 0; nLater = 0; WAY.n = 0; NEST = 0; DEEP = 0; nRacer = nRun = 0;
+  nodes = 0; TU = 0; nLater = 0; WAY.n = 0; NEST = DEEP = GAMBLES = 0; nRacer = nRun = 0;
   orders(seed);
   FIRST = 1;
   overDraws(&s, nd, out);
@@ -2136,7 +2154,7 @@ int load(void) {
   const i32 *p = IN;
   NC = p[0]; GRIS = p[1]; NCMD = p[2]; HORIZON = p[3]; JESKA_N = p[4]; OPPCRE = p[5]; STARTING = p[6]; NECRO_N = p[8];
   S_DRAW1 = p[12]; S_JESKA = p[13]; S_WHEEL = p[14]; S_NECRO = p[15]; S_PLACES = p[16]; BUDGET = p[17];
-  NO = p[18]; NCLS = p[19]; SOFT = p[20]; if (p[21]) PICKS = p[21]; ONEPART = p[22];
+  NO = p[18]; NCLS = p[19]; SOFT = p[20]; if (p[21]) PICKS = p[21]; ONEPART = p[22]; APART = p[23];
   p += 32;
   for (int s = 0; s < 4; s++) for (int t = 0; t < 2; t++) for (int c = 0; c < NCOL; c++) OPPLAND[s][t][c] = *p++;
   for (int s = 0; s < 4; s++) for (int k = 0; k < NFED; k++) for (int t = 0; t < TURNS; t++) for (int i = 0; i < CASES; i++) FED[s][k][t][i] = (u8)*p++;
@@ -2153,8 +2171,8 @@ int load(void) {
   memset(&ALL, 0, sizeof ALL);
   memset(FILT, 0, sizeof FILT); memset(KINDS, 0, sizeof KINDS);
   Set z = {{0, 0}};
-  WEARS = PLANS = z; ENDS = 0;
-  LANDS = ARTS = CRES = BLUE = PROTS = ISLANDS = USEFUL = TOPINST = FREEART = SAFEPERM = DRAWS = TAKE = BOTTOM = ASIDE = NODISC = NOGY = NECROS = z;
+  WEARS = z; ENDS = 0;
+  LANDS = ARTS = CRES = BLUE = PROTS = ISLANDS = USEFUL = TOPINST = FREEART = SAFEPERM = DRAWS = TAKE = WANTING = SEEKERS = BOTTOM = ASIDE = NODISC = NOGY = NECROS = z;
   for (int c = 0; c < NC; c++, p += FIELDS) {
     Sheet *h = &S[c];
     h->kind = p[0]; h->types = p[1]; h->colors = p[2]; h->mv = p[3];
@@ -2172,11 +2190,11 @@ int load(void) {
     if (h->types & T_LAND) add(&LANDS, c);
     if (h->kind == LAND && h->n2 && count(&WEARS) < 4) NTHWEAR[c] = (u8)count(&WEARS), add(&WEARS, c);
     if (h->flags & F_NECRO && h->goal) ENDS |= 1u << h->goal;
-    for (int o = 0; o < NO; o++) if (h->goal >= BACKUP && O[o].goals >> h->goal & 1) add(&PLANS, c);
     if (h->types & T_ART) add(&ARTS, c);
     if (h->types & T_CRE) add(&CRES, c);
     if (p[34]) add(&BLUE, c); /* may be exiled to pay for a free counterspell */
     if (h->prot) add(&PROTS, c);
+    if (h->protWays & (P_PITCH1 | P_PITCH2) || h->flags & F_IMPRINT) add(&WANTING, c);
     if (h->sub & 2) add(&ISLANDS, c);
     if (h->useful) add(&USEFUL, c);
     if (h->useful || h->prot || h->types & T_LAND || h->kind == TUTOR || h->kind == CLAW || h->kind == GAMBLE || h->kind == DRAW) add(&TAKE, c); /* worth stopping at with Tainted Pact */
@@ -2184,6 +2202,7 @@ int load(void) {
     if (h->kind == TUTOR && h->dest == TO_TOP) { add(&KINDS[TOPS], c); if (h->flags & F_INSTANT) add(&TOPINST, c); }
     if (h->kind == TUTOR && h->dest == TO_GRAVE) add(&KINDS[BURIES], c);
     if ((h->kind == TUTOR && h->dest == TO_HAND) || h->kind == CLAW || h->kind == GAMBLE || h->kind == PACT || h->kind == BESEECH) add(&KINDS[LOOKS], c);
+    if (has(&KINDS[LOOKS], c) && !h->useful) add(&SEEKERS, c);
     if (h->flags & F_BAUBLE) add(&KINDS[BAUBLES], c);
     if ((h->kind == GOALSPELL || h->kind == ENGINE) && h->goal && h->goal < BACKUP) add(&KINDS[STARS], c);
     if (h->flags & F_NODISC) add(&NODISC, c);
@@ -2191,7 +2210,8 @@ int load(void) {
     if (h->flags & F_NECRO) add(&NECROS, c);
     if (h->feeds) add(&KINDS[FEEDS], c);
     if ((h->kind == ROCK || h->kind == LED || h->kind == MANTLE) && !cost(h->cost) && !(h->flags & (F_IMPRINT | F_DIAMOND))) add(&FREEART, c);
-    if (h->kind == ROCK || h->kind == ENGINE || h->kind == CLAW || h->kind == STAFF || h->kind == CAULDRON || (h->kind == BOARD && !(h->flags & F_BAUBLE))) add(&SAFEPERM, c);
+    /* better there than in hand (not one that is still to be given a card, nor one that could pay for a free counterspell) */
+    if (!(h->flags & (F_IMPRINT | F_DIAMOND)) && !has(&BLUE, c) && (h->kind == ROCK || h->kind == ENGINE || h->kind == CLAW || h->kind == STAFF || h->kind == CAULDRON || (h->kind == BOARD && !(h->flags & F_BAUBLE)))) add(&SAFEPERM, c);
     for (int f = 0; f < NF; f++) if (p[35] >> f & 1) add(&FILT[f], c);
   }
   LASTING = 0;
@@ -2220,11 +2240,33 @@ void value(int n, int keep, int nd, int seed, int main) {
   else opening(ARG, n, nd, (u64)(u32)seed, RES);
 }
 static int drewOn(const Told *t, int c) { for (int i = 0; i < t->nd; i++) if (t->drew[i] == c) return 1; return 0; }
+/* the card a hand is best begun without, to have Gemstone Caverns on the battlefield: at a glance, for this question; -1: none */
+static int forLuck(const State *s, int obj) {
+  int pick = -1;
+  float v[MAXO], best;
+  if (STARTING) return -1;
+  EACH(c, s->H) if (S[c].flags & F_LUCK) {
+    u8 done[MAXC] = {0};
+    QUICK = 1;
+    FIRST = 1; overDraws(s, 8, v); best = v[obj];
+    EACH(x, s->H) if (x != c && !done[S[x].cls]) {
+      State t = *s;
+      done[S[x].cls] = 1;
+      del(&t.H, c); add(&t.U, c); del(&t.H, x); t.fl |= FL_LUCK;
+      FIRST = 1; overDraws(&t, 8, v);
+      if (v[obj] > best + 1e-6f) best = v[obj], pick = x;
+    }
+    QUICK = 0;
+  }
+  return pick;
+}
 /* plays the hand in ARG (n cards) with the library behind it; returns how many moves there are to tell */
 int tell(int n, int m, int obj, int seed, int first) {
   State s;
   startWith(&s, ARG, n);
+  TU = 0; nLater = 0; WAY.n = 0;
   forget(); nodes = 0; orders((u64)(u32)seed);
+  if (first == -2) { first = forLuck(&s, obj); forget(); nodes = 0; }
   if (first >= 0) { /* begins with Gemstone Caverns, this card exiled for it */
     EACH(c, s.H) if (S[c].flags & F_LUCK) { del(&s.H, c); add(&s.U, c); s.fl |= FL_LUCK; }
     del(&s.H, first);
