@@ -134,6 +134,7 @@ describe('the solver, and the engine as its referee', () => {
     expect(star).toBeGreaterThan(0.2); // eighteen cards later he may be there with a spell to protect him
     expect(one).toBeLessThan(star); // but an answer would have been for Necropotence
     expect(worthOf(m, ['Badlands', 'Dark Ritual', 'Necropotence', 'Pact of Negation'])[1]).toBeGreaterThan(0.99);
+    expect(worthOf(m, ['Watery Grave', 'Imperial Seal', 'Necropotence'])[0]).toBeGreaterThan(0.99); // the Seal finds the Ritual: with Necropotence in hand it need not be a way to Griselbrand
   }, 120_000);
 
   it('a longer game: Rhystic Study draws off what others cast, and the lines go through in the engine', () => {

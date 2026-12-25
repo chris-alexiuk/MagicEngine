@@ -101,6 +101,7 @@ static Set KINDS[NKINDS]; /* the cards of each kind */
 static int LASTTURN = 2; /* the last turn any question counts */
 static Set WEARS; static u8 NTHWEAR[MAXC]; static int WEAR; /* lands that last two or three turns (Sandstone Needle, Gemstone Mine), and whether that is looked at: only in a game that goes on */
 static u32 NOSTEP; /* of ENDS, those the game being played on is about: cast to win, not to go on from */
+static Set PLANS; /* the cards of other plans that are asked about */
 static u32 ENDS; /* the goals that are won as soon as the card lies there and goes on giving (Necropotence): what is done with it later is no other win */
 #define TURNS 7 /* turns are numbered from 1 and may go up to 6 */
 static int HORIZON = 2, JESKA_N = 6, OPPCRE = 1, STARTING = 0, NECRO_N = 18;
@@ -1098,9 +1099,9 @@ static void choices(const State *s) {
     if (full()) return;
   }
   int fin = final(s), tut[4], need[3];
-  /* nothing in hand leads to the star: a card of choice must */
+  /* nothing in hand leads to the star, and no other plan that is asked about is there: a card of choice must */
   route(s, 0, ANY, tut, need);
-  int must = fin && need[0] == FAR && need[1] == FAR && need[2] == FAR;
+  int must = fin && need[0] == FAR && need[1] == FAR && need[2] == FAR && !hits(&hand, &PLANS);
   for (int w = 0; w < NF; w++) if (s->wild[w]) {
     memset(&done, 0, sizeof done);
     for (int pass = 0; pass < 2; pass++) EACH(c, and(and(s->L, FILT[w]), USEFUL)) {
@@ -2152,7 +2153,7 @@ int load(void) {
   memset(&ALL, 0, sizeof ALL);
   memset(FILT, 0, sizeof FILT); memset(KINDS, 0, sizeof KINDS);
   Set z = {{0, 0}};
-  WEARS = z; ENDS = 0;
+  WEARS = PLANS = z; ENDS = 0;
   LANDS = ARTS = CRES = BLUE = PROTS = ISLANDS = USEFUL = TOPINST = FREEART = SAFEPERM = DRAWS = TAKE = BOTTOM = ASIDE = NODISC = NOGY = NECROS = z;
   for (int c = 0; c < NC; c++, p += FIELDS) {
     Sheet *h = &S[c];
@@ -2171,6 +2172,7 @@ int load(void) {
     if (h->types & T_LAND) add(&LANDS, c);
     if (h->kind == LAND && h->n2 && count(&WEARS) < 4) NTHWEAR[c] = (u8)count(&WEARS), add(&WEARS, c);
     if (h->flags & F_NECRO && h->goal) ENDS |= 1u << h->goal;
+    for (int o = 0; o < NO; o++) if (h->goal >= BACKUP && O[o].goals >> h->goal & 1) add(&PLANS, c);
     if (h->types & T_ART) add(&ARTS, c);
     if (h->types & T_CRE) add(&CRES, c);
     if (p[34]) add(&BLUE, c); /* may be exiled to pay for a free counterspell */

@@ -33,9 +33,10 @@ export function scores(all: ReadonlyMap<string, Adds>, list: readonly string[], 
 export const alike = (s: Sheet): string => { const { name: _n, how: _h, from: _f, tags: _t, blue: _b, ...plays } = s; return JSON.stringify([plays, s.protect ? s.name : '']); };
 
 /**
- * The hands that are kept by adding up a number for each card: from how many on, by size, and how far that gets. `worth`: what each hand
- * is worth, for each of the sizes (seven cards down to four).
+ * The hands that are kept by adding up a number for each card, if one of them makes mana by itself (`source`, by place of the deck):
+ * from how many on, by size, and how far that gets. `worth`: what each hand is worth, for each of the sizes (seven cards down to four).
  */
-export function rule(sizes: readonly (Known & { size: number })[], opener: readonly number[], worth: readonly (readonly number[])[]): { keep: number[]; value: number } {
-  return policyBy(sizes.map((h, i) => ({ size: h.size, count: h.values.length, values: worth[i]!.map((x) => [x]), points: h.cards.map((seen) => seen.map((c) => opener[c]!).sort((a, b) => b - a).slice(0, h.size).reduce((x, y) => x + y, 0)) })));
+export function rule(sizes: readonly (Known & { size: number })[], opener: readonly number[], source: readonly boolean[], worth: readonly (readonly number[])[]): { keep: number[]; value: number } {
+  const points = (seen: readonly number[], size: number): number => { const mine = [...seen].sort((a, b) => opener[b]! - opener[a]!).slice(0, size); return mine.some((c) => source[c]) ? mine.reduce((n, c) => n + opener[c]!, 0) : -1; };
+  return policyBy(sizes.map((h, i) => ({ size: h.size, count: h.values.length, values: worth[i]!.map((x) => [x]), points: h.cards.map((seen) => points(seen, h.size)) })));
 }

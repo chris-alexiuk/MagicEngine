@@ -189,7 +189,7 @@ function texts(runs: Runs, r: Report) {
     cards: [
       ['Power', `How good the card is at what it does best. There are ${slow ? 'four' : 'three'} jobs: a win by turn two if nobody answers, a win by turn two through answers, a win on a later turn at a real table if it hasn’t come by then${slow ? `, and a protected ${slow} by turn two` : ''}. The best card in the list at a job is a 10.`],
       ['Flexibility', 'Its average over all the jobs. High: it helps whatever you are doing. Low: it does one thing.'],
-['Opener', `What it adds to the strength of an opening seven; the best card is a 10.${r.rule ? ` Add up your seven and keep ${r.rule.keep[0]} or more.` : ''}`],
+['Opener', `What it adds to the strength of an opening seven; the best card is a 10.${r.rule ? ` Add up your seven and keep ${r.rule.keep[0]} or more, if there is a land or a Mox in it.` : ''}`],
     ],
 rule: r.rule && `For the second seven ${r.rule.keep[1]}, for six cards ${r.rule.keep[2]}, for five ${r.rule.keep[3]}. Going by that sum alone, the hand you keep has a strength of ${hundred(r.rule.value)} on average. Counting every line, as the tester does, gets ${hundred(r.rule.best)}, and never mulliganing ${hundred(r.rule.average)}.`,
     best: `Most power: ${top((c) => c.power + c.flex / 100, 6).join(', ')}. Most flexible: ${top((c) => c.flex, 6).join(', ')}. Best in the opener: ${top((c) => c.opener, 6).join(', ')}.`,

@@ -67,12 +67,13 @@ describe('how strong a hand is', () => {
   const sorts = [[0.9, 0.9, 0, 0], [0, 0, 0, 0.9], [0, 0, 0, 0]], came = [[0, 1, 0, 0, 0, 0], [0, 0, 0, 0.75, 0, 0], [0, 0, 0, 0, 0, 0]];
   const known = (size: number): Known & { size: number; count: number } => ({ size, count: 30, ids: ['any', 'one', 'two', 'keep'], cards: Array.from({ length: 30 }, (_, i) => [i % 3, 3 + (i % 2)]), kept: [], values: Array.from({ length: 30 }, (_, i) => sorts[i % 3]!) });
   const played: Long = { ids: Array.from({ length: 30 }, (_, i) => i), by: Array.from({ length: 30 }, (_, i) => came[i % 3]!), fed: [], drawn: [] };
-  const dealt = [7, 6, 5, 4].flatMap((size) => rowsOf({ known: known(size), played, size })), nothing = [0, 0, 0, 0, 0], t = tablesOf([{ name: 'field', dealt, looked: [], free: [] }], 5, [0.5, 1]).tables[0]!;
+  const dealt = [7, 6, 5, 4].flatMap((size) => rowsOf({ known: known(size), played, size })), nothing = [0, 0, 0, 0, 0];
+  const land = [true, true, true, false, false], mana = { land, source: land }, t = tablesOf([{ name: 'field', dealt, looked: [], free: [] }], mana, [0.5, 1]).tables[0]!;
   it('a win on a later turn counts for less the likelier somebody else has won by then', () => {
     expect(worth([0.5, 0, 0.4], 1)).toBeCloseTo(0.9);
     expect(worth([0.5, 0, 0.4], 0.5)).toBeCloseTo(0.6);
-    expect(told(t.told, features(sorts[0]!, 0, 7), 0.5)).toBeCloseTo(1);
-    expect(told(t.told, features(sorts[1]!, 0, 7), 0.5)).toBeCloseTo(0.1875); // three rounds in two halves
+    expect(told(t.told, features(sorts[0]!, [0], 7, nothing, mana), 0.5)).toBeCloseTo(1);
+    expect(told(t.told, features(sorts[1]!, [1], 7, nothing, mana), 0.5)).toBeCloseTo(0.1875); // three rounds in two halves
   });
   it('the slow hand is kept where the game is slow enough, and goes back where it isn’t', () => {
     // Sure that the game goes on: of five cards the slow hand is kept, as four are worth less than its 0.75; of six it isn't, as five are worth more.
@@ -94,16 +95,24 @@ describe('how strong a hand is', () => {
   });
   it('a win if that is likelier than not, good enough if it is stronger than the next hand', () => {
     expect([tier(0.6, 0.1, 0.4), tier(0.4, 0.5, 0.4), tier(0.4, 0.3, 0.4)]).toEqual(['win', 'keep', 'back']);
-    const x = tiers([7, 6, 5, 4].map(known), nothing, t.told, t.onward[1]!, 1);
+    const x = tiers([7, 6, 5, 4].map(known), nothing, mana, t.told, t.onward[1]!, 1);
     expect(x.steps[0]!.share).toEqual({ win: 1 / 3, keep: 0, back: 2 / 3 });
     expect(x.steps[3]).toMatchObject({ size: 5, share: { win: 1 / 3, keep: 1 / 3, back: 1 / 3 }, slow: 1 });
     expect(x.end.win + x.end.keep + x.end.back).toBeCloseTo(1);
     expect(x.end.back).toBeCloseTo((2 / 3) ** 3 * (1 / 3) * (2 / 3)); // (four cards are a win or nothing)
   });
+  it('a hand with no mana is told apart, and one with too many lands', () => {
+    // Five lands, a Mox, two spells.
+    const m = { land: [1, 1, 1, 1, 1, 0, 0, 0].map(Boolean), source: [1, 1, 1, 1, 1, 1, 0, 0].map(Boolean) }, none = m.land.map(() => 0);
+    const of = (cards: number[]): number[] => features([0.5, 0.2, 0, 0.4], cards, cards.length, none, m).slice(-3); // no mana, no land, lands over three
+    expect([of([6, 7]), of([5, 6]), of([0, 6]), of([0, 1, 2, 3, 4, 6, 7])]).toEqual([[1, 1, 0], [0, 1, 0], [0, 0, 0], [0, 0, 2]]);
+    // The slow plan counts by itself where there is no win.
+    expect(features([0.5, 0.2, 0, 0.4], [0], 7, none, m).slice(4, 6)).toEqual([0.4, 0.2]);
+  });
   it('what a card brings besides is told apart from what the hand can do by turn two', () => {
     // The same hands; those with card 4 come off a tenth more often on turn two than those with card 3.
     const more = { ...played, by: played.by.map((b, i) => b.map((x, k) => x + (k === 1 ? 0.1 * (i % 2) : 0))) };
-    const w = beyond([7, 6, 5, 4].flatMap((size) => rowsOf({ known: known(size), played: more, size })), 5);
+    const w = beyond([7, 6, 5, 4].flatMap((size) => rowsOf({ known: known(size), played: more, size })), mana);
     expect(w[4]! - w[3]!).toBeGreaterThan(0.05);
     expect(w[4]! - w[3]!).toBeLessThan(0.1); // (drawn towards nothing: there are few hands)
   });

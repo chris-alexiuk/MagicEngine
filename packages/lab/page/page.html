@@ -628,7 +628,8 @@ async function count() {
 }
 /* what a hand comes to at each table (strength.ts), and the next one */
 function strengths(v, mine) {
-  const x = [1, v[0], v[1], v[2], v[3] ?? 0, mine.reduce((n, c) => n + D.strength.beyond[c], 0), 7 - mine.length];
+  const { beyond, mana } = D.strength, lands = mine.filter((c) => mana.land[c]).length, keep = v[3] ?? 0;
+  const x = [1, v[0], v[1], v[2], keep, keep * (1 - v[0]), mine.reduce((n, c) => n + beyond[c], 0), 7 - mine.length, Number(!mine.some((c) => mana.source[c])), Number(!lands), Math.max(0, lands - 3)];
   return D.strength.tables.map((t, i) => ({ name: D.keeps.rows[i].name, strong: worth(t.told.parts.map((p) => Math.max(0, p.reduce((n, b, k) => n + b * x[k], 0))), D.keeps.stills[1]), next: t.onward[1][step + 1] }));
 }
 function say(v) {
@@ -638,7 +639,7 @@ function say(v) {
   const sort = v[1] >= .5 ? 'A win' : last ? 'Four cards are kept' : strong >= next ? 'Good enough to keep' : 'Mulligan', new_ = step === 0 ? 'a new seven' : `${['', 'six', 'five', 'four'][step]} cards`;
   const why = v[1] >= .5 ? `${pct(v[1], 0)} for a protected one by turn two.` : !at ? `${pct(v[1], 0)} for a protected win by turn two.` : last ? `strength ${of100(strong)}.` : `strength ${of100(strong)}; ${new_} would come to ${of100(next)}.`;
   const bar = el('div', { class: 'bar' }); layered(bar, v);
-  const keep = D.rule ? ` Its openers add up to ${pts(sum)}${last ? '' : ` (keep ${D.rule.keep[step]} or more)`}.` : '';
+  const keep = D.rule ? ` Its openers add up to ${pts(sum)}${last ? '' : mine.some((c) => D.strength.mana.source[c]) ? ` (keep ${D.rule.keep[step]} or more)` : ', but nothing in it makes mana'}.` : '';
   $('verdict').replaceChildren(el('div', { class: 'line', textContent: `${sort}: ${why}` }), bar, el('div', { class: 'small soft', textContent: `A win by turn two: ${[0, 1, 2].map((i) => `${pct(v[i], 0)} ${SAID[i]}`).join(', ')}.${D.slow ? ` A protected ${D.slow}: ${pct(slow, 0)}.` : ''}${v[1] >= .5 && at ? ` Strength ${of100(strong)}.` : ''}${keep}` }));
   if (at && !last) $('verdict').append(el('details', { class: 'each', open: each, ontoggle: (e) => { each = e.target.open; } }, el('summary', { textContent: 'Table by table' }), el('table', { class: 'tight keeps' }, el('tbody', {}, ...at.map((t) => el('tr', {}, el('td', { textContent: t.name }), el('td', { class: 'num', textContent: `${of100(t.strong)} against ${of100(t.next)}` }), el('td', {}, el('b', { class: t.strong >= t.next || v[1] >= .5 ? 'k' : 'm', textContent: t.strong >= t.next || v[1] >= .5 ? 'Keep' : 'Mulligan' }))))))));
 }
