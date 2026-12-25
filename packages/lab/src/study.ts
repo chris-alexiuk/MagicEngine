@@ -36,6 +36,8 @@ export interface Study {
   swapNotes?: string[];
   checks?: string[];
   leaves?: string[];
+  /** Lines worth telling besides those that turn on answering or bouncing one's own cards. */
+  tips?: string[];
 }
 
 export interface Backup {

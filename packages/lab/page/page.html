@@ -489,7 +489,7 @@ if (!D.tree) without('tree'); else onThrough(() => {
 /* odd lines (each needs words(), further down) */
 function odd() {
   $('odd-say').textContent = D.text.odd;
-  $('odd').replaceChildren(...D.odd.map((x) => el('details', {}, el('summary', {}, el('b', { textContent: x.kind }), el('span', { class: 'small soft', textContent: `${pct(x.share)} of the lines that get there; ${pp(x.worth[0])} to a hand that has the card. This one: ${pct(x.with, 0)} ${SAID[x.layers]}, and ${pct(x.without, 0)} without the trick.` })), el('p', { class: 'small', style: 'margin-top:8px', textContent: `${x.hand.join(', ')}.` }), ...words({ first: x.first, steps: x.steps }))), nothing());
+  $('odd').replaceChildren(...D.odd.map((x) => el('details', {}, el('summary', {}, el('b', { textContent: x.kind }), el('span', { class: 'small soft', textContent: `${pct(x.share)} of the lines that get there; ${pp(x.worth[0])} to a hand that has the card. This one: ${pct(x.with, 0)} ${SAID[x.layers]}, and ${pct(x.without, 0)} without the trick.` })), el('p', { class: 'small', style: 'margin-top:8px', textContent: `${x.hand.join(', ')}.` }), ...words({ first: x.first, steps: x.steps }))), ...D.text.tips.map((t) => el('p', { style: 'margin:12px 0 0', textContent: t })), nothing());
 }
 
 /* pairs */
