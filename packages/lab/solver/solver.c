@@ -134,7 +134,7 @@ static u32 *ANSWERS; /* n answers, then each one's beaten-by mask */
 
 /* ---- a position ---------------------------------------------------------------------------------------------------- */
 enum { AWAY, SICK, READY, SPENT }; /* a commander: in the command zone, just arrived, untapped, tapped */
-enum { FL_MANTLE = 2, FL_EXTRA = 4, FL_LUCK = 8, FL_NECRO = 16, FL_LAST = 32, FL_AFAR = 64 /* a card looked for lies in exile: it can be played, not given up */, FL_BACK = 128 /* the next draw is a card put back on top (Brainstorm): one not wanted now, so nothing new */ };
+enum { FL_SOUGHT = 1 /* Vexing Bauble was looked for: to protect, not for any card at random */, FL_MANTLE = 2, FL_EXTRA = 4, FL_LUCK = 8, FL_NECRO = 16, FL_LAST = 32, FL_AFAR = 64 /* a card looked for lies in exile: it can be played, not given up */, FL_BACK = 128 /* the next draw is a card put back on top (Brainstorm): one not wanted now, so nothing new */ };
 typedef struct {
   Set H, E, U, T, G, L; /* hand, exiled and playable, battlefield untapped, tapped, graveyard, library */
   u8 pool[NM];
@@ -549,8 +549,10 @@ static int bound(const State *s, float *cap) {
   if (chain) EACH(c, s->T) if (S[c].kind == ROCK) m += S[c].gain, cols |= S[c].mask;
   if (hits(&hand, &KINDS[FILTH])) { Set l = and(field, LANDS); m += count(&l) - 1 + (s->land && landIn); }
   if (s->fl & FL_MANTLE || hits(&s->U, &KINDS[MANTLE])) m++, cols = ANY;
-  if (cheap > 1 && hits(&s->U, &CASH)) cheap = 1, draws = 1;
-  if (cheap > 2 && hits(&hand, &CASH)) cheap = 2, draws = 1;
+  if (!(s->fl & FL_SOUGHT)) {
+    if (cheap > 1 && hits(&s->U, &CASH)) cheap = 1, draws = 1;
+    if (cheap > 2 && hits(&hand, &CASH)) cheap = 2, draws = 1;
+  }
   if (cheap > m) draws = 0;
   if (cheap3 <= m + draws * 3 || (bes && m >= 4)) draws += 3;
   int more = wild + draws, tut[4], need[3], extra[5];
@@ -689,11 +691,15 @@ static int seen(const State *s) {
   return 0;
 }
 
+#define FOREVER 0x7fffffffl
+static long ENOUGH = FOREVER; /* a look that is only to say how good something could be goes no further */
+static int GAVEUP;
 static void choices(const State *s);
 static void visit(const State *s) {
   float cap[MAXO];
   if (s->lim == OVER) return;
   nodes++;
+  if (nodes > ENOUGH) { GAVEUP = 1; return; }
   if (nodes > TU->until) { spent_out = 1; return; }
   if (!bound(s, cap)) return;
   int o = 0;
@@ -960,7 +966,7 @@ static void act(const State *s, int c) {
         Set hand = or(s->H, s->E);
         int found = 0;
         for (int w = 0; w < NF; w++) found |= s->wild[w];
-        if (final(s) && !found && !hits(&hand, &DRAWS) && !hits(&s->U, &CASH)) return;
+        if (final(s) && !found && !hits(&hand, &DRAWS) && (s->fl & FL_SOUGHT || !hits(&s->U, &CASH))) return;
       }
       break;
     default: break;
@@ -1087,12 +1093,14 @@ static void nextTurn(State *t) {
 /* Lion's Eye Diamond, there or to come: it pays for a card that is only then looked for */
 static int diamond(const State *s) { if (APART) return 0; Set x = or(s->U, or(s->H, s->E)); return hits(&x, &KINDS[LED]); }
 
+static int atOnce(const State *s, const Set *hand) { return !s->top && !hits(hand, &KINDS[TOPS]) && !hits(hand, &WANTING) && !bauble(s); }
+
 /* every choice there is */
 static void choices(const State *s) {
   Set hand = or(s->H, s->E);
   /* a card for nothing first of all: it can only help (but one that is put on top first is drawn with it, and there may be a
      free counterspell or a Mox that would have it) */
-  if (!s->top && !hits(&hand, &KINDS[TOPS]) && !hits(&hand, &WANTING) && !bauble(s)) EACH(c, and(hand, DRAWS)) if (S[c].kind == DRAW && S[c].n == 1 && !TOT[c]) { act(s, c); return; }
+  if (atOnce(s, &hand)) EACH(c, and(hand, DRAWS)) if (S[c].kind == DRAW && S[c].n == 1 && !TOT[c]) { act(s, c); return; }
   /* what is on the battlefield */
   States ps;
   EACH(c, s->U) {
@@ -1108,7 +1116,7 @@ static void choices(const State *s) {
         Set cr = and(t->L, CRES);
         goal(t, h->goal, 1.0f / (float)count(&cr), (Move){M_GOAL, (u8)c, 255, 0});
       }
-    } else if (h->flags & F_CASH) {
+    } else if (h->flags & F_CASH && !(s->fl & FL_SOUGHT)) {
       pay(s, (Cost){1, {0}}, 0, &ps);
       for (int i = 0; i < ps.n && !full(); i++) { State *t = &ps.s[i]; del(&t->U, c); add(&t->G, c); oneCard(t, c, (Move){M_CLAW, (u8)c, 255, 0}); }
     } else if (h->kind == CLAW) {
@@ -1138,6 +1146,7 @@ static void choices(const State *s) {
       add(&done, S[c].cls);
       State t = *s;
       t.wild[w]--; del(&t.L, c); add(&t.H, c); had(&t);
+      if (S[c].flags & F_CASH) t.fl |= FL_SOUGHT;
       act(&t, c);
       if (full()) return;
     }
@@ -1418,12 +1427,26 @@ static u32 sortOf(const State *t) {
   for (int i = 0; i < NM; i++) if (t->pool[i]) cols |= i;
   return (u32)(mix(1 + (u64)total(t->pool) + ((u64)cols << 8) + ((u64)count(&t->H) << 16) + ((u64)t->turn << 24) + ((u64)hits(&t->H, &KINDS[POLY]) << 28)) >> 54);
 }
-/* what a card of one's choice, for nothing, would be worth; whether that is any better than `best` */
+/* the most a position could come to, looked for among so many others; if that isn't enough to tell, `cap` */
+#define LOOK 1500
+static void glimpse(const State *u, const float *floor, const float *cap, float *out, float *hope) {
+  long enough = ENOUGH;
+  int gaveup = GAVEUP, cut = spent_out;
+  GAVEUP = 0;
+  if (nodes + LOOK < ENOUGH) ENOUGH = nodes + LOOK;
+  turnOf(u, out, floor);
+  if (hope) memcpy(hope, out, sizeof(float) * (size_t)NO);
+  if (GAVEUP) { for (int o = 0; o < NO; o++) if (cap[o] > out[o]) out[o] = cap[o]; }
+  ENOUGH = enough; GAVEUP = gaveup || nodes > enough; spent_out = cut;
+}
+/* what a card of one's choice, for nothing, would be worth at most; whether that is any better than `best` */
 static int hopeful(const State *t, const float *best, float *w) {
   State u = *t;
+  float cap[MAXO] = {0};
   u.wild[0]++;
   settle(&u);
-  turnOf(&u, w, best);
+  for (int o = 0; o < NO; o++) cap[o] = O[o].weight;
+  glimpse(&u, best, cap, w, 0);
   for (int o = 0; o < NO; o++) if (w[o] > best[o] + 1e-6f) return 1;
   return 0;
 }
@@ -1436,7 +1459,20 @@ static void weigh(const Later *l, const float *best, float *v) {
   for (int o = 0; o < NO; o++) v[o] = 0;
   switch (l->what) {
     case CH_NEXT: newTurn(t, v); return;
-    case CH_DRAW: overDraws(t, samples(S_DRAW1), v); return;
+    case CH_DRAW: {
+      /* A free card on turn one, drawn at once as there is no reason to wait: as good as another card of the opening hand. So few
+         do, with the first draws there are, and each is searched as far as a first draw is. */
+      Set hand = or(t->H, t->E);
+      if (!final(t) && NEST == 1 && !QUICK && !GLANCE && ENOUGH == FOREVER && h->kind == DRAW && !TOT[l->card] && atOnce(t, &hand) && !hits(&t->U, &KINDS[LED])) {
+        long before = nodes;
+        FIRST = 1;
+        overDraws(t, 3, v);
+        nodes = before + (nodes - before) / 3;
+        return;
+      }
+      overDraws(t, samples(S_DRAW1), v);
+      return;
+    }
     case CH_LOOT: case CH_EXILE: case CH_WHEEL: {
       int k = samples(l->what == CH_WHEEL ? S_WHEEL : S_JESKA);
       for (int i = 0; i < k; i++) {
@@ -1590,7 +1626,7 @@ static void remember(u64 key, const float *v, u32 sure) {
 #define RUNS (1 << 20)
 static float RUN[RUNS]; /* what each was worth with each card so far */
 static int nRun;
-typedef struct { int at; float up[MAXO], ub[MAXO], base[MAXO], sum[MAXO]; float w; u8 many[MAXC], first[MAXC]; u16 n; float *val; } Racer;
+typedef struct { int at; float up[MAXO], ub[MAXO] /* no more than this */, hope[MAXO] /* with a card of one's choice, as far as was looked */, base[MAXO], sum[MAXO]; float w; u8 many[MAXC], first[MAXC]; u16 n; float *val; } Racer;
 static Racer RACER[2048];
 static int nRacer;
 static int RACE = 1;
@@ -1621,7 +1657,7 @@ static int race(Turn *t, int from, int to, int rec) {
     for (o = 0; o < NO; o++) r->up[o] = 0, r->sum[o] = 0;
     nRacer++;
     TU = t;
-    turnOf(&u, r->ub, t->best);
+    glimpse(&u, t->best, cap, r->ub, r->hope);
     r = &RACER[nRacer - 1];
     upkeep(&LATER[i].s, r->up);
     for (o = 0; o < NO; o++) if (r->up[o] > t->best[o]) t->best[o] = r->up[o];
@@ -1670,7 +1706,7 @@ static int race(Turn *t, int from, int to, int rec) {
       for (int i = 0; i < n; i++) { float e = estimate(&RACER[alive[i]], o); if (lead < 0 || e > estimate(&RACER[alive[lead]], o)) lead = i; }
       const Racer *L = &RACER[alive[lead]];
       if (estimate(L, o) <= 0) { /* nothing yet: the one that could make most of a card of choice */
-        for (int i = 0; i < n; i++) if (RACER[alive[i]].ub[o] > RACER[alive[lead]].ub[o]) lead = i;
+        for (int i = 0; i < n; i++) if (RACER[alive[i]].hope[o] > RACER[alive[lead]].hope[o]) lead = i;
         L = &RACER[alive[lead]];
       }
       if (L->ub[o] > top) on[lead] = 1;
@@ -1684,7 +1720,7 @@ static int race(Turn *t, int from, int to, int rec) {
           if (next < 0) { next = i; continue; }
           const Racer *b = &RACER[alive[next]];
           float d = estimate(r, o) - estimate(b, o);
-          if (d > 1e-6f || (d > -1e-6f && r->ub[o] > b->ub[o])) next = i;
+          if (d > 1e-6f || (d > -1e-6f && r->hope[o] > b->hope[o])) next = i;
         }
         if (next < 0) break;
         took[next] = 1;
@@ -1800,7 +1836,7 @@ static void turnOf(const State *root, float *out, const float *floor) {
   if (rec >= 0) { LAST = t; return; }
   u32 exact = 0;
   for (int o = 0; o < NO; o++) if (!floor || sure || out[o] > floor[o] + 1e-6f) exact |= 1u << o;
-  remember(key, out, exact);
+  if (!GAVEUP) remember(key, out, exact);
 }
 
 /* ---- openings ------------------------------------------------------------------------------------------------------------ */

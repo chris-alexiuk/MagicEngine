@@ -5,7 +5,7 @@ import type { Setup } from './setup.js';
 import { difference, plain, slotValue, won, type Mean, type Runs } from './run.js';
 import { TRICK } from './sheets.js';
 import { alike } from './scores.js';
-import { BLANK, FINE, SETTINGS, type Model, type Objective, type Study } from './study.js';
+import { BLANK, FINE, LONG, SETTINGS, type Model, type Objective, type Study } from './study.js';
 
 /**
  * The runs every study has, in the order they are most use in. Each can be made by itself; `scale` makes them all smaller (a
@@ -13,7 +13,7 @@ import { BLANK, FINE, SETTINGS, type Model, type Objective, type Study } from '.
  */
 
 /** How often some opponent has a creature by one's second turn, from each seat (pods.ts); and over all. */
-const CREATURE = [0.86, 0.93, 0.96, 0.98], ANY_SEAT = 0.93;
+export const CREATURE = [0.86, 0.93, 0.96, 0.98], ANY_SEAT = 0.93;
 
 /**
  * Every question about an opening hand: a win, through none, one and two answers; the star alone, if other plans are as good; a win
@@ -201,7 +201,7 @@ function* sat(runs: Runs, table: number, hands: Known, q: Asked = {}): Generator
   // (What is played for; and what a hand may begin with instead.)
   const objectives: Objective[] = [{ id: 'long', label: '', goals: won(study), lastTurn: LAST, layers: 0, table, still: STILL }, ...slow];
   for (const seat of [0, 1, 2, 3]) {
-    const solver = runs.solver(main, objectives, seat, { ...SETTINGS, soft: 20_000, budget: 300_000 }, pods[table]!.name, pay);
+    const solver = runs.solver(main, objectives, seat, LONG, pods[table]!.name, pay);
     for (const begin of [0, 1]) {
       const mine = hands.cards.flatMap((seen, i) => {
         const v = hands.values[i]!;

@@ -81,6 +81,8 @@ export interface Settings {
 export const SETTINGS: Settings = { jeska: 6, necroCards: 18, samples: { draw: 12, exile: 12, wheel: 12, necro: 4, places: 2 }, soft: 100_000, budget: 1_500_000, picks: 10, onePart: false, tricks: true };
 /** The search taken further, for playing a hand out: with few samples of what is drawn, a line can look good for suiting just those. */
 export const FINE: Settings = { ...SETTINGS, samples: { ...SETTINGS.samples, draw: 24, exile: 24, wheel: 24 }, soft: 400_000, budget: 6_000_000 };
+/** For games that go on: each turn is searched anew, so not as far. */
+export const LONG: Settings = { ...SETTINGS, samples: { ...SETTINGS.samples, draw: 6, exile: 6, wheel: 6 }, soft: 50_000, budget: 750_000 };
 
 /** For each goal and each protection, whether it is a full answer on its own (the matrix the engine makes: pods.ts). */
 export type Covers = (goal: string, protection: string) => boolean;
