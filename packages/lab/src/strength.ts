@@ -91,7 +91,8 @@ export interface Table {
   /** By part (up to turn two, three, four, …): hands that are a win; that have the slow plan and aren't. */
   win: number[]; slow: number[]; /** The same hands if nobody ever pays for the slow plan. */ free: number[] | null; hands: { win: number; slow: number };
 }
-export const isSlow = (one: number, keep: number): boolean => keep >= LIKELY && one < LIKELY;
+/** Likelier than not to have the slow plan with protection, and that is what there is to it: no win by turn two either, not even if nobody answers. */
+export const isSlow = (any: number, keep: number): boolean => keep >= LIKELY && any < LIKELY;
 /** `dealt`: hands of every size as they come; `looked`: hands with the slow plan's card; `free`: the same if nobody pays for it. */
 export interface AtTable { name: string; dealt: Row[]; looked: Row[]; free: Row[] }
 
@@ -100,7 +101,7 @@ export interface AtTable { name: string; dealt: Row[]; looked: Row[]; free: Row[
  * apart from the first is taken from these alone, and the rest from all the first one's hands.
  */
 export function tablesOf(all: readonly AtTable[], places: number, stills: readonly number[] = STILLS): { beyond: number[]; hands: number; tables: (Table & { name: string })[] } {
-  const own = (rows: readonly Row[]): Row[] => rows.filter((r) => isSlow(r.v[1]!, r.v[3]!)), wins = (rows: readonly Row[]): Row[] => rows.filter((r) => r.size === 7 && r.v[1]! >= LIKELY);
+  const own = (rows: readonly Row[]): Row[] => rows.filter((r) => isSlow(r.v[0]!, r.v[3]!)), wins = (rows: readonly Row[]): Row[] => rows.filter((r) => r.size === 7 && r.v[1]! >= LIKELY);
   const mean = (rows: readonly Row[]): number[] => all[0]!.dealt[0]!.by.map((_, t) => rows.reduce((n, r) => n + r.by[t]!, 0) / Math.max(1, rows.length));
   const field = [...all[0]!.dealt, ...all[0]!.looked], mine = beyond(field, places), apart = beyondApart(field, places);
   const seen = all.map((d) => {
@@ -134,7 +135,7 @@ export function tiers(known: readonly (Known & { size: number })[], beyond: read
     const sort: Record<Tier, number[][]> = { win: [], keep: [], back: [] };
     h.values.forEach((all, n) => {
       const v = at.map((o) => (o < 0 ? 0 : all[o]!)), strong = told(s, features(v, sum(h.kept[n] ?? h.cards[n]!, beyond), size), still);
-      sort[tier(v[1]!, strong, last ? 2 : next[i + 1]!)].push([v[0]!, v[1]!, strong, Number(isSlow(v[1]!, v[3]!))]);
+      sort[tier(v[1]!, strong, last ? 2 : next[i + 1]!)].push([v[0]!, v[1]!, strong, Number(isSlow(v[0]!, v[3]!))]);
     });
     const n = h.values.length, share = (t: Tier): number => sort[t].length / n, mean = (t: Tier): number[] => [0, 1, 2].map((o) => sort[t].reduce((x, r) => x + r[o]!, 0) / Math.max(1, sort[t].length));
     for (const t of ['win', 'keep', ...(last ? ['back'] : [])] as Tier[]) end[t] += left * share(t);
@@ -145,16 +146,16 @@ export function tiers(known: readonly (Known & { size: number })[], beyond: read
 }
 
 /**
- * One hand of each sort to look at, from many sevens: a win and a hand that is good enough without the slow plan, each the middle of
- * its sort; the strongest one with it that isn't a win; and one that goes back though its cards look better than any other that does.
+ * One hand of each sort to look at, from many sevens: a win, a hand that is good enough without the slow plan and one with it, each the
+ * middle of its sort; and one that goes back though its cards look better than any other that does.
  */
 export interface Example { sort: 'win' | 'near' | 'slow' | 'back'; cards: number[]; one: number; keep: number; strong: number }
 export function examples(seven: Known, opener: readonly number[], beyond: readonly number[], s: Strength, next: number, still: number): Example[] {
   const at = ['any', 'one', 'two', 'keep'].map((id) => seven.ids.indexOf(id));
-  const all = seven.cards.map((cards, i) => { const v = at.map((o) => (o < 0 ? 0 : seven.values[i]![o]!)); return { cards, one: v[1]!, keep: v[3]!, strong: told(s, features(v, sum(cards, beyond), 7), still), looks: sum(cards, opener) }; });
+  const all = seven.cards.map((cards, i) => { const v = at.map((o) => (o < 0 ? 0 : seven.values[i]![o]!)); return { cards, any: v[0]!, one: v[1]!, keep: v[3]!, strong: told(s, features(v, sum(cards, beyond), 7), still), looks: sum(cards, opener) }; });
   const of = (t: Tier): typeof all => all.filter((h) => tier(h.one, h.strong, next) === t);
   const best = (h: typeof all, f: (x: (typeof all)[number]) => number): typeof all => [...h].sort((a, b) => f(b) - f(a)), middle = (h: typeof all, f: (x: (typeof all)[number]) => number): typeof all => best(h, f).slice(h.length >> 1);
   const kept = of('keep');
-  return ([['win', middle(of('win'), (h) => h.one)], ['near', middle(kept.filter((h) => !isSlow(h.one, h.keep)), (h) => h.strong)], ['slow', best(kept.filter((h) => isSlow(h.one, h.keep)), (h) => h.strong)], ['back', best(of('back'), (h) => h.looks)]] as const)
+  return ([['win', middle(of('win'), (h) => h.strong)], ['near', middle(kept.filter((h) => !isSlow(h.any, h.keep)), (h) => h.strong)], ['slow', middle(kept.filter((h) => isSlow(h.any, h.keep)), (h) => h.strong)], ['back', best(of('back'), (h) => h.looks)]] as const)
     .flatMap(([sort, h]) => h.slice(0, 1).map((x) => ({ sort, cards: x.cards, one: x.one, keep: x.keep, strong: x.strong })));
 }

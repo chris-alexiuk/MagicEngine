@@ -561,10 +561,11 @@ if (!D.keeps || !D.keeps.rows[0].slow) without('keeps'); else {
     /* what to do with it, on the first seven and on the second */
     const names = (l) => l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`;
     const at = (k) => {
-      const of = (c) => rows.filter((x) => kind(x, x.next[k]) === c).map((x) => x.r.at), [yes, half, no] = ['k', 'h', 'm'].map(of);
-      if (yes.length === rows.length) return 'keep it at every table';
-      if (no.length === rows.length) return 'send it back at every table';
-      return [yes.length && `keep it against ${names(yes)}`, half.length && `keep it ${half.length === rows.length ? 'only if they don’t pay' : `against ${names(half)} if they don’t pay`}`, no.length && `send it back against ${names(no)}`].filter(Boolean).join('; ');
+      /* (a point or two is chance: about even) */
+      const sort = (x) => { const c = kind(x, x.next[k]); return c === 'h' && x.next[k] - x.slow < .02 ? 'e' : c; };
+      const of = (c) => rows.filter((x) => sort(x) === c).map((x) => x.r.at), all = (l) => l.length === rows.length;
+      const say = { k: ['keep it at every table', (l) => `keep it against ${l}`], e: ['about even at every table, and a keep if they don’t pay', (l) => `about even against ${l}`], h: ['a keep only if they don’t pay', (l) => `against ${l} a keep only if they don’t pay`], m: ['send it back at every table', (l) => `send it back against ${l}`] };
+      return ['k', 'e', 'h', 'm'].flatMap((c) => { const l = of(c); return l.length ? [all(l) ? say[c][0] : say[c][1](names(l))] : []; }).join('; ');
     };
     $('keeps-end').textContent = `On your first seven, when a fresh one is free: ${at(0)}. On the second, when six come next: ${at(1)}.`;
   };
