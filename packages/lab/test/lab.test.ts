@@ -94,7 +94,7 @@ describe('the solver, and the engine as its referee', () => {
   it('the lines it tells go through in the engine, protection and all', () => {
     const lines = readLines(run(model, 'games', 5000, 260, 1, -1, 1000, -1).toString()).filter((l) => l.value === 1);
     expect(lines.length).toBeGreaterThan(20);
-    const lost = lines.map((l) => ({ l, r: new Referee(find, model, prepared.answers).replay(l) })).filter(({ r }) => !r.ok && !r.why.startsWith('not replayed'));
+    const lost = lines.map((l) => ({ l, r: new Referee(find, model, prepared).replay(l) })).filter(({ r }) => !r.ok && !r.why.startsWith('not replayed'));
     expect(lost.map(({ l, r }) => `hand ${l.hand}: ${r.why}`)).toEqual([]);
     // Sorted into families, each line is in one: the branches add up at every fork.
     const { tree, reached } = families(lines, model);
@@ -114,7 +114,7 @@ describe('the solver, and the engine as its referee', () => {
     for (const o of [0, 1, 2]) expect(Math.abs(a[o]! - b[o]!)).toBeLessThan(0.02);
     const lines = readLines(run(lead, 'games', 0, 80, 0, -1, 1000, -1).toString()).filter((l) => l.value === 1);
     expect(lines.length).toBeGreaterThan(10);
-    expect(lines.map((l) => new Referee(find, lead, prepared.answers).replay(l)).filter((r) => !r.ok)).toEqual([]);
+    expect(lines.map((l) => new Referee(find, lead, prepared).replay(l)).filter((r) => !r.ok)).toEqual([]);
   }, 120_000);
 
   it('a hand one can count on one’s fingers: Rograkh, a Mox for red, Dark Ritual off a Badlands, Transmogrify', () => {
@@ -152,6 +152,6 @@ describe('the solver, and the engine as its referee', () => {
     const lines = readLines(solver('online', join(dir, 'hands.txt'), 0, 1, 1, 1000, 1, last).toString());
     expect(lines.length).toBeGreaterThan(5);
     expect(lines.some((l) => l.moves.some((x) => x.op === 'end' && x.drew.length === 3))).toBe(true);
-    expect(lines.map((l) => new Referee(find, m, prepared.answers).replay(l)).filter((r) => !r.ok)).toEqual([]);
+    expect(lines.map((l) => new Referee(find, m, prepared).replay(l)).filter((r) => !r.ok)).toEqual([]);
   }, 240_000);
 });

@@ -24,18 +24,18 @@ export const tier = (one: number, strong: number, next: number): Tier => (one >=
 
 export const features = (v: readonly number[], cards: number, size: number): number[] => [1, v[0]!, v[1]!, v[2]!, v[3] ?? 0, cards, 7 - size];
 /** The turns up to two are one part. */
-const partsOf = (by: readonly number[]): number[] => [by[0]! + by[1]!, ...by.slice(2)];
+export const partsOf = (by: readonly number[]): number[] => [by[0]! + by[1]!, ...by.slice(2)];
 export const worth = (parts: readonly number[], still: number): number => parts.reduceRight((later, p) => p + still * later, 0);
 export const told = (s: Strength, x: readonly number[], still: number): number => worth(s.parts.map((p) => Math.max(0, p.reduce((n, b, i) => n + b * x[i]!, 0))), still);
 
 /** Hands and what came of them. `first`: the number of the first of the known hands. */
 export interface Followed { known: Known; played: Long; size: number; first?: number }
-export interface Row { size: number; /** What it can do by turn two, as in FEATURES. */ v: number[]; cards: number[]; by: number[] }
+export interface Row { hand: number; size: number; /** What it can do by turn two, as in FEATURES. */ v: number[]; cards: number[]; by: number[] }
 export function rowsOf(h: Followed): Row[] {
   const at = ['any', 'one', 'two', 'keep'].map((id) => h.known.ids.indexOf(id));
   return h.played.ids.map((id, i) => {
     const n = id - (h.first ?? 0), all = h.known.values[n]!;
-    return { size: h.size, v: at.map((o) => (o < 0 ? 0 : all[o]!)), cards: h.known.kept[n] ?? h.known.cards[n]!, by: partsOf(h.played.by[i]!) };
+    return { hand: id, size: h.size, v: at.map((o) => (o < 0 ? 0 : all[o]!)), cards: h.known.kept[n] ?? h.known.cards[n]!, by: partsOf(h.played.by[i]!) };
   });
 }
 const sum = (cards: readonly number[], beyond: readonly number[]): number => cards.reduce((n, c) => n + beyond[c]!, 0);
@@ -50,31 +50,73 @@ export const fit = (rows: readonly Row[], beyond: readonly number[]): Strength =
 
 const STEPS = [7, 7, 6, 5, 4];
 /**
- * Mulligans with a hand kept if it is told to be stronger than the next one: what each hand on is worth, from the first seven to four
- * cards, by what came of the hands.
+ * Mulligans with a hand kept if it is told to be stronger than the next one: what each hand on comes to, part by part, from the first
+ * seven to four cards, by what came of the hands. `strong`: what each of the rows is told to be.
  */
-export function onward(rows: readonly Row[], s: Strength, beyond: readonly number[], still: number): number[] {
-  const out = [0, 0, 0, 0, 0];
+export function onward(rows: readonly Row[], strong: readonly number[], still: number): number[][] {
+  const out: number[][] = [];
   for (let i = 4; i >= 0; i--) {
-    const mine = rows.filter((r) => r.size === STEPS[i]), next = out[i + 1];
-    out[i] = mine.reduce((n, r) => n + (next === undefined || told(s, xOf(r, beyond), still) >= next ? worth(r.by, still) : next), 0) / mine.length;
+    const next = out[i + 1], least = next ? worth(next, still) : -1, by = rows[0]!.by.map(() => 0);
+    let n = 0;
+    rows.forEach((r, k) => { if (r.size === STEPS[i]) { n++; (next && strong[k]! < least ? next : r.by).forEach((x, t) => { by[t]! += x; }); } });
+    out[i] = by.map((x) => x / n);
   }
   return out;
 }
+/**
+ * How likely a round is to go by without a win if the three others get there as often as this (`by`: up to turn two, on turn three, …),
+ * on average over the three rounds after turn two. In a round those behind have the turn one is on, those ahead the next: half each.
+ */
+export function pace(by: readonly number[]): number {
+  let left = 1;
+  const none = by.map((x) => { const h = x / left; left -= x; return 1 - h; });
+  return (none[0]! * none[3]!) ** 0.5 * none[1]! * none[2]!;
+}
+/**
+ * A hand must not be told by what it came to itself, or the lucky ones would look strong and mulligans better than they are: the
+ * hands are parted, and each part is told by a fit to the others. (Hand number i is the same cards at every table and size.)
+ */
+export const FOLDS = 8;
+const others = (rows: readonly Row[], k: number): Row[] => rows.filter((r) => r.hand % FOLDS !== k);
+/** `beyond` without the hands of each part in turn. */
+export const beyondApart = (rows: readonly Row[], places: number): number[][] => Array.from({ length: FOLDS }, (_, k) => beyond(others(rows, k), places));
 
 /** A table: how its hands are told, what the next hand is worth, and what a win and a hand with the slow plan come to. */
 export interface Table {
   told: Strength;
   /** For each of STILLS, from each hand on. */
   onward: number[][];
+  /** By part, from the first seven on (STILLS[1]): how often a player who mulligans for strength has won by then. */
+  first: number[];
   /** By part (up to turn two, three, four, …): hands that are a win; that have the slow plan and aren't. */
   win: number[]; slow: number[]; /** The same hands if nobody ever pays for the slow plan. */ free: number[] | null; hands: { win: number; slow: number };
 }
 export const isSlow = (one: number, keep: number): boolean => keep >= LIKELY && one < LIKELY;
-export function table(dealt: readonly Row[], looked: readonly Row[], beyond: readonly number[], stills: readonly number[] = STILLS, free: readonly Row[] = []): Table {
-  const own = (rows: readonly Row[]): Row[] => rows.filter((r) => isSlow(r.v[1]!, r.v[3]!)), s = fit([...dealt, ...looked], beyond), slow = own(looked), win = dealt.filter((r) => r.size === 7 && r.v[1]! >= LIKELY);
-  const mean = (rows: readonly Row[]): number[] => dealt[0]!.by.map((_, t) => rows.reduce((n, r) => n + r.by[t]!, 0) / Math.max(1, rows.length));
-  return { told: s, onward: stills.map((x) => onward(dealt, s, beyond, x)), win: mean(win), slow: mean(slow), free: free.length ? mean(own(free)) : null, hands: { win: win.length, slow: slow.length } };
+/** `dealt`: hands of every size as they come; `looked`: hands with the slow plan's card; `free`: the same if nobody pays for it. */
+export interface AtTable { name: string; dealt: Row[]; looked: Row[]; free: Row[] }
+
+/**
+ * The tables, the first one with the most hands. The others were dealt some of the same hands and libraries, so what sets them
+ * apart from the first is taken from these alone, and the rest from all the first one's hands.
+ */
+export function tablesOf(all: readonly AtTable[], places: number, stills: readonly number[] = STILLS): { beyond: number[]; hands: number; tables: (Table & { name: string })[] } {
+  const own = (rows: readonly Row[]): Row[] => rows.filter((r) => isSlow(r.v[1]!, r.v[3]!)), wins = (rows: readonly Row[]): Row[] => rows.filter((r) => r.size === 7 && r.v[1]! >= LIKELY);
+  const mean = (rows: readonly Row[]): number[] => all[0]!.dealt[0]!.by.map((_, t) => rows.reduce((n, r) => n + r.by[t]!, 0) / Math.max(1, rows.length));
+  const field = [...all[0]!.dealt, ...all[0]!.looked], mine = beyond(field, places), apart = beyondApart(field, places);
+  const seen = all.map((d) => {
+    const rows = [...d.dealt, ...d.looked], fits = apart.map((b, k) => fit(others(rows, k), b)), tell = (r: Row, still: number): number => { const k = r.hand % FOLDS; return told(fits[k]!, xOf(r, apart[k]!), still); };
+    return { ...d, told: fit(rows, mine), onward: (hands: readonly Row[]): number[][][] => stills.map((x) => onward(hands, hands.map((r) => tell(r, x)), x)) };
+  });
+  const first = seen[0]!, whole = first.onward(first.dealt), won = mean(wins(first.dealt));
+  return {
+    beyond: mine, hands: field.length,
+    tables: seen.map((d) => {
+      const there = new Set(d.dealt.map((r) => `${r.size} ${r.hand}`)), same = d === first ? first.dealt : first.dealt.filter((r) => there.has(`${r.size} ${r.hand}`));
+      const [here, base] = [d.onward(d.dealt), first.onward(same)], [a, b] = [mean(wins(d.dealt)), mean(wins(same))], slow = own(d.looked);
+      const on = whole.map((v, i) => v.map((by, k) => by.map((x, t) => x + here[i]![k]![t]! - base[i]![k]![t]!)));
+      return { name: d.name, told: d.told, onward: on.map((v, i) => v.map((by) => worth(by, stills[i]!))), first: on[Math.min(1, on.length - 1)]![0]!, win: won.map((x, t) => x + a[t]! - b[t]!), slow: mean(slow), free: d.free.length ? mean(own(d.free)) : null, hands: { win: wins(d.dealt).length, slow: slow.length } };
+    }),
+  };
 }
 
 export interface Tiers {

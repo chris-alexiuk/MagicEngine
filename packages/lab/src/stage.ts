@@ -107,6 +107,8 @@ function replies(q: Question): Reply[] {
     }
     return out;
   }
+  // (Two of them: every pair.)
+  if (q.min === 2 && q.max === 2 && !q.ordered) return Array.from({ length: n }, (_, i) => Array.from({ length: n - i - 1 }, (_, j) => [i, i + j + 1])).flat();
   const some = [Math.min(n, q.max), q.min].map((k) => Array.from({ length: k }, (_, i) => i));
   return [...some, ...(q.min <= 1 ? Array.from({ length: n }, (_, i) => [i]) : [])];
 }

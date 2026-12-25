@@ -5,7 +5,7 @@ import { CHANCES, OPS } from './referee.js';
 import { report, roleOf, type Report } from './report.js';
 import { plain, type Mean, type Runs } from './run.js';
 import { total } from './sheets.js';
-import { STILLS } from './strength.js';
+import { STILLS, pace, partsOf, worth } from './strength.js';
 import { SETTINGS } from './study.js';
 import { LAST, listsOf, missing, weighed, type Known, type Long, type Odd, type Refereed, type Swap, type Threat } from './suite.js';
 
@@ -69,11 +69,12 @@ function swapOf(runs: Runs, id: 'one' | 'two', r: Report) {
   const met = (which: string): number | null => (runs.has(`swaps/${which}-tables`) && runs.has('pods7-1') ? at(`swaps/${which}-tables`) : null);
   const mine = met(id), other = met(id === 'one' ? 'two' : 'one');
   const table = mine === null ? '' : ` Against the field, going second, a random seven goes from ${pct(at('pods7-1'), 1)} to ${pct(mine, 1)}${other !== null && other > mine + 0.01 ? `; the list for ${id === 'one' ? 'two answers' : 'one answer'} does better there, ${pct(other, 1)}` : ''}.`;
-  const later = (name: string, only: ReadonlySet<number> | null): number => { const p = runs.read<Long>(`long/${name}`), rows = p.by.filter((_, i) => !only || only.has(p.ids[i]!)); return rows.reduce((n, b) => n + b.reduce((x, y) => x + y, 0), 0) / rows.length; };
-  const four = runs.has(`long/${id}`) ? ` By turn ${NUMBER[LAST]}, any seat, it goes from ${pct(later('more', new Set(runs.read<Long>(`long/${id}`).ids)))} to ${pct(later(id, null))}.` : '';
+  const strong = (name: string, only?: ReadonlySet<number>): number => { const p = runs.read<Long>(`long/${name}`), rows = p.by.filter((_, i) => !only || only.has(p.ids[i]!)); return rows.reduce((n, b) => n + worth(partsOf(b), STILLS[1]), 0) / rows.length; };
+  const four = runs.has(`long/${id}`) ? ` The strength of a random seven goes from ${hundred(strong('field-7', new Set(runs.read<Long>(`long/${id}`).ids)))} to ${hundred(strong(id))}.` : '';
   // How far fewer swaps go: the best cards first.
-  const fewer = [4, 8, 12, 16].filter((k) => k < s.in.length && runs.has(`swaps/${id}-${k}`)).map((k, i) => { const x = pct(runs.read<Swap>(`swaps/${id}-${k}`).mean[o]! / s.mean[o]!); return i ? `${k} bring ${x}` : `${k} swaps alone bring ${x} of that`; });
-  const steps = fewer.length ? ` ${fewer.join(', ')}.` : '';
+  const fewer = [4, 8, 12, 16].filter((k) => k < s.in.length && runs.has(`swaps/${id}-${k}`)).map((k, i) => { const x = pct(runs.read<Swap>(`swaps/${id}-${k}`).mean[o]! / s.mean[o]!); return i ? `${k} bring ${x}` : `${k} swaps alone bring ${x} of the gain`; });
+  const least = runs.has(`swaps/${id}-4`) && s.in.length > 4 ? runs.read<Swap>(`swaps/${id}-4`) : null, start = least && least.in.every((c) => s.in.includes(c)) && least.out.every((c) => s.out.includes(c)) ? ` The four to start with: ${list(least.in)} for ${list(least.out)}.` : '';
+  const steps = fewer.length ? ` ${fewer.join(', ')}.${start}` : '';
   // What that makes the list of, by kind.
   const kind = (c: string): string => (c === study.star ? 'star' : roleOf(all.sheets.find((x) => x.name === c)!));
   const many = (k: string, cards: readonly string[]): number => cards.filter((c) => kind(c) === k).length;
@@ -147,6 +148,11 @@ function plansOf(runs: Runs, r: Report) {
   return rows;
 }
 
+/** The cards the list would miss most, or least: what cutting them costs. */
+function cut(r: Report, sign: 1 | -1, n: number): string {
+  return r.cards.filter((c) => c.in && c.gone && (sign < 0 || !c.closes)).sort((a, b) => sign * (a.gone![1]! - b.gone![1]!)).slice(0, n).map((c) => (sign < 0 ? `${c.name} (${(100 * c.gone![1]!).toFixed(1)})` : c.name)).join(', ');
+}
+
 function texts(runs: Runs, r: Report) {
   const { study } = runs.setup, P = r.odds.policy, v = P.value, W = wins(runs), slow = study.slow;
   const top = (f: (c: Report['cards'][number]) => number, n: number): string[] => r.cards.filter((c) => c.in && !c.closes && c.role !== 'star').sort((a, b) => f(b) - f(a)).slice(0, n).map((c) => c.name);
@@ -154,14 +160,16 @@ function texts(runs: Runs, r: Report) {
   const { he, him } = study.words ?? { he: 'it', him: 'it' };
   const phrase = (name: string): string => (name === `${me} becomes ${star}` ? `by turning ${me} into ${him}` : name.startsWith('From') ? name.toLowerCase() : `with ${name}`);
   const way = (f: Families): string => f.tree.slice(0, 4).map((b) => `${pct(b.share)} ${phrase(b.name)}`).join(', ');
-  const ref = [0, 1, 'slow'].filter((o) => runs.has(`referee-${o}`)).map((o) => runs.read<Refereed>(`referee-${o}`));
-  const lines = ref.reduce((n, x) => n + x.lines, 0), through = ref.reduce((n, x) => n + x.through, 0), left = ref.reduce((n, x) => n + Object.values(x.left).reduce((a, b) => a + b, 0), 0);
+  const played = (names: readonly string[]): Refereed[] => names.filter((o) => runs.has(`referee-${o}`)).map((o) => runs.read<Refereed>(`referee-${o}`)), whole = (r: readonly Refereed[]): number => r.reduce((n, x) => n + x.lines, 0);
+  const later = played(runs.setup.pods.map((p) => `long/${p.name}`)), lists = played(['list/one', 'list/two']), ref = [...played(['0', '1', 'slow']), ...later, ...lists];
+  const many = (x: number): string => x.toLocaleString('en'), more = list([whole(later) ? `${many(whole(later))} of them come from games played on` : '', whole(lists) ? `${many(whole(lists))} from the better lists` : ''].filter((x) => x));
+  const lines = whole(ref), through = ref.reduce((n, x) => n + x.through, 0), left = ref.reduce((n, x) => n + Object.values(x.left).reduce((a, b) => a + b, 0), 0);
   // What the odds of an average seven lose, in percentage points, if something about the count is otherwise; on the same hands and draws.
   const base = runs.read<HandsFile>('base7');
   const lose = (name: string, o: number): string | null => { if (!runs.has(name)) return null; const h = runs.read<HandsFile>(name); return (100 * h.values.reduce((d, x, i) => d + base.values[i]![o]! - x[o]!, 0) / h.count).toFixed(1); };
   const hold = (h: number): number => runs.read<Mean>(`threats/hold-${h}`).mean[0]!;
   const held = runs.has('threats/hold-1') ? ` (Never would make a win ${(100 * hold(0)).toFixed(1)} percentage points likelier, always ${(-100 * hold(1)).toFixed(1)} less likely.)` : '';
-  const T = r.tiers;
+  const T = r.tiers, mirror = r.strength?.tables.find((t) => t.name === 'mirror');
   const by2 = 'by the end of your second turn';
   return {
     who: runs.setup.study.byline ?? r.source,
@@ -179,12 +187,13 @@ function texts(runs: Runs, r: Report) {
       `A first seven that is a win has a strength of ${hundred(T.steps[0]!.does.win[2]!)}, one that is good enough ${hundred(T.steps[0]!.does.keep[2]!)}, and one that goes back ${hundred(T.steps[0]!.does.back[2]!)}. A new seven comes to ${hundred(r.strength!.tables[0]!.onward[1]![1]!)}, six cards to ${hundred(r.strength!.tables[0]!.onward[1]![2]!)}.`,
     ],
     cards: [
-      ['Power', `How good the card is at what it does best. There are four jobs: a win by turn two if nobody answers, a win by turn two through answers, a win by turn ${NUMBER[LAST]} at a real table${slow ? `, and a protected ${slow} by turn two` : ''}. The best card in the list at a job is a 10.`],
+      ['Power', `How good the card is at what it does best. There are ${slow ? 'four' : 'three'} jobs: a win by turn two if nobody answers, a win by turn two through answers, a win on a later turn at a real table if it hasn’t come by then${slow ? `, and a protected ${slow} by turn two` : ''}. The best card in the list at a job is a 10.`],
       ['Flexibility', 'Its average over all the jobs. High: it helps whatever you are doing. Low: it does one thing.'],
 ['Opener', `What it adds to the strength of an opening seven; the best card is a 10.${r.rule ? ` Add up your seven and keep ${r.rule.keep[0]} or more.` : ''}`],
     ],
 rule: r.rule && `For the second seven ${r.rule.keep[1]}, for six cards ${r.rule.keep[2]}, for five ${r.rule.keep[3]}. Going by that sum alone, the hand you keep has a strength of ${hundred(r.rule.value)} on average. Counting every line, as the tester does, gets ${hundred(r.rule.best)}, and never mulliganing ${hundred(r.rule.average)}.`,
     best: `Most power: ${top((c) => c.power + c.flex / 100, 6).join(', ')}. Most flexible: ${top((c) => c.flex, 6).join(', ')}. Best in the opener: ${top((c) => c.opener, 6).join(', ')}.`,
+    missed: r.cards.some((c) => c.gone) ? `Cut for a card that does nothing, these would be missed most: ${cut(r, -1, 8)}. And least: ${cut(r, 1, 10)}. (In percentage points of a protected win from a random seven. What a card does to stop the others isn’t counted.)` : null,
     closes: 'W marks the cards that win the game once you have what you came for. They stay in, and that part of what they do isn’t scored.',
     tree: tree && [`Of the hands that get there with nobody answering: ${way(tree.any)}.`, `Of the hands that get there through one answer: ${way(tree.one)}.`],
     looked: tree && [tree.any, tree.one].map((f) => `What the tutors go for: ${Object.entries(f.looked).slice(0, 7).map(([k, x]) => `${k} (${pct(x)})`).join(', ')}. Where two would do, the tree has them find the first in the list.`),
@@ -193,23 +202,23 @@ rule: r.rule && `For the second seven ${r.rule.keep[1]}, for six cards ${r.rule.
     pairs: 'How much more two cards are worth in the same hand than apart, in percentage points: first by kind, then the pairs that stand out from chance.',
     pods: 'The chance of a win by turn two through what three real opponents have in hand and open, by seat. They use every answer they have on the key spell; you use the protection you hold. Tap a number for more.',
     threats: `At the table: how often one of the three can answer with it on your second turn, counting Mindbreak Trap as free (it is once the key spell is your third). Costs you: how many percentage points likelier a win would be if nobody played it, going second, from a random seven.`,
-    keeps: slow && `The strength of a hand that is likelier than not to have a protected ${slow} by turn two, without being a win: first if they pay whenever they have the mana to spare, then if nobody ever pays. Beside it a hand that is a win, and what a new seven or six cards would come to. The faster the others are, the less a later turn is worth.`,
+    keeps: slow && `The strength of a hand that is likelier than not to have a protected ${slow} by turn two, without being a win: first if they pay whenever they have the mana to spare, then if nobody ever pays. Beside it a hand that is a win, and what a new seven or six cards would come to. The faster the others are, the less a later turn is worth.${mirror ? ` Three others with this very list would let a round go by without a win about ${Math.round(10 * pace(mirror.first))} times in ten.` : ''}`,
     plans: !r.plans.ids.length ? '' : 'Each plan by itself, by turn two: from a random seven, at the hand you keep if you mulligan for a protected win, and if that plan is what you mulligan for.',
     foot: [
       { title: 'What counts', points: [
         `A win is ${W.are}: ${star} once on the battlefield, or once a creature of yours can do what ${he} does${W.others.length ? `; ${list(W.others)} once resolved` : ''}.${(study.wins ?? []).filter((w) => !W.others.includes(w)).map((w) => ` ${w} would count too, but isn’t in the list.`).join('')} How the game is closed from there isn’t counted.`,
         'One answer means: a separate card still castable with what is left while the key spell is on the stack, good against at least half of the answers the field has. A Daze spent for mana protects nothing.',
         'The next card is never known: every number is the average over what you might draw, playing as well as can be without knowing. First mulligan free, then six, five, four, choosing what to keep of seven.',
-        ...(slow ? [`Played on to turn ${NUMBER[LAST]}, each turn is played for the best chance by the end of the next one, against what that table can answer with by then. If a win is stopped, the game goes on without the key spell and what was cast for it.`] : []),
+        ...(r.strength ? [`Strength comes from games played on to turn ${NUMBER[LAST]}: each turn for the best chance by the end of the next one, against what that table can answer with by then. If a win is stopped, the game goes on without the key spell and what was cast for it. For a hand you build here it is told from what the hand can do by turn two and from its cards, by what came of ${r.strength.hands.toLocaleString('en')} others.`] : []),
       ] },
       { title: 'How it was checked', points: [
-        `The cards’ rules are read from the engine’s own compiled text.${!lines ? '' : ` ${lines.toLocaleString('en')} lines that got there were played again by the engine, each protection against an answer: ${through === lines ? 'all went through' : `${through} went through${left ? `, ${left} are of a kind it can’t replay yet` : ''}, ${lines - through - left || 'none'} didn’t`}.`}`,
+        `The cards’ rules are read from the engine’s own compiled text.${!lines ? '' : ` ${lines.toLocaleString('en')} lines that got there were played again by the engine, each protection against an answer: ${through === lines ? 'all went through' : `${through} went through${left ? `, ${left} are of a kind it can’t replay yet` : ''}, ${lines - through - left || 'none'} didn’t`}.${more ? ` ${more[0]!.toUpperCase()}${more.slice(1)}.` : ''}`}`,
         ...(runs.setup.study.checks ?? []),
         'Which card stops which spell, and which protection beats that, was played out in the engine for every card of the field, not taken from a list.',
         'Every hand was judged on eight first draws. A mulligan decided by a few draws is too kind to hands those draws happen to suit; that was measured, by judging on four and counting on the other four, and taken off.',
       ] },
       { title: 'What it leaves out', points: [
-        'Lines with Underworld Breach or Praetor’s Grasp, and what opponents do on their own turns: hate they play is counted, a win of theirs is not.',
+        `Lines with Underworld Breach or Praetor’s Grasp, and what opponents do on their own turns: hate they play is counted, a win of theirs is not${slow ? `, nor one that you stop. ${slow} is counted for the cards it draws, not for the mana the others pay` : ''}.`,
         `Opponents are dealt from ${runs.setup.field.length} lists of the last year. They keep hands with two to five sources of mana, and leave mana open for an answer half the time.${held}`,
         `Jeska’s Will counts six cards in the fullest hand${runs.has('jeska4') ? ` (with four, a win would be ${lose('jeska4', 1)} percentage points less likely through one answer)` : ''}. If all the hands were dealt again, the odds would move by about half a percentage point, and a card’s score by about half a point.`,
         ...(runs.setup.study.leaves ?? []),

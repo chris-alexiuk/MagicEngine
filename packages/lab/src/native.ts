@@ -44,6 +44,7 @@ export interface Hands {
 
 /** A hand to be played on: a number for its luck, the places of the deck that are kept, and those on the bottom. */
 export interface PlayedHand { id: number; kept: readonly number[]; under: readonly number[] }
+export interface PlayedAsked { objective: number; begin?: number; seat: number; creature: number; times: number; last: number }
 export interface PlayedOn { id: number; /** How likely the goal was reached on turn 1, 2, 3, 4. */ by: number[]; fed: number; drawn: number[] }
 
 export class NativeSolver {
@@ -122,23 +123,28 @@ export class NativeSolver {
    * `times` libraries; the first turn for the question `begin`. What came of it, turn by turn; cards drawn off the others' spells;
    * the first three cards of the library.
    */
-  async on(hands: readonly PlayedHand[], q: { objective: number; begin?: number; seat: number; creature: number; times: number; last: number }): Promise<PlayedOn[]> {
+  async on(hands: readonly PlayedHand[], q: PlayedAsked): Promise<PlayedOn[]> {
+    return (await this.played('on', hands, q)).flatMap((text) => text.trim().split('\n').flatMap((l) => {
+      const [id, ...v] = l.split(' ').map(Number) as [number, ...number[]];
+      return Array.from({ length: v.length / (TURNS + 3) }, (_, k): PlayedOn => { const one = v.slice((TURNS + 3) * k, (TURNS + 3) * (k + 1)); return { id, by: one.slice(0, TURNS - 1), fed: one[TURNS - 1]!, drawn: one.slice(TURNS) }; });
+    }));
+  }
+  /** The same games, those that come to an attempt told move by move up to it (readLines). */
+  async told(hands: readonly PlayedHand[], q: PlayedAsked): Promise<string> { return (await this.played('online', hands, q)).join(''); }
+
+  private async played(how: 'on' | 'online', hands: readonly PlayedHand[], q: PlayedAsked): Promise<string[]> {
     const size = Math.max(1, Math.ceil(hands.length / (cpus().length * 6)));
     const parts = Array.from({ length: Math.ceil(hands.length / size) }, (_, i) => hands.slice(i * size, i * size + size));
-    const out: PlayedOn[][] = new Array(parts.length);
+    const out: string[] = new Array(parts.length);
     let next = 0;
     await Promise.all(Array.from({ length: cpus().length }, async () => {
       while (next < parts.length) {
         const i = next++, file = join(this.file, '..', `hands-${i}.txt`);
         writeFileSync(file, `${parts[i]!.map((h) => [h.id, h.kept.length, ...h.kept, h.under.length, ...h.under].join(' ')).join('\n')}\n`);
-        const text = (await this.run(['on', file, q.objective, q.begin ?? q.objective, q.seat, Math.round(1000 * q.creature), q.times, q.last])).toString();
-        out[i] = text.trim().split('\n').flatMap((l) => {
-          const [id, ...v] = l.split(' ').map(Number) as [number, ...number[]];
-          return Array.from({ length: v.length / (TURNS + 3) }, (_, k): PlayedOn => { const one = v.slice((TURNS + 3) * k, (TURNS + 3) * (k + 1)); return { id, by: one.slice(0, TURNS - 1), fed: one[TURNS - 1]!, drawn: one.slice(TURNS) }; });
-        });
+        out[i] = (await this.run([how, file, q.objective, q.begin ?? q.objective, q.seat, Math.round(1000 * q.creature), q.times, q.last])).toString();
       }
     }));
-    return out.flat();
+    return out;
   }
 
   /** Games played out, a hand each; with `salt`, all of the hand `first`, the library in other orders. */

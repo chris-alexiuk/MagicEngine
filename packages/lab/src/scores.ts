@@ -1,6 +1,6 @@
-import { policyBy, weights } from './analysis.js';
-import { FLAG, type Sheet } from './sheets.js';
-import type { Known, Long } from './suite.js';
+import { policyBy } from './analysis.js';
+import type { Sheet } from './sheets.js';
+import type { Known } from './suite.js';
 
 /**
  * Three numbers for a card, 0 to 10, made from what the runs measured.
@@ -31,23 +31,6 @@ export function scores(all: ReadonlyMap<string, Adds>, list: readonly string[], 
 
 /** Cards that play the same are one kind: what is measured of one holds for the others, so their numbers are put together. */
 export const alike = (s: Sheet): string => { const { name: _n, how: _h, from: _f, tags: _t, blue: _b, ...plays } = s; return JSON.stringify([plays, s.protect ? s.name : '']); };
-
-/**
- * What seeing each card early is worth in the longer game: hands played on to turn six, each a sum of what its cards are worth —
- * the seven it began with and the three on top of the library. Against a card that does nothing.
- */
-export function longWorth(hands: Known, played: Long, first: number, sheets: readonly Sheet[]): number[] {
-  const n = sheets.length;
-  const x = played.ids.map((id, i) => { const row = new Array<number>(n).fill(0); for (const c of [...hands.cards[id - first]!, ...played.drawn[i]!]) row[c] = 1; return row; });
-  const w = weights(x, played.by.map((b) => b.reduce((s, v) => s + v, 0)));
-  const idle = sheets.flatMap((s, i) => (s.kind === 'blank' && !s.protect && !s.trick && !s.blue && !(s.flags & FLAG.necro) ? [i] : []));
-  const zero = idle.length ? idle.reduce((s, i) => s + w[i]!, 0) / idle.length : 0;
-  const kinds = new Map<string, number[]>();
-  sheets.forEach((s, i) => (kinds.get(alike(s)) ?? kinds.set(alike(s), []).get(alike(s))!).push(i));
-  const out = new Array<number>(n).fill(0);
-  for (const same of kinds.values()) { const m = same.reduce((s, i) => s + w[i]!, 0) / same.length; for (const i of same) out[i] = m - zero; }
-  return out;
-}
 
 /**
  * The hands that are kept by adding up a number for each card: from how many on, by size, and how far that gets. `worth`: what each hand

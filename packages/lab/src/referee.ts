@@ -1,7 +1,7 @@
 import { activatedAbilities, legalActions, manaAbilities, planAutoTap, parseManaCost, type Action, type GameState, type ObjectId } from '@mtg/engine';
 import { atWork } from './judge.js';
 import { FOES, ME, deal, does, everyWay, must, named, plainly, put, rich, stacked, uses, type Find } from './stage.js';
-import { FLAG, total, type Sheet } from './sheets.js';
+import { FLAG, PROTECT, total, type Sheet } from './sheets.js';
 import type { Prepared } from './prepare.js';
 import { BACKUP, type Model } from './study.js';
 
@@ -31,9 +31,9 @@ export function readLines(text: string): Line[] {
 
 export interface Ruling { ok: boolean; /** The move it got to, and why not further. */ at: number; why: string; steps: number }
 
-type Kept = { c: 'U' | 'B' | 'R'; k: number } | null;
+type Kept = Partial<Record<'U' | 'B' | 'R', number>> | null;
 const poolSize = (g: GameState): number => Object.values(g.players[ME]!.pool).reduce((a, b) => a + (typeof b === 'number' ? b : 0), 0);
-const aside = (g: GameState, kept: Kept, sign: number): GameState => (kept ? { ...g, players: { ...g.players, [ME]: { ...g.players[ME]!, pool: { ...g.players[ME]!.pool, [kept.c]: g.players[ME]!.pool[kept.c] + sign * kept.k } } } } : g);
+const aside = (g: GameState, kept: Kept, sign: number): GameState => (kept ? { ...g, players: { ...g.players, [ME]: { ...g.players[ME]!, pool: { ...g.players[ME]!.pool, ...Object.fromEntries(Object.entries(kept).map(([c, k]) => [c, g.players[ME]!.pool[c as 'U'] + sign * k])) } } } } : g);
 
 /** A mana ability that sacrifices its source without tapping it. */
 function sacrifices(g: GameState, a: Action): boolean {
@@ -52,14 +52,16 @@ export class Referee {
   private readonly tried = new Set<string>();
   /** Whether what makes mana only as long as something else is there is also tried tapped before that is given up. */
   private careful = false;
+  /** Ways gone on with from one place: a few at first, so that a choice early in the line isn't stuck to for long. */
+  private width = Infinity;
   private far = { at: 0, why: '' };
   private order: string[] = [];
   private moves: Told[] = [];
-  constructor(private readonly find: Find, private readonly model: Model, private readonly answers: Prepared['answers']) {}
+  constructor(private readonly find: Find, private readonly model: Model, private readonly prepared: Pick<Prepared, 'answers' | 'early'>) {}
 
-  /** What an opponent tries, to see this protection beat it: an ordinary answer to that key spell. */
+  /** What an opponent tries, to see this protection beat it: an ordinary answer to that key spell (or to the ability, if that is what does it). */
   private against(key: string, protection: string): string | undefined {
-    const can = Object.entries(this.answers[key] ?? {}).filter(([, beaten]) => beaten.includes(protection));
+    const can = Object.entries(this.prepared.answers[key] ?? {}).filter(([a, beaten]) => beaten.includes(protection) && !this.prepared.early[key]?.includes(a));
     return [...USUAL.map((n) => can.find(([a]) => a === n)), ...can.sort((a, b) => b[1].length - a[1].length)].find((x) => x)?.[0];
   }
 
@@ -84,7 +86,6 @@ export class Referee {
 
   /** `most`: ways tried before it gives up; `seconds`: or time gone by. */
   replay(line: Line, most = 1500, seconds = 120): Ruling {
-    this.late = Date.now() + 1000 * seconds;
     const { study } = this.model;
     this.order = line.order.map((i) => this.name(i));
     this.moves = line.moves;
@@ -106,7 +107,9 @@ export class Referee {
     g = stacked(g, ME, this.order);
     // First in the ways that come to mind, then in more of them, then for longer.
     let used = 0;
-    for (const [careful, patience] of [[false, 1], [true, 1], [false, 8]] as const) {
+    const end = Date.now() + 1000 * seconds;
+    for (const [careful, patience, width, share] of [[false, 1, 1, 0.1], [false, 1, 2, 0.2], [false, 1, Infinity, 0.5], [true, 1, Infinity, 0.75], [false, 8, Infinity, 1]] as const) {
+      this.late = end - 1000 * seconds * (1 - share); this.width = width;
       this.careful = careful; this.steps = most * patience; this.far = { at: 0, why: '' }; this.tried.clear();
       const ok = this.go(g, 0);
       used += most * patience - this.steps;
@@ -160,14 +163,15 @@ export class Referee {
     if (this.tried.has(here)) return false;
     this.tried.add(here);
     if (!m) return this.itself(this.moves[i - 1]!.goal) || atWork(g, this.model.study.star) || this.fail(i, 'the star is not there at the end');
-    let any = false;
+    let any = false, wide = 0;
     for (const next of this.ways(g, m, i, top !== undefined && Boolean(named(g, ME, top, 'library')))) {
       any = true;
+      const known = this.tried.size;
       const put = m.op === 'cast' && m.chance === 'loot' && this.model.sheets[m.a]!.dest === 1 ? this.back(g, next, m) : null;
       const on = m.op === 'cast' && this.toTop(m.a) ? next.objects[next.zones.library[ME]![0]!]?.card : put ? put.find((n) => n !== this.model.study.star) : top;
       const away = put ? new Set([...back, ...put]) : back; // (one of them is drawn next, the rest go under)
       if (this.go(stacked(next, ME, [...(on ? [on] : []), ...this.order.filter((n) => !away.has(n))]), i + 1, on, away)) return true;
-      if (this.steps <= 0) return false;
+      if (this.steps <= 0 || (this.tried.size > known && ++wide >= this.width)) return false;
     }
     return any || this.far.at > i || (this.far.at === i && this.far.why) ? false : this.fail(i, `${m.op} ${this.name(m.a)}${m.b < 200 ? ` / ${this.name(m.b)}` : ''}`);
   }
@@ -202,8 +206,32 @@ export class Referee {
     return next && !next.pending ? next : null;
   }
 
-  /** The mana tapped by hand in one way and another before something is paid for: as the engine would, and keeping back a source or two. */
-  private *taps(g: GameState, cost: string, less = 0): Generator<GameState> {
+  /** What is left to pay with later on: how much, of how many colours; what lasts beyond this turn counts for more. */
+  private left(g: GameState): number {
+    const pool = g.players[ME]!.pool;
+    let n = 0.9 * poolSize(g) + 0.1 * (pool.U + pool.B + pool.R);
+    for (const id of g.zones.battlefield) {
+      const o = g.objects[id]!, t = this.of(g, id);
+      if (o.controller !== ME) continue;
+      if (!o.tapped) n += !t ? Number(manaAbilities(g, o).length > 0) : t.kind === 'led' ? 3 : t.kind === 'land' || t.kind === 'rock' ? Math.max(t.n + (t.kind === 'rock' ? t.n2 : 0), t.alt) + 0.15 * [1, 2, 4].filter((c) => t.mask & c).length : 0;
+      n += 0.3 * Object.values(o.counters ?? {}).reduce<number>((a, b) => a + Number(b), 0) + Number(manaAbilities(g, o).some((x) => (x as { cost?: { other?: { type: string }[] } }).cost?.other?.some((y) => y.type === 'sacrifice_self'))); // (a Treasure, a Lotus Petal: only once)
+    }
+    return n;
+  }
+  /** The mana tapped by hand before something is paid for. As long as only few ways are tried, the one that leaves the most comes first. */
+  private *taps(g: GameState, cost: string, less = 0, after: readonly string[] = []): Generator<GameState> {
+    const all = this.tapped(g, cost, less, after);
+    if (this.width < Infinity) {
+      const some: GameState[] = [];
+      let n = after.length;
+      for (let one = all.next(); !one.done; one = all.next()) { if (n-- > 0) yield one.value; else some.push(one.value); if (some.length >= 12) break; }
+      const rank = new Map(some.map((t) => [t, t === g ? -1 : this.left(t)]));
+      yield* some.sort((a, b) => rank.get(b)! - rank.get(a)!);
+    }
+    yield* all;
+  }
+  /** In one way and another: as the engine would, and keeping back a source or two. */
+  private *tapped(g: GameState, cost: string, less: number, after: readonly string[]): Generator<GameState> {
     const c = parseManaCost(cost);
     c.generic = Math.max(0, c.generic - less);
     const sources = g.zones.battlefield.filter((id) => g.objects[id]!.controller === ME && !g.objects[id]!.tapped && manaAbilities(g, g.objects[id]!).length);
@@ -216,11 +244,21 @@ export class Referee {
       for (const p of plan ?? []) next = next && this.tap(next, { type: 'activate_mana', player: ME, object: p.object, ability: p.ability, ...(p.choice === undefined ? {} : { choice: p.choice }), ...(p.costs ? { costs: p.costs } : {}) });
       return next;
     };
-    // (The engine doesn't take off a counter by itself.)
-    if (once.length && !planned(g, once)) for (const id of sources.filter((x) => Object.keys(g.objects[x]!.counters ?? {}).length)) for (const a of legalActions(g, ME)) if (a.type === 'activate_mana' && a.object === id) for (const full of everyWay(g, ME, a, 6)) {
-      const t = this.tap(g, full), next = t && planned(t, once);
-      if (next) yield next;
-    }
+    // (The engine doesn't take off a counter by itself, tap a creature for Springleaf Drum, or sacrifice a land for more.)
+    const counted = (out: readonly ObjectId[]): GameState[] => {
+      let from = [g];
+      const done: GameState[] = [];
+      for (const id of sources) {
+        if (out.includes(id) || !(Object.keys(g.objects[id]!.counters ?? {}).length || (this.of(g, id)?.flags ?? 0) & FLAG.drum || this.of(g, id)?.alt)) continue;
+        const next = from.flatMap((t) => legalActions(t, ME).filter((a) => a.type === 'activate_mana' && a.object === id).flatMap((a) => everyWay(t, ME, a, 6)).map((full) => this.tap(t, full))).filter((t): t is GameState => Boolean(t));
+        done.push(...next.map((t) => planned(t, out)).filter((t): t is GameState => Boolean(t)));
+        from = [...next, ...from].slice(0, 24);
+      }
+      return done;
+    };
+    // What is still to be paid for after this, first of all: the sources for that are left alone, the least versatile that will do.
+    for (let n = after.length; n > 0; n--) { const out = this.held(g, sources, after.slice(0, n)), next = (once.length ? planned(g, [...out, ...once]) : null) ?? planned(g, out); if (next) yield next; else yield* counted(out).slice(0, 2); }
+    if (once.length && !planned(g, once)) yield* counted(once);
     const outs: (ObjectId[] | 'as it would')[] = [...(once.length ? [once] : []), 'as it would', [], ...sources.map((s) => [s]), ...sources.flatMap((s, i) => sources.slice(i + 1).map((t) => [s, t])), ...(sources.length > 4 ? sources.flatMap((s, i) => sources.slice(i + 1).flatMap((t, j) => sources.slice(i + j + 2).map((u) => [s, t, u]))) : [])];
     for (const out of outs) {
       if (typeof out === 'string') { yield g; continue; }
@@ -236,6 +274,57 @@ export class Referee {
     for (const id of sources) for (const a of legalActions(g, ME)) if (a.type === 'activate_mana' && a.object === id) for (const full of everyWay(g, ME, a, 3)) { const next = this.tap(g, full); if (next) yield next; }
   }
 
+  /** Sources that together make the mana of those costs: one for each coloured mana, the least versatile that will do, then as few as are needed for the rest. */
+  private held(g: GameState, sources: readonly ObjectId[], costs: readonly string[]): ObjectId[] {
+    const makes = new Map<ObjectId, { colors: Set<string>; most: number }>(), out: ObjectId[] = [], once = (id: ObjectId): number => Number(manaAbilities(g, g.objects[id]!).every((x) => (x as { cost?: { other?: { type: string }[] } }).cost?.other?.some((y) => y.type === 'sacrifice_self')));
+    for (const a of legalActions(g, ME)) if (a.type === 'activate_mana' && sources.includes(a.object)) for (const full of everyWay(g, ME, a, 6)) {
+      const next = this.tap(g, full);
+      if (!next) continue;
+      const of = makes.get(a.object) ?? makes.set(a.object, { colors: new Set(), most: 0 }).get(a.object)!;
+      of.most = Math.max(of.most, poolSize(next) - poolSize(g));
+      for (const c of ['U', 'B', 'R', 'C'] as const) if (next.players[ME]!.pool[c] > g.players[ME]!.pool[c]) of.colors.add(c);
+    }
+    const all = costs.flatMap((c) => [...c.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]!));
+    const left = (): [ObjectId, { colors: Set<string>; most: number }][] => [...makes].filter(([x]) => !out.includes(x));
+    for (const s of all) if (/^[UBR]$/.test(s)) { const id = left().filter(([, m]) => m.colors.has(s)).sort((a, b) => a[1].colors.size - b[1].colors.size || once(a[0]) - once(b[0]))[0]?.[0]; if (id) out.push(id); }
+    for (let rest = all.reduce((n, s) => n + (/^\d+$/.test(s) ? Number(s) : 0), 0); rest > 0;) {
+      const one = left().sort((a, b) => a[1].colors.size - b[1].colors.size || Math.abs(a[1].most - rest) - Math.abs(b[1].most - rest))[0];
+      if (!one) break;
+      out.push(one[0]); rest -= Math.max(1, one[1].most);
+    }
+    return out;
+  }
+  /** The protections of the line that are put to the test: the first two that have an ordinary answer to beat. */
+  private tested(m: Told): string[] {
+    const goal = this.model.goals[m.goal] ?? '';
+    return this.model.protections.filter((p, k) => m.set >>> k & 1 && this.model.sheets.find((s) => s.name === p)!.kind !== 'board' && this.against(goal, p)).slice(0, 2);
+  }
+  /** The coloured mana that is still to be paid this turn after the i-th move, up to the next spell that makes mana. */
+  private rest(g: GameState, i: number): string[] {
+    const out: string[] = [];
+    for (const m of this.moves.slice(i + 1)) {
+      if (m.op === 'end' || m.op === 'upkeep') break;
+      const s = this.model.sheets[m.a];
+      if (m.op === 'recast') out.push(this.find(this.model.study.commanders[m.a]!)!.faces[0]!.manaCost);
+      else if (m.op === 'cast' && s && total(s.cost)) out.push(this.find(this.name(m.a))!.faces[0]!.manaCost);
+      if (m.goal >= 0) out.push(...this.dues(g, m));
+      if (m.op === 'cast' && s && ['ritual', 'jeska', 'rock', 'filth', 'led'].includes(s.kind)) break;
+    }
+    return out.map((c) => (c.match(/\{[UBR]\}/g) ?? []).join('')).filter((c) => c);
+  }
+  /** What the protections cost that have to be paid for with mana: there is no other way, or not here (no blue card to spare, no Island). */
+  private dues(g: GameState, m: Told): string[] {
+    const cards = this.tested(m), blue = g.zones.hand[ME]!.filter((id) => this.of(g, id)?.blue && !cards.includes(g.objects[id]!.card) && g.objects[id]!.card !== this.name(m.a)).length;
+    let spare = blue;
+    return cards.filter((p) => {
+      const { protect } = this.model.sheets.find((s) => s.name === p)!;
+      if (protect & (PROTECT.free | PROTECT.commander)) return false;
+      const pitch = protect & PROTECT.pitch2 ? 2 : protect & PROTECT.pitch1 ? 1 : 0;
+      if (pitch && spare >= pitch) { spare -= pitch; return false; }
+      return !(protect & PROTECT.island && g.zones.battlefield.some((id) => g.objects[id]!.controller === ME && (this.of(g, id)?.sub ?? 0) & 2)) && Boolean(protect & PROTECT.mana);
+    }).map((p) => this.find(p)!.faces[0]!.manaCost);
+  }
+
   /** Fetch lands used, for one land and another. */
   private *fetched(g: GameState): Generator<GameState> {
     const id = g.zones.battlefield.find((x) => g.objects[x]!.controller === ME && this.sheet(this.model.study.main.indexOf(g.objects[x]!.card)) === 'fetch');
@@ -247,7 +336,9 @@ export class Referee {
       if (t?.pending?.kind === 'search') {
         const seen = new Set<string>(), drawn = new Set(this.moves.flatMap((m, k) => [...m.drew, ...(m.op === 'land' && !this.moves.slice(0, k).some((x) => x.op === 'daze' && x.c === m.a) ? [m.a] : [])]).map((c) => this.name(c))); // (one that Daze returns isn't drawn)
         // (The one the line names, if it does; not one that is drawn later, if another does as well.)
-        const said = new Set(this.moves.flatMap((m) => (m.op === 'upkeep' && m.c ? [this.name(m.c - 1)] : []))), last = (id: ObjectId): number => { const n = t!.objects[id]!.card; return said.has(n) ? -1 : Number(drawn.has(n)); };
+        const said = new Set(this.moves.flatMap((m) => (m.op === 'upkeep' && m.c ? [this.name(m.c - 1)] : []))), last = (id: ObjectId): number => { const n = t!.objects[id]!.card; return said.has(n) ? -2 : Number(drawn.has(n)) - Number(isle && Boolean((this.of(t!, id)?.sub ?? 0) & 2)) / 2; };
+        // (An Island, if Daze is to return one.)
+        const isle = this.moves.some((m) => m.op === 'daze' || (m.goal >= 0 && this.model.protections.some((p, k) => m.set >>> k & 1 && this.model.sheets.find((s) => s.name === p)!.protect & PROTECT.island)));
         for (const land of [...t.pending.candidates].sort((a, b) => last(a) - last(b))) {
           const s = this.model.sheets[this.model.study.main.indexOf(t.objects[land]!.card)], key = `${s?.mask} ${s?.sub} ${(s?.flags ?? 0) & FLAG.tapped}`;
           if (seen.has(key)) continue;
@@ -262,7 +353,8 @@ export class Referee {
   }
 
   /** Mana abilities that cost more than a tap — a counter, a creature, the card itself — used before the rest, each way. */
-  private *special(g: GameState, deep = 4, from = ''): Generator<GameState> {
+  private *special(g: GameState, need?: string, deep = 4, from = ''): Generator<GameState> {
+    if (need !== undefined) yield* this.razed(g, need);
     yield g;
     if (!deep) return;
     // Mox Amber before the commander goes, Mox Opal before the third artifact, a creature that taps for mana before it is sacrificed.
@@ -274,7 +366,7 @@ export class Referee {
         const next = this.tap(g, full), key = next ? JSON.stringify(next.players[ME]!.pool) : '';
         if (!next || seen.has(key)) continue;
         seen.add(key);
-        yield* this.special(next, deep - 1);
+        yield* this.special(next, undefined, deep - 1);
       }
     }
     for (const a of legalActions(g, ME)) {
@@ -287,8 +379,28 @@ export class Referee {
         let next = does(g, full);
         for (let n = 0; next?.pending && next.pending.player === ME && n < 4; n++) next = this.home(next) ?? plainly(next);
         if (next && !next.pending && !g.stack.length && next.stack.length) next = this.calm(next);
-        if (next && !next.pending) yield* this.special(next, deep - 1, `${a.object} ${a.ability}`);
+        if (next && !next.pending) yield* this.special(next, undefined, deep - 1, `${a.object} ${a.ability}`);
       }
+    }
+  }
+
+  /** Under Rain of Filth, for the spell it is all about: every land tapped, for the colours that are needed if it can, then all of them sacrificed. */
+  private *razed(g: GameState, need: string): Generator<GameState> {
+    const gone = (t: GameState): Action | undefined => legalActions(t, ME).find((x) => sacrifices(t, x) && this.of(t, (x as { object: ObjectId }).object)?.kind !== 'rock');
+    if (!gone(g)) return;
+    let ways = [g];
+    for (const id of g.zones.battlefield) if (g.objects[id]!.controller === ME && !g.objects[id]!.tapped && this.of(g, id)?.kind === 'land') {
+      const next = ways.flatMap((t) => {
+        const all = legalActions(t, ME).flatMap((a) => (a.type === 'activate_mana' && a.object === id && !sacrifices(t, a) ? everyWay(t, ME, a, 6).map((x) => this.tap(t, x)) : [])).filter((u): u is GameState => Boolean(u?.objects[id]?.tapped));
+        const good = all.filter((u) => (['U', 'B', 'R'] as const).some((c) => need.includes(`{${c}}`) && u.players[ME]!.pool[c] > t.players[ME]!.pool[c]));
+        return good.length ? good : all.slice(0, 1);
+      });
+      const seen = new Set<string>();
+      if (next.length) ways = next.filter((t) => { const k = Object.values(t.players[ME]!.pool).join(); return !seen.has(k) && Boolean(seen.add(k)); }).slice(0, 24);
+    }
+    for (let t of ways) {
+      for (let a = gone(t), n = 0; a && n < 12; a = gone(t), n++) t = must(t, a);
+      yield t;
     }
   }
 
@@ -306,25 +418,29 @@ export class Referee {
     return most < total(s.cost);
   }
 
-  /** What of the mana in the pool may be put aside, so that the rest pays. */
-  private keeping(g: GameState): Kept[] {
-    return [null, ...(['R', 'U', 'B'] as const).flatMap((c) => [1, 2, 3].filter((k) => g.players[ME]!.pool[c] >= k && poolSize(g) - k >= 1).map((k) => ({ c, k })))];
+  /** What of the mana in the pool may be put aside, so that the rest pays; first what is still to be paid for after this. */
+  private keeping(g: GameState, after: readonly string[] = []): Kept[] {
+    const pool = g.players[ME]!.pool, due = (['R', 'U', 'B'] as const).map((c) => [c, Math.min(pool[c], after.join('').split(`{${c}}`).length - 1)] as const).filter(([, k]) => k);
+    return [...(due.length > 1 && due.reduce((n, [, k]) => n + k, 0) < poolSize(g) ? [Object.fromEntries(due) as Kept] : []), null, ...(['R', 'U', 'B'] as const).flatMap((c) => [1, 2, 3].filter((k) => pool[c] >= k && poolSize(g) - k >= 1).map((k) => ({ [c]: k }) as Kept))];
   }
 
   /** Casts that card in every way that matters, up to where it is on the stack. */
-  private *casts(g: GameState, name: string, filter: (a: Action) => boolean = () => true): Generator<GameState> {
+  private *casts(g: GameState, name: string, filter: (a: Action) => boolean = () => true, after: readonly string[] = [], last = false): Generator<GameState> {
     if (this.beyond(g, name)) return;
     const def = this.find(name)!, seen = new Set<string>();
     // (Firestorm: of all it could discard, the star.)
     const outlet = this.sheet(this.model.study.main.indexOf(name)) === 'outlet' ? named(g, ME, this.model.study.star, 'hand') : undefined;
-    const less = /Undaunted/.test(def.faces[0]!.oracle) ? 3 : 0;
-    for (const f of total(this.model.sheets[this.model.study.main.indexOf(name)]?.cost ?? { generic: 1, pips: [] }) ? this.fetched(g) : [g]) for (const s of this.special(f)) for (const t of this.taps(s, def.faces[0]!.manaCost, less)) {
+    const less = /Undaunted/.test(def.faces[0]!.oracle) ? 3 : 0, own = this.model.sheets[this.model.study.main.indexOf(name)];
+    // (What can be cast for no mana is, before anything is tapped for it.)
+    const free = Boolean(own && own.protect & ~(PROTECT.mana | PROTECT.board));
+    const tapped = (s: GameState): Iterable<GameState> => { const paid = this.taps(s, def.faces[0]!.manaCost, less, after); return free ? (function* () { yield s; yield* paid; })() : paid; };
+    for (const f of total(own?.cost ?? { generic: 1, pips: [] }) ? this.fetched(g) : [g]) for (const s of this.special(f, last ? def.faces[0]!.manaCost + after.join('') : undefined)) for (const t of tapped(s)) {
       // Which of the mana in the pool pays is the player's to say (CR 601.2h); the engine picks, so what is to be kept is put aside.
       if (Date.now() > this.late) return;
-      for (const kept of this.keeping(t)) {
+      for (const kept of this.keeping(t, after)) {
         const u = aside(t, kept, -1);
         if (this.beyond(u, name)) continue;
-        for (const a of uses(u, ME, name, outlet ? 400 : 30)) {
+        for (const a of uses(u, ME, name, outlet ? 400 : own && own.protect & PROTECT.pitch2 ? 200 : 40)) {
           if (a.type !== 'cast' || !filter(a) || (outlet && !JSON.stringify(a.costs ?? '').includes(`"${outlet}"`))) continue;
           // Phyrexian mana with life first: the engine would use mana it can spare.
           const life = /P\}/.test(def.faces[0]!.manaCost) ? does(u, { ...a, costs: { ...a.costs, phyrexian: [...def.faces[0]!.manaCost.matchAll(/\/P\}/g)].map(() => 'life' as const) } }) : null;
@@ -364,6 +480,8 @@ export class Referee {
         return;
       }
       if (p.kind === 'pay') { const next = does(g, { type: 'choose', player: ME, answer: { kind: 'pay', pay: false } }); if (!next) return; g = next; continue; }
+      // (Chrome Mox: a card is exiled for it if the line says which.)
+      if (p.kind === 'may' && m.op === 'cast' && m.b < 200 && this.model.sheets[m.a]!.flags & FLAG.imprint) { g = must(g, { type: 'choose', player: ME, answer: { kind: 'may', yes: true } }); continue; }
       if (p.kind === 'may' && m.chance === 'pact') {
         const top = g.zones.exile[g.zones.exile.length - 1]!;
         g = must(g, { type: 'choose', player: ME, answer: { kind: 'may', yes: card(top) === this.name(m.drew[0]!) } });
@@ -385,6 +503,8 @@ export class Referee {
         g = must(g, { type: 'choose', player: ME, answer: p.kind === 'discard' ? { kind: 'discard', objects: gone } : { kind: 'choose_objects', objects: gone } });
         continue;
       }
+      // (Copies of my own storm spell go where the spell went.)
+      if (p.kind === 'copy_targets' && m.op !== 'chain' && g.objects[p.object]?.owner === ME) { g = plainly(g); continue; }
       if (p.kind === 'cast_free') g = stacked(g, ME, this.order); // (shuffled after the search)
       let ways = everyWay(g, ME, null, 40);
       if (m.op === 'chain' && p.kind === 'copy_targets') ways = ways.filter((a) => g.zones.battlefield.some((id) => g.objects[id]!.controller === ME && g.objects[id]!.tapped && this.of(g, id)?.kind === 'rock' && JSON.stringify(a).includes(`"${id}"`)));
@@ -396,7 +516,7 @@ export class Referee {
       if (p.kind === 'as_enters' && ways.length > 1) ways = [...ways].sort((a, b) => Number(JSON.stringify(b).includes('"pay":true')) - Number(JSON.stringify(a).includes('"pay":true')));
       const nexts = ways.map((a) => does(g, a)).filter((x): x is GameState => Boolean(x));
       if (nexts.length === 1) { g = nexts[0]!; continue; }
-      for (const next of nexts.slice(0, 12)) yield* this.resolves(next, m, i, until);
+      for (const next of nexts.slice(0, 12)) { if (Date.now() > this.late) return; yield* this.resolves(next, m, i, until); }
       return;
     }
     yield g;
@@ -420,7 +540,11 @@ export class Referee {
         return;
       }
       case 'cast': {
-        if (m.goal >= 0) { yield* this.fought(this.casts(g, a), m, i); return; }
+        const after = this.rest(g, i), last = !this.moves.slice(i).some((x) => x.op === 'end' || x.op === 'upkeep');
+        // (Jeska's Will for the mana only, or for the three cards too; Beseech the Mirror bargained only if the card it finds is cast at once.)
+        const free = this.sheet(m.a) === 'beseech' && m.b < 200 ? this.name(m.b) : null;
+        const right = (x: Action): boolean => x.type === 'cast' && (this.sheet(m.a) === 'jeska' ? (x.modes?.length ?? 0) === (m.chance === 'exile' ? 2 : 1) && x.modes![0] === 0 : this.sheet(m.a) !== 'beseech' || Boolean(x.extras?.includes('bargain')) === Boolean(free));
+        if (m.goal >= 0) { yield* this.fought(this.casts(g, a, right, this.dues(g, m), true), m, i); return; }
         // The fullest opposing hand is as full as the line takes it to be (Jeska's Will; Windfall).
         const full = this.sheet(m.a) === 'jeska' ? this.model.settings.jeska : this.sheet(m.a) === 'wheel' ? this.model.sheets[m.a]!.n : 0;
         while (full && g.zones.hand[FOES[0]]!.length !== full) g = g.zones.hand[FOES[0]]!.length > full ? must(g, { type: 'manual', player: ME, op: { kind: 'move', object: g.zones.hand[FOES[0]]![0]!, to: 'library', position: 'bottom' } }) : put(g, FOES[0], 'Island', 'hand');
@@ -428,22 +552,24 @@ export class Referee {
         // Simian Spirit Guide: not cast, but exiled from the hand for its mana.
         const guide = this.sheet(m.a) === 'ritual' && legalActions(g, ME).find((x) => x.type === 'activate_mana' && x.object === named(g, ME, a, 'hand'));
         if (guide) { const next = this.tap(g, guide); if (next) yield next; return; }
-        // Jeska's Will for the mana only, or for the three cards too.
-        for (const s of this.casts(g, a, (x) => this.sheet(m.a) !== 'jeska' || (x.type === 'cast' && (x.modes?.length ?? 0) === (m.chance === 'exile' ? 2 : 1) && x.modes![0] === 0))) {
+        const less: GameState[] = [];
+        for (const s of this.casts(g, a, right, after, last)) {
           let t = s;
           if (m.c > 0 && m.c < 4) for (let n = 0; t.pending?.player === ME && n < 4; n++) t = this.home(t) ?? plainly(t);
           if (m.c > 0 && m.c < 4) { const led = this.led(t, m.c - 1); if (!led) continue; t = led; }
           for (const r of this.resolves(t, m, i)) {
             // Jeweled Amulet is given its mana at once: any kind there is.
-            if (a === 'Jeweled Amulet') for (const c of this.activates(r, a)) yield* this.resolves(c, { ...m, b: 255 }, i);
+            if (free && named(r, ME, free, 'hand')) less.push(r);
+            else if (a === 'Jeweled Amulet') for (const c of this.activates(r, a)) yield* this.resolves(c, { ...m, b: 255 }, i);
             else yield m.chance === 'discard' ? this.lost(r, m) : r;
           }
         }
+        yield* less;
         return;
       }
-      case 'goal': { yield* this.fought(this.activates(g, a), m, i); return; }
+      case 'goal': { yield* this.fought(this.activates(g, a, this.dues(g, m), true), m, i); return; }
       case 'equip': case 'claw': {
-        for (const s of this.activates(g, m.op === 'equip' ? 'Paradise Mantle' : a)) {
+        for (const s of this.activates(g, m.op === 'equip' ? 'Paradise Mantle' : a, this.rest(g, i))) {
           // (Lion's Eye Diamond in answer to it, if the line has it so: the card isn't there yet.)
           const led = m.c > 0 && m.c < 4 ? this.led(s, m.c - 1) : null;
           if (led) yield* this.resolves(led, m, i);
@@ -452,7 +578,7 @@ export class Referee {
         return;
       }
       case 'led': { const next = this.led(g, m.a); if (next) yield this.calm(next); return; } // (what Necropotence does with the cards discarded comes first)
-      case 'recast': { for (const s of this.casts(g, this.model.study.commanders[m.a]!)) yield* this.resolves(s, m, i); return; }
+      case 'recast': { for (const s of this.casts(g, this.model.study.commanders[m.a]!, undefined, this.rest(g, i))) yield* this.resolves(s, m, i); return; }
       case 'trick': case 'daze': {
         const own = this.name(m.b);
         for (const s of this.casts(g, own)) {
@@ -486,11 +612,11 @@ export class Referee {
     }
   }
 
-  private *activates(g: GameState, name: string): Generator<GameState> {
+  private *activates(g: GameState, name: string, after: readonly string[] = [], last = false): Generator<GameState> {
     const id = named(g, ME, name, 'battlefield');
     if (!id) return;
-    for (const [k, ab] of activatedAbilities(g, g.objects[id]!).entries()) for (const f of this.fetched(g)) for (const s of this.special(f)) for (const t of this.taps(s, (ab.cost as { mana?: string }).mana ?? '')) {
-      for (const kept of this.keeping(t)) {
+    for (const [k, ab] of activatedAbilities(g, g.objects[id]!).entries()) for (const f of this.fetched(g)) for (const s of this.special(f, last ? ((ab.cost as { mana?: string }).mana ?? '') + after.join('') : undefined)) for (const t of this.taps(s, (ab.cost as { mana?: string }).mana ?? '', 0, after)) {
+      for (const kept of this.keeping(t, after)) {
         const u = aside(t, kept, -1);
         for (const a of uses(u, ME, name, 12)) if (a.type === 'activate' && a.ability === k) { const next = does(u, a); if (next) yield aside(next, kept, 1); }
       }
@@ -500,7 +626,7 @@ export class Referee {
   /** The key spell is on the stack: a Counterspell for each protection the line claims, and the protection on top of it. */
   private *fought(keys: Iterable<GameState>, m: Told, i: number): Generator<GameState> {
     const goal = this.model.goals[m.goal] ?? '', own = this.key(m);
-    const cards = this.model.protections.filter((p, k) => m.set >>> k & 1 && this.model.sheets.find((s) => s.name === p)!.kind !== 'board' && this.against(goal, p)).slice(0, 2);
+    const cards = this.tested(m);
     const layer = (g: GameState, k: number): GameState[] => {
       if (k >= cards.length) return [g];
       const foe = FOES[k % 2]!;
@@ -517,14 +643,19 @@ export class Referee {
       const key = t.stack[low - 1] as { object?: ObjectId };
       // Aimed at the key spell, or at the creature it is for.
       const aimed = [key.object, ...this.model.study.commanders.map((c) => named(t, ME, c, 'battlefield'))].filter((x) => x);
-      const counter = uses(rich(t, [foe]), foe, answer, 12).find((x) => aimed.some((o) => JSON.stringify(x).includes(`"${o}"`)));
+      const counter = uses(rich(t, [foe]), foe, answer, 60).find((x) => aimed.some((o) => JSON.stringify(x).includes(`"${o}"`)));
       if (!counter) return [];
       t = must(rich(t, [foe]), counter);
       for (let n = 0; n < 4 && t.priority !== ME; n++) t = must(t, { type: 'pass', player: t.priority! });
-      const out: GameState[] = [], theirs = [...t.stack].reverse().map((e) => (e as { object?: ObjectId }).object).find((o) => o && t.objects[o]!.card === answer && t.objects[o]!.owner === foe); // (Rhystic Study may have something to say on top of it)
-      for (const s of this.casts(t, cards[k]!, (x) => JSON.stringify(x).includes(`"${theirs}"`))) { // (Deflecting Swat could take the key spell itself for its target)
+      const out: GameState[] = [], same = new Set<string>(), theirs = [...t.stack].reverse().map((e) => (e as { object?: ObjectId }).object).find((o) => o && t.objects[o]!.card === answer && t.objects[o]!.owner === foe); // (Rhystic Study may have something to say on top of it)
+      // (Deflecting Swat could take the key spell itself for its target; and a protection isn't to be exiled to pay for another, if anything else will do.)
+      const other = cards.slice(k + 1).map((n) => named(t, ME, n, 'hand')), wastes = (x: Action): boolean => other.some((id) => id && JSON.stringify((x as { costs?: unknown }).costs ?? '').includes(`"${id}"`));
+      for (const waste of [false, true]) for (const s of this.casts(t, cards[k]!, (x) => JSON.stringify(x).includes(`"${theirs}"`) && wastes(x) === waste)) {
         for (const r of this.resolves(s, { ...m, op: 'none', b: 255, chance: 'none' }, i, low)) {
           if (r.stack.length !== low || (r.stack[low - 1] as { object?: ObjectId }).object !== key.object) continue; // (it was the key spell that got countered)
+          const as = `${Object.values(r.players[ME]!.pool).join()} ${r.zones.battlefield.map((id) => `${r.objects[id]!.card}${r.objects[id]!.tapped ? '*' : ''}`).sort().join()} ${r.zones.hand[ME]!.map((id) => r.objects[id]!.card).sort().join()} ${JSON.stringify(r.stack.map((e) => (e as { targets?: unknown }).targets ?? null))}`;
+          if (same.has(as)) continue; // (nothing is different, not even what is aimed at what)
+          same.add(as);
           out.push(...layer(r, k + 1)); // (each way to use it: which of them saves the key spell shows at the end)
           if (out.length >= 6) return out;
         }
@@ -532,9 +663,10 @@ export class Referee {
       }
       return out;
     };
-    let on = false;
+    let on = false, n = 0;
     for (const g of keys) {
       on = true;
+      if (n++ > 6 * this.width) break;
       for (const t of layer(g, 0)) for (const r of this.resolves(t, m, i)) if (this.itself(m.goal) ? named(r, ME, own, 'battlefield') || r.zones.hand[ME]!.length > t.zones.hand[ME]!.length : atWork(r, this.model.study.star)) { yield r; return; }
       if (this.steps-- <= 0) return;
     }

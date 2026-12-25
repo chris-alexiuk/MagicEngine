@@ -18,7 +18,7 @@ report knows a few more by name, to say things about them.
 | Judge | `src/judge.ts`, `survey.ts` | Asks the engine: which of the field's cards stop which key spell, which protection beats which answer, what an unread spell does to the star. Kept in `studies/NAME.survey.json`. |
 | Solver | `solver/solver.c` | Expectimax over the first turns of a hand: the player's choices are searched, the library's are averaged, nobody peeks. C, for the long runs and as WebAssembly. |
 | Pods | `src/pods.ts` | Opponents dealt from real lists (`packages/sim/decks/cedh-2026.json`), with the turns their seat has given them: what they could answer with, how they'd pay, and how many spells they cast into a Rhystic Study. |
-| Referee | `src/referee.ts` | Plays the solver's lines again in the engine, card by card, each protection against an answer it is meant to beat. |
+| Referee | `src/referee.ts` | Plays the solver's lines again in the engine, card by card, each protection against an answer it is meant to beat: lines of two turns, and longer games up to the first attempt. |
 | Runs | `src/run.ts`, `setup.ts`, `suite.ts` | The questions of a study, resumable, the same hands for every list so that swaps are compared fairly. |
 | Report | `src/analysis.ts`, `scores.ts`, `strength.ts`, `families.ts`, `report.ts` | Mulligans played as well as can be, three scores for each card, hands sorted into wins, keeps and mulligans, pairs, the lines sorted into a tree. |
 | Page | `src/page.ts`, `page/page.html` | All of it on one page, with the solver along to try hands. |
@@ -44,7 +44,8 @@ report knows a few more by name, to say things about them.
 
 A hand's **strength** is how often it has won by turn six at a table of three decks from the field, a win counting for less the later
 it comes: a round after turn two is taken to go by without anyone else winning three times in four. What the others do to win isn't
-in it, so the page shows the same for one time in two and for nine in ten, table by table.
+in it, so the page shows the same for one time in two and for nine in ten, table by table; and how fast a table of three such decks
+would be, from how often this one wins at a table of its own kind (`pace` in `src/strength.ts`).
 
 The longer game (`playOn` in `solver.c`) plays a hand on with the library as it lies, each turn for the best chance by the end of the
 next one, against what the table can answer with by then. Rhystic Study and Mystic Remora draw what the pod casts into them; it pays
@@ -62,6 +63,10 @@ at a job is a 10 there (`src/scores.ts`).
 - **Flexibility**: the average over all four.
 - **Opener**: what it adds to the strength of an opening seven. The openers of a hand can be added up; the report says how many to
   keep, and how far that rule of thumb gets.
+
+Beside the scores stands what the list loses if a card is **cut** for one that does nothing (the `slots` run): what it does in an
+opening hand, as often as it is there, and what it does as a card to be drawn or looked for. That is the number to go by for a swap
+of one's own; the packages the report proposes are counted whole.
 
 A pair's *synergy* is what two cards in one hand are worth beyond what each adds by itself.
 

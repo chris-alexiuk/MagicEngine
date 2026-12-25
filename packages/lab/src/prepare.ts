@@ -48,6 +48,7 @@ export interface Packed {
   protections: string[];
   found: Found;
   hate: Survey['hate'];
+  early?: Survey['early'];
   answers: Record<string, Record<string, number>>;
   abilities: Record<string, Record<string, number>>;
 }
@@ -55,9 +56,9 @@ export function pack(p: Prepared): Packed {
   const protections = [...new Set([p.answers, p.abilities].flatMap((x) => Object.values(x).flatMap((a) => Object.values(a).flat())))].sort();
   if (protections.length > 32) throw new Error('more than thirty-two protections');
   const bits = (x: Survey['answers']): Packed['answers'] => Object.fromEntries(Object.entries(x).map(([k, a]) => [k, Object.fromEntries(Object.entries(a).map(([n, beaten]) => [n, beaten.reduce((m, b) => (m | (1 << protections.indexOf(b))) >>> 0, 0)]))]));
-  return { protections, found: p.found, hate: p.hate, answers: bits(p.answers), abilities: bits(p.abilities) };
+  return { protections, found: p.found, hate: p.hate, ...(Object.keys(p.early).length ? { early: p.early } : {}), answers: bits(p.answers), abilities: bits(p.abilities) };
 }
 export function unpack(p: Packed): Prepared {
   const names = (x: Packed['answers']): Survey['answers'] => Object.fromEntries(Object.entries(x).map(([k, a]) => [k, Object.fromEntries(Object.entries(a).map(([n, m]) => [n, p.protections.filter((_, i) => m >>> i & 1)]))]));
-  return { found: p.found, hate: p.hate, answers: names(p.answers), abilities: names(p.abilities) };
+  return { found: p.found, hate: p.hate, early: p.early ?? {}, answers: names(p.answers), abilities: names(p.abilities) };
 }

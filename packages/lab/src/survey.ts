@@ -12,6 +12,8 @@ export interface Survey {
   abilities: Record<string, Record<string, string[]>>;
   /** Key spell → permanents that stop it by being on the battlefield. */
   hate: Record<string, string[]>;
+  /** An artifact that does it by an ability → the answers that are none any more once it lies there: what counters it as it is cast. */
+  early: Record<string, string[]>;
 }
 
 export interface Asked {
@@ -26,7 +28,7 @@ const permanent = (c: CardDef): boolean => !c.faces[0]!.types.some((t) => t === 
 const active = (c: CardDef): boolean => c.faces[0]!.abilities.some((a) => a.kind === 'activated' && !('mana' in a && a.mana));
 
 export function survey(judge: Judge, asked: Asked, progress: (text: string) => void = () => undefined): Survey {
-  const out: Survey = { answers: {}, abilities: {}, hate: {} };
+  const out: Survey = { answers: {}, abilities: {}, hate: {}, early: {} };
   for (const key of asked.keys) {
     if (!judge.works(key)) { progress(`${key.name}: doesn't work in the engine`); continue; }
     const answers: Record<string, string[]> = {}, abilities: Record<string, string[]> = {}, hate: string[] = [];
@@ -42,6 +44,19 @@ export function survey(judge: Judge, asked: Asked, progress: (text: string) => v
       } catch (e) { odd(c.name, e); }
     }
     out.answers[key.name] = answers; out.abilities[key.name] = abilities; out.hate[key.name] = hate;
+    // An artifact that does it by an ability has to resolve first: what counters it then is an answer just as well (one that is both has to be beaten either way).
+    if (key.kind === 'staff' || key.kind === 'cauldron') {
+      const cast: Key = { name: key.name, kind: 'engine' }, early: string[] = [];
+      for (const c of asked.cards) {
+        try {
+          if (!instant(c) || !judge.stops(cast, c.name)) continue;
+          const beaten = asked.protections.filter((p) => judge.beats(cast, c.name, p));
+          if (!answers[c.name]) early.push(c.name);
+          answers[c.name] = answers[c.name] ? answers[c.name]!.filter((p) => beaten.includes(p)) : beaten;
+        } catch (e) { odd(c.name, e); }
+      }
+      out.early[key.name] = early;
+    }
     progress(`${key.name}: ${Object.keys(answers).length} answers, ${Object.keys(abilities).length} abilities, ${hate.length} in the way`);
   }
   return out;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Model, Reader, SETTINGS, beyond, longWorth, policy, policyApart, policyBy, policyGiven, rowsOf, scores, settled, table, tier, tiers, told, features, traded, weights, worth, Seatmate, answersOf, fed, sit, together, type Field, type Known, type Long, type Runs } from '../src/index.js';
+import { pace, Model, Reader, SETTINGS, beyond, policy, policyApart, policyBy, policyGiven, rowsOf, scores, settled, tablesOf, tier, tiers, told, features, traded, weights, worth, Seatmate, answersOf, fed, sit, together, type Field, type Known, type Long, type Runs } from '../src/index.js';
 import { dice } from '@mtg/sim';
 import { find, prepared, study } from './cards.js';
 
@@ -60,13 +60,6 @@ describe('three numbers for a card', () => {
     expect([s.get('study')!.work.keep, s.get('island')!.work.keep]).toEqual([10, 10]);
     expect(s.get('new')!.flex).toBeCloseTo(10 / 3); // of three jobs
   });
-  it('what each card is worth in the longer game is found from what the hands with it came to', () => {
-    const sheets = ['Dark Ritual', 'Firestorm', 'Underworld Breach', 'City of Brass', 'Mana Confluence'].map((n) => new Reader(['U', 'B', 'R']).read(find(n)!));
-    // Each hand two of the five: a ritual brings 0.4, a land of any colour 0.1 and 0.3 (the same card to play), the others nothing.
-    const cards = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]], worth = [0.4, 0, 0, 0.1, 0.3];
-    const w = longWorth({ ids: [], cards, kept: [], values: [] }, { ids: cards.map((_, i) => 100 + i), by: cards.map((c) => [0, 0, 0, worth[c[0]!]! + worth[c[1]!]!]), fed: [], drawn: cards.map(() => []) }, 100, sheets);
-    expect(w.map((x) => Math.round(100 * x) + 0)).toEqual([40, 0, 0, 20, 20]);
-  });
 });
 
 describe('how strong a hand is', () => {
@@ -74,7 +67,7 @@ describe('how strong a hand is', () => {
   const sorts = [[0.9, 0.9, 0, 0], [0, 0, 0, 0.9], [0, 0, 0, 0]], came = [[0, 1, 0, 0, 0, 0], [0, 0, 0, 0.75, 0, 0], [0, 0, 0, 0, 0, 0]];
   const known = (size: number): Known & { size: number; count: number } => ({ size, count: 30, ids: ['any', 'one', 'two', 'keep'], cards: Array.from({ length: 30 }, (_, i) => [i % 3, 3 + (i % 2)]), kept: [], values: Array.from({ length: 30 }, (_, i) => sorts[i % 3]!) });
   const played: Long = { ids: Array.from({ length: 30 }, (_, i) => i), by: Array.from({ length: 30 }, (_, i) => came[i % 3]!), fed: [], drawn: [] };
-  const dealt = [7, 6, 5, 4].flatMap((size) => rowsOf({ known: known(size), played, size })), nothing = [0, 0, 0, 0, 0], t = table(dealt, [], nothing, [0.5, 1]);
+  const dealt = [7, 6, 5, 4].flatMap((size) => rowsOf({ known: known(size), played, size })), nothing = [0, 0, 0, 0, 0], t = tablesOf([{ name: 'field', dealt, looked: [], free: [] }], 5, [0.5, 1]).tables[0]!;
   it('a win on a later turn counts for less the likelier somebody else has won by then', () => {
     expect(worth([0.5, 0, 0.4], 1)).toBeCloseTo(0.9);
     expect(worth([0.5, 0, 0.4], 0.5)).toBeCloseTo(0.6);
@@ -89,6 +82,15 @@ describe('how strong a hand is', () => {
     const last = 1.1875 / 3;
     expect(t.onward[0]![3]).toBeCloseTo((1 + 2 * last) / 3);
     expect([t.slow, t.hands.slow]).toEqual([[0, 0, 0, 0, 0], 0]); // (none were looked for)
+  });
+  it('how likely a round goes by, if the three others are as fast', () => {
+    // A tenth of them have won by turn two, and of the rest a fifth on turn three, a tenth on four, none on five.
+    const by = [0.1, 0.9 * 0.2, 0.72 * 0.1, 0, 0];
+    // Over the rounds after turns two, three and four: half of the three have the turn one is on, half the next one.
+    const rounds = [0.9 * 0.8, 0.8 * 0.9, 0.9 * 1].map((x) => x ** 1.5);
+    expect(pace(by)).toBeCloseTo((rounds[0]! * rounds[1]! * rounds[2]!) ** (1 / 3));
+    // The hands here, sure that the game goes on: a third are wins on turn two; of five cards the slow hand is kept as well.
+    expect(t.first[0]).toBeCloseTo(1 / 3 + 2 / 9 + 4 / 27 + (8 / 27) * (1 / 3 + 1 / 9));
   });
   it('a win if that is likelier than not, good enough if it is stronger than the next hand', () => {
     expect([tier(0.6, 0.1, 0.4), tier(0.4, 0.5, 0.4), tier(0.4, 0.3, 0.4)]).toEqual(['win', 'keep', 'back']);

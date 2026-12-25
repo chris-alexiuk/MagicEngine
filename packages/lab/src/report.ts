@@ -2,8 +2,8 @@ import { alongside, policy, policyFair, together, type Policy, type Sized } from
 import { families, type Families } from './families.js';
 import { readLines } from './referee.js';
 import type { Mean, Runs } from './run.js';
-import { longWorth, rule, scores, type Adds, type Work } from './scores.js';
-import { STILLS, beyond, examples, features, rowsOf, table, tiers, told, worth, type Example, type Row, type Table, type Tiers } from './strength.js';
+import { alike, rule, scores, type Adds, type Work } from './scores.js';
+import { STILLS, beyond, examples, features, rowsOf, tablesOf, tiers, told, worth, type AtTable, type Example, type Row, type Table, type Tiers } from './strength.js';
 import { BLANK } from './study.js';
 import type { Known, Long } from './suite.js';
 
@@ -32,7 +32,7 @@ export interface Report {
   roles: { names: string[]; matrix: (number | null)[][][] } | null;
 }
 /** `beyond`: for each place of the deck; `tables`: the pods, the field first. */
-export interface Strong { beyond: number[]; tables: (Table & { name: string })[] }
+export interface Strong { beyond: number[]; tables: (Table & { name: string })[]; /** How many hands were played on in the field. */ hands: number }
 export interface CardRow {
   name: string;
   role: string;
@@ -47,11 +47,13 @@ export interface CardRow {
   /** In the opening hand, against a blank: a win unopposed, through one answer, through two; the slow plan with protection. */
   hand: number[];
   error: number[];
-  /** Seen in the first turns, against a blank: a win by turn six at a real table. */
+  /** What it adds to the strength of an opening hand besides what the hand can do by turn two (strength.ts); null for cards nobody was dealt. */
   long: number | null;
   how: string;
   from: string;
   tags: string[];
+  /** What a random seven loses if the card is cut for a blank: a win unopposed, through one answer, through two; the slow plan. */
+  gone: number[] | null;
   /** Protection: the share of the answers met at the tables that it beats, over the ways to the star. */
   beats?: number;
 }
@@ -97,17 +99,20 @@ export function report(runs: Runs): Report {
   // What each card adds, job by job, and the three numbers made from it.
   const strengths = new Map<string, Mean>();
   for (let i = 0; runs.has(`strength/${i}`); i++) { const s = runs.read<Mean & { card: string }>(`strength/${i}`); if (s.card !== BLANK) strengths.set(s.card, s); }
-  const long = longs(runs), backups = (study.backups ?? []).flatMap((b) => b.cards), own = study.backups?.find((b) => b.label === study.slow)?.cards ?? [];
+  const backups = (study.backups ?? []).flatMap((b) => b.cards), own = study.backups?.find((b) => b.label === study.slow)?.cards ?? [];
   // (What it adds to the strength of an opening hand: by what it adds to the hand's chances by turn two, and by what it brings besides.)
   const hands = strong(runs), field = hands?.tables[0], still = STILLS[1];
   const opening = (c: string, m: readonly number[]): number => (field ? worth(field.told.parts.map((p) => [m[0]!, m[1]!, m[2]!, m[3] ?? 0, hands.besides.get(c) ?? 0].reduce((n, x, i) => n + x * p[i + 1]!, 0)), still) : m[1]!);
-  const adds = new Map([...strengths].map(([c, s]): [string, Adds] => [c, { fast: s.mean[0]!, one: s.mean[1]!, two: s.mean[2]!, long: long.get(c) ?? null, keep: s.mean[3] ?? null, opener: opening(c, s.mean) }]));
+  const adds = new Map([...strengths].map(([c, s]): [string, Adds] => [c, { fast: s.mean[0]!, one: s.mean[1]!, two: s.mean[2]!, long: hands?.besides.get(c) ?? null, keep: s.mean[3] ?? null, opener: opening(c, s.mean) }]));
   const scored = scores(adds, study.main.filter((c) => c !== study.star), own);
+  // (Cutting a card: what it does in the opening hand, as often as it is there, and what it does as a card to be drawn or looked for.)
+  const size = study.main.length, slots = new Map<string, Mean>();
+  study.main.forEach((c, i) => { if (runs.has(`slots/${i}`)) slots.set(c, runs.read<Mean>(`slots/${i}`)); });
   const cards: CardRow[] = [...strengths].map(([name, s]) => {
     const sheet = all.sheets.find((x) => x.name === name)!, x = scored.get(name)!;
     return {
       name, role: name === study.star ? 'star' : roleOf(sheet), in: study.main.includes(name), closes: Boolean(study.keep?.includes(name)) && name !== study.star && !backups.includes(name),
-      power: x.power, flex: x.flex, opener: x.opener, work: x.work, hand: s.mean, error: s.error, long: long.get(name) ?? null, how: sheet.how, from: sheet.from, tags: sheet.tags, ...(sheet.protect ? { beats: runs.setup.beats(name) } : {}),
+      power: x.power, flex: x.flex, opener: x.opener, work: x.work, hand: s.mean, error: s.error, long: hands?.besides.get(name) ?? null, gone: slots.has(name) ? s.mean.map((x, o) => (7 / size) * x + (1 - 7 / size) * slots.get(name)!.mean[o]!) : null, how: sheet.how, from: sheet.from, tags: sheet.tags, ...(sheet.protect ? { beats: runs.setup.beats(name) } : {}),
     };
   });
   const opener = study.main.map((c) => Math.round(scored.get(c)?.opener ?? 0)), next = field?.onward[1]!;
@@ -123,7 +128,7 @@ export function report(runs: Runs): Report {
     name: study.name, source: study.source ?? '', commanders: study.commanders, star: study.star,
     odds: { seven: first.map(mean), error: first.map((o) => Math.sqrt(seven.values.reduce((x, v) => x + (v[o]! - mean(o)) ** 2, 0) / n / n)), policy: policyFair(pick(first)) },
     alone: stars[0]! < 0 ? null : { seven: stars.map(mean), best: stars.map((o) => best[o]!) },
-    strength: hands && { beyond: hands.beyond, tables: hands.tables }, tiers: field ? tiers(sizes, hands.beyond, field.told, next, still) : null, examples: field ? examples(seven, opener, hands.beyond, field.told, next[1]!, still) : [],
+    strength: hands && { beyond: hands.beyond, tables: hands.tables, hands: hands.hands }, tiers: field ? tiers(sizes, hands.beyond, field.told, next, still) : null, examples: field ? examples(seven, opener, hands.beyond, field.told, next[1]!, still) : [],
     plans: { ids: others.map((i) => ids[i]!), seven: others.map(mean), best: others.map((i) => best[i]!), along: others.map((i) => along[i]!) },
     cards, rule: told_ ? { ...rule(sizes, opener, told_), best: policy(sizes.map((h, i) => ({ size: h.size, count: h.count, values: told_[i]!.map((x) => [x]) }))).value[0]!, average: told_[0]!.reduce((x, y) => x + y, 0) / n } : null,
     tree, pairs, roles: parts ? { names: roles, matrix: first.map((o) => meets.map((r) => r.map((c) => (c[3]! > 30 ? c[o]! / c[3]! : null)))) } : null,
@@ -135,32 +140,24 @@ function strong(runs: Runs): (Strong & { besides: Map<string, number> }) | null 
   const { study, all, pods } = runs.setup, there = pods.filter((p) => runs.has(`long/${p.name}-4`));
   if (!there.length) return null;
   const slow = (name: string): Row[] => (runs.has(`long/${name}`) ? rowsOf({ size: 7, known: runs.read<Known>('slow7'), played: runs.read<Long>(`long/${name}`) }) : []);
-  const of = (pod: string): { name: string; dealt: Row[]; looked: Row[]; free: Row[] } => ({
-    name: pod, dealt: [7, 6, 5, 4].flatMap((size) => rowsOf({ size, known: runs.read<Known>(`base${size}`), played: runs.read<Long>(`long/${pod}-${size}`) })),
+  const of = (pod: string): AtTable => ({
+    name: pod, dealt: [pod, `${pod}-more`].flatMap((name) => [7, 6, 5, 4].flatMap((size) => (runs.has(`long/${name}-${size}`) ? rowsOf({ size, known: runs.read<Known>(`base${size}`), played: runs.read<Long>(`long/${name}-${size}`) }) : []))),
     looked: slow(`${pod}-slow`), free: slow(`${pod}-free`),
   });
-  const rows = there.map((p) => of(p.name)), mine = beyond([...rows[0]!.dealt, ...rows[0]!.looked], study.main.length), besides = new Map<string, number>();
+  const out = tablesOf(there.map((p) => of(p.name)), study.main.length), besides = new Map<string, number>();
+  // (Cards that play the same are one kind: their numbers are put together. And less what a card that does nothing seems to bring.)
   const add = (main: readonly string[], w: readonly number[]): void => {
-    const idle = main.flatMap((c, i) => { const s = all.sheets.find((x) => x.name === c)!; return s.kind === 'blank' && !s.protect && !s.trick && !s.blue ? [w[i]!] : []; }), zero = idle.reduce((a, b) => a + b, 0) / Math.max(1, idle.length);
-    main.forEach((c, i) => { if (!besides.has(c)) besides.set(c, w[i]! - zero); });
+    const of = main.map((c) => all.sheets.find((x) => x.name === c)!), kinds = new Map<string, number[]>(), mean = (at: readonly number[]): number => at.reduce((n, i) => n + w[i]!, 0) / Math.max(1, at.length);
+    of.forEach((x, i) => (kinds.get(alike(x)) ?? kinds.set(alike(x), []).get(alike(x))!).push(i));
+    const zero = mean(of.flatMap((x, i) => (x.kind === 'blank' && !x.protect && !x.trick && !x.blue ? [i] : [])));
+    main.forEach((c, i) => { if (!besides.has(c)) besides.set(c, mean(kinds.get(alike(of[i]!))!) - zero); });
   };
-  add(study.main, mine);
+  add(study.main, out.beyond);
   for (const id of ['one', 'two']) if (runs.has(`long/${id}`)) {
     const { main } = runs.read<{ main: string[] }>(`swaps/${id}`);
-    add(main, beyond(rowsOf({ size: 7, known: runs.read<Known>(`long/${id}7`), played: runs.read<Long>(`long/${id}`), first: 10000 }), main.length));
+    add(main, beyond(rowsOf({ size: 7, known: runs.read<Known>(`long/${id}7`), played: runs.read<Long>(`long/${id}`) }), main.length));
   }
-  return { beyond: mine, besides, tables: rows.map((r) => ({ name: r.name, ...table(r.dealt, r.looked, mine, STILLS, r.free) })) };
+  return { ...out, besides };
 }
 
-/** What seeing a card early is worth by turn six: from the list as it is; for cards that come in, from the better lists. */
-function longs(runs: Runs): Map<string, number> {
-  const { study, all } = runs.setup, out = new Map<string, number>();
-  const add = (main: readonly string[], known: string, played: string, first: number): void => {
-    if (!runs.has(known) || !runs.has(played)) return;
-    longWorth(runs.read<Known>(known), runs.read<Long>(played), first, main.map((c) => all.sheets.find((s) => s.name === c)!)).forEach((w, i) => { if (!out.has(main[i]!)) out.set(main[i]!, w); });
-  };
-  add(study.main, 'long/more7', 'long/more', 10000);
-  for (const id of ['one', 'two']) if (runs.has(`swaps/${id}`)) add(runs.read<{ main: string[] }>(`swaps/${id}`).main, `long/${id}7`, `long/${id}`, 10000);
-  return out;
-}
 function modelOf(runs: Runs) { return runs.setup.config(runs.setup.study.main, []).model; }

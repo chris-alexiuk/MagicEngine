@@ -881,7 +881,7 @@ static void resolve(State *t, int c, Move m) {
       else {
         /* the artifact that has done its work: a tapped one first */
         EACH(x, and(or(u0.U, u0.T), or(ARTS, KINDS[ENGINE]))) if (pick < 0 || (has(&u0.T, x) && !has(&u0.T, pick)) || (S[pick].protWays & P_BOARD)) pick = x;
-        if (pick >= 0) { del(&u0.U, pick); del(&u0.T, pick); add(&u0.G, pick); } else fodder = 0;
+        if (pick >= 0) { del(&u0.U, pick); del(&u0.T, pick); add(&u0.G, pick); if (S[pick].kind == MANTLE) u0.fl &= ~FL_MANTLE; } else fodder = 0;
       }
       if (fodder && !bauble(&u0)) {
         Set done = {{0, 0}};
@@ -2018,7 +2018,7 @@ static State failed(const Turn *t) {
   memset(s.pool, 0, NM); s.art = 0;
   if (m.op == M_GOAL) {
     if (S[m.a].kind == CAULDRON) add(&s.G, GRIS);
-    for (int i = 0; i < 2; i++) if (onBoard(s.cz[i])) { s.cz[i] = AWAY; s.tax[i]++; break; }
+    for (int i = 0; i < 2; i++) if (onBoard(s.cz[i])) { s.cz[i] = AWAY; s.tax[i]++; if (!i) s.fl &= ~FL_MANTLE; break; }
   } else for (int i = 0; i < 2; i++) {
     int c = i ? m.a : m.b;
     if (c >= NC || S[c].goal != t->goal) continue;

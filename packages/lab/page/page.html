@@ -241,6 +241,7 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
     </div>
     <div>
     <p id="best"></p>
+    <p id="missed"></p>
     <div class="sample small"><span class="jobs" aria-hidden="true"><i style="--v:80"></i><i style="--v:60"></i><i style="--v:45"></i><i style="--v:30"></i></span><span id="jobs"></span></div>
     <p class="small soft" id="closes"></p>
     <div class="chips" id="roles" role="group" aria-label="Which cards"></div>
@@ -436,11 +437,11 @@ let role = 'all', sort = 'power', open = false;
 const inRole = (c) => role === 'all' ? c.in : role === 'out' ? !c.in : c.in && c.role === role;
 Object.entries(ROLES).forEach(([k, t]) => $('roles').append(el('button', { textContent: t, onclick: () => { role = k; cards(); } })));
 const COLS = [['power', 'Power'], ['flex', 'Flex.'], ['opener', 'Opener']];
-const JOBS = [['fast', 'a win if nobody answers'], ['protected', 'a win through answers'], ['long', `a win by turn ${D.last} at a real table`], ...(D.slow ? [['keep', `a protected ${D.slow}`]] : [])];
+const JOBS = [['fast', 'a win if nobody answers'], ['protected', 'a win through answers'], ['long', 'a win on a later turn'], ...(D.slow ? [['keep', `a protected ${D.slow}`]] : [])];
 const ten = (x) => String(Math.round(x)).replace('-', '−');
 const opener = (c) => Math.round(c.opener);
 D.text.cards.forEach(([k, t]) => $('defs').append(el('div', {}, el('dt', { textContent: k }), el('dd', { textContent: t }))));
-$('rule').textContent = D.text.rule; $('best').textContent = D.text.best; $('closes').textContent = D.text.closes;
+$('rule').textContent = D.text.rule; $('best').textContent = D.text.best; $('missed').textContent = D.text.missed ?? ''; $('missed').hidden = !D.text.missed; $('closes').textContent = D.text.closes;
 $('jobs').textContent = `The four bars beside a card are its four jobs, in this order: ${JOBS.map((j) => j[1]).join('; ')}.`;
 const glyph = (c) => el('span', { class: 'jobs', role: 'img', 'aria-label': JOBS.map(([k, t]) => `${t}: ${c.work[k] === null ? 'not counted' : ten(c.work[k])}`).join(', ') }, ...JOBS.map(([k]) => el('i', { style: `--v:${10 * (c.work[k] ?? 0)}` })));
 function cards() {
@@ -464,7 +465,8 @@ const about = (c) => {
   const good = with_.filter((p) => p.value[1] > 2.5 * p.error[1] && p.value[1] > .02).sort((a, b) => b.value[1] - a.value[1]).slice(0, 3).map(of);
   const said = [`${how}${c.closes ? ' It wins the game later on.' : ''}${c.beats === undefined ? '' : ` Beats ${pct(c.beats, 0)} of the answers met.`}`,
     `By job: ${JOBS.map(([k, t]) => `${t} ${c.work[k] === null ? 'not counted' : ten(c.work[k])}`).join(', ')}.`,
-    `In your opening hand it adds, in percentage points: ${[0, 1, 2].map((i) => `${pp(c.hand[i])} to a win ${SAID[i]}`).join(', ')}${c.hand[3] === undefined ? '' : `, ${pp(c.hand[3])} to a protected ${D.slow}`} (give or take ${(100 * c.error[1]).toFixed(1)}).${c.long === null ? '' : ` Seen early: ${pp(c.long)} to a win by turn ${D.last}.`}${good.length ? ` Goes best with ${good.join(', ')}.` : ''}`];
+    `In your opening hand it adds, in percentage points: ${[0, 1, 2].map((i) => `${pp(c.hand[i])} to a win ${SAID[i]}`).join(', ')}${c.hand[3] === undefined ? '' : `, ${pp(c.hand[3])} to a protected ${D.slow}`} (give or take ${(100 * c.error[1]).toFixed(1)}).${c.long === null ? '' : ` On later turns: ${pp(c.long)}.`}${good.length ? ` Goes best with ${good.join(', ')}.` : ''}`,
+    ...(c.gone ? [`Cut it for a card that does nothing, and a random seven loses ${[0, 1, 2].map((i) => `${pp(c.gone[i]).replace(/^\+/, '')} of a win ${SAID[i]}`).join(', ')}${c.gone[3] === undefined ? '' : `, ${pp(c.gone[3]).replace(/^\+/, '')} of a protected ${D.slow}`}.`] : [])];
   return said.map((t) => el('p', { style: 'margin:0 0 6px', textContent: t }));
 };
 $('more').onclick = () => { open = !open; cards(); };

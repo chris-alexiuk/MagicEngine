@@ -257,6 +257,7 @@
   "swapNotes": [
     "The price: what goes out is mostly answers for other players’ turns.",
     "Never cut here: the cards that close the game (Underworld Breach, Brain Freeze, Lion’s Eye Diamond, Aetherflux Reservoir, Borne Upon a Wind, Burnt Offering, Final Fortune, Praetor’s Grasp) and the other plans (Necropotence, Rhystic Study, Mystic Remora).",
+    "Necrodominance leaves you with five cards at most, and exiles what would go to your graveyard: no Underworld Breach while it is out.",
     "Never brought in: Scheming Symmetry would rank among the best, but an opponent tutors too; Windfall, Timetwister and Wheel of Fortune fill three other hands."
   ],
   "leaves": [
@@ -267,7 +268,6 @@
     "An extra turn from Final Fortune is your third turn, so it doesn’t count."
   ],
   "checks": [
-    "So were 2,501 lines of the two better lists, with the cards they bring in: all went through too.",
     "The search is cut short where that hardly matters. On 400 hands counted without any limit it was off by a tenth of a percentage point."
   ]
 }

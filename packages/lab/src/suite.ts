@@ -1,10 +1,11 @@
 import type { Field } from './prepare.js';
 import { Referee, readLines, type Line } from './referee.js';
-import { NativeSolver, type Hands } from './native.js';
+import { NativeSolver, type Hands, type PlayedAsked, type PlayedHand, type PlayedOn } from './native.js';
 import type { Setup } from './setup.js';
 import { difference, plain, slotValue, won, type Mean, type Runs } from './run.js';
 import { TRICK } from './sheets.js';
-import { SETTINGS, type Objective, type Study } from './study.js';
+import { alike } from './scores.js';
+import { BLANK, SETTINGS, type Model, type Objective, type Study } from './study.js';
 
 /**
  * The runs every study has, in the order they are most use in. Each can be made by itself; `scale` makes them all smaller (a
@@ -39,6 +40,17 @@ export const missing = (study: Study): NonNullable<Study['backups']> => (study.b
 /** Lines the engine played again: how many went through, how many weren't tried (and why), which didn't. */
 export interface Refereed { lines: number; through: number; left: Record<string, number>; lost: string[] }
 
+function again(runs: Runs, lines: readonly Line[], model: Model): Refereed {
+  const out: Refereed = { lines: lines.length, through: 0, left: {}, lost: [] };
+  for (const l of lines) {
+    const r = new Referee(runs.setup.find, model, runs.setup.prepared).replay(l, 900);
+    if (r.ok) out.through++;
+    else if (r.why.startsWith('not replayed')) out.left[r.why.slice(14)] = (out.left[r.why.slice(14)] ?? 0) + 1;
+    else out.lost.push(`${l.hand}: ${r.why}`);
+  }
+  return out;
+}
+
 /** A slot whose card does nothing early: other cards are tried in it. */
 export function idleSlots(runs: Runs): [number, number] {
   const { study, all } = runs.setup;
@@ -47,8 +59,8 @@ export function idleSlots(runs: Runs): [number, number] {
   return [first, idle.find(({ i, s }) => i !== first && s.types === 2)?.i ?? idle.find(({ i }) => i !== first)!.i];
 }
 
-export type Job = 'base' | 'long' | 'longer' | 'strength' | 'parts' | 'plans' | 'pods' | 'games' | 'referee' | 'odd' | 'pairs' | 'podsizes' | 'podcards' | 'threats' | 'swaps' | 'newtables' | 'checks';
-export const JOBS: readonly Job[] = ['base', 'plans', 'strength', 'pods', 'long', 'parts', 'games', 'referee', 'odd', 'podcards', 'threats', 'swaps', 'newtables', 'longer', 'pairs', 'podsizes', 'checks'];
+export type Job = 'base' | 'long' | 'longer' | 'strength' | 'parts' | 'plans' | 'pods' | 'games' | 'referee' | 'odd' | 'pairs' | 'podsizes' | 'podcards' | 'threats' | 'swaps' | 'newtables' | 'checks' | 'slots';
+export const JOBS: readonly Job[] = ['base', 'plans', 'strength', 'pods', 'long', 'parts', 'games', 'referee', 'odd', 'podcards', 'threats', 'swaps', 'newtables', 'longer', 'pairs', 'podsizes', 'checks', 'slots'];
 
 export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) => void = () => undefined): Promise<void> {
   const { study, pods } = runs.setup;
@@ -71,16 +83,15 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
     case 'referee': {
       // The lines that got there, played again by the engine, each protection against an answer it is meant to beat.
       const { model } = runs.setup.config(study.main, plain(study));
-      for (const o of [0, 1, ...(study.slow ? ['slow'] : [])]) await runs.make(`referee-${o}`, async () => {
-        const lines = readLines(runs.read<string>(`games-${o}`)).filter((l) => l.value > 0).slice(0, n(1200));
-        const out: Refereed = { lines: lines.length, through: 0, left: {}, lost: [] };
-        for (const l of lines) {
-          const r = new Referee(runs.setup.find, model, runs.setup.prepared.answers).replay(l, 900);
-          if (r.ok) out.through++;
-          else if (r.why.startsWith('not replayed')) out.left[r.why.slice(14)] = (out.left[r.why.slice(14)] ?? 0) + 1;
-          else out.lost.push(`${l.hand}: ${r.why}`);
+      for (const o of [0, 1, ...(study.slow ? ['slow'] : [])]) await runs.make(`referee-${o}`, async () => again(runs, readLines(runs.read<string>(`games-${o}`)).filter((l) => l.value > 0).slice(0, n(1200)), model));
+      // And longer games at every table, up to the first attempt: hands as they come, and hands with the slow plan.
+      for (const [table, pod] of pods.entries()) await runs.make(`referee-long/${pod.name}`, async () => {
+        const all: Refereed[] = [];
+        for (const [from, only] of [['base7', () => true], ...(study.slow ? [['slow7', (v: number[]) => v[questions(study).findIndex((q) => q.id === 'keep')]! >= 0.5] as const] : [])] as const) {
+          const k = runs.read<Known>(from), few = { ...k, cards: k.cards.slice(0, n(120)), values: k.values.slice(0, n(120)) };
+          for (const { solver, model, mine, how } of sat(runs, table, few, { only })) all.push(again(runs, readLines(await solver.told(mine, how)), model()));
         }
-        return out;
+        return { lines: all.reduce((x, r) => x + r.lines, 0), through: all.reduce((x, r) => x + r.through, 0), left: Object.assign({}, ...all.map((r) => r.left)) as Refereed['left'], lost: all.flatMap((r) => r.lost) };
       });
       return;
     }
@@ -90,8 +101,10 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
       // The better lists in the longer game, on hands the list as it is was dealt too.
       for (const id of ['one', 'two']) {
         const { main } = runs.read<Swap>(`swaps/${id}`);
-        await runs.hands(`long/${id}7`, weighed(study), { count: n(2000), size: 7, draws: 2, salt: 1, first: 10000, main });
-        await playOn(runs, id, 0, runs.read<Known>(`long/${id}7`), { first: 10000, main });
+        await runs.hands(`long/${id}7`, weighed(study), { count: n(2000), size: 7, draws: 4, salt: 1, main });
+        await playOn(runs, id, 0, runs.read<Known>(`long/${id}7`), { main });
+        // (And lines of theirs, with the cards they bring in, played again by the engine.)
+        await runs.make(`referee-list/${id}`, async () => again(runs, readLines(await runs.solver(main, plain(study)).games({ count: n(2500), objective: id === 'one' ? 1 : 2, creature: ANY_SEAT, first: 600000 })).filter((l) => l.value > 0).slice(0, n(400)), runs.setup.config(main, plain(study)).model));
       }
       return;
     }
@@ -99,6 +112,24 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
     case 'podsizes': for (const seat of [0, 1, 2, 3]) for (const size of [6, 5, 4]) await runs.hands(`pods${size}-${seat}`, tables, { count: n(500), size, draws: 2, seat, creature: CREATURE[seat]!, settings: { ...SETTINGS, picks: 6, onePart: true } }); return;
     case 'podcards': await runs.strength('podcards', runs.setup.all.protections, tables, { count: n(700), slot, seat: 1 }); return;
     case 'threats': await threats(runs, n(2000)); return;
+    case 'slots': {
+      // What a card is worth to the hands that don't hold it, as one to be drawn or looked for: the same hands with nothing in its place.
+      const ask = { count: n(800), draws: 1, creature: ANY_SEAT, first: 400000 };
+      let whole: Promise<Hands> | undefined;
+      const seen = new Map<string, number>();
+      for (const [i, card] of study.main.entries()) {
+        if (card === study.star) continue;
+        // (Cards that play the same are run once.)
+        const as = seen.get(alike(runs.setup.all.sheets.find((s) => s.name === card)!));
+        if (as !== undefined) { await runs.make(`slots/${i}`, () => Promise.resolve({ ...runs.read<Mean>(`slots/${as}`), card })); continue; }
+        await runs.make(`slots/${i}`, async () => {
+          const a = await (whole ??= runs.solver(study.main, weighed(study)).hands(ask)), b = await runs.solver(study.main.map((c, k) => (k === i ? BLANK : c)), weighed(study)).hands(ask);
+          return { card, ...difference(a, b, (k) => !a.cards.subarray(k * 7, k * 7 + 7).includes(i)) };
+        });
+        seen.set(alike(runs.setup.all.sheets.find((s) => s.name === card)!), i);
+      }
+      return;
+    }
     case 'pairs': {
       const s = await runs.strength('strength', every, weighed(study), { count: n(500), slot });
       const best = [...others].sort((a, b) => s[b]!.mean[1]! - s[a]!.mean[1]!);
@@ -123,7 +154,7 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
  * The longer game: hands played on to turn six at tables of each pod (playOn in solver.c). What each comes to, turn by turn, if
  * nobody else has won by then; a hand that is likelier to have the slow plan than a win begins with that.
  */
-export interface Long { /** Hand numbers as in the run they are of (base7 … base4, slow7, long/more7). */ ids: number[]; by: number[][]; fed: number[]; drawn: number[][] }
+export interface Long { /** Hand numbers as in the run they are of (base7 … base4, slow7). */ ids: number[]; by: number[][]; fed: number[]; drawn: number[][] }
 /** How often a round goes by without anyone else winning, as far as the player reckons with it: some hurry, but not all. */
 export const STILL = 0.75;
 export const LAST = 6;
@@ -131,41 +162,47 @@ export interface Known { ids: string[]; cards: number[][]; kept: number[][]; val
 async function long(runs: Runs, n: (x: number) => number): Promise<void> {
   const { study, pods } = runs.setup;
   const place = study.main.findIndex((c) => study.backups?.find((b) => b.label === study.slow)?.cards.includes(c));
-  const some = (k: Known, count: number): Known => ({ ...k, cards: k.cards.slice(0, count), values: k.values.slice(0, count) });
+  const some = (k: Known, from: number, to: number): Known => ({ ...k, cards: k.cards.slice(from, to), kept: k.kept.slice(from, to), values: k.values.slice(from, to) });
   const slow = questions(study).findIndex((q) => q.id === 'keep');
   // Hands with the slow plan's card, for enough that have it by turn two.
   if (slow >= 0) await runs.hands('slow7', questions(study), { count: n(1200), size: 7, draws: 4, salt: 1, force: place });
-  // More sevens, for what each card is worth in it.
-  await runs.hands('long/more7', questions(study), { count: n(5000), size: 7, draws: 2, salt: 1, first: 10000 });
-  // Hands of the odds, more of them in the field; the same ones at the other tables, so that these are compared on them. Then more sevens.
+  // Hands of the odds, more of them in the field; the same ones at the other tables, so that these are compared on them.
   for (const [table, pod] of pods.entries()) {
-    for (const [size, count, less] of [[7, 2500, 600], [6, 1000, 400], [5, 800, 300], [4, 600, 200]] as const) await playOn(runs, `${pod.name}-${size}`, table, some(runs.read<Known>(`base${size}`), n(table ? less : count)));
+    for (const [size, count, less] of FOLLOWED) await playOn(runs, `${pod.name}-${size}`, table, some(runs.read<Known>(`base${size}`), 0, n(table ? less : count)));
     if (slow >= 0) await playOn(runs, `${pod.name}-slow`, table, runs.read<Known>('slow7'), { only: (v) => v[slow]! >= 0.5, times: 2 });
     // (And if nobody ever pays for it.)
-    if (slow >= 0) await playOn(runs, `${pod.name}-free`, table, runs.read<Known>('slow7'), { only: (v) => v[slow]! >= 0.5, times: 2, pay: false });
+    if (slow >= 0) await playOn(runs, `${pod.name}-free`, table, runs.read<Known>('slow7'), { only: (v) => v[slow]! >= 0.5, pay: false });
   }
-  await playOn(runs, 'more', 0, some(runs.read<Known>('long/more7'), n(5000)), { first: 10000 });
+  // The rest of them in the field: what one card brings takes many hands to see.
+  for (const [size, count] of FOLLOWED) await playOn(runs, `field-more-${size}`, 0, some(runs.read<Known>(`base${size}`), n(count), Infinity), { first: n(count) });
 }
+/** Hands of each size that are played on: in the field, and at each other table. */
+const FOLLOWED = [[7, 2500, 400], [6, 1000, 250], [5, 800, 200], [4, 600, 150]] as const;
 
-/** These hands played on at tables of that pod, one library each (or `times`), the seats in turn. `first`: the number of the first of them. */
-function playOn(runs: Runs, name: string, table: number, hands: Known, q: { only?: (v: number[]) => boolean; first?: number; main?: readonly string[]; times?: number; pay?: boolean } = {}): Promise<Long> {
+interface Asked { only?: (v: number[]) => boolean; first?: number; main?: readonly string[]; times?: number; pay?: boolean }
+/** Hands to be played on at tables of that pod, one library each (or `times`), the seats in turn: for each seat and way to begin, who plays them and how. `first`: the number of the first of them. */
+function* sat(runs: Runs, table: number, hands: Known, q: Asked = {}): Generator<{ solver: NativeSolver; model: () => Model; mine: PlayedHand[]; how: PlayedAsked }> {
   const { study, pods } = runs.setup, { only = () => true, first = 0, main = study.main, times = 1, pay = true } = q;
-  const slow = questions(study).find((x) => x.id === 'keep');
-  return runs.make(`long/${name}`, async () => {
-    const [one, keep] = [hands.ids.indexOf('one'), hands.ids.indexOf('keep')];
-    const out: { id: number; by: number[]; fed: number; drawn: number[] }[] = [];
-    for (const seat of [0, 1, 2, 3]) {
-      const s = runs.solver(main, [{ id: 'long', label: '', goals: won(study), lastTurn: LAST, layers: 0, table, still: STILL }, ...(slow ? [slow] : [])], seat, { ...SETTINGS, soft: 20_000, budget: 300_000 }, pods[table]!.name, pay);
-      for (const begin of [0, 1]) {
-        const mine = hands.cards.flatMap((seen, i) => {
-          const v = hands.values[i]!;
-          if (i % 4 !== seat || !only(v) || Number(keep >= 0 && v[keep]! > v[one]!) !== begin) return [];
-          const kept = hands.kept[i] ?? seen;
-          return [{ id: first + i, kept, under: seen.filter((c) => !kept.includes(c)) }];
-        });
-        if (mine.length) out.push(...(await s.on(mine, { objective: 0, begin, seat, creature: CREATURE[seat]!, times, last: LAST })));
-      }
+  const slow = questions(study).filter((x) => x.id === 'keep'), [one, keep] = [hands.ids.indexOf('one'), hands.ids.indexOf('keep')];
+  // (What is played for; and what a hand may begin with instead.)
+  const objectives: Objective[] = [{ id: 'long', label: '', goals: won(study), lastTurn: LAST, layers: 0, table, still: STILL }, ...slow];
+  for (const seat of [0, 1, 2, 3]) {
+    const solver = runs.solver(main, objectives, seat, { ...SETTINGS, soft: 20_000, budget: 300_000 }, pods[table]!.name, pay);
+    for (const begin of [0, 1]) {
+      const mine = hands.cards.flatMap((seen, i) => {
+        const v = hands.values[i]!;
+        if (i % 4 !== seat || !only(v) || Number(keep >= 0 && v[keep]! > v[one]!) !== begin) return [];
+        const kept = hands.kept[i] ?? seen;
+        return [{ id: first + i, kept, under: seen.filter((c) => !kept.includes(c)) }];
+      });
+      if (mine.length) yield { solver, model: () => runs.setup.config(main, objectives, seat).model, mine, how: { objective: 0, begin, seat, creature: CREATURE[seat]!, times, last: LAST } };
     }
+  }
+}
+function playOn(runs: Runs, name: string, table: number, hands: Known, q: Asked = {}): Promise<Long> {
+  return runs.make(`long/${name}`, async () => {
+    const out: PlayedOn[] = [];
+    for (const { solver, mine, how } of sat(runs, table, hands, q)) out.push(...(await solver.on(mine, how)));
     // (By turn: how likely it comes off then if nobody else has won.)
     return { ids: out.map((h) => h.id), by: out.map((h) => h.by), fed: out.map((h) => h.fed), drawn: out.map((h) => h.drawn) };
   });
