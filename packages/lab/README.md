@@ -78,7 +78,10 @@ A pair's *synergy* is what two cards in one hand are worth beyond what each adds
 - **It misses little**: the referee can't show that. Switch one shortcut of `solver.c` off in a copy, count the same few hundred
   hands with both, and look at the hands that do better without it. A shortcut may cost time, never a line that a player would find.
   A tutor for a tutor (with Lion's Eye Diamond cracked in response), a Mox held back for the card to put under it, and Gitaxian
-  Probe kept as the blue card for Force of Will were all found that way.
+  Probe kept as the blue card for Force of Will were all found that way. What a card can do that its sheet doesn't say is not: for
+  that, go through the list (`how` of each sheet) with someone who plays it.
+
+`LAB_PARTS=DIR` keeps the parts of a long run as they are done, so that one that was cut short can be taken up again.
 
 ## Running it
 

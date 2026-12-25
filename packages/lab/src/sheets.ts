@@ -23,7 +23,7 @@ export type Kind = (typeof KINDS)[number];
 export const TYPE = { Land: 1, Artifact: 2, Creature: 4, Enchantment: 8, Instant: 16, Sorcery: 32, Planeswalker: 64 } as const;
 export const FLAG = {
   tapped: 1, stays: 2, sacSelf: 4, drum: 8, metal: 16, amber: 32, oppLand: 64, city: 128, tower: 256, sacCreature: 512, imprint: 1024, diamond: 2048, luck: 4096,
-  artifactOnly: 8192, necro: 16384, two: 32768, bauble: 65536, instant: 131072, noGraveyard: 262144, threshold: 524288, upkeep: 1048576, kind: 2097152, noDiscard: 4194304, debt: 8388608, guide: 16777216, early: 33554432,
+  artifactOnly: 8192, necro: 16384, two: 32768, bauble: 65536, instant: 131072, noGraveyard: 262144, threshold: 524288, upkeep: 1048576, kind: 2097152, noDiscard: 4194304, debt: 8388608, guide: 16777216, early: 33554432, retrace: 67108864, cash: 134217728,
 } as const;
 export const PROTECT = { mana: 1, free: 2, commander: 4, pitch1: 8, pitch2: 16, island: 32, board: 64 } as const;
 export const TRICK = { offer: 1, daze: 2, chain: 3, swan: 4 } as const;
@@ -203,6 +203,8 @@ export class Reader {
     if (!f.types.some((t: string) => ['Artifact', 'Enchantment', 'Planeswalker'].includes(t))) return null;
     let flags = 0;
     let best: { n: number; mask: number } | null = null;
+    // {1}, {T}, Sacrifice this: draw a card.
+    const cash = abilities.some((a: Node) => a.kind === 'activated' && a.cost.mana === '{1}' && a.cost.other?.some((x: Node) => x.type === 'sacrifice_self') && a.effects.length === 1 && a.effects[0].type === 'draw' && a.effects[0].amount === 1);
     for (const a of abilities) {
       const e = a.effect;
       if (e?.rules?.includes?.('doesnt_untap')) flags |= FLAG.stays;
@@ -213,7 +215,7 @@ export class Reader {
       if (a.kind === 'activated' && a.cost.mana && a.targets?.length === 1 && a.effects.some((x: Node) => x.type === 'reveal_until' && x.to === 'battlefield' && x.filter?.types?.includes('Creature')))
         return { kind: 'staff', protectCost: this.cost(a.cost.mana), goal: f.name, how: `turns a creature of yours into the first creature card for ${a.cost.mana} more`, tags: ['enabler', 'polymorph'], useful: true };
       if (e?.type === 'cost_modifier' && e.who === 'each' && e.change === 'more' && e.exceptCastersTurn) return { kind: 'board', protect: PROTECT.board, how: `opponents pay {${e.amount}} more on your turn`, tags: ['protection', 'lasting protection'], useful: true };
-      if (a.trigger?.type === 'cast' && a.trigger.noManaSpent && a.effects[0]?.type === 'counter') return { kind: 'board', protect: PROTECT.board, flags: FLAG.bauble, how: 'counters every spell nobody paid mana for, yours too', tags: ['protection', 'lasting protection'], useful: true };
+      if (a.trigger?.type === 'cast' && a.trigger.noManaSpent && a.effects[0]?.type === 'counter') return { kind: 'board', protect: PROTECT.board, flags: FLAG.bauble | (cash ? FLAG.cash : 0), how: `counters every spell nobody paid mana for, yours too${cash ? '; or a card for {1}' : ''}`, tags: ['protection', 'lasting protection'], useful: true };
       if (!a.mana || a.cost.mana) continue;
       const m = this.made(a.effects[0]);
       if (!m) continue;
@@ -282,8 +284,8 @@ export class Reader {
     const until = all.find((e) => e.type === 'reveal_until' && e.to === 'battlefield' && (e.filter?.types?.includes('Creature') || e.filter?.sharesCardTypeWith));
     if (until && targets.some((t) => t.what === 'object' && t.filter?.controller !== 'opponent')) {
       // (Reality Scramble finds a card of any type its target has: a creature that is an artifact too finds the first artifact.)
-      const two = targets[0]?.count === 2;
-      return { kind: 'poly', flags: flags | (two ? FLAG.two : 0) | (until.filter?.sharesCardTypeWith ? FLAG.kind : 0), goal: f.name, how: `turns a creature of yours into the first creature card of the library${two ? '; needs a second creature on the table' : ''}`, tags: ['enabler', 'polymorph'], useful: true };
+      const two = targets[0]?.count === 2, retrace = f.keywords.some((k: Node) => k.id === 'retrace');
+      return { kind: 'poly', flags: flags | (two ? FLAG.two : 0) | (until.filter?.sharesCardTypeWith ? FLAG.kind : 0) | (retrace ? FLAG.retrace : 0), goal: f.name, how: `turns a creature of yours into the first creature card of the library${two ? '; needs a second creature on the table' : ''}${retrace ? '; from the graveyard too, for a land card' : ''}`, tags: ['enabler', 'polymorph'], useful: true };
     }
     // Back from the graveyard, or down from the hand.
     const back = all.some((e) => e.type === 'move' && e.to === 'battlefield' && (e.what?.ref === 'graveyard_top' || targets[e.what?.index]?.filter?.zone === 'graveyard')) || abilities.some((a) => a.effects?.some((e: Node) => e.type === 'reanimate_attach'));

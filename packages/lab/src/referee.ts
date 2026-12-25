@@ -56,6 +56,8 @@ export class Referee {
   private width = Infinity;
   private far = { at: 0, why: '' };
   private order: string[] = [];
+  /** The move the replay is at. */
+  private at = 0;
   /** The coloured mana that the last turn of the line asks for. */
   private pips: Record<string, number> = {};
   private moves: Told[] = [];
@@ -109,7 +111,7 @@ export class Referee {
     if (two) g = put(g, FOES[1], 'Ornithopter', 'battlefield');
     for (let i = 0; i < 6; i++) g = put(g, FOES[0], 'Island', 'hand');
     for (const n of this.order.slice(0, 8)) g = put(g, ME, n, 'hand');
-    g = stacked(g, ME, this.order);
+    g = stacked(g, ME, [...this.coming(0), ...this.order]);
     // First in the ways that come to mind, then in more of them, then for longer.
     let used = 0;
     const end = Date.now() + 1000 * seconds;
@@ -126,6 +128,8 @@ export class Referee {
   /** What the solver takes for granted: a commander and artifacts that cost nothing are cast at once (unless one is wanted to be countered). */
   private granted(g: GameState): GameState {
     const { study, sheets } = this.model;
+    // (Not into one's own Vexing Bauble.)
+    if (g.zones.battlefield.some((id) => g.objects[id]!.controller === ME && (this.of(g, id)?.flags ?? 0) & FLAG.bauble)) return g;
     const tricky = g.zones.hand[ME]!.some((id) => { const s = sheets[study.main.indexOf(g.objects[id]!.card)]; return s?.trick === 1 || s?.trick === 2; });
     for (const a of legalActions(g, ME)) {
       if (a.type !== 'cast') continue;
@@ -156,6 +160,13 @@ export class Referee {
     return g;
   }
 
+  /** The next cards of the library, as the line has them: it may have taken another land than the engine did to be the one fetched, or the like. (Tainted Pact goes through them one by one, so not past that.) */
+  private coming(i: number): string[] {
+    const out: string[] = [];
+    for (const m of this.moves.slice(i)) { if (m.chance === 'pact') break; if (m.chance !== 'none' && m.chance !== 'discard') out.push(...m.drew.map((c) => this.name(c))); }
+    return out;
+  }
+
   /** `top`: a card a tutor has put on top of the library, not drawn yet. */
   private go(g: GameState, i: number, top?: string, back: ReadonlySet<string> = new Set()): boolean {
     if (this.steps-- <= 0 || Date.now() > this.late) return this.fail(i, 'too many ways to try');
@@ -169,13 +180,15 @@ export class Referee {
     this.tried.add(here);
     if (!m) return this.itself(this.moves[i - 1]!.goal) || atWork(g, this.model.study.star) || this.fail(i, 'the star is not there at the end');
     let any = false, wide = 0;
+    this.at = i;
     for (const next of this.ways(g, m, i, top !== undefined && Boolean(named(g, ME, top, 'library')))) {
       any = true;
       const known = this.tried.size;
       const put = m.op === 'cast' && m.chance === 'loot' && this.model.sheets[m.a]!.dest === 1 ? this.back(g, next, m) : null;
       const on = m.op === 'cast' && this.toTop(m.a) ? next.objects[next.zones.library[ME]![0]!]?.card : put ? put.find((n) => n !== this.model.study.star) : top;
       const away = put ? new Set([...back, ...put]) : back; // (one of them is drawn next, the rest go under)
-      if (this.go(stacked(next, ME, [...(on ? [on] : []), ...this.order.filter((n) => !away.has(n))]), i + 1, on, away)) return true;
+      if (this.go(stacked(next, ME, [...(on ? [on] : []), ...[...this.coming(i + 1), ...this.order].filter((n) => !away.has(n))]), i + 1, on, away)) return true;
+      this.at = i;
       if (this.steps <= 0 || (this.tried.size > known && ++wide >= this.width)) return false;
     }
     return any || this.far.at > i || (this.far.at === i && this.far.why) ? false : this.fail(i, `${m.op} ${this.name(m.a)}${m.b < 200 ? ` / ${this.name(m.b)}` : ''}`);
@@ -356,7 +369,7 @@ export class Referee {
           seen.add(key);
           let u = does(t, { type: 'choose', player: ME, answer: { kind: 'search', objects: [land] } });
           for (let n = 0; u && u.pending && n < 6; n++) { const pays = everyWay(u, ME, null, 6).find((x) => JSON.stringify(x).includes('"pay":true')); u = (pays && does(u, pays)) || plainly(u); }
-          if (u) yield* this.fetched(stacked(u, ME, this.order));
+          if (u) yield* this.fetched(stacked(u, ME, [...this.coming(this.at), ...this.order]));
         }
       }
     }
@@ -518,7 +531,7 @@ export class Referee {
       }
       // (Copies of my own storm spell go where the spell went.)
       if (p.kind === 'copy_targets' && m.op !== 'chain' && g.objects[p.object]?.owner === ME) { g = plainly(g); continue; }
-      if (p.kind === 'cast_free') g = stacked(g, ME, this.order); // (shuffled after the search)
+      if (p.kind === 'cast_free') g = stacked(g, ME, [...this.coming(i), ...this.order]); // (shuffled after the search)
       let ways = everyWay(g, ME, null, 40);
       if (m.op === 'chain' && p.kind === 'copy_targets') ways = ways.filter((a) => g.zones.battlefield.some((id) => g.objects[id]!.controller === ME && g.objects[id]!.tapped && this.of(g, id)?.kind === 'rock' && JSON.stringify(a).includes(`"${id}"`)));
       if (m.b < 200 && (p.kind === 'as_enters' || p.kind === 'choose_objects')) {
@@ -618,7 +631,7 @@ export class Referee {
         let next = this.until(g, m.op === 'upkeep' ? 'upkeep' : 'main1', this.later(i), fed);
         if (!next) return;
         if (m.op === 'end') { yield next; return; }
-        for (const s of this.casts(next, a)) for (const r of this.resolves(s, m, i)) { next = this.until(stacked(r, ME, [r.objects[r.zones.library[ME]![0]!]!.card, ...this.order]), 'main1'); if (next) yield next; }
+        for (const s of this.casts(next, a)) for (const r of this.resolves(s, m, i)) { next = this.until(stacked(r, ME, [r.objects[r.zones.library[ME]![0]!]!.card, ...this.coming(i), ...this.order]), 'main1'); if (next) yield next; }
         return;
       }
       default: return;

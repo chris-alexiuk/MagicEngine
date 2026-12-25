@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,9 @@ import { TURNS } from './study.js';
 
 /** The solver as a program of its own (pnpm --filter @mtg/lab build), a run shared out over the processors. */
 const PROGRAM = process.env.LAB_SOLVER ?? fileURLToPath(new URL('../dist/solver', import.meta.url));
+/** Where the parts of a long run are kept as they are done, so that one that was cut short can be taken up again; none if unset. */
+const PARTS = process.env.LAB_PARTS;
+let program: Buffer | undefined;
 
 export interface HandsAsked {
   first?: number;
@@ -55,7 +59,21 @@ export class NativeSolver {
     writeFileSync(this.file, new Uint8Array(config.buffer, config.byteOffset, config.byteLength));
   }
 
-  private run(args: (string | number)[]): Promise<Buffer> {
+  private async run(args: (string | number)[]): Promise<Buffer> {
+    if (!PARTS) return this.started(args);
+    const files = args.filter((a): a is string => typeof a === 'string' && a.endsWith('.txt')).map((f) => readFileSync(f));
+    const key = createHash('sha1').update((program ??= readFileSync(PROGRAM))).update(new Uint8Array(this.config.buffer, this.config.byteOffset, this.config.byteLength)).update(args.map((a) => (String(a).endsWith('.txt') ? '-' : a)).join(' '));
+    for (const f of files) key.update(f);
+    const at = join(PARTS, key.digest('hex'));
+    if (existsSync(at)) return readFileSync(at);
+    const out = await this.started(args);
+    mkdirSync(PARTS, { recursive: true });
+    writeFileSync(`${at}.new`, out);
+    renameSync(`${at}.new`, at);
+    return out;
+  }
+
+  private started(args: (string | number)[]): Promise<Buffer> {
     return new Promise((done, fail) => {
       const p = spawn(PROGRAM, [this.file, ...args.map(String)], { stdio: ['ignore', 'pipe', 'pipe'] });
       const out: Buffer[] = [];

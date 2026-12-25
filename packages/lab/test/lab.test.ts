@@ -145,6 +145,10 @@ describe('the solver, and the engine as its referee', () => {
     expect(worthOf(m, ['Watery Grave', 'Mystical Tutor', "Lion's Eye Diamond", 'Lotus Petal'])[0]).toBeGreaterThan(0.99);
     // The same for a card that draws what Vampiric Tutor put on top.
     expect(worthOf(m, ['Watery Grave', 'Vampiric Tutor', "Lion's Eye Diamond", 'Gitaxian Probe'])[0]).toBeGreaterThan(0.99);
+    // Or for Vexing Bauble, cashed in: all on turn one.
+    expect(worthOf(new Model(study, find, [{ ...ask(0), lastTurn: 1 }], undefined, prepared.found), ['Badlands', 'Dark Ritual', 'Vexing Bauble', 'Vampiric Tutor', "Lion's Eye Diamond"])[0]).toBeGreaterThan(0.99);
+    // Gamble finds Reality Scramble: if that is what goes, it can still be cast from the graveyard, for a land card.
+    expect(worthOf(m, ['Gamble', 'Badlands', 'Volcanic Island', 'Sandstone Needle', 'Mox Amber', 'Lotus Petal'])[0]).toBeGreaterThan(0.9);
     // Mystic Remora could be cast on turn one, and isn't.
     expect(worthOf(m, ['Underground Sea', 'Badlands', 'Mox Amber', 'Arcane Signet', 'Polymorph', 'Force of Will', 'Mystic Remora'])[1]).toBeGreaterThan(0.95);
   }, 120_000);
