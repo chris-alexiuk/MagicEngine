@@ -738,7 +738,7 @@ static void fightRec(const State *s, Fight *f, int i, u32 set) {
     for (int o = 0; o < NO; o++) {
       if (s->fl & FL_NECRO && O[o].goals & ENDS) continue;
       float v = f->prob * worth(o, f->goal, s->turn, s->storm, set);
-      if (v > TU->best[o]) TU->best[o] = v;
+      if (v > TU->best[o]) TU->best[o] = TU->best[o + NO] = v;
       if (o == TU->rec && v > TU->recv + 1e-6f) {
         TU->recv = v; TU->goal = f->goal; TU->set = set; TU->what = CH_NONE; TU->path = WAY; TU->at = *f->at; TU->spent = *s;
         if (WAY.n < MAXPATH) TU->path.m[TU->path.n++] = f->m;
@@ -1226,9 +1226,17 @@ static void orders(u64 seed) {
     for (int k = 0; k < NC - 1; k++) { int j = k + below(NC - k); u8 x = ORDER[i][k]; ORDER[i][k] = ORDER[i][j]; ORDER[i][j] = x; }
   }
 }
-/* the first n cards of order i that can be drawn */
-static void deal(State *t, int n, Set *into, int i) {
+/* the first n cards of order i that can be drawn; `fresh`: of an order that nothing was chosen by */
+static void deal(State *t, int n, Set *into, int i, u64 fresh) {
   Set l = drawable(t);
+  if (fresh) {
+    u8 c[MAXC];
+    int m = 0;
+    u64 r = mix(fresh ^ ((u64)(i + 1) << 40));
+    EACH(x, l) c[m++] = (u8)x;
+    for (; n && m; n--) { int j = (int)(((r >> 32) * (u64)m) >> 32); r = mix(r + 0x9e3779b97f4a7c15ull); del(&t->L, c[j]); add(into, c[j]); c[j] = c[--m]; }
+    return;
+  }
   for (int k = 0; k < NC && n; k++) {
     int c = ORDER[i][k];
     if (!has(&l, c)) continue;
@@ -1236,37 +1244,49 @@ static void deal(State *t, int n, Set *into, int i) {
   }
 }
 
+/*
+ * Every value is two numbers for each question. v[o] is what choices are made by. What looks best over a few samples does so
+ * partly because they suit it: it is too high, if anything. With BOTH, v[o + NO] is what was chosen, looked at once more over
+ * other samples (`fresh`: turnOf). Nothing is chosen by it, and the choice may have been the wrong one: it is too low, if
+ * anything. The middle of the two is what is told then. With many samples they close in on each other (the job `sure`).
+ */
+static int BOTH;
+#define ALLV (sizeof(float) * (size_t)(2 * NO))
+#define AVERAGE(v, w, part) for (int o_ = 0; o_ < 2 * NO; o_++) (v)[o_] += (w)[o_] * (part)
+/* the middle of the two, and how far each is from it */
+static void middle(float *v) { if (BOTH) for (int o = 0; o < NO; o++) { float high = v[o], low = v[o + NO]; v[o] = (high + low) / 2; v[o + NO] = (high - low) / 2; } }
 /* the average over the next card: every kind of card there is, or some cards (samples) */
 static float HALF[MAXO]; /* and over the first half of the samples: whoever judges a hand by one half and counts it by the other has seen nothing in advance */
 static int FIRST; /* the game's first draw: the limits of the search are for each card of it, however many are tried */
-static void overDraws(const State *t, int samples, float *v) {
+static void overDraws(const State *t, int samples, float *v, u64 fresh) {
   int top = FIRST;
   long sum = 0;
   FIRST = 0;
   Set l = drawable(t);
   int n = count(&l), half = samples / 2;
   float w[MAXO], base[MAXO], h[MAXO];
-  for (int o = 0; o < NO; o++) v[o] = h[o] = 0;
+  for (int o = 0; o < 2 * NO; o++) v[o] = h[o] = 0;
   if (!n) { memcpy(HALF, h, sizeof h); return; }
   if (samples && n > samples) {
     /* so many different cards, first in an order of their own */
     for (int k = 0, i = 0; k < NC && i < samples; k++) {
       int c = ORDER[ORDERS - 1][k];
-      if (!has(&l, c)) continue;
+      if (fresh) { int m = 0, j = (int)(((mix(fresh ^ ((u64)(i + 1) << 40)) >> 32) * (u64)(n - i)) >> 32); EACH(x, l) if (m++ == j) c = x; del(&l, c); }
+      else if (!has(&l, c)) continue;
       i++;
       if (top) sum += nodes, nodes = 0;
       State u = *t;
       draw(&u, c);
       goOn(&u, w);
-      for (int o = 0; o < NO; o++) { v[o] += w[o] / (float)samples; if (i <= half) h[o] += w[o] / (float)half; }
+      for (int o = 0; o < 2 * NO; o++) { v[o] += w[o] / (float)samples; if (i <= half) h[o] += w[o] / (float)half; }
     }
     if (top) nodes += sum;
-    memcpy(HALF, half ? h : v, sizeof(float) * (size_t)NO);
+    memcpy(HALF, half ? h : v, ALLV);
     return;
   }
   /* what comes of it without the card: no card makes it worse, but for the star itself */
   { State u = *t; goOn(&u, base); }
-  if (QUICK) { memcpy(v, base, sizeof(float) * (size_t)NO); memcpy(HALF, v, sizeof(float) * (size_t)NO); return; }
+  if (QUICK) { memcpy(v, base, ALLV); memcpy(HALF, v, ALLV); return; }
   u8 first[MAXC]; u8 many[MAXC] = {0};
   EACH(c, l) { int k = S[c].cls; if (!many[k]) first[k] = (u8)c; many[k]++; }
   for (int k = 0; k < NCLS; k++) if (many[k]) {
@@ -1277,13 +1297,13 @@ static void overDraws(const State *t, int samples, float *v) {
     settle(&u);
     SURE = 1;
     turnOf(&u, w, c == GRIS ? 0 : base);
-    for (int o = 0; o < NO; o++) v[o] += w[o] * (float)many[k] / (float)n;
+    for (int o = 0; o < 2 * NO; o++) v[o] += w[o] * (float)many[k] / (float)n;
   }
   if (top) nodes += sum;
-  memcpy(HALF, v, sizeof(float) * (size_t)NO);
+  memcpy(HALF, v, ALLV);
 }
 
-#define BETTER for (int o_ = 0; o_ < NO; o_++) if (w[o_] > v[o_]) v[o_] = w[o_]
+#define BETTER for (int o_ = 0; o_ < NO; o_++) if (w[o_] > v[o_]) v[o_] = w[o_], v[o_ + NO] = w[o_ + NO]
 /* in the upkeep, before the draw: an instant that puts a card on top, for mana of this turn */
 static void upkeep(const State *t0, float *v) {
   State t = *t0;
@@ -1328,18 +1348,18 @@ static int keeps(const State *t) {
 /* the cards that came of what the others played since that turn of mine, in case i */
 static int fedCards(int fed, int turn, int i) { int n = 0; for (int k = 0; k < NFED; k++) if (fed >> k & 1) n += FED[SEAT][k][turn][i]; return n; }
 /* a new turn: its upkeep, its draw, and all that follows */
-static void newTurn(const State *t0, float *v) {
+static void newTurn(const State *t0, float *v, u64 fresh) {
   State t = *t0;
   float w[MAXO];
-  for (int o = 0; o < NO; o++) v[o] = 0;
+  for (int o = 0; o < 2 * NO; o++) v[o] = 0;
   if (t.fl & FL_NECRO) {
     /* the cards of Necropotence, seven of them kept: whichever are of use (lim) */
     for (int i = 0; i < S_NECRO; i++) {
       State u = t;
-      deal(&u, NECRO_N, &u.H, i);
+      deal(&u, NECRO_N, &u.H, i, fresh);
       u.lim = (u8)keeps(&t);
       goOn(&u, w);
-      for (int o = 0; o < NO; o++) v[o] += w[o] / (float)S_NECRO;
+      AVERAGE(v, w, 1 / (float)S_NECRO);
     }
     return;
   }
@@ -1352,9 +1372,9 @@ static void newTurn(const State *t0, float *v) {
       int n = 1 + fedCards(fed, t.turn - 1, i) - back;
       if (n < 0) n = 0;
       if (u.top && n) u.wild[u.top - 1]++, u.top = 0, n--;
-      deal(&u, n, &u.H, i);
+      deal(&u, n, &u.H, i, fresh);
       goOn(&u, w);
-      for (int o = 0; o < NO; o++) v[o] += w[o] / (float)CASES;
+      AVERAGE(v, w, 1 / (float)CASES);
     }
     return;
   }
@@ -1363,7 +1383,7 @@ static void newTurn(const State *t0, float *v) {
   upkeep(&t, v);
   if (back && !t.top) { goOn(&t, w); BETTER; return; }
   if (t.top) { t.wild[t.top - 1]++; t.top = 0; goOn(&t, w); BETTER; return; }
-  overDraws(&t, 0, w);
+  overDraws(&t, 0, w, 0);
   BETTER;
 }
 
@@ -1394,7 +1414,7 @@ static void discarded(State *s, int y, int o, float *out) {
     del(&u.H, l); add(&u.G, l);
     State v = u;
     goOn(&u, w);
-    if (o < 0) { for (int p = 0; p < NO; p++) if (w[p] > out[p]) out[p] = w[p]; }
+    if (o < 0) { for (int p = 0; p < NO; p++) if (w[p] > out[p]) out[p] = w[p], out[p + NO] = w[p + NO]; }
     else if (w[o] > best + 1e-6f) best = w[o], *s = v;
   }
 }
@@ -1405,7 +1425,7 @@ static void gambled(const State *t, int x, const float *most, const float *v, fl
   draw(&u, x);
   int n = count(&u.H), left = n;
   u8 done[MAXC] = {0}, many[MAXC] = {0};
-  for (int o = 0; o < NO; o++) out[o] = 0;
+  for (int o = 0; o < 2 * NO; o++) out[o] = 0;
   EACH(y, u.H) many[S[y].cls]++;
   EACH(y, u.H) {
     int k = S[y].cls;
@@ -1415,8 +1435,8 @@ static void gambled(const State *t, int x, const float *most, const float *v, fl
     discarded(&d, y, -1, w);
     left -= many[k];
     int more = 0;
-    for (int o = 0; o < NO; o++) { out[o] += w[o] * (float)many[k] / (float)n; if (out[o] + most[o] * (float)left / (float)n > v[o] + 1e-6f) more = 1; }
-    if (!more) { for (int o = 0; o < NO; o++) out[o] = 0; return; }
+    for (int o = 0; o < NO; o++) { out[o] += w[o] * (float)many[k] / (float)n; out[o + NO] += w[o + NO] * (float)many[k] / (float)n; if (out[o] + most[o] * (float)left / (float)n > v[o] + 1e-6f) more = 1; }
+    if (!more) { for (int o = 0; o < 2 * NO; o++) out[o] = 0; return; }
   }
 }
 /* the card it was for the last time, in a position of this sort: tried first, the others soon fall short of it */
@@ -1452,13 +1472,13 @@ static int hopeful(const State *t, const float *best, float *w) {
 }
 
 static int GOTX; /* the card Gamble was for (when a line is told) */
-static void weigh(const Later *l, const float *best, float *v) {
+static void weigh(const Later *l, const float *best, float *v, u64 fresh) {
   const Sheet *h = l->card < NC ? &S[l->card] : 0;
   const State *t = &l->s;
   float w[MAXO];
-  for (int o = 0; o < NO; o++) v[o] = 0;
+  for (int o = 0; o < 2 * NO; o++) v[o] = 0;
   switch (l->what) {
-    case CH_NEXT: newTurn(t, v); return;
+    case CH_NEXT: newTurn(t, v, fresh); return;
     case CH_DRAW: {
       /* A free card on turn one, drawn at once as there is no reason to wait: as good as another card of the opening hand. So few
          do, with the first draws there are, and each is searched as far as a first draw is. */
@@ -1466,11 +1486,11 @@ static void weigh(const Later *l, const float *best, float *v) {
       if (!final(t) && NEST == 1 && !QUICK && !GLANCE && ENOUGH == FOREVER && h->kind == DRAW && !TOT[l->card] && atOnce(t, &hand) && !hits(&t->U, &KINDS[LED])) {
         long before = nodes;
         FIRST = 1;
-        overDraws(t, 3, v);
+        overDraws(t, 3, v, fresh);
         nodes = before + (nodes - before) / 3;
         return;
       }
-      overDraws(t, samples(S_DRAW1), v);
+      overDraws(t, samples(S_DRAW1), v, fresh);
       return;
     }
     case CH_LOOT: case CH_EXILE: case CH_WHEEL: {
@@ -1479,11 +1499,11 @@ static void weigh(const Later *l, const float *best, float *v) {
         State u = *t;
         int n = h->n;
         if (u.top) { u.wild[u.top - 1]++, u.top = 0, n--; if (l->what == CH_EXILE) u.fl |= FL_AFAR; }
-        deal(&u, n, l->what == CH_EXILE ? &u.E : &u.H, i);
+        deal(&u, n, l->what == CH_EXILE ? &u.E : &u.H, i, fresh);
         if (l->what == CH_LOOT) letGo(&u, h->n2, h->dest == TO_TOP);
         if (l->what == CH_LOOT && h->dest == TO_TOP) u.fl |= FL_BACK;
         goOn(&u, w);
-        for (int o = 0; o < NO; o++) v[o] += w[o] / (float)k;
+        AVERAGE(v, w, 1 / (float)k);
       }
       return;
     }
@@ -1497,7 +1517,7 @@ static void weigh(const Later *l, const float *best, float *v) {
       u8 *hint = HINT[sortOf(t)];
       int fin = final(t), quick = QUICK;
       float got = TU->rec >= 0 ? best[TU->rec] : 0;
-      for (int o = 0; o < NO; o++) pick[o] = best[o], which[o] = 255;
+      for (int o = 0; o < NO; o++) pick[o] = best[o], pick[o + NO] = best[o + NO], which[o] = 255;
       if (!fin) QUICK = 1;
       for (int pass = 0; pass < NO + 1; pass++) {
         Set some = can;
@@ -1514,13 +1534,13 @@ static void weigh(const Later *l, const float *best, float *v) {
           while (o < NO && ub[o] <= pick[o] + 1e-6f) o++;
           if (o == NO) continue;
           gambled(t, x, ub, pick, w);
-          for (o = 0; o < NO; o++) if (w[o] > pick[o] + 1e-6f) pick[o] = w[o], which[o] = (u8)x;
+          for (o = 0; o < NO; o++) if (w[o] > pick[o] + 1e-6f) pick[o] = w[o], pick[o + NO] = w[o + NO], which[o] = (u8)x;
           if (fin && TU->rec >= 0 && w[TU->rec] > got) got = w[TU->rec], GOTX = x;
         }
       }
       QUICK = quick;
       for (int o = 0; o < NO; o++) if (which[o] != 255) hint[o] = which[o];
-      if (fin || quick) { memcpy(v, pick, sizeof(float) * (size_t)NO); return; }
+      if (fin || quick) { memcpy(v, pick, ALLV); return; }
       /* on an earlier turn: the cards that looked best at a glance, looked at properly */
       u8 again[MAXC] = {0};
       float all[MAXO], zero[MAXO];
@@ -1528,7 +1548,7 @@ static void weigh(const Later *l, const float *best, float *v) {
       for (int o = 0; o < NO; o++) if (which[o] != 255 && !again[which[o]]) {
         again[which[o]] = 1;
         gambled(t, which[o], all, zero, w);
-        for (int p = 0; p < NO; p++) if (w[p] > v[p]) v[p] = w[p];
+        for (int p = 0; p < NO; p++) if (w[p] > v[p]) v[p] = w[p], v[p + NO] = w[p + NO];
         if (TU->rec >= 0 && w[TU->rec] > got) got = w[TU->rec], GOTX = which[o];
       }
       return;
@@ -1553,17 +1573,17 @@ static void weigh(const Later *l, const float *best, float *v) {
         if (at[q] != 255) { many[at[q]]++; continue; }
         at[q] = (u8)k; many[k] = 1; first[k] = (u8)x;
         if (has(&TAKE, x)) { State u = *t; draw(&u, x); settle(&u); turnOf(&u, w, best); memcpy(val[k], w, sizeof w); }
-        else memcpy(val[k], best, sizeof(float) * (size_t)NO);
+        else memcpy(val[k], best, ALLV);
         k++;
       }
       QUICK = quick;
       for (int o = 0; o < NO; o++) for (int i = 0; i < k; i++) {
         /* keep anything worth at least this: the average of those, if one comes before the star */
-        float level = val[i][o], sum = 0; int n = 0;
+        float level = val[i][o], sum = 0, told = 0; int n = 0;
         if (level <= best[o] + 1e-6f) continue;
-        for (int j = 0; j < k; j++) if (val[j][o] >= level) sum += val[j][o] * (float)many[j], n += many[j];
+        for (int j = 0; j < k; j++) if (val[j][o] >= level) sum += val[j][o] * (float)many[j], told += val[j][o + NO] * (float)many[j], n += many[j];
         float e = sum / (float)(n + inL);
-        if (e > v[o]) v[o] = e;
+        if (e > v[o]) v[o] = e, v[o + NO] = told / (float)(n + inL);
       }
       if (!fin && !quick) {
         /* how much a proper look adds to a glance, on the best few */
@@ -1573,10 +1593,10 @@ static void weigh(const Later *l, const float *best, float *v) {
           for (int i = 0; i < k; i++) if (val[i][0] > best[0] && (b < 0 || val[i][0] > val[b][0])) b = i;
           if (b < 0) break;
           State u = *t; draw(&u, first[b]); goOn(&u, w);
-          for (int o = 0; o < NO; o++) a[o] += w[o], g[o] += val[b][o];
+          for (int o = 0; o < 2 * NO; o++) a[o] += w[o], g[o] += val[b][o];
           val[b][0] = 0;
         }
-        for (int o = 0; o < NO; o++) if (g[o] > 0) { v[o] *= a[o] / g[o]; if (v[o] > O[o].weight) v[o] = O[o].weight; }
+        for (int o = 0; o < 2 * NO; o++) if (g[o] > 0) { v[o] *= a[o] / g[o]; if (v[o] > O[o % NO].weight) v[o] = O[o % NO].weight; }
       }
       depth--;
       return;
@@ -1603,8 +1623,8 @@ static int recall(u64 key, const float *floor, float *out) {
   const float *v = VALS[MEMO[at].at];
   for (int o = 0; o < NO; o++) {
     float f = floor ? floor[o] : 0;
-    if (v[o] <= f + 1e-6f) out[o] = f;
-    else if (MEMO[at].sure >> o & 1) out[o] = v[o];
+    if (v[o] <= f + 1e-6f) out[o] = f, out[o + NO] = floor ? floor[o + NO] : 0;
+    else if (MEMO[at].sure >> o & 1) out[o] = v[o], out[o + NO] = v[o + NO];
     else return 0;
   }
   return 1;
@@ -1615,7 +1635,7 @@ static void remember(u64 key, const float *v, u32 sure) {
   while (MEMO[at].gen == gen && MEMO[at].key != key) at = (at + 1) & ((1u << MEMOB) - 1);
   if (MEMO[at].gen != gen) MEMO[at] = (Memo){key, gen, nvals++, sure};
   MEMO[at].sure = sure;
-  memcpy(VALS[MEMO[at].at], v, sizeof(float) * (size_t)NO);
+  memcpy(VALS[MEMO[at].at], v, ALLV);
 }
 
 /*
@@ -1635,8 +1655,13 @@ static int plain(const State *t) {
   return !(t->fl & FL_NECRO) && !t->fed && !t->top;
 }
 static inline float estimate(const Racer *r, int o) { float e = r->w > 0 ? r->sum[o] / r->w : 0; return e > r->up[o] ? e : r->up[o]; }
+static int looked(const State *t) { for (int w = 0; w < NF; w++) if (t->wild[w]) return 1; return 0; }
+static int named(Turn *t, Racer *r, int rec);
+static const Racer *FOR; /* the race is about which card to look for: whose turn it is for */
 /* returns whether it could be done this way (there is room) */
 static int race(Turn *t, int from, int to, int rec) {
+  const Racer *is = FOR;
+  FOR = 0;
   int r0 = nRacer, run0 = nRun, k0 = 0;
   u8 order[MAXC], in[MAXC] = {0};
   for (int k = 0; k < NC; k++) { int c = ORDER[ORDERS - 1][k], q = S[c].cls; if (!in[q]) in[q] = 1, order[k0++] = (u8)q; }
@@ -1654,13 +1679,13 @@ static int race(Turn *t, int from, int to, int rec) {
     while (o < NO && cap[o] <= t->best[o] + 1e-6f) o++;
     if (o == NO) continue;
     r->at = i; r->w = 0; r->n = 0;
-    for (o = 0; o < NO; o++) r->up[o] = 0, r->sum[o] = 0;
+    for (o = 0; o < 2 * NO; o++) r->up[o] = 0, r->sum[o] = 0;
     nRacer++;
     TU = t;
-    glimpse(&u, t->best, cap, r->ub, r->hope);
+    if (is) memcpy(r->ub, is->ub, sizeof r->ub), memset(r->hope, 0, sizeof r->hope); else glimpse(&u, t->best, cap, r->ub, r->hope);
     r = &RACER[nRacer - 1];
     upkeep(&LATER[i].s, r->up);
-    for (o = 0; o < NO; o++) if (r->up[o] > t->best[o]) t->best[o] = r->up[o];
+    for (o = 0; o < NO; o++) if (r->up[o] > t->best[o]) t->best[o] = r->up[o], t->best[o + NO] = r->up[o + NO];
     if (rec >= 0 && r->up[rec] > t->recv + 1e-6f) { t->recv = r->up[rec]; t->goal = -1; t->what = CH_NEXT; t->card = 255; t->path = LPATH[i]; t->at = LATER[i].s; }
     for (o = 0; o < NO && r->ub[o] <= t->best[o] + 1e-6f;) o++;
     if (o == NO) { nRacer--; continue; }
@@ -1693,7 +1718,7 @@ static int race(Turn *t, int from, int to, int rec) {
         turnOf(&u, x, c == GRIS ? 0 : r->base);
         float part = (float)r->many[q] / (float)r->n;
         r->w += part;
-        for (int o = 0; o < NO; o++) w[o] = x[o], r->sum[o] += part * x[o];
+        for (int o = 0; o < NO; o++) w[o] = x[o], r->sum[o] += part * x[o], r->sum[o + NO] += part * x[o + NO];
       }
     }
     if (lap >= k0 || n < 2) continue;
@@ -1741,13 +1766,50 @@ static int race(Turn *t, int from, int to, int rec) {
     for (int i = 0; i < n; i++) if (on[i]) alive[m++] = alive[i];
     n = m;
   }
+  /* A card that was looked for this turn is still to be named (wild), and has been taken for whatever goes best with each draw:
+     whoever leads by that has to name it now. */
+  if (!QUICK && !GLANCE) for (int o = 0; o < NO; o++) for (;;) {
+    int lead = -1;
+    float most = t->best[o] + 1e-6f;
+    for (int i = 0; i < n; i++) { const Racer *r = &RACER[alive[i]]; float e = r->w > 0 ? r->sum[o] / r->w : 0; if (e > most) most = e, lead = i; }
+    if (lead < 0 || !looked(&LATER[RACER[alive[lead]].at].s) || !named(t, &RACER[alive[lead]], rec)) break;
+  }
   for (int i = 0; i < n; i++) {
     const Racer *r = &RACER[alive[i]];
     const float w = r->w > 0 ? r->w : 1;
-    for (int o = 0; o < NO; o++) if (r->sum[o] / w > t->best[o]) t->best[o] = r->sum[o] / w;
+    for (int o = 0; o < NO; o++) if (r->sum[o] / w > t->best[o]) t->best[o] = r->sum[o] / w, t->best[o + NO] = r->sum[o + NO] / w;
     if (rec >= 0 && r->sum[rec] / w > t->recv + 1e-6f) { t->recv = r->sum[rec] / w; t->goal = -1; t->what = CH_NEXT; t->card = 255; t->path = LPATH[r->at]; t->at = LATER[r->at].s; }
   }
   nRacer = r0; nRun = run0;
+  return 1;
+}
+
+/* the card looked for, whichever is best for each question over the draws to come: what the position is worth then. (Named, it isn't asked for again.) */
+static int named(Turn *t, Racer *r, int rec) {
+  int at = r->at, from = nLater, w = -1;
+  State s = LATER[at].s;
+  for (int i = 0; i < NF; i++) if (s.wild[i] && (w < 0 || i)) w = i; /* (one that can't be just any card first) */
+  u8 done[MAXC] = {0};
+  EACH(c, and(and(s.L, FILT[w]), or(or(USEFUL, PROTS), w || diamond(&s) ? SEEKERS : USEFUL))) if (!done[S[c].cls] && nLater < MAXL) {
+    State u = s;
+    done[S[c].cls] = 1;
+    u.wild[w]--; draw(&u, c);
+    if (S[c].flags & F_CASH) u.fl |= FL_SOUGHT;
+    LATER[nLater].s = u; LATER[nLater].what = CH_NEXT; LATER[nLater].card = 255;
+    if (rec >= 0) LPATH[nLater] = LPATH[at];
+    nLater++;
+  }
+  Turn sub = *t;
+  sub.recv = 0;
+  FOR = r;
+  int could = race(&sub, from, nLater, rec);
+  FOR = 0; TU = t;
+  nLater = from;
+  if (!could) return 0;
+  /* (what it was taken for before is forgotten: it is one of these now, or none if they are no better than what there is) */
+  memcpy(r->sum, sub.best, sizeof r->sum); r->w = 1;
+  memset(LATER[at].s.wild, 0, sizeof s.wild);
+  if (rec >= 0 && sub.recv > 0) LATER[at].s = sub.at, LPATH[at] = sub.path;
   return 1;
 }
 
@@ -1758,17 +1820,17 @@ static void turnOf(const State *root, float *out, const float *floor) {
   int rec = TELL, sure = SURE;
   TELL = -1; SURE = 0;
   Turn t;
-  if (!bound(root, t.cap)) { for (int o = 0; o < NO; o++) out[o] = floor ? floor[o] : 0; if (rec >= 0) LAST.recv = 0; return; }
+  if (!bound(root, t.cap)) { for (int o = 0; o < 2 * NO; o++) out[o] = floor ? floor[o] : 0; if (rec >= 0) LAST.recv = 0; return; }
   if (floor && rec < 0) {
     int o = 0;
     while (o < NO && t.cap[o] <= floor[o] + 1e-6f) o++;
-    if (o == NO) { memcpy(out, floor, sizeof(float) * (size_t)NO); return; }
+    if (o == NO) { memcpy(out, floor, ALLV); return; }
   }
   u64 key = keyOf(root) ^ (u64)QUICK;
   if (rec < 0 && recall(key, floor, out)) return;
   Turn *up = TU;
   Path way = WAY;
-  for (int o = 0; o < NO; o++) t.best[o] = floor ? floor[o] : 0;
+  for (int o = 0; o < 2 * NO; o++) t.best[o] = floor ? floor[o] : 0;
   t.salt = mix(++salts); t.from = nLater; t.log = nLog; t.rec = rec; t.recv = 0; t.goal = -1; t.path.n = 0; t.what = CH_NONE;
   t.until = root->lim != 255 && nodes + 30000 < BUDGET ? nodes + 30000 : BUDGET;
   if (final(root) && nodes + CLOSE < t.until) t.until = nodes + CLOSE;
@@ -1799,7 +1861,8 @@ static void turnOf(const State *root, float *out, const float *floor) {
     for (int i = t.from; i < n; i++) if (LATER[i].what & 128) { n--; LATER[i] = LATER[n]; LPATH[i] = LPATH[n]; i--; }
   }
   nLater = n;
-  int raced = race(&t, t.from, n, rec);
+  int raced = race(&t, t.from, n, rec), won[MAXO];
+  for (int o = 0; o < NO; o++) won[o] = -1;
   for (int i = t.from; i < n; i++) {
     if (raced && LATER[i].what == CH_NEXT && plain(&LATER[i].s)) continue;
     float cap[MAXO], v[MAXO];
@@ -1820,19 +1883,35 @@ static void turnOf(const State *root, float *out, const float *floor) {
     int deep = LATER[i].what != CH_NEXT && final(&LATER[i].s);
     NEST += chance; DEEP += deep; GAMBLES += gamble;
     TU = &t;
-    weigh(&LATER[i], t.best, v);
+    weigh(&LATER[i], t.best, v, 0);
     TU = &t;
     NEST -= chance; DEEP -= deep; GAMBLES -= gamble;
-    for (o = 0; o < NO; o++) if (v[o] > t.best[o]) t.best[o] = v[o];
+    for (o = 0; o < NO; o++) if (v[o] > t.best[o]) t.best[o] = v[o], t.best[o + NO] = v[o + NO], won[o] = i;
     if (rec >= 0 && v[rec] > t.recv + 1e-6f) {
       t.recv = v[rec]; t.goal = -1; t.what = LATER[i].what; t.card = LATER[i].card == 255 ? 255 : LATER[i].card; t.path = LPATH[i]; t.at = LATER[i].s;
       if (t.what == CH_DISCARD) t.set = (u32)GOTX;
     }
   }
+  /* what was chosen by samples, here or on the way here: over others */
+  if (BOTH && !QUICK && !GLANCE && !GAVEUP) for (int o = 0; o < NO; o++) {
+    const Later *l = &LATER[won[o] < 0 ? 0 : won[o]];
+    if (won[o] < 0 || l->what == CH_DISCARD || l->what == CH_PACT || (l->what == CH_NEXT && plain(&l->s))) continue;
+    float v[MAXO];
+    int chance = l->what != CH_NEXT && !final(&l->s), deep = l->what != CH_NEXT && final(&l->s), i = won[o];
+    long before = nodes, enough = ENOUGH; /* (this takes nothing from the search) */
+    ENOUGH = FOREVER;
+    NEST += chance; DEEP += deep;
+    TU = &t;
+    weigh(l, t.best, v, mix(key ^ ((u64)l->card << 8 | l->what)) | 1);
+    TU = &t;
+    NEST -= chance; DEEP -= deep;
+    nodes = before; ENOUGH = enough;
+    for (int p = o; p < NO; p++) if (won[p] == i) t.best[p + NO] = v[p + NO], won[p] = -1;
+  }
   nLater = t.from;
   TU = up;
   WAY = way;
-  memcpy(out, t.best, sizeof(float) * (size_t)NO);
+  memcpy(out, t.best, ALLV);
   if (rec >= 0) { LAST = t; return; }
   u32 exact = 0;
   for (int o = 0; o < NO; o++) if (!floor || sure || out[o] > floor[o] + 1e-6f) exact |= 1u << o;
@@ -1855,7 +1934,7 @@ static void opening(const u8 *cards, int n, int nd, u64 seed, float *out) {
   nodes = 0; TU = 0; nLater = 0; WAY.n = 0; NEST = DEEP = GAMBLES = 0; nRacer = nRun = 0;
   orders(seed);
   FIRST = 1;
-  overDraws(&s, nd, out);
+  overDraws(&s, nd, out, 0);
   float half[MAXO];
   memcpy(half, HALF, sizeof half);
   /* Gemstone Caverns: on the battlefield before the game, for a card from the hand: which one is seen at a glance */
@@ -1876,11 +1955,11 @@ static void opening(const u8 *cards, int n, int nd, u64 seed, float *out) {
       del(&t.H, c); add(&t.U, c); del(&t.H, x); t.fl |= FL_LUCK;
       QUICK = quick || !pass;
       FIRST = 1;
-      overDraws(&t, nd, v);
+      overDraws(&t, nd, v, 0);
       QUICK = quick;
       for (int o = 0; o < NO; o++) {
         if (!pass && v[o] > top[o] + 1e-6f) top[o] = v[o], which[o] = x;
-        if ((pass || quick) && v[o] > out[o]) out[o] = v[o], half[o] = HALF[o];
+        if ((pass || quick) && v[o] > out[o]) out[o] = v[o], half[o] = HALF[o], out[o + NO] = v[o + NO], half[o + NO] = HALF[o + NO];
       }
     }
   }
@@ -1893,7 +1972,7 @@ static void keepBest(const u8 *seven, int n, int nd, u64 seed, int main, float *
   float best[MAXO], v[MAXO], half[MAXO];
   int which[MAXO];
   long all = 0;
-  for (int o = 0; o < NO; o++) best[o] = -1, which[o] = 0, out[o] = half[o] = 0;
+  for (int o = 0; o < NO; o++) best[o] = -1, which[o] = 0, out[o] = half[o] = out[o + NO] = half[o + NO] = 0;
   GLANCE = 1;
   for (int m = 0; m < 128; m++) {
     if (__builtin_popcount((unsigned)m) != n) continue;
@@ -1917,11 +1996,11 @@ static void keepBest(const u8 *seven, int n, int nd, u64 seed, int main, float *
     for (int i = 0; i < 7; i++) if (m >> i & 1) k[j++] = seven[i]; else add(&BOTTOM, seven[i]);
     opening(k, n, nd, seed, v);
     all += nodes;
-    for (int p = 0; p < NO; p++) if (which[p] == m) out[p] = v[p], half[p] = HALF[p];
+    for (int p = 0; p < NO; p++) if (which[p] == m) out[p] = v[p], half[p] = HALF[p], out[p + NO] = v[p + NO], half[p + NO] = HALF[p + NO];
     if (which[main] == m && kept) memcpy(kept, k, (size_t)n);
   }
   nodes = all;
-  memcpy(HALF, half, sizeof(float) * (size_t)NO);
+  memcpy(HALF, half, ALLV);
   memset(&BOTTOM, 0, sizeof BOTTOM);
 }
 
@@ -1943,6 +2022,7 @@ static float play(State s, const u8 *order, int n, int obj, u64 seed) {
   nTold = 0;
   u64 dice = mix(seed ^ 0xd1ceull);
   for (int turns = 0; turns < 12; turns++) {
+    if (turns) { forget(); nodes = 0; } /* (every step is thought through as far as the first) */
     settle(&s);
     TELL = obj;
     turnOf(&s, w, 0);
@@ -1953,6 +2033,7 @@ static float play(State s, const u8 *order, int n, int obj, u64 seed) {
     last->goal = t.goal; last->set = t.set; last->chance = t.what;
     if (t.goal >= 0) return t.recv;
     s = t.at;
+    nodes = 0;
     int k = 0;
     switch (t.what) {
       case CH_DRAW: k = 1; break;
@@ -1987,6 +2068,7 @@ static float play(State s, const u8 *order, int n, int obj, u64 seed) {
         int c = drawFrom(&s, order, n, &at);
         if (c < 0 || c == GRIS) return 0;
         State u = s;
+        nodes = 0;
         arrive(&u, c); goOn(&u, w);
         if (w[obj] >= t.recv - 1e-6f) { arrive(&s, c); last->drew[last->nd++] = (u8)c; break; }
       }
@@ -2007,7 +2089,7 @@ static void newTurnTold(State *s, int obj, Told *t) {
   plain.pad[1] = 0;
   State p = plain;
   EACH(c, tops) del(&p.H, c); /* (what the draw is worth, the tutor kept for nothing) */
-  if (back) goOn(&plain, v); else overDraws(&plain, 0, v);
+  if (back) goOn(&plain, v); else overDraws(&plain, 0, v, 0);
   best = v[obj];
   State pick = *s;
   EACH(c, tops) {
@@ -2164,7 +2246,7 @@ static float playOn(State s, const u8 *order, int n, int obj, int first, u64 see
         downTo(&s, 7);
         if (s.fl & FL_NECRO) { k = NECRO_N; s.lim = (u8)keeps(&s); }
         else if (s.fed) { int c = fedCards(s.fed, s.turn - 1, (int)(dice % CASES)); ONFED += c; k = 1 + c - (s.fl & FL_BACK ? 2 : 0); if (k < 0) k = 0; dice = mix(dice); s.fed = 0; s.fl &= ~FL_BACK; }
-        else { forget(); HORIZON = LASTTURN = s.turn < last ? s.turn + 1 : last; newTurnTold(&s, obj, told); k = s.pad[1]; s.pad[1] = 0; }
+        else { forget(); nodes = 0; HORIZON = LASTTURN = s.turn < last ? s.turn + 1 : last; newTurnTold(&s, obj, told); k = s.pad[1]; s.pad[1] = 0; }
         HAD = or(or(s.U, s.T), s.G);
         break;
       default: break;
@@ -2184,12 +2266,14 @@ static float playOn(State s, const u8 *order, int n, int obj, int first, u64 see
       draw(&s, x);
       int m = count(&s.H), r = (int)(dice % (u64)m), i = 0;
       dice = mix(dice);
-      EACH(y, s.H) if (i++ == r) { del(&s.H, y); drop(&s, y); told->drew[told->nd++] = (u8)y; }
+      nodes = 0;
+      EACH(y, s.H) if (i++ == r) { told->drew[told->nd++] = (u8)y; discarded(&s, y, obj, 0); }
     }
     if (t.what == CH_PACT) for (;;) {
       int c = drawFrom(&s, order, n, &at);
       if (c < 0 || c == GRIS) goto over;
       State u = s;
+      nodes = 0;
       arrive(&u, c); goOn(&u, w);
       if (w[obj] >= t.recv - 1e-6f) { arrive(&s, c); told->drew[told->nd++] = (u8)c; break; }
     }
@@ -2222,7 +2306,7 @@ int load(void) {
   const i32 *p = IN;
   NC = p[0]; GRIS = p[1]; NCMD = p[2]; HORIZON = p[3]; JESKA_N = p[4]; OPPCRE = p[5]; STARTING = p[6]; NECRO_N = p[8];
   S_DRAW1 = p[12]; S_JESKA = p[13]; S_WHEEL = p[14]; S_NECRO = p[15]; S_PLACES = p[16]; BUDGET = p[17];
-  NO = p[18]; NCLS = p[19]; SOFT = p[20]; if (p[21]) PICKS = p[21]; ONEPART = p[22]; APART = p[23];
+  NO = p[18]; NCLS = p[19]; SOFT = p[20]; if (p[21]) PICKS = p[21]; ONEPART = p[22]; APART = p[23]; BOTH = p[24];
   p += 32;
   for (int s = 0; s < 4; s++) for (int t = 0; t < 2; t++) for (int c = 0; c < NCOL; c++) OPPLAND[s][t][c] = *p++;
   for (int s = 0; s < 4; s++) for (int k = 0; k < NFED; k++) for (int t = 0; t < TURNS; t++) for (int i = 0; i < CASES; i++) FED[s][k][t][i] = (u8)*p++;
@@ -2307,6 +2391,7 @@ void value(int n, int keep, int nd, int seed, int main) {
   u8 kept[7] = {0};
   if (n == 7 && keep < 7) keepBest(ARG, keep, nd, (u64)(u32)seed, main, RES, kept), memcpy(ARG + 128, kept, 7);
   else opening(ARG, n, nd, (u64)(u32)seed, RES);
+  middle(RES);
 }
 static int drewOn(const Told *t, int c) { for (int i = 0; i < t->nd; i++) if (t->drew[i] == c) return 1; return 0; }
 /* the card a hand is best begun without, to have Gemstone Caverns on the battlefield: at a glance, for this question; -1: none */
@@ -2317,12 +2402,12 @@ static int forLuck(const State *s, int obj) {
   EACH(c, s->H) if (S[c].flags & F_LUCK) {
     u8 done[MAXC] = {0};
     QUICK = 1;
-    FIRST = 1; overDraws(s, 8, v); best = v[obj];
+    FIRST = 1; overDraws(s, 8, v, 0); best = v[obj];
     EACH(x, s->H) if (x != c && !done[S[x].cls]) {
       State t = *s;
       done[S[x].cls] = 1;
       del(&t.H, c); add(&t.U, c); del(&t.H, x); t.fl |= FL_LUCK;
-      FIRST = 1; overDraws(&t, 8, v);
+      FIRST = 1; overDraws(&t, 8, v, 0);
       if (v[obj] > best + 1e-6f) best = v[obj], pick = x;
     }
     QUICK = 0;

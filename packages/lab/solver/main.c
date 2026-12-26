@@ -72,8 +72,10 @@ int main(int argc, char **argv) {
       all += nodes; over += spent_out;
       fwrite(deck, 1, 7, stdout); fputc(spent_out ? 1 : 0, stdout);
       fwrite(kept, 1, 8, stdout);
+      middle(v); middle(HALF);
       fwrite(v, 4, (size_t)NO, stdout);
       fwrite(HALF, 4, (size_t)NO, stdout);
+      if (BOTH) fwrite(v + NO, 4, (size_t)NO, stdout);
     }
   } else if (what[0] == 's') {
     int nd = a[2], seat = a[3], pcre = a[4], force = a[5];

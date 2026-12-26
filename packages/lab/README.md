@@ -73,8 +73,13 @@ A pair's *synergy* is what two cards in one hand are worth beyond what each adds
 ## How it is kept right
 
 - **Every line it tells is a line**: the referee plays them in the engine (`referee`).
-- **It isn't too hopeful**: hands are dealt out and played one card after the other, and must win as often as they were counted to
-  (`dealt`). With few samples of what a card draws, a line can look good for suiting just those; `FINE` in `src/study.ts` takes more.
+- **It is neither too hopeful nor too glum**: with few samples of what may come, a line can look good for suiting just those, and the
+  best one can be missed. Odds that are told as they are (`LEVEL` in `src/study.ts`) are therefore counted twice: by the samples the
+  choices were made on, a little too high, and by others, a little too low; the middle is what is told. How far off that is shows
+  when the same hands are counted with many times the samples (`sure`) and when they are dealt out and played, one card after the
+  other (`dealt`). Where one count is set against another (what a card adds, what a swap brings) the first of the two will do.
+- **Nothing is known before its time**: a card looked for on turn one has to be named before the next draw. To see that a kind of
+  step holds to that, deal what comes next many times over and compare: on average it must be worth what was expected of it.
 - **It misses little**: the referee can't show that. Switch one shortcut of `solver.c` off in a copy, count the same few hundred
   hands with both, and look at the hands that do better without it. A shortcut may cost time, never a line that a player would find.
   A tutor for a tutor (with Lion's Eye Diamond cracked in response), a Mox held back for the card to put under it, and Gitaxian

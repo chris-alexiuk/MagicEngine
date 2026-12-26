@@ -202,7 +202,7 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
     <div class="tiers" id="tiers"></div>
     <p id="tiers-end" style="margin-top:18px"></p>
     <p class="small soft" id="tiers-does"></p>
-    <h3 style="margin-top:18px">One of each</h3>
+    <h3 style="margin-top:18px">An example of each</h3>
     <p class="small soft">Tap a hand to open it below.</p>
     <div class="samples" id="samples"></div>
     </div>
@@ -633,6 +633,7 @@ function strengths(v, mine) {
   return D.strength.tables.map((t, i) => ({ name: D.keeps.rows[i].name, strong: worth(t.told.parts.map((p) => Math.max(0, p.reduce((n, b, k) => n + b * x[k], 0))), D.keeps.stills[1]), next: t.onward[1][step + 1] }));
 }
 function say(v) {
+  v = [...v]; v[1] = Math.max(v[1], v[2]); v[0] = Math.max(v[0], v[1]); /* (each is worked out by itself, from its own samples) */
   const mine = kept ?? hand, slow = D.slow ? v[3] : 0, sum = mine.map((c) => opener(row.get(list[c]))).reduce((n, x) => n + x, 0), last = step === 4;
   const at = D.strength ? strengths(v, mine) : null, next = at ? at[0].next : P.steps[step + 1]?.from[1], strong = at ? at[0].strong : v[1];
   /* the same lines as in the counts */

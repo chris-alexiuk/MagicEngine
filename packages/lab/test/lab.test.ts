@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Judge, Model, Reader, Referee, families, readLines, shown, swapped, type Branch, type Objective } from '../src/index.js';
+import { Judge, Model, Reader, Referee, families, readLines, SETTINGS, shown, swapped, type Branch, type Objective } from '../src/index.js';
 import { find, prepared, study } from './cards.js';
 
 const reader = new Reader(['U', 'B', 'R']);
@@ -124,7 +124,23 @@ describe('the solver, and the engine as its referee', () => {
     expect(worth(hand)[1]).toBeLessThan(0.5);
     expect(worth(['Badlands', 'Mox Amber', 'Dark Ritual'])[0]).toBeLessThan(0.6);
     expect(worth([...hand, 'Pact of Negation'])[1]).toBeGreaterThan(0.95);
-  });
+  }, 60_000);
+
+  it('a card looked for on turn one is named before the next draw is seen', () => {
+    const m = new Model(study, find, [{ id: '0', label: '', goals: ['star', 'Necropotence'], lastTurn: 2, layers: 0 }], undefined, prepared.found);
+    const [worth] = worthOf(m, ['Badlands', 'Volcanic Island', 'Mox Amber', 'Demonic Tutor']) as [number];
+    expect(worth).toBeGreaterThan(0.4);
+    expect(worth).toBeLessThan(0.5); // (59% if it could be whatever goes best with the draw)
+  }, 120_000);
+
+  it('looked at once more over other samples, what was chosen is worth about as much', () => {
+    const both = new Model(study, find, objectives, { ...SETTINGS, both: true }, prepared.found), ask = ['hands', 0, 40, 7, 2, 0, -1, 800, -1];
+    const once = values(run(model, ...ask)), b = run(both, ...ask), at = (i: number, k: number): number => b.readFloatLE(i * 52 + 16 + 4 * k);
+    expect(b.length).toBe(40 * 52);
+    // A value is then the middle of the two, and the first of them is what it was (all but what is remembered from looking again).
+    for (const [i, v] of once.entries()) for (const o of [0, 1, 2]) expect(Math.abs(at(i, o) + at(i, 6 + o) - v[o]!)).toBeLessThan(0.01);
+    for (const o of [0, 1, 2]) expect(Math.abs(once.reduce((x, _, i) => x + at(i, 6 + o), 0) / 40)).toBeLessThan(0.02);
+  }, 120_000);
 
   it('Necropotence is a win as soon as it resolves: what is done with its cards is no better one', () => {
     const ask = (goals: string[], layers: number): Objective => ({ id: `${goals.length}${layers}`, label: '', goals, lastTurn: 2, layers });

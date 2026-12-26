@@ -5,7 +5,7 @@ import type { Setup } from './setup.js';
 import { difference, plain, slotValue, won, type Mean, type Runs } from './run.js';
 import { TRICK } from './sheets.js';
 import { alike } from './scores.js';
-import { BLANK, FINE, LONG, SETTINGS, type Model, type Objective, type Study } from './study.js';
+import { BLANK, FINE, LEVEL, LONG, SETTINGS, SURE, type Model, type Objective, type Study } from './study.js';
 
 /**
  * The runs every study has, in the order they are most use in. Each can be made by itself; `scale` makes them all smaller (a
@@ -41,7 +41,10 @@ export const missing = (study: Study): NonNullable<Study['backups']> => (study.b
 export interface Refereed { lines: number; through: number; left: Record<string, number>; lost: string[] }
 
 /** Hands played out: how often the best play won, against what was counted for the same hands; and how far apart chance alone would put the two. */
-export interface Dealing { n: number; counted: number[]; played: number[]; error: number[] }
+/** Hands counted with many times the samples: what they were counted at, what they are worth (give or take `apart`), and how far off chance could put the difference. */
+export interface Sure { n: number; counted: number[]; worth: number[]; apart: number[]; error: number[] }
+/** `n`: how many hands, for each question. */
+export interface Dealing { n: number[]; counted: number[]; played: number[]; error: number[] }
 
 function again(runs: Runs, lines: readonly Line[], model: Model): Refereed {
   const out: Refereed = { lines: lines.length, through: 0, left: {}, lost: [] };
@@ -62,8 +65,8 @@ export function idleSlots(runs: Runs): [number, number] {
   return [first, idle.find(({ i, s }) => i !== first && s.types === 2)?.i ?? idle.find(({ i }) => i !== first)!.i];
 }
 
-export type Job = 'base' | 'long' | 'longer' | 'strength' | 'parts' | 'plans' | 'pods' | 'games' | 'referee' | 'odd' | 'pairs' | 'podsizes' | 'podcards' | 'threats' | 'swaps' | 'newtables' | 'checks' | 'slots' | 'dealt';
-export const JOBS: readonly Job[] = ['base', 'plans', 'strength', 'pods', 'long', 'parts', 'games', 'referee', 'odd', 'podcards', 'threats', 'swaps', 'newtables', 'longer', 'pairs', 'podsizes', 'checks', 'slots', 'dealt'];
+export type Job = 'base' | 'long' | 'longer' | 'strength' | 'parts' | 'plans' | 'pods' | 'games' | 'referee' | 'odd' | 'pairs' | 'podsizes' | 'podcards' | 'threats' | 'swaps' | 'newtables' | 'checks' | 'slots' | 'dealt' | 'sure';
+export const JOBS: readonly Job[] = ['base', 'plans', 'strength', 'pods', 'long', 'parts', 'games', 'referee', 'odd', 'podcards', 'threats', 'swaps', 'newtables', 'longer', 'pairs', 'podsizes', 'checks', 'slots', 'dealt', 'sure'];
 
 export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) => void = () => undefined): Promise<void> {
   const { study, pods } = runs.setup;
@@ -111,8 +114,8 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
       }
       return;
     }
-    case 'pods': for (const seat of [0, 1, 2, 3]) await runs.hands(`pods7-${seat}`, tables, { count: n(2500), size: 7, seat, creature: CREATURE[seat]! }); return;
-    case 'podsizes': for (const seat of [0, 1, 2, 3]) for (const size of [6, 5, 4]) await runs.hands(`pods${size}-${seat}`, tables, { count: n(500), size, draws: 2, seat, creature: CREATURE[seat]!, settings: { ...SETTINGS, picks: 6, onePart: true } }); return;
+    case 'pods': for (const seat of [0, 1, 2, 3]) await runs.hands(`pods7-${seat}`, tables, { count: n(2500), size: 7, seat, creature: CREATURE[seat]!, settings: LEVEL }); return;
+    case 'podsizes': for (const seat of [0, 1, 2, 3]) for (const size of [6, 5, 4]) await runs.hands(`pods${size}-${seat}`, tables, { count: n(500), size, draws: 2, seat, creature: CREATURE[seat]!, settings: { ...LEVEL, picks: 6, onePart: true } }); return;
     case 'podcards': await runs.strength('podcards', runs.setup.all.protections, tables, { count: n(700), slot, seat: 1 }); return;
     case 'threats': await threats(runs, n(2000)); return;
     case 'slots': {
@@ -143,23 +146,34 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
       return;
     }
     case 'swaps': await swaps(runs, n(2500), say); return;
-    case 'newtables': for (const id of ['one', 'two']) await runs.hands(`swaps/${id}-tables`, tables, { count: n(2500), size: 7, seat: 1, creature: CREATURE[1]!, main: runs.read<Swap>(`swaps/${id}`).main }); return;
+    case 'newtables': for (const id of ['one', 'two']) await runs.hands(`swaps/${id}-tables`, tables, { count: n(2500), size: 7, seat: 1, creature: CREATURE[1]!, main: runs.read<Swap>(`swaps/${id}`).main, settings: LEVEL }); return;
     case 'dealt':
       // Hands dealt and played out, one card after the other, against what the same hands are counted at.
       await runs.make('dealt', async (): Promise<Dealing> => {
-        const ask = { count: n(5000), creature: ANY_SEAT, first: 800000 }, counted = await runs.solver(study.main, plain(study)).hands({ ...ask, draws: 2 });
-        const fine = runs.solver(study.main, plain(study), -1, FINE), wins: number[][] = [];
-        for (const [objective] of plain(study).entries()) wins.push(await fine.dealt({ ...ask, objective }));
-        const k = counted.objectives, sum = (f: (i: number) => number): number => { let x = 0; for (let i = 0; i < ask.count; i++) x += f(i); return x / ask.count; };
-        const off = wins.map((w, o) => (i: number): number => w[i]! - counted.values[i * k + o]!);
-        return { n: ask.count, counted: wins.map((_, o) => sum((i) => counted.values[i * k + o]!)), played: wins.map((w) => sum((i) => w[i]!)), error: off.map((f) => Math.sqrt((sum((i) => f(i) ** 2) - sum(f) ** 2) / ask.count)) };
+        // (Most of them for the question that hands are kept by.)
+        const many = plain(study).map((_, o) => n(o === 1 ? 11000 : 3000)), ask = { creature: ANY_SEAT, first: 800000 }, counted = await runs.solver(study.main, plain(study), -1, LEVEL).hands({ ...ask, count: Math.max(...many), draws: 2 });
+        const fine = runs.solver(study.main, plain(study), -1, FINE), k = counted.objectives, out: Dealing = { n: many, counted: [], played: [], error: [] };
+        for (const [objective, count] of many.entries()) {
+          const won = await fine.dealt({ ...ask, count, objective }), mean = (f: (i: number) => number): number => won.reduce((x, _, i) => x + f(i), 0) / count;
+          const thought = (i: number): number => counted.values[i * k + objective]!, off = (i: number): number => won[i]! - thought(i);
+          out.counted.push(mean(thought)); out.played.push(mean((i) => won[i]!)); out.error.push(Math.sqrt((mean((i) => off(i) ** 2) - mean(off) ** 2) / count));
+        }
+        return out;
+      });
+      return;
+    case 'sure':
+      await runs.make('sure', async (): Promise<Sure> => {
+        const ask = { count: n(1000), draws: 2, creature: ANY_SEAT, first: 810000 }, [quick, slow] = [await runs.solver(study.main, plain(study), -1, LEVEL).hands(ask), await runs.solver(study.main, plain(study), -1, SURE).hands(ask)];
+        const k = quick.objectives, mean = (o: number, f: (i: number) => number): number => { let x = 0; for (let i = 0; i < ask.count; i++) x += f(i * k + o); return x / ask.count; }, each = <T>(f: (o: number) => T): T[] => Array.from({ length: k }, (_, o) => f(o));
+        const off = (i: number): number => quick.values[i]! - slow.values[i]!;
+        return { n: ask.count, counted: each((o) => mean(o, (i) => quick.values[i]!)), worth: each((o) => mean(o, (i) => slow.values[i]!)), apart: each((o) => mean(o, (i) => slow.apart[i]!)), error: each((o) => Math.sqrt((mean(o, (i) => off(i) ** 2) - mean(o, off) ** 2) / ask.count)) };
       });
       return;
     case 'checks':
       // (The same hands and the same draws as in the odds, so that only what is asked about differs.)
-      await runs.hands('notricks7', plain(study), { count: n(3000), size: 7, draws: 8, salt: 1, settings: { ...SETTINGS, tricks: false } });
-      await runs.hands('jeska4', plain(study), { count: n(1500), size: 7, draws: 8, salt: 1, settings: { ...SETTINGS, jeska: 4 } });
-      await runs.hands('nocreature', plain(study), { count: n(1500), size: 7, draws: 8, salt: 1, creature: 0 });
+      await runs.hands('notricks7', plain(study), { count: n(3000), size: 7, draws: 8, salt: 1, settings: { ...LEVEL, tricks: false } });
+      await runs.hands('jeska4', plain(study), { count: n(1500), size: 7, draws: 8, salt: 1, settings: { ...LEVEL, jeska: 4 } });
+      await runs.hands('nocreature', plain(study), { count: n(1500), size: 7, draws: 8, salt: 1, creature: 0, settings: LEVEL });
       return;
   }
 }
@@ -179,7 +193,7 @@ async function long(runs: Runs, n: (x: number) => number): Promise<void> {
   const some = (k: Known, from: number, to: number): Known => ({ ...k, cards: k.cards.slice(from, to), kept: k.kept.slice(from, to), values: k.values.slice(from, to) });
   const slow = questions(study).findIndex((q) => q.id === 'keep');
   // Hands with the slow plan's card, for enough that have it by turn two.
-  if (slow >= 0) await runs.hands('slow7', questions(study), { count: n(1200), size: 7, draws: 4, salt: 1, force: place });
+  if (slow >= 0) await runs.hands('slow7', questions(study), { count: n(1200), size: 7, draws: 4, salt: 1, force: place, settings: LEVEL });
   // Hands of the odds, more of them in the field; the same ones at the other tables, so that these are compared on them.
   for (const [table, pod] of pods.entries()) {
     for (const [size, count, less] of FOLLOWED) await playOn(runs, `${pod.name}-${size}`, table, some(runs.read<Known>(`base${size}`), 0, n(table ? less : count)));
@@ -245,7 +259,7 @@ async function threats(runs: Runs, count: number): Promise<void> {
  * than in the runs against the tables (`salt`), which go by the same hands.
  */
 async function sizes(runs: Runs, name: string, objectives: Objective[], main: readonly string[], count: number): Promise<void> {
-  for (const [size, share, draws] of [[7, 1, 8], [6, 0.3, 8], [5, 0.25, 8], [4, 0.3, 4]] as const) await runs.hands(`${name}${size}`, objectives, { count: Math.max(20, Math.round(count * share)), size, draws, main, salt: 1 });
+  for (const [size, share, draws] of [[7, 1, 8], [6, 0.3, 8], [5, 0.25, 8], [4, 0.3, 4]] as const) await runs.hands(`${name}${size}`, objectives, { count: Math.max(20, Math.round(count * share)), size, draws, main, salt: 1, settings: LEVEL });
 }
 
 /**
@@ -327,7 +341,7 @@ export async function swaps(runs: Runs, hands: number, say: (text: string) => vo
   let asItIs: Promise<Hands> | undefined;
   const count = (name: string, main: string[]): Promise<Swap> => runs.make(`swaps/${name}`, async () => {
     const ask = { count: hands, draws: 2, creature: ANY_SEAT, first: 100000 };
-    const [a, b] = [await (asItIs ??= runs.solver(study.main, plain(study)).hands(ask)), await runs.solver(main, plain(study)).hands(ask)];
+    const [a, b] = [await (asItIs ??= runs.solver(study.main, plain(study), -1, LEVEL).hands(ask)), await runs.solver(main, plain(study), -1, LEVEL).hands(ask)];
     return { main, out: study.main.filter((c) => !main.includes(c)), in: main.filter((c) => !study.main.includes(c)), ...difference(b, a) };
   });
   const known: Swap[] = [];

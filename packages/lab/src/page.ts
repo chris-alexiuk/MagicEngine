@@ -6,8 +6,8 @@ import { report, roleOf, type Report } from './report.js';
 import { plain, type Mean, type Runs } from './run.js';
 import { total } from './sheets.js';
 import { STILLS, pace, partsOf, worth } from './strength.js';
-import { SETTINGS } from './study.js';
-import { LAST, listsOf, missing, weighed, type Dealing, type Known, type Long, type Odd, type Refereed, type Swap, type Threat } from './suite.js';
+import { LEVEL } from './study.js';
+import { LAST, listsOf, missing, weighed, type Dealing, type Known, type Long, type Odd, type Refereed, type Sure, type Swap, type Threat } from './suite.js';
 
 /** The page of a study: the report, the solver as WebAssembly to try hands with, and what there is to say about it. */
 
@@ -16,8 +16,16 @@ const short = (n: string): string => n.split(',')[0]!;
 const pct = (x: number, d = 0): string => `${(100 * x).toFixed(d)}%`;
 /** Hands dealt and played to the end against what the same hands were counted at. */
 const dealtOut = (d: Dealing): string => {
+  const told = (v: number[]): string => list(v.map((x) => pct(x, 1))), at = ['with nobody answering', 'through one answer', 'through two answers'], many = (n: number): string => n.toLocaleString('en');
+  const hands = d.n.every((n) => n === d.n[0]) ? many(d.n[0]!) : `${many(Math.min(...d.n))} (${many(d.n[1]!)} for one answer)`;
+  // (Beyond twice the error, it isn't chance.)
+  const kind = d.counted.flatMap((c, i) => (c - d.played[i]! > 2 * d.error[i]! ? [`${(100 * (c - d.played[i]!)).toFixed(1)} percentage points ${at[i]}`] : []));
+  return `Random sevens were also dealt out and played, one card after the other, without knowing the next: ${hands}. A win came ${told(d.played)} of the time (through none, one and two answers); counted, the same hands come to ${told(d.counted)}. Chance alone can put the two ${list(d.error.map((e) => (200 * e).toFixed(1)))} percentage points apart.${kind.length ? ` So the odds here are a little kind: by about ${list(kind)}.` : ''}`;
+};
+/** Hands counted again with many times the samples. */
+const sureOut = (s: Sure): string => {
   const told = (v: number[]): string => list(v.map((x) => pct(x, 1)));
-  return `${d.n.toLocaleString('en')} random sevens were also dealt out and played, one card after the other, without knowing the next. A win came ${told(d.played)} of the time (through none, one and two answers); counted, the same hands come to ${told(d.counted)}. Chance alone can put the two ${(200 * d.error[0]!).toFixed(1)}, ${(200 * d.error[1]!).toFixed(1)} and ${(200 * d.error[2]!).toFixed(1)} percentage points apart.`;
+  return `Which play is best is judged by a few samples of what may come. That can make a hand look better than it is, or miss its best play, so each number is the middle of a count that errs one way and one that errs the other. ${s.n.toLocaleString('en')} random sevens counted again with many times the samples come to ${told(s.worth)} (through none, one and two answers; give or take ${(100 * Math.max(...s.apart)).toFixed(1)} percentage points). Counted as here, they come to ${told(s.counted)}.`;
 };
 /** A strength, as it is said: of a hundred. */
 const hundred = (x: number): string => (100 * x).toFixed(0);
@@ -29,7 +37,7 @@ const list = (names: readonly string[], and = 'and'): string => (names.length < 
 export function page(runs: Runs, here: string): string {
   const { setup } = runs, { study } = setup;
   const r = report(runs);
-  const { model, config } = setup.config(study.main, weighed(study), -1, { ...SETTINGS, soft: 20_000, budget: 300_000, picks: 6 });
+  const { model, config } = setup.config(study.main, weighed(study), -1, { ...LEVEL, soft: 20_000, budget: 300_000, picks: 6 });
   const wasm = readFileSync(`${here}dist/solver.wasm`);
   const places = (f: (kind: string, dest: number) => boolean): number[] => model.sheets.flatMap((s, i) => (f(s.kind, s.dest) ? [i] : []));
   const keeps = r.strength ? keepsOf(runs, r) : null;
@@ -221,6 +229,7 @@ rule: r.rule && `For the second seven ${r.rule.keep[1]}, for six cards ${r.rule.
         `The cards’ rules are read from the engine’s own compiled text.${!lines ? '' : ` ${lines.toLocaleString('en')} lines that got there were played again by the engine, each protection against an answer: ${through === lines ? 'all went through' : `${through} went through${left ? `, ${left} are of a kind it can’t replay yet` : ''}, ${lines - through - left || 'none'} didn’t`}.${more ? ` ${more[0]!.toUpperCase()}${more.slice(1)}.` : ''}`}`,
         ...(runs.setup.study.checks ?? []),
         'Which card stops which spell, and which protection beats that, was played out in the engine for every card of the field, not taken from a list.',
+        ...(runs.has('sure') ? [sureOut(runs.read<Sure>('sure'))] : []),
         ...(runs.has('dealt') ? [dealtOut(runs.read<Dealing>('dealt'))] : []),
         'Every hand was judged on eight first draws. A mulligan decided by a few draws is too kind to hands those draws happen to suit; that was measured, by judging on four and counting on the other four, and taken off.',
       ] },

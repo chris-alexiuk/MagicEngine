@@ -79,10 +79,16 @@ export interface Settings {
   onePart: boolean;
   /** Whether you may counter your own spells for what that brings (Daze, An Offer You Can't Refuse, Swan Song), bounce your own rocks (Chain of Vapor), or crack Lion's Eye Diamond while a tutor looks. */
   tricks: boolean;
+  /** What was chosen by samples is looked at once more over others: a value is then the middle of the two, the first of them too high if anything, the second too low (`apart`). */
+  both?: boolean;
 }
 export const SETTINGS: Settings = { jeska: 6, necroCards: 18, samples: { draw: 12, exile: 12, wheel: 12, necro: 4, places: 2 }, soft: 100_000, budget: 1_500_000, picks: 10, onePart: false, tricks: true };
+/** For odds that are told as they are, not set against others: both numbers, and their middle. */
+export const LEVEL: Settings = { ...SETTINGS, both: true };
 /** The search taken further, for playing a hand out: with few samples of what is drawn, a line can look good for suiting just those. */
 export const FINE: Settings = { ...SETTINGS, samples: { ...SETTINGS.samples, draw: 24, exile: 24, wheel: 24 }, soft: 400_000, budget: 6_000_000 };
+/** Further still, to see how far off the count is (the job `sure`). */
+export const SURE: Settings = { ...FINE, samples: { ...FINE.samples, draw: 46, exile: 46, wheel: 46, places: 3 }, soft: 4_000_000, budget: 60_000_000, both: true };
 /** For games that go on: each turn is searched anew, so not as far. */
 export const LONG: Settings = { ...SETTINGS, samples: { ...SETTINGS.samples, draw: 6, exile: 6, wheel: 6 }, soft: 50_000, budget: 750_000 };
 
@@ -206,13 +212,14 @@ export class Model {
 
   /** The numbers the solver reads (load() in solver.c). */
   config(covers: Covers, tables: Tables = { entries: [] }, lands?: Lands, /** From each seat. */ feeds?: readonly Feeds[]): Int32Array {
+    if (this.objectives.length > 16) throw new Error('sixteen questions at once is all the solver has room for');
     const set = this.settings;
     const out: number[] = [];
     const n = this.colors.length;
     const pips = (c: Cost) => [c.generic, ...c.pips, ...new Array<number>(3 - n).fill(0)];
     const head = new Array<number>(32).fill(0);
     // (A star that is cast needs no looking after in the library, the graveyard or the hand: for that part, there is none.)
-    [this.sheets.length, this.sheets[this.star]!.types & TYPE.Creature ? this.star : this.sheets.length, this.commanders.length, Math.max(this.study.turns, ...this.objectives.map((o) => o.lastTurn)), set.jeska, 1, 0, 0, set.necroCards, 0, 0, 0, set.samples.draw, set.samples.exile, set.samples.wheel, set.samples.necro, set.samples.places, set.budget, this.objectives.length, Math.max(...this.cls) + 1, set.soft, set.picks, set.onePart ? 1 : 0, set.tricks ? 0 : 1].forEach((v, i) => (head[i] = v));
+    [this.sheets.length, this.sheets[this.star]!.types & TYPE.Creature ? this.star : this.sheets.length, this.commanders.length, Math.max(this.study.turns, ...this.objectives.map((o) => o.lastTurn)), set.jeska, 1, 0, 0, set.necroCards, 0, 0, 0, set.samples.draw, set.samples.exile, set.samples.wheel, set.samples.necro, set.samples.places, set.budget, this.objectives.length, Math.max(...this.cls) + 1, set.soft, set.picks, set.onePart ? 1 : 0, set.tricks ? 0 : 1, set.both ? 1 : 0].forEach((v, i) => (head[i] = v));
     out.push(...head);
     for (let seat = 0; seat < 4; seat++) for (const turn of [0, 1]) for (let c = 0; c < 3; c++) out.push(Math.round(1000 * (lands?.[seat]?.[turn]?.[c] ?? (turn || seat ? 1 : 0))));
     for (let seat = 0; seat < 4; seat++) for (let k = 0; k < 2; k++) { const by = this.feeds[k] && feeds?.[seat]?.(this.feeds[k]!); for (let t = 0; t < TURNS; t++) for (let i = 0; i < CASES; i++) out.push(by?.[t]?.[i] ?? 0); }

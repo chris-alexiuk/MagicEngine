@@ -51,12 +51,12 @@ export class Runs {
   }
 
   /** What hands of each size are worth, each hand by itself: for the odds, the mulligans, and the shape of it. */
-  hands(name: string, objectives: Objective[], q: { count: number; size: number; draws?: number; seat?: number; main?: readonly string[]; settings?: Settings; first?: number; creature?: number; salt?: number; force?: number; pod?: string }): Promise<{ ids: string[]; size: number; count: number; cut: number; cards: number[][]; kept: number[][]; values: number[][]; halves?: number[][] }> {
+  hands(name: string, objectives: Objective[], q: { count: number; size: number; draws?: number; seat?: number; main?: readonly string[]; settings?: Settings; first?: number; creature?: number; salt?: number; force?: number; pod?: string }): Promise<{ ids: string[]; size: number; count: number; cut: number; cards: number[][]; kept: number[][]; values: number[][]; halves?: number[][]; apart?: number[] }> {
     return this.make(name, async () => {
       const h = await this.solver(q.main ?? this.setup.study.main, objectives, q.seat ?? -1, q.settings, q.pod).hands({ count: q.count, size: q.size, draws: q.draws ?? 2, seat: q.seat ?? -1, creature: q.creature ?? 0.93, first: q.first ?? 0, salt: q.salt ?? 0, force: q.force ?? -1 });
       const k = h.objectives, rows = Array.from({ length: h.count }, (_, i) => i);
       const of = (v: Float32Array, i: number): number[] => [...v.subarray(i * k, i * k + k)].map((x) => Math.round(x * 1e4) / 1e4);
-      return { ids: objectives.map((o) => o.id), size: q.size, count: h.count, cut: h.cut, cards: rows.map((i) => [...h.cards.subarray(i * 7, i * 7 + 7)]), kept: q.size < 7 ? rows.map((i) => [...h.kept.subarray(i * 7, i * 7 + q.size)]) : [], values: rows.map((i) => of(h.values, i)), ...((q.draws ?? 2) >= 4 ? { halves: rows.map((i) => of(h.halves, i)) } : {}) };
+      return { ids: objectives.map((o) => o.id), size: q.size, count: h.count, cut: h.cut, cards: rows.map((i) => [...h.cards.subarray(i * 7, i * 7 + 7)]), kept: q.size < 7 ? rows.map((i) => [...h.kept.subarray(i * 7, i * 7 + q.size)]) : [], values: rows.map((i) => of(h.values, i)), ...((q.draws ?? 2) >= 4 ? { halves: rows.map((i) => of(h.halves, i)) } : {}), ...(q.settings?.both ? { apart: objectives.map((_, o) => rows.reduce((x, i) => x + h.apart[i * k + o]!, 0) / h.count) } : {}) };
     });
   }
 

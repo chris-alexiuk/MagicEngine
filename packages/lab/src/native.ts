@@ -41,6 +41,8 @@ export interface Hands {
   values: Float32Array;
   /** The same over the first half of the draws: to decide on a hand by draws other than those it is counted by. */
   halves: Float32Array;
+  /** With `both` (study.ts): how far the two numbers that a value is then the middle of are from it. */
+  apart: Float32Array;
   objectives: number;
   /** Hands on which the search was cut short. */
   cut: number;
@@ -53,6 +55,7 @@ export interface PlayedOn { id: number; /** How likely the goal was reached on t
 
 export class NativeSolver {
   private readonly file: string;
+  private get both(): boolean { return this.config[24] === 1; }
   constructor(readonly config: Int32Array, readonly objectives: number) {
     if (!existsSync(PROGRAM)) throw new Error(`the solver isn't built: pnpm --filter @mtg/lab build (${PROGRAM})`);
     this.file = join(mkdtempSync(join(tmpdir(), 'lab-')), 'config.bin');
@@ -103,17 +106,17 @@ export class NativeSolver {
   async hands(q: HandsAsked): Promise<Hands> {
     const first = q.first ?? 0;
     const b = await this.share(q.count, (from, n) => ['hands', first + from, n, q.size ?? 7, q.draws ?? 6, q.main ?? 0, q.seat ?? -1, Math.round((q.creature ?? 0.8) * 1000), q.force ?? -1, q.salt ?? 0]);
-    const rec = 16 + 8 * this.objectives;
+    const k = this.objectives, rec = 16 + (this.both ? 12 : 8) * k;
     const count = b.length / rec;
-    const cards = new Uint8Array(count * 7), kept = new Uint8Array(count * 7), values = new Float32Array(count * this.objectives), halves = new Float32Array(count * this.objectives);
+    const cards = new Uint8Array(count * 7), kept = new Uint8Array(count * 7), values = new Float32Array(count * k), halves = new Float32Array(count * k), apart = new Float32Array(count * k);
     let cut = 0;
     for (let i = 0; i < count; i++) {
       const at = i * rec;
-      for (let k = 0; k < 7; k++) (cards[i * 7 + k] = b[at + k]!), (kept[i * 7 + k] = b[at + 8 + k]!);
+      for (let c = 0; c < 7; c++) (cards[i * 7 + c] = b[at + c]!), (kept[i * 7 + c] = b[at + 8 + c]!);
       cut += b[at + 7]!;
-      for (let o = 0; o < this.objectives; o++) (values[i * this.objectives + o] = b.readFloatLE(at + 16 + 4 * o)), (halves[i * this.objectives + o] = b.readFloatLE(at + 16 + 4 * (this.objectives + o)));
+      for (const [j, into] of [values, halves, ...(this.both ? [apart] : [])].entries()) for (let o = 0; o < k; o++) into[i * k + o] = b.readFloatLE(at + 16 + 4 * (j * k + o));
     }
-    return { count, cards, kept, values, halves, objectives: this.objectives, cut };
+    return { count, cards, kept, values, halves, apart, objectives: k, cut };
   }
 
   /** For each seven-card hand, what every part of it is worth by itself (128 parts, by bits). */
