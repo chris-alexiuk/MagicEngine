@@ -163,15 +163,16 @@ export function tiers(known: readonly (Known & { size: number })[], beyond: read
 
 /**
  * One hand of each sort to look at, from many sevens: a win, a hand that is good enough without the slow plan and one with it, each the
- * middle of its sort; and one that goes back though its cards look better than any other that does.
+ * middle of its sort; and one that goes back though its cards look better than any other that does. Of hands that are clearly of
+ * their sort, if there are any. `many`: so many of each.
  */
 export interface Example { sort: 'win' | 'near' | 'slow' | 'back'; cards: number[]; one: number; keep: number; strong: number }
-export function examples(seven: Known, opener: readonly number[], beyond: readonly number[], mana: Mana, s: Strength, next: number, still: number): Example[] {
+export function examples(seven: Known, opener: readonly number[], beyond: readonly number[], mana: Mana, s: Strength, next: number, still: number, many = 1): Example[] {
   const at = ['any', 'one', 'two', 'keep'].map((id) => seven.ids.indexOf(id));
   const all = seven.cards.map((cards, i) => { const v = at.map((o) => (o < 0 ? 0 : seven.values[i]![o]!)); return { cards, any: v[0]!, one: v[1]!, keep: v[3]!, strong: told(s, features(v, cards, 7, beyond, mana), still), looks: sum(cards, opener) }; });
-  const of = (t: Tier): typeof all => all.filter((h) => tier(h.one, h.strong, next) === t);
+  const of = (t: Tier): typeof all => { const mine = all.filter((h) => tier(h.one, h.strong, next) === t), clear = mine.filter((h) => t === 'win' || Math.abs(h.strong - next) >= 0.02); return clear.length ? clear : mine; };
   const best = (h: typeof all, f: (x: (typeof all)[number]) => number): typeof all => [...h].sort((a, b) => f(b) - f(a)), middle = (h: typeof all, f: (x: (typeof all)[number]) => number): typeof all => best(h, f).slice(h.length >> 1);
   const kept = of('keep');
   return ([['win', middle(of('win'), (h) => h.strong)], ['near', middle(kept.filter((h) => !isSlow(h.any, h.keep)), (h) => h.strong)], ['slow', middle(kept.filter((h) => isSlow(h.any, h.keep)), (h) => h.strong)], ['back', best(of('back'), (h) => h.looks)]] as const)
-    .flatMap(([sort, h]) => h.slice(0, 1).map((x) => ({ sort, cards: x.cards, one: x.one, keep: x.keep, strong: x.strong })));
+    .flatMap(([sort, h]) => h.slice(0, many).map((x) => ({ sort, cards: x.cards, one: x.one, keep: x.keep, strong: x.strong })));
 }

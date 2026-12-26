@@ -69,7 +69,8 @@ export function roleOf(s: { kind: string; protect: number; dest: number }): stri
 
 type HandsFile = Known & Sized;
 
-export function report(runs: Runs): Report {
+/** `many`: so many examples of each sort of hand (suite.ts counts those more closely, and one of them is shown). */
+export function report(runs: Runs, many = 1): Report {
   const { study, all } = runs.setup;
   const sizes = [7, 6, 5, 4].map((s) => runs.read<HandsFile>(`base${s}`)), seven = sizes[0]!, ids = seven.ids, n = seven.values.length;
   const pick = (o: readonly number[]): Sized[] => sizes.map((h) => ({ size: h.size, count: h.count, values: h.values.map((v) => o.map((i) => v[i]!)), ...(h.halves ? { halves: h.halves.map((v) => o.map((i) => v[i]!)) } : {}) }));
@@ -135,7 +136,7 @@ export function report(runs: Runs): Report {
     name: study.name, source: study.source ?? '', commanders: study.commanders, star: study.star,
     odds: { seven: first.map(mean), error: first.map((o) => Math.sqrt(seven.values.reduce((x, v) => x + (v[o]! - mean(o)) ** 2, 0) / n / n)), policy: policyFair(pick(first)) },
     alone: stars[0]! < 0 ? null : { seven: stars.map(mean), best: stars.map((o) => best[o]!) },
-    strength: hands && { beyond: hands.beyond, mana, tables: hands.tables, hands: hands.hands }, tiers: field ? tiers(sizes, hands.beyond, mana, field.told, next, still) : null, examples: field ? examples(seven, opener, hands.beyond, mana, field.told, next[1]!, still) : [],
+    strength: hands && { beyond: hands.beyond, mana, tables: hands.tables, hands: hands.hands }, tiers: field ? tiers(sizes, hands.beyond, mana, field.told, next, still) : null, examples: field ? examples(many === 1 && runs.has('examples') ? runs.read<Known>('examples') : { ...seven, kept: [] }, opener, hands.beyond, mana, field.told, next[1]!, still, many) : [],
     plans: { ids: others.map((i) => ids[i]!), seven: others.map(mean), best: others.map((i) => best[i]!), along: others.map((i) => along[i]!) },
     cards, rule: told_ ? { ...rule(sizes, opener, mana.source, told_), best: policy(sizes.map((h, i) => ({ size: h.size, count: h.count, values: told_[i]!.map((x) => [x]) }))).value[0]!, average: told_[0]!.reduce((x, y) => x + y, 0) / n } : null,
     tree, pairs, roles: parts ? { names: roles, matrix: first.map((o) => meets.map((r) => r.map((c) => (c[3]! > 30 ? c[o]! / c[3]! : null)))) } : null,

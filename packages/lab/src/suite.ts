@@ -1,4 +1,5 @@
 import type { Field } from './prepare.js';
+import { report } from './report.js';
 import { Referee, readLines, type Line } from './referee.js';
 import { NativeSolver, type Hands, type PlayedAsked, type PlayedHand, type PlayedOn } from './native.js';
 import type { Setup } from './setup.js';
@@ -65,8 +66,8 @@ export function idleSlots(runs: Runs): [number, number] {
   return [first, idle.find(({ i, s }) => i !== first && s.types === 2)?.i ?? idle.find(({ i }) => i !== first)!.i];
 }
 
-export type Job = 'base' | 'long' | 'longer' | 'strength' | 'parts' | 'plans' | 'pods' | 'games' | 'referee' | 'odd' | 'pairs' | 'podsizes' | 'podcards' | 'threats' | 'swaps' | 'newtables' | 'checks' | 'slots' | 'dealt' | 'sure';
-export const JOBS: readonly Job[] = ['base', 'plans', 'strength', 'pods', 'long', 'parts', 'games', 'referee', 'odd', 'podcards', 'threats', 'swaps', 'newtables', 'longer', 'pairs', 'podsizes', 'checks', 'slots', 'dealt', 'sure'];
+export type Job = 'base' | 'long' | 'longer' | 'strength' | 'parts' | 'plans' | 'pods' | 'games' | 'referee' | 'odd' | 'pairs' | 'podsizes' | 'podcards' | 'threats' | 'swaps' | 'newtables' | 'checks' | 'slots' | 'dealt' | 'sure' | 'examples';
+export const JOBS: readonly Job[] = ['base', 'plans', 'strength', 'pods', 'long', 'parts', 'games', 'referee', 'odd', 'podcards', 'threats', 'swaps', 'newtables', 'longer', 'pairs', 'podsizes', 'checks', 'slots', 'dealt', 'sure', 'examples'];
 
 export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) => void = () => undefined): Promise<void> {
   const { study, pods } = runs.setup;
@@ -159,6 +160,14 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
           out.counted.push(mean(thought)); out.played.push(mean((i) => won[i]!)); out.error.push(Math.sqrt((mean((i) => off(i) ** 2) - mean(off) ** 2) / count));
         }
         return out;
+      });
+      return;
+    case 'examples':
+      // The hands an example of each sort is chosen from, over every first draw: what is said of one is what comes of it.
+      await runs.make('examples', async (): Promise<Known> => {
+        const asked = weighed(study), solver = runs.solver(study.main, asked, -1, LEVEL), cards = report(runs, 14).examples.map((e) => e.cards), values: number[][] = [];
+        for (let i = 0; i < cards.length; i += 2) values.push(...(await Promise.all(cards.slice(i, i + 2).map((hand) => solver.value(hand)))));
+        return { ids: asked.map((q) => q.id), cards, kept: [], values };
       });
       return;
     case 'sure':
