@@ -25,7 +25,7 @@ const dealtOut = (d: Dealing): string => {
 /** Hands counted again with many times the samples. */
 const sureOut = (s: Sure): string => {
   const told = (v: number[]): string => list(v.map((x) => pct(x, 1)));
-  return `Which play is best is judged by a few samples of what may come. That can make a hand look better than it is, or miss its best play, so each number is the middle of a count that errs one way and one that errs the other. ${s.n.toLocaleString('en')} random sevens counted again with many times the samples come to ${told(s.worth)} (through none, one and two answers; give or take ${(100 * Math.max(...s.apart)).toFixed(1)} percentage points). Counted as here, they come to ${told(s.counted)}.`;
+  return `Which play is best is judged by a few samples of what may come. That can make a hand look better than it is, or miss its best play, so a chance of a win is told as the middle of two counts, one that errs each way. ${s.n.toLocaleString('en')} random sevens counted again with many times the samples come to ${told(s.worth)} (through none, one and two answers; give or take ${(100 * Math.max(...s.apart)).toFixed(1)} percentage points). Counted as here, they come to ${told(s.counted)}.`;
 };
 /** A strength, as it is said: of a hundred. */
 const hundred = (x: number): string => (100 * x).toFixed(0);

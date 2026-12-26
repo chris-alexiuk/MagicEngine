@@ -85,7 +85,9 @@ export class Referee {
     const goal = this.model.goals[rest[rest.length - 1]?.goal ?? 0];
     // (The star too, if the line puts him onto the battlefield from the hand, or back into the library with Brainstorm.)
     const star = this.model.sheets.some((s) => s.goal === goal && s.kind === 'show') || rest.some((m) => m.chance === 'loot' && this.model.sheets[m.a]!.dest === 1);
-    return new Set([...(star ? [this.model.study.star] : []), ...rest.flatMap((m) => (['recast', 'end', 'led', 'chain'].includes(m.op) ? (m.op === 'chain' ? [m.a] : []) : [m.a, m.b])).map((c) => this.name(c)), ...this.model.protections.filter((_, k) => set >>> k & 1)]);
+    // (And a card that goes to Gamble: it was in the hand for that.)
+    const used = rest.flatMap((m) => [...(m.op === 'chain' ? [m.a] : ['recast', 'end', 'led'].includes(m.op) ? [] : [m.a, m.b]), ...(m.chance === 'discard' ? m.drew : [])]);
+    return new Set([...(star ? [this.model.study.star] : []), ...used.map((c) => this.name(c)), ...this.model.protections.filter((_, k) => set >>> k & 1)]);
   }
 
   /** `most`: ways tried before it gives up; `seconds`: or time gone by. */
@@ -209,10 +211,11 @@ export class Referee {
     for (const m of this.moves.slice(i)) {
       if (m !== this.moves[i]) {
         if (['land', 'cast', 'trick', 'daze', 'chain', 'upkeep', 'goal'].includes(m.op) && !(m.op === 'goal' && here.has(this.name(m.a)))) want(m.a);
-        if (['cast', 'trick', 'daze'].includes(m.op) && m.b < 200 && this.sheet(m.a) !== 'beseech') want(m.b); // (Beseech the Mirror finds its card in the library)
+        if (['cast', 'trick', 'daze'].includes(m.op) && m.b < 200 && this.sheet(m.a) !== 'beseech' && m.chance !== 'discard') want(m.b); // (Beseech the Mirror finds its card in the library, and so does Gamble)
+        if (m.chance === 'discard' && m.drew[0] !== undefined && m.drew[0] !== m.b) want(m.drew[0]); // (what goes to Gamble was in the hand)
         this.model.protections.forEach((p, k) => { if (m.set >>> k & 1 && m.goal >= 0) want(this.model.study.main.indexOf(p)); });
       }
-      for (const d of m.drew) drawn.add(this.name(d));
+      if (m.chance !== 'discard') for (const d of m.drew) drawn.add(this.name(d));
     }
     return out;
   }
