@@ -6,6 +6,7 @@
  *   solver CONFIG games   FIRST COUNT OBJECTIVE SEAT PCRE FORCE SALT     games played out, move by move
  *   solver CONFIG played  FIRST COUNT OBJECTIVE SEAT PCRE                the same, only what came of each (and begun with Gemstone Caverns if it's there)
  *   solver CONFIG on      FILE OBJECTIVE FIRST SEAT PCRE TIMES LAST      hands of a file played on to turn LAST, each with TIMES libraries (playOn)
+ *   solver CONFIG race    FILE OBJECTIVE FIRST SEAT PCRE TIMES LAST      the same against opponents who go for it too (raid): won and lost by turn, attempts faced and stopped, with which cards
  *   solver CONFIG online  FILE OBJECTIVE FIRST SEAT PCRE TIMES LAST      the same, those that came off told move by move, as games are
  *   solver CONFIG value   CARD CARD …                                    what these places of the deck are worth as a hand (every first draw)
  *
@@ -93,9 +94,9 @@ int main(int argc, char **argv) {
       }
       Set z = {{0, 0}}; ASIDE = z;
     }
-  } else if (what[0] == 'o') {
+  } else if (what[0] == 'o' || what[0] == 'r') {
     /* a line of the file: the hand's number, how many cards are kept and which, how many are on the bottom and which */
-    int obj = a[1], begin = a[2], seat = a[3], pcre = a[4], times = a[5], last = a[6], i, n, c, tell = what[2] == 'l';
+    int obj = a[1], begin = a[2], seat = a[3], pcre = a[4], times = a[5], last = a[6], i, n, c, tell = what[2] == 'l', race = what[0] == 'r';
     ONCE = tell;
     FILE *h = fopen(argv[3], "r");
     if (!h) return 2;
@@ -117,6 +118,8 @@ int main(int argc, char **argv) {
         BOTTOM = under;
         TU = 0; nLater = 0; WAY.n = 0; NEST = 0; DEEP = 0; nRacer = nRun = 0; spent_out = 0;
         orders(seed);
+        if (!race) RAIDS = 0; else if (!NRAID) return 3;
+        else RAID = (i * times + r) % NRAID;
         draw(&s, deck[0]);
         float won = playOn(s, deck + 1, left - 1, obj, begin, seed, last);
         if (tell) {
@@ -129,7 +132,8 @@ int main(int argc, char **argv) {
           continue;
         }
         for (int t = 1; t < TURNS; t++) printf(" %.4f", (double)ON[t]);
-        printf(" %d %d %d %d", ONFED, deck[0], deck[1], deck[2]);
+        if (race) { for (int t = 0; t < TURNS; t++) printf(" %.4f", (double)LOST[t]); printf(" %d %d %u", FACED, HELD, USED); }
+        else printf(" %d %d %d %d", ONFED, deck[0], deck[1], deck[2]);
         over += spent_out;
       }
       if (!tell) printf("\n");

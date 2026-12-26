@@ -258,7 +258,8 @@
     "The price: what goes out is mostly answers for other players’ turns.",
     "Never cut here: the cards that close the game (Underworld Breach, Brain Freeze, Lion’s Eye Diamond, Aetherflux Reservoir, Borne Upon a Wind, Burnt Offering, Final Fortune, Praetor’s Grasp) and the other plans (Necropotence, Rhystic Study, Mystic Remora).",
     "Necrodominance leaves you with five cards at most, and exiles what would go to your graveyard: no Underworld Breach while it is out.",
-    "Never brought in: Scheming Symmetry would rank among the best, but an opponent tutors too; Windfall, Timetwister and Wheel of Fortune fill three other hands."
+    "Never brought in: Scheming Symmetry would rank among the best, but an opponent tutors too; Windfall, Timetwister and Wheel of Fortune fill three other hands.",
+    "Against opponents who go for it too, two swaps are enough, with Mental Misstep and Mindbreak Trap kept: see “When they go for it too”."
   ],
   "tips": [
     "Vampiric Tutor or Imperial Seal, Demonic Tutor or Diabolic Intent, and two lands that make black: that is Necropotence on turn two, every time. The first tutor finds Lion’s Eye Diamond, and you crack it for black in response to the second. Nothing is left to protect it.",
@@ -273,5 +274,80 @@
   ],
   "checks": [
     "Each shortcut the search takes was switched off in turn, to see that it throws no line away."
-  ]
+  ],
+  "race": {
+    "lists": [
+      {
+        "id": "pair",
+        "label": "Two swaps",
+        "out": [
+          "Deadly Rollick",
+          "Firestorm"
+        ],
+        "into": [
+          "Necrodominance",
+          "Ad Nauseam"
+        ]
+      },
+      {
+        "id": "four",
+        "label": "Four swaps",
+        "from": "one-4",
+        "ways": true
+      },
+      {
+        "id": "fourkept",
+        "label": "Four, Misstep and Trap kept",
+        "out": [
+          "Deadly Rollick",
+          "Firestorm",
+          "Chain of Vapor",
+          "Agatha's Soul Cauldron"
+        ],
+        "into": [
+          "Necrodominance",
+          "Seething Song",
+          "Grim Monolith",
+          "Ad Nauseam"
+        ],
+        "ways": true
+      },
+      {
+        "id": "thirteen",
+        "label": "Thirteen swaps",
+        "from": "one"
+      },
+      {
+        "id": "thirteenkept",
+        "label": "Thirteen, both kept",
+        "from": "one",
+        "out": [
+          "Pyretic Ritual",
+          "Grim Tutor"
+        ],
+        "into": [
+          "Mental Misstep",
+          "Mindbreak Trap"
+        ]
+      }
+    ],
+    "cards": [
+      "Mental Misstep",
+      "Mindbreak Trap",
+      "Necrodominance",
+      "Grim Monolith",
+      "Force of Negation",
+      "Swan Song",
+      "Chain of Vapor",
+      "Agatha's Soul Cauldron",
+      "Seething Song",
+      "Ad Nauseam",
+      "Deadly Rollick",
+      "Force of Will"
+    ],
+    "notes": [
+      "Two swaps do as well as four here, or better: Necrodominance and Ad Nauseam bring nearly all of the gain, and Mental Misstep in the opener is worth more than Grim Monolith or Seething Song. Mental Misstep also shields your own one-mana rituals and tutors from theirs; Mindbreak Trap is at its best against turbo.",
+      "Necrodominance leaves you with five cards at most and no Underworld Breach while it is out; here it counts as a win once it resolves, like Necropotence."
+    ]
+  }
 }

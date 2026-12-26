@@ -306,6 +306,22 @@ td { border-top: 1px solid var(--line); padding: 8px 0 8px 10px; text-align: rig
     </div>
   </section>
 
+  <section aria-labelledby="race-h">
+    <div class="head">
+    <h2 id="race-h">When they go for it too</h2>
+    <p id="race-say"></p>
+    </div>
+    <div>
+    <div class="scroll"><table id="race" class="tight race"></table></div>
+    <div id="race-lines"></div>
+    <div id="race-cards" hidden>
+      <h3 style="margin-top:20px">What a card does for that</h3>
+      <p class="small soft">In your opening hand, against a card that does nothing, in games of a hundred. No mulligans.</p>
+      <div class="scroll"><table id="race-by" class="tight"></table></div>
+    </div>
+    </div>
+  </section>
+
   <section aria-labelledby="keeps-h">
     <div class="head">
     <h2 id="keeps-h">How good is a {{slow}} keep?</h2>
@@ -542,6 +558,20 @@ if (!D.pods) without('heat'); else {
   const names = D.pods.rows.map((r) => r.short);
   const top = D.pods.protections.slice(0, 14);
   $('prot').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'Card' }), ...names.map((n) => el('th', { textContent: n })))), el('tbody', {}, ...top.map((p) => el('tr', {}, el('td', { textContent: p.name + (p.in ? '' : ' *') }), ...p.gain.map((g) => el('td', { class: 'num', textContent: pp(g) }))))));
+}
+
+/* the lists against others who go for it too */
+if (!D.race) without('race'); else {
+  const R = D.race;
+  $('race-say').textContent = R.say;
+  $('race').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'Table' }), ...R.lists.map((l) => el('th', { textContent: l.label })))),
+    el('tbody', {}, ...R.rows.map((r) => el('tr', {}, el('td', { textContent: r.name }), ...r.at.map((x, i) => el('td', { class: 'num' }, el('b', { textContent: of100(x.won) }), ...(i ? [el('span', { class: 'small soft', textContent: ` ${pp(x.gain)}` })] : [])))))));
+  $('race-lines').append(...R.lines.map((t) => el('p', { class: 'small soft', style: 'margin-top:10px', textContent: t })));
+  if (R.cards.length) {
+    $('race-cards').hidden = false;
+    $('race-by').append(el('thead', {}, el('tr', {}, el('th', { textContent: 'Card' }), ...R.names.map((n) => el('th', { textContent: n })), el('th', { textContent: 'Average' }))),
+      el('tbody', {}, ...R.cards.map((c) => el('tr', {}, el('td', { textContent: c.name }), ...c.by.map((g) => el('td', { class: 'num', textContent: pp(g) })), el('td', { class: 'num' }, el('b', { textContent: pp(c.all) }), el('span', { class: 'small soft', textContent: ` ±${(100 * c.error).toFixed(1)}` }))))));
+  }
 }
 
 /* how strong hands are, table by table, and how that turns on how fast the others are */

@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs';
 import { alongside, policyFair, policyGiven, weights } from './analysis.js';
 import type { Families } from './families.js';
 import { CHANCES, OPS } from './referee.js';
+import { listed, RACED, WAYS, type RacedList } from './race.js';
 import { report, roleOf, type Report } from './report.js';
 import { plain, type Mean, type Runs } from './run.js';
 import { total } from './sheets.js';
 import { STILLS, pace, partsOf, worth } from './strength.js';
-import { LEVEL } from './study.js';
+import { BLANK, LEVEL } from './study.js';
 import { LAST, listsOf, missing, weighed, type Dealing, type Known, type Long, type Odd, type Refereed, type Sure, type Swap, type Threat } from './suite.js';
 
 /** The page of a study: the report, the solver as WebAssembly to try hands with, and what there is to say about it. */
@@ -45,7 +46,7 @@ export function page(runs: Runs, here: string): string {
     ...r, me: short(study.commanders[0]!), him: short(study.star), free: !total(setup.all.commanders[0]!.cost), slow: study.slow ?? null, last: NUMBER[LAST],
     // (Runs that weren't made leave their part of the page out.)
     swaps: ['one', 'two'].every((id) => runs.has(`swaps/${id}-size4`)) ? { one: swapOf(runs, 'one', r), two: swapOf(runs, 'two', r) } : null,
-    pods: runs.has('pods4-3') && runs.has('podcards/0') ? podsOf(runs) : null, keeps, plans: { rows: plansOf(runs, r) },
+    pods: runs.has('pods4-3') && runs.has('podcards/0') ? podsOf(runs) : null, race: runs.has('race/now/field') ? raceOf(runs) : null, keeps, plans: { rows: plansOf(runs, r) },
     text: { ...texts(runs, r), draws: keeps && study.slow ? drawn(keeps.rows, study.slow) : null },
     odd: runs.has('odd') ? runs.read<Odd[]>('odd').map((x) => ({ kind: x.kind, share: x.share, worth: x.worth, hand: x.hand, layers: x.layers, with: x.with, without: x.without, first: study.main.indexOf(x.first), steps: x.moves.map((m) => [OPS.indexOf(m.op), m.a, m.b, m.c, m.goal, m.set, CHANCES.indexOf(m.chance), m.drew]) })) : [],
     solver: {
@@ -125,6 +126,32 @@ function podsOf(runs: Runs) {
   for (let i = 0; runs.has(`podcards/${i}`); i++) { const c = runs.read<Mean & { card: string }>(`podcards/${i}`); protections.push({ name: c.card, in: study.main.includes(c.card), gain: c.mean }); }
   protections.sort((a, b) => b.gain[0]! - a.gain[0]!);
   return { rows, protections, kinds, threats: runs.has('threats') ? runs.read<Threat[]>('threats').filter((t) => t.cost > 2 * t.error).slice(0, 8) : [] };
+}
+
+/** The lists against opponents who go for it too (race.ts): how often each wins first, and what single cards do for that. */
+function raceOf(runs: Runs) {
+  const { study } = runs.setup, lists = listed(runs).filter((l) => runs.has(`race/${l.name}/field`));
+  const avg = (x: readonly number[]): number => x.reduce((a, b) => a + b, 0) / Math.max(1, x.length), games = (name: string, pod: string, as = ''): RacedList['games'] => runs.read<RacedList>(`race/${name}/${pod}${as}`).games;
+  const against = (name: string, pod: string, as = ''): { won: number; gain: number; error: number } => { const a = games(name, pod, as), b = games('now', pod, as), d = a.map((g, i) => g.won - b[i]!.won), m = avg(d); return { won: avg(b.map((g) => g.won)) + m, gain: m, error: Math.sqrt(avg(d.map((x) => (x - m) ** 2)) / d.length) }; };
+  const pods = runs.setup.pods.filter((p) => lists.every((l) => runs.has(`race/${l.name}/${p.name}`)));
+  const file = (card: string, pod: string): string => `race/cards/${(card === BLANK ? 'none' : card).replace(/[^A-Za-z]+/g, '-')}/${pod}`, alone = (study.race?.cards ?? []).filter((c) => RACED.every((p) => runs.has(file(c, p))));
+  const card = (name: string): { name: string; by: number[]; all: number; error: number } => {
+    const by = RACED.map((p) => { const none = runs.read<{ won: number[] }>(file(BLANK, p)).won; return runs.read<{ won: number[] }>(file(name, p)).won.flatMap((w, i) => (w >= 0 && none[i]! >= 0 ? [w - none[i]!] : [])); }), all = by.flat(), m = avg(all);
+    return { name, by: by.map(avg), all: m, error: Math.sqrt(avg(all.map((x) => (x - m) ** 2)) / all.length) };
+  };
+  const now = pods.map((p) => games('now', p.name)), through = runs.setup.pods.map((p) => [0, 1, 2, 3].map((s) => runs.setup.race(p.name, s).tries)).flat(), total = (f: (t: (typeof through)[number]) => number[]): number => through.reduce((n, t) => n + avg(f(t)), 0), mirror = pods.some((p) => p.name === 'mirror') ? avg(games('now', 'mirror').map((g) => g.won)) : null;
+  return {
+    lists: lists.map((l) => ({ label: l.label, out: l.out, into: l.into })), names: RACED.map((p) => SHORT[p] ?? p),
+    rows: pods.map((p) => ({ name: NAME[p.name] ?? p.name, at: lists.map((l) => against(l.name, p.name)), seats: [0, 1, 2, 3].map((s) => avg(games('now', p.name).filter((g) => g.seat === s).map((g) => g.won))) })),
+    cards: alone.map(card).sort((a, b) => b.all - a.all),
+    say: 'Here the others go for it too. Each plays a real list: lands, mana, a tutor for what is missing, and as soon as it has the cards and the mana for one of its own ways to win, it goes, with whatever it holds to protect it. The other two answer with what they have. What gets past them is yours to stop with the cards you still hold, or the game is over. They can use Mental Misstep on your rituals and tutors, too.',
+    lines: [
+      `Of a hundred games, so many are won first by you, over all four seats and with mulligans. In small print: the change from the list as it is, in games of a hundred.`,
+      `Of what the others try, ${pct(total((t) => t.through) / total((t) => t.tried))} gets past the other two. You face ${avg(now.flat().map((g) => g.faced)).toFixed(1)} of those in a game and stop ${pct(avg(now.flat().map((g) => g.held)) / avg(now.flat().map((g) => g.faced)))} of them.${mirror === null ? '' : ` Against three copies of itself the list wins ${pct(mirror)}; a fair table would come to a little under 25%, as some games have no winner by turn ${NUMBER[LAST]}.`}`,
+      ...WAYS.flatMap((w) => w.pods.map((p) => ({ p, some: lists.filter((l) => runs.has(`race/${l.name}/${p}${w.as}`)) })).filter((x) => x.some.length > 1).map(({ p, some }) => `${w.q.trap ? 'If Mindbreak Trap were always free' : 'If those who can answer did so three times in five'}, against ${AT[p] ?? p}: ${some.map((l) => `${l.label[0]!.toLowerCase()}${l.label.slice(1)} ${pct(against(l.name, p, w.as).won, 1)}`).join('; ')}.`)),
+      ...(study.race?.notes ?? []),
+    ],
+  };
 }
 
 /** How strong hands are, table by table: a win, a hand kept for the slow plan, and the next hand (strength.ts). */
@@ -234,7 +261,7 @@ rule: r.rule && `For the second seven ${r.rule.keep[1]}, for six cards ${r.rule.
         'Every hand was judged on eight first draws. A mulligan decided by a few draws is too kind to hands those draws happen to suit; that was measured, by judging on four and counting on the other four, and taken off.',
       ] },
       { title: 'What it leaves out', points: [
-        `Lines with Underworld Breach or Praetor’s Grasp, and what opponents do on their own turns: hate they play is counted, a win of theirs is not${slow ? `, nor one that you stop. ${slow} is counted for the cards it draws, not for the mana the others pay` : ''}.`,
+        `Lines with Underworld Breach or Praetor’s Grasp, and what opponents do on their own turns: hate they play is counted, a win of theirs is not${slow ? `, nor one that you stop${runs.has('race/now/field') ? ' (but for the section about that)' : ''}. ${slow} is counted for the cards it draws, not for the mana the others pay` : ''}.`,
         `Opponents are dealt from ${runs.setup.field.length} lists of the last year. They keep hands with two to five sources of mana, and leave mana open for an answer half the time.${held}`,
         `Jeska’s Will counts six cards in the fullest hand${runs.has('jeska4') ? ` (with four, a win would be ${lose('jeska4', 1)} percentage points less likely through one answer)` : ''}. If all the hands were dealt again, the odds would move by about half a percentage point, and a card’s score by about half a point.`,
         ...(runs.setup.study.leaves ?? []),

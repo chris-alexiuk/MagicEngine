@@ -38,6 +38,8 @@ export interface Study {
   leaves?: string[];
   /** Lines worth telling besides those that turn on answering or bouncing one's own cards. */
   tips?: string[];
+  /** Lists to be raced against opponents who go for it too (race.ts), besides the one as it is: from it or from a package of `swaps` (by its file), with these cards out and in; and cards to be raced by themselves. */
+  race?: { lists: { id: string; label: string; from?: string; out?: string[]; into?: string[]; /** With the others some other way, too (WAYS). */ ways?: true }[]; cards: string[]; notes?: string[] };
 }
 
 export interface Backup {
@@ -92,6 +94,9 @@ export const SURE: Settings = { ...FINE, samples: { ...FINE.samples, draw: 46, e
 /** For games that go on: each turn is searched anew, so not as far. */
 export const LONG: Settings = { ...SETTINGS, samples: { ...SETTINGS.samples, draw: 6, exile: 6, wheel: 6 }, soft: 50_000, budget: 750_000 };
 
+/** For whole lists raced against others: thousands of games, and only what sets one list apart from another matters. */
+export const LIGHT: Settings = { ...LONG, samples: { ...LONG.samples, draw: 3, exile: 3, wheel: 3, necro: 2 }, soft: 8_000, budget: 100_000 };
+
 /** For each goal and each protection, whether it is a full answer on its own (the matrix the engine makes: pods.ts). */
 export type Covers = (goal: string, protection: string) => boolean;
 
@@ -106,6 +111,12 @@ export type Lands = readonly (readonly (readonly number[])[])[];
 /** What opponents' spells bring a card like Rhystic Study or Mystic Remora between one turn of yours and the next: by turn (from 1), so many cards in each of CASES cases, from few to many. */
 export type Feeds = (feed: Feed) => readonly (readonly number[])[];
 export const CASES = 6, TURNS = 7;
+
+/** A game in which the others go for it too (rivals.ts): what they get through each other, script by script; which cards could stop it, how each is paid for on another's turn (WAYS), and how much one would rather keep every card. */
+export interface Race { scripts: readonly (readonly (readonly { alone: number; any: number; need: number; storm: boolean }[])[])[]; stops: ReadonlyMap<string, { id: number; ways: number }>; keep: (sheet: Sheet) => number }
+/** For nothing once an opponent has cast three spells; the others as in PROTECT. (solver.c: W_STORM) */
+export const STORM = 64;
+const MAXRAID = 4;
 
 /** A card that does nothing at all: what a slot is worth is measured against it. */
 export const BLANK = 'nothing';
@@ -211,7 +222,7 @@ export class Model {
   }
 
   /** The numbers the solver reads (load() in solver.c). */
-  config(covers: Covers, tables: Tables = { entries: [] }, lands?: Lands, /** From each seat. */ feeds?: readonly Feeds[]): Int32Array {
+  config(covers: Covers, tables: Tables = { entries: [] }, lands?: Lands, /** From each seat. */ feeds?: readonly Feeds[], race?: Race): Int32Array {
     if (this.objectives.length > 16) throw new Error('sixteen questions at once is all the solver has room for');
     const set = this.settings;
     const out: number[] = [];
@@ -244,6 +255,9 @@ export class Model {
       row[28] = this.cls[i]!;
       row[29] = s.sub; row[30] = s.seek; row[31] = s.trick; row[32] = this.gain(s); row[33] = s.useful ? 1 : 0; row[34] = s.blue ? 1 : 0; row[36] = s.feed ? this.feeds.findIndex((f) => f.creatures === s.feed!.creatures && f.tax === s.feed!.tax) + 1 : 0;
       row[35] = this.found(s);
+      const stop = race?.stops.get(s.name);
+      if (stop) { row[37] = stop.id + 1; row[38] = stop.ways; }
+      if (race) row[39] = Math.max(0, Math.min(255, Math.round(race.keep(s))));
       out.push(...row);
     });
     const entries: number[] = [];
@@ -253,8 +267,13 @@ export class Model {
       for (const a of e.answers) answers.push(a.length, ...a);
     }
     out.push(tables.entries.length);
-    const all = new Int32Array(out.length + entries.length + answers.length);
+    const at = out.length + entries.length + answers.length, each = 1 + 3 * MAXRAID;
+    const all = new Int32Array(at + (race ? 1 + race.scripts.length * TURNS * each : 0));
     all.set(out); all.set(entries, out.length); all.set(answers, out.length + entries.length);
+    if (race) {
+      all[25] = at; all[26] = 1; all[at] = race.scripts.length;
+      race.scripts.forEach((s, i) => { for (let t = 0; t < TURNS; t++) { const from = at + 1 + (i * TURNS + t) * each, these = (s[t] ?? []).slice(0, MAXRAID); all[from] = these.length; these.forEach((r, k) => all.set([r.alone | 0, r.any | 0, r.need | (r.storm ? 256 : 0)], from + 1 + 3 * k)); } });
+    }
     return all;
   }
 

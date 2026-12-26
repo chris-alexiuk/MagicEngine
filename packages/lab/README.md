@@ -18,6 +18,8 @@ report knows a few more by name, to say things about them.
 | Judge | `src/judge.ts`, `survey.ts` | Asks the engine: which of the field's cards stop which key spell, which protection beats which answer, what an unread spell does to the star. Kept in `studies/NAME.survey.json`. |
 | Solver | `solver/solver.c` | Expectimax over the first turns of a hand: the player's choices are searched, the library's are averaged, nobody peeks. C, for the long runs and as WebAssembly. |
 | Pods | `src/pods.ts` | Opponents dealt from real lists (`packages/sim/decks/cedh-2026.json`), with the turns their seat has given them: what they could answer with, how they'd pay, and how many spells they cast into a Rhystic Study. |
+| Rivals | `src/rivals.ts` | Opponents who go for it too: what their decks win with (`studies/cedh-2026.plays.json`), when they can, what they hold to protect it, and what of it gets past the other two. |
+| Race | `src/race.ts` | Whole lists, mulliganed and played on against those: how often each wins first, and what one card does for that. |
 | Referee | `src/referee.ts` | Plays the solver's lines again in the engine, card by card, each protection against an answer it is meant to beat: lines of two turns, and longer games up to the first attempt. |
 | Runs | `src/run.ts`, `setup.ts`, `suite.ts` | The questions of a study, resumable, the same hands for every list so that swaps are compared fairly. |
 | Report | `src/analysis.ts`, `scores.ts`, `strength.ts`, `families.ts`, `report.ts` | Mulligans played as well as can be, three scores for each card, hands sorted into wins, keeps and mulligans, pairs, the lines sorted into a tree. |
@@ -52,6 +54,25 @@ next one, against what the table can answer with by then. Rhystic Study and Myst
 with mana it has to spare. If a win is stopped, the game goes on without the key spell and what was cast for it. That takes too long
 to do for any hand on the page, so `src/strength.ts` tells a hand's strength from what it can do by turn two and from what its cards
 bring besides, fitted to the thousands that were played on.
+
+## When the others go for it too
+
+The odds and the strength of a hand ask how fast the deck is; a card that stops *others* does nothing there. The job `race` counts it.
+Three opponents from real lists play their turns (`src/rivals.ts`): lands, mana, their commander, a tutor for what is missing. As
+soon as one has the cards and the mana for a play of its deck, it goes off, with whatever it holds to protect it. The two others
+answer with what they have. What gets past them has to be stopped with what I still hold (`raid` in `solver.c`), each card paid for as
+it can be on somebody else's turn — Force of Negation for a blue card, Mindbreak Trap for nothing once they have cast three spells,
+Mental Misstep on a one-mana ritual, tutor or guard that the attempt rests on — or the game is over. If I stop it, those cards are
+gone and the game goes on. Opponents use a Mental Misstep on my one-mana spells as well (half of the time that somebody holds one).
+
+- `studies/cedh-2026.plays.json` says what each deck of the field wins with, two dozen plays in all. It is written by
+  hand; the slower decks have many more ways than are listed. What stops each key spell, and which guard beats that, is the engine's
+  answer (`studies/cedh-2026.survey.json`, made by `survey()`).
+- How to see that the others are neither too slow nor too fast: in the mirror, a deck should win about as often as each of the
+  three copies of it that this makes play. Sam Black's list wins 23% of those games, the three others 22% each.
+- A race says which list wins more often, not how often a player would win: a win is the star or a plan as good as it, as
+  everywhere here; deals, politics, attacks and what a Necropotence has yet to do aren't in it.
+- A study names the lists to be raced (`race` in `studies/NAME.json`).
 
 ## What a card is worth
 
@@ -115,6 +136,7 @@ pnpm --filter @mtg/lab test                 # sheets, judge, solver, and lines r
 ## What it can't do yet
 
 - Decks of four or five colours (`NCOL` in `solver/solver.c`), a commander as the star, two cards together as the goal.
-- Opponents answer the key spell, not what leads up to it, and don't win first.
+- In the odds, opponents answer the key spell, not what leads up to it, and don't win first (the race is for that).
+- In the race, opponents who hold an answer don't choose what to spend it on, and what they spend on each other isn't missing when it is my turn.
 - After turn two only samples: the search is too big to look three turns ahead at once.
 - Some cards aren't read, though they'd do something early: Demonic Consultation, Intuition, Birgi, High Tide and Bubbling Muck.

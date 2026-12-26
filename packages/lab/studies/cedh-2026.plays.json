@@ -1,0 +1,392 @@
+{
+ "about": "How the decks of the field go for it: what each play needs (one of a list, where there is a choice), and the spell that has to resolve. `key`: the spell whose answers are looked up (cedh-2026.survey.json or the study's own); `ability`: nothing to counter, only the creature to be got rid of. A play is told only of what its cards say together; the slower decks have many more ways than are listed, so theirs is their commander at work with the mana for it.",
+ "plays": [
+  {
+   "name": "Necropotence",
+   "needs": [
+    [
+     "Necropotence",
+     "Necrodominance"
+    ]
+   ],
+   "key": "Necropotence"
+  },
+  {
+   "name": "Ad Nauseam",
+   "needs": [
+    "Ad Nauseam"
+   ],
+   "key": "Ad Nauseam"
+  },
+  {
+   "name": "Thassa's Oracle",
+   "needs": [
+    "Thassa's Oracle",
+    [
+     "Demonic Consultation",
+     "Tainted Pact"
+    ]
+   ],
+   "key": "Thassa's Oracle"
+  },
+  {
+   "name": "Underworld Breach",
+   "needs": [
+    "Underworld Breach",
+    "Lion's Eye Diamond",
+    [
+     "Brain Freeze",
+     "Wheel of Fortune",
+     "Windfall",
+     "Timetwister",
+     "Echo of Eons"
+    ]
+   ],
+   "paid": [
+    "Brain Freeze",
+    "Wheel of Fortune",
+    "Windfall",
+    "Timetwister",
+    "Echo of Eons"
+   ],
+   "key": "Underworld Breach",
+   "chain": true
+  },
+  {
+   "name": "Breach and Station",
+   "needs": [
+    "Underworld Breach",
+    "Grinding Station",
+    [
+     "Lotus Petal",
+     "Mox Opal",
+     "Mox Amber",
+     "Chrome Mox",
+     "Mox Diamond"
+    ]
+   ],
+   "key": "Underworld Breach",
+   "chain": true
+  },
+  {
+   "name": "Dualcaster Mage",
+   "needs": [
+    "Dualcaster Mage",
+    [
+     "Twinflame",
+     "Heat Shimmer",
+     "Molten Duplication",
+     "Electroduplicate"
+    ]
+   ],
+   "key": "Dualcaster Mage"
+  },
+  {
+   "name": "Food Chain",
+   "needs": [
+    "Food Chain",
+    "Squee, the Immortal"
+   ],
+   "key": "Food Chain",
+   "chain": true
+  },
+  {
+   "name": "Griselbrand",
+   "in": "Griselbrand",
+   "needs": [
+    [
+     "Polymorph",
+     "Transmogrify",
+     "Divergent Transformations",
+     "Reality Scramble"
+    ]
+   ],
+   "creatures": 1,
+   "key": "Polymorph"
+  },
+  {
+   "name": "Kinnan and Basalt Monolith",
+   "needs": [
+    "Kinnan, Bonder Prodigy",
+    "Basalt Monolith"
+   ],
+   "key": "Basalt Monolith"
+  },
+  {
+   "name": "Kinnan",
+   "needs": [
+    "Kinnan, Bonder Prodigy"
+   ],
+   "more": 7,
+   "bonus": true,
+   "key": "ability"
+  },
+  {
+   "name": "Sisay",
+   "needs": [
+    "Sisay, Weatherlight Captain"
+   ],
+   "more": 5,
+   "key": "ability"
+  },
+  {
+   "name": "Arcum Dagsson",
+   "needs": [
+    "Arcum Dagsson"
+   ],
+   "settled": true,
+   "key": "ability"
+  },
+  {
+   "name": "Tayam",
+   "needs": [
+    "Tayam, Luminous Enigma"
+   ],
+   "settled": true,
+   "creatures": 3,
+   "more": 3,
+   "key": "ability"
+  },
+  {
+   "name": "Magda",
+   "needs": [
+    "Magda, Brazen Outlaw"
+   ],
+   "settled": true,
+   "creatures": 3,
+   "turn": 4,
+   "key": "ability"
+  },
+  {
+   "name": "Tivit and Time Sieve",
+   "needs": [
+    "Tivit, Seller of Secrets",
+    "Time Sieve"
+   ],
+   "key": "Tivit, Seller of Secrets"
+  },
+  {
+   "name": "Tivit",
+   "needs": [
+    "Tivit, Seller of Secrets"
+   ],
+   "settled": true,
+   "turn": 5,
+   "key": "ability"
+  },
+  {
+   "name": "Etali",
+   "needs": [
+    "Etali, Primal Conqueror"
+   ],
+   "key": "Etali, Primal Conqueror"
+  },
+  {
+   "name": "Vivi and Curiosity",
+   "needs": [
+    "Vivi Ornitier",
+    [
+     "Curiosity"
+    ]
+   ],
+   "key": "Curiosity"
+  },
+  {
+   "name": "Vivi and Ophidian Eye",
+   "needs": [
+    "Vivi Ornitier",
+    [
+     "Ophidian Eye"
+    ]
+   ],
+   "key": "Food Chain"
+  },
+  {
+   "name": "Vivi and Tandem Lookout",
+   "needs": [
+    "Vivi Ornitier",
+    [
+     "Tandem Lookout"
+    ]
+   ],
+   "key": "Thassa's Oracle"
+  },
+  {
+   "name": "Ral",
+   "needs": [
+    "Ral, Monsoon Mage",
+    [
+     "Past in Flames",
+     "Underworld Breach",
+     "Mind's Desire",
+     "Wheel of Fortune",
+     "Echo of Eons",
+     "Timetwister",
+     "Windfall",
+     "Will of the Jeskai",
+     "Storm of Memories",
+     "Glimpse the Impossible",
+     "Finale of Promise",
+     "Invoke Calamity"
+    ]
+   ],
+   "in": "Grapeshot",
+   "more": 2,
+   "key": "Underworld Breach",
+   "chain": true
+  },
+  {
+   "name": "Rocco",
+   "needs": [
+    "Rocco, Cabaretti Caterer"
+   ],
+   "more": 4,
+   "key": "Etali, Primal Conqueror"
+  },
+  {
+   "name": "Thrasios",
+   "needs": [
+    "Thrasios, Triton Hero"
+   ],
+   "more": 7,
+   "turn": 4,
+   "key": "Dualcaster Mage"
+  },
+  {
+   "name": "Kenrith",
+   "needs": [
+    "Kenrith, the Returned King"
+   ],
+   "settled": true,
+   "more": 6,
+   "turn": 5,
+   "key": "ability"
+  },
+  {
+   "name": "Dack Fayden",
+   "needs": [
+    "Dack Fayden, Helping Hand"
+   ],
+   "settled": true,
+   "more": 5,
+   "turn": 5,
+   "key": "ability"
+  }
+ ],
+ "tutors": {
+  "Demonic Tutor": {
+   "finds": "any"
+  },
+  "Diabolic Intent": {
+   "finds": "any",
+   "creature": true
+  },
+  "Grim Tutor": {
+   "finds": "any"
+  },
+  "Beseech the Mirror": {
+   "finds": "any",
+   "plays": 4
+  },
+  "Wishclaw Talisman": {
+   "finds": "any",
+   "more": 1
+  },
+  "Gamble": {
+   "finds": "any"
+  },
+  "Intuition": {
+   "finds": "any"
+  },
+  "Tainted Pact": {
+   "finds": "any"
+  },
+  "Vampiric Tutor": {
+   "finds": "any",
+   "top": true
+  },
+  "Imperial Seal": {
+   "finds": "any",
+   "top": true
+  },
+  "Scheming Symmetry": {
+   "finds": "any",
+   "top": true
+  },
+  "Mystical Tutor": {
+   "finds": "instant or sorcery",
+   "top": true
+  },
+  "Solve the Equation": {
+   "finds": "instant or sorcery"
+  },
+  "Merchant Scroll": {
+   "finds": "instant"
+  },
+  "Personal Tutor": {
+   "finds": "sorcery",
+   "top": true
+  },
+  "Spellseeker": {
+   "finds": "instant or sorcery",
+   "most": 2
+  },
+  "Enlightened Tutor": {
+   "finds": "artifact or enchantment",
+   "top": true
+  },
+  "Idyllic Tutor": {
+   "finds": "enchantment"
+  },
+  "Transmute Artifact": {
+   "finds": "artifact"
+  },
+  "Whir of Invention": {
+   "finds": "artifact",
+   "most": 2
+  },
+  "Trophy Mage": {
+   "finds": "artifact",
+   "least": 3,
+   "most": 3
+  },
+  "Dizzy Spell": {
+   "finds": "any",
+   "least": 1,
+   "most": 1,
+   "cost": 3
+  },
+  "Drift of Phantasms": {
+   "finds": "any",
+   "least": 3,
+   "most": 3,
+   "cost": 3
+  },
+  "Worldly Tutor": {
+   "finds": "creature",
+   "top": true
+  },
+  "Imperial Recruiter": {
+   "finds": "creature",
+   "most": 3
+  },
+  "Eladamri's Call": {
+   "finds": "creature"
+  }
+ },
+ "hushes": [
+  "Silence",
+  "Orim's Chant",
+  "Abeyance"
+ ],
+ "taxes": {
+  "Daze": 1,
+  "Flusterstorm": 1,
+  "Spell Pierce": 2,
+  "Miscast": 3,
+  "Stubborn Denial": 1
+ },
+ "draws": {
+  "Tymna the Weaver": 1
+ }
+}

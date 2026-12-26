@@ -89,6 +89,7 @@ typedef struct {
   u8 kind, types, colors, mv;
   Cost cost;
   u8 n, mask, n2, mask2, alt, altMask, filter, dest, prot, protWays, goal, cls, sub, seek, trick, gain, useful, feeds;
+  u8 stop, stopWays, keep; /* on another's turn: which of the cards that could stop a win of theirs it is, how it is paid for then, and how much one would rather keep it */
   Cost protCost;
   u32 flags;
 } Sheet;
@@ -131,6 +132,11 @@ static u32 FULL[32];     /* for each goal, which protections are a layer for it 
 typedef struct { int off, n; float live; } Table;
 static Table TAB[NTAB][32][TURNS][2]; /* table, goal, turn, storm of three or more */
 static u32 *ANSWERS; /* n answers, then each one's beaten-by mask */
+/* MISSTEP: an answer (the highest bit of it is set) that somebody has only for a spell that costs one mana: on the way to the goal (`pad[0]`
+   of a position: there was one this turn, or in the first two), or one that protects it */
+#define MISSTEP 0x80000000u
+static int ONES;  /* whether that is looked at */
+static u32 CHEAP; /* protections that cost one mana */
 
 /* ---- a position ---------------------------------------------------------------------------------------------------- */
 enum { AWAY, SICK, READY, SPENT }; /* a commander: in the command zone, just arrived, untapped, tapped */
@@ -154,7 +160,7 @@ enum { CH_NONE, CH_DRAW, CH_LOOT, CH_EXILE, CH_WHEEL, CH_DISCARD, CH_PACT, CH_NE
 enum { M_NONE, M_LAND, M_CAST, M_GOAL, M_TRICK, M_EQUIP, M_CLAW, M_LED, M_RECAST, M_END, M_UPKEEP, M_DAZE, M_CHAIN };
 
 #define MAXPATH 40
-typedef struct { Move m[MAXPATH]; int n; } Path;
+typedef struct { Move m[MAXPATH]; int n; u8 left[NM]; } Path; /* left: mana that was over as the turn ended */
 
 static long nodes, spent_out;
 static int JESKA_MASK = 4;
@@ -411,11 +417,11 @@ static int beats(const u32 *a, int n, u32 set) {
   for (u32 m = a[worst] & set; m; m &= m - 1) if (beats(rest, k, set & ~(m & -m))) return 1;
   return 0;
 }
-static float worth(int o, int goal, int turn, int storm, u32 set) {
+static float worth(int o, int goal, int turn, int storm, u32 set, int ones) {
   const Objective *q = &O[o];
   if (!(q->goals >> goal & 1) || turn > q->last) return 0;
   if (q->table < 0) return __builtin_popcount(set & FULL[goal]) >= q->layers ? q->weight * q->still[turn] : 0;
-  u64 key = 1 + set + ((u64)goal << 32) + ((u64)turn << 38) + ((u64)(storm > 2) << 42) + ((u64)q->table << 44);
+  u64 key = 1 + set + ((u64)goal << 32) + ((u64)turn << 38) + ((u64)(storm > 2) << 42) + ((u64)(ones != 0) << 43) + ((u64)q->table << 44);
   u32 at = (u32)(mix(key) >> (64 - TVB));
   while (TV[at].key && TV[at].key != key) at = (at + 1) & ((1 << TVB) - 1);
   if (!TV[at].key) {
@@ -425,9 +431,11 @@ static float worth(int o, int goal, int turn, int storm, u32 set) {
     const u32 *p = ANSWERS + t->off;
     int good = 0;
     for (int i = 0; i < t->n; i++) {
-      u32 left[15]; int n = (int)*p++, k = 0;
-      for (int j = 0; j < n; j++) if (k < 15 && !(p[j] & set & LASTING)) left[k++] = p[j];
-      good += beats(left, k, set & ~LASTING);
+      u32 left[16], step = 0; int n = (int)*p++, k = 0;
+      for (int j = 0; j < n; j++) if (ONES && p[j] & MISSTEP) step = p[j] & set & LASTING ? 0 : p[j]; else if (k < 15 && !(p[j] & set & LASTING)) left[k++] = p[j];
+      u32 with = set & ~LASTING;
+      if (!step) good += beats(left, k, with);
+      else { left[k] = step & ~MISSTEP; good += beats(left, k + 1, with) || (!ones && beats(left, k, with & ~CHEAP)); }
       p += n;
     }
     TV[at].key = key;
@@ -446,7 +454,7 @@ static const float *most(int turn, u32 set) {
     for (int o = 0; o < NO; o++) {
       m->v[o] = 0;
       if (O[o].table < 0) continue;
-      for (int g = 1; g < 32; g++) if (O[o].goals >> g & 1) { float x = worth(o, g, turn, 0, set); if (x > m->v[o]) m->v[o] = x; }
+      for (int g = 1; g < 32; g++) if (O[o].goals >> g & 1) { float x = worth(o, g, turn, 0, set, 0); if (x > m->v[o]) m->v[o] = x; }
     }
   }
   return m->v;
@@ -667,7 +675,7 @@ static int seen(const State *s) {
   memset(k.pool, 0, NM);
   memset(&k.L, 0, sizeof k.L); memset(&k.G, 0, sizeof k.G);
   if (k.storm > 3) k.storm = 3;
-  k.pad[0] = (u8)(has(&s->L, GRIS) | has(&s->G, GRIS) << 1 | (count(&s->G) >= 7) << 2);
+  k.pad[0] = (u8)(has(&s->L, GRIS) | has(&s->G, GRIS) << 1 | (count(&s->G) >= 7) << 2 | s->pad[0] << 3);
   if (final(s)) {
     int chain = 0;
     EACH(c, s->H) if (S[c].trick == TRICK_CHAIN) chain = 1;
@@ -714,11 +722,12 @@ static void child(State *t, Move m) {
   visit(t);
   WAY.n = n;
 }
+static u8 OVERMANA[NM];
 static void later(const State *t, int what, int card, Move m) {
   if (t->lim == OVER) return;
   if (nLater >= MAXL) { spent_out = 1; return; }
   LATER[nLater].s = *t; LATER[nLater].what = (u8)what; LATER[nLater].card = (u8)card;
-  if (TU->rec >= 0) { LPATH[nLater] = WAY; if (WAY.n < MAXPATH) LPATH[nLater].m[LPATH[nLater].n++] = m; }
+  if (TU->rec >= 0) { LPATH[nLater] = WAY; memcpy(LPATH[nLater].left, OVERMANA, NM); if (WAY.n < MAXPATH) LPATH[nLater].m[LPATH[nLater].n++] = m; }
   nLater++;
 }
 
@@ -737,7 +746,7 @@ static void fightRec(const State *s, Fight *f, int i, u32 set) {
   if (i == f->n) {
     for (int o = 0; o < NO; o++) {
       if (s->fl & FL_NECRO && O[o].goals & ENDS) continue;
-      float v = f->prob * worth(o, f->goal, s->turn, s->storm, set);
+      float v = f->prob * worth(o, f->goal, s->turn, s->storm, set, s->pad[0]);
       if (v > TU->best[o]) TU->best[o] = TU->best[o + NO] = v;
       if (o == TU->rec && v > TU->recv + 1e-6f) {
         TU->recv = v; TU->goal = f->goal; TU->set = set; TU->what = CH_NONE; TU->path = WAY; TU->at = *f->at; TU->spent = *s;
@@ -923,6 +932,7 @@ static void resolve(State *t, int c, Move m) {
           State u = u0;
           del(&u.L, x);
           u.storm++;
+          if (ONES && S[x].mv == 1) u.pad[0] = 1;
           resolve(&u, x, (Move){m.op, m.a, (u8)x, m.c});
           if (full()) return;
         }
@@ -979,6 +989,7 @@ static void act(const State *s, int c) {
     if ((h->flags & F_SACCRE && !myCreatures(t)) || (h->kind == POLY && !fit(t, h->flags))) continue;
     take(t, c);
     t->storm += t->storm < 15;
+    if (ONES && h->mv == 1) t->pad[0] = 1;
     if (h->flags & F_SACCRE) sacCreature(t);
     if (h->flags & (F_IMPRINT | F_DIAMOND)) {
       Set done = {{0, 0}};
@@ -1012,7 +1023,7 @@ static void tricks(const State *s, int c) {
     pay(s, h->cost, 0, &ps);
     for (int i = 0; i < ps.n && !full(); i++) {
       State t = ps.s[i];
-      take(&t, c); add(&t.G, c); t.storm++;
+      take(&t, c); add(&t.G, c); t.storm++; if (ONES) t.pad[0] = 1;
       int daze = 0, back = 0, first = 1;
       EACH(x, t.H) if (S[x].protWays & P_ISLAND) daze = 1;
       for (int gain = 3; gain > 0; gain--) EACH(x, and(t.T, KINDS[ROCK])) {
@@ -1048,7 +1059,7 @@ static void tricks(const State *s, int c) {
     pay(s, h->trick == TRICK_DAZE ? S[j].cost : plus(h->cost, S[j].cost), 0, &ps);
     for (int i = 0; i < ps.n; i++) {
       State t = ps.s[i];
-      take(&t, c); take(&t, j); add(&t.G, c); add(&t.G, j); t.storm += 2;
+      take(&t, c); take(&t, j); add(&t.G, c); add(&t.G, j); t.storm += 2; if (ONES && (h->mv == 1 || S[j].mv == 1)) t.pad[0] = 1;
       if (h->trick == TRICK_OFFER) t.tre += 2;
       else if (h->trick == TRICK_SWAN) t.tok++;
       else { del(&t.T, island); arrive(&t, island); }
@@ -1081,6 +1092,7 @@ static void nextTurn(State *t) {
   if (t->fl & FL_EXTRA) t->fl = (t->fl & ~FL_EXTRA) | FL_LAST;
   memset(t->pool, 0, NM);
   t->art = 0; t->land = 1; t->storm = 0;
+  if (t->turn > 2) t->pad[0] = 0;
   memset(&t->E, 0, sizeof t->E);
   t->fl &= ~FL_AFAR;
   t->fed = 0;
@@ -1169,6 +1181,7 @@ static void choices(const State *s) {
   EACH(c, and(s->H, SAFEPERM)) if (s->lim != 0 && (TOT[c] || !bauble(s)) && payable(s->pool, S[c].cost)) return;
   if (!s->top) EACH(c, minus(and(s->H, KINDS[TOPS]), BLUE)) if (payable(s->pool, S[c].cost)) return;
   State t = *s;
+  if (TU->rec >= 0) { memcpy(OVERMANA, s->pool, NM); OVERMANA[ANY] = (u8)(OVERMANA[ANY] + s->tre); }
   nextTurn(&t);
   later(&t, CH_NEXT, 255, (Move){M_END, 0, 255, 0});
 }
@@ -1179,7 +1192,7 @@ static int covers(const State *a, const State *b) {
   if (a->tre < b->tre || a->tok < b->tok || a->land < b->land || a->art < b->art) return 0;
   if ((a->top != b->top && b->top) || a->lim != b->lim) return 0;
   for (int i = 0; i < 2; i++) if (a->cz[i] != b->cz[i] || a->tax[i] > b->tax[i]) return 0;
-  if (b->fed & ~a->fed) return 0;
+  if (b->fed & ~a->fed || a->pad[0] > b->pad[0]) return 0;
   for (int i = 0; i < 8 && a->worn; i += 2) if ((a->worn >> i & 3) > (b->worn >> i & 3)) return 0;
   if ((a->fl & ~FL_MANTLE) != (b->fl & ~FL_MANTLE) || (b->fl & FL_MANTLE && !(a->fl & FL_MANTLE)) || (b->imp & ~a->imp)) return 0;
   for (int i = 0; i < NM; i++) if (a->pool[i] < b->pool[i]) return 0;
@@ -1312,7 +1325,7 @@ static void upkeep(const State *t0, float *v) {
     int col = 0;
     while (col < NCOL && !S[c].cost.p[col]) col++;
     State up = t;
-    take(&up, c); add(&up.G, c); up.wild[S[c].filter]++; up.storm = 1;
+    take(&up, c); add(&up.G, c); up.wild[S[c].filter]++; up.storm = 1; if (ONES) up.pad[0] = 1;
     if (t.tre) { State u = up; u.tre--; goOn(&u, w); BETTER; }
     u8 done[MAXC] = {0};
     EACH(x, t.U) {
@@ -1831,7 +1844,7 @@ static void turnOf(const State *root, float *out, const float *floor) {
   Turn *up = TU;
   Path way = WAY;
   for (int o = 0; o < 2 * NO; o++) t.best[o] = floor ? floor[o] : 0;
-  t.salt = mix(++salts); t.from = nLater; t.log = nLog; t.rec = rec; t.recv = 0; t.goal = -1; t.path.n = 0; t.what = CH_NONE;
+  t.salt = mix(++salts); t.from = nLater; t.log = nLog; t.rec = rec; t.recv = 0; t.goal = -1; t.set = 0; t.path.n = 0; t.what = CH_NONE;
   t.until = root->lim != 255 && nodes + 30000 < BUDGET ? nodes + 30000 : BUDGET;
   if (final(root) && nodes + CLOSE < t.until) t.until = nodes + CLOSE;
   TU = &t;
@@ -2096,7 +2109,7 @@ static void newTurnTold(State *s, int obj, Told *t) {
     int col = 0;
     while (col < NCOL && !S[c].cost.p[col]) col++;
     State up = plain;
-    take(&up, c); add(&up.G, c); up.wild[S[c].filter]++; up.storm = 1;
+    take(&up, c); add(&up.G, c); up.wild[S[c].filter]++; up.storm = 1; if (ONES) up.pad[0] = 1;
     if (plain.tre) { State u = up; u.tre--; State g = u; goOn(&g, w); if (w[obj] > best + 1e-6f) best = w[obj], pick = u, pick.pad[1] = 0, t->m.a = (u8)c, t->m.b = 254; }
     EACH(x, plain.U) {
       const Sheet *h = &S[x];
@@ -2196,15 +2209,81 @@ static State failed(const Turn *t) {
   }
   return s;
 }
+/*
+ * The others go for it too (rivals.ts): between one turn of mine and the next, the attempts of theirs that got through everybody else.
+ * Each says which cards of mine stop it by themselves, which are some use, and how many of those it takes. If I can't, the game is
+ * over; if I can, the cards that are missed least are gone, and it goes on.
+ */
+#define MAXRAID 4
+enum { W_STORM = 64 /* for nothing, once they have cast three spells */ };
+static const i32 *RAIDS; /* scripts, for each turn (0: before my first): how many, and for each of up to MAXRAID: alone, any, need | storm << 8 */
+static int NRAID, RAID;  /* how many scripts; which one this game follows */
+static float LOST[TURNS]; /* the game was lost after that turn of mine, as often as it hadn't been won */
+static int FACED, HELD;   /* attempts that were mine to stop; that I did */
+static u32 USED;          /* with which cards */
+static int leastBlue(const State *s, int not, int not2) {
+  int x = -1;
+  EACH(b, and(s->H, BLUE)) if (b != not && b != not2 && (x < 0 || S[b].keep < S[x].keep)) x = b;
+  return x;
+}
+/* what it would cost to stop something with this card, in cards one would rather keep; or -1. Done, if `t` is given. */
+static int stopWith(const State *s, int c, int storm, const u8 *left, State *t) {
+  const Sheet *h = &S[c];
+  int w = h->stopWays, sum = h->keep, a = -1, b = -1, isle = -1;
+  Cost k = h->prot ? h->protCost : h->cost;
+  if (h->types & T_LAND) k = (Cost){2, {0}}, k.p[0] = 1; /* (Otawara, with a commander or two) */
+  if (w & P_FREE || (w & P_COMMANDER && (onBoard(s->cz[0]) || (NCMD > 1 && onBoard(s->cz[1])))) || (w & W_STORM && storm)) ;
+  else if (w & P_MANA && left && payable(left, k)) ;
+  else if (w & (P_PITCH1 | P_PITCH2)) {
+    if ((a = leastBlue(s, c, -1)) < 0) return -1;
+    sum += S[a].keep;
+    if (w & P_PITCH2) { if ((b = leastBlue(s, c, a)) < 0) return -1; sum += S[b].keep; }
+  } else if (w & P_ISLAND) {
+    EACH(l, and(or(s->U, s->T), ISLANDS)) isle = l;
+    if (isle < 0) return -1;
+    sum += 30;
+  } else return -1;
+  if (t) {
+    *t = *s;
+    del(&t->H, c); add(&t->G, c);
+    if (a >= 0) del(&t->H, a);
+    if (b >= 0) del(&t->H, b);
+    if (isle >= 0) { del(&t->U, isle); del(&t->T, isle); add(&t->H, isle); }
+  }
+  return sum;
+}
+static int raid(State *s, int turn, const u8 *left) {
+  if (!RAIDS) return 1;
+  const i32 *p = RAIDS + (long)RAID * TURNS * (1 + 3 * MAXRAID) + turn * (1 + 3 * MAXRAID);
+  int n = *p++;
+  for (int i = 0; i < n; i++, p += 3) {
+    u32 alone = (u32)p[0], any = (u32)p[1]; int need = p[2] & 255, storm = p[2] >> 8 & 1, best = -1, low = 1 << 20;
+    FACED++;
+    EACH(c, s->H) if (S[c].stop && alone >> (S[c].stop - 1) & 1) { int v = stopWith(s, c, storm, left, 0); if (v >= 0 && v < low) low = v, best = c; }
+    if (best >= 0) { State t; stopWith(s, best, storm, left, &t); *s = t; USED |= 1u << (S[best].stop - 1); HELD++; continue; }
+    State t = *s; u32 used = 0;
+    if (need < 2) need = 2;
+    for (; need; need--) {
+      best = -1; low = 1 << 20;
+      EACH(c, t.H) if (S[c].stop && any >> (S[c].stop - 1) & 1) { int v = stopWith(&t, c, storm, left, 0); if (v >= 0 && v < low) low = v, best = c; }
+      if (best < 0) return 0;
+      State u; stopWith(&t, best, storm, left, &u); t = u; used |= 1u << (S[best].stop - 1);
+      left = 0; /* (that mana is spent) */
+    }
+    *s = t; USED |= used; HELD++;
+  }
+  return 1;
+}
 static float playOn(State s, const u8 *order, int n, int obj, int first, u64 seed, int last) {
   int at = 0, horizon = HORIZON, lastturn = LASTTURN;
   Path how;
   nTold = 0; WEAR = !none(&WEARS); NOSTEP = O[obj].goals & ENDS;
   float w[MAXO], sum = 0, alive = 1;
   u64 dice = mix(seed ^ 0xd1ceull);
-  for (int t = 0; t < TURNS; t++) ON[t] = 0;
-  ONFED = 0;
+  for (int t = 0; t < TURNS; t++) ON[t] = LOST[t] = 0;
+  ONFED = 0; FACED = HELD = 0; USED = 0;
   HAD = or(or(s.U, s.T), s.G);
+  if (!raid(&s, 0, 0)) { LOST[0] = 1; goto over; }
   for (int steps = 0; steps < 24 && s.turn <= last; steps++) {
     HORIZON = LASTTURN = s.turn < last ? s.turn + 1 : last;
     /* (the first two turns may be played for another question: Rhystic Study rather than a win) */
@@ -2214,10 +2293,11 @@ static float playOn(State s, const u8 *order, int n, int obj, int first, u64 see
     TELL = ask; turnOf(&s, w, 0);
     Turn t = LAST;
     if (LAST.recv <= 0 && ask != obj) { TELL = obj; turnOf(&s, w, 0); t = LAST; }
+    const u8 *over = t.path.left;
     if (LAST.recv <= 0) {
       State root = s;
       if (s.turn >= last || final(&s) || !develop(&root, &s, &how)) break;
-      t.what = CH_NEXT; t.goal = -1;
+      t.what = CH_NEXT; t.goal = -1; over = how.left;
       tellPath(&how, &root);
     } else {
       tellPath(&t.path, &s);
@@ -2231,7 +2311,7 @@ static float playOn(State s, const u8 *order, int n, int obj, int first, u64 see
       if (t.goal >= 0) { /* it was the other plan: it lies there now, and the turn goes on */
         State u = t.at;
         if (!develop(&u, &s, &how)) break;
-        t.what = CH_NEXT;
+        t.what = CH_NEXT; over = how.left;
         tellPath(&how, &u);
       } else s = t.at;
     }
@@ -2244,6 +2324,7 @@ static float playOn(State s, const u8 *order, int n, int obj, int first, u64 see
       case CH_NEXT:
         if (s.fl & FL_LAST) goto over;
         downTo(&s, 7);
+        if (!raid(&s, s.turn - 1, over)) { LOST[s.turn - 1] = alive; goto over; }
         if (s.fl & FL_NECRO) { k = NECRO_N; s.lim = (u8)keeps(&s); }
         else if (s.fed) { int c = fedCards(s.fed, s.turn - 1, (int)(dice % CASES)); ONFED += c; k = 1 + c - (s.fl & FL_BACK ? 2 : 0); if (k < 0) k = 0; dice = mix(dice); s.fed = 0; s.fl &= ~FL_BACK; }
         else { forget(); nodes = 0; HORIZON = LASTTURN = s.turn < last ? s.turn + 1 : last; newTurnTold(&s, obj, told); k = s.pad[1]; s.pad[1] = 0; }
@@ -2306,7 +2387,8 @@ int load(void) {
   const i32 *p = IN;
   NC = p[0]; GRIS = p[1]; NCMD = p[2]; HORIZON = p[3]; JESKA_N = p[4]; OPPCRE = p[5]; STARTING = p[6]; NECRO_N = p[8];
   S_DRAW1 = p[12]; S_JESKA = p[13]; S_WHEEL = p[14]; S_NECRO = p[15]; S_PLACES = p[16]; BUDGET = p[17];
-  NO = p[18]; NCLS = p[19]; SOFT = p[20]; if (p[21]) PICKS = p[21]; ONEPART = p[22]; APART = p[23]; BOTH = p[24];
+  NO = p[18]; NCLS = p[19]; SOFT = p[20]; if (p[21]) PICKS = p[21]; ONEPART = p[22]; APART = p[23]; BOTH = p[24]; ONES = p[26];
+  RAIDS = 0; NRAID = 0; if (p[25]) RAIDS = IN + p[25] + 1, NRAID = IN[p[25]];
   p += 32;
   for (int s = 0; s < 4; s++) for (int t = 0; t < 2; t++) for (int c = 0; c < NCOL; c++) OPPLAND[s][t][c] = *p++;
   for (int s = 0; s < 4; s++) for (int k = 0; k < NFED; k++) for (int t = 0; t < TURNS; t++) for (int i = 0; i < CASES; i++) FED[s][k][t][i] = (u8)*p++;
@@ -2331,7 +2413,7 @@ int load(void) {
     h->cost.g = p[4]; for (int i = 0; i < NCOL; i++) h->cost.p[i] = p[5 + i];
     h->n = p[10]; h->mask = p[11]; h->n2 = p[12]; h->mask2 = p[13]; h->alt = p[14]; h->altMask = p[15]; h->flags = (u32)p[16];
     h->filter = p[17]; h->dest = p[18]; h->prot = p[19]; h->protWays = p[20]; h->protCost.g = p[21]; for (int i = 0; i < NCOL; i++) h->protCost.p[i] = p[22 + i];
-    h->goal = p[27]; h->cls = p[28]; h->sub = p[29]; h->seek = p[30]; h->trick = p[31]; h->gain = p[32]; h->useful = p[33]; h->feeds = p[36];
+    h->goal = p[27]; h->cls = p[28]; h->sub = p[29]; h->seek = p[30]; h->trick = p[31]; h->gain = p[32]; h->useful = p[33]; h->feeds = p[36]; h->stop = p[37]; h->stopWays = p[38]; h->keep = p[39];
     if (!c) MAXGAIN = 1;
     if (h->gain > MAXGAIN) MAXGAIN = h->gain;
     TOT[c] = (u8)cost(h->cost); PIPS[c] = 0;
@@ -2367,7 +2449,8 @@ int load(void) {
     if (!(h->flags & (F_IMPRINT | F_DIAMOND)) && !has(&BLUE, c) && (h->kind == ROCK || h->kind == ENGINE || h->kind == CLAW || h->kind == STAFF || h->kind == CAULDRON || (h->kind == BOARD && !(h->flags & F_BAUBLE)))) add(&SAFEPERM, c);
     for (int f = 0; f < NF; f++) if (p[35] >> f & 1) add(&FILT[f], c);
   }
-  LASTING = 0;
+  LASTING = CHEAP = 0;
+  EACH(c, PROTS) if (S[c].mv == 1) CHEAP |= 1u << (S[c].prot - 1);
   EACH(c, PROTS) if (S[c].protWays & P_BOARD) LASTING |= 1u << (S[c].prot - 1);
   memset(NBY, 0, sizeof NBY);
   for (int k = 0; k < NKINDS; k++) EACH(c, KINDS[k]) { int i = NBY[k]++; while (i && TOT[BYCOST[k][i - 1]] > TOT[c]) BYCOST[k][i] = BYCOST[k][i - 1], i--; BYCOST[k][i] = (u8)c; }

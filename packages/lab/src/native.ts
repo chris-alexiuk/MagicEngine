@@ -51,6 +51,8 @@ export interface Hands {
 /** A hand to be played on: a number for its luck, the places of the deck that are kept, and those on the bottom. */
 export interface PlayedHand { id: number; kept: readonly number[]; under: readonly number[] }
 export interface PlayedAsked { objective: number; begin?: number; seat: number; creature: number; times: number; last: number }
+/** `won`, `lost`: by turn of mine (`lost` from 0, before the first), how likely the game was over then. `faced`: attempts that were mine to stop, `held`: that I did, `used`: with which cards (bits). */
+export interface Raced { id: number; won: number[]; lost: number[]; faced: number; held: number; used: number }
 export interface PlayedOn { id: number; /** How likely the goal was reached on turn 1, 2, 3, 4. */ by: number[]; fed: number; drawn: number[] }
 
 export class NativeSolver {
@@ -150,10 +152,17 @@ export class NativeSolver {
       return Array.from({ length: v.length / (TURNS + 3) }, (_, k): PlayedOn => { const one = v.slice((TURNS + 3) * k, (TURNS + 3) * (k + 1)); return { id, by: one.slice(0, TURNS - 1), fed: one[TURNS - 1]!, drawn: one.slice(TURNS) }; });
     }));
   }
+  /** The same against opponents who go for it too (rivals.ts). */
+  async race(hands: readonly PlayedHand[], q: PlayedAsked): Promise<Raced[]> {
+    return (await this.played('race', hands, q)).flatMap((text) => text.trim().split('\n').flatMap((l) => {
+      const [id, ...v] = l.split(' ').map(Number) as [number, ...number[]], each = 2 * TURNS + 2;
+      return Array.from({ length: v.length / each }, (_, k): Raced => { const one = v.slice(each * k, each * (k + 1)); return { id, won: one.slice(0, TURNS - 1), lost: one.slice(TURNS - 1, 2 * TURNS - 1), faced: one[2 * TURNS - 1]!, held: one[2 * TURNS]!, used: one[2 * TURNS + 1]! }; });
+    }));
+  }
   /** The same games, those that come to an attempt told move by move up to it (readLines). */
   async told(hands: readonly PlayedHand[], q: PlayedAsked): Promise<string> { return (await this.played('online', hands, q)).join(''); }
 
-  private async played(how: 'on' | 'online', hands: readonly PlayedHand[], q: PlayedAsked): Promise<string[]> {
+  private async played(how: 'on' | 'online' | 'race', hands: readonly PlayedHand[], q: PlayedAsked): Promise<string[]> {
     const size = Math.max(1, Math.ceil(hands.length / (cpus().length * 6)));
     const parts = Array.from({ length: Math.ceil(hands.length / size) }, (_, i) => hands.slice(i * size, i * size + size));
     const out: string[] = new Array(parts.length);

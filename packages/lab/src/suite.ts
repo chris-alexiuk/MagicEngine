@@ -5,6 +5,7 @@ import { NativeSolver, type Hands, type PlayedAsked, type PlayedHand, type Playe
 import type { Setup } from './setup.js';
 import { difference, plain, slotValue, won, type Mean, type Runs } from './run.js';
 import { TRICK } from './sheets.js';
+import { race } from './race.js';
 import { alike } from './scores.js';
 import { BLANK, FINE, LEVEL, LONG, SETTINGS, SURE, type Model, type Objective, type Study } from './study.js';
 
@@ -66,8 +67,8 @@ export function idleSlots(runs: Runs): [number, number] {
   return [first, idle.find(({ i, s }) => i !== first && s.types === 2)?.i ?? idle.find(({ i }) => i !== first)!.i];
 }
 
-export type Job = 'base' | 'long' | 'longer' | 'strength' | 'parts' | 'plans' | 'pods' | 'games' | 'referee' | 'odd' | 'pairs' | 'podsizes' | 'podcards' | 'threats' | 'swaps' | 'newtables' | 'checks' | 'slots' | 'dealt' | 'sure' | 'examples';
-export const JOBS: readonly Job[] = ['base', 'plans', 'strength', 'pods', 'long', 'parts', 'games', 'referee', 'odd', 'podcards', 'threats', 'swaps', 'newtables', 'longer', 'pairs', 'podsizes', 'checks', 'slots', 'dealt', 'sure', 'examples'];
+export type Job = 'base' | 'long' | 'longer' | 'strength' | 'parts' | 'plans' | 'pods' | 'games' | 'referee' | 'odd' | 'pairs' | 'podsizes' | 'podcards' | 'threats' | 'swaps' | 'newtables' | 'checks' | 'slots' | 'dealt' | 'sure' | 'examples' | 'race';
+export const JOBS: readonly Job[] = ['base', 'plans', 'strength', 'pods', 'long', 'parts', 'games', 'referee', 'odd', 'podcards', 'threats', 'swaps', 'newtables', 'longer', 'pairs', 'podsizes', 'checks', 'slots', 'dealt', 'sure', 'examples', 'race'];
 
 export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) => void = () => undefined): Promise<void> {
   const { study, pods } = runs.setup;
@@ -147,6 +148,7 @@ export async function make(runs: Runs, job: Job, scale = 1, say: (text: string) 
       return;
     }
     case 'swaps': await swaps(runs, n(2500), say); return;
+    case 'race': await race(runs, n, say); return;
     case 'newtables': for (const id of ['one', 'two']) await runs.hands(`swaps/${id}-tables`, tables, { count: n(2500), size: 7, seat: 1, creature: CREATURE[1]!, main: runs.read<Swap>(`swaps/${id}`).main, settings: LEVEL }); return;
     case 'dealt':
       // Hands dealt and played out, one card after the other, against what the same hands are counted at.

@@ -31,9 +31,11 @@ interface Free {
   land?: string;
   /** The card exiled has the mana value of what is to be stopped (Disrupting Shoal). */
   same?: true;
+  /** Only on somebody else's turn (Force of Negation). */
+  away?: true;
 }
 
-interface Card {
+export interface Card {
   name: string;
   sheet: Sheet;
   def: CardDef;
@@ -72,7 +74,7 @@ export class Seatmate {
         else if (c?.event === 'opponent_cast') free.push({ how: 'storm' });
         else if (c && c.type !== 'your_turn' && !c.filter?.subtypes) continue;
         else if (c?.type === 'your_turn' && c.value) continue;
-        else if (pitch?.filter?.colors) free.push({ how: 'pitch', color: 1 << WUBRG.indexOf(pitch.filter.colors[0]), cards: pitch.amount, ...(/\{X\}/.test(f.manaCost) ? { same: true as const } : {}) });
+        else if (pitch?.filter?.colors) free.push({ how: 'pitch', color: 1 << WUBRG.indexOf(pitch.filter.colors[0]), cards: pitch.amount, ...(/\{X\}/.test(f.manaCost) ? { same: true as const } : {}), ...(c?.type === 'your_turn' ? { away: true as const } : {}) });
         else if (other.every((x) => x.type === 'pay_life')) free.push({ how: 'life', ...(c?.filter?.subtypes ? { land: c.filter.subtypes[0] } : {}) });
         else if (other.some((x) => x.type === 'return_permanents' && x.filter?.subtypes?.includes('Island') && (x.amount ?? 1) === 1)) free.push({ how: 'life', land: 'Island' });
       }
@@ -102,7 +104,7 @@ export class Seatmate {
   }
 }
 
-interface Source { n: number; mask: number }
+export interface Source { n: number; mask: number }
 
 /** What one opponent has by a turn of mine. */
 export interface Position {
@@ -116,7 +118,7 @@ export interface Position {
 }
 
 /** Pays with these sources: what is left of them, or null. Coloured costs first, from the least useful source. */
-function pay(open: readonly Source[], cost: Cost): Source[] | null {
+export function pay(open: readonly Source[], cost: Cost): Source[] | null {
   const left = open.map((s) => ({ ...s })).sort((a, b) => bits(a.mask) - bits(b.mask));
   for (const [i, k] of cost.pips.entries()) for (let j = 0; j < k; j++) {
     const s = left.find((x) => x.n > 0 && x.mask >> i & 1);
@@ -130,8 +132,8 @@ function pay(open: readonly Source[], cost: Cost): Source[] | null {
   }
   return left.filter((s) => s.n > 0);
 }
-const bits = (m: number): number => m.toString(2).replace(/0/g, '').length;
-const source = (c: Card): Source | null => (c.sheet.kind === 'land' && c.sheet.n ? { n: c.sheet.n, mask: c.sheet.mask } : c.sheet.kind === 'fetch' ? { n: 1, mask: 31 } : c.sheet.kind === 'rock' ? { n: c.sheet.n, mask: c.sheet.flags & 32 ? 31 : c.sheet.mask } : null);
+export const bits = (m: number): number => m.toString(2).replace(/0/g, '').length;
+export const source = (c: Card): Source | null => (c.sheet.kind === 'land' && c.sheet.n ? { n: c.sheet.n, mask: c.sheet.mask } : c.sheet.kind === 'fetch' ? { n: 1, mask: 31 } : c.sheet.kind === 'rock' ? { n: c.sheet.n, mask: c.sheet.flags & 32 ? 31 : c.sheet.mask } : null);
 
 /** One turn of an opponent's: spells cast, those that were creatures, mana left over that isn't kept for an answer. */
 export interface Spent { spells: number; creatures: number; spare: number }
@@ -205,6 +207,9 @@ export function sit(mate: Seatmate, turns: number, rnd: Dice, wants: ReadonlySet
   }
   return { mate, hand, board, open, commander: out > 0, creature };
 }
+
+/** How often a Mental Misstep that somebody holds is for a spell of mine on the way: the others cast one-mana spells too. */
+const STEPPED = 0.5;
 
 /** One answer an opponent can give: which protections beat it (names), whether it is a spell nobody paid mana for, and what mana they would still have. */
 export interface Answer { name: string; beaten: string[]; spell: boolean; free: boolean; spare: number }
@@ -291,7 +296,7 @@ export interface Dealt {
  * The tables the solver plays against: one for each pod, from one seat. `goals`: the key spells by number; `protections` and
  * `board` (those that lie on the battlefield: 'free' counters what nobody paid for, 'tax' makes every spell cost three more).
  */
-export function seated(pods: readonly Pod[], seat: number, mates: ReadonlyMap<string, Seatmate>, prepared: Prepared, goals: readonly (string | undefined)[], protections: readonly string[], board: Readonly<Record<string, 'free' | 'tax'>>, q: { samples: number; hold: number; seed: string; /** The key spells' mana values. */ mv?: Readonly<Record<string, number>>; /** Up to which turn of mine (2). */ turns?: number }): Dealt {
+export function seated(pods: readonly Pod[], seat: number, mates: ReadonlyMap<string, Seatmate>, prepared: Prepared, goals: readonly (string | undefined)[], protections: readonly string[], board: Readonly<Record<string, 'free' | 'tax'>>, q: { samples: number; hold: number; seed: string; /** The key spells' mana values. */ mv?: Readonly<Record<string, number>>; /** Up to which turn of mine (2). */ turns?: number; /** What beats a Mental Misstep: it is then an answer to a one-mana spell on the way as well (MISSTEP in solver.c). */ step?: readonly string[] }): Dealt {
   const wants = new Set(Object.values(prepared.answers).flatMap((a) => Object.keys(a)));
   const entries: Tables['entries'] = [];
   const facts: Dealt['facts'] = [];
@@ -313,6 +318,7 @@ export function seated(pods: readonly Pod[], seat: number, mates: ReadonlyMap<st
             if (turn === 2 && storm === 0 && goal === goals.find((x) => x)) { sums.answers += all.length; spread[Math.min(3, all.length)]! += 1 / q.samples; }
             if (turn === 2 && storm === 1 && goal === goals.find((x) => x)) for (const n of new Set(all.map((a) => a.name))) met[n] = (met[n] ?? 0) + 1 / q.samples;
             const masks = all.map((a) => protections.reduce((m, p, j) => (a.beaten.includes(p) || (a.spell && board[p] === 'free' && a.free) || (a.spell && board[p] === 'tax' && a.spare < 3) ? m | (1 << j) : m), 0));
+            if (q.step && !prepared.answers[goal]['Mental Misstep'] && at.some((p) => p.hand.some((c) => c.name === 'Mental Misstep')) && rnd() < STEPPED) masks.push(protections.reduce((m, p, j) => (q.step!.includes(p) || board[p] === 'free' || (board[p] === 'tax' && !at.some((o) => o.hand.some((c) => c.name === 'Mental Misstep') && o.open.reduce((n, s) => n + s.n, 0) >= 3)) ? m | (1 << j) : m), 1 << 31));
             const key = `${g} ${storm}`;
             (lists.get(key) ?? lists.set(key, []).get(key)!).push(masks);
           }
@@ -345,7 +351,7 @@ export function podsOf(field: readonly Field[], mates: ReadonlyMap<string, Seatm
 }
 
 /** One of the lists, as often as they are played. */
-function weighted(rnd: Dice, from: readonly Field[]): Field {
+export function weighted(rnd: Dice, from: readonly Field[]): Field {
   let x = rnd() * from.reduce((n, d) => n + d.entries, 0);
   for (const d of from) if ((x -= d.entries) < 0) return d;
   return from[from.length - 1]!;
