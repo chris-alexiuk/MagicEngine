@@ -1014,20 +1014,10 @@ pub fn statics_of(g: &Game, kind: Atom) -> Working<'_> {
 }
 /// The triggered abilities at work that trigger on this.
 pub fn triggers_of(g: &Game, on: Atom) -> Working<'_> {
-    if !in_game(g, when_kind(on)) {
+    if !in_game(g, kinds::kind("when:", on)) {
         return &[];
     }
     working(g, true, on)
-}
-/// `when:dies` for `dies`.
-pub fn when_kind(on: Atom) -> Atom {
-    static WHEN: LazyLock<std::sync::RwLock<Table<Atom, Atom>>> = LazyLock::new(d);
-    if let Some(x) = WHEN.read().unwrap().get(&on) {
-        return *x;
-    }
-    let x = f!("when:{on}");
-    WHEN.write().unwrap().insert(on, x);
-    x
 }
 fn working(g: &Game, triggers: bool, kind: Atom) -> Working<'_> {
     let b = board_of(g);

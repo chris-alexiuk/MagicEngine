@@ -5,27 +5,47 @@
 
 use crate::*;
 use std::any::Any;
-use std::cell::{Cell, UnsafeCell};
+use std::cell::{Cell, RefCell, UnsafeCell};
 use std::ops::{Deref, DerefMut};
 
-/// An action or answer the rules don't allow, and why.
+/// What stops an action.
 #[derive(Clone, Debug, PartialEq)]
-pub struct RulesError(pub String);
-pub type R<T = ()> = Result<T, RulesError>;
+pub enum Stop {
+    /// The rules don't allow it, and why.
+    No(String),
+    /// CR 616.1: a player has to choose something first.
+    Order(Box<OrderNeeded>),
+}
+impl std::fmt::Display for Stop {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Stop::No(why) => f.write_str(why),
+            Stop::Order(_) => f.write_str("A player has to choose which replacement effect applies first."),
+        }
+    }
+}
+pub type R<T = ()> = Result<T, Stop>;
 /// `bail!("no such object {id}")`: this can't be done.
 #[macro_export]
 macro_rules! bail {
-    ($($t:tt)*) => { return Err($crate::RulesError(format!($($t)*))) };
+    ($($t:tt)*) => { return Err($crate::Stop::No(format!($($t)*))) };
 }
 
 #[derive(Default)]
 pub struct Game {
     pub s: GameState,
     pub(crate) memo: Memo,
+    /// The answers to which of several replacement effects applies first; none: whichever, nobody is asked (a look ahead).
+    pub orders: Option<RefCell<Orders>>,
+    /// CR 614.12: what is entering at the same time.
+    pub(crate) alongside: Vec<Oid>,
+    /// CR 510.2: while damage is dealt all at once, what has been done once for all of it.
+    pub(crate) together: Option<Vec<Atom>>,
 }
 impl Clone for Game {
+    /// A copy to look ahead with, or to go on with.
     fn clone(&self) -> Game {
-        Game { s: self.s.clone(), memo: Memo::default() }
+        Game { s: self.s.clone(), alongside: self.alongside.clone(), together: self.together.clone(), ..Game::default() }
     }
 }
 impl Deref for Game {
@@ -44,7 +64,7 @@ impl DerefMut for Game {
 }
 impl Game {
     pub fn new(s: GameState) -> Game {
-        Game { s, memo: Memo::default() }
+        Game { s, ..Game::default() }
     }
     /// An object there must be.
     #[inline]
@@ -81,6 +101,22 @@ impl Game {
     pub fn lk_at(&self, id: Oid, zcc: i32) -> Option<&LastKnown> {
         self.lk(id).filter(|l| l.zcc == zcc)
     }
+    /// A triggered ability waits to be put on the stack (CR 603.3).
+    pub fn trigger(&mut self, t: PendingTrigger) {
+        let id = f!("t{}", self.next_id);
+        self.next_id += 1;
+        self.triggers.push(PendingTrigger { id, ..t });
+    }
+    /// A plan (or what one is made from) worked out before, until the game changes.
+    pub(crate) fn kept_plan(&self, ask: &autotap::Ask) -> Option<&(dyn Any + Send + Sync)> {
+        self.memo.with(|m| m.plans.get(ask).copied())
+    }
+    pub(crate) fn keep_plan<T: Send + Sync + 'static>(&self, ask: autotap::Ask, x: T) -> &T {
+        let v = self.keep(x);
+        // SAFETY: in the arena.
+        self.memo.with(|m| m.plans.insert(ask, unsafe { forever(v) } as &(dyn Any + Send + Sync)));
+        v
+    }
     pub fn card(&self, key: Atom) -> Option<&CardDef> {
         self.s.cards.get(key).map(|c| &**c)
     }
@@ -107,6 +143,7 @@ pub(crate) struct Kept {
     pub amounts: Table<(usize, Oid, i32, Oid, i32), (Node, i32)>,
     pub likes: Vec<(Node, Node, Oid, Pid, i32)>,
     pub answers: Table<(Atom, u32), &'static (dyn Any + Send + Sync)>,
+    pub plans: Table<autotap::Ask, &'static (dyn Any + Send + Sync)>,
     /// CR 613.8: what is being asked right now; an answer that needs itself is no.
     pub checking: Vec<(usize, Oid, i32)>,
     pub counting: Vec<(usize, Oid, i32)>,
@@ -145,6 +182,7 @@ impl Kept {
         self.amounts.clear();
         self.likes.clear();
         self.answers.clear();
+        self.plans.clear();
         self.arena.clear();
     }
     /// In the middle of a question whose answer may depend on itself: answers now are not for keeping.

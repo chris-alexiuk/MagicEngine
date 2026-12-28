@@ -1,0 +1,169 @@
+//! What applies to a player rather than an object: "you may cast spells as though they had flash", "players can't gain
+//! life", hand size, extra lands (CR 402.2, 305.2, 604.1).
+
+use crate::*;
+
+fn rules_for(who: &Val, source: &GameObject, player: Pid) -> bool {
+    match who.a() {
+        k::each => true,
+        k::enchanted => source.attached_to_player == Some(player),
+        k::you => player == source.controller,
+        _ => player != source.controller,
+    }
+}
+/// The player rules of this kind at work for this player, with what they are on.
+fn rules<'a>(g: &'a Game, player: Pid, rule: Atom) -> impl Iterator<Item = (&'a GameObject, &'a Node)> {
+    let all: Working = if has_rule_kind(g, rule) { statics_of(g, k::player_rule) } else { &[] };
+    all.iter().map(|(s, a)| (*s, a[k::effect].node())).filter(move |(s, e)| e[k::rule].is(rule) && rules_for(&e[k::who], s, player) && static_condition_holds(g, e, s))
+}
+/// Has any card of the game a player rule of this kind?
+fn has_rule_kind(g: &Game, rule: Atom) -> bool {
+    in_game(g, kinds::kind("rule:", rule))
+}
+fn fits(g: &Game, e: &Node, card: &GameObject, player: Pid, source: &GameObject) -> bool {
+    e[k::filter].opt().is_none_or(|f| matches_filter(g, card, f, &Fx::new(player, Some(source)).anywhere(), None))
+}
+/// The effects on this player that last this turn.
+fn effects_on(g: &Game, player: Pid, rule: Atom) -> impl Iterator<Item = &PlayerEffect> {
+    g.player_effects.iter().filter(move |e| e.player == player && e.rule == rule && e.last_turn >= g.turn)
+}
+/// CR 702.8a: may this card be cast any time an instant can?
+pub fn flash_permission(g: &Game, player: Pid, card: &GameObject) -> bool {
+    let holds = |c: &Val| eval_condition(c.node(), &Cx::new(g, player, Some(card)));
+    // CR 113.6e, 113.6b: what the card says of itself works wherever it can be cast from.
+    for a in face_of(g, card).abilities.iter().filter(|a| a.tag == k::static_) {
+        let e = a[k::effect].node();
+        let own = match e.tag {
+            k::continuous => e[k::affected].node().tag == k::self_ && e[k::keywords].nodes().any(|x| x.tag == k::flash) && (e[k::condition].none() || holds(&e[k::condition])),
+            k::flash_if => e[k::targets].none() && e[k::condition].some() && holds(&e[k::condition]),
+            _ => false,
+        };
+        if own {
+            return true;
+        }
+    }
+    let any = Fx::new(player, None).anywhere();
+    g.next_spell.iter().any(|n| n.flash && n.player == player && n.turn == g.turn && matches_filter(g, card, &n.filter, &any, None))
+        || effects_on(g, player, k::flash).any(|e| e.filter.as_ref().is_none_or(|f| matches_filter(g, card, f, &any, None)))
+        || rules(g, player, k::flash).any(|(s, e)| fits(g, e, card, player, s))
+}
+/// CR 609.4b.
+pub fn spend_any_color(g: &Game, player: Pid, spell: Option<&GameObject>, activated: Option<&GameObject>) -> AnyColor {
+    let mut only: Vec<Atom> = Vec::new();
+    for (source, e) in rules(g, player, k::spend_any_color) {
+        if let Some(of) = e[k::abilitiesOf].opt() {
+            let its = activated.is_some_and(|a| match of.tag {
+                k::self_ => a.id == source.id,
+                k::all => matches_filter(g, a, of[k::filter].node(), &Fx::new(player, Some(source)), None),
+                _ => false,
+            });
+            if !its {
+                continue;
+            }
+            if e[k::colors].none() {
+                return AnyColor::Color;
+            }
+            only.extend(e[k::colors].atoms());
+        } else if e[k::filter].none() || spell.is_some_and(|s| fits(g, e, s, player, source)) {
+            return AnyColor::Color;
+        }
+    }
+    if only.is_empty() { AnyColor::No } else { AnyColor::Of(only) }
+}
+/// CR 500.5: mana of these colors doesn't empty.
+pub fn kept_mana_colors(g: &Game, player: Pid) -> Vec<Atom> {
+    uniq(rules(g, player, k::keep_mana).flat_map(|(_, e)| if e.has(k::colors) { e[k::colors].to_atoms() } else { MANA.to_vec() }))
+}
+/// CR 614.1a: unspent mana becomes this instead.
+pub fn mana_becomes(g: &Game, player: Pid) -> Option<Atom> {
+    rules(g, player, k::mana_becomes).next().and_then(|(_, e)| e[k::colors].atoms().next())
+}
+pub fn damage_floor(g: &Game, player: Pid) -> i32 {
+    let by_effect = effects_on(g, player, k::damage_floor).any(|e| e.filter.is_none()) as i32;
+    rules(g, player, k::damage_floor).filter(|(_, e)| e[k::filter].none()).map(|(_, e)| e[k::amount].n_or(1)).fold(by_effect, i32::max)
+}
+/// How much of a rule applies to a player: 0 if it doesn't.
+pub fn player_rule(g: &Game, player: Pid, rule: Atom) -> i32 {
+    if g.player_effects.is_empty() && !has_rule_kind(g, rule) {
+        return 0;
+    }
+    let mut n = effects_on(g, player, rule).filter(|e| e.filter.is_none()).count() as i32;
+    for (source, a) in statics_of(g, ALSO_PLAYER) {
+        let e = a[k::effect].node();
+        n += (e[k::alsoPlayer].is(rule) && player == source.controller && static_condition_holds(g, e, source)) as i32;
+    }
+    n + rules(g, player, rule).filter(|(_, e)| e[k::filter].none()).map(|(_, e)| e[k::amount].n_or(1)).sum::<i32>()
+}
+/// CR 502.3: "can't untap more than one …", those about some permanents first.
+pub fn untap_limits(g: &Game, player: Pid) -> Vec<(i32, Option<&Node>, &GameObject)> {
+    let mut out: Vec<_> = rules(g, player, k::untap_limit).map(|(s, e)| (e[k::amount].n_or(1), e[k::filter].opt(), s)).collect();
+    out.sort_by_key(|x| (x.1.is_none(), x.0));
+    out
+}
+/// Does the rule allow it for this card?
+pub fn rule_allows(g: &Game, player: Pid, rule: Atom, card: &GameObject) -> bool {
+    player_rule(g, player, rule) > 0 || rules(g, player, rule).any(|(s, e)| e.has(k::filter) && !e[k::oncePerTurn].t() && fits(g, e, card, player, s))
+}
+/// "Once each turn, you may cast a spell without paying its mana cost": which permission would be used.
+pub fn once_free_cast_key(g: &Game, player: Pid, card: &GameObject) -> Option<Atom> {
+    rules(g, player, k::free_cast).filter(|(_, e)| e[k::oncePerTurn].t()).find_map(|(s, e)| {
+        let key = f!("{}:{}", s.id, s.zcc);
+        let open = !g.turn_log.free_once.contains(&key) && e[k::fromZone].word().is_none_or(|z| card.zone == z) && fits(g, e, card, player, s);
+        open.then_some(key)
+    })
+}
+/// CR 402.2; none if there is no maximum.
+pub fn max_hand_size(g: &Game, player: Pid) -> Option<i32> {
+    if player_rule(g, player, k::no_max_hand_size) > 0 {
+        return None;
+    }
+    let set = rules(g, player, k::max_hand_size).map(|(s, e)| (s.timestamp, Some(e[k::amount].n_or(7)), 0));
+    let more = rules(g, player, k::hand_size_delta).map(|(s, e)| (s.timestamp, None, e[k::amount].n()));
+    let by_effect = effects_on(g, player, k::hand_size_delta).map(|e| (e.timestamp.or0(), None, e.amount.or0()));
+    let mut changes: Vec<(i32, Option<i32>, i32)> = set.chain(more).chain(by_effect).collect();
+    changes.sort_by_key(|c| c.0);
+    Some(changes.iter().fold(g.config.max_hand_size, |n, c| c.1.unwrap_or(n + c.2)).max(0))
+}
+/// CR 704.5j.
+pub fn legend_rule_exempt(g: &Game, o: &GameObject) -> bool {
+    rules(g, o.controller, k::no_legend_rule).any(|(s, e)| e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)), None)))
+}
+/// CR 305.2.
+pub fn lands_allowed(g: &Game, player: Pid) -> i32 {
+    if player_rule(g, player, k::cant_play_lands) > 0 {
+        return 0;
+    }
+    let extra = g.p(player).extra_lands.as_ref().filter(|x| x.turn == g.turn).map_or(0, |x| x.n);
+    1 + player_rule(g, player, k::extra_lands) + extra
+}
+/// CR 702.16b: "you have protection from …".
+pub fn player_protected_from(g: &Game, player: Pid, source: &GameObject) -> bool {
+    if player_rule(g, player, k::protection_everything) > 0 {
+        return true;
+    }
+    let by = |holder: &GameObject, text: Atom| qualities::split_qualities(text).iter().any(|q| source_has_quality(g, holder, source, *q, player, false));
+    for (holder, a) in statics_of(g, ALSO_PLAYER) {
+        let e = a[k::effect].node();
+        if !e[k::alsoPlayer].is(k::protection) || player != holder.controller || !static_condition_holds(g, e, holder) {
+            continue;
+        }
+        let chosen = holder.chosen.as_ref();
+        let bind = Bind {
+            you: holder.controller,
+            granted_by: Some(holder.id),
+            color: chosen.and_then(|c| c.color),
+            creature_type: chosen.and_then(|c| c.creature_type),
+            card_type: None,
+            chosen_card_type: chosen.and_then(|c| c.card_type),
+        };
+        let bound = bind_quality_keywords(e[k::keywords].nodes().filter(|x| x.tag == k::protection).cloned().collect(), &bind);
+        if bound.iter().any(|x| x[k::text].t() && by(holder, x[k::text].a())) {
+            return true;
+        }
+    }
+    rules(g, player, k::protection).any(|(holder, e)| e[k::quality].t() && by(holder, e[k::quality].a()))
+}
+/// CR 119.7, 119.8.
+pub fn cant_lose_life(g: &Game, player: Pid) -> bool {
+    effects_on(g, player, k::cant_lose_life).next().is_some()
+}

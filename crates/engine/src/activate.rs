@@ -1,0 +1,439 @@
+//! Activating abilities (CR 602), and the special actions that use mana (CR 116.2).
+
+use crate::*;
+
+/// What a player says as they activate an ability.
+#[derive(Clone, Debug, Default)]
+pub struct ActivationChoices {
+    pub x: i32,
+    pub auto_tap: bool,
+    pub targets: Option<Vec<Vec<Target>>>,
+    pub modes: Option<Vec<i32>>,
+    pub costs: CostChoices,
+    pub divide: Option<Vec<i32>>,
+    /// Choose for the player what pays the costs.
+    pub auto_costs: bool,
+    /// Only whether it can be done is asked.
+    pub whether: bool,
+}
+impl ActivationChoices {
+    pub fn of(a: &ActActivate) -> ActivationChoices {
+        ActivationChoices {
+            x: a.x.or0(),
+            auto_tap: a.auto_tap == Some(true),
+            targets: said(&a.targets),
+            modes: said(&a.modes),
+            costs: a.costs.clone().unwrap_or_default(),
+            divide: said(&a.divide),
+            ..d()
+        }
+    }
+}
+/// A list, if there is anything in it.
+pub fn said<T: Clone>(l: &[T]) -> Option<Vec<T>> {
+    Some(l.to_vec()).filter(|l| !l.is_empty())
+}
+pub fn per_turn_limit(g: &Game, o: &GameObject, ability: &Node) -> Option<i32> {
+    // Dragonlord's Prerogative and its kin: boast twice.
+    if ability[k::boast].t() && g.active == o.controller && player_rule(g, o.controller, k::boast_twice) > 0 { Some(2) } else { ability[k::maxPerTurn].num() }
+}
+pub fn activations_this_turn(g: &Game, o: &GameObject, key: i64) -> i32 {
+    o.activations.get(key).filter(|a| a.turn == g.turn).map_or(0, |a| a.n)
+}
+/// CR 606.3.
+pub fn loyalty_ability_available(g: &Game, player: Pid, o: &GameObject) -> bool {
+    let used = if o.loyalty_activated_turn == Some(g.turn) { o.loyalty_activations.unwrap_or(1) } else { 0 };
+    used < if player_rule(g, player, k::loyalty_twice) > 0 { 2 } else { 1 }
+}
+fn note_loyalty_activation(g: &mut Game, id: Oid) {
+    let turn = g.turn;
+    let o = g.om(id);
+    o.loyalty_activations = Some(if o.loyalty_activated_turn == Some(turn) { o.loyalty_activations.unwrap_or(1) + 1 } else { 1 });
+    o.loyalty_activated_turn = Some(turn);
+}
+/// CR 702.6a.
+pub fn is_equip_ability(a: &Node) -> bool {
+    let text = a[k::text].a().s();
+    text.strip_prefix("Equip").is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_')) && a[k::effects].nodes().any(|e| e.tag == k::attach)
+}
+pub fn equip_at_instant_speed(g: &Game, player: Pid, a: &Node) -> bool {
+    is_equip_ability(a) && player_rule(g, player, k::equip_instant) > 0
+}
+pub fn free_equip_available(g: &Game, player: Pid, a: &Node) -> bool {
+    is_equip_ability(a)
+        && !g.turn_log.equipped.contains(&player)
+        && (player_rule(g, player, k::first_equip_free_each_turn) > 0 || (g.active == player && player_rule(g, player, k::first_equip_free) > 0))
+}
+/// CR 601.2f, 602.2b, 702.193a: what changes the mana an ability costs.
+pub fn apply_power_up(g: &Game, o: &GameObject, ability: &Node, mana: &mut ManaCost, player: Pid, targets: &[Vec<TargetRef>]) {
+    // CR 601.2f.
+    if let Some(r) = ability[k::costReduction].opt() {
+        let cx = Cx { targets, ..Cx::new(g, player, Some(o)) };
+        if r[k::condition].opt().is_none_or(|c| eval_condition(c, &cx)) {
+            let n = r[k::amount].n() * if r[k::per].t() { amount_of(&cx, &r[k::per]).max(0) } else { 1 };
+            if n > 0 {
+                mana.generic = if r[k::more].t() { mana.generic + n } else { (mana.generic - n).max(0) };
+            }
+            if r[k::mana].t() {
+                mana.reduce_by(&ManaCost::parse(r[k::mana].a()));
+            }
+        }
+    }
+    ability_cost_reductions(g, o, ability, mana, player);
+    if ability[k::payOnly].is(k::chosen) {
+        match o.chosen.as_ref().and_then(|c| c.color) {
+            None => mana.unsupported.push(k::chosen),
+            Some(c) => {
+                let other = mana.specific.iter().any(|(x, n)| x != c && n > 0) || mana.hybrid.iter().any(|h| !h.contains(&c)) || !mana.phyrexian.is_empty();
+                if other {
+                    mana.unsupported.push(k::chosen);
+                }
+                mana.specific[c] += mana.generic + mana.hybrid.len() as i32;
+                mana.generic = 0;
+                mana.hybrid.clear();
+            }
+        }
+    }
+    if ability[k::powerUp].t() && g.turn_log.entered.values().any(|ids| ids.contains(&o.id)) {
+        mana.reduce_by(&ManaCost::parse(face_of(g, o).mana_cost));
+    }
+}
+/// CR 602.2a: which ability of what, and that it may be activated.
+pub struct ActivationWay {
+    pub id: Oid,
+    pub ability: Node,
+    pub name: Atom,
+    pub cost: Node,
+    pub key: i64,
+}
+pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &ActivationChoices) -> R<ActivationWay> {
+    let Some(o) = g.get(id) else { bail!("no such object {id}") };
+    // CR 602.2.
+    let yours = if o.zone == k::battlefield { o.controller == player } else { matches!(o.zone, k::hand | k::graveyard | k::command) && o.owner == player };
+    let all = activated_abilities(g, o);
+    let ability = all.get(index);
+    if !yours && !(o.zone == k::battlefield && ability.is_some_and(|a| a[k::anyPlayer].t())) {
+        bail!("You can’t activate abilities of that object.");
+    }
+    let name = name_of(g, o);
+    let Some(ability) = ability else { bail!("{name} has no such ability.") };
+    // CR 101.2.
+    if activation_prohibited(g, player, o, false) {
+        bail!("You can’t activate {name}’s abilities now.");
+    }
+    let (key, copies) = uses_of(g, o, index, ability, all);
+    let used = activations_this_turn(g, o, key);
+    if let Some(limit) = per_turn_limit(g, o, ability).filter(|l| *l > 0) {
+        if used >= limit * copies {
+            if limit == 1 {
+                bail!("That ability can be activated only once each turn.");
+            }
+            bail!("That ability can be activated only {limit} times each turn.");
+        }
+    }
+    if ability[k::xMin].num().is_some_and(|n| c.x < n) {
+        bail!("X can't be less than {}.", ability[k::xMin].n());
+    }
+    let sorcery_speed = main_phase_now(g, player);
+    // CR 107.3a, 601.2b.
+    let base = ability[k::cost].node();
+    let cost = if base[k::other].nodes().any(|c| c[k::amount].is(k::X) || asks_card_of_x(c)) {
+        base.with(k::other, base[k::other].nodes().map(|p| at_x(p, c.x)).collect::<Vec<_>>())
+    } else {
+        base.clone()
+    };
+    if cost.has(k::loyalty) {
+        // CR 606.3.
+        if !sorcery_speed && !has_rule(g, o, k::loyalty_instant) {
+            bail!("Loyalty abilities can only be activated during your main phase with an empty stack.");
+        }
+        if !loyalty_ability_available(g, player, o) {
+            bail!("You’ve already activated a loyalty ability of {name} this turn.");
+        }
+        if loyalty_prohibited(g, player, o) {
+            bail!("Loyalty abilities can’t be activated now.");
+        }
+        // CR 606.6.
+        if o.counters.n(k::loyalty) + cost[k::loyalty].n() + cost[k::loyaltyX].n() * c.x < 0 {
+            bail!("{name} doesn’t have enough loyalty.");
+        }
+    }
+    // CR 602.5d.
+    if ability[k::timing].is(k::sorcery) && !sorcery_speed && !equip_at_instant_speed(g, player, ability) {
+        bail!("That ability can only be activated as a sorcery.");
+    }
+    if c.costs.free_equip && !free_equip_available(g, player, ability) {
+        bail!("Only the first equip ability you activate each turn can be free.");
+    }
+    // CR 716.2a.
+    if ability[k::activateIf].opt().is_some_and(|c| !eval_condition(c, &Cx::new(g, player, Some(o)))) {
+        bail!("That ability can’t be activated now.");
+    }
+    if ability[k::oncePerTurn].t() && used >= copies {
+        bail!("That ability can be activated only once each turn.");
+    }
+    if ability[k::oncePerGame].t() && o.activated_once.get(key) == Some(&true) {
+        bail!("That ability can be activated only once.");
+    }
+    if cost[k::tap].t() {
+        // CR 118.3, 302.6.
+        if o.tapped {
+            bail!("{name} is already tapped.");
+        }
+        if !can_activate_tap_abilities(g, o) {
+            bail!("{name} hasn’t been under your control since your turn began.");
+        }
+    }
+    if cost[k::untap].t() {
+        if !o.tapped {
+            bail!("{name} is already untapped.");
+        }
+        // CR 302.6.
+        if !can_activate_tap_abilities(g, o) {
+            bail!("{name} hasn’t been under your control since your turn began.");
+        }
+    }
+    Ok(ActivationWay { id, ability: ability.clone(), name, cost, key })
+}
+#[derive(Default)]
+pub struct ActivationChosen {
+    pub program: CompiledProgram,
+    pub targets: Vec<Vec<TargetRef>>,
+    pub division: Option<Vec<i32>>,
+}
+/// CR 602.2b, 601.2b–d.
+pub fn activation_targets(g: &Game, player: Pid, way: &ActivationWay, c: &ActivationChoices) -> R<ActivationChosen> {
+    let o = g.o(way.id);
+    let program = flatten(std::slice::from_ref(&way.ability), c.modes.as_deref(), None, false)?;
+    let targets = choose_targets(&Aim::new(g, player, Some(o)).ability().at_x(c.x), &program.specs, c.targets.as_ref())?;
+    let cx = Cx { x: c.x, targets: &targets, ..Cx::new(g, player, Some(o)) };
+    let division = division_for(&program.effects, &targets, c.x, c.divide.as_ref(), &|v| amount_of(&cx, v))?;
+    check_modes(g, ObjectRef::new(o.id, o.zcc), &way.ability, c.modes.as_deref())?;
+    Ok(ActivationChosen { program, targets, division })
+}
+pub struct ActivationCosted {
+    pub mana: ManaCost,
+    pub bent: Vec<Oid>,
+    pub phyrexian_life: i32,
+    pub payment: Vec<PlannedActivation>,
+    pub pays_mana: bool,
+    pub costs: CostChoices,
+}
+/// Has it a mana ability that uses it up?
+fn mana_uses_it_up(g: &Game, id: Oid) -> bool {
+    g.get(id).is_some_and(|o| mana_abilities(g, o).iter().any(|a| !a[k::cost][k::other].l().is_empty()))
+}
+/// CR 602.2b, 601.2f–g.
+pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Vec<TargetRef>], c: &ActivationChoices) -> R<ActivationCosted> {
+    let id = way.id;
+    let o = g.o(id);
+    let cost = &way.cost;
+    let mut costs = c.costs.clone();
+    if c.auto_costs {
+        let spare: Vec<Oid> = targets.iter().flatten().filter_map(|t| if let TargetRef::Object { id, .. } = t { Some(*id) } else { None }).collect();
+        match default_cost_choices(g, player, o, &cost[k::other].to_nodes(), &spare) {
+            Some(picked) => costs = CostChoices { free_equip: free_equip_available(g, player, &way.ability), ..picked },
+            None => {
+                check_other_costs(g, player, o, cost, &d())?;
+                bail!("That cost can’t be paid now.");
+            }
+        }
+    }
+    // CR 602.2b, 601.2f.
+    check_other_costs(g, player, o, cost, &costs)?;
+    let mut mana = ManaCost::parse(if costs.free_equip { Atom::NONE } else { cost[k::mana].a() });
+    apply_power_up(g, o, &way.ability, &mut mana, player, targets);
+    if c.x < 0 {
+        bail!("X must be a whole number, 0 or more.");
+    }
+    if !mana.unsupported.is_empty() {
+        bail!("Paying {} isn’t supported yet.", mana.unsupported.iter().map(|s| format!("{{{s}}}")).collect::<String>());
+    }
+    let purpose = Purpose::Ability(id);
+    // CR 601.2g: what pays another part of the cost makes no mana for it.
+    let goes = cost[k::other].nodes().any(|c| matches!(c.tag, k::sacrifice_self | k::return_self | k::exile_self_battlefield));
+    let mut busy: Vec<Oid> = Vec::new();
+    busy.extend(cost[k::tap].t().then_some(id));
+    busy.extend(goes.then_some(id).iter().chain(&costs.sacrifice).filter(|x| mana_uses_it_up(g, **x)));
+    busy.extend(&costs.crew);
+    let bendable = cost[k::waterbend].n();
+    let has_mana = cost[k::mana].t();
+    // CR 701.67a.
+    if c.auto_costs && has_mana && !costs.free_equip && bendable > 0 && plan_auto_tap(g, player, &mana, c.x, &busy, purpose, c.whether).is_none() {
+        let tappable: Vec<Oid> = g.board().filter(|t| bends(g, player, t) && !busy.contains(&t.id)).map(|t| t.id).collect();
+        for n in 1..=(bendable.min(mana.generic).max(0) as usize).min(tappable.len()) {
+            let less = ManaCost { generic: mana.generic - n as i32, ..mana.clone() };
+            if plan_auto_tap(g, player, &less, c.x, &[&busy[..], &tappable[..n]].concat(), purpose, c.whether).is_some() {
+                costs.waterbend = tappable[..n].to_vec();
+                break;
+            }
+        }
+    }
+    let bent = costs.waterbend.clone();
+    if !bent.is_empty() {
+        if bendable == 0 {
+            bail!("That cost has no waterbend part.");
+        }
+        if bent.len() as i32 > bendable.min(mana.generic) || uniq(bent.iter()).len() != bent.len() {
+            bail!("Tap at most {bendable} artifacts and creatures to waterbend.");
+        }
+        if !bent.iter().all(|b| !busy.contains(b) && g.get(*b).is_some_and(|t| bends(g, player, t))) {
+            bail!("Waterbend by tapping untapped artifacts and creatures you control.");
+        }
+        mana.generic -= bent.len() as i32;
+        busy.extend(&bent);
+    }
+    // CR 107.4f, 119.4.
+    let phyrexian = Some(&costs.phyrexian).filter(|l| !l.is_empty());
+    let phyrexian_life = settle_phyrexian(g, player, &mut mana, phyrexian, c.x, c.auto_tap, &busy, purpose)?;
+    if phyrexian_life > 0 {
+        let life: i32 = phyrexian_life + cost[k::other].nodes().filter(|c| c.tag == k::pay_life).map(|c| life_cost(g, player, o, c)).sum::<i32>();
+        if life > g.p(player).life {
+            bail!("You don’t have {life} life to pay.");
+        }
+        if player_rule(g, player, k::life_cant_change) > 0 {
+            bail!("Your life total can’t change.");
+        }
+    }
+    if let Some(color) = way.ability[k::xColor].word().filter(|_| mana.x > 0) {
+        mana.specific[color] += mana.x * c.x;
+        mana.x = 0;
+    }
+    // CR 602.2b.
+    let pays_mana = has_mana && !costs.free_equip;
+    let mut payment = vec![];
+    if pays_mana && c.auto_tap {
+        match plan_mana_only(g, player, &mana, c.x, &busy, purpose, c.whether) {
+            Some(p) => payment = p,
+            None => bail!("You don’t have enough untapped mana sources."),
+        }
+    } else if pays_mana && !can_pay_mana(g, player, &mana, c.x, purpose) {
+        bail!("Not enough mana to activate that.");
+    }
+    Ok(ActivationCosted { mana, bent, phyrexian_life, payment, pays_mana, costs })
+}
+pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &ActivationChoices, ev: &mut Events) -> R {
+    let way = activation_way(g, player, id, index, c)?;
+    let ActivationChosen { program, targets, division } = activation_targets(g, player, &way, c)?;
+    let costed = activation_cost(g, player, &way, &targets, c)?;
+    let ActivationWay { ability, name, cost, key, .. } = &way;
+    let source = ObjectRef::new(id, g.o(id).zcc);
+    // CR 701.9b.
+    let costs = with_random_discards(g, player, id, cost, costed.costs);
+    record_modes(g, source, ability, c.modes.as_deref())?;
+    if is_equip_ability(ability) {
+        g.turn_log.equipped.push(player);
+    }
+    run_payment(g, player, &costed.payment, ev)?;
+    let mut spent = None;
+    if costed.pays_mana {
+        match pay_mana(g, player, &costed.mana, c.x, Purpose::Ability(id)) {
+            Some((s, _)) => spent = Some(s),
+            None => bail!("Not enough mana to activate that."),
+        }
+    }
+    if costed.phyrexian_life > 0 {
+        let lost = life_loss(g, player, costed.phyrexian_life);
+        lose_life(g, player, lost, ev);
+    }
+    if cost[k::tap].t() {
+        set_tapped(g, id, true, ev);
+    }
+    if cost[k::untap].t() {
+        set_tapped(g, id, false, ev);
+    }
+    for b in &costed.bent {
+        set_tapped(g, *b, true, ev);
+    }
+    if cost.has(k::loyalty) {
+        // CR 606.4, 614.1a.
+        pay_loyalty(g, player, id, cost[k::loyalty].n() + cost[k::loyaltyX].n() * c.x, ev);
+    }
+    if ability[k::oncePerTurn].t() || ability[k::maxPerTurn].t() || ability[k::boast].t() {
+        let turn = g.turn;
+        let n = activations_this_turn(g, g.o(id), *key) + 1;
+        g.om(id).activations.set(*key, TurnCount { turn, n });
+    }
+    if ability[k::oncePerGame].t() {
+        g.om(id).activated_once.set(*key, true);
+    }
+    if mentions(&ability[k::effects], k::activated_times) {
+        g.turn_log.ability_activations.add(f!("{}:{}:{}", id, source.zcc, ability[k::text].a()), 1);
+    }
+    let mut lki = cost_lki_of(g, player, g.o(id), cost, &costs);
+    if let Some(s) = spent.filter(|_| program.effects.iter().any(|e| e.tag == k::note_mana)) {
+        lki.get_or_insert_default().mana_types = MANA.into_iter().filter(|m| s[*m] > 0).collect();
+    }
+    pay_other_costs(g, player, id, cost, ev, &costs)?;
+    // CR 602.2.
+    let entry = f!("a{}", g.next_id);
+    g.next_id += 1;
+    let text = ability[k::text].a();
+    g.stack.push(Arc::new(StackEntry {
+        kind: k::ability,
+        id: Some(entry),
+        source: Some(source),
+        source_name: Some(*name),
+        controller: player,
+        text: Some(text),
+        program: Some(program),
+        targets,
+        x: c.x,
+        cost_lki: lki,
+        division,
+        ..d()
+    }));
+    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty) });
+    // CR 702.29.
+    if is_cycling(text) {
+        g.turn_log.cycled.push(Cycled { player, source: id, entry });
+    }
+    announce_targets(g, ev);
+    // CR 117.3c.
+    give_priority(g, player);
+    Ok(())
+}
+/// CR 606.4.
+fn pay_loyalty(g: &mut Game, player: Pid, id: Oid, paid: i32, ev: &mut Events) {
+    let delta = if paid > 0 { replace_quantity(g, k::counters, paid, &Subject { cost: true, ..Subject::counters(player, id, k::loyalty) }) } else { paid };
+    g.om(id).counters.add(k::loyalty, delta);
+    note_loyalty_activation(g, id);
+    ev.push(EvCounters { object: id, counter: k::loyalty, delta, by: Some(player), ..d() });
+}
+/// CR 702.29: "Cycling {2}", "Basic landcycling {1}".
+fn is_cycling(text: Atom) -> bool {
+    let t = text.s().to_ascii_lowercase();
+    let head = &t[..t.find(|c: char| !(c.is_ascii_lowercase() || c == ' ' || c == '-')).unwrap_or(t.len())];
+    // (The word may be followed by anything that isn't part of a word.)
+    match head.rfind("cycling") {
+        Some(i) => {
+            let rest = &t[i + 7..];
+            !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') || head[..i].contains("cycling ")
+        }
+        None => false,
+    }
+}
+
+// --- special actions that cost mana (CR 116.2) -------------------------------------------------------------------
+
+/// What foretelling, plotting or suspending the card costs; none if it can't be.
+pub fn exile_action_cost(face: &FaceDef, kind: Atom) -> Option<Atom> {
+    let x = face.keywords.iter().find(|x| x.tag == kind && x[k::cost].word().is_some_and(mana_text) && (kind != k::suspend || x[k::n].t()))?;
+    Some(if kind == k::foretell { a!("{2}") } else { x[k::cost].a() })
+}
+/// CR 601.2f.
+pub fn exile_action_mana(g: &Game, player: Pid, cost: Atom, kind: Atom) -> ManaCost {
+    let mut cost = ManaCost::parse(cost);
+    for (_, a) in statics_of(g, k::special_action_discount).iter().filter(|(s, a)| s.controller == player && a[k::effect][k::action].is(kind)) {
+        cost.generic = (cost.generic - a[k::effect][k::amount].n()).max(0);
+    }
+    cost
+}
+/// CR 702.143a, 702.170a, 702.62a.
+pub fn exile_action_timing(g: &Game, player: Pid, face: &FaceDef, kind: Atom) -> bool {
+    match kind {
+        k::foretell => g.active == player,
+        k::plot => main_phase_now(g, player),
+        _ => main_phase_now(g, player) || face.types.has(k::Instant) || face.keywords.iter().any(|x| x.tag == k::flash) || player_rule(g, player, k::flash) > 0,
+    }
+}

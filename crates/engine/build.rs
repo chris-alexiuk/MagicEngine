@@ -327,6 +327,10 @@ fn main() {
                         let _ = writeln!(js, "            {n}::{v}{pat} => {},", konst(&snake(v)));
                     }
                     let _ = writeln!(js, "        }}\n    }}\n}}");
+                    if n == "PendingChoice" {
+                        let arms: String = vs.iter().map(|x| format!("            {n}::{}(a) => a.player,\n", x.0)).collect();
+                        let _ = writeln!(js, "impl {n} {{\n    /// Who is asked.\n    pub fn player(&self) -> Pid {{\n        match self {{\n{arms}        }}\n    }}\n}}");
+                    }
                     for (v, inner, _) in &vs {
                         if let Some(t) = inner {
                             let _ = writeln!(js, "impl From<{t}> for {n} {{\n    fn from(x: {t}) -> Self {{\n        {n}::{v}(x)\n    }}\n}}");

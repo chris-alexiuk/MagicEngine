@@ -1,0 +1,347 @@
+//! Damage: what happens instead of it, and what it does (CR 120, 614.1a, 615).
+
+use crate::*;
+use std::cmp::Ordering;
+
+#[derive(Clone)]
+struct Damage {
+    to: DamageRecipient,
+    amount: i32,
+    /// How much of what could have prevented other damage was used up.
+    spent: i32,
+    also: Vec<Also>,
+}
+impl Happens for Damage {
+    fn outcome(&self) -> String {
+        format!("{:?}/{}/{}", self.to, self.amount, self.spent)
+    }
+}
+/// What stays the same whatever happens to it.
+#[derive(Clone, Copy)]
+struct About<'a> {
+    source: &'a GameObject,
+    combat: bool,
+    /// CR 615.12.
+    unpreventable: bool,
+}
+fn less(source: Oid, h: &Damage, left: i32, more: &[Also]) -> Damage {
+    let mut also = h.also.clone();
+    if h.amount > left {
+        let (amount, to) = (h.amount - left, h.to);
+        also.push(Also::new(Atom::NONE, When::Now, move |_, _, ev| {
+            ev.push(EvPrevented { source, amount, to: Some(to) });
+            Ok(())
+        }));
+    }
+    also.extend(more.iter().cloned());
+    Damage { amount: left, also, ..h.clone() }
+}
+/// CR 615.5: "When damage is prevented this way, …".
+fn follow_up(g: &mut Game, then: &FollowUp, amount: i32, source: Oid, to: DamageRecipient, ev: &mut Events) -> R {
+    let holder = then.source.map(|s| s.id).filter(|id| g.get(*id).is_some());
+    let hurt = match to {
+        DamageRecipient::Permanent { object } if then.about == Some(k::recipient) => g.get(object),
+        _ => None,
+    };
+    let object = hurt.unwrap_or(g.o(source));
+    let trigger = TriggerInfo {
+        amount: Some(amount),
+        object: Some(ObjectRef::new(object.id, object.zcc)),
+        player: if let DamageRecipient::Player { player } = to { Some(player) } else { None },
+        ..d()
+    };
+    run_through(g, &then.effects, Doing { trigger: Some(trigger), targets: then.targets.clone(), ..Doing::new(then.controller, holder) }, ev)
+}
+/// CR 614.1a, 702.16e, 122.1c, 616.1, 615.5.
+fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
+    let mut out: Vec<Replacement<Damage>> = Vec::new();
+    if h.amount <= 0 {
+        return out;
+    }
+    let About { source, combat, unpreventable } = a;
+    let from = source.id;
+    let about = DamageAbout { source, to: h.to, combat };
+    let there = if let DamageRecipient::Permanent { object } = h.to { g.get(object) } else { None };
+    // CR 614.1b: redirected.
+    for (holder, x) in statics_of(g, k::redirect_damage).iter().filter(|(s, _)| s.zone == k::battlefield) {
+        let e = x[k::effect].node();
+        if !static_condition_holds(g, e, holder) || !fits_damage(g, e[k::damage].opt(), holder, &about) {
+            continue;
+        }
+        let Some(t) = (if e[k::to].is(k::self_) { Some(*holder) } else { holder.attached_to.and_then(|r| g.at(r)) }) else { continue };
+        if t.zone != k::battlefield {
+            continue;
+        }
+        let to = if e[k::to].is(k::attached_controller) { DamageRecipient::Player { player: t.controller } } else { DamageRecipient::Permanent { object: t.id } };
+        if matches!(to, DamageRecipient::Permanent { .. }) && ![k::Creature, k::Planeswalker, k::Battle].iter().any(|w| has_type(g, t, *w)) || to == h.to {
+            continue;
+        }
+        out.push(Replacement::new(ability_key(g, "redirect:", holder, x), says(g, holder, x[k::text].a()), move |h: &Damage| Damage { to, ..h.clone() }));
+    }
+    // CR 614.1a: changed.
+    for e in amount_effects(g, k::damage, &Subject { source: Some(source), to: Some(h.to), combat, ..d() }) {
+        out.push(Replacement::new(f!("amount:{}", e.key), e.label.s(), move |h: &Damage| Damage { amount: changed_by(&e.node, h.amount), ..h.clone() }));
+    }
+    let mut protection = None;
+    if !unpreventable {
+        // CR 615.1a: prevented by its own text, or that of others.
+        if let Some(r) = there {
+            for (i, x) in chars(g, r).keywords.iter().enumerate().filter(|(_, x)| x.tag == k::ability) {
+                for (j, y) in x[k::abilities].nodes().enumerate() {
+                    if y.tag == k::static_ && y[k::effect].node().tag == k::prevent_damage && fits_damage(g, y[k::effect][k::damage].opt(), r, &about) {
+                        out.push(Replacement::new(f!("prevent:own:{}:{i}:{j}", r.id), says(g, r, y[k::text].a()), move |h: &Damage| less(from, h, 0, &[])));
+                    }
+                }
+            }
+        }
+        for (holder, x) in statics_of(g, k::prevent_damage) {
+            let e = x[k::effect].node();
+            let whom = match h.to {
+                DamageRecipient::Player { player } => player,
+                DamageRecipient::Permanent { object } => f!("{object}"),
+            };
+            // CR 510.2: combat damage is dealt all at once: one event, one "when damage is prevented this way".
+            let batch = f!("{}:{whom}", holder.id);
+            let batched = e.has(k::then) && !e[k::eachSource].t();
+            if !static_condition_holds(g, e, holder) && !(batched && g.together.as_ref().is_some_and(|t| t.contains(&batch))) {
+                continue;
+            }
+            if e[k::atMost].num().is_some_and(|n| h.amount > n) || !fits_damage(g, e[k::damage].opt(), holder, &about) {
+                continue;
+            }
+            let key = ability_key(g, "prevent:", holder, x);
+            let label = says(g, holder, x[k::text].a());
+            if let Some(cap) = e[k::allBut].num() {
+                if h.amount > cap {
+                    out.push(Replacement::new(key, label, move |h: &Damage| if h.amount > cap { less(from, h, cap, &[]) } else { h.clone() }));
+                }
+            } else if e[k::half].t() {
+                out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, h.amount.div_euclid(2), &[])));
+            } else if let Some(n) = e[k::amount].num().filter(|n| *n != 0) {
+                // CR 615.7.
+                out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, (h.amount - n).max(0), &[])));
+            } else if !e.has(k::then) {
+                out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, 0, &[])));
+            } else {
+                // CR 615.5.
+                let once = batched && !asks_of_event(&e[k::then]);
+                let then = FollowUp {
+                    effects: e[k::then].to_nodes(),
+                    controller: holder.controller,
+                    source: Some(ObjectRef::new(holder.id, holder.zcc)),
+                    about: Some(k::recipient),
+                    ..d()
+                };
+                out.push(Replacement::new(key, label, move |h: &Damage| {
+                    let (then, amount, to) = (then.clone(), h.amount, h.to);
+                    let run = move |g: &mut Game, id: Oid, ev: &mut Events| {
+                        let again = once && g.together.as_ref().is_some_and(|t| t.contains(&batch));
+                        if let Some(t) = g.together.as_mut().filter(|_| batched) {
+                            t.note(batch);
+                        }
+                        if again { Ok(()) } else { follow_up(g, &then, amount, id, to, ev) }
+                    };
+                    less(from, h, 0, &[Also::new(Atom::NONE, When::Late, run)])
+                }));
+            }
+        }
+        // CR 615.6: shields.
+        for p in &g.prevention {
+            let all = p.amount.is(k::all);
+            if (p.turn != g.turn && p.until_turn_of.is_none()) || (p.combat && !combat) || !(all || p.amount.n() > 0) {
+                continue;
+            }
+            let hit = match (&p.to, h.to) {
+                (None, _) => true,
+                (Some(TargetRef::Player { player }), DamageRecipient::Player { player: q }) => *player == q,
+                (Some(TargetRef::Object { id, zcc }), DamageRecipient::Permanent { object }) => *id == object && g.at(ObjectRef::new(*id, *zcc)).is_some(),
+                _ => false,
+            };
+            let by = p.by.as_ref().is_none_or(|b| *b == TargetRef::Object { id: source.id, zcc: source.zcc });
+            let fx = Fx::new(p.controller.unwrap_or(source.controller), None).anywhere();
+            if !hit
+                || !by
+                || p.by_filter.as_ref().is_some_and(|f| !matches_filter(g, source, f, &fx, None))
+                || p.to_filter.as_ref().is_some_and(|f| !there.is_some_and(|t| matches_filter(g, t, f, &fx, None)))
+            {
+                continue;
+            }
+            let (id, once, most, then) = (p.id, p.once, p.amount.n(), p.then.clone());
+            out.push(Replacement::new(f!("shield:{id}"), "An effect this turn: prevent that damage", move |h: &Damage| {
+                // CR 615.7.
+                let used = if once || all { h.amount } else { most.min(h.amount) };
+                let mut more = vec![Also::new(Atom::NONE, When::Now, move |g, _, _| {
+                    let Some(i) = g.prevention.iter().position(|x| x.id == id) else { return Ok(()) };
+                    let s = &mut g.prevention[i];
+                    if s.once {
+                        s.amount = 0.into();
+                    } else if !s.amount.is(k::all) {
+                        s.amount = (s.amount.n() - used).into();
+                    }
+                    if !s.amount.is(k::all) && s.amount.n() <= 0 {
+                        g.prevention.remove(i);
+                    }
+                    Ok(())
+                })];
+                if let Some(then) = then.clone().filter(|_| used > 0) {
+                    let to = h.to;
+                    more.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| follow_up(g, &then, used, id, to, ev)));
+                }
+                let left = less(from, h, h.amount - used, &more);
+                Damage {
+                    spent: h.spent
+                        + if once {
+                            1
+                        } else if all {
+                            0
+                        } else {
+                            used
+                        },
+                    ..left
+                }
+            }));
+        }
+        // CR 702.16e.
+        protection = match h.to {
+            DamageRecipient::Player { player } => player_protected_from(g, player, source).then(|| (f!("protection:{player}"), true)),
+            DamageRecipient::Permanent { object } => there.filter(|o| o.zone == k::battlefield && has_protection_from(g, o, source)).map(|_| (f!("protection:{object}"), false)),
+        };
+    }
+    if let Some((key, said)) = protection {
+        out.push(Replacement::new(
+            key,
+            "Protection from its source: the damage is prevented",
+            move |h: &Damage| if said { less(from, h, 0, &[]) } else { Damage { amount: 0, ..h.clone() } },
+        ));
+    }
+    // CR 122.1c.
+    if let Some(o) = there.filter(|o| o.zone == k::battlefield && o.counters.n(k::shield) > 0) {
+        let id = o.id;
+        let remove = Also::new(Atom::NONE, When::Now, move |g, _, ev| {
+            remove_shield(g, id, ev);
+            Ok(())
+        });
+        out.push(Replacement::new(f!("shield_counter:{id}"), "Its shield counter: remove it instead", move |h: &Damage| Damage {
+            amount: 0,
+            spent: h.spent + 1000,
+            also: [&h.also[..], &[remove.clone()]].concat(),
+            ..h.clone()
+        }));
+    }
+    out
+}
+fn asks_of_event(v: &Val) -> bool {
+    match v {
+        Val::List(l) => l.iter().any(asks_of_event),
+        Val::Node(n) => n[k::kind].is(k::event) || n.fields.iter().any(|(_, v)| asks_of_event(v)),
+        _ => false,
+    }
+}
+/// CR 510.2: damage dealt at the same time.
+pub fn dealt_together<T>(g: &mut Game, f: impl FnOnce(&mut Game) -> T) -> T {
+    let was = g.together.replace(vec![]);
+    let out = f(g);
+    g.together = was;
+    out
+}
+/// CR 615.12: "damage can't be prevented".
+fn static_unpreventable(g: &Game, about: &DamageAbout) -> bool {
+    (about.source.zone == k::stack && has_rule(g, about.source, k::damage_unpreventable))
+        || statics_of(g, k::unpreventable).iter().any(|(s, a)| s.zone == k::battlefield && fits_damage(g, a[k::effect][k::damage].opt(), s, about))
+}
+/// Damage from a source to a player or permanent; how much was dealt (CR 120.3).
+pub fn deal_damage(g: &mut Game, source: Oid, to: DamageRecipient, amount: i32, combat: bool, ev: &mut Events, cant_be_prevented: bool) -> R<i32> {
+    let last = g.o(source).clone();
+    deal_damage_from(g, &last, to, amount, combat, ev, cant_be_prevented)
+}
+/// The same from an object as it last was (CR 608.2h).
+pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, amount: i32, combat: bool, ev: &mut Events, cant_be_prevented: bool) -> R<i32> {
+    if amount <= 0 {
+        return Ok(0);
+    }
+    // CR 614, 615.12.
+    let s = if source.last.is_some() { source } else { g.get(source.id).unwrap_or(source) };
+    let unpreventable = cant_be_prevented || g.unpreventable_turn == Some(g.turn) || static_unpreventable(g, &DamageAbout { source: s, to, combat });
+    let a = About { source: s, combat, unpreventable };
+    let least = |a: &Damage, b: &Damage| -> Ordering { b.amount.cmp(&a.amount).then(b.spent.cmp(&a.spent)) };
+    let damage = replaced(g, Damage { to, amount, spent: 0, also: vec![] }, &|h| damage_rules(g, a, h), Choice::Prefer(&least), &mut vec![])?;
+    let infect = has_keyword(g, s, k::infect);
+    let wither = infect || has_keyword(g, s, k::wither);
+    let deathtouch = has_keyword(g, s, k::deathtouch);
+    let toxic: i32 = if combat { chars(g, s).keywords.iter().filter(|x| x.tag == k::toxic).map(|x| x[k::n].n()).sum() } else { 0 };
+    let (id, zcc, controller, commander) = (s.id, s.zcc, s.controller, s.commander);
+    // CR 615.5.
+    run_also(g, id, &damage.also, When::Now, ev)?;
+    run_also(g, id, &damage.also, When::Late, ev)?;
+    let Damage { to, amount, .. } = damage;
+    if amount <= 0 {
+        return Ok(0);
+    }
+    let said = EvDamage { source: id, source_zcc: Some(zcc), to, amount, combat, ..d() };
+    match to {
+        DamageRecipient::Player { player } => {
+            if g.players.get(player).is_none_or(|p| p.lost) {
+                return Ok(0);
+            }
+            ev.push(said);
+            if infect {
+                // CR 120.3b.
+                put_player_counters(g, controller, player, k::poison, amount, ev);
+            } else if player_rule(g, player, k::life_cant_change) == 0 && player_rule(g, player, k::damage_no_life_loss) == 0 {
+                // CR 120.3a, 119.8.
+                let raw = life_loss(g, player, amount);
+                let floor = damage_floor(g, player);
+                let lost = if floor > 0 { raw.min(g.p(player).life - floor).max(0) } else { raw };
+                lose_life(g, player, lost, ev);
+            }
+            if combat {
+                // CR 120.3g, 702.164c.
+                if toxic > 0 {
+                    put_player_counters(g, controller, player, k::poison, toxic, ev);
+                }
+                // CR 903.10a.
+                if commander {
+                    g.commander_damage.at(player).add(id, amount);
+                }
+            }
+        }
+        DamageRecipient::Permanent { object } => {
+            let Some(o) = g.get(object).filter(|o| o.zone == k::battlefield) else { return Ok(0) };
+            ev.push(said);
+            let creature = is_creature(g, o);
+            // CR 120.3c, 120.3h.
+            let off = if creature {
+                None
+            } else if has_type(g, o, k::Planeswalker) {
+                Some(k::loyalty)
+            } else if has_type(g, o, k::Battle) {
+                Some(k::defense)
+            } else {
+                None
+            };
+            let blocked = wither && counter_blocked(g, o, a!("-1/-1"));
+            let turn = g.turn;
+            let o = g.om(object);
+            o.damaged_turn = Some(turn);
+            if let Some(counter) = off {
+                let had = o.counters.n(counter);
+                let left = (had - amount).max(0);
+                o.counters.set(counter, left);
+                if had > left {
+                    ev.push(EvCounters { object, counter, delta: left - had, ..d() });
+                }
+                return Ok(amount);
+            }
+            if !wither {
+                // CR 120.3e.
+                o.damage += amount;
+            } else if !blocked {
+                // CR 120.3d.
+                o.counters.add(a!("-1/-1"), amount);
+            }
+            // CR 702.2b.
+            o.deathtouched |= deathtouch;
+        }
+    }
+    Ok(amount)
+}

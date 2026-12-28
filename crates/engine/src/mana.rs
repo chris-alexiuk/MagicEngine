@@ -1,0 +1,315 @@
+//! Mana costs, pools, and which mana may pay for what (CR 106, 107.4, 118).
+
+use crate::*;
+
+/// CR 614.12: a mana ability's option with "the chosen color" read from its source; none if nothing was chosen.
+pub fn mana_option(option: &Val, source: Option<&GameObject>) -> Option<Vec<Atom>> {
+    let chosen = source.and_then(|s| s.chosen.as_ref());
+    option
+        .atoms()
+        .map(|sym| match sym {
+            k::chosen => chosen.and_then(|c| c.color),
+            k::noted => chosen.and_then(|c| c.noted),
+            _ => Some(sym),
+        })
+        .map(|c| c.filter(|c| color_at(*c).is_some()))
+        .collect()
+}
+/// CR 903.4, 903.4f.
+pub fn commander_identity(g: &Game, player: Pid) -> &[Atom] {
+    g.once(k::identity, player.0, || {
+        uniq(g.objects.values().filter(|o| o.commander && o.owner == player).filter_map(|o| g.card(o.card)).flat_map(|c| c.color_identity.iter().copied()))
+    })
+}
+/// CR 605.3b: which half of "if …, add …; otherwise, add …" holds now.
+pub fn branch_now<'a>(g: &Game, player: Pid, o: &GameObject, node: &'a Node) -> Option<Vec<&'a Node>> {
+    if node.tag != k::if_ || node[k::cond].none() {
+        return None;
+    }
+    let holds = eval_condition(node[k::cond].node(), &Cx::new(g, player, Some(o)));
+    Some(node[if holds { k::effects } else { k::else_ }].nodes().collect())
+}
+/// CR 106.7: the mana lands could produce.
+fn producible(g: &Game, player: Pid, yours: bool, any_type: bool, only: Option<&Node>) -> Vec<Atom> {
+    let mut out = Vec::new();
+    for land in g.board().filter(|o| yours == (o.controller == player) && has_type(g, o, k::Land)) {
+        if only.is_some_and(|f| !matches_filter(g, land, f, &Fx::new(player, None), None)) {
+            continue;
+        }
+        for a in mana_abilities(g, land) {
+            for e in a[k::effects].nodes().flat_map(|x| branch_now(g, land.controller, land, x).unwrap_or(vec![x])) {
+                if e.tag != k::add_mana || e.has(k::couldProduce) {
+                    continue;
+                }
+                out.extend(e[k::options].l().iter().filter_map(|o| mana_option(o, Some(land))).flatten());
+                if e[k::anyColor].t() {
+                    out.extend(any_color_choices(g, land.controller, e[k::identity].t(), None, None));
+                }
+            }
+        }
+    }
+    MANA.into_iter().filter(|c| out.contains(c) && (any_type || *c != k::C)).collect()
+}
+/// The colors "any color" can be here.
+pub fn any_color_choices(g: &Game, player: Pid, identity: bool, effect: Option<&Node>, source: Option<&GameObject>) -> Vec<Atom> {
+    if let Some(e) = effect {
+        if let Some(who) = e[k::couldProduce].word() {
+            return producible(g, player, who == k::you, e[k::anyType].t(), e[k::couldProduceFilter].opt());
+        }
+        if e[k::exiledColors].t() {
+            let Some(s) = source else { return vec![] };
+            let by = Some(ObjectRef::new(s.id, s.zcc));
+            return uniq(in_zone(g, k::exile, player).filter(|o| o.exiled_by == by).filter_map(|o| g.card(o.card)).flat_map(|c| c.faces[0].colors.iter().copied()));
+        }
+        if let Some(f) = e[k::colorsAmong].opt() {
+            return colors_among(g, player, f, None);
+        }
+    }
+    if !identity {
+        return COLORS.to_vec();
+    }
+    let allowed = commander_identity(g, player);
+    COLORS.into_iter().filter(|c| allowed.contains(c)).collect()
+}
+
+/// A mana cost, by what each symbol asks.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ManaCost {
+    pub generic: i32,
+    pub specific: Pool,
+    /// CR 107.4e: one of these; `2` for two generic.
+    pub hybrid: Vec<Vec<Atom>>,
+    pub x: i32,
+    pub unsupported: Vec<Atom>,
+    /// CR 107.4f: one of these, or 2 life.
+    pub phyrexian: Vec<Vec<Atom>>,
+}
+impl ManaCost {
+    /// CR 107.4.
+    pub fn parse(cost: Atom) -> ManaCost {
+        let mut out = ManaCost::default();
+        for sym in cost_symbols(cost.s()) {
+            let parts: Vec<Atom> = sym.split('/').map(Atom::new).collect();
+            let color = |a: Atom| (1..=5).contains(&a.0);
+            if sym.bytes().all(|b| b.is_ascii_digit()) {
+                out.generic += sym.parse().unwrap_or(0); // CR 107.4b.
+            } else if sym == "X" {
+                out.x += 1;
+            } else if parts.len() == 1 && color_at(parts[0]).is_some() {
+                out.specific[parts[0]] += 1;
+            } else if parts.len() == 2 && color(parts[1]) && (color_at(parts[0]).is_some() || parts[0] == a!("2")) {
+                out.hybrid.push(parts);
+            } else if parts.len() > 1 && parts.len() < 4 && parts[parts.len() - 1] == k::P && parts[..parts.len() - 1].iter().all(|c| color(*c)) {
+                out.phyrexian.push(parts[..parts.len() - 1].to_vec());
+            } else {
+                out.unsupported.push(Atom::new(sym));
+            }
+        }
+        out
+    }
+    /// CR 107.4f: with the Phyrexian symbols in `life` paid with life and the others with mana.
+    pub fn mana_only(&self, life: &[usize]) -> ManaCost {
+        let mut out = ManaCost { phyrexian: vec![], ..self.clone() };
+        for (_, colors) in self.phyrexian.iter().enumerate().filter(|(i, _)| !life.contains(i)) {
+            if colors.len() == 1 { out.specific[colors[0]] += 1 } else { out.hybrid.push(colors.clone()) }
+        }
+        out
+    }
+    /// CR 118.7: "costs {1}{U} less": colored mana it doesn't have comes off the generic part.
+    pub fn reduce_by(&mut self, by: &ManaCost) {
+        let mut generic = by.generic + by.hybrid.len() as i32 + by.phyrexian.len() as i32;
+        for (c, n) in by.specific.iter() {
+            let off = self.specific[c].min(n);
+            self.specific[c] -= off;
+            generic += n - off;
+        }
+        self.generic = (self.generic - generic).max(0);
+    }
+    /// Everything but generic mana.
+    pub fn others(&self) -> i32 {
+        self.specific.total() + (self.hybrid.len() + self.phyrexian.len()) as i32
+    }
+}
+/// CR 118.3: what is left of the pool once the cost is paid from it; none if it can't be.
+pub fn pay_from_pool(pool: &Pool, cost: &ManaCost, x: i32) -> Option<Pool> {
+    if !cost.unsupported.is_empty() {
+        return None;
+    }
+    let made;
+    let cost = if cost.phyrexian.is_empty() {
+        cost
+    } else {
+        made = cost.mana_only(&[]);
+        &made
+    };
+    let mut left = *pool;
+    for c in MANA {
+        left[c] -= cost.specific[c];
+        if left[c] < 0 {
+            return None;
+        }
+    }
+    let mut generic = cost.generic + cost.x * x;
+    for options in &cost.hybrid {
+        // The color there is most of; of equals, the first.
+        let best = options.iter().copied().filter(|c| *c != a!("2") && left[*c] > 0).reduce(|a, b| if left[b] > left[a] { b } else { a });
+        match best {
+            Some(c) => left[c] -= 1,
+            None if options.contains(&a!("2")) => generic += 2,
+            None => return None,
+        }
+    }
+    let mut order = [k::C, k::W, k::U, k::B, k::R, k::G];
+    order[1..].sort_by_key(|c| -left[*c]);
+    for c in order {
+        let take = left[c].min(generic);
+        left[c] -= take;
+        generic -= take;
+    }
+    (generic == 0).then_some(left)
+}
+/// What the pool lacks: colored mana one by one, and how much generic.
+pub fn shortfall(pool: &Pool, cost: &ManaCost, x: i32) -> Option<(Vec<Atom>, i32)> {
+    if !cost.unsupported.is_empty() {
+        return None;
+    }
+    let cost = cost.mana_only(&[]);
+    let mut left = *pool;
+    let mut specific = Vec::new();
+    for c in MANA {
+        let have = left[c].min(cost.specific[c]);
+        left[c] -= have;
+        specific.extend((have..cost.specific[c]).map(|_| c));
+    }
+    let mut generic = cost.generic + cost.x * x;
+    for options in &cost.hybrid {
+        match options.iter().find(|c| **c != a!("2") && left[**c] > 0) {
+            Some(c) => left[*c] -= 1,
+            None if options.contains(&a!("2")) => generic += 2,
+            None => specific.push(options[0]),
+        }
+    }
+    Some((specific, (generic - left.total()).max(0)))
+}
+
+// --- spending (CR 106.6) ---------------------------------------------------------------------------------
+
+/// What mana is being spent on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Purpose {
+    Spell(Oid),
+    Ability(Oid),
+    Unlock,
+    FaceUp,
+    Other,
+}
+/// May mana with this restriction pay for that?
+pub fn can_spend(g: &Game, player: Pid, spend: Option<&Node>, purpose: Purpose, source: Option<&GameObject>) -> bool {
+    let Some(s) = spend else { return true };
+    let ok = |id: Oid, f: &Val| f.opt().is_some_and(|f| g.get(id).is_some_and(|o| matches_filter(g, o, f, &Fx::new(player, source).anywhere(), None)));
+    match purpose {
+        Purpose::Spell(id) => ok(id, &s[k::spells]),
+        Purpose::Ability(id) => ok(id, &s[k::abilities]),
+        Purpose::Unlock => s[k::special].has(k::unlock),
+        Purpose::FaceUp => s[k::special].has(k::face_up),
+        Purpose::Other => s[k::other].t(),
+    }
+}
+fn made_by<'a>(g: &'a Game, r: &RestrictedMana) -> Option<&'a GameObject> {
+    g.get(r.source?.id)
+}
+pub fn spendable_pool(g: &Game, player: Pid, purpose: Purpose) -> Pool {
+    let ps = g.p(player);
+    let mut out = ps.pool;
+    for r in ps.restricted.iter().filter(|r| can_spend(g, player, r.spend.as_ref(), purpose, made_by(g, r))) {
+        out[r.color] += r.amount;
+    }
+    out
+}
+/// CR 609.4b: "you may spend mana as though it were mana of any color" (or of any type; or of these colors).
+#[derive(Clone, Debug, PartialEq)]
+pub enum AnyColor {
+    No,
+    Color,
+    Type,
+    Of(Vec<Atom>),
+}
+/// CR 609.4b, 601.2a.
+pub fn as_though_any_color(g: &Game, player: Pid, purpose: Purpose) -> AnyColor {
+    let spell = if let Purpose::Spell(id) = purpose { g.get(id) } else { None };
+    if let Some(p) = spell.map(|o| any_color_permission(g, player, o)).filter(|p| *p != AnyColor::No) {
+        return p;
+    }
+    spend_any_color(g, player, spell, if let Purpose::Ability(id) = purpose { g.get(id) } else { None })
+}
+pub fn any_color_cost(cost: &ManaCost, how: &AnyColor) -> ManaCost {
+    // CR 107.4f.
+    let mut cost = cost.mana_only(&[]);
+    match how {
+        AnyColor::No => {}
+        AnyColor::Of(these) => {
+            let colored = COLORS.iter().flat_map(|c| (0..cost.specific[*c]).map(|_| vec![*c])).collect::<Vec<_>>();
+            let wider: Vec<Vec<Atom>> = colored.into_iter().chain(std::mem::take(&mut cost.hybrid)).map(|o| uniq(o.into_iter().chain(these.iter().copied()))).collect();
+            cost.specific = Pool([0, 0, 0, 0, 0, cost.specific[k::C]]);
+            for o in wider {
+                if o.len() == 1 && these.contains(&o[0]) {
+                    cost.specific[o[0]] += 1
+                } else if o.len() > 1 {
+                    cost.hybrid.push(o)
+                }
+            }
+        }
+        _ => {
+            let c = cost.specific[k::C];
+            let kept = if *how == AnyColor::Type { 0 } else { c };
+            cost.generic += cost.specific.total() - kept + cost.hybrid.len() as i32;
+            cost.specific = Pool([0, 0, 0, 0, 0, kept]);
+            cost.hybrid.clear();
+        }
+    }
+    cost
+}
+pub fn can_pay_mana(g: &Game, player: Pid, cost: &ManaCost, x: i32, purpose: Purpose) -> bool {
+    let how = as_though_any_color(g, player, purpose);
+    pay_from_pool(&spendable_pool(g, player, purpose), &if how == AnyColor::No { cost.clone() } else { any_color_cost(cost, &how) }, x).is_some()
+}
+/// Pay it from the pool: restricted mana first. What was spent, and the restricted mana among it.
+pub fn pay_mana(g: &mut Game, player: Pid, cost: &ManaCost, x: i32, purpose: Purpose) -> Option<(Pool, Vec<RestrictedMana>)> {
+    let how = as_though_any_color(g, player, purpose);
+    let made;
+    let cost = if how == AnyColor::No {
+        cost
+    } else {
+        made = any_color_cost(cost, &how);
+        &made
+    };
+    let ps = g.p(player);
+    let usable: Vec<usize> = (0..ps.restricted.len())
+        .filter(|i| ps.restricted[*i].amount > 0 && can_spend(g, player, ps.restricted[*i].spend.as_ref(), purpose, made_by(g, &ps.restricted[*i])))
+        .collect();
+    let mut combined = ps.pool;
+    usable.iter().for_each(|i| combined[ps.restricted[*i].color] += ps.restricted[*i].amount);
+    let left = pay_from_pool(&combined, cost, x)?;
+    let mut spent = Pool::default();
+    let mut restricted = Vec::new();
+    let ps = g.pm(player);
+    for c in MANA {
+        spent[c] = combined[c] - left[c];
+        let mut owed = spent[c];
+        for i in &usable {
+            let r = &mut ps.restricted[*i];
+            if r.color != c || owed == 0 {
+                continue;
+            }
+            let take = r.amount.min(owed);
+            r.amount -= take;
+            owed -= take;
+            if take > 0 {
+                restricted.push(r.clone());
+            }
+        }
+        ps.pool[c] -= owed;
+    }
+    ps.restricted.retain(|r| r.amount > 0);
+    Some((spent, restricted))
+}

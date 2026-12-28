@@ -102,6 +102,9 @@ impl<K: Copy + PartialEq, V> Map<K, V> {
     pub fn values(&self) -> impl DoubleEndedIterator<Item = &V> + ExactSizeIterator {
         self.0.iter().map(|(_, v)| v)
     }
+    pub fn values_mut(&mut self) -> impl DoubleEndedIterator<Item = &mut V> {
+        self.0.iter_mut().map(|(_, v)| v)
+    }
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = (K, &V)> + ExactSizeIterator {
         self.0.iter().map(|(x, v)| (*x, v))
     }
@@ -283,7 +286,8 @@ impl Js for i32 {
     }
     fn write(&self, w: &mut Writer) {
         use fmt::Write;
-        let _ = write!(w.out, "{self}");
+        // "For as long as the game lasts" is the largest number there is, here and there.
+        let _ = if *self == i32::MAX { write!(w.out, "9007199254740991") } else { write!(w.out, "{self}") };
     }
 }
 impl Js for f64 {
@@ -379,6 +383,14 @@ impl Key for Atom {
 impl Key for Oid {
     fn of(a: Atom) -> Oid {
         a.into()
+    }
+    fn put(&self, w: &mut Writer) {
+        w.key(&self.to_string());
+    }
+}
+impl Key for i64 {
+    fn of(a: Atom) -> i64 {
+        a.s().parse().unwrap_or(0)
     }
     fn put(&self, w: &mut Writer) {
         w.key(&self.to_string());

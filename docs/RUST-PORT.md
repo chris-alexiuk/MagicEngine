@@ -31,7 +31,7 @@ The layers (CR 613) and filters, written in Rust the way they are here and run o
 
 - **The same answers:** 13,178 permanents (4 had two abilities in another order) and 99,528 filter counts.
 - The copy depends on how much of the state is typed: 160 µs with the rare parts left as JSON, 9 µs without them.
-- These are the parts that suit Rust best. For whole games the plan reckons with 10 times. That is an estimate, until stage 2 measures it.
+- These are the parts that suit Rust best. For whole games the plan reckons with 10 times. That is an estimate: only stage 5 measures it.
 
 ## How
 
@@ -50,6 +50,14 @@ The layers (CR 613) and filters, written in Rust the way they are here and run o
 | 4 | The 189 kinds of effect, those of the 20 cEDH decks first (104) | All engine tests, and random games on both engines side by side |
 | 5 | Views, questions and bots, so that a whole game stays in Rust | The simulator's games come out the same |
 | 6 | Server and browser move over; the TypeScript engine is removed | A week of random games without a difference |
+
+**Where it stands** (`crates/engine`):
+
+- **Stage 1 is done:** on 5,508 positions from the engine's tests, 106,689 objects' characteristics and 138,431 questions of filters, conditions and amounts have the same answers.
+- **Stage 2 is done:** 54,117 listings are the same, action for action: 40,469 positions from the tests and 13,648 from 20 games of the 20 cEDH decks.
+- **Listing is about 10 times as fast:** 0.042 ms against 0.43 ms on 1,120 positions of those games, both warmed up. That passes the mark of 8.
+
+To check again: record with `MTG_RECORD`, list with both engines, compare (`src/bin/listings.rs`, `src/bin/check.rs`).
 
 While stages 1 to 5 last, new mechanics wait: each would have to be written twice. New cards that need none don't.
 

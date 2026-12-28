@@ -297,7 +297,7 @@ pub struct GameObject {
     /// CR 701.60a: suspected (the timestamp it became so: its menace and "can't block" are layer 6 abilities, CR 701.60c).
     pub suspected: Option<i32>,
     /// CR 702.177a: abilities activated "only once" (by index).
-    pub activated_once: OptMap<i32, bool>,
+    pub activated_once: OptMap<i64, bool>,
     /// CR 702.143a: foretold (exiled face down from hand) on this turn.
     pub foretold: Option<i32>,
     /// CR 406.3a: exiled face down; only this player may look at it (hideaway, CR 702.75a) — '' for no one (Necropotence).
@@ -379,7 +379,7 @@ pub struct GameObject {
     /// Encore: "attacks that opponent this turn if able" (CR 702.141a).
     pub attacks_player: Option<AttacksPlayer>,
     /// Activations this turn of abilities with a per-turn limit, by what `usesOf` counts them under.
-    pub activations: OptMap<i32, TurnCount>,
+    pub activations: OptMap<i64, TurnCount>,
     /// CR 722.3c: the copy of a prepare spell in exile, castable while this permanent stays prepared.
     pub prepare_of: Option<ObjectRef>,
     /// CR 110.2: the player it entered the battlefield under; control effects (layer 2) apply on top.
@@ -779,7 +779,7 @@ pub struct CostChoices {
     /// CR 701.61a: forage by sacrificing a Food (in `sacrifice`) rather than exiling three cards (in `exile`).
     pub forage_food: Option<bool>,
     /// Forge Anew, Bruenor Battlehammer: pay {0} rather than this equip ability's cost (the first equip ability this turn).
-    pub free_equip: Option<bool>,
+    pub free_equip: Flag,
     /// CR 701.67a: artifacts and creatures tapped to pay a waterbend cost's generic mana.
     pub waterbend: OptVec<Oid>,
     /// "Remove a counter from a permanent you control": which counters, from which permanents.

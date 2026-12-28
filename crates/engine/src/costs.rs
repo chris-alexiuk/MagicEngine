@@ -1,0 +1,309 @@
+//! What changes the cost of a spell (CR 601.2f), what helps pay for it (convoke, delve, improvise), and what keeps a
+//! player from casting or activating (CR 101.2).
+
+use crate::*;
+
+pub fn target_cost_modifiers_in_play(g: &Game) -> bool {
+    statics_of(g, k::cost_modifier).iter().any(|(_, a)| a[k::effect][k::targets].t())
+}
+struct Change {
+    n: i32,
+    color: Option<Atom>,
+    more: bool,
+    colored_only: bool,
+}
+/// CR 601.2f: "costs {1} less to cast", "costs {2} more".
+pub fn apply_cost_modifiers(g: &Game, player: Pid, spell: &GameObject, face: &FaceDef, cost: &mut ManaCost, targets: &[Vec<TargetRef>]) {
+    let mut changes: Vec<Change> = Vec::new();
+    // CR 708.4: cast face down it is a 2/2 creature spell with no name, color or mana cost.
+    let down = face_down_kind_of(face).filter(|_| spell.face_down.is_none());
+    let made = down.map(|x| g.keep(GameObject { zone: k::stack, face_down: Some(x), ..spell.clone() }));
+    let as_cast = made.unwrap_or(spell);
+    let cx = |controller: Pid, source| Cx { each_player: Some(player), ..Cx::new(g, controller, Some(source)) };
+    let add = |e: &Node, cx: &Cx, changes: &mut Vec<Change>| {
+        let more = e[k::change].is(k::more);
+        let colors = if e.has(k::colors) { e[k::colors].atoms().map(Some).collect() } else { vec![e[k::color].word()] };
+        for color in colors {
+            changes.push(Change { n: amount_of(cx, &e[k::amount]), color, more, colored_only: e[k::coloredOnly].t() });
+        }
+        if e[k::generic].t() {
+            changes.push(Change { n: e[k::generic].n(), color: None, more, colored_only: false });
+        }
+    };
+    let holds = |e: &Node, cx: &Cx| e[k::condition].opt().is_none_or(|c| eval_condition(c, cx));
+    // CR 113.6e, 702.41a: its own.
+    for a in printed_statics(face, k::cost_modifier) {
+        let e = a[k::effect].node();
+        let cx = cx(player, spell);
+        if e[k::self_].t() && !e[k::perSacrificed].t() && !e[k::perExiled].t() && holds(e, &cx) && e[k::targets].opt().is_none_or(|t| fits_targets(g, t, targets, player, spell)) {
+            add(e, &cx, &mut changes);
+        }
+    }
+    let eminent = in_zone(g, k::command, player)
+        .filter(|o| !o.emblem)
+        .flat_map(|o| printed_statics(face_of(g, o), k::cost_modifier).iter().map(move |a| (o, a)))
+        .filter(|(_, a)| a[k::effect][k::eminence].t());
+    for (source, a) in statics_of(g, k::cost_modifier).iter().copied().chain(eminent) {
+        let e = a[k::effect].node();
+        let others = match e[k::who].a() {
+            k::you => player != source.controller,
+            k::opponents => player == source.controller,
+            _ => false,
+        };
+        if e[k::self_].t() || others {
+            continue;
+        }
+        let fx = Fx::new(source.controller, Some(source));
+        if e[k::filter].opt().is_some_and(|f| !matches_filter(g, as_cast, f, &fx.anywhere(), None)) {
+            continue;
+        }
+        // CR 601.2a.
+        if (e.has(k::castFrom) && !e[k::castFrom].has(spell.zone)) || (e[k::notFromHand].t() && spell.zone == k::hand) || (e[k::exceptCastersTurn].t() && g.active == player) {
+            continue;
+        }
+        if e[k::firstEachTurn].t() {
+            let own = |c: &CastSpell| c.id == spell.id && c.zcc.is_none_or(|z| z == spell.zcc);
+            let before = casts(g, false, &[]).iter().filter(|c| c.player == player && !own(c) && cast_matches(g, c, e[k::filter].opt(), &fx)).count() as i32;
+            if before != e[k::nthEachTurn].n_or(1) - 1 {
+                continue;
+            }
+        }
+        let cx = cx(source.controller, source);
+        if holds(e, &cx) && e[k::targets].opt().is_none_or(|t| fits_targets(g, t, targets, source.controller, source)) {
+            add(e, &cx, &mut changes);
+        }
+    }
+    for n in g.next_spell.iter().filter(|n| n.player == player && n.turn == g.turn) {
+        if let Some(less) = n.reduce.filter(|_| next_fits(g, n, player, spell)) {
+            changes.push(Change { n: less, color: None, more: false, colored_only: false });
+        }
+    }
+    // CR 601.2f: what makes it cost more comes first.
+    for c in changes.iter().filter(|c| c.more && c.n > 0) {
+        match c.color {
+            Some(x) => cost.specific[x] += c.n,
+            None => cost.generic += c.n,
+        }
+    }
+    for c in changes.iter().filter(|c| !c.more && c.n > 0) {
+        let mut n = c.n;
+        if let Some(x) = c.color {
+            let off = cost.specific[x].min(n);
+            cost.specific[x] -= off;
+            n -= off;
+            // CR 107.4f.
+            for i in (0..cost.phyrexian.len()).rev() {
+                if n > 0 && c.colored_only && cost.phyrexian[i].contains(&x) {
+                    cost.phyrexian.remove(i);
+                    n -= 1;
+                }
+            }
+            if c.colored_only {
+                continue;
+            }
+        }
+        cost.generic = (cost.generic - n).max(0);
+    }
+}
+/// Is this the spell "the next spell you cast this turn" is about?
+pub fn next_fits(g: &Game, n: &NextSpell, player: Pid, spell: &GameObject) -> bool {
+    matches_filter(g, spell, &n.filter, &Fx::new(player, g.get(n.source.id)).anywhere(), None)
+}
+/// CR 601.2f: "each spell that would cost less than three mana to cast costs three mana".
+pub fn apply_cost_floor(g: &Game, cost: &mut ManaCost) {
+    let floors = statics_of(g, k::spell_cost_floor).iter().filter(|(s, a)| static_condition_holds(g, a[k::effect].node(), s)).map(|(_, a)| a[k::effect][k::amount].n());
+    let floor = floors.max().unwrap_or(0);
+    cost.generic += (floor - cost.generic - cost.others()).max(0);
+}
+
+// --- help with the cost (CR 702.51a, 702.66a, 702.126a) -----------------------------------------------------------
+
+fn helps(w: Atom) -> bool {
+    matches!(w, k::convoke | k::delve | k::improvise)
+}
+pub fn helper_keywords(g: &Game, player: Pid, spell: &GameObject, face: &FaceDef) -> Vec<Atom> {
+    let mut out = uniq(face.keywords.iter().map(|x| x.tag).filter(|w| helps(*w)));
+    for n in g.next_spell.iter().filter(|n| n.player == player && n.turn == g.turn) {
+        if let Some(w) = n.keyword.filter(|w| helps(*w) && next_fits(g, n, player, spell)) {
+            out.note(w);
+        }
+    }
+    for (src, a) in statics_of(g, k::spell_keyword) {
+        let e = a[k::effect].node();
+        let w = e[k::keyword].a();
+        if src.controller == player
+            && helps(w)
+            && e[k::from].word().is_none_or(|z| z == spell.zone)
+            && matches_filter(g, spell, e[k::filter].node(), &Fx::new(player, Some(src)).anywhere(), None)
+        {
+            out.note(w);
+        }
+    }
+    out
+}
+/// CR 601.2g, 702.51a, 702.126a: take what the chosen creatures, artifacts and cards pay off the cost.
+pub fn help_with(g: &Game, player: Pid, spell: &GameObject, keywords: &[Atom], cost: &mut ManaCost, choices: &CostChoices) -> R {
+    let mut tapped: Vec<Oid> = Vec::new();
+    let mine = |o: &GameObject, t: Atom| o.zone == k::battlefield && o.controller == player && !o.tapped && has_type(g, o, t);
+    let mut take = |ids: &[Oid], w: Atom, ok: &dyn Fn(&GameObject) -> bool, cost: &mut ManaCost| -> R {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        if !keywords.contains(&w) {
+            bail!("That spell doesn’t have {w}.");
+        }
+        for id in ids {
+            let Some(o) = g.get(*id).filter(|o| !tapped.contains(id) && ok(o)) else { bail!("That can’t help pay for it with {w}.") };
+            tapped.push(*id);
+            if w == k::convoke {
+                if let Some(c) = chars(g, o).colors.iter().find(|c| cost.specific[**c] > 0) {
+                    cost.specific[*c] -= 1;
+                    continue;
+                }
+            }
+            if cost.generic <= 0 {
+                match w {
+                    k::convoke => bail!("There’s no mana left for that creature to pay."),
+                    k::improvise => bail!("There’s no generic mana left for that artifact to pay."),
+                    _ => bail!("There’s no generic mana left for that card to pay."),
+                }
+            }
+            cost.generic -= 1;
+        }
+        Ok(())
+    };
+    take(&choices.convoke, k::convoke, &|o| mine(o, k::Creature), cost)?;
+    take(&choices.improvise, k::improvise, &|o| mine(o, k::Artifact), cost)?;
+    let yard = zone_list(g, k::graveyard, player);
+    take(&choices.delve, k::delve, &|o| o.id != spell.id && yard.contains(&o.id), cost)
+}
+/// CR 601.2h.
+pub fn pay_helpers(g: &mut Game, choices: &CostChoices, ev: &mut Events) -> R {
+    for id in choices.convoke.iter().chain(&choices.improvise) {
+        set_tapped(g, *id, true, ev);
+    }
+    for id in &choices.delve {
+        move_object(g, *id, k::exile, ev, d())?;
+    }
+    Ok(())
+}
+/// What a player who doesn't care would help with.
+pub fn helper_choices(g: &Game, player: Pid, spell: &GameObject, keywords: &[Atom], cost: &ManaCost) -> CostChoices {
+    let mut out = CostChoices::default();
+    let untapped = || g.board().filter(|o| o.controller == player && !o.tapped);
+    let mut generic = cost.generic;
+    let mut specific = cost.specific;
+    if keywords.contains(&k::convoke) {
+        for o in untapped().filter(|o| is_creature(g, o)) {
+            if let Some(c) = chars(g, o).colors.iter().find(|c| specific[**c] > 0) {
+                specific[*c] -= 1;
+            } else if generic > 0 {
+                generic -= 1;
+            } else {
+                continue;
+            }
+            out.convoke.push(o.id);
+        }
+    }
+    if keywords.contains(&k::improvise) {
+        let (creatures, others): (Vec<_>, Vec<_>) = untapped().filter(|o| has_type(g, o, k::Artifact) && !out.convoke.contains(&o.id)).partition(|o| is_creature(g, o));
+        out.improvise = others.into_iter().chain(creatures).take(generic.max(0) as usize).map(|o| o.id).collect();
+        generic -= out.improvise.len() as i32;
+    }
+    if keywords.contains(&k::delve) {
+        out.delve = zone_list(g, k::graveyard, player).iter().copied().filter(|id| *id != spell.id).take(generic.max(0) as usize).collect();
+    }
+    out
+}
+
+// --- what can't be done (CR 101.2) -----------------------------------------------------------------------------------
+
+fn bans(g: &Game, e: &Node, source: &GameObject, player: Pid) -> bool {
+    match e[k::who].a() {
+        k::you => player == source.controller,
+        k::opponents => player != source.controller,
+        k::each => true,
+        k::enchanted_player => source.attached_to_player == Some(player),
+        k::enchanted_controller => source.attached_to.and_then(|r| g.at(r)).is_some_and(|o| o.controller == player),
+        _ => false,
+    }
+}
+fn any_prohibitions(g: &Game) -> bool {
+    g.cast_bans.iter().any(|b| b.last_turn >= g.turn) || !statics_of(g, k::cast_prohibition).is_empty()
+}
+pub fn in_combat_steps(step: Atom) -> bool {
+    matches!(step, k::beginning_of_combat | k::declare_attackers | k::declare_blockers | k::combat_damage | k::end_of_combat)
+}
+/// Why this player can't cast the spell, if something says so.
+pub fn cast_prohibition(g: &Game, player: Pid, face: &FaceDef, spell: &GameObject) -> Option<String> {
+    if !any_prohibitions(g) {
+        return None;
+    }
+    for ban in g.cast_bans.iter().filter(|b| b.last_turn >= g.turn && b.players.contains(&player) && !b.activate_non_mana) {
+        if !ban.from_zones.is_empty() && !ban.from_zones.contains(&spell.zone) {
+            continue;
+        }
+        if ban.filter.as_ref().is_none_or(|f| matches_filter(g, spell, f, &Fx::new(ban.controller, None).anywhere(), None)) {
+            return Some(format!("{} can't be cast: {} can't cast {} now.", face.name, g.p(player).name, if ban.filter.is_some() { "spells like it" } else { "spells" }));
+        }
+    }
+    for (source, a) in statics_of(g, k::cast_prohibition) {
+        let e = a[k::effect].node();
+        if e[k::activateOnly].t() || !bans(g, e, source, player) || !static_condition_holds(g, e, source) {
+            continue;
+        }
+        let not_now = match e[k::during].a() {
+            k::your_turn => g.active != source.controller,
+            k::combat => !in_combat_steps(g.step),
+            k::others_turns => g.active == player,
+            _ => false,
+        };
+        if not_now || (e.has(k::fromZones) && !e[k::fromZones].has(spell.zone)) {
+            continue;
+        }
+        let fx = Fx::new(source.controller, Some(source));
+        if let Some(f) = e[k::filter].opt() {
+            let bound = mentions(&e[k::filter], k::each_player).then(|| bind_filter(&Cx { each_player: Some(player), ..Cx::of(g, source) }, f));
+            if !matches_filter(g, spell, bound.as_ref().unwrap_or(f), &fx.anywhere(), None) {
+                continue;
+            }
+        }
+        if e.has(k::maxPerTurn) {
+            let cast = casts(g, false, &[]).iter().filter(|c| c.player == player && cast_matches(g, c, e[k::filter].opt(), &fx)).count() as i32;
+            if cast < e[k::maxPerTurn].n() {
+                continue;
+            }
+        }
+        return Some(format!("{} can't be cast ({}).", face.name, name_of(g, source)));
+    }
+    None
+}
+fn activation_bans<'a>(g: &'a Game, player: Pid, about: &'a GameObject) -> impl Iterator<Item = (&'a GameObject, &'a Node)> {
+    statics_of(g, k::cast_prohibition).iter().map(|(s, a)| (*s, a[k::effect].node())).filter(move |(s, e)| {
+        let Some(what) = e[k::activate].opt() else { return false };
+        bans(g, e, s, player)
+            && static_condition_holds(g, e, s)
+            && what[k::filter].opt().is_none_or(|f| matches_filter(g, about, f, &Fx::new(s.controller, Some(s)).anywhere(), None))
+    })
+}
+/// CR 101.2: "players can't activate abilities of …". `mana`: it is a mana ability.
+pub fn activation_prohibited(g: &Game, player: Pid, source: &GameObject, mana: bool) -> bool {
+    if !any_prohibitions(g) {
+        return false;
+    }
+    if !mana && g.cast_bans.iter().any(|b| b.activate_non_mana && b.last_turn >= g.turn && b.players.contains(&player)) {
+        return true;
+    }
+    activation_bans(g, player, source).any(|(src, e)| {
+        let what = &e[k::activate];
+        let now = match e[k::during].a() {
+            k::your_turn => g.active == src.controller,
+            k::combat => in_combat_steps(g.step),
+            _ => true,
+        };
+        now && !what[k::loyalty].t() && !(mana && what[k::nonMana].t())
+    })
+}
+pub fn loyalty_prohibited(g: &Game, player: Pid, source: &GameObject) -> bool {
+    any_prohibitions(g) && activation_bans(g, player, source).any(|(_, e)| e[k::activate][k::loyalty].t())
+}

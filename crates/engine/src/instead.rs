@@ -1,0 +1,275 @@
+//! One path for everything that happens instead of something else (CR 614–616): what would happen is a value, effects that
+//! change it are listed, and they are applied one after another until none is left (CR 616.1f).
+
+use crate::*;
+use std::cmp::Ordering;
+use std::collections::BTreeSet;
+
+/// What a changed event does besides: an effect's own part of it.
+#[derive(Clone)]
+pub struct Also {
+    /// Two outcomes that differ in this are different to a player.
+    pub key: Atom,
+    pub when: When,
+    pub run: Run,
+}
+pub type Run = Arc<dyn Fn(&mut Game, Oid, &mut Events) -> R>;
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum When {
+    Early,
+    Now,
+    Late,
+}
+impl Also {
+    pub fn new(key: Atom, when: When, run: impl Fn(&mut Game, Oid, &mut Events) -> R + 'static) -> Also {
+        Also { key, when, run: Arc::new(run) }
+    }
+}
+/// Do the parts of an event that come at this point.
+pub fn run_also(g: &mut Game, id: Oid, also: &[Also], when: When, ev: &mut Events) -> R {
+    for a in also.iter().filter(|a| a.when == when) {
+        (a.run)(g, id, ev)?;
+    }
+    Ok(())
+}
+
+/// Something about to happen that effects may change.
+pub trait Happens: Clone {
+    /// Two ends with the same outcome are the same to a player.
+    fn outcome(&self) -> String;
+}
+/// CR 616.1a–d: which come first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum First {
+    Itself,
+    Control,
+    Copy,
+}
+/// CR 903.9b: "may": the question, how the other answer reads, and who is asked.
+#[derive(Clone)]
+pub struct May {
+    pub ask: String,
+    pub no: String,
+    pub by: Option<Pid>,
+}
+#[derive(Clone)]
+pub struct Replacement<H> {
+    /// CR 614.5: an effect gets one chance at an event.
+    pub key: Atom,
+    pub label: String,
+    pub first: Option<First>,
+    pub may: Option<May>,
+    pub apply: Arc<dyn Fn(&H) -> H>,
+}
+impl<H> Replacement<H> {
+    pub fn new(key: Atom, label: impl Into<String>, apply: impl Fn(&H) -> H + 'static) -> Replacement<H> {
+        Replacement { key, label: label.into(), first: None, may: None, apply: Arc::new(apply) }
+    }
+}
+/// CR 616.1: a player has to choose which replacement effect applies first.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct OrderNeeded {
+    pub player: Pid,
+    pub text: String,
+    pub source_name: Atom,
+    pub options: Vec<(Atom, String)>,
+}
+/// The answers given to such questions while an action is taken, in order.
+#[derive(Clone, Debug, Default)]
+pub struct Orders {
+    pub answers: Vec<Atom>,
+    next: usize,
+    /// The same choice again is answered the same way.
+    same: Vec<(String, Atom)>,
+}
+/// Who decides between effects, or what they are taken to prefer.
+pub enum Choice<'a, H> {
+    By { player: Pid, about: &'a dyn Fn() -> (String, Atom), no_worse: Option<&'a dyn Fn(&H, &H) -> bool> },
+    Prefer(&'a dyn Fn(&H, &H) -> Ordering),
+}
+pub type Rules<'a, H> = &'a dyn Fn(&H) -> Vec<Replacement<H>>;
+
+fn candidates<H>(h: &H, rules: Rules<H>, applied: &[Atom]) -> Vec<Replacement<H>> {
+    let mut all = rules(h);
+    all.retain(|r| !applied.contains(&r.key));
+    for kind in [First::Itself, First::Control, First::Copy] {
+        if all.iter().any(|r| r.first == Some(kind)) {
+            all.retain(|r| r.first == Some(kind));
+            break;
+        }
+    }
+    all
+}
+struct Step<H> {
+    key: Atom,
+    label: String,
+    of: usize,
+    /// The key of the effect itself.
+    effect: Atom,
+    apply: Option<Arc<dyn Fn(&H) -> H>>,
+}
+impl<H: Clone> Step<H> {
+    fn take(&self, h: &H) -> H {
+        self.apply.as_ref().map_or_else(|| h.clone(), |f| f(h))
+    }
+}
+/// The effects that could apply next; one that "may" is two, applying it and not.
+fn steps<H: Happens>(h: &H, rules: Rules<H>, applied: &[Atom]) -> Vec<Step<H>> {
+    let mut out = Vec::new();
+    for (of, r) in candidates(h, rules, applied).into_iter().enumerate() {
+        out.push(Step { key: r.key, label: r.label, of, effect: r.key, apply: Some(r.apply) });
+        if let Some(m) = r.may {
+            out.push(Step { key: f!("{}:no", r.key), label: m.no, of, effect: r.key, apply: None });
+        }
+    }
+    out
+}
+fn and(applied: &[Atom], one: Atom) -> Vec<Atom> {
+    [applied, &[one]].concat()
+}
+/// How it could end, in whichever order.
+fn outcomes<H: Happens>(h: &H, rules: Rules<H>, applied: &[Atom], depth: usize) -> BTreeSet<String> {
+    let options = steps(h, rules, applied);
+    if options.is_empty() {
+        return [h.outcome()].into();
+    }
+    if depth > 5 || options.len() > 4 {
+        return ["?".into(), "??".into()].into();
+    }
+    options.iter().flat_map(|s| outcomes(&s.take(h), rules, &and(applied, s.effect), depth + 1)).collect()
+}
+/// CR 614: what happens in the end.
+pub fn replaced<H: Happens>(g: &Game, h: H, rules: Rules<H>, choice: Choice<H>, applied: &mut Vec<Atom>) -> R<H> {
+    let mut now = h;
+    for _ in 0..64 {
+        let options = steps(&now, rules, applied);
+        if options.is_empty() {
+            break;
+        }
+        let mut pick = 0;
+        if options.len() > 1 {
+            match &choice {
+                Choice::Prefer(better) => pick = best(&now, rules, applied, &options, better),
+                Choice::By { player, about, no_worse } => {
+                    let plain = no_worse.and_then(|f| plainest(&now, rules, applied, &options, f));
+                    if let Some(i) = plain {
+                        pick = i;
+                    } else if g.orders.is_some() && outcomes(&now, rules, applied, 0).len() > 1 {
+                        let may = candidates(&now, rules, applied).into_iter().next().and_then(|r| r.may).filter(|_| options.iter().all(|s| s.of == 0));
+                        pick = match may {
+                            Some(m) => chosen(g, m.by.unwrap_or(*player), &|| (m.ask.clone(), about().1), &options)?,
+                            None => chosen(g, *player, about, &options)?,
+                        };
+                    }
+                }
+            }
+        }
+        applied.push(options[pick].effect);
+        now = options[pick].take(&now);
+    }
+    Ok(now)
+}
+/// CR 616.1, for a choice that has a best answer.
+fn best<H: Happens>(h: &H, rules: Rules<H>, applied: &[Atom], options: &[Step<H>], better: &dyn Fn(&H, &H) -> Ordering) -> usize {
+    if options.len() > 6 {
+        return 0;
+    }
+    fn end<H: Happens>(at: H, done: &[Atom], rules: Rules<H>, better: &dyn Fn(&H, &H) -> Ordering) -> H {
+        let mut top: Option<H> = None;
+        for s in steps(&at, rules, done).iter().take(6) {
+            let got = end(s.take(&at), &and(done, s.effect), rules, better);
+            if top.as_ref().is_none_or(|t| better(&got, t).is_gt()) {
+                top = Some(got);
+            }
+        }
+        top.unwrap_or(at)
+    }
+    let mut pick = 0;
+    let mut top: Option<H> = None;
+    for (i, s) in options.iter().enumerate() {
+        let got = end(s.take(h), &and(applied, s.effect), rules, better);
+        if top.as_ref().is_none_or(|t| better(&got, t).is_gt()) {
+            top = Some(got);
+            pick = i;
+        }
+    }
+    pick
+}
+/// A first step from which the player can end no worse than any other way, if there is one.
+fn plainest<H: Happens>(h: &H, rules: Rules<H>, applied: &[Atom], options: &[Step<H>], no_worse: &dyn Fn(&H, &H) -> bool) -> Option<usize> {
+    if options.len() > 6 {
+        return None;
+    }
+    fn ends<H: Happens>(at: H, done: &[Atom], rules: Rules<H>, into: &mut Vec<(String, H)>) {
+        let next = steps(&at, rules, done);
+        if next.is_empty() {
+            let name = at.outcome();
+            match into.iter_mut().find(|x| x.0 == name) {
+                Some(x) => x.1 = at,
+                None => into.push((name, at)),
+            }
+            return;
+        }
+        for s in next.iter().take(6) {
+            ends(s.take(&at), &and(done, s.effect), rules, into);
+        }
+    }
+    let reach: Vec<Vec<(String, H)>> = options
+        .iter()
+        .map(|s| {
+            let mut into = Vec::new();
+            ends(s.take(h), &and(applied, s.effect), rules, &mut into);
+            into
+        })
+        .collect();
+    reach.iter().position(|into| into.iter().any(|e| reach.iter().flatten().all(|other| no_worse(&e.1, &other.1))))
+}
+/// CR 616.1: the player's answer, or the question.
+fn chosen<H>(g: &Game, chooser: Pid, about: &dyn Fn() -> (String, Atom), options: &[Step<H>]) -> R<usize> {
+    let mut o = g.orders.as_ref().expect("asked only while deciding").borrow_mut();
+    let mut keys: Vec<&str> = options.iter().map(|r| r.key.s()).collect();
+    keys.sort();
+    let which = keys.join("|");
+    let mut key = o.same.iter().find(|x| x.0 == which).map(|x| x.1);
+    if key.is_none() && o.next < o.answers.len() {
+        key = Some(o.answers[o.next]);
+        o.next += 1;
+        if !options.iter().any(|r| Some(r.key) == key) {
+            // The answer is to a question that isn't asked any more: it, and what came after it, no longer counts.
+            let n = o.next - 1;
+            o.answers.truncate(n);
+            o.next = n;
+            key = None;
+        }
+    }
+    match options.iter().position(|r| Some(r.key) == key) {
+        Some(i) => {
+            o.same.push((which, options[i].key));
+            Ok(i)
+        }
+        None => {
+            let (text, source_name) = about();
+            Err(Stop::Order(Box::new(OrderNeeded { player: chooser, text, source_name, options: options.iter().map(|r| (r.key, r.label.clone())).collect() })))
+        }
+    }
+}
+
+// --- what the kinds of replacement share ----------------------------------------------------------------------------
+
+/// "Leyline of the Void: If a card would be put into …"
+pub fn says(g: &Game, source: &GameObject, text: Atom) -> String {
+    let t = text.s();
+    if t.encode_utf16().count() > 260 { format!("{}: {}…", name_of(g, source), t.chars().take(257).collect::<String>()) } else { format!("{}: {t}", name_of(g, source)) }
+}
+/// Which ability of which object it is (CR 614.5).
+pub fn ability_key(g: &Game, tag: &str, source: &GameObject, ability: &Node) -> Atom {
+    let i = object_abilities(g, source).iter().position(|a| a.is(ability)).unwrap_or(0);
+    f!("{tag}{}:{}:{i}", source.id, source.zcc)
+}
+/// Static abilities of a kind that are in force: the source, the effect, the text and the key.
+pub fn in_force<'a>(g: &'a Game, tag: Atom) -> impl Iterator<Item = (&'a GameObject, &'a Node, Atom, Atom)> {
+    statics_of(g, tag)
+        .iter()
+        .filter(|(s, a)| static_condition_holds(g, a[k::effect].node(), s))
+        .map(move |(s, a)| (*s, a[k::effect].node(), a[k::text].a(), ability_key(g, &format!("{tag}:"), s, a)))
+}

@@ -17,7 +17,7 @@ static EMPTY_BOX: LazyLock<Arc<FaceDef>> = LazyLock::new(d);
 type Rewritten = Table<(usize, usize), (Arc<FaceDef>, Arc<FaceDef>, &'static FaceDef)>;
 static REWRITTEN: LazyLock<Mutex<Rewritten>> = LazyLock::new(d);
 /// CR 613.1c: the same card with another text box (from another card's face, or empty).
-fn with_text<'a>(g: &'a Game, face: &'a Arc<FaceDef>, text: Option<CardFace>) -> &'a FaceDef {
+pub fn with_text<'a>(g: &'a Game, face: &'a Arc<FaceDef>, text: Option<CardFace>) -> &'a FaceDef {
     let text = text.and_then(|b| g.card(b.card)?.faces.get(b.face as usize)).unwrap_or(&EMPTY_BOX);
     // The two faces are kept with what was made of them, so their places in memory stay theirs.
     REWRITTEN
@@ -190,6 +190,14 @@ pub fn face_down_def(key: Atom) -> Option<&'static Arc<CardDef>> {
         FACE_DOWN => Some(&FACE_DOWN_DEFS[0]),
         FACE_DOWN_WARD => Some(&FACE_DOWN_DEFS[1]),
         _ => None,
+    }
+}
+/// The game's cards have the two faces of face-down cards among them (what is a copy of one names it).
+pub fn ensure_face_down_defs(g: &mut Game) {
+    for def in FACE_DOWN_DEFS.iter() {
+        if g.card(def.id).is_none() {
+            Arc::make_mut(&mut g.cards).add(def.id, def.clone());
+        }
     }
 }
 /// `morph` or `disguise`, if this is one of the two faces of a face-down card.

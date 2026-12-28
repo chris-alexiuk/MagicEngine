@@ -25,6 +25,8 @@ pub struct NodeData {
     /// What it is: its `type`, `kind`, `ref` or `id`, whichever it has first.
     pub tag: Atom,
     pub fields: Box<[(Atom, Val)]>,
+    /// See `Node::kept`: 0 not asked yet, 1 no, 2 yes.
+    answer: std::sync::atomic::AtomicU8,
 }
 impl PartialEq for Node {
     fn eq(&self, o: &Node) -> bool {
@@ -44,7 +46,19 @@ impl Node {
     pub fn new(fields: Vec<(Atom, Val)>) -> Node {
         let find = |w: Atom| fields.iter().find(|(key, _)| *key == w).map(|(_, v)| v.a());
         let tag = find(k::type_).or_else(|| find(k::kind)).or_else(|| find(k::ref_)).or_else(|| find(k::id)).unwrap_or_default();
-        Node(Arc::new(NodeData { tag, fields: fields.into() }))
+        Node(Arc::new(NodeData { tag, fields: fields.into(), answer: d() }))
+    }
+    /// The answer to the one question asked of whole abilities again and again (can the engine carry it out?), once worked out.
+    pub fn kept(&self, f: impl FnOnce() -> bool) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        match self.answer.load(Relaxed) {
+            0 => {
+                let yes = f();
+                self.answer.store(1 + yes as u8, Relaxed);
+                yes
+            }
+            n => n == 2,
+        }
     }
     pub fn empty() -> &'static Node {
         &EMPTY
@@ -161,6 +175,14 @@ impl Val {
     /// The number it is, or this one.
     pub fn n_or(&self, other: i32) -> i32 {
         self.num().unwrap_or(other)
+    }
+    /// Any number, parts of a whole and all; 0 if it is none.
+    pub fn float(&self) -> f64 {
+        match self {
+            Val::Int(n) => *n as f64,
+            Val::Num(n) => *n,
+            _ => 0.0,
+        }
     }
     pub fn num(&self) -> Option<i32> {
         match self {

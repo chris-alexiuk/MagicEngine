@@ -81,6 +81,8 @@ pub struct CardDef {
 pub struct CardIndex {
     pub fused: OnceLock<Arc<FaceDef>>,
     pub rooms: [OnceLock<Arc<FaceDef>>; 4],
+    /// Could it be cast outside a main phase?
+    pub fast: OnceLock<bool>,
 }
 // js: no
 #[derive(Clone, Default)]
@@ -124,6 +126,8 @@ pub struct FaceIndex {
     /// By zone: the activated abilities that work there (without mana abilities), and the mana abilities.
     pub usable: [OnceLock<Vec<Node>>; 7],
     pub mana: [OnceLock<Vec<Node>>; 7],
+    /// The other costs it can be cast for (CR 118.9).
+    pub options: OnceLock<Vec<Node>>,
 }
 /// The place of a zone in a list by zone.
 pub fn zone_at(z: Atom) -> usize {
