@@ -11,6 +11,7 @@ import {
   type Action,
   type GameEvent,
   type GameState,
+  type Keep,
   type PlayerId,
   type PlayerView,
   type Seed,
@@ -139,8 +140,8 @@ export class Match {
     return this.listed.actions;
   }
 
-  view(seat: PlayerId | null): PlayerView {
-    return viewFor(this.now, seat);
+  view(seat: PlayerId | null, keep?: Keep): PlayerView {
+    return viewFor(this.now, seat, keep);
   }
 
   /** An action as a seat saw it, with the events it saw. Asked right after the action was taken. */

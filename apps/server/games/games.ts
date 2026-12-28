@@ -1,5 +1,5 @@
 import type { Action, GameEvent, GameState, PlayerId, PlayerView, SeenAction } from '@mtg/engine';
-import { diffView, isQuiet, Table, type MatchResult, type MatchSetup, type PassUntil, type Stops, type ViewPatch } from '@mtg/host';
+import { Copies, diffView, isQuiet, Table, type MatchResult, type MatchSetup, type PassUntil, type Stops, type ViewPatch } from '@mtg/host';
 import type { CardDef } from '@mtg/schema';
 
 /**
@@ -47,6 +47,7 @@ export type Reply =
 interface Held {
   table: Table;
   watching: Set<string>;
+  copies: Copies;
   /** What each seat was last sent, and the definitions it has. */
   sent: Map<string, { view: PlayerView; known: Set<string>; cards: Record<string, CardDef> }>;
 }
@@ -69,7 +70,7 @@ function telling(h: Held, run: (each: (s: { action: Action; events: GameEvent[] 
     const w = waiting.get(seat);
     if (!w) return;
     waiting.delete(seat);
-    const view = match.view(viewer(seat));
+    const view = match.view(viewer(seat), h.copies.at(match.log.length));
     const last = h.sent.get(seat);
     const known = last?.known ?? new Set<string>();
     const patch = diffView(last?.view ?? null, view, known);
@@ -94,7 +95,8 @@ function telling(h: Held, run: (each: (s: { action: Action; events: GameEvent[] 
 
 function handle(id: string, r: Request): Reply {
   if (r.op === 'open') {
-    const opts = { cards: r.cards, manual: r.manual };
+    // (Fast: a game is changed where it is. What is told of it is made of copies: view.ts, patch.ts.)
+    const opts = { cards: r.cards, manual: r.manual, fast: true };
     let table: Table;
     if (r.from) {
       // From the last picture taken of it, and what was done since.
@@ -106,7 +108,7 @@ function handle(id: string, r: Request): Reply {
     } else table = new Table(r.setup, opts, r.log.length ? r.log : undefined);
     for (const [seat, stops] of Object.entries(r.stops)) table.setStops(seat, stops);
     for (const seat of r.absent) table.absent.add(seat);
-    const h: Held = { table, watching: new Set(), sent: new Map() };
+    const h: Held = { table, watching: new Set(), copies: new Copies(), sent: new Map() };
     tables.set(id, h);
     return telling(h, (each) => (table.advance(each), { ok: true }));
   }

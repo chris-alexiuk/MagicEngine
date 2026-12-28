@@ -40,7 +40,11 @@ function shown(p: PendingChoice): PendingChoice {
   return rest;
 }
 
-export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
+/** Gives a copy of a part of the game, known by a name of its own, that what happens next doesn't change. */
+export type Keep = <T extends object>(name: string, part: T) => T;
+
+/** `keep`: for whoever makes many views of one game, to use the copies of the parts that are as they were (packages/host, patch.ts). */
+export function viewFor(g: GameState, viewer: PlayerId | null, keep: Keep = (_name, part) => cloneState(part)): PlayerView {
   // (CR 723.4: and what a player they control sees.)
   const eyes = eyesOf(g, viewer);
   const visible = new Set<ObjectId>();
@@ -104,7 +108,7 @@ export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
       cards[key] = faceDownDef(key)!;
       continue;
     }
-    objects[id] = cloneState(o);
+    objects[id] = keep(id, o);
     cards[o.card] = g.cards[o.card]!;
     // A copy's characteristics come from the card it copies (CR 707.2).
     if (o.copyOf && g.cards[o.copyOf.card]) cards[o.copyOf.card] = g.cards[o.copyOf.card]!;
@@ -120,25 +124,28 @@ export function viewFor(g: GameState, viewer: PlayerId | null): PlayerView {
   const { objects: _o, zones: _z, cards: _c, pending: _p, rng: _r, heldEvents: _h, fleeting: _f, resolving, turnLog, lastTurnLog, config, ...rest } = g;
   /** Which cards a player drew this turn is theirs to know. */
   const ownDraws = (log: GameState['turnLog']): GameState['turnLog'] => {
-    if (!log.drawnIds) return cloneState(log);
+    const name = log === turnLog ? 'turnLog' : 'lastTurnLog';
+    if (!log.drawnIds) return keep(name, log);
     const { drawnIds, ...others } = log;
     const theirs = Object.entries(drawnIds).filter(([p]) => eyes.has(p));
-    return { ...cloneState(others), ...(theirs.length ? { drawnIds: Object.fromEntries(theirs.map(([p, ids]) => [p, [...ids]])) } : {}) };
+    return { ...keep(name, others), ...(theirs.length ? { drawnIds: Object.fromEntries(theirs.map(([p, ids]) => [p, [...ids]])) } : {}) };
   };
+  const open: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rest)) open[k] = typeof v === 'object' && v !== null ? keep(k, v) : v;
   return {
-    ...cloneState(rest),
+    ...(open as typeof rest),
     config: { ...config, seed: 0 },
     turnLog: ownDraws(turnLog),
     ...(lastTurnLog ? { lastTurnLog: ownDraws(lastTurnLog) } : {}),
     // (What the effect being carried out has worked out so far — the cards it's looking at — is the engine's own.)
-    resolving: resolving && { entry: cloneState(resolving.entry), effects: resolving.effects, index: resolving.index, memo: {}, targets: cloneState(resolving.targets), lki: { ...resolving.lki } },
+    resolving: resolving && { entry: cloneState(resolving.entry), effects: cloneState(resolving.effects), index: resolving.index, memo: {}, targets: cloneState(resolving.targets), lki: { ...resolving.lki } },
     viewer,
     objects,
     cards,
     zones: {
       library,
       hand,
-      graveyard: cloneState(g.zones.graveyard),
+      graveyard: keep('graveyard', g.zones.graveyard),
       battlefield: [...g.zones.battlefield],
       exile: [...g.zones.exile],
       command: [...g.zones.command],

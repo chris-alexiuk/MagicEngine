@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { apply, fewestAttackers, legalActions, stateFromView, UNKNOWN_CARD, type Action, type PlayerId } from '@mtg/engine';
 import { CARDS, give, makeCard } from '../../engine/test/helpers.js';
 import { createBot } from '../../engine/scripts/lib/bot.js';
-import { decide, describeGame, dummyAnswer, LoopWatch, Match, Table, type MatchOptions, type MatchSetup, type Question } from '../src/index.js';
+import { Copies, decide, describeGame, diffView, dummyAnswer, LoopWatch, Match, patchView, Table, type MatchOptions, type MatchSetup, type Question } from '../src/index.js';
 
 const basalt = makeCard({ name: 'Basalt', type_line: 'Artifact', mana_cost: '{3}', oracle_text: "Basalt doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap Basalt." });
 const maker = makeCard({ name: 'Maker', type_line: 'Artifact', mana_cost: '{1}', oracle_text: '{0}: Create a 1/1 red Goblin creature token.\nSacrifice a creature: Each opponent loses 1 life.' });
@@ -76,6 +76,37 @@ describe('a match', () => {
       expect([slow.act(seat, bad).ok, fast.act(seat, bad).ok]).toEqual([false, false]);
       expect(fast.digest()).toBe(slow.digest());
     }
+  });
+
+  it('tells every seat the same whether states are copied or changed in place', () => {
+    // (Cards that ask something halfway through what they do, among others.)
+    const asks = makeCard({ name: 'Asker', type_line: 'Creature — Elf', mana_cost: '{G}', power: '1', toughness: '1', oracle_text: 'When this creature enters, you may draw a card. If you do, discard a card.\nWhenever another creature you control enters, scry 1, then you gain 1 life.' });
+    const game: MatchSetup = { ...setup(3), seats: setup(3).seats.map((s) => ({ ...s, deck: [...s.deck, ...Array.from({ length: 10 }, () => 'Asker')] })) };
+    const o = { cards: { ...cards, Asker: asks } };
+    const slow = new Match(game, o);
+    const fast = new Match(game, { ...o, fast: true });
+    const copies = new Copies();
+    const seats = [...slow.state.order, null];
+    const last = seats.map((seat) => ({ seat, slow: slow.view(seat), fast: fast.view(seat, copies.at(0)), text: '', known: new Set<string>(), cards: {} as Record<string, never>, theirs: slow.view(seat) }));
+    let halfway = 0;
+    for (let k = 0; k < 400 && !slow.over; k++) {
+      for (const l of last) l.text = JSON.stringify(l.fast);
+      play(slow, 1, k);
+      expect(fast.redo(slow.log.at(-1)!).ok).toBe(true);
+      if (slow.state.resolving && slow.state.pending) halfway++;
+      for (const l of last) {
+        // What was seen before is as it was seen, and what is seen now is what the other shows.
+        expect(JSON.stringify(l.fast)).toBe(l.text);
+        const [a, b] = [slow.view(l.seat), fast.view(l.seat, copies.at(fast.log.length))];
+        expect(b).toEqual(a);
+        const patch = diffView(l.fast, b, l.known);
+        expect(patch.set ?? {}).toEqual(diffView(l.slow, a, new Set()).set ?? {});
+        l.theirs = patchView(l.theirs, JSON.parse(JSON.stringify(patch)) as never, l.cards);
+        expect({ ...l.theirs, cards: 0 }).toEqual({ ...(JSON.parse(JSON.stringify(b)) as object), cards: 0 });
+        Object.assign(l, { slow: a, fast: b });
+      }
+    }
+    expect(halfway).toBeGreaterThan(5);
   });
 
   it('takes an action only from the seat it belongs to, and by-hand changes only where they are allowed', () => {
