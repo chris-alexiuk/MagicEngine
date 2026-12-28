@@ -1,0 +1,1967 @@
+//! Effects on permanents: damage, counters, tokens, tapping, power and toughness, control.
+
+use crate::fx_kit::*;
+use crate::qualities::{Quality, read_quality, split_qualities};
+use crate::*;
+
+// --- damage (CR 120) ------------------------------------------------------------------------------------------------
+
+/// CR 702.15b.
+fn lifelink(a: &mut Act, source: &GameObject, dealt: i32) {
+    if dealt > 0 && has_keyword(a.g, source, k::lifelink) {
+        apply_life_gain(a.g, source.controller, dealt, a.ev);
+    }
+}
+/// The targets as they were chosen, with what was divided among them; those no longer legal left out (CR 601.2d).
+fn divided(a: &Act, index: i32) -> Vec<(TargetRef, i32)> {
+    let i = index as usize;
+    let Some(r) = a.cx().resolution else { return vec![] };
+    let legal = a.targets.get(i).map_or(&[][..], |l| l);
+    let none = vec![];
+    let by = r.entry.division.as_ref().unwrap_or(&none);
+    let all = r.entry.targets.get(i).map_or(&[][..], |l| l).iter().enumerate();
+    all.filter(|(_, t)| legal.contains(t)).map(|(j, t)| (*t, by.get(j).copied().or0())).collect()
+}
+pub fn deal_damage(a: &mut Act, e: &Node) -> R<Done> {
+    // CR 608.2h.
+    let from = e[k::from].opt();
+    let source = {
+        let cx = a.cx();
+        match from {
+            Some(r) => ref_as_last(&cx, r).cloned(),
+            None => cx.source.map(|s| if s.zone == k::stack { s } else { ref_as_last(&cx, &node! { ref_: k::self_ }).unwrap_or(s) }).cloned(),
+        }
+    };
+    let Some(source) = source else { return Ok(Done::Yes) };
+    // CR 400.7j.
+    if from.is_some() && source.zone != k::battlefield && !a.cx().resolution.is_some_and(|r| r.moves.iter().any(|m| m.id == source.id)) {
+        return Ok(Done::Yes);
+    }
+    // CR 107.1b.
+    let all = a.amount(&e[k::amount]).max(0);
+    let index = e[k::to][k::index].n();
+    let mut dealt = 0;
+    if e[k::divided].t() {
+        for (t, n) in divided(a, index) {
+            let to = match t {
+                TargetRef::Player { player } => DamageRecipient::Player { player },
+                TargetRef::Object { id, .. } if a.on_board(id) => DamageRecipient::Permanent { object: id },
+                _ => continue,
+            };
+            dealt += deal_damage_from(a.g, &source, to, n, false, a.ev, false)?;
+        }
+        lifelink(a, &source, dealt);
+        return Ok(Done::Yes);
+    }
+    let per_player = mentions(&e[k::amount], k::each_player);
+    let among = if e[k::evenly].t() { a.cx().resolution.and_then(|r| r.entry.targets.get(index as usize)).map_or(0, Vec::len).max(1) as i32 } else { 1 };
+    // CR 120.4a.
+    let sure = e[k::unpreventable].t();
+    for to in ref_recipients(&a.cx(), e[k::to].node()) {
+        let o = if let DamageRecipient::Permanent { object } = to { a.g.get(object) } else { None };
+        let n = if per_player {
+            let p = if let DamageRecipient::Player { player } = to { Some(player) } else { o.map(|o| o.controller) };
+            amount_of(&Cx { each_player: p, ..a.cx() }, &e[k::amount]).max(0)
+        } else {
+            all / among
+        };
+        let before = o.filter(|o| o.zone == k::battlefield).map_or(i32::MAX, |o| damage_before_excess(a.g, &source, o));
+        if let Some(player) = o.map(|o| o.controller).filter(|_| e[k::excessToController].t() && n > before && (e[k::excessAlways].t() || has_keyword(a.g, &source, k::trample))) {
+            dealt += deal_damage_from(a.g, &source, to, before, false, a.ev, sure)?;
+            dealt += deal_damage_from(a.g, &source, DamageRecipient::Player { player }, n - before, false, a.ev, sure)?;
+            continue;
+        }
+        let done = deal_damage_from(a.g, &source, to, n, false, a.ev, sure)?;
+        dealt += done;
+        let hit = if let DamageRecipient::Permanent { object } = to { a.g.get(object).map(refer).filter(|_| done > 0) } else { None };
+        if let Some(r) = a.res() {
+            r.damaged_objects.extend(hit);
+            // CR 120.10.
+            if done > before {
+                r.excess = Some(r.excess.or0() + done - before);
+            }
+        }
+    }
+    if let Some(r) = a.res() {
+        r.damage_dealt = Some(r.damage_dealt.or0() + dealt);
+    }
+    lifelink(a, &source, dealt);
+    Ok(Done::Yes)
+}
+/// CR 120.3: each of them deals damage.
+pub fn each_deals(a: &mut Act, e: &Node) -> R<Done> {
+    let by_power = e[k::stat].is(k::power);
+    let plan: Vec<(Oid, i32)> = a.here(&e[k::from]).into_iter().map(|id| (id, if by_power { power(a.g, a.g.o(id)).max(0) } else { a.amount(&e[k::amount]) })).collect();
+    for (id, n) in plan.into_iter().filter(|x| x.1 > 0) {
+        let to = match e[k::to].a() {
+            k::itself => vec![DamageRecipient::Permanent { object: id }],
+            k::controller => vec![DamageRecipient::Player { player: a.g.o(id).controller }],
+            _ => ref_recipients(&a.cx(), e[k::to].node()),
+        };
+        let mut dealt = 0;
+        for t in to {
+            dealt += crate::deal_damage(a.g, id, t, n, false, a.ev, false)?;
+        }
+        if let Some(r) = a.res() {
+            r.damage_dealt = Some(r.damage_dealt.or0() + dealt);
+        }
+        let source = a.g.o(id).clone();
+        lifelink(a, &source, dealt);
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.14.
+fn fight_pair(a: &mut Act, x: Option<Oid>, y: Option<Oid>) -> R {
+    // CR 701.14b.
+    let ok = |id: Option<Oid>| id.filter(|id| a.on_board(*id) && is_creature(a.g, a.g.o(*id)));
+    let (Some(x), Some(y)) = (ok(x), ok(y)) else { return Ok(()) };
+    let size = |id: Oid| power(a.g, a.g.o(id)).max(0);
+    // CR 701.14c, 701.14d.
+    for (from, to, n) in [(x, y, size(x)), (y, x, size(y))] {
+        let dealt = crate::deal_damage(a.g, from, DamageRecipient::Permanent { object: to }, n, false, a.ev, false)?;
+        let source = a.g.o(from).clone();
+        lifelink(a, &source, dealt);
+    }
+    Ok(())
+}
+/// CR 701.14a.
+pub fn fight(a: &mut Act, e: &Node) -> R<Done> {
+    let first = |r: &Val| a.objects(r).first().copied();
+    let (x, y) = (first(&e[k::a]), first(&e[k::b]));
+    fight_pair(a, x, y)?;
+    Ok(Done::Yes)
+}
+pub fn fight_distinct(a: &mut Act, e: &Node) -> R<Done> {
+    let creatures = |r: &Val| a.here(r).into_iter().filter(|id| is_creature(a.g, a.g.o(*id))).collect::<Vec<_>>();
+    let pairs: Vec<(Oid, Oid)> = creatures(&e[k::a]).into_iter().zip(creatures(&e[k::b])).collect();
+    for (x, y) in pairs {
+        fight_pair(a, Some(x), Some(y))?;
+    }
+    Ok(Done::Yes)
+}
+/// CR 615.12.
+pub fn damage_unpreventable(a: &mut Act, e: &Node) -> R<Done> {
+    if e[k::laterTurn].t() {
+        let id = a.cx().resolution.and_then(|r| r.extra_turn);
+        if let Some(t) = a.g.extra_turns.iter_mut().find(|t| Some(t.id) == id) {
+            t.unpreventable = true;
+        }
+        return Ok(Done::Yes);
+    }
+    a.g.unpreventable_turn = Some(a.g.turn);
+    Ok(Done::Yes)
+}
+
+// --- destroying, sacrificing, tapping -----------------------------------------------------------------------------------
+
+/// CR 608.2c.
+pub fn destroy(a: &mut Act, e: &Node) -> R<Done> {
+    let what = a.objects(&e[k::what]);
+    destroy_together(a.g, &what, a.ev, e[k::noRegen].t(), &[])?;
+    Ok(Done::Yes)
+}
+/// CR 701.21a.
+pub fn sacrifice(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let those: Vec<(Oid, Pid)> = a.objects(&e[k::what]).into_iter().map(|id| (id, if e[k::byController].t() { a.g.o(id).controller } else { you })).collect();
+    sacrifice_together(a.g, &those, None, a.ev)?;
+    Ok(Done::Yes)
+}
+/// CR 701.19a.
+pub fn regenerate(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        let o = a.g.om(id);
+        o.regen_shields = Some(o.regen_shields.or0() + 1);
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.26a, 701.26b.
+pub fn tap(a: &mut Act, e: &Node, tapped: bool) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        set_tapped(a.g, id, tapped, a.ev);
+    }
+    Ok(Done::Yes)
+}
+pub fn tap_choice(a: &mut Act, e: &Node) -> R<Done> {
+    let f = a.filter(&e[k::filter]);
+    let you = a.controller;
+    let mut candidates = a.board(&f);
+    candidates.retain(|id| a.g.o(*id).controller == you && !a.g.o(*id).tapped);
+    let exactly = e.has(k::amount).then(|| a.amount(&e[k::amount]).max(0));
+    let count = candidates.len() as i32;
+    if exactly.is_some_and(|n| count < n) {
+        return Ok(Done::Yes);
+    }
+    let mut chosen = vec![];
+    if count > 0 && exactly != Some(0) {
+        let Some(picked) = a.picked() else {
+            let (min, max) = exactly.map_or((0, count), |n| (n, n));
+            let text = exactly.map_or(a!("Choose any number of them to tap."), |n| f!("Choose {n} of them to tap."));
+            return ask(AskChooseObjects { player: you, candidates, min, max, text, ..d() });
+        };
+        if !all_of(&picked, &candidates) {
+            bail!("Choose untapped permanents among those.");
+        }
+        if let Some(n) = exactly.filter(|n| picked.len() as i32 != *n) {
+            bail!("Choose exactly {n}.");
+        }
+        chosen = picked;
+    }
+    for id in &chosen {
+        set_tapped(a.g, *id, true, a.ev);
+    }
+    if let Some(r) = a.res() {
+        r.tapped_this_way = Some(chosen.len() as i32);
+    }
+    Ok(Done::Yes)
+}
+pub fn untap_chosen(a: &mut Act, e: &Node) -> R<Done> {
+    let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
+    let mut candidates = a.board(e[k::filter].node());
+    candidates.retain(|id| a.g.o(*id).tapped);
+    if candidates.is_empty() || n <= 0 {
+        return Ok(Done::Yes);
+    }
+    let max = n.min(candidates.len() as i32);
+    let min = if e[k::exactly].t() { max } else { 0 };
+    let Some(picked) = a.picked() else {
+        let text = if e[k::exactly].t() { f!("Untap {n}.") } else { f!("Untap up to {n}.") };
+        return ask(AskChooseObjects { player: a.controller, candidates, min, max, text, ..d() });
+    };
+    let got = picked.len() as i32;
+    if got > n || got < min || !all_of(&picked, &candidates) {
+        bail!("Choose up to {n} to untap.");
+    }
+    for id in picked {
+        set_tapped(a.g, id, false, a.ev);
+    }
+    Ok(Done::Yes)
+}
+pub fn lock_untap(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(me) = a.src().map(refer) else { return Ok(Done::Yes) };
+    let while_ = e[k::while_].word().filter(|w| matches!(*w, k::controlled | k::present));
+    let controller = while_.map(|_| a.controller);
+    for id in a.here(&e[k::what]) {
+        a.g.om(id).untap_locks.push(UntapLock { id: me.id, zcc: me.zcc, while_, controller });
+    }
+    Ok(Done::Yes)
+}
+/// CR 506.4.
+pub fn remove_from_combat(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        crate::remove_from_combat(a.g, id);
+    }
+    Ok(Done::Yes)
+}
+
+// --- counters (CR 122) ----------------------------------------------------------------------------------------------------
+
+/// CR 122.6, 122.1a.
+pub fn add_counters(a: &mut Act, e: &Node) -> R<Done> {
+    let counter = e[k::counter].a();
+    if e[k::divided].t() {
+        // CR 601.2d.
+        for (t, n) in divided(a, e[k::what][k::index].n()) {
+            if let TargetRef::Object { id, .. } = t {
+                if a.on_board(id) {
+                    a.add_counters(id, counter, n);
+                }
+            }
+        }
+        return Ok(Done::Yes);
+    }
+    let n = a.amount(&e[k::amount]);
+    if let Some(f) = e[k::choose].opt() {
+        let candidates = a.board(f);
+        if candidates.is_empty() {
+            return Ok(Done::Yes);
+        }
+        let Some(picked) = a.picked() else {
+            let what = if n == 1 { "a counter".to_string() } else { format!("{n} counters") };
+            return ask(AskChooseObjects { player: a.controller, candidates, min: 1, max: 1, text: f!("Choose one to put {what} on."), source_name: Some(a.source_name()), ..d() });
+        };
+        let [id] = picked[..] else { bail!("Choose one of them.") };
+        if !candidates.contains(&id) {
+            bail!("Choose one of them.");
+        }
+        a.add_counters(id, counter, n);
+        let chosen = refer(a.g.o(id));
+        if let Some(r) = a.res() {
+            r.chosen_object = Some(chosen);
+        }
+        return Ok(Done::Yes);
+    }
+    for id in a.here(&e[k::what]) {
+        a.add_counters(id, counter, n);
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.10e.
+pub fn double_counters(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    if e.has(k::who) {
+        // CR 122.1, 122.1f.
+        for p in a.players(&e[k::who]) {
+            let ps = a.g.p(p);
+            let kinds: Vec<(Atom, i32)> = ps.counters.iter().map(|(c, n)| (c, *n)).chain([(k::poison, ps.poison)]).filter(|x| x.1 > 0).collect();
+            for (counter, n) in kinds {
+                put_player_counters(a.g, you, p, counter, n, a.ev);
+            }
+        }
+        return Ok(Done::Yes);
+    }
+    for id in a.here(&e[k::what]) {
+        let kinds: Vec<Atom> = if e[k::counter].is(k::each) { a.g.o(id).counters.keys().collect() } else { vec![e[k::counter].a()] };
+        for counter in kinds {
+            let n = a.g.o(id).counters.n(counter);
+            if n > 0 {
+                a.add_counters(id, counter, n);
+            }
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.39a.
+pub fn bolster(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let mine: Vec<(Oid, i32)> = a.g.board().filter(|o| o.controller == you && is_creature(a.g, o)).map(|o| (o.id, toughness(a.g, o))).collect();
+    let Some(least) = mine.iter().map(|x| x.1).min() else { return Ok(Done::Yes) };
+    let tied: Vec<Oid> = mine.into_iter().filter(|x| x.1 == least).map(|x| x.0).collect();
+    let pick = match a.picked() {
+        Some(p) if p.len() == 1 && tied.contains(&p[0]) => p[0],
+        Some(_) => bail!("Choose a creature you control with the least toughness."),
+        None if tied.len() > 1 => {
+            return ask(AskChooseObjects { player: you, candidates: tied, min: 1, max: 1, text: a!("Choose a creature with the least toughness to bolster."), ..d() });
+        }
+        None => tied[0],
+    };
+    let n = a.amount(&e[k::amount]);
+    a.add_counters(pick, a!("+1/+1"), n);
+    Ok(Done::Yes)
+}
+/// CR 701.46a.
+pub fn adapt(a: &mut Act, e: &Node) -> R<Done> {
+    let me = node! { ref_: k::self_ };
+    let Some(id) = a.here(&me.v()).first().copied() else { return Ok(Done::Yes) };
+    let turn = a.g.turn;
+    let o = a.g.om(id);
+    let freely = o.adapts_freely.take() == Some(turn);
+    if freely || o.counters.n(a!("+1/+1")) == 0 {
+        return Ok(Done::Expand(vec![node! { type_: k::add_counters, what: me, counter: a!("+1/+1"), amount: e[k::amount].clone() }]));
+    }
+    Ok(Done::Yes)
+}
+pub fn adapt_freely(a: &mut Act, e: &Node) -> R<Done> {
+    let turn = a.g.turn;
+    for id in a.here(&e[k::what]) {
+        a.g.om(id).adapts_freely = Some(turn);
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.68a, 701.68b.
+pub fn blight(a: &mut Act, e: &Node) -> R<Done> {
+    let n = a.amount(&e[k::amount]);
+    let mut done = a.memo.get(k::done).map_or(vec![], Val::to_atoms);
+    if let Some(p) = a.memo.get(k::asking).and_then(Val::word) {
+        if let Some(picked) = a.picked() {
+            let [id] = picked[..] else { bail!("Choose a creature you control.") };
+            if !blight_candidates(a.g, p).contains(&id) {
+                bail!("Choose a creature you control.");
+            }
+            crate::blight(a.g, p, id, n, a.ev);
+            done.push(p);
+            a.memo.remove(k::asking);
+        }
+    }
+    for p in a.players(&e[k::who]) {
+        if done.contains(&p) {
+            continue;
+        }
+        let mine = blight_candidates(a.g, p);
+        if mine.len() <= 1 {
+            if let Some(id) = mine.first() {
+                crate::blight(a.g, p, *id, n, a.ev);
+            }
+            done.push(p);
+            continue;
+        }
+        a.memo.set(k::done, done.into());
+        a.memo.set(k::asking, p.into());
+        let text = f!("Choose a creature you control to put {n} -1/-1 counter{} on.", plural(n));
+        return ask(AskChooseObjects { player: p, candidates: mine, min: 1, max: 1, text, ..d() });
+    }
+    Ok(Done::Yes)
+}
+
+// --- what they are (CR 611, 613) ------------------------------------------------------------------------------------------
+
+/// Does a word in it, or the name of one of its fields, say this?
+fn speaks(v: &Val, says: &dyn Fn(&str) -> bool) -> bool {
+    match v {
+        Val::Str(s) => says(s.s()),
+        Val::List(l) => l.iter().any(|v| speaks(v, says)),
+        Val::Node(n) => n.fields.iter().any(|(key, v)| says(key.s()) || speaks(v, says)),
+        _ => false,
+    }
+}
+fn has_ref(v: &Val, r: Option<Atom>) -> bool {
+    match v {
+        Val::List(l) => l.iter().any(|v| has_ref(v, r)),
+        Val::Node(n) => r.map_or_else(|| n.has(k::ref_), |r| n[k::ref_].is(r)) || n.fields.iter().any(|(_, v)| has_ref(v, r)),
+        _ => false,
+    }
+}
+fn bind_combat(combat: &Node, controller: Pid, color: Option<Atom>) -> Node {
+    let mut out = if combat[k::cantAttackYou].t() { combat.with(k::cantAttackPlayer, controller) } else { combat.clone() };
+    if out[k::cantBeBlockedBy][k::colors].lists(k::chosen) {
+        let colors: Vec<Atom> = color.filter(|c| *c != k::colorless).into_iter().collect();
+        out = out.with(k::cantBeBlockedBy, out[k::cantBeBlockedBy].node().with(k::colors, colors));
+    }
+    out
+}
+const CHARACTERISTIC: [Atom; 15] = [
+    k::power,
+    k::keywords,
+    k::loseKeywords,
+    k::cantHave,
+    k::types,
+    k::allCreatureTypes,
+    k::colors,
+    k::addColors,
+    k::creatureTypes,
+    k::landTypes,
+    k::loseAbilities,
+    k::setPower,
+    k::setToughness,
+    k::livePower,
+    k::switchPT,
+];
+pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let listed_keywords = e[k::keywords].is_list();
+    // CR 611.2c.
+    let flashback = listed_keywords && e[k::keywords].nodes().all(|x| x.tag == k::flashback);
+    let spell_color = e[k::colors].is_list() && !e.has(k::power) && !e.has(k::types) && !e.has(k::keywords);
+    let mut objects = a.objects(&e[k::what]);
+    objects.retain(|id| {
+        let o = a.g.o(*id);
+        // CR 400.7a.
+        match o.zone {
+            k::battlefield => true,
+            k::graveyard => flashback,
+            k::stack => spell_color || chars(a.g, o).types.iter().any(|t| PERMANENT_TYPES.contains(t)),
+            _ => false,
+        }
+    });
+    // CR 611.2c.
+    let what = e[k::what].node();
+    let rules_only = (e[k::rules].is_list() || e[k::combat].t()) && !CHARACTERISTIC.iter().any(|x| e.has(*x)) && !e[k::double].t();
+    let mut live = None;
+    if rules_only && what[k::ref_].is(k::all) && what.has(k::filter) {
+        let mut f = what[k::filter].node().clone();
+        if f[k::otherThan].t() {
+            f = a.filter(&f.v()).without(&[k::otherThan]);
+        }
+        let fixed = !has_ref(&f.v(), None) && !speaks(&f.v(), &|s| s.contains("chosen"));
+        live = fixed.then_some(f);
+    }
+    if objects.is_empty() && live.is_none() {
+        return Ok(Done::Yes);
+    }
+    // CR 607.2a.
+    if objects.len() == 1 && has_ref(&e[k::keywords], Some(k::exiled_with)) {
+        let o = a.g.o(objects[0]);
+        let by = ObjectRef::new(o.id, battlefield_zcc(a.g, o));
+        let ids: Vec<Oid> = a.cx().resolution.map_or(vec![], |r| r.moves.iter().filter(|m| m.to == k::exile).map(|m| m.id).collect());
+        for id in ids {
+            if a.zone_of(id) == k::exile {
+                a.g.om(id).exiled_by = Some(by);
+            }
+        }
+    }
+    let lent = if e[k::abilitiesOf].t() { lent_by(a.g, a.objects(&e[k::abilitiesOf]).iter().map(|id| a.g.o(*id)), e[k::except].a()) } else { vec![] };
+    // CR 611.2b.
+    if never_starts(e, you, a.src(), a.source_zcc) {
+        return Ok(Done::Yes);
+    }
+    let chosen = a.cx().resolution.and_then(|r| r.chosen.clone()).unwrap_or_default();
+    // CR 702.16a.
+    let mut keywords = (listed_keywords || !lent.is_empty()).then(|| e[k::keywords].nodes().cloned().chain(lent).collect::<Vec<_>>());
+    if let Some(l) = &keywords {
+        let names = |x: &Node| matches!(x.tag, k::protection | k::hexproof_from) && x[k::text].t();
+        if l.iter().any(|x| names(x) || x.tag == k::untargetable_by_opponents || (x.tag == k::untargetable && x[k::opponents].t())) {
+            let before = a.src().and_then(|s| s.chosen.clone().or_else(|| a.g.lk_at(s.id, s.zcc - 1).and_then(|l| l.chosen.clone())));
+            let mut color = chosen.color.or(before.as_ref().and_then(|c| c.color));
+            let asked = l.iter().filter(|x| names(x)).flat_map(|x| split_qualities(x[k::text].a())).filter_map(|q| read_quality(*q)).find_map(|q| match q {
+                Quality::Choice { yours, colorless, artifacts } => Some((*yours, *colorless, *artifacts)),
+                _ => None,
+            });
+            if let Some((yours, colorless, artifacts)) = asked {
+                let chooser = if yours { you } else { a.g.o(objects[0]).controller };
+                let options: Vec<Atom> = colorless.then_some(k::colorless).into_iter().chain(artifacts.then_some(k::artifacts)).chain(COLORS).collect();
+                match a.said() {
+                    None => return a.ask_option(chooser, options, "Choose a color (protection)."),
+                    Some(c) if options.contains(&c) => color = Some(c),
+                    Some(_) => bail!("Choose one of the options."),
+                }
+            }
+            let mut card_type = None;
+            let of_type =
+                |x: &Node| x.tag == k::protection && x[k::text].t() && split_qualities(x[k::text].a()).iter().any(|q| matches!(read_quality(*q), Some(Quality::TypeChoice)));
+            if l.iter().any(of_type) {
+                let options = vec![k::artifacts, k::battles, k::creatures, k::enchantments, k::instants, k::lands, k::planeswalkers, k::sorceries];
+                match a.said() {
+                    None => return a.ask_option(you, options, "Choose a card type (protection)."),
+                    Some(c) if options.contains(&c) => card_type = Some(c),
+                    Some(_) => bail!("Choose one of the options."),
+                }
+            }
+            let creature_type = chosen.creature_type.or(before.and_then(|c| c.creature_type));
+            let bind = Bind { you, granted_by: a.src().map(|s| s.id), color, creature_type, card_type, chosen_card_type: None };
+            keywords = Some(bind_quality_keywords(keywords.take().unwrap(), &bind));
+        }
+    }
+    let base = ContinuousEffect { source: a.me(), controller: you, ..lasting(e, a.g, you, a.src(), k::eot) };
+    // CR 701.10a, 701.11a.
+    if e[k::double].t() {
+        let times = if e[k::triple].t() { 2 } else { 1 };
+        for id in objects {
+            let o = a.g.o(id);
+            let up = |n: i32| Some(times * n);
+            let t = if e[k::double].is(k::both) { up(toughness(a.g, o)) } else { Some(0) };
+            let effect = ContinuousEffect { objects: vec![refer(o)], power: up(power(a.g, o)), toughness: t, ..base.clone() };
+            add_effect(a.g, effect);
+        }
+        return Ok(Done::Yes);
+    }
+    let words = |key: Atom, is: Atom, then: &[Atom]| e[key].is_list().then(|| e[key].atoms().flat_map(|w| if w == is { then.to_vec() } else { vec![w] }).collect::<Vec<Atom>>());
+    let some = |x: Option<Atom>| x.into_iter().collect::<Vec<_>>();
+    let count = |key: Atom| e.has(key).then(|| a.amount(&e[key]));
+    let types = if e[k::allCreatureTypes].t() { Some(vec![]) } else { e[k::types].is_list().then(|| e[k::types].to_atoms()) };
+    let set_power = count(k::setPower);
+    let combat_color = chosen.color.or(a.src().and_then(|s| s.chosen.as_ref()).and_then(|c| c.color));
+    let effect = ContinuousEffect {
+        objects: if live.is_some() { vec![] } else { a.refs(&objects) },
+        filter: live,
+        // CR 608.2h.
+        power: count(k::power),
+        toughness: e.has(k::power).then(|| count(k::toughness).or0()),
+        keywords: keywords.unwrap_or_default(),
+        lose_keywords: e[k::loseKeywords].to_atoms(),
+        cant_have: e[k::cantHave].to_atoms(),
+        rules: e[k::rules].to_atoms(),
+        combat: e[k::combat].opt().map(|c| bind_combat(c, you, combat_color)),
+        subtypes: types.as_ref().map(|_| if e[k::allCreatureTypes].t() { creature_types().to_vec() } else { e[k::subtypes].to_atoms() }),
+        retain_types: types.as_ref().map(|_| e[k::allCreatureTypes].t() || e[k::retainTypes].t()),
+        types,
+        colors: words(k::colors, k::chosen, &some(chosen.color)).map(|l| l.into_iter().flat_map(|w| if w == k::chosen_colors { chosen.colors.clone() } else { vec![w] }).collect()),
+        add_colors: e[k::addColors].to_atoms(),
+        creature_types: words(k::creatureTypes, k::chosen, &some(chosen.creature_type)),
+        land_types: words(k::landTypes, k::chosen, &some(chosen.land_type)),
+        lose_abilities: e[k::loseAbilities].t(),
+        set_power,
+        set_toughness: if set_power.is_none() { count(k::setToughness) } else { (!e[k::powerOnly].t()).then(|| count(k::setToughness).or0()) },
+        live_pt: e
+            .has(k::livePower)
+            .then(|| LivePt { power: e[k::livePower].clone(), toughness: if e.has(k::liveToughness) { e[k::liveToughness].clone() } else { e[k::livePower].clone() } }),
+        switch_pt: e[k::switchPT].t(),
+        ..base
+    };
+    add_effect(a.g, effect);
+    Ok(Done::Yes)
+}
+/// CR 603.7: a triggered ability for a while.
+pub fn turn_trigger(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(src) = a.src().cloned() else { return Ok(Done::Yes) };
+    fn fix(v: &Val, among: &Val, name: &Val) -> Val {
+        match v {
+            Val::List(l) => l.iter().map(|v| fix(v, among, name)).collect::<Vec<_>>().into(),
+            Val::Node(n) => {
+                let yes = Val::Bool(true);
+                let field = |(key, v): &(Atom, Val)| match *key {
+                    k::those if *v == yes => (k::among, among.clone()),
+                    k::chosenName if *v == yes && name.t() => (k::name, name.clone()),
+                    key => (key, fix(v, among, name)),
+                };
+                Node::new(n.fields.iter().map(field).collect()).into()
+            }
+            v => v.clone(),
+        }
+    }
+    let onto: Vec<Oid> = a.cx().resolution.map_or(vec![], |r| r.moved_onto.iter().map(|r| r.id).collect());
+    let name: Val = src.chosen.as_ref().and_then(|c| c.card_name).into();
+    let ability = fix(&e[k::ability], &listed(&onto), &name).node().clone();
+    fn to_target(v: &Val) -> bool {
+        match v {
+            Val::List(l) => l.iter().any(to_target),
+            Val::Node(n) => n[k::ref_].is(k::target) || n[k::to].is(k::target) || n.fields.iter().any(|(_, v)| to_target(v)),
+            _ => false,
+        }
+    }
+    let bind = to_target(&ability.v()) && ability[k::targets].l().is_empty();
+    let you = a.controller;
+    let yours = e[k::until].is(k::your_next_turn);
+    // CR 611.2a.
+    let t = TurnTrigger {
+        id: f!("tt{}", a.g.next_id),
+        controller: you,
+        source: refer(&src),
+        source_name: a.source_name(),
+        ability,
+        turn: if yours { i32::MAX } else { last_turn_for(&e[k::until], a.g, you) },
+        until_turn_of: yours.then_some(you),
+        targets: bind.then(|| a.targets.clone()),
+    };
+    a.g.next_id += 1;
+    a.g.turn_triggers.push(t);
+    Ok(Done::Yes)
+}
+pub fn mana_trigger_this_turn(a: &mut Act, e: &Node) -> R<Done> {
+    let (controller, turn) = (a.controller, a.g.turn);
+    a.g.mana_triggers.push(ManaTrigger { controller, ability: e[k::ability].node().clone(), turn });
+    a.g.mana_triggers.retain(|t| t.turn == turn);
+    Ok(Done::Yes)
+}
+/// CR 701.15a, 701.15d.
+pub fn goad(a: &mut Act, e: &Node) -> R<Done> {
+    let by = a.controller;
+    for id in a.here(&e[k::what]) {
+        if !is_creature(a.g, a.g.o(id)) {
+            continue;
+        }
+        let o = a.g.om(id);
+        o.goaded_by.note(by);
+        if e[k::until].is(k::game) {
+            o.goaded_for_good.note(by);
+        }
+        if !e[k::quiet].t() {
+            a.ev.push(EvGoaded { object: id, by });
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 702.95a.
+pub fn soulbond_pair(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let ok = |id: Oid| {
+        let o = a.g.o(id);
+        o.zone == k::battlefield && o.controller == you && is_creature(a.g, o) && paired_partner(a.g, o).is_none()
+    };
+    let Some(me) = a.source.filter(|id| a.resolving && a.g.get(*id).is_some() && ok(*id)) else { return Ok(Done::Yes) };
+    let mut candidates = if e.has(k::with) { a.objects(&e[k::with]) } else { a.g.zones.battlefield.clone() };
+    candidates.retain(|id| *id != me && ok(*id));
+    if candidates.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let Some(picked) = a.picked() else {
+        let text = a!("You may pair it with another unpaired creature you control (soulbond).");
+        return ask(AskChooseObjects { player: you, candidates, min: 0, max: 1, text, source_name: Some(a.source_name()), ..d() });
+    };
+    if picked.len() > 1 || !all_of(&picked, &candidates) {
+        bail!("Choose one of them, or none.");
+    }
+    if let Some(other) = picked.first() {
+        let (x, y) = (refer(a.g.o(me)), refer(a.g.o(*other)));
+        a.g.om(me).paired_with = Some(y);
+        a.g.om(*other).paired_with = Some(x);
+    }
+    Ok(Done::Yes)
+}
+/// CR 719.3c.
+pub fn solve(a: &mut Act) -> R<Done> {
+    if let Some(id) = a.source.filter(|id| a.on_board(*id)) {
+        a.g.om(id).solved = true;
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.60a, 701.60d.
+pub fn suspect(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        if e[k::off].t() {
+            a.g.om(id).suspected = None;
+        } else if a.g.o(id).suspected.is_none() && !has_rule(a.g, a.g.o(id), k::cant_be_suspected) {
+            a.g.clock += 1;
+            let clock = a.g.clock;
+            a.g.om(id).suspected = Some(clock);
+        }
+    }
+    Ok(Done::Yes)
+}
+
+// --- attaching (CR 701.3) ---------------------------------------------------------------------------------------------------
+
+pub fn attach(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    if e.has(k::chooseWhat) {
+        let Some(to) = a.objects(&e[k::to]).first().copied().filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
+        let f = a.filter(&e[k::chooseWhat]);
+        let mut candidates = a.board(&f);
+        candidates.retain(|id| *id != to && can_attach(a.g, a.g.o(*id), a.g.o(to)));
+        if candidates.is_empty() {
+            return Ok(Done::Yes);
+        }
+        let Some(picked) = a.picked() else {
+            let text = f!("Choose an Equipment to attach to {}.", name_of(a.g, a.g.o(to)));
+            return ask(AskChooseObjects { player: you, candidates, min: 1, max: 1, text, source_name: Some(a.source_name()), ..d() });
+        };
+        if picked.len() != 1 || !candidates.contains(&picked[0]) {
+            bail!("Choose one of those Equipment.");
+        }
+        crate::attach(a.g, picked[0], to, a.ev);
+        return Ok(Done::Yes);
+    }
+    let what = a.objects(&e[k::what]);
+    if e.has(k::choose) {
+        let Some(what) = what.first().copied().filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
+        let f = a.filter(&e[k::choose]);
+        let mut candidates = a.board(&f);
+        candidates.retain(|id| *id != what && can_attach(a.g, a.g.o(what), a.g.o(*id)));
+        if candidates.is_empty() {
+            return Ok(Done::Yes);
+        }
+        let min = !e[k::optional].t() as i32;
+        let Some(picked) = a.picked() else {
+            let text = f!("Choose a creature to attach {} to.", name_of(a.g, a.g.o(what)));
+            return ask(AskChooseObjects { player: you, candidates, min, max: 1, text, source_name: Some(a.source_name()), ..d() });
+        };
+        if (picked.len() as i32) < min || picked.len() > 1 || !all_of(&picked, &candidates) {
+            bail!("Choose one of those creatures.");
+        }
+        if let Some(to) = picked.first() {
+            crate::attach(a.g, what, *to, a.ev);
+        }
+        return Ok(Done::Yes);
+    }
+    let Some(to) = a.objects(&e[k::to]).first().copied() else { return Ok(Done::Yes) };
+    // CR 701.3a.
+    if e[k::all].t() {
+        for id in what {
+            if id != to && a.on_board(id) && a.on_board(to) {
+                crate::attach(a.g, id, to, a.ev);
+            }
+        }
+    } else if let Some(id) = what.first() {
+        crate::attach(a.g, *id, to, a.ev);
+    }
+    Ok(Done::Yes)
+}
+/// CR 702.151a.
+pub fn unattach(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        let Some(from) = a.g.o(id).attached_to else { continue };
+        a.ev.push(EvUnattached { object: id, from: from.id, from_zcc: from.zcc });
+        a.g.clock += 1;
+        let timestamp = a.g.clock;
+        let o = a.g.om(id);
+        o.attached_to = None;
+        o.timestamp = timestamp;
+    }
+    Ok(Done::Yes)
+}
+
+// --- turning over (CR 701.27) -------------------------------------------------------------------------------------------------
+
+pub fn transform(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        let o = a.g.o(id);
+        // CR 701.27a, 712.4c.
+        let Some(def) = a.g.card(o.card).filter(|c| matches!(c.layout, k::transform | k::modal_dfc) && c.faces.len() == 2) else { continue };
+        // CR 702.145b.
+        let day_night = def.faces.iter().any(|f| f.keywords.iter().any(|x| matches!(x.tag, k::daybound | k::nightbound)));
+        if day_night || has_rule(a.g, o, k::cant_transform) {
+            continue;
+        }
+        let next = if o.face == 0 { 1 } else { 0 };
+        let face = &def.faces[next as usize];
+        // CR 701.27d.
+        if face.types.has(k::Instant) || face.types.has(k::Sorcery) {
+            continue;
+        }
+        let controller = o.controller;
+        let then: Vec<Node> = statics(face, k::as_transforms).flat_map(|x| x[k::effects].to_nodes()).collect();
+        a.g.om(id).face = next;
+        a.ev.push(EvTransformed { object: id, face: next });
+        for x in then {
+            run_effect(a.g, &x, &mut Doing::new(controller, Some(id)), a.ev)?;
+        }
+    }
+    Ok(Done::Yes)
+}
+
+// --- tokens (CR 111) ----------------------------------------------------------------------------------------------------------
+
+pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let n = a.amount(&e[k::amount]);
+    // CR 107.3.
+    let face = e[k::token].opt().map(|t| {
+        if !e.has(k::size) {
+            return t.clone();
+        }
+        let size = f!("{}", a.amount(&e[k::size]).max(0));
+        let sized = |t: Node, key: Atom| if t[key].is(k::X) { t.with(key, size) } else { t };
+        sized(sized(t.clone(), k::power), k::toughness)
+    });
+    if let Some(face) = face.as_ref().filter(|_| e[k::attackingEach].t()) {
+        return token_for_each(a, e, face, n);
+    }
+    let per_moved = e[k::forEachMoved].opt().map(|m| moved_this_way(&a.cx(), m).iter().map(|m| m.controller).collect::<Vec<_>>());
+    let players = per_moved.unwrap_or_else(|| if e.has(k::who) { a.players(&e[k::who]) } else { vec![you] });
+    let attach_to = if e.has(k::attachTo) { a.objects(&e[k::attachTo]).first().copied() } else { None };
+    if e.has(k::attachTo) && attach_to.is_none() {
+        return Ok(Done::Yes);
+    }
+    // CR 608.2h.
+    let mut except = e[k::except].opt().cloned();
+    if let Some(x) = except.as_ref().filter(|x| x[k::halfStats].t() && e.has(k::copyOf)) {
+        let half = |stat: Atom| a.amount(&node! { kind: k::stat, stat: stat, of: e[k::copyOf].clone(), half: k::up }.v()).max(0);
+        except = Some(x.without(&[k::halfStats]).with(k::power, half(k::power)).with(k::toughness, half(k::toughness)));
+    }
+    // CR 707.2.
+    let mut copies: Vec<Option<(CardFace, Pid)>> = vec![None];
+    if e.has(k::copyOf) {
+        copies = ref_copiables(&a.cx(), e[k::copyOf].node(), e[k::ofCard].t()).into_iter().map(Some).collect();
+        copies.truncate(if e[k::copyEach].t() { usize::MAX } else { 1 });
+        for c in copies.iter_mut().flatten() {
+            c.0 = with_exceptions(a.g, c.0, except.as_ref());
+        }
+    }
+    if copies.is_empty() {
+        return Ok(Done::Yes);
+    }
+    // CR 614.1a.
+    let mut adds = if e[k::sameEvent].t() { a.res().map(|r| std::mem::take(&mut r.token_adds)).unwrap_or_default() } else { d() };
+    let mut created = Vec::new();
+    // CR 508.4.
+    let at = if e.has(k::attackingPlayer) { a.players(&e[k::attackingPlayer]).first().map(|p| AttackTarget::Player { player: *p }) } else { None };
+    let attacking = e[k::attacking].t().then_some(Attacking { with: a.source, at });
+    for copy in &copies {
+        for p in &players {
+            let mut opts = TokenOptions { tapped: e[k::tapped].t(), attach_to, attacking, ..d() };
+            let event = Some(adds.at(*p));
+            created.extend(match (copy, &face) {
+                (Some((of, whose)), _) => {
+                    opts.counters = copy_enters_with(a, except.as_ref(), *of, *p, *whose);
+                    create_token_copies(a.g, *p, *of, n, a.ev, &opts, event)?
+                }
+                (None, Some(face)) => create_tokens(a.g, *p, face, n, a.ev, &opts, event)?,
+                _ => vec![],
+            });
+        }
+    }
+    let created = a.refs(&created);
+    if let Some(r) = a.res() {
+        r.token_adds = adds;
+        r.created = created;
+    }
+    Ok(Done::Yes)
+}
+/// CR 614.1c: "except it enters with …".
+pub fn copy_enters_with(a: &Act, except: Option<&Node>, of: CardFace, player: Pid, whose: Pid) -> Vec<(Atom, i32)> {
+    let mut out: Vec<(Atom, i32)> = Vec::new();
+    for w in except.map_or(&[][..], |x| x[k::entersWith].l()) {
+        let face = a.g.card(of.card).and_then(|c| c.faces.get(of.face as usize));
+        if (w[k::ifType].t() && !face.is_some_and(|f| f.types.has(w[k::ifType].a()))) || (w[k::ifControlled].t() && whose != player) {
+            continue;
+        }
+        let counter = w[k::counter].a();
+        let n = if w[k::amount].is(k::X) { a.x } else { w[k::amount].n() };
+        let n = replace_quantity(a.g, k::counters, n, &Subject { player: Some(player), counter: Some(counter), ..d() });
+        if n > 0 {
+            match out.iter_mut().find(|x| x.0 == counter) {
+                Some(x) => x.1 += n,
+                None => out.push((counter, n)),
+            }
+        }
+    }
+    out
+}
+/// "For each opponent, create a token that's tapped and attacking that player or a planeswalker they control."
+fn token_for_each(a: &mut Act, e: &Node, face: &Node, n: i32) -> R<Done> {
+    let you = a.controller;
+    let opponents = a.yours_alive();
+    let mut created: Vec<ObjectRef> = a.memo.get(k::created).map_or(vec![], Js::read);
+    let mut adds = a.memo.get(k::adds).map_or(vec![], Val::to_atoms);
+    for i in a.memo.get(k::i).map_or(0, Val::n) as usize..opponents.len() {
+        let q = opponents[i];
+        let mut at = AttackTarget::Player { player: q };
+        let mut walkers = vec![];
+        if e[k::orPlaneswalker].t() && a.g.combat.as_ref().is_some_and(|c| c.attackers_declared) {
+            walkers = a.g.board().filter(|o| o.controller == q && has_type(a.g, o, k::Planeswalker)).map(|o| o.id).collect();
+        }
+        if !walkers.is_empty() {
+            let name = a.g.p(q).name;
+            let options: Vec<Atom> = [name].into_iter().chain(walkers.iter().map(|id| f!("{} ({id})", name_of(a.g, a.g.o(*id))))).collect();
+            let Some(said) = a.said() else {
+                a.memo.set(k::created, listed(&created));
+                if !adds.is_empty() || i > 0 {
+                    a.memo.set(k::adds, adds.into());
+                }
+                a.memo.set(k::i, i.into());
+                return a.ask_option(you, options, f!("The token attacks {name} or one of their planeswalkers:"));
+            };
+            match options.iter().position(|o| *o == said) {
+                Some(0) => {}
+                Some(j) => at = AttackTarget::Planeswalker { object: walkers[j - 1] },
+                None => bail!("Choose that player or one of their planeswalkers."),
+            }
+        }
+        // CR 614.1a, 508.4.
+        let opts = TokenOptions { tapped: true, attacking: Some(Attacking { with: a.source, at: Some(at) }), ..d() };
+        let made = create_tokens(a.g, you, face, n, a.ev, &opts, Some(&mut adds))?;
+        created.extend(a.refs(&made));
+    }
+    if let Some(r) = a.res() {
+        r.created = created;
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.53a, 701.53b.
+pub fn incubate(a: &mut Act, e: &Node) -> R<Done> {
+    let n = a.amount(&e[k::amount]).max(0);
+    let key = a!("token:Incubator:incubate");
+    made_card(a.g, key, || {
+        let none = Vec::<Atom>::new;
+        let text = "{2}: Transform this token.";
+        let turn = node! { kind: k::activated, text: text, cost: node! { mana: a!("{2}") }, effects: vec![node! { type_: k::transform, what: node! { ref_: k::self_ } }] };
+        let front = node! {
+            name: k::Incubator, manaCost: "", typeLine: "Token Artifact — Incubator", supertypes: none(), types: vec![k::Artifact], subtypes: vec![k::Incubator],
+            oracle: text, colors: none(), keywords: none(), unparsed: none(), abilities: vec![turn]
+        };
+        let back = node! {
+            name: "Phyrexian Token", manaCost: "", typeLine: "Token Artifact Creature — Phyrexian", supertypes: none(), types: vec![k::Artifact, k::Creature],
+            subtypes: vec![k::Phyrexian], oracle: "", colors: none(), keywords: none(), abilities: none(), unparsed: none(), power: "0", toughness: "0"
+        };
+        node! { id: key, name: k::Incubator, layout: k::transform, cmc: 0, colorIdentity: none(), faces: vec![front, back], legal: Node::default(), set: "", rarity: k::token, automation: k::full }
+    });
+    let who = if e.has(k::who) { a.players(&e[k::who]) } else { vec![a.controller] };
+    for p in who {
+        // CR 614.1a.
+        let opts = TokenOptions { counters: vec![(a!("+1/+1"), n)], replace: true, ..d() };
+        let made = create_token_copies(a.g, p, CardFace { card: key, face: 0 }, 1, a.ev, &opts, None)?;
+        let made = a.refs(&made);
+        if let Some(r) = a.res() {
+            r.created.extend(made);
+        }
+    }
+    Ok(Done::Yes)
+}
+
+// --- more counters --------------------------------------------------------------------------------------------------------------
+
+/// CR 722.3a.
+pub fn become_prepared(a: &mut Act, e: &Node, prepared: bool) -> R<Done> {
+    for id in a.objects(&e[k::what]) {
+        if prepared { crate::become_prepared(a.g, id, a.ev) } else { unprepare(a.g, id, a.ev) }
+    }
+    Ok(Done::Yes)
+}
+/// CR 603.10a: the counters it had.
+fn lki_counters(a: &Act) -> Vec<(Atom, i32)> {
+    let lki = a.trigger.as_ref().and_then(|t| t.lki.as_ref());
+    lki.map_or(vec![], |l| l.counters.iter().map(|(c, n)| (c, *n)).filter(|x| x.1 > 0).collect())
+}
+pub fn put_counters(a: &mut Act, onto: Vec<Oid>) -> R<Done> {
+    for id in onto {
+        for (counter, n) in lki_counters(a) {
+            a.add_counters(id, counter, n);
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 702.58a, 122.5.
+pub fn put_lki_counters(a: &mut Act, e: &Node) -> R<Done> {
+    let to = a.here(&e[k::to]).first().copied();
+    put_counters(a, to.into_iter().collect())
+}
+fn take(a: &mut Act, id: Oid, counter: Atom, n: i32) {
+    let c = &mut a.g.om(id).counters;
+    if c.add(counter, -n) == 0 {
+        c.remove(counter);
+    }
+    a.ev.push(EvCounters { object: id, counter, delta: -n, ..d() });
+}
+fn kinds_on(a: &Act, id: Oid) -> Vec<Atom> {
+    a.g.o(id).counters.iter().filter(|x| *x.1 > 0).map(|x| x.0).collect()
+}
+pub fn move_counters(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(from) = a.objects(&e[k::from]).first().copied().filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
+    let mut to = a.here(&e[k::to]);
+    to.retain(|id| *id != from);
+    let mut counter = e[k::counter].a();
+    if counter == k::all {
+        let Some(to) = to.first().copied() else { return Ok(Done::Yes) };
+        for counter in kinds_on(a, from) {
+            let n = a.g.o(from).counters.n(counter);
+            take(a, from, counter, n);
+            a.add_counters(to, counter, n);
+        }
+        return Ok(Done::Yes);
+    }
+    if counter == k::any {
+        let kinds = kinds_on(a, from);
+        counter = match kinds[..] {
+            [] => return Ok(Done::Yes),
+            [one] => one,
+            _ => match a.said() {
+                None => return a.ask_option(a.controller, kinds, "Choose a kind of counter to move."),
+                Some(c) if kinds.contains(&c) => c,
+                Some(_) => bail!("Choose a kind of counter it has."),
+            },
+        };
+    }
+    if a.g.o(from).counters.n(counter) == 0 || to.is_empty() {
+        return Ok(Done::Yes);
+    }
+    if e[k::distribute].t() {
+        loop {
+            if a.g.o(from).counters.n(counter) == 0 {
+                return Ok(Done::Yes);
+            }
+            let Some(picked) = a.picked() else {
+                let text = f!("Move a {counter} counter from {} onto which creature? (Choose none to stop.)", name_of(a.g, a.g.o(from)));
+                return ask(AskChooseObjects { player: a.controller, candidates: to, min: 0, max: 1, text, source_name: Some(a.source_name()), ..d() });
+            };
+            if picked.is_empty() {
+                return Ok(Done::Yes);
+            }
+            if picked.len() != 1 || !to.contains(&picked[0]) {
+                bail!("Choose one of those creatures, or none.");
+            }
+            take(a, from, counter, 1);
+            a.add_counters(picked[0], counter, 1);
+        }
+    }
+    let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 }.min(a.g.o(from).counters.n(counter));
+    take(a, from, counter, n);
+    a.add_counters(to[0], counter, n);
+    Ok(Done::Yes)
+}
+fn note_removed(a: &mut Act, n: i32) {
+    if let Some(r) = a.res() {
+        r.counters_removed = Some(r.counters_removed.or0() + n);
+    }
+}
+pub fn remove_counters(a: &mut Act, e: &Node) -> R<Done> {
+    if e.has(k::counter) {
+        let counter = e[k::counter].a();
+        for id in a.objects(&e[k::what]) {
+            let have = a.g.o(id).counters.n(counter);
+            // CR 702.32a.
+            if e.has(k::ifCant) && have < a.amount(&e[k::amount]) {
+                return Ok(Done::Expand(e[k::ifCant].to_nodes()));
+            }
+            let n = if e[k::amount].is(k::all) { have } else { a.amount(&e[k::amount]).min(have) };
+            if n > 0 {
+                note_removed(a, n);
+                take(a, id, counter, n);
+            }
+        }
+        return Ok(Done::Yes);
+    }
+    // CR 122.8.
+    let objects = a.here(&e[k::what]);
+    if e[k::amount].is(k::all) {
+        for id in objects {
+            for counter in a.g.o(id).counters.keys().collect::<Vec<_>>() {
+                let n = a.g.o(id).counters.n(counter);
+                if n != 0 {
+                    note_removed(a, n);
+                    take(a, id, counter, n);
+                }
+            }
+        }
+        return Ok(Done::Yes);
+    }
+    let mut left = a.memo.get(k::left).and_then(Val::num);
+    let asked = a.memo.get(k::asked).map(Oid::read);
+    let mut answer = a.said();
+    for i in a.memo.get(k::index).map_or(0, Val::n) as usize..objects.len() {
+        let id = objects[i];
+        let mut n = left.take().unwrap_or_else(|| a.amount(&e[k::amount]).max(0));
+        if let Some(c) = answer.take().filter(|_| asked == Some(id)) {
+            if c == k::Done {
+                continue;
+            }
+            if a.g.o(id).counters.n(c) == 0 {
+                bail!("Choose a kind of counter it has.");
+            }
+            note_removed(a, 1);
+            take(a, id, c, 1);
+            n -= 1;
+        }
+        let kinds = kinds_on(a, id);
+        if n <= 0 || kinds.is_empty() {
+            continue;
+        }
+        let up_to = e[k::upTo].t();
+        if kinds.len() == 1 && !up_to {
+            let n = n.min(a.g.o(id).counters.n(kinds[0]));
+            note_removed(a, n);
+            take(a, id, kinds[0], n);
+            continue;
+        }
+        a.memo.set(k::index, i.into());
+        a.memo.set(k::left, n.into());
+        a.memo.set(k::asked, id.into());
+        let options = kinds.into_iter().chain(up_to.then_some(k::Done)).collect();
+        let text = f!("Remove a counter from {} ({n} left).", name_of(a.g, a.g.o(id)));
+        return a.ask_option(a.controller, options, text);
+    }
+    Ok(Done::Yes)
+}
+
+// --- keywords that make tokens, and other ways to be ----------------------------------------------------------------------------
+
+/// CR 702.49a.
+pub fn ninjutsu(a: &mut Act) -> R<Done> {
+    let zcc = a.source_zcc;
+    // CR 702.49d.
+    let Some(id) = a.src().filter(|o| matches!(o.zone, k::hand | k::command) && zcc.is_none_or(|z| z == o.zcc)).map(|o| o.id) else { return Ok(Done::Yes) };
+    let controller = Some(a.controller);
+    move_object(a.g, id, k::battlefield, a.ev, MoveOptions { controller, tapped: true, ..d() })?;
+    let target = a.cx().resolution.and_then(|r| r.entry.cost_lki.as_ref()).and_then(|l| l.attack_target);
+    let zcc = a.g.o(id).zcc;
+    if let Some(target) = target.filter(|_| is_creature(a.g, a.g.o(id))) {
+        if let Some(c) = a.g.combat.as_mut() {
+            c.attackers.set(id, AttackerState { zcc, target, blocked: false, blockers: vec![] });
+        }
+    }
+    Ok(Done::Yes)
+}
+/// These, when that step comes: for "exile the tokens at end of combat".
+fn later(a: &mut Act, made: Vec<Oid>, step: Atom, effect: Node) -> R<Done> {
+    let created = a.refs(&made);
+    let Some(r) = a.res().filter(|_| !made.is_empty()) else { return Ok(Done::Yes) };
+    r.created = created;
+    Ok(Done::Expand(vec![node! { type_: k::delayed, step: step, effects: vec![effect] }]))
+}
+/// CR 702.116a.
+pub fn myriad(a: &mut Act) -> R<Done> {
+    let you = a.controller;
+    let defending = a.trigger.as_ref().and_then(|t| t.player);
+    let src = ref_copiables(&a.cx(), &node! { ref_: k::self_ }, false).first().map(|x| x.0);
+    let Some(src) = src.filter(|_| a.g.combat.is_some()) else { return Ok(Done::Yes) };
+    let mut made = Vec::new();
+    let mut adds = Vec::new();
+    for p in a.yours_alive().into_iter().filter(|p| Some(*p) != defending) {
+        // CR 614.1a.
+        let attacking = Some(Attacking { with: None, at: Some(AttackTarget::Player { player: p }) });
+        made.extend(create_token_copies(a.g, you, src, 1, a.ev, &TokenOptions { tapped: true, attacking, ..d() }, Some(&mut adds))?);
+    }
+    later(a, made, k::end_of_combat, node! { type_: k::move_, what: node! { ref_: k::created }, to: k::exile })
+}
+/// CR 702.141a.
+pub fn encore(a: &mut Act) -> R<Done> {
+    let you = a.controller;
+    let Some(src) = a.src().map(copiable) else { return Ok(Done::Yes) };
+    let mut made = Vec::new();
+    let mut adds = Vec::new();
+    for p in a.yours_alive() {
+        // CR 614.1a.
+        made.extend(create_token_copies(a.g, you, src, 1, a.ev, &TokenOptions { encore: Some(p), ..d() }, Some(&mut adds))?);
+    }
+    later(a, made, k::end, node! { type_: k::sacrifice, what: node! { ref_: k::created } })
+}
+/// CR 701.36a.
+pub fn populate(a: &mut Act) -> R<Done> {
+    let you = a.controller;
+    let tokens: Vec<Oid> = a.g.board().filter(|o| o.token && o.controller == you && is_creature(a.g, o)).map(|o| o.id).collect();
+    let pick = match (a.picked(), &tokens[..]) {
+        (_, []) => return Ok(Done::Yes),
+        (Some(l), _) if l.len() == 1 && tokens.contains(&l[0]) => l[0],
+        (Some(_), _) => bail!("Choose a creature token you control."),
+        (None, [one]) => *one,
+        _ => return ask(AskChooseObjects { player: you, candidates: tokens, min: 1, max: 1, text: a!("Choose a creature token to copy."), ..d() }),
+    };
+    // CR 614.1a.
+    let of = copiable(a.g.o(pick));
+    let made = create_token_copies(a.g, you, of, 1, a.ev, &d(), None)?;
+    let created = a.refs(&made);
+    if let Some(r) = a.res() {
+        r.created = created;
+    }
+    Ok(Done::Yes)
+}
+/// CR 702.179d.
+pub fn increase_speed(a: &mut Act) -> R<Done> {
+    let player = a.controller;
+    let ps = a.g.pm(player);
+    let speed = (ps.speed.or0() + 1).min(4);
+    if ps.speed != Some(speed) {
+        ps.speed = Some(speed);
+        a.ev.push(EvSpeed { player, speed });
+    }
+    Ok(Done::Yes)
+}
+/// CR 702.171a, 702.171b.
+pub fn become_saddled(a: &mut Act, e: &Node) -> R<Done> {
+    let turn = a.g.turn;
+    let those = if e.has(k::what) { a.here(&e[k::what]) } else { itself(a) };
+    for id in those {
+        a.g.om(id).saddled_turn = Some(turn);
+    }
+    Ok(Done::Yes)
+}
+/// This permanent, if it still is one.
+fn itself(a: &Act) -> Vec<Oid> {
+    a.here(&node! { ref_: k::self_ }.v())
+}
+/// CR 702.112a.
+pub fn become_renowned(a: &mut Act) -> R<Done> {
+    for id in itself(a) {
+        a.g.om(id).renowned = true;
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.64a.
+pub fn harness(a: &mut Act) -> R<Done> {
+    let zcc = a.source_zcc;
+    if let Some(id) = a.src().filter(|s| s.zone == k::battlefield && zcc.is_none_or(|z| z == s.zcc)).map(|s| s.id) {
+        a.g.om(id).harnessed = true;
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.37a.
+pub fn monstrosity(a: &mut Act, e: &Node) -> R<Done> {
+    for id in itself(a) {
+        if a.g.o(id).monstrous {
+            continue;
+        }
+        let n = a.amount(&e[k::amount]);
+        a.add_counters(id, a!("+1/+1"), n);
+        a.g.om(id).monstrous = true;
+        a.ev.push(EvBecameMonstrous { object: id, amount: n });
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.44a.
+pub fn explore(a: &mut Act, e: &Node) -> R<Done> {
+    let mut queue: Vec<ObjectRef> = match a.memo.get(k::queue) {
+        Some(v) => Js::read(v),
+        None => {
+            let l = a.objects(&e[k::what]);
+            let mut l = a.refs(&l);
+            // CR 701.44c.
+            if l.is_empty() {
+                let was = match e[k::what][k::ref_].a() {
+                    k::self_ => a.source.zip(a.source_zcc).map(|(id, zcc)| ObjectRef::new(id, zcc)),
+                    k::trigger_object => a.trigger.as_ref().and_then(|t| t.object),
+                    _ => None,
+                };
+                l.extend(was.filter(|r| a.g.lk_at(r.id, r.zcc).is_some()));
+            }
+            l
+        }
+    };
+    if let Some(card) = a.memo.get(k::card).map(Oid::read) {
+        if let Some(yes) = a.yes() {
+            if yes && a.zone_of(card) == k::library {
+                a.move_to(card, k::graveyard)?;
+            }
+            a.memo.remove(k::card);
+            queue.remove(0);
+        }
+    }
+    let one = a!("+1/+1");
+    while let Some(r) = queue.first().copied() {
+        // CR 701.44b.
+        let Some(o) = a.g.get(r.id) else {
+            queue.remove(0);
+            continue;
+        };
+        let here = o.zone == k::battlefield && o.zcc == r.zcc;
+        let player = if here { o.controller } else { a.g.lk_at(r.id, r.zcc).and_then(|l| l.controller).unwrap_or(o.controller) };
+        let Some(top) = zone_list(a.g, k::library, player).first().copied() else {
+            if here {
+                a.add_counters(r.id, one, 1);
+            }
+            a.ev.push(EvExplored { object: r.id, land: false });
+            queue.remove(0);
+            continue;
+        };
+        a.ev.push(EvRevealed { player, objects: vec![top], ..d() });
+        let land = a.g.card(a.g.o(top).card).unwrap().faces[0].types.has(k::Land);
+        a.ev.push(EvExplored { object: r.id, land });
+        if land {
+            a.move_to(top, k::hand)?;
+            queue.remove(0);
+            continue;
+        }
+        if here {
+            a.add_counters(r.id, one, 1);
+        }
+        a.memo.set(k::queue, listed(&queue));
+        a.memo.set(k::card, top.into());
+        return a.ask_may(player, f!("put {} into your graveyard", name_of(a.g, a.g.o(top))));
+    }
+    Ok(Done::Yes)
+}
+/// CR 728.1.
+pub fn radiation(a: &mut Act) -> R<Done> {
+    let p = a.controller;
+    let n = a.g.players.get(p).map_or(0, |ps| ps.counters.n(k::rad));
+    if n <= 0 {
+        return Ok(Done::Yes);
+    }
+    let n = replace_quantity(a.g, k::mill, n, &Subject::of(p));
+    let milled = fx_cards::first(&a.library(p), n);
+    for id in &milled {
+        a.move_to(*id, k::graveyard)?;
+    }
+    let nonland = milled.iter().filter_map(|id| a.g.get(*id)).filter(|o| !face_of(a.g, o).types.has(k::Land)).count() as i32;
+    if !milled.is_empty() {
+        a.ev.push(EvMilled { player: p, objects: milled, ..d() });
+    }
+    if nonland == 0 {
+        return Ok(Done::Yes);
+    }
+    let c = &mut a.g.pm(p).counters;
+    let left = (c.n(k::rad) - nonland).max(0);
+    if left > 0 {
+        c.set(k::rad, left);
+    } else {
+        c.remove(k::rad);
+    }
+    a.ev.push(EvPlayerCounters { player: p, counter: k::rad, delta: -nonland, by: Some(p) });
+    Ok(Done::Expand(vec![node! { type_: k::lose_life, amount: nonland, who: node! { ref_: k::you } }]))
+}
+
+// --- for a while, or until it leaves -----------------------------------------------------------------------------------------------
+
+/// CR 614.1a, 400.7.
+pub fn exile_on_leave(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        a.g.om(id).exile_when_leaves = true;
+    }
+    Ok(Done::Yes)
+}
+/// CR 716.2a.
+pub fn class_level(a: &mut Act, e: &Node) -> R<Done> {
+    let level = e[k::level].n();
+    if let Some(id) = itself(a).first().copied() {
+        a.g.om(id).class_level = Some(level);
+        a.ev.push(EvClassLevel { object: id, level });
+    }
+    Ok(Done::Yes)
+}
+/// CR 502.3.
+pub fn skip_untap(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        let o = a.g.om(id);
+        o.skip_untap = Some(o.skip_untap.or0() + 1);
+    }
+    Ok(Done::Yes)
+}
+/// CR 509.1b.
+pub fn cant_block_attacker(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(attacker) = a.objects(&e[k::attacker]).first().map(|id| refer(a.g.o(*id))) else { return Ok(Done::Yes) };
+    let turn = a.g.turn;
+    for id in a.here(&e[k::what]) {
+        a.g.om(id).cant_block_this.push(CantBlockThis { attacker, turn });
+    }
+    Ok(Done::Yes)
+}
+/// CR 509.1c.
+pub fn must_block(a: &mut Act, e: &Node) -> R<Done> {
+    let attacker = if e.has(k::attacker) { a.objects(&e[k::attacker]).first().map(|id| refer(a.g.o(*id))) } else { None };
+    if e.has(k::attacker) && attacker.is_none() {
+        return Ok(Done::Yes);
+    }
+    let turn = a.g.turn;
+    for id in a.here(&e[k::what]) {
+        a.g.om(id).must_block.push(MustBlock { attacker, turn });
+    }
+    Ok(Done::Yes)
+}
+/// CR 709.5f.
+pub fn unlock(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        let Some(open) = a.g.o(id).unlocked else { continue };
+        let half = open[0] as usize;
+        if !open[half] {
+            unlock_half(a.g, id, half, a.ev);
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 702.26.
+pub fn phase_out(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        if a.g.o(id).phased_out.is_none() {
+            crate::phase_out(a.g, id, a.ev, false);
+        }
+    }
+    Ok(Done::Yes)
+}
+pub fn phase_out_proliferated(a: &mut Act) -> R<Done> {
+    let you = a.controller;
+    let got = a.cx().resolution.map_or(vec![], |r| r.proliferated.clone());
+    let ok = |id: &Oid| a.g.get(*id).is_some_and(|o| o.zone == k::battlefield && o.phased_out.is_none() && o.controller == you);
+    let candidates: Vec<Oid> = got.iter().map(|r| r.id).filter(ok).collect();
+    if candidates.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let Some(picked) = a.picked() else {
+        let max = candidates.len() as i32;
+        return ask(AskChooseObjects { player: you, candidates, min: 0, max, text: a!("Choose any number of those permanents to phase out."), ..d() });
+    };
+    if !all_of(&picked, &candidates) {
+        bail!("Choose among those permanents.");
+    }
+    for id in picked {
+        crate::phase_out(a.g, id, a.ev, false);
+    }
+    Ok(Done::Yes)
+}
+/// CR 707.2.
+pub fn become_copy(a: &mut Act, e: &Node) -> R<Done> {
+    let Some((of, _)) = ref_copiables(&a.cx(), e[k::of].node(), e[k::ofCard].t()).first().copied() else { return Ok(Done::Yes) };
+    let mut except = e[k::except].node().clone();
+    if except[k::keepThisAbility].t() {
+        except = except.without(&[k::keepThisAbility]);
+        let text = a.cx().resolution.filter(|r| r.entry.kind == k::ability).and_then(|r| r.entry.text);
+        let ability = a.src().zip(text).and_then(|(s, t)| face_of(a.g, s).abilities.iter().find(|x| x[k::text].is(t)).cloned());
+        if let Some(x) = ability {
+            except = except.with(k::abilities, vec![x]);
+        }
+    }
+    let to = with_exceptions(a.g, of, Some(&except));
+    for id in a.here(&e[k::what]) {
+        let o = a.g.om(id);
+        if e[k::until].is(k::eot) {
+            o.copy_revert.push(o.copy_of);
+        }
+        o.copy_of = Some(to);
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.34a.
+pub fn proliferate(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    // CR 614.1a, 614.5.
+    if !e[k::replaced].t() {
+        let times = replace_quantity(a.g, k::proliferate, 1, &Subject::of(you));
+        if times > 1 {
+            return Ok(Done::Expand(vec![node! { type_: k::proliferate, replaced: true }; times as usize]));
+        }
+    }
+    let objects: Vec<Oid> = a.g.board().filter(|o| o.counters.values().any(|n| *n > 0)).map(|o| o.id).collect();
+    let mut players = live_players(a.g);
+    players.retain(|p| a.g.p(*p).poison > 0 || a.g.p(*p).counters.values().any(|n| *n > 0));
+    let answer = match a.fx.answer.take() {
+        Some(ChoiceAnswer::Proliferate(x)) => x,
+        _ if objects.is_empty() && players.is_empty() => d(),
+        _ => return ask(AskProliferate { player: you, objects, players }),
+    };
+    a.ev.push(EvProliferated { player: you });
+    if !answer.objects.iter().all(|id| objects.contains(id)) || !answer.players.iter().all(|p| players.contains(p)) {
+        bail!("Choose only permanents and players that have counters.");
+    }
+    let mut got = Vec::new();
+    for id in uniq(answer.objects) {
+        let total = |a: &Act| a.g.o(id).counters.values().sum::<i32>();
+        let before = total(a);
+        for counter in kinds_on(a, id) {
+            a.add_counters(id, counter, 1);
+        }
+        if total(a) > before {
+            got.push(refer(a.g.o(id)));
+        }
+    }
+    if let Some(r) = a.res() {
+        r.proliferated.extend(got);
+    }
+    for p in uniq(answer.players) {
+        let ps = a.g.p(p);
+        let kinds: Vec<Atom> = (ps.poison > 0).then_some(k::poison).into_iter().chain(ps.counters.iter().filter(|x| *x.1 > 0).map(|x| x.0)).collect();
+        for counter in kinds {
+            put_player_counters(a.g, you, p, counter, 1, a.ev);
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.47a.
+pub fn amass(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let armies = |a: &Act| a.g.board().filter(|o| o.controller == you && chars(a.g, o).subtypes.has(k::Army)).map(|o| o.id).collect::<Vec<Oid>>();
+    let army = if let Some(picked) = a.picked() {
+        match picked.first() {
+            Some(id) if armies(a).contains(id) => Some(*id),
+            _ => bail!("Choose an Army creature you control."),
+        }
+    } else {
+        if armies(a).is_empty() {
+            let subtype = e[k::subtype].word().unwrap_or(k::Army);
+            let none = Vec::<Atom>::new;
+            let face = node! {
+                name: f!("{subtype} Army"), manaCost: "", typeLine: f!("Creature — {subtype} Army"), supertypes: none(), types: vec![k::Creature], subtypes: uniq([subtype, k::Army]),
+                oracle: "", colors: vec![k::B], keywords: none(), abilities: none(), unparsed: none(), power: "0", toughness: "0"
+            };
+            // CR 614.1a.
+            create_tokens(a.g, you, &face, 1, a.ev, &d(), None)?;
+        }
+        let candidates = armies(a);
+        if candidates.len() > 1 {
+            return ask(AskChooseObjects { player: you, candidates, min: 1, max: 1, text: a!("Choose an Army creature you control."), ..d() });
+        }
+        candidates.first().copied()
+    };
+    if let Some(id) = army {
+        let n = a.amount(&e[k::amount]);
+        a.add_counters(id, a!("+1/+1"), n);
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.50a, 701.50c.
+pub fn connive(a: &mut Act, e: &Node) -> R<Done> {
+    let mut answer = match a.fx.answer.take() {
+        Some(ChoiceAnswer::Discard(x)) => Some(x.objects),
+        _ => None,
+    };
+    let mut queue: Vec<Node> = a.memo.get(k::queue).map_or(vec![], Val::to_nodes);
+    let mut n = a.memo.get(k::n).map_or(1, Val::n);
+    if !a.memo.has(k::queue) {
+        // CR 701.50d, 701.50e.
+        n = if e.has(k::amount) { a.amount(&e[k::amount]).max(0) } else { 1 };
+        if n == 0 {
+            return Ok(Done::Yes);
+        }
+        let order = apnap(a.g);
+        // CR 701.50b.
+        let several = matches!(e[k::what][k::ref_].a(), k::all | k::convoked);
+        let mut l: Vec<(usize, Node)> = a
+            .objects(&e[k::what])
+            .into_iter()
+            .map(|id| a.g.o(id))
+            .map(|o| (order.iter().position(|p| *p == o.controller).unwrap_or(0), node! { id: o.id, zcc: o.zcc, who: o.controller }))
+            .collect();
+        l.sort_by_key(|x| x.0);
+        if l.is_empty() && !several {
+            l.push((0, node! { id: "", zcc: 0, who: a.controller }));
+        }
+        queue = l.into_iter().map(|x| x.1).collect();
+    }
+    let mut drew = a.memo.get(k::drew).is_some_and(Val::t);
+    while let Some(c) = queue.first().cloned() {
+        let who = c[k::who].a();
+        if !std::mem::replace(&mut drew, true) {
+            for _ in 0..n {
+                draw_card(a.g, who, a.ev)?;
+            }
+        }
+        let hand = a.hand(who);
+        let count = n.min(hand.len() as i32);
+        let discarded = match answer.take() {
+            Some(l) if l.len() as i32 == count && all_of(&l, &hand) => l,
+            Some(_) if count == 1 => bail!("Choose one card from your hand to discard."),
+            Some(_) => bail!("Choose {count} cards from your hand to discard."),
+            None if hand.len() as i32 > count => {
+                a.memo.set(k::n, n.into());
+                a.memo.set(k::queue, queue.into());
+                a.memo.set(k::drew, true.into());
+                return ask(AskDiscard { player: who, count });
+            }
+            None => hand,
+        };
+        let mut nonland = 0;
+        for id in discarded {
+            let o = a.g.o(id);
+            nonland += !a.g.card(o.card).unwrap().faces[o.face as usize].types.has(k::Land) as i32;
+            discard_card(a.g, id, a.ev)?;
+        }
+        let id = Oid::read(&c[k::id]);
+        if nonland > 0 && a.g.at(ObjectRef::new(id, c[k::zcc].n())).is_some_and(|o| o.zone == k::battlefield) {
+            a.add_counters(id, a!("+1/+1"), nonland);
+        }
+        queue.remove(0);
+        drew = false;
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.42a, 712.4a.
+pub fn meld(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let Some(me) = a.objects(&node! { ref_: k::self_ }.v()).first().copied() else { return Ok(Done::Yes) };
+    let candidates: Vec<Oid> = meld_partners(a.g, a.g.o(me), e, you).iter().map(|o| o.id).collect();
+    let partner = match (&candidates[..], a.picked()) {
+        ([], _) => return Ok(Done::Yes),
+        ([one], _) => *one,
+        (_, Some(l)) if l.len() == 1 && candidates.contains(&l[0]) => l[0],
+        (_, Some(_)) => bail!("Choose one of them."),
+        _ => {
+            let text = f!("Choose the {} to meld with.", e[k::partner].a());
+            return ask(AskChooseObjects { player: you, candidates, min: 1, max: 1, text, source_name: Some(a.source_name()), ..d() });
+        }
+    };
+    let at = a.g.combat.as_ref().filter(|_| e[k::attacking].t()).and_then(|c| c.attackers.get(me)).map(|x| x.target);
+    a.move_to(me, k::exile)?;
+    a.move_to(partner, k::exile)?;
+    // CR 701.42b.
+    let meldable = |id: Oid| {
+        let o = a.g.o(id);
+        o.zone == k::exile && !o.token && a.g.card(o.card).is_some_and(|c| c.layout == k::meld)
+    };
+    if !e[k::result].t() || !meldable(me) || !meldable(partner) {
+        return Ok(Done::Yes);
+    }
+    let into = &e[k::into];
+    let key = f!("meld:{}", into.a());
+    made_card(a.g, key, || {
+        let face = &e[k::result][k::face];
+        node! { id: key, name: into.clone(), layout: k::meld, cmc: e[k::result][k::cmc].clone(), colorIdentity: face[k::colors].clone(), faces: vec![face.clone()], legal: Node::default(), set: "", rarity: "", automation: k::full }
+    });
+    if meld_cards(a.g, me, partner, key, you, a.ev, e[k::tapped].t())? && at.is_some() {
+        enter_attacking(a.g, me, Attacking { with: None, at });
+    }
+    Ok(Done::Yes)
+}
+
+// --- players choose what goes (CR 101.4) ---------------------------------------------------------------------------------------------
+
+fn exile_these(a: &mut Act, those: Vec<Oid>) -> R {
+    // CR 607.2a.
+    let by = a.src().filter(|s| s.zone != k::stack).map(|s| s.id);
+    let plan = those.into_iter().map(|id| {
+        let then = move |g: &mut Game, _: Option<&Move>, _: &mut Events| -> R {
+            if let Some(s) = by.filter(|s| *s != id).and_then(|s| g.get(s)).filter(|_| g.get(id).is_some_and(|o| o.zone == k::exile)) {
+                let r = ObjectRef::new(s.id, battlefield_zcc(g, s));
+                g.om(id).exiled_by = Some(r);
+            }
+            Ok(())
+        };
+        PlannedMove { then: Some(Box::new(then)), ..PlannedMove::new(id, k::exile) }
+    });
+    move_together(a.g, plan.collect(), a.ev)
+}
+/// CR 701.21a: "Each player sacrifices a creature of their choice."
+pub fn sacrifice_choice(a: &mut Act, e: &Node) -> R<Done> {
+    let n = a.amount(&e[k::amount]);
+    let filter = a.filter(&e[k::filter]);
+    let players = a.players(&e[k::who]);
+    let mut done = a.memo.get(k::done).map_or(vec![], Val::to_atoms);
+    let mut picks: Vec<(Oid, Pid)> = a.memo.get(k::picks).map_or(vec![], |v| v.l().iter().map(|x| (Oid::read(&x.l()[0]), x.l()[1].a())).collect());
+    let mut couldnt = a.memo.get(k::couldnt).map_or(vec![], Val::to_atoms);
+    let candidates_of = |a: &Act, p: Pid| -> Vec<Oid> {
+        let fx = Fx { controller: p, ..a.cx().fx() };
+        let all = a.g.board().filter(|o| o.controller == p && matches_filter(a.g, o, &filter, &fx, None));
+        if !e.has(k::greatest) {
+            return all.map(|o| o.id).collect();
+        }
+        let all: Vec<(Oid, i32)> = all.map(|o| (o.id, if e[k::greatest].is(k::power) { power(a.g, o) } else { mana_value_of(a.g, o) })).collect();
+        let most = all.iter().map(|x| x.1).max();
+        all.into_iter().filter(|x| Some(x.1) == most).map(|x| x.0).collect()
+    };
+    let carry_out = |a: &mut Act, picks: Vec<(Oid, Pid)>| -> R {
+        let those: Vec<(Oid, Pid)> = picks.into_iter().filter(|x| a.g.get(x.0).is_some()).collect();
+        // CR 608.2h.
+        let was: Vec<LkiStats> = those.iter().map(|x| lki_stats(a.g, a.g.o(x.0))).collect();
+        if let Some(r) = a.res().filter(|_| !was.is_empty()) {
+            r.lki_this_way.get_or_insert_default().sacrificed.extend(was);
+        }
+        if e[k::exile].t() {
+            return exile_these(a, those.into_iter().map(|x| x.0).collect());
+        }
+        let by = a.source.filter(|_| e[k::exploit].t());
+        sacrifice_together(a.g, &those, by, a.ev)
+    };
+    if e[k::anyNumber].t() {
+        let Some(p) = players.first().copied() else { return Ok(Done::Yes) };
+        let candidates = candidates_of(a, p);
+        let Some(l) = a.picked() else {
+            if candidates.is_empty() {
+                return Ok(Done::Yes);
+            }
+            let max = candidates.len() as i32;
+            return ask(AskChooseObjects { player: p, candidates, min: 0, max, text: a!("Choose any number of permanents to sacrifice."), ..d() });
+        };
+        if !all_of(&l, &candidates) {
+            bail!("Choose among those permanents.");
+        }
+        carry_out(a, l.into_iter().map(|id| (id, p)).collect())?;
+        return Ok(Done::Yes);
+    }
+    if let Some(ChoiceAnswer::Sacrifice(x)) = a.fx.answer.take() {
+        let p = a.memo.get(k::asking).map_or(d(), Val::a);
+        let candidates = candidates_of(a, p);
+        let need = n.min(candidates.len() as i32);
+        if x.objects.len() as i32 != need || !all_of(&x.objects, &candidates) {
+            bail!("Choose {need} permanent(s) to sacrifice.");
+        }
+        picks.extend(x.objects.into_iter().map(|id| (id, p)));
+        done.push(p);
+    }
+    for p in players {
+        if done.contains(&p) {
+            continue;
+        }
+        let candidates = candidates_of(a, p);
+        if candidates.len() as i32 <= n {
+            if candidates.is_empty() {
+                couldnt.push(p);
+            }
+            picks.extend(candidates.into_iter().map(|id| (id, p)));
+            done.push(p);
+            continue;
+        }
+        if !couldnt.is_empty() {
+            a.memo.set(k::couldnt, couldnt.into());
+        }
+        a.memo.set(k::done, done.into());
+        a.memo.set(k::picks, picks.iter().map(|(id, p)| Val::from(vec![Val::from(*id), Val::from(*p)])).collect::<Vec<Val>>().into());
+        a.memo.set(k::asking, p.into());
+        return ask(AskSacrifice { player: p, candidates, count: n });
+    }
+    carry_out(a, picks)?;
+    if couldnt.is_empty() {
+        return Ok(Done::Yes);
+    }
+    if e.has(k::cant) {
+        return Ok(Done::Expand(couldnt.iter().flat_map(|p| e[k::cant].nodes().map(|x| x.with(k::asPlayer, *p))).collect()));
+    }
+    Ok(if e.has(k::cantYou) { Done::Expand(couldnt.iter().flat_map(|_| e[k::cantYou].to_nodes()).collect()) } else { Done::Yes })
+}
+/// "Each player chooses … and sacrifices the rest."
+pub fn keep_choose(a: &mut Act, e: &Node) -> R<Done> {
+    // CR 101.4.
+    let those = a.players(&e[k::who]);
+    let players: Vec<Pid> = apnap(a.g).into_iter().filter(|p| those.contains(p)).collect();
+    let pool = e[k::pool].node().clone();
+    let slots = e[k::slots].is_list().then(|| e[k::slots].to_nodes());
+    let mut kept: Map<Atom, Vec<Oid>> = a.memo.get(k::kept).map_or(d(), Js::read);
+    let mut slot = a.memo.get(k::slot).map_or(0, Val::n) as usize;
+    let mine = |a: &Act, p: Pid, also: Option<&Node>| -> Vec<Oid> {
+        let fx = Fx { controller: p, ..a.cx().fx() };
+        let ok = |o: &&GameObject| {
+            (e[k::anyController].t() || o.controller == p) && matches_filter(a.g, o, &pool, &fx, None) && also.is_none_or(|f| matches_filter(a.g, o, f, &fx, None))
+        };
+        a.g.board().filter(ok).map(|o| o.id).collect()
+    };
+    let mut answer = a.picked();
+    let destroy = e[k::destroy].t();
+    let up_to = e[k::upTo].t();
+    for i in a.memo.get(k::p).map_or(0, Val::n) as usize..players.len() {
+        let p = players[i];
+        kept.at(p);
+        let wait = |a: &mut Act, kept: &Map<Atom, Vec<Oid>>, slot: usize| {
+            a.memo.set(k::kept, parse(&json(kept)).unwrap());
+            a.memo.set(k::p, i.into());
+            a.memo.set(k::slot, slot.into());
+        };
+        if let Some(l) = &slots {
+            while slot < l.len() {
+                let candidates = mine(a, p, Some(&l[slot]));
+                if candidates.len() <= 1 {
+                    kept.at(p).extend(candidates);
+                    slot += 1;
+                    continue;
+                }
+                let Some(x) = answer.take() else {
+                    wait(a, &kept, slot);
+                    let types: Vec<&str> = l[slot][k::types].atoms().map(|t| t.s()).collect();
+                    let what = if types.is_empty() { "permanent".to_string() } else { types.join(" or ").to_lowercase() };
+                    let an = if what.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+                    let text = f!("Choose {an} {what} to keep (the rest are sacrificed).");
+                    return ask(AskChooseObjects { player: p, candidates, min: 1, max: 1, text, source_name: Some(a.source_name()), ..d() });
+                };
+                if x.len() != 1 || !candidates.contains(&x[0]) {
+                    bail!("Choose one of those permanents to keep.");
+                }
+                kept.at(p).extend(x);
+                slot += 1;
+            }
+            slot = 0;
+            continue;
+        }
+        let all = mine(a, p, None);
+        let n = if e.has(k::count) { a.amount(&e[k::count]) } else { 1 }.min(all.len() as i32);
+        if all.len() as i32 <= n && !up_to {
+            kept.at(p).extend(all);
+            continue;
+        }
+        let (min, up) = if up_to { (0, "up to ") } else { (n, "") };
+        let Some(x) = answer.take() else {
+            wait(a, &kept, 0);
+            let text = f!("Choose {up}{n} to keep (the rest are {}).", if destroy { "destroyed" } else { "sacrificed" });
+            return ask(AskChooseObjects { player: p, candidates: all, min, max: n, text, source_name: Some(a.source_name()), ..d() });
+        };
+        if x.len() as i32 > n || (x.len() as i32) < min || !all_of(&x, &all) {
+            bail!("Choose {up}{n} of those permanents to keep.");
+        }
+        kept.at(p).extend(x);
+    }
+    // CR 608.2c.
+    if destroy {
+        let those: Vec<Oid> = uniq(players.iter().flat_map(|p| mine(a, *p, None))).into_iter().filter(|id| !kept.values().any(|l| l.contains(id))).collect();
+        destroy_together(a.g, &those, a.ev, false, &[])?;
+        return Ok(Done::Yes);
+    }
+    for (counter, n) in fx_cards::counters_of(&e[k::keptCounters]) {
+        for p in &players {
+            for id in kept[*p].clone() {
+                if a.on_board(id) {
+                    fx_choice::as_player(a, *p, |a| a.add_counters(id, counter, n));
+                }
+            }
+        }
+    }
+    let those: Vec<(Oid, Pid)> = players.iter().flat_map(|p| mine(a, *p, None).into_iter().filter(|id| !kept[*p].contains(id)).map(|id| (id, *p)).collect::<Vec<_>>()).collect();
+    sacrifice_together(a.g, &those, None, a.ev)?;
+    let there: Vec<Oid> = players.iter().flat_map(|p| kept[*p].clone()).filter(|id| a.on_board(*id)).collect();
+    let created = a.refs(&there);
+    if let Some(r) = a.res() {
+        r.created = created;
+    }
+    Ok(Done::Yes)
+}
+/// CR 303.4, 704.5m: Animate Dead: the card it enchanted comes back, and it enchants that.
+pub fn reanimate_attach(a: &mut Act, e: &Node) -> R<Done> {
+    let zcc = a.source_zcc;
+    let Some(aura) = a.src().filter(|s| s.zone == k::battlefield && zcc.is_none_or(|z| z == s.zcc)).map(|s| s.id) else { return Ok(Done::Yes) };
+    let at = if e.has(k::what) {
+        let Some(id) = a.objects(&e[k::what]).first().copied() else { return Ok(Done::Yes) };
+        Some(refer(a.g.o(id)))
+    } else {
+        a.g.o(aura).attached_to
+    };
+    if e[k::becomeAura].t() {
+        a.g.om(aura).became_aura = true;
+    }
+    // CR 704.5m.
+    let Some(card) = at.and_then(|r| a.g.at(r)).filter(|o| o.zone == k::graveyard).map(|o| o.id) else { return Ok(Done::Yes) };
+    a.onto_board(card, MoveOptions { controller: Some(a.controller), tapped: e[k::tapped].t(), ..d() })?;
+    if !a.on_board(card) {
+        return Ok(Done::Yes);
+    }
+    let (me, back) = (refer(a.g.o(aura)), refer(a.g.o(card)));
+    a.g.reanimated.push(Reanimated { aura: me, creature: back });
+    a.g.clock += 1;
+    let timestamp = a.g.clock;
+    let o = a.g.om(aura);
+    o.attached_to = Some(back);
+    o.timestamp = timestamp;
+    a.ev.push(EvAttached { object: aura, to: card, ..d() });
+    Ok(Done::Yes)
+}
+pub fn sacrifice_linked(a: &mut Act) -> R<Done> {
+    let Some(me) = a.src().map(refer) else { return Ok(Done::Yes) };
+    let zcc = a.source_zcc.unwrap_or(me.zcc);
+    let Some(i) = a.g.reanimated.iter().position(|l| l.aura.id == me.id && (l.aura.zcc == zcc || l.aura.zcc == zcc - 1)) else { return Ok(Done::Yes) };
+    let link = a.g.reanimated.remove(i);
+    if let Some(player) = a.g.at(link.creature).filter(|o| o.zone == k::battlefield).map(|o| o.controller) {
+        crate::sacrifice(a.g, link.creature.id, player, a.ev, None)?;
+    }
+    Ok(Done::Yes)
+}
+
+// --- control (CR 613.1b) ---------------------------------------------------------------------------------------------------------------
+
+/// The change of who controls these, for good.
+fn given(a: &Act, objects: Vec<ObjectRef>, to: Pid) -> ContinuousEffect {
+    ContinuousEffect { source: a.me(), controller: a.controller, objects, control: Some(to), until: k::game, ..d() }
+}
+/// Whoever controls the spell (CR 110.2a).
+fn take_spell(a: &mut Act, id: Oid, to: Pid) {
+    if let Some(x) = a.g.stack.iter_mut().find(|x| x.object == Some(id)) {
+        Arc::make_mut(x).controller = to;
+        a.g.om(id).controller = to;
+    }
+}
+pub fn gain_control(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    if e.fields.iter().all(|(key, _)| matches!(*key, k::type_ | k::what | k::text)) {
+        for id in a.objects(&e[k::what]) {
+            if a.zone_of(id) == k::stack {
+                take_spell(a, id, you);
+            }
+        }
+    }
+    // CR 611.2c.
+    let objects = a.here(&e[k::what]);
+    if objects.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let refs = a.refs(&objects);
+    if e[k::toOwners].t() {
+        for p in uniq(objects.iter().map(|id| a.g.o(*id).owner)) {
+            let theirs = refs.iter().copied().filter(|r| a.g.o(r.id).owner == p).collect();
+            let effect = given(a, theirs, p);
+            add_effect(a.g, effect);
+        }
+        apply_control_effects(a.g, a.ev)?;
+        return Ok(Done::Yes);
+    }
+    let mut to = if e.has(k::to) { a.players(&e[k::to]).first().copied() } else { Some(you) };
+    if e[k::toOpponent].is(k::each) {
+        let mut to = a.memo.get(k::given).map_or(vec![], Val::to_atoms);
+        let left = |a: &Act, to: &[Pid]| apnap(a.g).into_iter().filter(|p| *p != you && !to.contains(p)).collect::<Vec<_>>();
+        if let Some(said) = a.said() {
+            if !left(a, &to).contains(&said) {
+                bail!("Choose a different opponent for each.");
+            }
+            to.push(said);
+        }
+        while to.len() < objects.len() {
+            match left(a, &to)[..] {
+                [] => break,
+                [one] => to.push(one),
+                _ => {
+                    let text = f!("Choose an opponent to gain control of {}.", name_of(a.g, a.g.o(objects[to.len()])));
+                    a.memo.set(k::given, to.clone().into());
+                    return a.ask_option(you, left(a, &to), text);
+                }
+            }
+        }
+        a.g.clock += 1;
+        let timestamp = a.g.clock;
+        for (p, r) in to.into_iter().zip(refs) {
+            let effect = given(a, vec![r], p);
+            add_effect_at(a.g, effect, timestamp);
+        }
+        apply_control_effects(a.g, a.ev)?;
+        return Ok(Done::Yes);
+    }
+    if e[k::toOpponent].t() {
+        let opponents = a.yours_alive();
+        to = opponents.first().copied();
+        if opponents.len() > 1 {
+            to = match a.said() {
+                None => {
+                    let names: Vec<&str> = objects.iter().map(|id| name_of(a.g, a.g.o(*id)).s()).collect();
+                    return a.ask_option(you, opponents, f!("Choose an opponent to gain control of {}.", names.join(", ")));
+                }
+                Some(p) if opponents.contains(&p) => Some(p),
+                Some(_) => bail!("Choose an opponent."),
+            };
+        }
+    }
+    // CR 611.2a, 611.2b.
+    let Some(to) = to.filter(|_| !never_starts(e, you, a.src(), a.source_zcc)) else { return Ok(Done::Yes) };
+    let effect = ContinuousEffect { source: a.me(), controller: you, objects: refs, control: Some(to), ..lasting(e, a.g, you, a.src(), k::game) };
+    add_effect(a.g, effect);
+    apply_control_effects(a.g, a.ev)?;
+    Ok(Done::Yes)
+}
+/// CR 701.12a, 613.1b.
+pub fn exchange_control(a: &mut Act, e: &Node) -> R<Done> {
+    let Some((x, y)) = exchange_pair(a, e) else { return Ok(Done::Yes) };
+    let who = |id: Oid| a.g.o(id).controller;
+    let (of_x, of_y) = (who(x), who(y));
+    let spell = [x, y].into_iter().find(|id| a.zone_of(*id) == k::stack);
+    if let Some(spell) = spell {
+        let (other, was, now) = if spell == x { (y, of_x, of_y) } else { (x, of_y, of_x) };
+        let effect = given(a, vec![refer(a.g.o(other))], was);
+        add_effect(a.g, effect);
+        apply_control_effects(a.g, a.ev)?;
+        take_spell(a, spell, now);
+        return Ok(Done::Yes);
+    }
+    a.g.clock += 1;
+    let timestamp = a.g.clock;
+    for (id, to) in [(x, of_y), (y, of_x)] {
+        let effect = given(a, vec![refer(a.g.o(id))], to);
+        add_effect_at(a.g, effect, timestamp);
+    }
+    apply_control_effects(a.g, a.ev)?;
+    Ok(Done::Yes)
+}

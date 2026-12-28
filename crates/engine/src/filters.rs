@@ -427,7 +427,7 @@ impl Ask<'_> {
             // CR 201.2: by any name of the card, unless it was given another.
             k::name => !v.t() || if c.name != face_of(g, o).name { v.is(c.name) } else { self.is_card_named(v.a()) },
             k::notName => !v.t() || !self.is_card_named(v.a()),
-            k::manaCostIs => v.none() || v.has(face_of(g, o).mana_cost),
+            k::manaCostIs => v.none() || v.lists(face_of(g, o).mana_cost),
             // CR 122.1, 603.10a.
             k::counter => !v.t() || self.has_counter(v),
             k::notCounter => !v.t() || !self.has_counter(v),
@@ -499,12 +499,12 @@ impl Ask<'_> {
             k::sharesTypeWithCommander => !v.t() || shares_type_with_commander(g, c, cx.controller),
             k::enchantedByYou => !v.t() || self.auras().any(|a| a.controller == cx.controller),
             k::sharesCreatureTypeWith => v.none() || f.has(k::sharesCreatureTypes) || (v.node().tag == k::self_ && source(&|s| shares_creature_type(c, chars(g, s)))),
-            k::sharesCreatureTypes => v.none() || any(&c.subtypes) || creature_types_of(c).iter().any(|t| v.has(*t)),
+            k::sharesCreatureTypes => v.none() || any(&c.subtypes) || creature_types_of(c).iter().any(|t| v.lists(*t)),
             k::sameName => v.none() || v.is(name_of(g, o)),
             k::sameNameAs => v.none() || f.has(k::sameName),
             k::radianceOf => {
                 let r = &f[k::radiance];
-                v.none() || (r.some() && (Oid::from(r[k::id].a()) == o.id || c.colors.iter().any(|x| r[k::colors].has(*x))))
+                v.none() || (r.some() && (Oid::from(r[k::id].a()) == o.id || c.colors.iter().any(|x| r[k::colors].lists(*x))))
             }
             k::differentName => v.none() || !v.is(name_of(g, o)),
             k::otherThan => {

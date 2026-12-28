@@ -10,8 +10,16 @@ use std::{env, fs, path::Path};
 
 const TYPES: &[&str] = &["state.rs"];
 /// Names whose capitals the rule (`lands_played` is `landsPlayed`) doesn't give.
-const IRREGULAR: &[(&str, &str)] =
-    &[("total_mv", "totalMV"), ("max_total_mv", "maxTotalMV"), ("cost_lki", "costLKI"), ("live_pt", "livePT"), ("hand_pt", "handPT"), ("switch_pt", "switchPT")];
+const IRREGULAR: &[(&str, &str)] = &[
+    ("total_mv", "totalMV"),
+    ("max_total_mv", "maxTotalMV"),
+    ("cost_lki", "costLKI"),
+    ("live_pt", "livePT"),
+    ("hand_pt", "handPT"),
+    ("switch_pt", "switchPT"),
+    ("has_pt", "hasPT"),
+    ("mana_value", "mana_value"),
+];
 
 fn camel(s: &str) -> String {
     let s = s.trim_end_matches('_');
@@ -327,7 +335,7 @@ fn main() {
                         let _ = writeln!(js, "            {n}::{v}{pat} => {},", konst(&snake(v)));
                     }
                     let _ = writeln!(js, "        }}\n    }}\n}}");
-                    if n == "PendingChoice" {
+                    if n == "PendingChoice" || n == "Action" {
                         let arms: String = vs.iter().map(|x| format!("            {n}::{}(a) => a.player,\n", x.0)).collect();
                         let _ = writeln!(js, "impl {n} {{\n    /// Who is asked.\n    pub fn player(&self) -> Pid {{\n        match self {{\n{arms}        }}\n    }}\n}}");
                     }

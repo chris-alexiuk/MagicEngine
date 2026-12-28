@@ -18,7 +18,7 @@ pub type Pid = Atom;
 const FIRST: usize = 4096;
 static BLOCKS: [AtomicPtr<&'static str>; 20] = [const { AtomicPtr::new(std::ptr::null_mut()) }; 20];
 static BY_TEXT: LazyLock<RwLock<HashMap<&'static str, u32, Quick>>> = LazyLock::new(|| {
-    let mut m = HashMap::with_capacity_and_hasher(WORDS.len() * 4, Quick::default());
+    let mut m = HashMap::with_capacity_and_hasher(WORDS.len() * 4, Quick);
     for (i, w) in WORDS.iter().enumerate() {
         m.insert(*w, i as u32);
     }

@@ -210,8 +210,8 @@ pub fn can_spend(g: &Game, player: Pid, spend: Option<&Node>, purpose: Purpose, 
     match purpose {
         Purpose::Spell(id) => ok(id, &s[k::spells]),
         Purpose::Ability(id) => ok(id, &s[k::abilities]),
-        Purpose::Unlock => s[k::special].has(k::unlock),
-        Purpose::FaceUp => s[k::special].has(k::face_up),
+        Purpose::Unlock => s[k::special].lists(k::unlock),
+        Purpose::FaceUp => s[k::special].lists(k::face_up),
         Purpose::Other => s[k::other].t(),
     }
 }

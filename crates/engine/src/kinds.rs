@@ -45,7 +45,7 @@ fn kinds_of(a: &Node, out: &mut Vec<Atom>) {
     when(add[k::elsewhere].t(), a!("continuous:elsewhere"));
     when(add[k::chosenType].t() || add[k::subtypes].atoms().any(|s| BASIC_TYPES.contains(&s)), a!("continuous:land types"));
     when(e[k::loseAbilities].t() || e.has(k::landTypes), a!("continuous:loses"));
-    when(e[k::rules].has(k::cant_activate), a!("continuous:cant_activate"));
+    when(e[k::rules].lists(k::cant_activate), a!("continuous:cant_activate"));
     when(grants_mana(e[k::keywords].nodes()) || e.has(k::abilitiesOf), a!("continuous:mana"));
     when(e.has(k::control), a!("continuous:control"));
     when(add.t() || e.has(k::setTypes) || e.has(k::loseTypes), a!("continuous:types"));

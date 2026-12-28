@@ -1011,7 +1011,7 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
     let cost = ability[k::cost].node();
     if ability.has(k::oncePerTurn) || ability[k::maxPerTurn].t() {
         let turn = g.turn;
-        g.om(id).activations.set(way.once_key, TurnCount { turn, n: way.used + 1 });
+        g.om(id).activations.set_numbered(way.once_key, TurnCount { turn, n: way.used + 1 });
     }
     // CR 106.12.
     let tap = cost.has(k::tap).then(|| {

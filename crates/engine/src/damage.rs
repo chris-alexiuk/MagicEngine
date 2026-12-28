@@ -224,7 +224,7 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
         out.push(Replacement::new(f!("shield_counter:{id}"), "Its shield counter: remove it instead", move |h: &Damage| Damage {
             amount: 0,
             spent: h.spent + 1000,
-            also: [&h.also[..], &[remove.clone()]].concat(),
+            also: [&h.also[..], std::slice::from_ref(&remove)].concat(),
             ..h.clone()
         }));
     }

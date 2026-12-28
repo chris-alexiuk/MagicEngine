@@ -695,8 +695,8 @@ pub fn log_turn_events(g: &mut Game, events: &mut Events) {
                 let Some(o) = g.get(x.object) else { continue };
                 let (key, id, plus, by) = (f!("{}:{}", o.id, o.zcc), o.id, x.counter == a!("+1/+1") && o.zone == k::battlefield, x.by.unwrap_or(o.controller));
                 if !g.turn_log.first_counters.has(key) {
-                    let ev = (**e).clone();
-                    g.turn_log.first_counters.set(key, ev);
+                    let first = e.clone();
+                    g.turn_log.first_counters.set(key, first);
                 }
                 if plus {
                     note_plus_counters(g, id, Some(by));

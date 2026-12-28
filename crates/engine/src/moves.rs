@@ -106,7 +106,7 @@ fn move_rules(g: &Game, h: &Move) -> Vec<Replacement<Move>> {
     if h.discard && h.to == k::graveyard && has_madness(g, o) {
         let mark = Also::new(MADNESS, When::Now, |_, _, _| Ok(()));
         out.push(Replacement::new(me("madness"), format!("{}: madness — exile it instead", name_of(g, o)), move |m: &Move| {
-            m.elsewhere(k::exile, Position::None, &[mark.clone()])
+            m.elsewhere(k::exile, Position::None, std::slice::from_ref(&mark))
         }));
     }
     if h.to == k::battlefield && h.from != k::battlefield && h.from != k::stack && !o.token {
@@ -170,7 +170,7 @@ fn move_rules(g: &Game, h: &Move) -> Vec<Replacement<Move>> {
                 shuffle_library(g, player, ev);
                 Ok(())
             });
-            out.push(Replacement::new(me("own_shuffle"), says(g, o, own[k::text].a()), move |m: &Move| m.elsewhere(k::library, Position::None, &[shuffle.clone()])));
+            out.push(Replacement::new(me("own_shuffle"), says(g, o, own[k::text].a()), move |m: &Move| m.elsewhere(k::library, Position::None, std::slice::from_ref(&shuffle))));
         }
     }
     // CR 903.9b, 614.5, 903.9a.
@@ -382,7 +382,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
         attached_to: o.attached_to,
         copy_of: o.copy_of,
         copy: copiable(o),
-        text_box: o.text_box.clone(),
+        text_box: o.text_box,
         granted,
         face_down: o.face_down,
         chosen: o.chosen.clone(),
@@ -707,9 +707,14 @@ pub fn meld_cards(g: &mut Game, a: Oid, b: Oid, card: Atom, controller: Pid, ev:
     g.zones.exile.push(b);
     Ok(false)
 }
-/// CR 704.5d: what ceases to exist outside its zone: tokens, copies of spells, prepare spells.
+/// CR 704.5d, 704.5e, 722.3c: what ceases to exist outside its zone: tokens, copies of spells, prepare spells.
+/// (A game saved without the list gets it here.)
+pub fn fleeting(g: &mut Game) -> &mut Vec<Oid> {
+    let s = &mut g.s;
+    s.fleeting.get_or_insert_with(|| s.objects.values().filter(|o| o.token || o.spell_copy || o.prepare_of.is_some()).map(|o| o.id).collect())
+}
 pub fn note_fleeting(g: &mut Game, id: Oid) {
-    g.fleeting.note(id);
+    fleeting(g).note(id);
 }
 pub fn create_object(g: &mut Game, card: Atom, owner: Pid, zone: Atom) -> Oid {
     let id = Oid(g.next_id as u32);
@@ -738,7 +743,7 @@ pub fn shuffle_library(g: &mut Game, player: Pid, ev: &mut Events) {
 pub fn entering_banned(g: &Game, o: &GameObject, from: Atom) -> bool {
     statics_of(g, k::cant_enter).iter().any(|(s, a)| {
         let e = a[k::effect].node();
-        (!e.has(k::fromZones) || e[k::fromZones].has(from)) && e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)).anywhere(), None))
+        (!e.has(k::fromZones) || e[k::fromZones].lists(from)) && e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)).anywhere(), None))
     })
 }
 pub fn set_tapped(g: &mut Game, id: Oid, tapped: bool, ev: &mut Events) {
@@ -992,10 +997,14 @@ fn rules_of_others(g: &Game, o: &GameObject) -> Vec<Replacement<Enter>> {
 }
 /// A continuous effect begins (CR 611.2, 613.7a). Its number and timestamp are given here.
 pub fn add_effect(g: &mut Game, e: ContinuousEffect) -> Atom {
-    let id = f!("e{}", g.next_id);
-    g.next_id += 1;
     g.clock += 1;
     let timestamp = g.clock;
+    add_effect_at(g, e, timestamp)
+}
+/// One of several that begin at the same time.
+pub fn add_effect_at(g: &mut Game, e: ContinuousEffect, timestamp: i32) -> Atom {
+    let id = f!("e{}", g.next_id);
+    g.next_id += 1;
     g.effects.push(Arc::new(ContinuousEffect { id, timestamp, ..e }));
     id
 }

@@ -103,10 +103,8 @@ pub fn may_play_from(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool 
     match o.zone {
         k::library => return from_top(g, player, o, land),
         k::graveyard if !land && graveyard_permission(g, player, o).is_some() => return true,
-        k::exile => {
-            if (!land && o.owner == player && o.face_down.is_none() && castable_from_exile_itself(g, o)) || exiled_with_permission(g, player, o, land) {
-                return true;
-            }
+        k::exile if ((!land && o.owner == player && o.face_down.is_none() && castable_from_exile_itself(g, o)) || exiled_with_permission(g, player, o, land)) => {
+            return true;
         }
         _ => {}
     }
@@ -141,10 +139,8 @@ pub fn castable_for_its_costs(g: &Game, player: Pid, o: &GameObject) -> bool {
     match o.zone {
         k::library => return from_top(g, player, o, false) && !top_life_only(g, player, o),
         k::graveyard if graveyard_permission(g, player, o).is_some() => return true,
-        k::exile => {
-            if (o.owner == player && o.face_down.is_none() && castable_from_exile_itself(g, o)) || exiled_with_permission(g, player, o, false) {
-                return true;
-            }
+        k::exile if ((o.owner == player && o.face_down.is_none() && castable_from_exile_itself(g, o)) || exiled_with_permission(g, player, o, false)) => {
+            return true;
         }
         _ => {}
     }

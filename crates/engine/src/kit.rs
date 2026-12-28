@@ -134,6 +134,13 @@ impl<K: Copy + PartialEq> Map<K, i32> {
         *x
     }
 }
+impl<V> Map<i64, V> {
+    /// Put there as JavaScript does: its numbers come first, in order.
+    pub fn set_numbered(&mut self, key: i64, v: V) {
+        self.set(key, v);
+        self.0.sort_by_key(|(x, _)| if *x < 0 { i64::MAX } else { *x });
+    }
+}
 impl<K: Copy + PartialEq, V> std::ops::Index<K> for Map<K, V> {
     type Output = V;
     fn index(&self, key: K) -> &V {
@@ -161,10 +168,16 @@ impl<K: fmt::Debug, V: fmt::Debug> fmt::Debug for Map<K, V> {
 }
 
 /// Things by object id: a place for every number, and the few with odd ids after them.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Debug)]
 pub struct Dense<V> {
     by: Vec<Option<V>>,
     odd: Vec<(Oid, V)>,
+}
+/// The same things, however much room is kept behind them.
+impl<V: PartialEq> PartialEq for Dense<V> {
+    fn eq(&self, other: &Dense<V>) -> bool {
+        self.iter().eq(other.iter())
+    }
 }
 impl<V> Default for Dense<V> {
     fn default() -> Self {
@@ -479,6 +492,10 @@ impl<T: PartialEq> Has<T> for Vec<T> {
     }
 }
 /// Without repeats, in order of first appearance.
+/// No two the same.
+pub fn distinct<T: PartialEq>(l: &[T]) -> bool {
+    l.iter().enumerate().all(|(i, x)| !l[..i].contains(x))
+}
 pub fn uniq<T: PartialEq>(it: impl IntoIterator<Item = T>) -> Vec<T> {
     let mut out = Vec::new();
     for x in it {
@@ -518,4 +535,11 @@ impl Js for Rng {
             Rng::Four(a) => a.write(w),
         }
     }
+}
+
+/// Words in the order of a dictionary, as JavaScript's `localeCompare` has them: capitals count only between words
+/// that are otherwise the same.
+pub fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let key = |s: &str| s.chars().flat_map(char::to_lowercase).map(|c| (c.is_alphanumeric(), c)).collect::<Vec<_>>();
+    key(a).cmp(&key(b)).then_with(|| b.cmp(a))
 }

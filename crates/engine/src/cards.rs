@@ -383,7 +383,7 @@ fn learn_creature_types(v: &Val) {
                     }
                 }
             }
-            if matches!(n[k::typeLine], Val::Str(_)) && (n[k::types].has(k::Creature) || n[k::types].has(k::Kindred)) {
+            if matches!(n[k::typeLine], Val::Str(_)) && (n[k::types].lists(k::Creature) || n[k::types].lists(k::Kindred)) {
                 for s in n[k::subtypes].atoms() {
                     if !known(s) {
                         learn(s);

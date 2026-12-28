@@ -26,7 +26,7 @@ fn keyword_mana(x: &Node) -> Option<Atom> {
 
 // --- costs a card adds (CR 118.8, 601.2f) ------------------------------------------------------------------
 
-fn statics(face: &FaceDef, kind: Atom) -> impl Iterator<Item = &Node> {
+pub fn statics(face: &FaceDef, kind: Atom) -> impl Iterator<Item = &Node> {
     face.abilities.iter().filter(|a| a.tag == k::static_).map(|a| a[k::effect].node()).filter(move |e| e.tag == kind)
 }
 pub fn has_cost_choice(face: &FaceDef) -> bool {
@@ -813,8 +813,7 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     }
     let purpose = Purpose::Spell(way.id);
     // CR 107.4f.
-    let phyrexian = Some(&costs.phyrexian).filter(|l| !l.is_empty());
-    let phyrexian_life = settle_phyrexian(g, player, &mut cost, phyrexian, x, a.auto_tap, &costs.crew, purpose)?;
+    let phyrexian_life = settle_phyrexian(g, player, &mut cost, costs.phyrexian.as_ref(), x, a.auto_tap, &costs.crew, purpose)?;
     // CR 601.2f, 107.3a.
     let pay_life = |n: i32| (n > 0).then(|| node! { type_: k::pay_life, amount: n });
     let mut other = additional_costs(cast_face);

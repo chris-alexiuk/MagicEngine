@@ -1,0 +1,303 @@
+//! Beginning a game (CR 103): decks, opening hands, mulligans.
+
+use crate::*;
+
+#[derive(Clone, Debug, Default)]
+pub struct PlayerSetup {
+    pub id: Pid,
+    pub name: Atom,
+    pub deck: Vec<Atom>,
+    /// CR 903.3.
+    pub commanders: Vec<Atom>,
+    /// CR 123.2a.
+    pub stickers: Vec<Atom>,
+    pub passes: Option<Atom>,
+}
+pub struct NewGame<'a> {
+    pub players: Vec<PlayerSetup>,
+    pub cards: &'a Cards,
+    pub format: Option<Atom>,
+    /// Words, or a number for the short sequence tests use.
+    pub seed: Val,
+    pub first_player: Option<Pid>,
+}
+pub fn default_config(format: Atom, players: usize, seed: Val) -> GameConfig {
+    // CR 103.4, 903.7, 402.2, 103.5c.
+    GameConfig { format, starting_life: if format == k::commander { 40 } else { 20 }, starting_hand_size: 7, max_hand_size: 7, free_mulligan: players > 2, seed }
+}
+pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
+    if o.players.len() < 2 {
+        bail!("A game needs at least two players.");
+    }
+    let ids: Vec<Pid> = o.players.iter().map(|p| p.id).collect();
+    if !distinct(&ids) {
+        bail!("Player ids must be unique.");
+    }
+    let mut cards = Cards::default();
+    for key in uniq(o.players.iter().flat_map(|p| p.deck.iter().copied())) {
+        let Some(def) = o.cards.get(key) else { bail!("Unknown card {key}.") };
+        cards.add(key, def.clone());
+    }
+    // CR 309.2.
+    for (key, def) in o.cards.iter() {
+        if def.faces.first().is_some_and(|f| f.types.has(k::Dungeon)) && cards.get(key).is_none() {
+            cards.add(key, def.clone());
+        }
+    }
+    let rng = if o.seed.is_num() { Rng::One(o.seed.n()) } else { rng_from(o.seed.a().s()) };
+    let config = default_config(o.format.unwrap_or(k::constructed), ids.len(), o.seed.clone());
+    let hand = config.starting_hand_size;
+    let life = config.starting_life;
+    let mut game = Game::new(GameState { config, cards: Arc::new(cards), order: ids.clone(), active: ids[0], first_player: ids[0], step: k::untap, rng, next_id: 1, ..d() });
+    let g = &mut game;
+    let mut ev = Events::default();
+    for p in &o.players {
+        g.players.set(p.id, PlayerState { id: p.id, name: p.name, life, passes: p.passes, ..d() });
+        g.zones.library.set(p.id, vec![]);
+        g.zones.hand.set(p.id, vec![]);
+        g.zones.graveyard.set(p.id, vec![]);
+        // CR 108.3.
+        let mut list = p.deck.clone();
+        if !o.seed.is_num() {
+            shuffle(g, &mut list);
+        }
+        for key in list {
+            create_object(g, key, p.id, k::library);
+        }
+        for key in &p.commanders {
+            let Some(id) = in_zone(g, k::library, p.id).find(|x| x.card == *key && !x.commander).map(|x| x.id) else {
+                bail!("{}’s commander {key} isn’t in their deck.", p.name)
+            };
+            g.om(id).commander = true;
+            // CR 903.6.
+            move_object(g, id, k::command, &mut ev, d())?;
+        }
+    }
+    // CR 103.1.
+    let first = match o.first_player {
+        Some(p) => p,
+        None => ids[g.random_below(ids.len())],
+    };
+    if !ids.contains(&first) {
+        bail!("Unknown first player {first}.");
+    }
+    g.first_player = first;
+    g.active = first;
+    ev.push(EvGameStarted { order: turn_order_from(g, first) });
+    // CR 123.2a.
+    for p in &o.players {
+        let wants = |key: &Atom| o.cards.get(*key).is_some_and(|c| mentions(&c.raw[k::faces], k::name_sticker));
+        if !p.stickers.is_empty() || p.deck.iter().any(wants) {
+            deal_sheets(g, p.id, &p.stickers);
+        }
+    }
+    // CR 103.3, 401.1.
+    for p in &ids {
+        shuffle_library(g, *p, &mut ev);
+    }
+    // CR 103.5.
+    for p in &ids {
+        for _ in 0..hand {
+            draw_card(g, *p, &mut ev)?;
+        }
+    }
+    g.opening = Some(Opening { undecided: turn_order_from(g, first), ..d() });
+    prompt_opening(g, false);
+    Ok((game, ev))
+}
+fn turn_order_from(g: &GameState, first: Pid) -> Vec<Pid> {
+    let mut out = vec![first];
+    let mut p = next_player(g, first);
+    while p != first {
+        out.push(p);
+        p = next_player(g, p);
+    }
+    out
+}
+
+// --- stickers (CR 123) --------------------------------------------------------------------------------------------------
+
+const USUAL_SHEETS: [&str; 10] = [
+    "Playable Delusionary Hydra",
+    "Unsanctioned Ancient Juggler",
+    "Unassuming Gelatinous Serpent",
+    "Narrow-Minded Baloney Fireworks",
+    "Eldrazi Guacamole Tightrope",
+    "Phyrexian Midway Bamboozle",
+    "Unglued Pea-Brained Dinosaur",
+    "Ancestral Hot Dog Minotaur",
+    "Misunderstood Trapeze Elf",
+    "Cursed Firebreathing Yogurt",
+];
+/// CR 123.2a, 123.2c.
+fn deal_sheets(g: &mut Game, player: Pid, sheets: &[Atom]) {
+    let mut left: Vec<Atom> = if sheets.is_empty() { USUAL_SHEETS.iter().map(|s| Atom::new(s)).collect() } else { uniq(sheets.iter().copied()) };
+    let mut got = Vec::new();
+    while got.len() < 3 && !left.is_empty() {
+        let i = g.random_below(left.len());
+        got.push(left.remove(i));
+    }
+    g.pm(player).stickers = got.iter().flat_map(|s| s.s().replace("Hot Dog", "Hot_Dog").split(' ').map(|w| Atom::new(&w.replacen('_', " ", 1))).collect::<Vec<_>>()).collect();
+}
+/// CR 123.3: the player's name stickers that aren't on anything, those with the most vowels first.
+pub fn free_stickers(g: &Game, player: Pid) -> Vec<Atom> {
+    let used = |s: &Atom| g.objects.values().any(|o| o.owner == player && o.stickers.contains(s));
+    let mut l: Vec<Atom> = g.p(player).stickers.iter().copied().filter(|s| !used(s)).collect();
+    l.sort_by(|a, b| unique_vowels(*b).cmp(&unique_vowels(*a)).then_with(|| locale_cmp(a.s(), b.s())));
+    l
+}
+
+// --- opening hands (CR 103.5, 103.6) --------------------------------------------------------------------------------------
+
+fn bottom_count(g: &Game, player: Pid) -> i32 {
+    // CR 103.5c.
+    (g.p(player).mulligans - g.config.free_mulligan as i32).max(0)
+}
+fn opening_static(g: &Game, id: Oid, kind: Atom) -> impl Iterator<Item = &Node> {
+    g.card(g.o(id).card)
+        .and_then(|c| c.faces.first())
+        .into_iter()
+        .flat_map(move |f| f.abilities.iter().filter(|a| a.tag == k::static_).map(|a| a[k::effect].node()).filter(move |e| e.tag == kind))
+}
+/// CR 103.6b.
+fn opening_reveal(g: &Game, id: Oid) -> Option<&Node> {
+    opening_static(g, id, k::opening_reveal).next()
+}
+/// CR 103.6a.
+fn opening_effect(g: &Game, id: Oid, player: Pid) -> Option<&Node> {
+    opening_static(g, id, k::begin_on_battlefield).find(|e| !(e[k::notStarting].t() && player == g.first_player))
+}
+fn opening_battlefield_cards(g: &Game, player: Pid) -> Vec<Oid> {
+    zone_list(g, k::hand, player).iter().copied().filter(|id| opening_effect(g, *id, player).is_some() || opening_reveal(g, *id).is_some()).collect()
+}
+/// `acted`: a player has just acted with their opening hand; the others go on from there.
+fn prompt_opening(g: &mut Game, acted: bool) {
+    let o = g.opening.clone().expect("opening hands");
+    if let Some(b) = o.bottoms.first() {
+        g.pending = Some(AskBottomCards { player: b.player, count: b.count }.into());
+        return;
+    }
+    if let Some(p) = o.undecided.first() {
+        g.pending = Some(AskMulligan { player: *p }.into());
+        return;
+    }
+    // CR 103.6.
+    if o.mulligans.is_empty() {
+        let mut actions = if acted { o.actions } else { turn_order_from(g, g.first_player) };
+        while let Some(p) = actions.first().copied() {
+            let candidates = opening_battlefield_cards(g, p);
+            if candidates.is_empty() {
+                actions.remove(0);
+                continue;
+            }
+            let exile_for = candidates.iter().copied().filter(|id| opening_effect(g, *id, p).is_some_and(|e| e[k::exileFromHand].t())).collect();
+            g.pending = Some(AskOpeningBattlefield { player: p, candidates, exile_for }.into());
+            g.opening.as_mut().unwrap().actions = actions;
+            return;
+        }
+        g.opening.as_mut().unwrap().actions = actions;
+    }
+    g.pending = None;
+}
+/// CR 103.5.
+pub fn answer_opening(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut Events) -> R {
+    let Some(mut o) = g.opening.clone() else { bail!("The opening-hand process is over.") };
+    let size = g.config.starting_hand_size;
+    match answer {
+        ChoiceAnswer::Mulligan(a) => {
+            if a.keep {
+                g.pm(player).kept_hand = true;
+                let count = bottom_count(g, player);
+                if count > 0 {
+                    o.bottoms.push(OpeningBottom { player, count });
+                }
+                ev.push(EvKept { player, bottomed: count });
+            } else {
+                if (g.p(player).mulligans + 1 - g.config.free_mulligan as i32).max(0) >= size {
+                    bail!("You can’t mulligan to zero cards.");
+                }
+                o.mulligans.push(player);
+            }
+            o.undecided.remove(0);
+            if o.undecided.is_empty() {
+                for p in o.mulligans.clone() {
+                    for id in zone_list(g, k::hand, p).to_vec() {
+                        move_object(g, id, k::library, ev, d())?;
+                    }
+                    shuffle_library(g, p, ev);
+                    for _ in 0..size {
+                        draw_card(g, p, ev)?;
+                    }
+                    g.pm(p).mulligans += 1;
+                    let count = g.p(p).mulligans;
+                    ev.push(EvMulligan { player: p, count });
+                }
+            }
+        }
+        ChoiceAnswer::BottomCards(a) => {
+            let Some(job) = o.bottoms.first().filter(|b| b.player == player) else { bail!("You have no cards to put on the bottom.") };
+            if a.objects.len() as i32 != job.count || !distinct(&a.objects) || !a.objects.iter().all(|id| zone_list(g, k::hand, player).contains(id)) {
+                bail!("Choose exactly {} card(s) from your hand.", job.count);
+            }
+            for id in &a.objects {
+                move_object(g, *id, k::library, ev, MoveOptions { position: Position::Bottom, ..d() })?;
+            }
+            o.bottoms.remove(0);
+        }
+        ChoiceAnswer::OpeningBattlefield(a) => {
+            if o.actions.first() != Some(&player) {
+                bail!("It isn’t your turn to act with your opening hand.");
+            }
+            let candidates = opening_battlefield_cards(g, player);
+            if !distinct(&a.objects) || !a.objects.iter().all(|id| candidates.contains(id)) {
+                bail!("Choose cards from your opening hand that can begin the game on the battlefield.");
+            }
+            let needed: i32 = a.objects.iter().filter_map(|id| opening_effect(g, *id, player)).map(|e| e[k::exileFromHand].n()).sum();
+            let others: Vec<Oid> = zone_list(g, k::hand, player).iter().copied().filter(|id| !a.objects.contains(id)).collect();
+            let n = needed.min(others.len() as i32);
+            if a.exile.len() as i32 != n || !distinct(&a.exile) || !a.exile.iter().all(|id| others.contains(id)) {
+                if needed > 0 {
+                    bail!("Choose {n} other card(s) in your hand to exile.");
+                }
+                bail!("Nothing needs a card exiled.");
+            }
+            for id in a.objects.iter().copied() {
+                // CR 103.6b, 603.7.
+                if opening_effect(g, id, player).is_none() {
+                    let x = opening_reveal(g, id).unwrap().clone();
+                    let o = g.o(id);
+                    let source = ObjectRef::new(id, o.zcc);
+                    let source_name = g.card(o.card).map_or(o.card, |c| c.faces[0].name);
+                    ev.push(EvRevealed { player, objects: vec![id], ..d() });
+                    let text = f!("{source_name} (revealed from the opening hand)");
+                    let effects = x[k::effects].to_nodes();
+                    delay(g, DelayedTrigger { controller: player, source, source_name, text, step: x[k::step].a(), whose: x[k::whose].word(), effects, ..d() });
+                    continue;
+                }
+                // CR 103.6a.
+                move_object(g, id, k::battlefield, ev, MoveOptions { controller: Some(player), ..d() })?;
+                if let Some(counter) = opening_effect(g, id, player).and_then(|e| e[k::counter].word()) {
+                    g.om(id).counters.add(counter, 1);
+                    ev.push(EvCounters { object: id, counter, delta: 1, ..d() });
+                }
+            }
+            for id in &a.exile {
+                move_object(g, *id, k::exile, ev, d())?;
+            }
+            o.actions.remove(0);
+        }
+        _ => bail!("Unexpected answer during the opening hand."),
+    }
+    if o.undecided.is_empty() && o.bottoms.is_empty() && !o.mulligans.is_empty() {
+        o.undecided = std::mem::take(&mut o.mulligans);
+    }
+    g.opening = Some(o);
+    prompt_opening(g, matches!(answer, ChoiceAnswer::OpeningBattlefield(_)));
+    if g.pending.is_none() {
+        g.opening = None;
+        g.started = true;
+        let first = g.first_player;
+        begin_turn(g, first, ev, None)?;
+    }
+    Ok(())
+}

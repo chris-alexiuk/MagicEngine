@@ -284,8 +284,7 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
         busy.extend(&bent);
     }
     // CR 107.4f, 119.4.
-    let phyrexian = Some(&costs.phyrexian).filter(|l| !l.is_empty());
-    let phyrexian_life = settle_phyrexian(g, player, &mut mana, phyrexian, c.x, c.auto_tap, &busy, purpose)?;
+    let phyrexian_life = settle_phyrexian(g, player, &mut mana, costs.phyrexian.as_ref(), c.x, c.auto_tap, &busy, purpose)?;
     if phyrexian_life > 0 {
         let life: i32 = phyrexian_life + cost[k::other].nodes().filter(|c| c.tag == k::pay_life).map(|c| life_cost(g, player, o, c)).sum::<i32>();
         if life > g.p(player).life {
@@ -352,7 +351,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     if ability[k::oncePerTurn].t() || ability[k::maxPerTurn].t() || ability[k::boast].t() {
         let turn = g.turn;
         let n = activations_this_turn(g, g.o(id), *key) + 1;
-        g.om(id).activations.set(*key, TurnCount { turn, n });
+        g.om(id).activations.set_numbered(*key, TurnCount { turn, n });
     }
     if ability[k::oncePerGame].t() {
         g.om(id).activated_once.set(*key, true);
@@ -394,7 +393,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     Ok(())
 }
 /// CR 606.4.
-fn pay_loyalty(g: &mut Game, player: Pid, id: Oid, paid: i32, ev: &mut Events) {
+pub fn pay_loyalty(g: &mut Game, player: Pid, id: Oid, paid: i32, ev: &mut Events) {
     let delta = if paid > 0 { replace_quantity(g, k::counters, paid, &Subject { cost: true, ..Subject::counters(player, id, k::loyalty) }) } else { paid };
     g.om(id).counters.add(k::loyalty, delta);
     note_loyalty_activation(g, id);

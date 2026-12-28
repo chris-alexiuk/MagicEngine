@@ -33,7 +33,7 @@ async function walk(dir: string): Promise<string[]> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const p = join(dir, entry.name);
     if (entry.isDirectory()) out.push(...(await walk(p)));
-    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(p);
+    else if (/\.(ts|tsx|rs)$/.test(entry.name)) out.push(p);
   }
   return out;
 }
@@ -67,6 +67,7 @@ async function cite(doc: RulesDoc | null): Promise<{ citations: Citation[]; repo
   const citations: Citation[] = [];
   for (const [dir, kind] of [
     ['packages/engine/src', 'code'],
+    ['crates/engine/src', 'code'],
     ['packages/compiler/src', 'code'],
     ['packages/engine/test', 'test'],
     ['packages/compiler/test', 'test'],

@@ -250,7 +250,7 @@ impl Val {
         self.atoms().collect()
     }
     /// Does the list have this word?
-    pub fn has(&self, w: Atom) -> bool {
+    pub fn lists(&self, w: Atom) -> bool {
         self.l().iter().any(|v| v.is(w))
     }
 }

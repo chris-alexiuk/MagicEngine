@@ -1,0 +1,1256 @@
+//! Effects that are about other effects, players and turns: choices, votes, "you may", extra turns.
+
+use crate::fx_kit::*;
+use crate::*;
+
+/// CR 701.38a, 701.38b.
+pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let none = a!("Don't vote");
+    let among = e[k::among].opt();
+    let options = e[k::options].to_atoms();
+    let mut next = a.memo.get(k::next).map_or(0, Val::n);
+    if !a.memo.has(k::ballots) {
+        let live = live_players(a.g);
+        let mut ballots = Vec::new();
+        let mut p = you;
+        for _ in 0..a.g.order.len() {
+            if live.contains(&p) {
+                let ballot = |optional: bool| node! { player: p, optional: optional };
+                // CR 701.38d.
+                ballots.push(ballot(false));
+                ballots.extend((0..player_rule(a.g, p, k::extra_vote)).map(|_| ballot(false)));
+                ballots.extend((0..player_rule(a.g, p, k::may_extra_vote)).map(|_| ballot(true)));
+            }
+            p = next_player(a.g, p);
+        }
+        let candidates = among.map(|f| a.board(f));
+        if candidates.as_ref().is_some_and(Vec::is_empty) {
+            ballots.clear();
+        }
+        a.memo.set(k::ballots, ballots.into());
+        a.memo.set(k::next, 0.into());
+        a.memo.set(k::hidden, Vec::<Val>::new().into());
+        if let Some(l) = candidates {
+            a.memo.set(k::candidates, listed(&l));
+        }
+        let votes = options.iter().map(|o| (*o, 0)).collect();
+        if let Some(r) = a.res() {
+            r.votes = votes;
+            r.voted = vec![];
+        }
+    }
+    let ballots = a.memo[k::ballots].to_nodes();
+    let candidates = oids(a.memo.get(k::candidates));
+    let mut hidden: Vec<GameEvent> = Js::read(&a.memo[k::hidden]);
+    if let Some(b) = ballots.get(next as usize) {
+        let optional = b[k::optional].t();
+        let cast: Option<Option<Atom>> = if among.is_some() {
+            match a.picked() {
+                None => None,
+                Some(l) => {
+                    if l.len() > 1 || (l.is_empty() && !optional) || !all_of(&l, &candidates) {
+                        bail!("Vote for one of them.");
+                    }
+                    Some(l.first().map(|id| id.a()))
+                }
+            }
+        } else {
+            match a.said() {
+                None => None,
+                Some(c) => {
+                    if !options.contains(&c) && !(optional && c == none) {
+                        bail!("Vote for one of the options.");
+                    }
+                    Some(Some(c).filter(|c| *c != none))
+                }
+            }
+        };
+        if let Some(vote) = cast {
+            if let Some(c) = vote {
+                if let Some(r) = a.res() {
+                    r.votes.add(c, 1);
+                }
+                let object = among.map(|_| Oid::from(c));
+                let choice = object.map_or(c, |id| name_of(a.g, a.g.o(id)));
+                let event = EvVoted { player: b[k::player].a(), choice, object };
+                if e[k::secret].t() { hidden.push(event.into()) } else { a.ev.push(event) }
+            }
+            next += 1;
+        }
+    }
+    if let Some(now) = ballots.get(next as usize) {
+        a.memo.set(k::next, next.into());
+        a.memo.set(k::hidden, parse(&json(&hidden)).unwrap());
+        let player = now[k::player].a();
+        let optional = now[k::optional].t();
+        let extra = if next > 0 && ballots[next as usize - 1][k::player].is(player) { " (an additional vote)" } else { "" };
+        if among.is_some() {
+            return ask(AskChooseObjects { player, candidates, min: !optional as i32, max: 1, text: f!("Vote for one{extra}."), ..d() });
+        }
+        let text = f!("Vote for {}{extra}.", options.iter().map(|o| o.s()).collect::<Vec<_>>().join(" or "));
+        return a.ask_option(player, options.into_iter().chain(optional.then_some(none)).collect(), text);
+    }
+    for x in hidden {
+        a.ev.push(x);
+    }
+    if among.is_some() && a.resolving {
+        let counts = a.cx().resolution.unwrap().votes.clone();
+        let most = counts.values().copied().max().unwrap_or(0);
+        let top: Vec<Oid> = counts.iter().filter(|(_, n)| most > 0 && **n == most).map(|(id, _)| Oid::from(id)).collect();
+        let voted = a.refs(&top);
+        a.res().unwrap().voted = voted;
+    }
+    Ok(Done::Yes)
+}
+/// CR 614.10.
+pub fn skip_next(a: &mut Act, e: &Node) -> R<Done> {
+    let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
+    let turn = a.g.turn;
+    for p in a.players(&e[k::who]) {
+        if n <= 0 || !a.g.players.has(p) {
+            continue;
+        }
+        let sk = a.g.pm(p).skip_next.get_or_insert_default();
+        if e[k::thisTurn].t() {
+            sk.combat_this_turn = Some(turn);
+            continue;
+        }
+        let which = match e[k::what].a() {
+            k::combat_turn => &mut sk.combat_turn,
+            k::turn => &mut sk.turn,
+            k::untap => &mut sk.untap,
+            k::draw => &mut sk.draw,
+            _ => &mut sk.combat,
+        };
+        *which = Some(which.or0() + n);
+    }
+    Ok(Done::Yes)
+}
+pub fn choose_number(a: &mut Act, e: &Node) -> R<Done> {
+    let (min, max) = (e[k::min].n(), e[k::max].n());
+    let options: Vec<Atom> = (min..=max).map(|i| f!("{i}")).collect();
+    let Some(said) = a.said() else { return a.ask_option(a.controller, options, f!("Choose a number between {min} and {max}.")) };
+    if !options.contains(&said) {
+        bail!("Choose one of the numbers.");
+    }
+    Ok(Done::Expand(bind_x(&e[k::effects].to_nodes(), said.s().parse().unwrap())))
+}
+pub fn choose_one(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let only = e[k::feasibleOnly].t();
+    let mut offered: Vec<(Atom, Vec<Node>)> = Vec::new();
+    for (o, label) in e[k::options].l().iter().zip(e[k::labels].atoms()) {
+        let effects = o.to_nodes();
+        if !only || effects.iter().all(|x| feasible(a, x, you)) {
+            offered.push((label, effects));
+        }
+    }
+    if offered.is_empty() {
+        return Ok(Done::Yes);
+    }
+    if only && offered.len() == 1 {
+        return Ok(Done::Expand(offered.remove(0).1));
+    }
+    let labels: Vec<Atom> = offered.iter().map(|x| x.0).collect();
+    let Some(said) = a.said() else {
+        let text = f!("Choose: {}.", labels.iter().map(|l| l.s()).collect::<Vec<_>>().join(" or "));
+        return a.ask_option(you, labels, text);
+    };
+    match offered.into_iter().find(|x| x.0 == said) {
+        Some(x) => Ok(Done::Expand(x.1)),
+        None => bail!("Choose one of the options."),
+    }
+}
+/// CR 119.8: a rule for players, for a while.
+pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
+    let last_turn = last_turn_for(&e[k::until], a.g, a.controller);
+    let players = a.players(&e[k::who]);
+    // CR 613.7.
+    let amount = e[k::amount].num();
+    let timestamp = amount.map(|_| {
+        a.g.clock += 1;
+        a.g.clock
+    });
+    let turn = a.g.turn;
+    a.g.player_effects.retain(|x| x.last_turn >= turn);
+    for player in players {
+        a.g.player_effects.push(PlayerEffect { player, rule: e[k::rule].a(), last_turn, filter: e[k::filter].opt().cloned(), amount, timestamp });
+    }
+    Ok(Done::Yes)
+}
+/// CR 101.2, 611.2c.
+pub fn prohibit_casting(a: &mut Act, e: &Node) -> R<Done> {
+    let players = a.players(&e[k::who]);
+    if players.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let (controller, turn) = (a.controller, a.g.turn);
+    let last_turn = last_turn_for(&e[k::until], a.g, controller);
+    a.g.cast_bans.retain(|b| b.last_turn >= turn);
+    a.g.cast_bans.push(CastBan {
+        players,
+        controller,
+        last_turn,
+        filter: e[k::filter].opt().cloned(),
+        from_zones: e[k::fromZones].to_atoms(),
+        activate_non_mana: e[k::activate].is(k::non_mana),
+    });
+    Ok(Done::Yes)
+}
+pub fn repeat(a: &mut Act, e: &Node) -> R<Done> {
+    let n = a.amount(&e[k::times]).max(0) as usize;
+    Ok(if n > 0 { Done::Expand((0..n).flat_map(|_| e[k::effects].to_nodes()).collect()) } else { Done::Yes })
+}
+/// CR 706, 706.3a, 706.4, 706.6.
+pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
+    let player = a.controller;
+    let sides = e[k::sides].n();
+    let mut rolls: Vec<i32> = (0..e[k::count].n_or(1)).map(|_| 1 + a.g.random_below(sides as usize) as i32).collect();
+    if e[k::ignoreLower].t() {
+        rolls = rolls.into_iter().max().into_iter().collect();
+    }
+    // CR 706.1.
+    if !e[k::random].t() {
+        for r in &rolls {
+            a.ev.push(EvDieRolled { player, sides, result: *r });
+        }
+    }
+    let result: i32 = rolls.iter().sum();
+    if let Some(r) = a.res() {
+        r.die_result = Some(result);
+    }
+    let row = e[k::table].nodes().find(|r| (r[k::min].n()..=r[k::max].n()).contains(&result));
+    Ok(row.map_or(Done::Yes, |r| Done::Expand(r[k::effects].to_nodes())))
+}
+/// CR 603.12, 603.3.
+pub fn reflexive(a: &mut Act, e: &Node) -> R<Done> {
+    let mut info = a.trigger.clone().unwrap_or_default();
+    if let Some(r) = a.cx().resolution {
+        info.die_result = r.die_result.or(info.die_result);
+        info.lki_this_way = r.lki_this_way.clone().or(info.lki_this_way);
+        if !r.created.is_empty() {
+            info.created = r.created.clone();
+        }
+    }
+    let t = PendingTrigger { controller: a.controller, source: a.me(), source_name: a.source_name(), ability: e[k::abilities].l()[0].node().clone(), info, ..d() };
+    a.g.trigger(t);
+    Ok(Done::Yes)
+}
+pub fn next_spell(a: &mut Act, e: &Node) -> R<Done> {
+    let id = f!("n{}", a.g.next_id);
+    let next = NextSpell {
+        id,
+        player: a.controller,
+        turn: a.g.turn,
+        filter: e[k::filter].node().clone(),
+        source: a.me(),
+        uncounterable: e[k::uncounterable].t(),
+        reduce: e.has(k::reduce).then(|| a.amount(&e[k::reduce]).max(0)),
+        keyword: e[k::keyword].word(),
+        flash: e[k::flash].t(),
+    };
+    a.g.next_id += 1;
+    a.g.next_spell.push(next);
+    Ok(Done::Yes)
+}
+/// CR 723.1.
+pub fn end_turn(a: &mut Act) -> R<Done> {
+    a.g.end_turn = Some(true.into());
+    Ok(Done::Yes)
+}
+/// CR 724.2, 724.2g.
+pub fn end_combat(a: &mut Act) -> R<Done> {
+    if matches!(a.g.step, k::beginning_of_combat | k::declare_attackers | k::declare_blockers | k::combat_damage | k::end_of_combat) {
+        a.g.end_turn = Some(k::combat.into());
+    }
+    Ok(Done::Yes)
+}
+pub fn secret_numbers(a: &mut Act) -> R<Done> {
+    let mut chose: Map<Atom, i32> = a.memo.get(k::chose).map_or(d(), Js::read);
+    let players = apnap(a.g);
+    let most = players.iter().map(|p| a.g.p(*p).life).max().unwrap_or(0).max(20) + 1;
+    let next = |chose: &Map<Atom, i32>| players.iter().copied().find(|p| !chose.has(*p));
+    if let Some(said) = a.said() {
+        let n = Some(said.s()).filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).and_then(|s| s.parse::<i32>().ok()).filter(|n| *n <= most);
+        let Some(n) = n else { bail!("Choose a number from 0 to {most}.") };
+        chose.set(next(&chose).unwrap(), n);
+    }
+    if let Some(p) = next(&chose) {
+        a.memo.set(k::chose, parse(&json(&chose)).unwrap());
+        let text = "Choose a number in secret. The highest deals that much damage to whoever chose it; everyone but the lowest gets a new hand of seven.";
+        return a.ask_option(p, (0..=most).map(|i| f!("{i}")).collect(), text);
+    }
+    let object = a.source.unwrap_or(Oid::new(""));
+    for (p, n) in chose.iter() {
+        a.ev.push(EvChosen { object, choice: f!("{}: {n}", a.g.p(p).name) });
+    }
+    if let Some(r) = a.res() {
+        r.numbers = chose;
+    }
+    Ok(Done::Yes)
+}
+/// CR 104.2a.
+pub fn game_result(a: &mut Act, e: &Node) -> R<Done> {
+    for p in a.players(&e[k::who]) {
+        if e[k::result].is(k::lose) {
+            if !cant_lose(a.g, p) {
+                player_loses(a.g, p, a!("an effect says so"), a.ev)?;
+            }
+        } else if !cant_win(a.g, p) {
+            for q in live_players(a.g) {
+                if q != p && !cant_lose(a.g, q) {
+                    player_loses(a.g, q, f!("{p} won the game"), a.ev)?;
+                }
+            }
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 500.7.
+pub fn extra_turn(a: &mut Act, e: &Node) -> R<Done> {
+    let n = if e[k::count].opt().is_some() { a.amount(&e[k::count]) } else { e[k::count].n_or(1) };
+    for p in a.players(&e[k::who]) {
+        for _ in 0..n {
+            let id = give_extra_turn(a.g, p);
+            if let Some(r) = a.res() {
+                r.extra_turn = Some(id);
+            }
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 123.3.
+pub fn name_sticker(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let on = a.objects(&e[k::what]).into_iter().find(|id| a.g.o(*id).owner == you && !matches!(a.zone_of(*id), k::hand | k::library));
+    let Some(on) = on else { return Ok(Done::Yes) };
+    let options = free_stickers(a.g, you);
+    if options.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let Some(sticker) = a.said() else {
+        let text = f!("Choose a name sticker to put on {}.", name_of(a.g, a.g.o(on)));
+        return a.ask_option(you, options, text);
+    };
+    if !options.contains(&sticker) {
+        bail!("Choose one of your stickers.");
+    }
+    a.g.om(on).stickers.push(sticker);
+    a.g.clock += 1;
+    if let Some(r) = a.res() {
+        r.sticker = Some(sticker);
+    }
+    a.ev.push(EvStickered { object: on, player: you, sticker });
+    Ok(Done::Yes)
+}
+pub fn note_mana(a: &mut Act) -> R<Done> {
+    let kind = a.cx().resolution.and_then(|r| r.entry.cost_lki.as_ref()).and_then(|l| l.mana_types.first().copied());
+    if let (Some(kind), Some(o)) = (kind, a.source.and_then(|id| a.g.om_if(id))) {
+        o.chosen.get_or_insert_default().noted = Some(kind);
+    }
+    Ok(Done::Yes)
+}
+/// CR 723.1.
+pub fn control_player(a: &mut Act, e: &Node) -> R<Done> {
+    let by = a.controller;
+    let extra_turn = e[k::then].nodes().any(|x| x.tag == k::extra_turn);
+    for player in a.players(&e[k::who]) {
+        a.g.control_next.push(ControlNext { player, by, extra_turn });
+    }
+    Ok(Done::Yes)
+}
+pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
+    // CR 101.4.
+    if e[k::each].t() {
+        let one = e.without(&[k::each]).with(k::scope, k::resolution_list);
+        return Ok(Done::Expand(apnap(a.g).into_iter().map(|p| one.with(k::asPlayer, p)).collect()));
+    }
+    let you = a.controller;
+    let choice = e[k::choice].a();
+    let said = a.said();
+    if choice == k::colors {
+        let sets: Vec<Atom> = (1..32).map(|i| Atom::new(&COLORS.iter().enumerate().filter(|(j, _)| i & (1 << j) != 0).map(|(_, c)| c.s()).collect::<String>())).collect();
+        let Some(set) = said else { return a.ask_option(you, sets, "Choose one or more colors.") };
+        if !sets.contains(&set) {
+            bail!("Choose one of the options.");
+        }
+        if let Some(r) = a.res() {
+            r.chosen.get_or_insert_default().colors = set.s().chars().map(|c| Atom::new(&c.to_string())).collect();
+        }
+        return Ok(Done::Yes);
+    }
+    let (options, text): (Vec<Atom>, _) = match choice {
+        // CR 201.3.
+        k::card_name => (card_names(a.g, e[k::filter].opt()), "Choose a card name."),
+        k::color => (COLORS.to_vec(), "Choose a color."),
+        k::land_type => (BASIC_TYPES.to_vec(), "Choose a basic land type."),
+        _ => (creature_types().iter().copied().filter(|t| !e[k::except].lists(*t)).collect(), "Choose a creature type."),
+    };
+    let Some(said) = said else { return a.ask_option(you, options, text) };
+    if !options.contains(&said) {
+        bail!("Choose one of the options.");
+    }
+    match e[k::scope].a() {
+        k::resolution_list => {
+            if let Some(r) = a.res() {
+                r.chosen_types.push(said);
+            }
+        }
+        k::resolution => {
+            if let Some(r) = a.res() {
+                let c = r.chosen.get_or_insert_default();
+                let of = match choice {
+                    k::color => &mut c.color,
+                    k::land_type => &mut c.land_type,
+                    _ => &mut c.creature_type,
+                };
+                *of = Some(said);
+            }
+        }
+        _ => {
+            if let Some(o) = a.source.and_then(|id| a.g.om_if(id)) {
+                let c = o.chosen.get_or_insert_default();
+                let of = match choice {
+                    k::color => &mut c.color,
+                    k::card_name => &mut c.card_name,
+                    _ => &mut c.creature_type,
+                };
+                *of = Some(said);
+            }
+            a.ev.push(EvChosen { object: a.source.unwrap_or(Oid::new("")), choice: said });
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 305.2.
+pub fn extra_land(a: &mut Act, e: &Node) -> R<Done> {
+    let who = if e.has(k::who) { a.players(&e[k::who]) } else { vec![a.controller] };
+    let more = e[k::amount].n_or(1);
+    let turn = a.g.turn;
+    for p in who {
+        let ps = a.g.pm(p);
+        let had = ps.extra_lands.as_ref().filter(|x| x.turn == turn).map_or(0, |x| x.n);
+        ps.extra_lands = Some(TurnCount { turn, n: had + more });
+    }
+    Ok(Done::Yes)
+}
+/// CR 705.1, 705.2.
+pub fn flip_coin(a: &mut Act, e: &Node) -> R<Done> {
+    let player = if e.has(k::who) { a.players(&e[k::who]).first().copied() } else { Some(a.controller) };
+    let Some(player) = player else { return Ok(Done::Yes) };
+    let times = if e.has(k::times) { a.amount(&e[k::times]).max(0) } else { 1 };
+    let mut flipped = 0;
+    for _ in 0..200 {
+        if flipped >= times {
+            break;
+        }
+        let won = a.g.random() < 0.5;
+        if let Some(r) = a.res() {
+            r.flip_won = Some(won);
+            let n = if won { &mut r.flips_won } else { &mut r.flips_lost };
+            *n = Some(n.or0() + 1);
+        }
+        a.ev.push(EvCoinFlip { player, won });
+        if !e[k::untilLose].t() || !won {
+            flipped += 1;
+        }
+    }
+    Ok(Done::Yes)
+}
+pub fn tap_or_untap(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(id) = a.objects(&e[k::what]).first().copied().filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
+    let Some(yes) = a.yes() else {
+        let or = if e[k::optional].t() { ", or leave it" } else { "" };
+        return a.ask_may(a.controller, f!("Tap {}? (No: untap it{or}.)", name_of(a.g, a.g.o(id))));
+    };
+    set_tapped(a.g, id, yes, a.ev);
+    Ok(Done::Yes)
+}
+/// As that player, for as long as `f` takes.
+pub fn as_player<T>(a: &mut Act, p: Pid, f: impl FnOnce(&mut Act) -> T) -> T {
+    let you = std::mem::replace(&mut a.fx.controller, p);
+    let out = f(a);
+    a.fx.controller = you;
+    out
+}
+/// CR 101.4: each opponent may do this.
+pub fn opponents_may(a: &mut Act, e: &Node) -> R<Done> {
+    let base = if e.has(k::opponentsOf) { a.players(&e[k::opponentsOf]).first().copied().unwrap_or(NOBODY) } else { a.controller };
+    let opponents: Vec<Pid> = apnap(a.g).into_iter().filter(|p| e[k::everyone].t() || *p != base).collect();
+    let mut i = a.memo.get(k::i).map_or(0, Val::n) as usize;
+    let asking = a.memo.get(k::asking).and_then(Val::word);
+    let theirs = e[k::effects].to_nodes();
+    // CR 101.4.
+    if let [put] = &theirs[..] {
+        if put.tag == k::choose_from_hand && put[k::then].is(k::battlefield) {
+            return put_from_hands(a, put, &opponents, i, asking);
+        }
+    }
+    let mut out = a.memo.get(k::out).map_or(vec![], Val::to_nodes);
+    let does = |p: Pid| theirs.iter().map(move |x| x.with(k::asPlayer, p));
+    let declined = |p: Pid| e[k::declined].nodes().map(move |x| x.with(k::eachPlayer, p));
+    if let Some(p) = asking {
+        if let Some(yes) = a.yes() {
+            if yes {
+                out.extend(does(p))
+            } else {
+                out.extend(declined(p))
+            }
+            if let Some(r) = a.res().filter(|_| yes) {
+                r.accepted = Some(r.accepted.or0() + 1);
+            }
+            i += 1;
+        }
+    }
+    for i in i..opponents.len() {
+        let p = opponents[i];
+        if !as_player(a, p, |a| theirs.iter().all(|x| feasible(a, x, p))) {
+            out.extend(declined(p));
+            continue;
+        }
+        a.memo.set(k::i, i.into());
+        a.memo.set(k::out, out.into());
+        a.memo.set(k::asking, p.into());
+        return a.ask_may(p, describe_effects(&theirs));
+    }
+    Ok(Done::Expand(out))
+}
+/// Each may put cards from their hand onto the battlefield: all of them at once, when each has chosen.
+fn put_from_hands(a: &mut Act, put: &Node, opponents: &[Pid], from: usize, asking: Option<Pid>) -> R<Done> {
+    let mut picks: Vec<(Pid, Vec<Oid>)> = a.memo.get(k::picks).map_or(vec![], |v| v.l().iter().map(|x| (x.l()[0].a(), oids(x.l().get(1)))).collect());
+    let mut answer = a.picked();
+    for (i, p) in opponents.iter().copied().enumerate().skip(from) {
+        let (n, filter) = as_player(a, p, |a| (if put.has(k::amount) { a.amount(&put[k::amount]) } else { 1 }, a.filter(&put[k::filter]).with(k::zone, k::hand)));
+        let fx = Fx { controller: p, ..a.cx().fx() };
+        let candidates: Vec<Oid> = in_zone(a.g, k::hand, p).filter(|o| matches_filter(a.g, o, &filter, &fx, None)).map(|o| o.id).collect();
+        if candidates.is_empty() {
+            continue;
+        }
+        if asking == Some(p) {
+            if let Some(chosen) = answer.take() {
+                if chosen.len() as i32 > n || !all_of(&chosen, &candidates) {
+                    bail!("Choose up to {} of those cards.", if n >= 99 { "any number of".to_string() } else { n.to_string() });
+                }
+                picks.push((p, chosen));
+                continue;
+            }
+        }
+        a.memo.set(k::i, i.into());
+        a.memo.set(k::out, Vec::<Val>::new().into());
+        a.memo.set(k::picks, picks.iter().map(|(p, l)| Val::from(vec![Val::from(*p), listed(l)])).collect::<Vec<Val>>().into());
+        a.memo.set(k::asking, p.into());
+        let max = n.min(candidates.len() as i32);
+        let text = f!("You may put {} from your hand onto the battlefield.", if n == 1 { "a card" } else { "any number of cards" });
+        return ask(AskChooseObjects { player: p, candidates, min: 0, max, text, source_name: Some(a.source_name()), ..d() });
+    }
+    let tapped = put[k::tapped].t();
+    let mut plan = Vec::new();
+    for (p, ids) in picks {
+        let there = ids.into_iter().filter(|id| a.zone_of(*id) == k::hand);
+        plan.extend(there.map(|id| PlannedMove { opts: MoveOptions { controller: Some(p), tapped, ..d() }, ..PlannedMove::new(id, k::battlefield) }));
+    }
+    move_together(a.g, plan, a.ev)?;
+    Ok(Done::Yes)
+}
+pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let any = e[k::anyPlayer].t();
+    let live = live_players(a.g);
+    let most = live.iter().map(|p| a.g.p(*p).life).max().unwrap_or(0);
+    let of: Vec<Pid> = live.into_iter().filter(|p| (any || *p != you) && (!e[k::mostLife].t() || a.g.p(*p).life == most)).collect();
+    if of.is_empty() || !a.resolving {
+        return Ok(Done::Yes);
+    }
+    let said = a.said();
+    let chosen = if let [one] = of[..] {
+        one
+    } else if e[k::random].t() {
+        of[a.g.random_below(of.len())]
+    } else if let Some(said) = said {
+        match of.iter().find(|p| **p == said || a.g.p(**p).name == said) {
+            Some(p) => *p,
+            None => bail!("Choose an opponent."),
+        }
+    } else {
+        let names = of.iter().map(|p| a.g.p(*p).name).collect();
+        return a.ask_option(you, names, if any { "Choose a player." } else { "Choose an opponent." });
+    };
+    a.res().unwrap().chosen_opponent = Some(chosen);
+    Ok(Done::Yes)
+}
+
+/// CR 122.1.
+pub fn get_counters(a: &mut Act, e: &Node) -> R<Done> {
+    let n = a.amount(&e[k::amount]);
+    let you = a.controller;
+    for p in a.players(&e[k::who]) {
+        put_player_counters(a.g, you, p, e[k::counter].a(), n, a.ev);
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.49, 701.49d.
+pub fn venture(a: &mut Act, e: &Node) -> R<Done> {
+    let p = a.controller;
+    if let Some(room) = current_room(a.g, p).filter(|r| !r.leads_to.is_empty()) {
+        // CR 701.49b.
+        let next = match (&room.leads_to[..], a.said()) {
+            ([one], _) => *one,
+            (l, Some(c)) if l.contains(&c) => c,
+            (_, Some(_)) => bail!("Choose one of the rooms."),
+            _ => return a.ask_option(p, room.leads_to, f!("Venture from {}: choose the next room.", room.name)),
+        };
+        move_to_room(a.g, p, next, a.ev);
+        return Ok(Done::Yes);
+    }
+    // CR 701.49c.
+    complete_dungeon(a.g, p, a.ev);
+    // CR 309.2a.
+    let options = dungeon_choices(a.g, e[k::undercity].t());
+    let names: Vec<Atom> = options.iter().map(|c| a.g.card(*c).unwrap().name).collect();
+    let card = match (&options[..], a.said()) {
+        ([], _) => return Ok(Done::Yes),
+        ([one], _) => *one,
+        (_, None) => return a.ask_option(p, names, "Choose a dungeon to venture into."),
+        (l, Some(c)) => match names.iter().position(|n| *n == c) {
+            Some(i) => l[i],
+            None => bail!("Choose one of the dungeons."),
+        },
+    };
+    enter_dungeon(a.g, p, card, a.ev);
+    Ok(Done::Yes)
+}
+/// CR 726.3.
+pub fn take_initiative(a: &mut Act, e: &Node) -> R<Done> {
+    for player in a.players(&e[k::who]) {
+        a.g.initiative = Some(player);
+        a.ev.push(EvInitiative { player });
+    }
+    Ok(Done::Yes)
+}
+/// CR 725.3.
+pub fn become_monarch(a: &mut Act, e: &Node) -> R<Done> {
+    for player in a.players(&e[k::who]) {
+        if a.g.monarch != Some(Some(player)) {
+            a.g.monarch = Some(Some(player));
+            a.ev.push(EvMonarch { player });
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 500.8.
+pub fn extra_combat(a: &mut Act, e: &Node) -> R<Done> {
+    let begin = e.has(k::begin).then(|| ExtraPhaseBegin { effects: e[k::begin].to_nodes(), controller: a.controller, source: a.me(), source_name: a.source_name() });
+    a.g.extra_phases.push(ExtraPhase { main: e[k::main].t(), begin });
+    Ok(Done::Yes)
+}
+/// CR 702.174.
+pub fn give_gift(a: &mut Act, e: &Node) -> R<Done> {
+    let to = how_cast(&a.cx(), None).and_then(|c| c.gift_to).filter(|p| live_players(a.g).contains(p));
+    let Some(to) = to else { return Ok(Done::Yes) };
+    for x in e[k::effects].to_nodes() {
+        let mut fx = Doing { controller: to, memo: d(), ..a.fx.clone() };
+        if !matches!(run_effect(a.g, &x, &mut fx, a.ev)?, Done::Yes) {
+            return Ok(Done::No);
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 701.54a.
+pub fn ring_tempts(a: &mut Act) -> R<Done> {
+    let p = a.controller;
+    let creatures: Vec<Oid> = a.g.board().filter(|o| o.controller == p && is_creature(a.g, o)).map(|o| o.id).collect();
+    let mut chosen = creatures.first().copied();
+    if creatures.len() > 1 {
+        chosen = match a.picked() {
+            Some(l) if l.len() == 1 && creatures.contains(&l[0]) => Some(l[0]),
+            Some(_) => bail!("Choose one creature you control."),
+            None => return ask(AskChooseObjects { player: p, candidates: creatures, min: 1, max: 1, text: a!("The Ring tempts you: choose your Ring-bearer."), ..d() }),
+        };
+    }
+    let ps = a.g.pm(p);
+    ps.ring_tempted = Some(ps.ring_tempted.or0() + 1);
+    let was: Vec<Oid> = a.g.objects.values().filter(|o| o.ring_bearer == Some(p) && Some(o.id) != chosen).map(|o| o.id).collect();
+    for id in was {
+        a.g.om(id).ring_bearer = None;
+    }
+    if let Some(id) = chosen {
+        a.g.om(id).ring_bearer = Some(p);
+    }
+    a.ev.push(EvRingTempted { player: p, object: chosen });
+    Ok(Done::Yes)
+}
+
+// --- paying as something resolves (CR 118.12) -------------------------------------------------------------------------------------
+
+fn lose_paid(a: &mut Act, payer: Pid, life: i32) {
+    let lost = life_loss(a.g, payer, life);
+    crate::lose_life(a.g, payer, lost, a.ev);
+}
+fn pays(a: &mut Act) -> Option<AnsPay> {
+    match a.fx.answer.take() {
+        Some(ChoiceAnswer::Pay(x)) => Some(x),
+        _ => None,
+    }
+}
+fn ask_pay(a: &Act, player: Pid, cost: Atom, text: Atom, x: Option<AskPayX>) -> R<Done> {
+    ask(AskPay { player, cost, text, source_name: a.source_name(), x })
+}
+pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
+    let answer = pays(a);
+    // CR 702.24a.
+    let n = if e.has(k::times) { a.memo.get(k::times).and_then(Val::num).unwrap_or_else(|| a.amount(&e[k::times])) } else { 1 };
+    a.memo.set(k::times, n.into());
+    let n = n.max(0);
+    let x_is = e.has(k::xIs).then(|| a.memo.get(k::xIs).and_then(Val::num).unwrap_or_else(|| a.amount(&e[k::xIs]).max(0)));
+    if let Some(x) = x_is {
+        a.memo.set(k::xIs, x.into());
+    }
+    let mut cost = e[k::cost].a().s().to_string();
+    if let Some(x) = x_is {
+        cost = cost.replace("{X}", &format!("{{{x}}}"));
+    }
+    let cost = cost.repeat(n as usize);
+    // CR 119.4, 107.14.
+    let life_x = e[k::lifeX].t();
+    let chosen_life = life_x && x_is.is_none();
+    let energy_x = e[k::energyX].t();
+    let mut life = if life_x { x_is.or0() } else { e[k::life].n() * n };
+    let effects = e[k::effects].to_nodes();
+    let or_else = e[k::else_].to_nodes();
+    let or_else = x_is.map_or(or_else.clone(), |x| bind_x(&or_else, x));
+    if cost.is_empty() && life == 0 && !chosen_life && !energy_x {
+        return Ok(Done::Expand(if life_x { bind_x(&effects, 0) } else { effects }));
+    }
+    let payer = if e.has(k::payer) { a.players(&e[k::payer]).first().copied() } else { Some(a.controller) };
+    let Some(payer) = payer else { return Ok(Done::Expand(or_else)) };
+    let extra = e[k::with].to_nodes();
+    if !extra.iter().all(|x| feasible(a, x, payer)) {
+        return Ok(Done::Expand(or_else));
+    }
+    // CR 107.1c.
+    let has_x = cost.contains("{X}") || chosen_life || energy_x;
+    let max_x = if chosen_life {
+        Some(a.g.p(payer).life)
+    } else if energy_x {
+        Some(a.g.p(payer).counters.n(k::energy))
+    } else if has_x && e.has(k::maxX) {
+        Some(a.amount(&e[k::maxX]).max(0))
+    } else {
+        None
+    };
+    let color = e[k::xColor].word();
+    let Some(answer) = answer else {
+        let mana = match color {
+            Some(c) => format!("any amount of {{{c}}}"),
+            None if energy_x => "any amount of {E}".into(),
+            None => cost.clone(),
+        };
+        let lost = if chosen_life {
+            "X life".into()
+        } else if life != 0 {
+            format!("{life} life")
+        } else {
+            String::new()
+        };
+        let price: Vec<String> = [mana, lost, describe_effects(&extra)].into_iter().filter(|s| !s.is_empty()).collect();
+        let or = if or_else.is_empty() { String::new() } else { format!(", or else {}", describe_effects(&or_else)) };
+        let text = f!("pay {}: {}{or}", price.join(" and "), describe_effects(&effects));
+        return ask_pay(a, payer, Atom::new(&cost), text, has_x.then(|| AskPayX { max: max_x.map(|n| n.max(0)) }));
+    };
+    if !answer.pay {
+        return Ok(Done::Expand(or_else));
+    }
+    let x = if has_x { answer.x.or0() } else { 0 };
+    if chosen_life {
+        life = x;
+    }
+    if x < 0 {
+        bail!("X must be a whole number, 0 or more.");
+    }
+    if let Some(max) = max_x.filter(|m| x > *m) {
+        bail!("X can’t be greater than {max}.");
+    }
+    if life != 0 && a.g.p(payer).life < life {
+        bail!("You don’t have {life} life to pay.");
+    }
+    if !cost.is_empty() {
+        let (mana, x) = match color {
+            Some(c) => (cost.replacen("{X}", &format!("{{{c}}}").repeat(x as usize), 1), 0),
+            None => (cost, x),
+        };
+        pay_during_resolution(a.g, payer, Atom::new(&mana), a.ev, x)?;
+    }
+    if energy_x && x > 0 {
+        pay_during_resolution(a.g, payer, Atom::new(&"{E}".repeat(x as usize)), a.ev, 0)?;
+    }
+    if life != 0 {
+        lose_paid(a, payer, life);
+    }
+    let effects = if has_x || x_is.is_some() { bind_x(&effects, x_is.unwrap_or(x)) } else { effects };
+    Ok(Done::Expand(extra.into_iter().chain(effects).collect()))
+}
+pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
+    let effects = e[k::effects].to_nodes();
+    let or = describe_effects(&effects);
+    let mut answer = pays(a);
+    if e[k::anyPlayer].t() {
+        let cost = e[k::cost].a();
+        let players = apnap(a.g);
+        for i in a.memo.get(k::i).map_or(0, Val::n) as usize..players.len() {
+            let Some(x) = answer.take() else {
+                a.memo.set(k::i, i.into());
+                return ask_pay(a, players[i], cost, f!("pay {cost}, or else: {or}"), None);
+            };
+            if x.pay {
+                pay_during_resolution(a.g, players[i], cost, a.ev, 0)?;
+                return Ok(Done::Expand(vec![]));
+            }
+        }
+        return Ok(Done::Expand(effects));
+    }
+    // CR 118.12a.
+    let Some(payer) = a.players(&e[k::payer]).first().copied() else { return Ok(Done::Expand(effects)) };
+    let cost = if e.has(k::costX) {
+        f!("{{{}}}", a.amount(&e[k::costX]).max(0))
+    } else if e.has(k::costEnergy) {
+        Atom::new(&"{E}".repeat(a.amount(&e[k::costEnergy]).max(0) as usize))
+    } else {
+        e[k::cost].a()
+    };
+    let Some(answer) = answer else { return ask_pay(a, payer, cost, f!("pay {cost}, or else: {or}"), None) };
+    if !answer.pay {
+        return Ok(Done::Expand(effects));
+    }
+    // CR 119.4.
+    let life = e[k::life].n();
+    if life != 0 && a.g.p(payer).life < life {
+        bail!("You don’t have {life} life to pay.");
+    }
+    if cost.some() {
+        pay_during_resolution(a.g, payer, cost, a.ev, 0)?;
+    }
+    if life != 0 {
+        lose_paid(a, payer, life);
+    }
+    Ok(Done::Expand(vec![]))
+}
+pub fn unless_does(a: &mut Act, e: &Node) -> R<Done> {
+    let effects = e[k::effects].to_nodes();
+    let or = describe_effects(&effects);
+    // CR 101.4.
+    let per_player = e.has(k::perPlayer);
+    if per_player || e.has(k::actions) {
+        let players: Vec<Pid> = if per_player {
+            let those = a.players(&e[k::perPlayer]);
+            apnap(a.g).into_iter().filter(|p| those.contains(p)).collect()
+        } else {
+            a.players(&e[k::payer]).into_iter().take(1).collect()
+        };
+        let actions: Vec<Vec<Node>> = if e.has(k::actions) { e[k::actions].l().iter().map(Val::to_nodes).collect() } else { vec![e[k::action].to_nodes()] };
+        let mut picks: Vec<i32> = a.memo.get(k::picks).map_or(vec![], Js::read);
+        let mut answer = a.said();
+        for i in a.memo.get(k::i).map_or(0, Val::n) as usize..players.len() {
+            let p = players[i];
+            let who = if per_player { p } else { a.controller };
+            let able: Vec<usize> = as_player(a, who, |a| (0..actions.len()).filter(|j| actions[*j].iter().all(|x| feasible(a, x, p))).collect());
+            if able.is_empty() {
+                picks.push(-1);
+                continue;
+            }
+            let labels: Vec<Atom> = able.iter().map(|j| Atom::new(&describe_effects(&actions[*j]))).chain([f!("Neither: {or}")]).collect();
+            if let Some(said) = answer.take() {
+                match labels.iter().position(|l| *l == said) {
+                    Some(at) => picks.push(able.get(at).map_or(-1, |j| *j as i32)),
+                    None => bail!("Choose one of the options."),
+                }
+                continue;
+            }
+            a.memo.set(k::i, i.into());
+            a.memo.set(k::picks, picks.into());
+            return a.ask_option(p, labels, f!("{or} unless you do one of these."));
+        }
+        let of = |(p, i): (&Pid, &i32)| {
+            let l = if *i >= 0 { &actions[*i as usize] } else { &effects };
+            l.iter().map(|x| if per_player { x.with(k::asPlayer, *p) } else { x.clone() }).collect::<Vec<_>>()
+        };
+        return Ok(Done::Expand(players.iter().zip(&picks).flat_map(of).collect()));
+    }
+    let action = e[k::action].to_nodes();
+    let Some(payer) = a.players(&e[k::payer]).first().copied() else { return Ok(Done::Expand(effects)) };
+    if !as_player(a, payer, |a| action.iter().all(|x| feasible(a, x, payer))) {
+        return Ok(Done::Expand(effects));
+    }
+    let what = describe_effects(&action);
+    let Some(answer) = pays(a) else { return ask_pay(a, payer, Atom::new(&what), f!("{what}, or else: {or}"), None) };
+    Ok(Done::Expand(if answer.pay { action } else { effects }))
+}
+pub fn repeat_may(a: &mut Act, e: &Node) -> R<Done> {
+    let effects = e[k::effects].to_nodes();
+    if e[k::ask].t() {
+        match a.yes() {
+            None => return a.ask_may(a.controller, "Repeat the process?"),
+            Some(false) => return Ok(Done::Yes),
+            Some(true) => {
+                if let Some(r) = a.res() {
+                    r.lki_this_way = None;
+                }
+            }
+        }
+    }
+    let again = node! { type_: k::repeat_may, effects: effects.clone(), ask: true };
+    Ok(Done::Expand(effects.into_iter().chain([again]).collect()))
+}
+
+// --- later, and instead ------------------------------------------------------------------------------------------------------------------
+
+pub fn manual(a: &mut Act, e: &Node) -> R<Done> {
+    if let Some(ChoiceAnswer::ManualResolution(_)) = a.fx.answer.take() {
+        return Ok(Done::Yes);
+    }
+    let name = a.source_name();
+    ask(AskManualResolution { player: a.controller, text: Atom::new(&e[k::text].a().s().replace('~', name.s())), source_name: name, step: true })
+}
+pub fn players_do(a: &mut Act, e: &Node) -> R<Done> {
+    let players = a.players(&e[k::players]);
+    Ok(Done::Expand(players.into_iter().flat_map(|p| e[k::effects].nodes().map(move |x| x.with(k::asPlayer, p))).collect()))
+}
+/// CR 118.12.
+pub fn may_do(a: &mut Act, e: &Node) -> R<Done> {
+    let mut first = e[k::effects].to_nodes();
+    let then = e[k::then].to_nodes();
+    let otherwise = e[k::else_].to_nodes();
+    let chooser = if e.has(k::who) { a.players(&e[k::who]).first().copied() } else { Some(a.controller) };
+    let can = chooser.is_some_and(|p| first.iter().all(|x| feasible(a, x, p)));
+    // CR 603.12, 609.3.
+    if e[k::mandatory].t() {
+        first.extend(if can { then } else { otherwise });
+        return Ok(Done::Expand(first));
+    }
+    let Some(chooser) = chooser.filter(|_| can) else { return Ok(if otherwise.is_empty() { Done::Yes } else { Done::Expand(otherwise) }) };
+    first.extend(then);
+    match a.yes() {
+        None => a.ask_may(chooser, describe_effects(&first)),
+        Some(false) => Ok(Done::Expand(otherwise)),
+        Some(true) => {
+            if e[k::repeat].t() {
+                first.push(e.clone());
+            }
+            Ok(Done::Expand(first))
+        }
+    }
+}
+/// CR 603.7, 603.7e.
+pub fn delayed(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let found = a.cx().resolution.map_or(d(), |r| r.found.clone());
+    // CR 400.7j.
+    let source = a.src().map(|s| ObjectRef::new(s.id, if found.get(s.id) == Some(&s.zcc) { s.zcc } else { a.source_zcc.unwrap_or(s.zcc) })).unwrap_or_else(|| a.me());
+    let effects = e[k::effects].to_nodes();
+    let text = f!("{} (delayed)", describe_effects(&effects));
+    let frozen = freeze_target_amounts(a, &effects);
+    let on = e[k::on].opt();
+    let effects = if on.is_some_and(|o| o[k::filter][k::xInCost].t()) { frozen } else { bind_x(&frozen, a.x) };
+    // CR 603.7c.
+    let now = |t: &TargetRef| match t {
+        TargetRef::Object { id, zcc } => TargetRef::Object { id: *id, zcc: found.get(*id).copied().unwrap_or(*zcc) },
+        t => *t,
+    };
+    let targets = a.targets.iter().map(|l| l.iter().map(now).collect()).collect();
+    // CR 400.7j.
+    let (created, moved_onto) = a.cx().resolution.map_or(d(), |r| (r.created.clone(), r.moved_onto.clone()));
+    let mut info = a.trigger.clone();
+    if info.is_some() || !created.is_empty() || !moved_onto.is_empty() {
+        let i = info.get_or_insert_default();
+        if let Some(r) = i.object.as_mut() {
+            r.zcc = found.get(r.id).copied().unwrap_or(r.zcc);
+        }
+        if !created.is_empty() {
+            i.created = created;
+        }
+        if !moved_onto.is_empty() {
+            i.moved_onto = moved_onto;
+        }
+    }
+    let step = match e[k::step].a() {
+        s @ (k::upkeep | k::end_of_combat | k::main | k::main1 | k::beginning_of_combat | k::cleanup) => s,
+        _ => k::end,
+    };
+    let whose = &e[k::whose];
+    let t = DelayedTrigger {
+        controller: you,
+        source,
+        source_name: a.source_name(),
+        text,
+        step,
+        whose: whose.is(k::you).then_some(k::you),
+        whose_player: whose.opt().map(|_| a.players(whose).first().copied().unwrap_or(NOBODY)),
+        in_turn: e[k::laterTurn].t().then(|| a.cx().resolution.and_then(|r| r.extra_turn).unwrap_or_default()),
+        effects,
+        targets,
+        info,
+        on: on.map(|o| Js::read(&o.v())),
+        ..d()
+    };
+    delay(a.g, t);
+    Ok(Done::Yes)
+}
+/// CR 603.7, 701.66a.
+pub fn delayed_leave(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let any = e[k::anyZone].t();
+    let me = a.me();
+    let source = ObjectRef::new(me.id, if a.src().is_some() { a.source_zcc.unwrap_or(me.zcc) } else { 0 });
+    let moved_onto = a.cx().resolution.map_or(vec![], |r| r.moved_onto.clone());
+    for id in a.here(&e[k::what]) {
+        let o = a.g.o(id);
+        let name = name_of(a.g, o);
+        let text =
+            if any { f!("When {name} leaves the battlefield, …") } else { f!("When {name} dies or is put into exile, return it to the battlefield tapped under your control.") };
+        let t = DelayedTrigger {
+            controller: you,
+            source,
+            source_name: a.source_name(),
+            text,
+            step: k::end,
+            effects: e[k::effects].to_nodes(),
+            leaves: Some(refer(o)),
+            leaves_any_zone: any,
+            info: (!moved_onto.is_empty()).then(|| TriggerInfo { moved_onto: moved_onto.clone(), ..d() }),
+            ..d()
+        };
+        delay(a.g, t);
+    }
+    Ok(Done::Yes)
+}
+/// CR 114.1; a rule that stands for a while is kept as an emblem is.
+pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
+    let you = a.controller;
+    let name = if stands { a.source_name() } else { f!("{} emblem", a.source_name()) };
+    let none = Vec::<Atom>::new;
+    let face = node! {
+        name: name, manaCost: "", typeLine: "Emblem", supertypes: none(), types: none(), subtypes: none(), oracle: e[k::text].a(), colors: none(),
+        keywords: none(), abilities: e[k::abilities].clone(), unparsed: none()
+    };
+    let how = stands.then(|| lasting(e, a.g, you, a.src(), k::eot));
+    let object = create_emblem(a.g, &face, you);
+    if let Some(l) = how {
+        let stands = Stands { until: l.until, until_turn_of: l.until_turn_of, through_turn: l.through_turn };
+        a.g.om(object).stands = Some(stands);
+    }
+    a.ev.push(EvEmblem { object, controller: you });
+    Ok(Done::Yes)
+}
+
+pub fn choose_object(a: &mut Act, e: &Node) -> R<Done> {
+    let filter = a.filter(&e[k::filter]);
+    let zone = filter[k::zone].a();
+    let among = e.has(k::among);
+    let mut candidates = match zone {
+        _ if among => a.objects(&e[k::among]),
+        k::exile => a.g.zones.exile.clone(),
+        k::command => a.g.zones.command.clone(),
+        k::graveyard => a.g.order.iter().flat_map(|p| zone_list(a.g, k::graveyard, *p).to_vec()).collect(),
+        _ => a.g.zones.battlefield.clone(),
+    };
+    let chooser = if e.has(k::chooser) { a.players(&e[k::chooser]).first().copied() } else { Some(a.controller) };
+    let Some(player) = chooser.filter(|p| !a.g.players.get(*p).is_some_and(|x| x.lost)) else { return Ok(Done::Yes) };
+    let fx = Fx { controller: player, any_zone: among || (zone.some() && zone != k::battlefield), ..a.cx().fx() };
+    candidates.retain(|id| matches_filter(a.g, a.g.o(*id), &filter, &fx, None));
+    let pick = match (&candidates[..], a.picked()) {
+        ([], _) => return Ok(Done::Yes),
+        _ if !a.resolving => return Ok(Done::Yes),
+        ([one], _) => *one,
+        (l, _) if e[k::random].t() => l[a.g.random_below(l.len())],
+        (_, Some(l)) if l.len() == 1 && candidates.contains(&l[0]) => l[0],
+        (_, Some(_)) => bail!("Choose one of them."),
+        _ => return ask(AskChooseObjects { player, candidates, min: 1, max: 1, text: a!("Choose one."), source_name: Some(a.source_name()), ..d() }),
+    };
+    let one = refer(a.g.o(pick));
+    a.res().unwrap().chosen_object = Some(one);
+    Ok(Done::Yes)
+}
+/// CR 122.1.
+pub fn player_counters_lost(a: &mut Act, e: &Node) -> R<Done> {
+    for player in a.players(&e[k::who]) {
+        let ps = a.g.pm(player);
+        let all: Vec<(Atom, i32)> = [(k::poison, ps.poison)].into_iter().chain(ps.counters.iter().map(|(c, n)| (c, *n))).filter(|x| x.1 != 0).collect();
+        ps.poison = 0;
+        ps.counters = d();
+        for (counter, n) in all {
+            a.ev.push(EvPlayerCounters { player, counter, delta: -n, by: None });
+        }
+    }
+    Ok(Done::Yes)
+}
+/// Their life total becomes this (CR 119.5): they gain or lose the difference.
+fn life_to(a: &Act, p: Pid, to: i32) -> Option<Node> {
+    let delta = to - a.g.p(p).life;
+    let what = if delta > 0 { k::gain_life } else { k::lose_life };
+    (delta != 0).then(|| node! { type_: what, amount: delta.abs(), who: node! { ref_: k::you }, asPlayer: p })
+}
+/// CR 701.12c, 701.12a.
+pub fn exchange_life(a: &mut Act, e: &Node) -> R<Done> {
+    let out: Vec<Node> = life_exchange(a, e).into_iter().flatten().filter_map(|(p, to)| life_to(a, p, to)).collect();
+    Ok(if out.is_empty() { Done::Yes } else { Done::Expand(out) })
+}
+/// CR 701.12g, 613.4b.
+pub fn exchange_life_stat(a: &mut Act, e: &Node) -> R<Done> {
+    let p = a.players(&e[k::who]).first().copied();
+    let id = a.here(&e[k::what]).first().copied().filter(|id| is_creature(a.g, a.g.o(*id)));
+    let (Some(p), Some(id)) = (p, id) else { return Ok(Done::Yes) };
+    let by_power = e[k::stat].is(k::power);
+    let o = a.g.o(id);
+    let value = if by_power { power(a.g, o) } else { toughness(a.g, o) };
+    if !life_can_become(a.g, p, value) {
+        return Ok(Done::Yes);
+    }
+    let life = Some(a.g.p(p).life);
+    let set = |yes: bool| if yes { life } else { None };
+    let effect =
+        ContinuousEffect { source: a.me(), controller: a.controller, objects: vec![refer(o)], set_power: set(by_power), set_toughness: set(!by_power), until: k::game, ..d() };
+    let then = life_to(a, p, value);
+    add_effect(a.g, effect);
+    Ok(then.map_or(Done::Yes, |x| Done::Expand(vec![x])))
+}
+/// CR 614.1a.
+pub fn exile_if_dies(a: &mut Act, e: &Node) -> R<Done> {
+    let turn = Some(a.g.turn);
+    let mut those = a.here(&e[k::what]);
+    if e[k::ifDealt].t() {
+        let hit = a.cx().resolution.map_or(vec![], |r| if r.damage_dealt.or0() > 0 { r.damaged_objects.clone() } else { vec![] });
+        those.retain(|id| hit.contains(&refer(a.g.o(*id))));
+    } else if e[k::allCreatures].t() {
+        a.g.exile_dying_turn = turn;
+        return Ok(Done::Yes);
+    }
+    for id in those {
+        a.g.om(id).exile_if_dies_turn = turn;
+    }
+    Ok(Done::Yes)
+}
+/// CR 615.5: what follows once damage has been prevented.
+fn follow_up(a: &Act, e: &Node) -> Option<FollowUp> {
+    e.has(k::then).then(|| FollowUp { effects: e[k::then].to_nodes(), controller: a.controller, targets: a.targets.clone(), source: a.src().map(refer), about: None })
+}
+fn shield(a: &mut Act, s: PreventionShield) {
+    let id = f!("p{}", a.g.next_id);
+    a.g.next_id += 1;
+    let turn = a.g.turn;
+    a.g.prevention.push(PreventionShield { id, turn, ..s });
+}
+/// CR 615.1a, 615.7.
+pub fn prevent(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let amount: Val = if e[k::amount].is(k::all) { k::all.into() } else { a.amount(&e[k::amount]).into() };
+    let every = |v: &Val| v[k::ref_].is(k::all);
+    let filtered = amount.is(k::all) && (every(&e[k::by]) || every(&e[k::to]));
+    // Those meant, as they are now; everything that fits a filter stays a filter.
+    let lock = |v: &Val| -> Vec<Option<TargetRef>> {
+        if !v.t() || (filtered && every(v)) {
+            return vec![None];
+        }
+        let of = |r: DamageRecipient| match r {
+            DamageRecipient::Player { player } => TargetRef::Player { player },
+            DamageRecipient::Permanent { object } => TargetRef::Object { id: object, zcc: a.g.o(object).zcc },
+        };
+        ref_recipients(&a.cx(), v.node()).into_iter().map(|r| Some(of(r))).collect()
+    };
+    let filter = |v: &Val| if filtered && every(v) { v[k::filter].opt().cloned() } else { None };
+    let (tos, bys) = (lock(&e[k::to]), lock(&e[k::by]));
+    let base = PreventionShield {
+        amount,
+        controller: filtered.then_some(you),
+        by_filter: filter(&e[k::by]),
+        to_filter: filter(&e[k::to]),
+        combat: e[k::combat].t(),
+        until_turn_of: e[k::until].is(k::your_next_turn).then_some(you),
+        then: follow_up(a, e),
+        ..d()
+    };
+    for to in &tos {
+        for by in &bys {
+            shield(a, PreventionShield { to: *to, by: *by, ..base.clone() });
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 609.7a.
+pub fn prevent_chosen_source(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let filter = e[k::filter].node().without(&[k::zone]);
+    let all = a.g.zones.battlefield.iter().copied().chain(a.g.stack.iter().filter_map(|x| x.object));
+    let candidates: Vec<Oid> = all.filter(|id| a.is_such(*id, &filter)).collect();
+    if candidates.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let Some(l) = a.picked() else { return ask(AskChooseObjects { player: you, candidates, min: 1, max: 1, text: a!("Choose a source."), ..d() }) };
+    if l.len() != 1 || !candidates.contains(&l[0]) {
+        bail!("Choose one of those sources.");
+    }
+    let by = refer(a.g.o(l[0]));
+    let then = follow_up(a, e);
+    shield(
+        a,
+        PreventionShield { amount: k::all.into(), once: true, to: Some(TargetRef::Player { player: you }), by: Some(TargetRef::Object { id: by.id, zcc: by.zcc }), then, ..d() },
+    );
+    Ok(Done::Yes)
+}
+/// CR 101.4, 207.2c.
+pub fn tempting_offer(a: &mut Act, e: &Node) -> R<Done> {
+    let theirs = e[k::theirs].to_nodes();
+    let those = a.yours_alive();
+    let opponents: Vec<Pid> = apnap(a.g).into_iter().filter(|p| those.contains(p)).collect();
+    let mut yes = a.memo.get(k::yes).map_or(vec![], Val::to_atoms);
+    let mut answer = a.yes();
+    for i in a.memo.get(k::i).map_or(0, Val::n) as usize..opponents.len() {
+        let p = opponents[i];
+        if !as_player(a, p, |a| theirs.iter().all(|x| feasible(a, x, p))) {
+            continue;
+        }
+        match answer.take() {
+            None => {
+                a.memo.set(k::i, i.into());
+                a.memo.set(k::yes, yes.into());
+                return a.ask_may(p, f!("Tempting offer: {}?", describe_effects(&theirs)));
+            }
+            Some(true) => yes.push(p),
+            Some(false) => {}
+        }
+    }
+    let mut out: Vec<Node> = yes.iter().flat_map(|p| theirs.iter().map(|x| x.with(k::asPlayer, *p))).collect();
+    yes.iter().for_each(|_| out.extend(e[k::mine].to_nodes()));
+    Ok(Done::Expand(out))
+}
+/// Nothing with another side to turn over.
+fn nothing_to_turn(a: &Act, effects: &[Node]) -> bool {
+    let one_sided = |id: Oid| a.g.card(a.g.o(id).card).is_none_or(|c| c.faces.len() < 2 || !matches!(c.layout, k::transform | k::modal_dfc));
+    !effects.is_empty() && effects.iter().all(|x| x.tag == k::transform && a.objects(&x[k::what]).into_iter().all(one_sided))
+}
+/// CR 603.5.
+pub fn may(a: &mut Act, e: &Node) -> R<Done> {
+    let effects = e[k::effects].to_nodes();
+    let chooser = if e.has(k::who) { a.players(&e[k::who]).first().copied() } else { Some(a.controller) };
+    let Some(chooser) = chooser else { return Ok(Done::Yes) };
+    let Some(yes) = a.yes() else {
+        if nothing_to_turn(a, &effects) {
+            return Ok(Done::Yes);
+        }
+        return a.ask_may(chooser, describe_effects(&effects));
+    };
+    // CR 603.2h.
+    if yes && e[k::doOnce].t() {
+        let text = a.cx().resolution.filter(|r| r.entry.kind == k::ability).and_then(|r| r.entry.text);
+        if let Some((text, me)) = text.zip(a.src().map(refer)) {
+            let turn = a.g.turn;
+            if let Some(o) = a.g.om_if(me.id) {
+                o.done_once.set(f!("{}:{text}", me.zcc), turn);
+            }
+        }
+    }
+    Ok(Done::Expand(if yes { effects } else { vec![] }))
+}
+pub fn if_(a: &mut Act, e: &Node) -> R<Done> {
+    // CR 608.2c.
+    Ok(Done::Expand(if a.holds(e[k::cond].node()) { e[k::effects].to_nodes() } else { e[k::else_].to_nodes() }))
+}

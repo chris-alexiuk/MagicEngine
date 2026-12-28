@@ -8827,7 +8827,7 @@ describe('Sieges', () => {
     expect(legalActions(n, 'alice').some((a) => a.type === 'cast' && a.object === bear)).toBe(true);
     n = act(n, { type: 'cast', player: 'alice', object: bear });
     n = act(n, { type: 'pass', player: 'alice' });
-    n = settle(act(n, { type: 'cast', player: 'bob', object: give(n, 'bob', 'Cancel Lite', 'hand'), targets: [[{ kind: 'stack', object: bear }]] } as never));
+    n = settle(act(n, { type: 'cast', player: 'bob', object: give(n, 'bob', 'Cancel Lite', 'hand'), targets: [[{ kind: 'object', object: bear }]] } as never));
     expect(n.objects[bear]!.zone).toBe('battlefield');
 
     let q = toStep(start({ extra: CARDS }), 'main1', 'alice');

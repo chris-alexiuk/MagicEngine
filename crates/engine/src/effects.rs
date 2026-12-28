@@ -31,7 +31,7 @@ impl Doing {
         Cx {
             g,
             controller: self.controller,
-            source: self.source.and_then(|id| g.get(id)),
+            source: self.source.and_then(|id| ability_source(g, id)),
             source_zcc: self.source_zcc,
             mana_ability_key: self.mana_ability_key,
             fresh: ev.fresh(),
@@ -87,8 +87,9 @@ impl Act<'_> {
     pub fn objects(&self, r: &Val) -> Vec<Oid> {
         ref_objects(&self.cx(), r.node()).into_iter().map(|o| o.id).collect()
     }
+    /// What this is from (CR 113.7a), even if it is gone.
     pub fn src(&self) -> Option<&GameObject> {
-        self.fx.source.and_then(|id| self.g.get(id))
+        self.fx.source.and_then(|id| ability_source(self.g, id))
     }
     pub fn source_name(&self) -> Atom {
         self.src().map_or(a!("an ability"), |o| name_of(self.g, o))
@@ -98,7 +99,7 @@ impl Act<'_> {
         if self.fx.resolving { self.g.resolving.as_deref_mut() } else { None }
     }
     /// An amount that may differ from player to player.
-    fn per_player(&self, amount: &Val, players: &[Pid]) -> Vec<i32> {
+    pub fn per_player(&self, amount: &Val, players: &[Pid]) -> Vec<i32> {
         if !mentions(amount, k::each_player) {
             return vec![self.amount(amount); players.len()];
         }
@@ -117,12 +118,205 @@ impl Act<'_> {
 }
 /// Carry out an effect.
 pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<Done> {
-    let mut a = Act { g, fx, ev };
+    let a = &mut Act { g, fx, ev };
     match e.tag {
-        k::add_mana => add_mana(&mut a, e),
-        k::deal_damage => deals_damage(&mut a, e),
-        k::gain_life => gain_life(&mut a, e),
-        k::lose_life => loses_life(&mut a, e),
+        k::adapt => fx_board::adapt(a, e),
+        k::adapt_freely => fx_board::adapt_freely(a, e),
+        k::add_counters => fx_board::add_counters(a, e),
+        k::add_mana => add_mana(a, e),
+        k::airbend => fx_cards::airbend(a, e),
+        k::amass => fx_board::amass(a, e),
+        k::attach => fx_board::attach(a, e),
+        k::become_copy => fx_board::become_copy(a, e),
+        k::become_monarch => fx_choice::become_monarch(a, e),
+        k::become_prepared => fx_board::become_prepared(a, e, true),
+        k::become_renowned => fx_board::become_renowned(a),
+        k::become_saddled => fx_board::become_saddled(a, e),
+        k::become_unprepared => fx_board::become_prepared(a, e, false),
+        k::blight => fx_board::blight(a, e),
+        k::bolster => fx_board::bolster(a, e),
+        k::cant_block_attacker => fx_board::cant_block_attacker(a, e),
+        k::cascade => fx_spells::cascade(a),
+        k::cast_among_free => fx_spells::cast_among_free(a, e),
+        k::cast_copy_of => fx_spells::cast_copy_of(a, e),
+        k::cast_free => fx_spells::cast_free(a, e),
+        k::cast_from_hand => fx_spells::cast_from_hand(a, e),
+        k::cast_paid => fx_spells::cast_paid(a, e),
+        k::chain_copy => fx_spells::chain_copy(a, e),
+        k::choose_from_hand => fx_cards::choose_from_hand(a, e),
+        k::choose_number => fx_choice::choose_number(a, e),
+        k::choose_object => fx_choice::choose_object(a, e),
+        k::choose_one => fx_choice::choose_one(a, e),
+        k::choose_opponent => fx_choice::choose_opponent(a, e),
+        k::choose_value => fx_choice::choose_value(a, e),
+        k::clash => fx_cards::clash(a),
+        k::class_level => fx_board::class_level(a, e),
+        k::connive => fx_board::connive(a, e),
+        k::control_player => fx_choice::control_player(a, e),
+        k::copy_spell => fx_spells::copy_spell(a, e),
+        k::counter => fx_spells::counter(a, e),
+        k::craft_return => fx_cards::craft_return(a),
+        k::create_token => fx_board::create_token(a, e),
+        k::damage_unpreventable => fx_board::damage_unpreventable(a, e),
+        k::day_night => day_night(a, e),
+        k::deal_damage => fx_board::deal_damage(a, e),
+        k::delayed => fx_choice::delayed(a, e),
+        k::delayed_leave => fx_choice::delayed_leave(a, e),
+        k::destroy => fx_board::destroy(a, e),
+        k::dig => fx_cards::dig(a, e),
+        k::discard => fx_cards::discard(a, e),
+        k::discover => fx_spells::discover(a, e),
+        k::double_counters => fx_board::double_counters(a, e),
+        k::draw => fx_cards::draw(a, e),
+        k::each_deals => fx_board::each_deals(a, e),
+        k::emblem => fx_choice::emblem(a, e, false),
+        k::encode => fx_cards::encode(a),
+        k::encore => fx_board::encore(a),
+        k::end_combat => fx_choice::end_combat(a),
+        k::end_turn => fx_choice::end_turn(a),
+        k::exchange_control => fx_board::exchange_control(a, e),
+        k::exchange_life => fx_choice::exchange_life(a, e),
+        k::exchange_life_stat => fx_choice::exchange_life_stat(a, e),
+        k::exchange_with_card => fx_cards::exchange_with_card(a, e),
+        k::exile_chosen => fx_cards::exile_chosen(a, e),
+        k::exile_if_dies => fx_choice::exile_if_dies(a, e),
+        k::exile_on_leave => fx_board::exile_on_leave(a, e),
+        k::exile_top => fx_cards::exile_top(a, e),
+        k::exile_until => fx_cards::exile_until(a, e),
+        k::explore => fx_board::explore(a, e),
+        k::extirpate => fx_cards::extirpate(a, e),
+        k::extra_combat => fx_choice::extra_combat(a, e),
+        k::extra_land => fx_choice::extra_land(a, e),
+        k::extra_turn => fx_choice::extra_turn(a, e),
+        k::fateseal => fx_cards::fateseal(a, e),
+        k::fight => fx_board::fight(a, e),
+        k::fight_distinct => fx_board::fight_distinct(a, e),
+        k::flip_coin => fx_choice::flip_coin(a, e),
+        k::forage => fx_cards::forage(a),
+        k::gain_control => fx_board::gain_control(a, e),
+        k::gain_life => gain_life(a, e),
+        k::game_result => fx_choice::game_result(a, e),
+        k::get_counters => fx_choice::get_counters(a, e),
+        k::get_designation => get_designation(a, e),
+        k::give_gift => fx_choice::give_gift(a, e),
+        k::goad => fx_board::goad(a, e),
+        k::grant_graveyard_cast => fx_spells::grant_graveyard_cast(a, e),
+        k::grant_play => fx_spells::grant_play(a, e),
+        k::grant_rebound => fx_spells::grant_rebound(a, e),
+        k::harness => fx_board::harness(a),
+        k::hideaway => fx_cards::hideaway(a, e),
+        k::if_ => fx_choice::if_(a, e),
+        k::increase_speed => fx_board::increase_speed(a),
+        k::incubate => fx_board::incubate(a, e),
+        k::keep_choose => fx_board::keep_choose(a, e),
+        k::kinship => fx_cards::kinship(a, e),
+        k::lock_untap => fx_board::lock_untap(a, e),
+        k::look_at_hand => fx_cards::look_at_hand(a, e),
+        k::look_at_top => fx_cards::look_top(a, e),
+        k::look_sort => fx_cards::look_sort(a, e),
+        k::lose_life => loses_life(a, e),
+        k::madness_cast => fx_spells::madness_cast(a),
+        k::mana_trigger_this_turn => fx_board::mana_trigger_this_turn(a, e),
+        k::manifest => fx_cards::manifest(a, e),
+        k::manual => fx_choice::manual(a, e),
+        k::may => fx_choice::may(a, e),
+        k::may_do => fx_choice::may_do(a, e),
+        k::may_pay => fx_choice::may_pay(a, e),
+        k::meld => fx_board::meld(a, e),
+        k::mill => fx_cards::mill(a, e),
+        k::miracle_cast => fx_spells::miracle_cast(a),
+        k::modify => fx_board::modify(a, e),
+        k::monstrosity => fx_board::monstrosity(a, e),
+        k::move_ => fx_cards::move_(a, e),
+        k::move_chosen => fx_cards::move_chosen(a, e),
+        k::move_counters => fx_board::move_counters(a, e),
+        k::must_block => fx_board::must_block(a, e),
+        k::myriad => fx_board::myriad(a),
+        k::name_and_dig => fx_cards::name_and_dig(a, e),
+        k::name_sticker => fx_choice::name_sticker(a, e),
+        k::next_spell => fx_choice::next_spell(a, e),
+        k::ninjutsu => fx_board::ninjutsu(a),
+        k::note_mana => fx_choice::note_mana(a),
+        k::opponents_may => fx_choice::opponents_may(a, e),
+        k::phase_out => fx_board::phase_out(a, e),
+        k::phase_out_proliferated => fx_board::phase_out_proliferated(a),
+        k::piles => fx_cards::piles(a, e),
+        k::play_exiled => fx_spells::play_exiled(a, e),
+        k::play_free => fx_spells::play_free(a, e),
+        k::player_counters_lost => fx_choice::player_counters_lost(a, e),
+        k::player_effect => fx_choice::player_effect(a, e),
+        k::players_do => fx_choice::players_do(a, e),
+        k::plot => fx_cards::plot(a, e),
+        k::populate => fx_board::populate(a),
+        k::prevent => fx_choice::prevent(a, e),
+        k::prevent_chosen_source => fx_choice::prevent_chosen_source(a, e),
+        k::process => fx_cards::process(a, e),
+        k::prohibit_casting => fx_choice::prohibit_casting(a, e),
+        k::proliferate => fx_board::proliferate(a, e),
+        k::put_counters => {
+            let onto = a.here(&e[k::what]);
+            fx_board::put_counters(a, onto)
+        }
+        k::put_from_milled => fx_cards::put_from_milled(a, e),
+        k::put_lki_counters => fx_board::put_lki_counters(a, e),
+        k::radiation => fx_board::radiation(a),
+        k::reanimate_attach => fx_board::reanimate_attach(a, e),
+        k::reflexive => fx_choice::reflexive(a, e),
+        k::regenerate => fx_board::regenerate(a, e),
+        k::remove_counters => fx_board::remove_counters(a, e),
+        k::remove_from_combat => fx_board::remove_from_combat(a, e),
+        k::reorder_top => fx_cards::reorder_top(a, e),
+        k::repeat => fx_choice::repeat(a, e),
+        k::repeat_may => fx_choice::repeat_may(a, e),
+        k::retarget => fx_spells::retarget(a, e),
+        k::return_chosen => fx_cards::return_chosen(a, e),
+        k::return_from_each_graveyard => fx_cards::return_from_each_graveyard(a, e),
+        k::reveal_choose => fx_cards::reveal_choose(a, e),
+        k::reveal_random => fx_cards::reveal_random(a, e),
+        k::reveal_top => fx_cards::reveal_top(a, e),
+        k::reveal_top_card => fx_cards::reveal_top_card(a),
+        k::reveal_until => fx_cards::reveal_until(a, e),
+        k::ring_tempts => fx_choice::ring_tempts(a),
+        k::ripple => fx_spells::ripple(a, e),
+        k::roll_die => fx_choice::roll_die(a, e),
+        k::sacrifice => fx_board::sacrifice(a, e),
+        k::sacrifice_choice => fx_board::sacrifice_choice(a, e),
+        k::sacrifice_linked => fx_board::sacrifice_linked(a),
+        k::scroll_rack => fx_cards::scroll_rack(a),
+        k::scry => fx_cards::scry(a, e),
+        k::search => fx_cards::search(a, e),
+        k::secret_numbers => fx_choice::secret_numbers(a),
+        k::set_life => fx_cards::set_life(a, e),
+        k::shuffle => fx_cards::shuffles(a, e),
+        k::shuffle_zones => fx_cards::shuffle_zones(a, e),
+        k::skip_next => fx_choice::skip_next(a, e),
+        k::skip_untap => fx_board::skip_untap(a, e),
+        k::solve => fx_board::solve(a),
+        k::soulbond_pair => fx_board::soulbond_pair(a, e),
+        k::spell_enter_counters => fx_spells::spell_enter_counters(a, e),
+        k::standing_rule => fx_choice::emblem(a, e, true),
+        k::surveil => fx_cards::surveil(a, e),
+        k::suspect => fx_board::suspect(a, e),
+        k::suspend_tick => fx_spells::suspend_tick(a),
+        k::swap_graveyard => fx_cards::swap_graveyard(a, e),
+        k::sylvan_library => fx_cards::sylvan_library(a),
+        k::tainted_pact => fx_cards::tainted_pact(a),
+        k::take_initiative => fx_choice::take_initiative(a, e),
+        k::tap => fx_board::tap(a, e, true),
+        k::tap_choice => fx_board::tap_choice(a, e),
+        k::tap_or_untap => fx_choice::tap_or_untap(a, e),
+        k::tempting_offer => fx_choice::tempting_offer(a, e),
+        k::transform => fx_board::transform(a, e),
+        k::turn_trigger => fx_board::turn_trigger(a, e),
+        k::unattach => fx_board::unattach(a, e),
+        k::unless_does => fx_choice::unless_does(a, e),
+        k::unless_pays => fx_choice::unless_pays(a, e),
+        k::unlock => fx_board::unlock(a, e),
+        k::untap => fx_board::tap(a, e, false),
+        k::untap_chosen => fx_board::untap_chosen(a, e),
+        k::venture => fx_choice::venture(a, e),
+        k::vote => fx_choice::vote(a, e),
+        k::wheel => fx_cards::wheel(a, e),
         _ => Ok(Done::No),
     }
 }
@@ -296,11 +490,17 @@ fn to_pool(a: &mut Act, mana: Vec<Atom>, how: &RestrictedMana) {
     a.ev.push(EvManaAdded { player, mana, source, spend: how.spend.clone(), ..d() });
 }
 
-// --- damage and life ------------------------------------------------------------------------------------------------
+// --- life, and the like ------------------------------------------------------------------------------------------------
 
-fn deals_damage(a: &mut Act, e: &Node) -> R<Done> {
-    let _ = (a, e);
-    Ok(Done::No)
+/// CR 731.1.
+fn day_night(a: &mut Act, e: &Node) -> R<Done> {
+    set_day_night(a.g, if e[k::to].is(k::night) { k::night } else { k::day }, a.ev);
+    Ok(Done::Yes)
+}
+/// CR 702.131a.
+fn get_designation(a: &mut Act, e: &Node) -> R<Done> {
+    give_designation(a.g, a.controller, e[k::name].a(), a.ev);
+    Ok(Done::Yes)
 }
 fn gain_life(a: &mut Act, e: &Node) -> R<Done> {
     let players = a.players(&e[k::who]);

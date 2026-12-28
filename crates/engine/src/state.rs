@@ -41,7 +41,7 @@ pub struct TurnTrigger {
     pub ability: Node,
     pub turn: i32,
     pub until_turn_of: Option<Pid>,
-    pub targets: OptVec<Vec<TargetRef>>,
+    pub targets: Option<Vec<Vec<TargetRef>>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -755,7 +755,7 @@ pub struct CostChoices {
     /// Cards exiled to pay a cost ("Exile five other cards from your graveyard", escape).
     pub exile: OptVec<Oid>,
     /// CR 107.4f: how each Phyrexian mana symbol is paid, in order — with mana or with 2 life (by default: mana when it can).
-    pub phyrexian: OptVec<Atom>,
+    pub phyrexian: Option<Vec<Atom>>,
     /// CR 702.51a: creatures tapped to help cast a spell with convoke.
     pub convoke: OptVec<Oid>,
     /// CR 702.66a: cards exiled from your graveyard for a spell with delve.
@@ -1040,8 +1040,8 @@ pub struct OpCounters {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OpSize {
     pub object: Oid,
-    pub power: i32,
-    pub toughness: i32,
+    pub power: f64,
+    pub toughness: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1181,6 +1181,7 @@ pub struct AskChooseObjects {
     pub min: i32,
     pub max: i32,
     pub text: Atom,
+    pub source_name: Option<Atom>,
     pub revealed: OptVec<Oid>,
     /// Other cards the chooser looks at (the top of their library).
     pub seen: OptVec<Oid>,
@@ -1288,8 +1289,8 @@ pub struct Combat {
     /// Blocker id → the attacker it blocks.
     pub blockers: Map<Oid, CombatBlocker>,
     /// CR 510.1: damage assignments still to be announced (defending players after the active player), and those made.
-    pub damage_queue: OptVec<CombatDamageQueue>,
-    pub assigned: OptMap<Oid, Vec<DamageAssignment>>,
+    pub damage_queue: Option<Vec<CombatDamageQueue>>,
+    pub assigned: Option<Map<Oid, Vec<DamageAssignment>>>,
     pub attackers_declared: bool,
     /// CR 508.5: attackers since removed from combat, and what each was attacking.
     pub removed: OptMap<Oid, CombatRemoved>,
@@ -1469,7 +1470,7 @@ pub struct PendingTrigger {
     pub ability: Node,
     pub info: TriggerInfo,
     /// Targets fixed in advance (a delayed trigger affects what its creator did, CR 603.7c).
-    pub bound_targets: OptVec<Vec<TargetRef>>,
+    pub bound_targets: Option<Vec<Vec<TargetRef>>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2413,7 +2414,7 @@ pub struct TurnLog {
     /// Who has targeted each object this turn (valiant: "for the first time each turn").
     pub targeted: OptMap<Oid, Vec<Pid>>,
     /// Danny Pink: the first counters event this turn for each object, keyed "id:zcc".
-    pub first_counters: OptMap<Atom, GameEvent>,
+    pub first_counters: OptMap<Atom, Arc<GameEvent>>,
     /// Fairgrounds Trumpeter: controllers of permanents +1/+1 counters were put on this turn.
     pub plus_counters_on: OptVec<Pid>,
     /// Sigardian Paladin: players who put +1/+1 counters on a creature this turn.
@@ -2629,7 +2630,7 @@ pub struct GameState {
     /// CR 731.1: the game's day/night designation, once it has one.
     pub day_night: Option<Atom>,
     /// Events whose triggers wait for a copy choice (CR 707.5).
-    pub held_events: OptVec<GameEvent>,
+    pub held_events: OptVec<Arc<GameEvent>>,
     /// What happened this turn, and how many spells each player cast last turn.
     pub turn_log: TurnLog,
     /// Approach of the Second Sun: the names of the spells each player has cast this game (CR 601.2i), in order.
@@ -2639,7 +2640,7 @@ pub struct GameState {
     /// CR 702.26b: phased-out permanents — still on the battlefield, but not in its list (they're treated as though they don't exist).
     pub phased_out: OptVec<Oid>,
     /// Everything that ceases to exist where it doesn't belong: tokens, copies of spells and of prepare spells (see `fleeting`).
-    pub fleeting: OptVec<Oid>,
+    pub fleeting: Option<Vec<Oid>>,
     /// CR 500.8: additional combat phases to come after the current phase (each maybe followed by a main phase).
     pub extra_phases: OptVec<ExtraPhase>,
     /// The phases being added now: whether a main phase follows this combat, and the step the turn goes back to.

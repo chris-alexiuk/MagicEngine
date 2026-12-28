@@ -437,7 +437,7 @@ fn asking(g: &Game, player: Pid, exclude: Vec<Oid>, purpose: Purpose, what: What
         (limits, reveals)
     });
     let can = limits.iter().map(|(s, o)| can_spend(g, player, s.as_ref(), purpose, o.and_then(|id| g.get(id)))).collect();
-    let spell = if let Purpose::Spell(id) = purpose { Some(id).filter(|_| *reveals) } else { None };
+    let spell = if let Purpose::Spell(id) = purpose { reveals.then_some(id) } else { None };
     Ask { player, exclude, can, spell, what }
 }
 fn plan_for(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, whether: bool) -> Option<Vec<PlannedActivation>> {

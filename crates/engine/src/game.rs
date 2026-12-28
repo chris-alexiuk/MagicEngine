@@ -84,6 +84,10 @@ impl Game {
     pub fn om(&mut self, id: Oid) -> &mut GameObject {
         Arc::make_mut(self.objects.get_mut(id).unwrap_or_else(|| panic!("no such object {id}")))
     }
+    /// The same, of one that may have ceased to exist.
+    pub fn om_if(&mut self, id: Oid) -> Option<&mut GameObject> {
+        self.objects.get_mut(id).map(Arc::make_mut)
+    }
     pub fn p(&self, id: Pid) -> &PlayerState {
         &self.s.players[id]
     }

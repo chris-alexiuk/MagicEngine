@@ -47,7 +47,7 @@ The layers (CR 613) and filters, written in Rust the way they are here and run o
 | 1 | State, card language, characteristics, filters, conditions, amounts | The same answers on every position of the saved games |
 | 2 | Costs, payment, targets, the list of legal actions | The same lists. **Stop here if listing isn't at least 8 times faster** |
 | 3 | Turns, stack, combat, triggers, replacements | The saved games play through, move by move |
-| 4 | The 189 kinds of effect, those of the 20 cEDH decks first (104) | All engine tests, and random games on both engines side by side |
+| 4 | The 194 kinds of effect, those of the 20 cEDH decks first (104) | All engine tests, and random games on both engines side by side |
 | 5 | Views, questions and bots, so that a whole game stays in Rust | The simulator's games come out the same |
 | 6 | Server and browser move over; the TypeScript engine is removed | A week of random games without a difference |
 
@@ -56,8 +56,9 @@ The layers (CR 613) and filters, written in Rust the way they are here and run o
 - **Stage 1 is done:** on 5,508 positions from the engine's tests, 106,689 objects' characteristics and 138,431 questions of filters, conditions and amounts have the same answers.
 - **Stage 2 is done:** 54,117 listings are the same, action for action: 40,469 positions from the tests and 13,648 from 20 games of the 20 cEDH decks.
 - **Listing is about 10 times as fast:** 0.042 ms against 0.43 ms on 1,120 positions of those games, both warmed up. That passes the mark of 8.
+- **Stages 3 and 4 are written:** turns, the stack, combat, triggers, replacements and all 194 kinds of effect. The engine's tests make 65,922 moves; the state and the events after them are the same for all but one, which had a malformed target in the test. Whole games side by side come next.
 
-To check again: record with `MTG_RECORD`, list with both engines, compare (`src/bin/listings.rs`, `src/bin/check.rs`).
+To check again: record with `MTG_RECORD`, run with both engines, compare (`src/bin/applies.rs`, `src/bin/listings.rs`, `src/bin/check.rs`).
 
 While stages 1 to 5 last, new mechanics wait: each would have to be written twice. New cards that need none don't.
 

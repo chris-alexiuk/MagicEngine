@@ -24,7 +24,7 @@ fn destroy_rules(g: &Game, id: Oid, no_regen: bool, h: &Destroy) -> Vec<Replacem
         return out;
     }
     let mut saves = |key: Atom, label: String, by: Atom, also: Also| {
-        out.push(Replacement::new(key, label, move |h: &Destroy| Destroy { saved: Some(by), also: [&h.also[..], &[also.clone()]].concat() }));
+        out.push(Replacement::new(key, label, move |h: &Destroy| Destroy { saved: Some(by), also: [&h.also[..], std::slice::from_ref(&also)].concat() }));
     };
     // CR 122.1c.
     if o.counters.n(k::shield) > 0 {
@@ -277,7 +277,7 @@ impl TokenLot {
         self.copy.map_or_else(|| json(&self.face.v()), |c| format!("copy:{}:{}", c.card, c.face))
     }
     fn fits(&self, f: Option<&Node>) -> bool {
-        let any = |key: Atom, have: Atom| f.is_none_or(|f| !f.has(key) || f[key].atoms().any(|t| self.face[have].has(t)));
+        let any = |key: Atom, have: Atom| f.is_none_or(|f| !f.has(key) || f[key].atoms().any(|t| self.face[have].lists(t)));
         self.n > 0 && any(k::types, k::types) && any(k::subtypes, k::subtypes)
     }
     fn trinket(&self) -> bool {
@@ -378,6 +378,18 @@ pub struct TokenOptions {
     pub counters: Vec<(Atom, i32)>,
     /// CR 122.6: are effects on counters asked?
     pub replace: bool,
+    pub attach_to: Option<Oid>,
+    /// CR 508.4: it enters attacking.
+    pub attacking: Option<Attacking>,
+    /// CR 702.141a: it has haste, and attacks this player this turn if able.
+    pub encore: Option<Pid>,
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Attacking {
+    /// Whatever this creature attacks,
+    pub with: Option<Oid>,
+    /// or this.
+    pub at: Option<AttackTarget>,
 }
 /// CR 111.1, 614.1a. `event`: which "plus an additional token" effects had their turn at the event this is part of.
 pub fn create_tokens(g: &mut Game, player: Pid, face: &Node, n: i32, ev: &mut Events, opts: &TokenOptions, event: Option<&mut Vec<Atom>>) -> R<Vec<Oid>> {
@@ -426,7 +438,7 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
                     l.copy,
                     settled.player,
                     ev,
-                    if added { const { &TokenOptions { tapped: false, counters: vec![], replace: false } } } else { opts },
+                    if added { const { &TokenOptions { tapped: false, counters: vec![], replace: false, attach_to: None, attacking: None, encore: None } } } else { opts },
                 )?;
                 if !added {
                     those.push(id);
@@ -465,6 +477,19 @@ fn put_token(g: &mut Game, face: Option<&Node>, copy: Option<CardFace>, controll
     }
     on_enter_battlefield(g, id, ev, Which::All)?;
     ev.push(EvCreated { object: id, controller });
+    if let Some(to) = opts.attach_to {
+        attach(g, id, to, ev);
+    }
+    if let Some(how) = opts.attacking {
+        enter_attacking(g, id, how);
+    }
+    if let Some(player) = opts.encore {
+        let turn = g.turn;
+        let o = g.om(id);
+        o.attacks_player = Some(AttacksPlayer { player, turn });
+        let me = ObjectRef::new(id, o.zcc);
+        add_effect(g, ContinuousEffect { source: me, controller, objects: vec![me], keywords: vec![keyword(k::haste)], until: k::eot, ..d() });
+    }
     Ok(id)
 }
 /// CR 114.1.

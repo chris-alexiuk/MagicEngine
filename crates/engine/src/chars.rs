@@ -959,7 +959,7 @@ fn elsewhere(g: &Game) -> &Elsewhere {
             if add[k::allCreatureTypes].t() {
                 out.creature_types.push(src.controller);
             }
-            if add[k::types].has(k::Artifact) {
+            if add[k::types].lists(k::Artifact) {
                 out.artifacts.push(src.controller);
             }
         }
@@ -1507,7 +1507,7 @@ pub fn any_cant_activate(g: &Game) -> bool {
     if g.effects.is_empty() && !in_game(g, a!("continuous:cant_activate")) {
         return false;
     }
-    flag(g, 1, || g.effects.iter().any(|e| e.rules.contains(&k::cant_activate)) || statics_of(g, k::continuous).iter().any(|(_, a)| a[k::effect][k::rules].has(k::cant_activate)))
+    flag(g, 1, || g.effects.iter().any(|e| e.rules.contains(&k::cant_activate)) || statics_of(g, k::continuous).iter().any(|(_, a)| a[k::effect][k::rules].lists(k::cant_activate)))
 }
 pub fn any_mana_triggers(g: &Game) -> bool {
     flag(g, 2, || g.mana_triggers.iter().any(|f| f.turn == g.turn) || triggers_of(g, k::tapped_for_mana).iter().any(|(o, _)| o.zone == k::battlefield))

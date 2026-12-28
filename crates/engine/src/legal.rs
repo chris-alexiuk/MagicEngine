@@ -359,7 +359,7 @@ impl<'a> Lister<'a> {
             };
             let others: Vec<&Target> = pr.candidates.iter().filter(|c| **c != list[0]).collect();
             let (first, last): (Vec<&Target>, Vec<&Target>) = if way.need_flash_target { others.into_iter().partition(fits) } else { (others, vec![]) };
-            out.extend(first.into_iter().chain(last).take(12).map(|t| instead(i, vec![t.clone()])));
+            out.extend(first.into_iter().chain(last).take(12).map(|t| instead(i, vec![*t])));
         }
         out
     }
@@ -560,7 +560,7 @@ fn asks_of_target(v: &Val) -> bool {
 /// Said with the action only if something was chosen.
 fn shown_costs(c: CostChoices) -> Option<CostChoices> {
     // (What Phyrexian mana is paid with and who gets a gift are left to the engine.)
-    let nothing = CostChoices { phyrexian: vec![], gift_to: None, splice: vec![], ..c.clone() } == CostChoices::default();
+    let nothing = CostChoices { phyrexian: None, gift_to: None, splice: vec![], ..c.clone() } == CostChoices::default();
     (!nothing).then_some(c)
 }
 fn mana_types_made(effect: Option<&Node>, choice: Option<&Val>) -> Vec<Atom> {

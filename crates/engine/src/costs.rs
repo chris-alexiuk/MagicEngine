@@ -58,7 +58,7 @@ pub fn apply_cost_modifiers(g: &Game, player: Pid, spell: &GameObject, face: &Fa
             continue;
         }
         // CR 601.2a.
-        if (e.has(k::castFrom) && !e[k::castFrom].has(spell.zone)) || (e[k::notFromHand].t() && spell.zone == k::hand) || (e[k::exceptCastersTurn].t() && g.active == player) {
+        if (e.has(k::castFrom) && !e[k::castFrom].lists(spell.zone)) || (e[k::notFromHand].t() && spell.zone == k::hand) || (e[k::exceptCastersTurn].t() && g.active == player) {
             continue;
         }
         if e[k::firstEachTurn].t() {
@@ -258,7 +258,7 @@ pub fn cast_prohibition(g: &Game, player: Pid, face: &FaceDef, spell: &GameObjec
             k::others_turns => g.active == player,
             _ => false,
         };
-        if not_now || (e.has(k::fromZones) && !e[k::fromZones].has(spell.zone)) {
+        if not_now || (e.has(k::fromZones) && !e[k::fromZones].lists(spell.zone)) {
             continue;
         }
         let fx = Fx::new(source.controller, Some(source));

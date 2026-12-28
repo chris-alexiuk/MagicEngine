@@ -1019,7 +1019,8 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     }
     if f.has(k::otherThan) {
         let ids: Vec<Oid> = ref_objects(cx, f[k::otherThan].node()).iter().map(|o| o.id).collect();
-        f = f.with(k::notObject, ids);
+        // (Martial Coup: every token it created.)
+        f = if let [one] = ids[..] { f.with(k::notObject, one) } else { f.with(k::notObject, ids) };
     }
     f
 }

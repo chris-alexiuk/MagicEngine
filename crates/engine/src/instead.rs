@@ -82,6 +82,11 @@ pub struct Orders {
     /// The same choice again is answered the same way.
     same: Vec<(String, Atom)>,
 }
+impl Orders {
+    pub fn new(answers: Vec<Atom>) -> Orders {
+        Orders { answers, ..d() }
+    }
+}
 /// Who decides between effects, or what they are taken to prefer.
 pub enum Choice<'a, H> {
     By { player: Pid, about: &'a dyn Fn() -> (String, Atom), no_worse: Option<&'a dyn Fn(&H, &H) -> bool> },

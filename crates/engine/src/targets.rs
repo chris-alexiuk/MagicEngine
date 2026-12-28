@@ -213,7 +213,7 @@ fn stack_entry_ok(a: &Aim, spec: &Node, entry: Option<&StackEntry>) -> bool {
 fn can_target_ability(a: &Aim, spec: &Node, id: Atom) -> bool {
     let Some(entry) = a.g.stack.iter().find(|s| s.kind == k::ability && s.id == Some(id)) else { return false };
     let kind = if entry.trigger.is_some() { k::triggered } else { k::activated };
-    if !stack_entry_ok(a, spec, Some(entry)) || (spec.has(k::abilities) && !spec[k::abilities].has(kind)) {
+    if !stack_entry_ok(a, spec, Some(entry)) || (spec.has(k::abilities) && !spec[k::abilities].lists(kind)) {
         return false;
     }
     let mine = entry.controller == a.controller;
@@ -295,10 +295,8 @@ pub fn target_candidates(a: &Aim, spec: &Node) -> Vec<Target> {
                         out.push(Target::Ability { entry: id });
                     }
                 }
-                (_, Some(object)) if spec[k::spells].some() && stack_entry_ok(a, spec, Some(s)) => {
-                    if g.get(object).is_some_and(|o| can_target_object(a, &object_filter(spec), o)) {
-                        out.push(Target::Object { object });
-                    }
+                (_, Some(object)) if spec[k::spells].some() && stack_entry_ok(a, spec, Some(s)) && g.get(object).is_some_and(|o| can_target_object(a, &object_filter(spec), o)) => {
+                    out.push(Target::Object { object });
                 }
                 _ => {}
             }

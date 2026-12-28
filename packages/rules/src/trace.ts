@@ -2,11 +2,11 @@ import type { RulesDoc } from './parse.js';
 import { sectionOf } from './parse.js';
 
 /**
- * Rule citations in source are written "CR 117.3a" (one number per "CR").
+ * Rule citations in source are written "CR 117.3a", or "CR 117.3a, 117.3c" for several.
  * Code citations mean "implemented here"; test citations mean "checked here"; a rule check (engine
  * scripts/lib/rule-checks.ts, `rule: '704.5f'`) means "stated as a property and verified in every random game".
  */
-export const CITATION = /\bCR\s+(\d{3}(?:\.\d+[a-z]*)?)\b/g;
+export const CITATION = /\bCR\s+(\d{3}(?:\.\d+[a-z]*)?\b(?:,\s+\d{3}\.\d+[a-z]*\b)*)/g;
 const RULE_CHECK = /\brule:\s*'(\d{3}(?:\.\d+[a-z]*)?)'/g;
 
 export interface Citation {
@@ -81,7 +81,7 @@ export function diffRules(before: RulesDoc, after: RulesDoc): { added: string[];
 export function findCitations(source: string, file: string, kind: Citation['kind']): Citation[] {
   const out: Citation[] = [];
   source.split('\n').forEach((text, i) => {
-    for (const m of text.matchAll(CITATION)) out.push({ rule: m[1]!, file, line: i + 1, kind });
+    for (const m of text.matchAll(CITATION)) for (const rule of m[1]!.split(/,\s+/)) out.push({ rule, file, line: i + 1, kind });
   });
   return out;
 }
