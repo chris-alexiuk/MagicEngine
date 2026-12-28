@@ -1,0 +1,1025 @@
+//! What an ability's words refer to ("target creature", "that player", "each opponent"), and the amounts it counts
+//! ("for each artifact you control").
+
+use crate::*;
+use std::cmp::{max, min};
+
+// --- objects ------------------------------------------------------------------------------------------
+
+/// CR 400.7j: an object this resolution moved is still found by the rest of it.
+fn found_now(cx: &Cx, o: &GameObject) -> bool {
+    cx.resolution.is_some_and(|r| r.found.get(o.id) == Some(&o.zcc))
+}
+/// The source, if it is still the object the ability is from.
+pub fn source_of<'a>(cx: &Cx<'a>) -> Option<&'a GameObject> {
+    let s = cx.source?;
+    cx.g.get(s.id)?;
+    // CR 400.7.
+    let Some(zcc) = cx.source_zcc else { return Some(s) };
+    if s.zcc == zcc || found_now(cx, s) {
+        return Some(s);
+    }
+    // CR 400.7f: an Aura put into a graveyard as its host left is found by its own ability (CR 704.5m).
+    let aura = cx.trigger.is_some_and(|t| t.aura_find) && s.zone == k::graveyard && s.zcc == zcc + 1 && cx.g.lk_at(s.id, zcc).is_some();
+    aura.then_some(s)
+}
+fn still<'a>(cx: &Cx<'a>, r: Option<ObjectRef>) -> Vec<&'a GameObject> {
+    r.and_then(|r| cx.g.get(r.id).filter(|o| o.zcc == r.zcc || found_now(cx, o))).into_iter().collect()
+}
+fn at_all<'a>(g: &'a Game, rs: impl IntoIterator<Item = ObjectRef>) -> Vec<&'a GameObject> {
+    rs.into_iter().filter_map(|r| g.at(r)).collect()
+}
+/// The targets that are objects, by the target's place in the text.
+pub fn target_refs(cx: &Cx, index: i32) -> impl Iterator<Item = ObjectRef> {
+    cx.targets.get(index as usize).into_iter().flatten().filter_map(|t| if let TargetRef::Object { id, zcc } = t { Some(ObjectRef::new(*id, *zcc)) } else { None })
+}
+fn index_of(r: &Node) -> i32 {
+    r[k::index].n()
+}
+/// The spells and abilities on the stack that are meant.
+pub fn ref_entries<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a Arc<StackEntry>> {
+    let g = cx.g;
+    let spell = |id: Oid, zcc: Option<i32>| g.stack.iter().filter(move |s| s.object == Some(id) && zcc.is_none_or(|z| g.get(id).is_some_and(|o| o.zcc == z)));
+    let ability = |id: Atom| g.stack.iter().filter(move |s| s.kind == k::ability && s.id == Some(id));
+    match r.tag {
+        k::target => cx
+            .targets
+            .get(index_of(r) as usize)
+            .into_iter()
+            .flatten()
+            .flat_map(|t| -> Vec<_> {
+                match t {
+                    TargetRef::Ability { entry } => ability(*entry).collect(),
+                    TargetRef::Object { id, zcc } => spell(*id, Some(cx.resolution.and_then(|r| r.found.get(*id)).copied().unwrap_or(*zcc))).collect(),
+                    _ => vec![],
+                }
+            })
+            .collect(),
+        k::trigger_object => match cx.trigger {
+            Some(TriggerInfo { entry: Some(e), .. }) => ability(*e).collect(),
+            Some(TriggerInfo { object: Some(r), .. }) => spell(r.id, Some(r.zcc)).collect(),
+            _ => vec![],
+        },
+        k::self_ => cx.source.filter(|s| s.zone == k::stack).map_or(vec![], |s| spell(s.id, None).collect()),
+        _ => vec![],
+    }
+}
+/// CR 608.2h: a spell that has left the stack, as it was cast.
+pub fn last_known_spell<'a>(cx: &Cx<'a>, r: &Node) -> Option<(&'a Arc<StackEntry>, &'a Arc<GameObject>)> {
+    let all = casts(cx.g, false, &[]);
+    let at = match r.tag {
+        k::self_ => cx.source.and_then(|s| own_cast(&all, s, cx.source_zcc.unwrap_or(s.zcc))),
+        k::trigger_object => cx.trigger.filter(|t| t.entry.is_none()).and_then(|t| t.object).and_then(|o| all.iter().position(|c| c.id == o.id && c.zcc == Some(o.zcc))),
+        _ => None,
+    };
+    let s = all[at?].spell?;
+    Some((s.entry.as_ref()?, s.object.as_ref()?))
+}
+/// CR 707.2, 608.2h: what a copy of it would be, now or as it last was.
+pub fn copiable_then(g: &Game, r: ObjectRef) -> Option<(CardFace, Pid)> {
+    if let Some(o) = g.at(r) {
+        return Some((copiable(o), o.controller));
+    }
+    g.lk_at(r.id, r.zcc).map(|l| (l.copy, l.controller.unwrap_or_default()))
+}
+/// CR 603.10a: what the source is attached to, or was as it left.
+fn attached_ref(cx: &Cx) -> Option<ObjectRef> {
+    if let Some(h) = cx.trigger.and_then(|t| t.host) {
+        return Some(h);
+    }
+    let s = source_of(cx);
+    if let Some(src) = cx.source.filter(|s| s.zone != k::battlefield) {
+        if let Some(lk) = cx.g.lk(src.id) {
+            let left = match s {
+                Some(_) => lk.zcc == src.zcc - 1,
+                None => Some(lk.zcc) == cx.source_zcc || (cx.trigger.is_some_and(|t| t.lki.is_some()) && lk.zcc == cx.source_zcc.or0() - 1),
+            };
+            if left {
+                return lk.attached_to;
+            }
+        }
+    }
+    s?.attached_to
+}
+/// CR 608.2h: what copies of them would be, with who controls them.
+pub fn ref_copiables(cx: &Cx, r: &Node, card: bool) -> Vec<(CardFace, Pid)> {
+    let g = cx.g;
+    let one = |o: &GameObject| (copiable(o), o.controller);
+    let now = || ref_objects(cx, r).into_iter().map(one).collect::<Vec<_>>();
+    match r.tag {
+        k::self_ => cx.source.map(|s| cx.source_zcc.and_then(|z| copiable_then(g, ObjectRef::new(s.id, z))).unwrap_or_else(|| one(s))).into_iter().collect(),
+        k::trigger_object => {
+            let Some(o) = cx.trigger.and_then(|t| t.object).filter(|_| !card) else { return now() };
+            if let Some(l) = g.lk_at(o.id, o.zcc - 1) {
+                return vec![(l.copy, l.controller.unwrap_or_default())];
+            }
+            copiable_then(g, o).map_or_else(now, |c| vec![c])
+        }
+        k::target => target_refs(cx, index_of(r)).filter_map(|t| copiable_then(g, t).or_else(|| g.get(t.id).filter(|o| found_now(cx, o)).map(one))).collect(),
+        k::attached => attached_ref(cx).and_then(|r| copiable_then(g, r)).into_iter().collect(),
+        k::created => created(cx).iter().filter_map(|r| copiable_then(g, *r)).collect(),
+        _ => now(),
+    }
+}
+fn created<'a>(cx: &Cx<'a>) -> &'a [ObjectRef] {
+    match (cx.resolution, cx.trigger) {
+        (Some(r), _) if !r.created.is_empty() => &r.created,
+        (_, Some(t)) => &t.created,
+        _ => &[],
+    }
+}
+/// CR 608.2h: the objects meant.
+pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
+    let g = cx.g;
+    let res = cx.resolution;
+    let in_zone_now = |ms: Vec<MovedWas>, zone: Option<Atom>| ms.iter().filter_map(|m| g.get(m.id)).filter(|o| zone.is_none_or(|z| o.zone == z)).collect::<Vec<_>>();
+    let on_board = |rs: &[ObjectRef]| at_all(g, rs.iter().copied()).into_iter().filter(|o| o.zone == k::battlefield).collect::<Vec<_>>();
+    match r.tag {
+        k::self_ => source_of(cx).into_iter().collect(),
+        k::target => target_refs(cx, index_of(r)).flat_map(|r| still(cx, Some(r))).collect(),
+        k::trigger_object => still(cx, cx.trigger.and_then(|t| t.object)),
+        k::trigger_targeted => still(cx, cx.trigger.and_then(|t| t.targeted)),
+        // CR 400.7j.
+        k::chosen_object => still(cx, res.and_then(|r| r.chosen_object)),
+        k::affected => cx.affected.into_iter().collect(),
+        k::attached => at_all(g, attached_ref(cx)),
+        k::all => {
+            let f = r[k::filter].node();
+            let mut ids: Vec<Oid> = Vec::new();
+            for zone in filter_zones(Some(f)) {
+                match zone {
+                    k::stack => ids.extend(g.stack.iter().filter_map(|e| e.object)),
+                    k::battlefield | k::exile | k::command => ids.extend(zone_list(g, zone, Atom::NONE)),
+                    _ => g.order.iter().for_each(|p| ids.extend(zone_list(g, zone, *p))),
+                }
+            }
+            let of = |key: Atom| f[key].opt().map(|r| ref_players(cx, r));
+            let (controllers, owners) = (of(k::controlledBy), of(k::ownedBy));
+            let filter = bind_filter(cx, f);
+            let fx = cx.fx();
+            ids.iter()
+                .filter_map(|id| g.get(*id))
+                .filter(|o| controllers.as_ref().is_none_or(|l| l.contains(&o.controller)) && owners.as_ref().is_none_or(|l| l.contains(&o.owner)))
+                .filter(|o| matches_filter(g, o, &filter, &fx, None))
+                .collect()
+        }
+        // CR 404.2: the graveyard is in order.
+        k::graveyard_top => {
+            let filter = bind_filter(cx, &r[k::filter].node().with(k::zone, k::graveyard));
+            in_zone(g, k::graveyard, cx.controller).rev().find(|o| matches_filter(g, o, &filter, &cx.fx(), None)).into_iter().collect()
+        }
+        k::moved_onto => at_all(
+            g,
+            match (res, cx.trigger) {
+                (Some(r), _) if !r.moved_onto.is_empty() => r.moved_onto.clone(),
+                (_, Some(t)) => t.moved_onto.clone(),
+                _ => vec![],
+            },
+        ),
+        k::countered_this_way => {
+            let kind = r[k::counter].word();
+            uniq(res.into_iter().flat_map(|r| &r.counters_put).filter(|c| kind.is_none_or(|x| c.counter == x)).map(|c| ObjectRef::new(c.id, c.zcc)))
+                .into_iter()
+                .filter_map(|r| g.at(r))
+                .collect()
+        }
+        k::created => at_all(g, created(cx).iter().copied()),
+        // CR 701.38.
+        k::voted => res.map_or(vec![], |r| at_all(g, r.voted.iter().copied())),
+        k::milled_this_way => in_zone_now(moved_this_way(cx, &node! { how: "milled" }), Some(k::graveyard)),
+        k::sacrificed_this_way => in_zone_now(moved_this_way(cx, &node! { how: "sacrificed" }), None),
+        k::graveyard_this_way => in_zone_now(moved_this_way(cx, &node! { how: "graveyard" }), Some(k::graveyard)),
+        k::discarded_this_way => discarded_now(cx).filter_map(|m| g.get(m.id).filter(|o| o.zone == m.to)).collect(),
+        k::countered_source => res.map_or(vec![], |r| on_board(&r.countered_sources)),
+        // CR 702.51c.
+        k::convoked => how_cast(cx, None).map_or(vec![], |c| on_board(&c.convoked)),
+        // CR 607.2a: "the exiled card" is the one this very object exiled.
+        k::exiled_with => {
+            if let Some(paid) = res.and_then(|r| r.entry.cost_lki.as_ref()).map(|c| &c.exiled_cards).filter(|l| !l.is_empty()) {
+                return at_all(g, paid.iter().copied()).into_iter().filter(|o| o.zone == k::exile).collect();
+            }
+            let Some(s) = cx.source else { return vec![] };
+            let by = Some(ObjectRef::new(s.id, battlefield_zcc(g, s)));
+            in_zone(g, k::exile, Atom::NONE).filter(|o| o.exiled_by == by).collect()
+        }
+        _ => vec![],
+    }
+}
+/// Which objects are meant, whether or not they are still there.
+pub fn ref_refs(cx: &Cx, r: &Node) -> Vec<ObjectRef> {
+    match r.tag {
+        k::target => target_refs(cx, index_of(r)).collect(),
+        k::trigger_object => cx.trigger.and_then(|t| t.object).into_iter().collect(),
+        k::self_ if cx.source.is_some() => cx.source.map(|s| ObjectRef::new(s.id, cx.source_zcc.unwrap_or(s.zcc))).into_iter().collect(),
+        k::chosen_object => cx.resolution.and_then(|r| r.chosen_object).into_iter().collect(),
+        k::attached => attached_ref(cx).into_iter().collect(),
+        _ => ref_objects(cx, r).iter().map(|o| ObjectRef::new(o.id, o.zcc)).collect(),
+    }
+}
+/// CR 608.2h, 608.2b: the object meant, as it last was if it is gone. (A target that is gone isn't affected.)
+pub fn ref_as_last<'a>(cx: &Cx<'a>, r: &Node) -> Option<&'a GameObject> {
+    let now = ref_objects(cx, r).first().copied();
+    if now.is_some_and(|o| o.zone == k::battlefield) || r.tag == k::target {
+        return now;
+    }
+    let Some(x) = ref_refs(cx, r).first().copied() else { return now };
+    let about = if r.tag == k::trigger_object { cx.trigger.and_then(|t| t.object).map(|o| o.id) } else { cx.source.map(|s| s.id) };
+    let before = if cx.trigger.is_some_and(|t| t.lki.is_some()) && about == Some(x.id) { as_it_last_was(cx.g, ObjectRef::new(x.id, x.zcc - 1)) } else { None };
+    before.or_else(|| as_it_last_was(cx.g, x)).or(now)
+}
+/// CR 603.4, 400.7: how the source (or the object meant) was cast.
+pub fn how_cast<'a>(cx: &Cx<'a>, r: Option<&Node>) -> Option<&'a CastInfo> {
+    ref_as_last(cx, r.unwrap_or(&node! { ref_: k::self_ }))?.cast.as_ref()
+}
+
+// --- players -------------------------------------------------------------------------------------------------
+
+/// How many permanents that fit the filter the player controls ("you" in the filter is that player).
+fn controlled_count(cx: &Cx, p: Pid, f: &Node) -> i32 {
+    let fx = Fx::new(p, source_of(cx));
+    cx.g.board().filter(|o| o.controller == p && matches_filter(cx.g, o, f, &fx, None)).count() as i32
+}
+fn chose_number(cx: &Cx, p: Pid, which: Atom) -> bool {
+    let Some(all) = cx.resolution.map(|r| &r.numbers) else { return false };
+    all.get(p).is_some_and(|mine| if which == k::highest { Some(mine) == all.values().max() } else { Some(mine) > all.values().min() })
+}
+/// The players meant who are still in the game.
+pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
+    let g = cx.g;
+    let live = |p: Option<Pid>| p.filter(|p| g.players.get(*p).is_some_and(|x| !x.lost)).into_iter().collect::<Vec<_>>();
+    match r.tag {
+        k::you => live(Some(cx.controller)),
+        k::each_player => live(cx.each_player),
+        k::players => {
+            let not = r[k::except].opt().map_or(vec![], |x| ref_players(cx, x));
+            let of = r[k::opponentsOf].opt().map_or(cx.controller, |x| ref_players(cx, x).first().copied().unwrap_or(NOBODY));
+            let mut all = apnap(g);
+            all.retain(|p| {
+                let p = *p;
+                (r[k::who].is(k::each) || p != of)
+                    && !not.contains(&p)
+                    && (!r[k::lostLife].t() || life_change(g, p, -1, false, cx.fresh) > 0)
+                    && (!r[k::discardedNone].t() || cx.resolution.is_none_or(|x| x.discarded.n(p) == 0))
+                    && r[k::chose].word().is_none_or(|w| chose_number(cx, p, w))
+                    && r[k::controlsNone].opt().is_none_or(|f| controlled_count(cx, p, f) == 0)
+                    && (r[k::poisonAtLeast].none() || g.p(p).poison >= r[k::poisonAtLeast].n())
+                    && r[k::controlsSome].opt().is_none_or(|f| controlled_count(cx, p, f) > 0)
+            });
+            // CR 101.4.
+            if let Some(m) = r[k::controlsMost].opt() {
+                let count = |p: Pid| controlled_count(cx, p, m[k::filter].node());
+                let counts = live_players(g).into_iter().map(count);
+                let best = if m[k::fewest].t() { counts.min() } else { counts.max() };
+                all.retain(|p| Some(count(*p)) == best);
+                return all;
+            }
+            // CR 506.2.
+            if let Some(whom) = r[k::attacking].opt() {
+                let defenders = ref_players(cx, whom);
+                let by: Vec<Pid> = g
+                    .combat
+                    .iter()
+                    .flat_map(|c| c.attackers.iter())
+                    .filter(|(_, a)| matches!(a.target, AttackTarget::Player { player } if defenders.contains(&player)))
+                    .filter_map(|(id, _)| g.get(id).map(|o| o.controller))
+                    .collect();
+                all.retain(|p| by.contains(p));
+            }
+            all
+        }
+        k::target => {
+            cx.targets.get(index_of(r) as usize).into_iter().flatten().flat_map(|t| if let TargetRef::Player { player } = t { live(Some(*player)) } else { vec![] }).collect()
+        }
+        k::trigger_player => live(cx.trigger.and_then(|t| t.player)),
+        k::chosen_player => live(cx.source.and_then(|s| s.chosen.as_ref().and_then(|c| c.player).or_else(|| g.lk(s.id)?.chosen.as_ref()?.player))),
+        k::chosen_opponent => live(cx.resolution.and_then(|r| r.chosen_opponent)),
+        k::active_player => live(g.combat.as_ref().map(|_| g.active)),
+        // CR 303.4.
+        k::enchanted_player => live(cx.source.and_then(|s| s.attached_to_player.or_else(|| g.lk(s.id)?.enchanted_player))),
+        k::player_or_controller => {
+            let of = r[k::of].node();
+            let players = ref_players(cx, of);
+            if players.is_empty() { controllers_of(cx, of, false) } else { players }
+        }
+        k::controller_of => controllers_of(cx, r[k::of].node(), false),
+        k::owner_of => controllers_of(cx, r[k::of].node(), true),
+        _ => vec![],
+    }
+}
+/// CR 608.2h: who controls them, or did as they left; or who owns them.
+pub fn controllers_of(cx: &Cx, of: &Node, owner: bool) -> Vec<Pid> {
+    let g = cx.g;
+    let trigger = cx.trigger;
+    let objects: Vec<ObjectRef> = match of.tag {
+        k::target => target_refs(cx, index_of(of)).collect(),
+        k::attached if attached_ref(cx).is_some() => attached_ref(cx).into_iter().collect(),
+        k::trigger_object if trigger.is_some_and(|t| t.object.is_some() && t.entry.is_none()) => trigger.and_then(|t| t.object).into_iter().collect(),
+        _ => ref_objects(cx, of).iter().map(|o| ObjectRef::new(o.id, o.zcc)).collect(),
+    };
+    let mut out: Vec<Pid> = Vec::new();
+    for t in objects {
+        let (o, last) = (g.get(t.id), g.lk(t.id));
+        // CR 603.10a: a trigger that looks back asks about what it was.
+        let about = match of.tag {
+            k::trigger_object => trigger.and_then(|t| t.object).map(|o| o.id),
+            k::self_ => cx.source.map(|s| s.id),
+            _ => None,
+        };
+        let died = trigger.is_some_and(|x| x.lki.is_some()) && about == Some(t.id) && last.is_some_and(|l| l.zcc == t.zcc - 1);
+        let was = last.filter(|l| l.zcc == t.zcc || died);
+        let p = if owner {
+            o.map(|o| o.owner).or_else(|| was.and_then(|w| w.owner.or(w.controller)))
+        } else {
+            match o {
+                Some(o) if o.zcc == t.zcc && !died => Some(o.controller),
+                _ => o.and_then(|o| cx.resolution?.lki.get(o.id).copied()).or_else(|| was.and_then(|w| w.controller)).or_else(|| o.map(|o| o.owner)),
+            }
+        };
+        if let Some(p) = p.filter(|p| g.players.get(*p).is_some_and(|x| !x.lost)) {
+            out.note(p);
+        }
+    }
+    out
+}
+/// Whom damage is dealt to.
+pub fn ref_recipients(cx: &Cx, r: &Node) -> Vec<DamageRecipient> {
+    let g = cx.g;
+    let live = |p: Pid| g.players.get(p).is_some_and(|x| !x.lost);
+    if r.tag == k::attacked_by {
+        // CR 508.5.
+        let at = ref_refs(cx, r[k::of].node()).first().and_then(|x| attack_of(g, x.id, Some(x.zcc)));
+        return match at.map(|a| a.1) {
+            Some(AttackTarget::Player { player }) if live(player) => vec![DamageRecipient::Player { player }],
+            Some(AttackTarget::Planeswalker { object }) if g.get(object).is_some_and(|t| t.zone == k::battlefield) => vec![DamageRecipient::Permanent { object }],
+            _ => vec![],
+        };
+    }
+    if r.tag == k::target {
+        return cx
+            .targets
+            .get(index_of(r) as usize)
+            .into_iter()
+            .flatten()
+            .filter_map(|t| match *t {
+                TargetRef::Player { player } if live(player) => Some(DamageRecipient::Player { player }),
+                TargetRef::Object { id, zcc } if g.at(ObjectRef::new(id, zcc)).is_some_and(|o| o.zone == k::battlefield) => Some(DamageRecipient::Permanent { object: id }),
+                _ => None,
+            })
+            .collect();
+    }
+    let mut out: Vec<DamageRecipient> = ref_players(cx, r).into_iter().map(|player| DamageRecipient::Player { player }).collect();
+    out.extend(ref_objects(cx, r).iter().filter(|o| o.zone == k::battlefield).map(|o| DamageRecipient::Permanent { object: o.id }));
+    out
+}
+
+// --- amounts ---------------------------------------------------------------------------------------------------------
+
+pub const AMOUNT_KINDS: &[&str] = &[
+    "count",
+    "happened",
+    "cards",
+    "stat",
+    "life",
+    "counters",
+    "players",
+    "devotion",
+    "x",
+    "event",
+    "cast_before",
+    "commander_casts",
+    "kicks",
+    "party",
+    "life_lost",
+    "opponents_attacked",
+    "colors_spent",
+    "cost_lki",
+    "paid_times",
+    "domain",
+    "card_types",
+    "blockers",
+    "die_result",
+    "votes",
+    "greatest",
+    "discarded_this_way",
+    "spells_cast_this_turn",
+    "colors_among",
+    "commander_colors",
+    "total_power",
+    "moved_this_way",
+    "damage_this_way",
+    "life_this_turn",
+    "excess_this_way",
+    "mana_spent",
+    "sum",
+    "max",
+    "unspent_mana",
+    "attackers_this_turn",
+    "distinct_mana_values",
+    "drawn_this_turn",
+    "tapped_this_way",
+    "counters_among",
+    "counters_removed",
+    "attacks_this_turn",
+    "convoked",
+    "sacrificed_to_cast",
+    "discover_shortfall",
+    "source_damage_this_turn",
+    "entered_this_turn",
+    "discarded_this_turn",
+    "distinct_names",
+    "flips_won",
+    "speed",
+    "drawn_this_way",
+    "creature_types_among",
+    "distinct_powers",
+    "most_sharing_type",
+    "ability_resolutions",
+    "countered_this_way",
+    "devoured",
+    "accepted_this_way",
+    "highest_chosen",
+    "sticker_vowels",
+];
+
+/// The number an ability means: a number, X, or something counted.
+pub fn amount_of(cx: &Cx, a: &Val) -> i32 {
+    match a {
+        Val::Str(s) if *s == k::X => cx.x,
+        Val::Node(e) if e.has(k::kind) => {
+            let base = count(cx, e);
+            let d = e[k::divisor].n_or(2);
+            let n = match e[k::half].a() {
+                k::up => base.div_euclid(d) + (base.rem_euclid(d) != 0) as i32,
+                h if h.some() => base.div_euclid(d),
+                _ => base,
+            };
+            let out = n.saturating_mul(e[k::times].n_or(1)).saturating_add(e[k::plus].n());
+            if e.has(k::atMost) { min(out, e[k::atMost].n()) } else { out }
+        }
+        v if v.is_num() => v.n(),
+        _ => 0,
+    }
+}
+/// CR 608.2h: a power, toughness, mana value or number of colors, as it last was if the object is gone.
+fn stat_of(cx: &Cx, r: &Node, stat: Atom) -> i32 {
+    let g = cx.g;
+    let Some(x) = ref_refs(cx, r).first().copied() else { return 0 };
+    let o = g.get(x.id);
+    let gone = o.is_none_or(|o| o.zcc != x.zcc);
+    if stat == k::mana_value && gone {
+        if let Some(mv) = cx.trigger.filter(|_| r.tag == k::trigger_object).and_then(|t| t.mv) {
+            return mv;
+        }
+        // CR 202.3e: a spell that left the stack had the X it was cast with.
+        if let Some(mv) = cx.resolution.and_then(|r| r.moves.iter().find(|m| m.id == x.id && m.from == k::stack && m.mv.is_some())).and_then(|m| m.mv) {
+            return mv;
+        }
+    }
+    let now = |o: &GameObject| match stat {
+        k::mana_value => mana_value_of(g, o),
+        // CR 105.2.
+        k::colors => chars(g, o).colors.len() as i32,
+        k::power => power(g, o),
+        _ => toughness(g, o),
+    };
+    if let Some(o) = o.filter(|o| o.zcc == x.zcc && o.zone == k::battlefield) {
+        return now(o);
+    }
+    let back = r.tag == k::trigger_object || (r.tag == k::self_ && cx.trigger.is_some_and(|t| t.lki.is_some()));
+    if let Some(l) = g.lk(x.id).filter(|l| l.zcc == x.zcc || (back && l.zcc == x.zcc - 1)) {
+        return match stat {
+            k::mana_value => l.mv,
+            k::colors => l.colors.len() as i32,
+            k::power => l.power,
+            _ => l.toughness,
+        };
+    }
+    o.map_or(0, now)
+}
+/// CR 700.5.
+fn devotion(cx: &Cx, colors: &Val) -> i32 {
+    let mine = cx.g.board().filter(|o| o.controller == cx.controller);
+    mine.map(|o| cost_symbols(face_of(cx.g, o).mana_cost.s()).filter(|s| s.split('/').any(|c| colors.atoms().any(|x| x.s() == c))).count()).sum::<usize>() as i32
+}
+/// The cards discarded by this resolution.
+fn discarded_now<'a>(cx: &Cx<'a>) -> impl Iterator<Item = &'a MovedWas> {
+    cx.resolution.into_iter().flat_map(|r| &r.moves).filter(|m| m.effect == k::discard && m.from == k::hand)
+}
+fn len(n: usize) -> i32 {
+    n as i32
+}
+fn count(cx: &Cx, e: &Node) -> i32 {
+    let g = cx.g;
+    let you = cx.controller;
+    let fx = cx.fx();
+    let res = cx.resolution;
+    let f = e[k::filter].node();
+    // What is on the battlefield and fits its filter, with the filter's references read.
+    let fitting = |bound: bool| -> Vec<&GameObject> {
+        let made = bound.then(|| bind_filter(cx, f));
+        let f = made.as_ref().unwrap_or(f);
+        g.board().filter(|o| matches_filter(g, o, f, &fx, None)).collect()
+    };
+    let first = |key: Atom| e[key].opt().map_or(Some(you), |r| ref_players(cx, r).first().copied());
+    let others = || live_players(g).into_iter().filter(|p| *p != you);
+    match e[k::kind].a() {
+        k::count => {
+            let owners = f[k::controlledBy].opt().map(|r| ref_players(cx, r));
+            if let Some(o) = cx.affected.filter(|_| !e[k::most].t() && owners.is_none() && f[k::otherThan].node().tag == k::affected) {
+                let like = bind_filter(cx, &f.without(&[k::otherThan]));
+                let fits = |x: &GameObject| matches_filter(g, x, &like, &fx, None);
+                if let Some(all) = counted_once(g, e, &like, cx.source.map(|s| s.id), you, || len(g.board().filter(|x| fits(x)).count())) {
+                    return all - (o.zone == k::battlefield && fits(o)) as i32;
+                }
+            }
+            let mut found = fitting(true);
+            found.retain(|o| owners.as_ref().is_none_or(|l| l.contains(&o.controller)));
+            if e[k::most].t() {
+                return live_players(g).iter().filter(|p| e[k::anyPlayer].t() || **p != you).map(|p| len(found.iter().filter(|o| o.controller == *p).count())).max().unwrap_or(0);
+            }
+            len(found.len())
+        }
+        k::counters_among => fitting(true).iter().map(|o| e[k::counter].word().map_or_else(|| o.counters.values().sum(), |c| o.counters.n(c))).sum(),
+        k::cards => {
+            let players = match e[k::player].opt() {
+                Some(r) => ref_players(cx, r),
+                None if e[k::who].is(k::you) => vec![you],
+                None => live_players(g).into_iter().filter(|p| e[k::who].is(k::each) || *p != you).collect(),
+            };
+            let zone = e[k::zone].a();
+            if e[k::least].t() && zone != k::exile {
+                return players.iter().map(|p| len(zone_list(g, zone, *p).len())).min().unwrap_or(0);
+            }
+            let fits = |o: &&GameObject| e[k::filter].none() || matches_filter(g, o, f, &fx.anywhere(), None);
+            if zone == k::exile {
+                return len(in_zone(g, zone, you).filter(|o| players.contains(&o.owner)).filter(fits).count());
+            }
+            len(players.iter().flat_map(|p| in_zone(g, zone, *p)).filter(fits).count())
+        }
+        k::stat => stat_of(cx, e[k::of].node(), e[k::stat].a()),
+        k::mana_spent => match (how_cast(cx, e[k::of].opt()), cx.trigger.and_then(|t| t.mana_spent)) {
+            (None, Some(n)) if e[k::of].node().tag == k::trigger_object => n,
+            (how, _) => how.map_or(0, |h| h.mana_spent.or0()),
+        },
+        k::convoked => how_cast(cx, e[k::of].opt()).map_or(0, |h| len(h.convoked.len())),
+        k::sacrificed_to_cast => how_cast(cx, e[k::of].opt()).map_or(0, |h| h.sacrificed.or0()),
+        k::sum => e[k::parts].l().iter().map(|p| amount_of(cx, p)).sum(),
+        k::max => e[k::parts].l().iter().map(|p| amount_of(cx, p)).max().unwrap_or(0),
+        // CR 106.4.
+        k::unspent_mana => {
+            let Some(ps) = g.players.get(you) else { return 0 };
+            let color = e[k::color].word();
+            color.map_or_else(|| ps.pool.total(), |c| ps.pool[c]) + ps.restricted.iter().filter(|r| color.is_none_or(|c| r.color == c)).map(|r| r.amount).sum::<i32>()
+        }
+        k::life => {
+            let lives = ref_players(cx, e[k::who].node()).into_iter().map(|p| g.p(p).life).collect::<Vec<_>>();
+            if e[k::most].t() { lives.into_iter().max().unwrap_or(0).max(0) } else { lives.first().copied().unwrap_or(0) }
+        }
+        k::counters => counters_on(cx, e),
+        k::players => players_who(cx, e),
+        k::devotion => devotion(cx, &e[k::colors]),
+        // CR 305.6: basic land types among lands.
+        k::domain => {
+            let who = first(k::player);
+            let mut types: Vec<Atom> = Vec::new();
+            for o in g.board().filter(|o| Some(o.controller) == who) {
+                let c = chars(g, o);
+                if c.types.has(k::Land) {
+                    BASIC_TYPES.iter().filter(|t| c.subtypes.has(**t)).for_each(|t| types.note(*t));
+                }
+            }
+            len(types.len())
+        }
+        k::colors_among => len(colors_among(g, you, f, cx.source).len()),
+        // CR 702.73a.
+        k::creature_types_among => len(uniq(fitting(true).iter().flat_map(|o| creature_types_of(chars(g, o)).into_owned())).len()),
+        k::spells_cast_this_turn => {
+            let Some(p) = first(k::player) else { return 0 };
+            // CR 608.2h.
+            let mut cast = casts(g, false, cx.fresh);
+            if e[k::other].t() {
+                cast = other_casts(cast, cx.source, cx.source_zcc);
+            }
+            // CR 202.3e.
+            if e[k::totalMv].t() {
+                return cast.iter().filter(|s| s.player == p).map(|s| s.mv).sum();
+            }
+            let fits = |s: &&CastSpell| {
+                if let Some(f) = e[k::filter].opt() {
+                    return s.player == p && cast_matches(g, s, Some(f), &fx);
+                }
+                if e[k::opponents].t() { s.player != you } else { e[k::anyone].t() || s.player == p }
+            };
+            len(cast.iter().filter(fits).count())
+        }
+        k::attackers_this_turn => len(attackers(attacks_made(g, false, cx.fresh)).iter().filter(|a| !e[k::mine].t() || a.by == you).count()),
+        k::happened => first(k::of).map_or(0, |p| count_happened(g, e, p, cx.fresh)),
+        k::distinct_mana_values => {
+            let zone = f[k::zone].word().unwrap_or(k::battlefield);
+            if zone == k::stack || zone == k::command {
+                return 0;
+            }
+            let fx = Fx { any_zone: zone != k::battlefield, ..fx };
+            len(uniq(in_zone(g, zone, you).filter(|o| matches_filter(g, o, f, &fx, None)).map(|o| mana_value_of(g, o))).len())
+        }
+        // CR 702.73a.
+        k::most_sharing_type => {
+            let mut counts: Table<Atom, i32> = d();
+            for o in fitting(true) {
+                creature_types_of(chars(g, o)).iter().for_each(|t| *counts.entry(*t).or_default() += 1);
+            }
+            counts.into_values().max().unwrap_or(0)
+        }
+        k::distinct_powers => len(uniq(fitting(false).iter().map(|o| power(g, o))).len()),
+        k::discarded_this_turn => first(k::player).map_or(0, |p| len(discards(g, false, cx.fresh).iter().filter(|d| d.1 == p).count())),
+        k::ability_resolutions => g.resolving.as_ref().and_then(|r| r.ability_count).or0(),
+        k::countered_this_way => res.map_or(0, |r| r.countered.or0()),
+        // CR 702.82b.
+        k::devoured => cx.source.map_or(0, |s| s.devoured.or0()),
+        k::drawn_this_way => res.map_or(0, |r| r.drew.values().sum()),
+        k::drawn_this_turn => {
+            let drawn = |p: Pid| g.turn_log.drawn.n(p);
+            match (e[k::who].is(k::opponents), e[k::max].t()) {
+                (true, true) => others().map(drawn).max().unwrap_or(0),
+                (true, false) => others().map(drawn).sum(),
+                _ => drawn(you),
+            }
+        }
+        k::tapped_this_way => res.map_or(0, |r| r.tapped_this_way.or0()),
+        k::damage_this_way => res.map_or(0, |r| r.damage_dealt.or0()),
+        k::source_damage_this_turn => cx.source.map_or(0, |s| dealt_by(g, ObjectRef::new(s.id, cx.source_zcc.unwrap_or(s.zcc)), false, cx.fresh).iter().map(|d| d.amount).sum()),
+        k::discover_shortfall => res.and_then(|r| r.discovered_mv).map_or(0, |mv| max(0, e[k::n].n() - mv)),
+        k::excess_this_way => res.map_or(0, |r| r.excess.or0()),
+        k::accepted_this_way => res.map_or(0, |r| r.accepted.or0()),
+        k::sticker_vowels => res.and_then(|r| r.sticker).map_or(0, unique_vowels),
+        k::highest_chosen => res.and_then(|r| r.numbers.values().max().copied()).unwrap_or(0).max(0),
+        // CR 708.2.
+        k::distinct_names => len(uniq(fitting(false).iter().filter(|o| o.face_down.is_none()).map(|o| chars(g, o).name)).len()),
+        k::moved_this_way => {
+            let moved = moved_this_way(cx, e);
+            let there = || moved.iter().filter_map(|m| g.get(m.id));
+            match e[k::stat].a() {
+                k::mana_value => there().map(|o| mana_value_of(g, o)).sum(),
+                k::power => there().map(|o| max(0, power(g, o))).sum(),
+                k::toughness => there().map(|o| max(0, toughness(g, o))).sum(),
+                _ => len(moved.len()),
+            }
+        }
+        k::life_this_turn => {
+            let stat = e[k::stat].a();
+            let players = match (e[k::player].opt(), e[k::who].a()) {
+                (Some(r), _) => ref_players(cx, r),
+                (None, k::you) => vec![you],
+                (None, k::a_player) => g.order.clone(),
+                _ => g.order.iter().copied().filter(|p| *p != you).collect(),
+            };
+            // CR 608.2h.
+            let one = |p: Pid| match stat {
+                k::damage | k::noncombat_damage => damage_taken(g, p, false, cx.fresh, stat == k::noncombat_damage),
+                _ => life_change(g, p, if stat == k::lost { -1 } else { 1 }, false, cx.fresh),
+            };
+            let each = players.into_iter().map(one);
+            if matches!(e[k::who].a(), k::an_opponent | k::a_player) { each.max().unwrap_or(0) } else { each.sum() }
+        }
+        k::discarded_this_way => {
+            if e[k::filter].some() {
+                return len(discarded_now(cx).filter_map(|m| g.get(m.id)).filter(|o| matches_filter(g, o, f, &fx.anywhere(), None)).count());
+            }
+            let Some(r) = res else { return 0 };
+            if e[k::mine].t() {
+                return r.discarded.n(you);
+            }
+            if e[k::max].t() { r.discarded.values().max().copied().unwrap_or(0) } else { r.discarded.values().sum() }
+        }
+        k::greatest => {
+            let zone = f[k::zone].word().unwrap_or(k::battlefield);
+            let from: Vec<Pid> = if matches!(zone, k::battlefield | k::exile | k::command) || f[k::owner].is(k::you) { vec![you] } else { g.order.clone() };
+            if zone == k::stack {
+                return 0;
+            }
+            let fx = Fx { any_zone: zone != k::battlefield, ..fx };
+            let v = |o: &GameObject| match e[k::stat].a() {
+                k::power => power(g, o),
+                k::toughness => toughness(g, o),
+                _ => mana_value_of(g, o),
+            };
+            from.iter().flat_map(|p| in_zone(g, zone, *p)).filter(|o| matches_filter(g, o, f, &fx, None)).map(v).max().unwrap_or(0).max(0)
+        }
+        // CR 701.38.
+        k::votes => res.map_or(0, |r| r.votes.n(e[k::option].a())),
+        // CR 706.2.
+        k::die_result => res.and_then(|r| r.die_result).or_else(|| cx.trigger?.die_result).or0(),
+        // CR 702.23a.
+        k::blockers => {
+            let o = ref_objects(cx, e[k::of].node()).first().copied();
+            let blocking = match (o, &g.combat) {
+                (Some(o), Some(c)) => {
+                    len(c.blockers.iter().filter(|(id, b)| g.get(*id).is_some_and(|x| x.zcc == b.zcc) && (b.blocking == o.id || b.also_blocking.contains(&o.id))).count())
+                }
+                _ => 0,
+            };
+            max(0, blocking - e[k::beyond].n())
+        }
+        k::entered_this_turn => entered_this_turn(g, you, f, None),
+        k::card_types => {
+            if e[k::discardedThisWay].t() {
+                return len(uniq(discarded_now(cx).flat_map(|m| m.types.iter().copied())).len());
+            }
+            let whose = g.order.iter().filter(|p| match e[k::whose].a() {
+                k::all => true,
+                k::opponents => **p != you,
+                _ => **p == you,
+            });
+            len(uniq(whose.flat_map(|p| in_zone(g, k::graveyard, *p)).flat_map(|o| face_of(g, o).types.iter().copied())).len())
+        }
+        k::x => cx.x * if e.has(k::doubledAtLeast) && cx.x >= e[k::doubledAtLeast].n() { 2 } else { 1 },
+        k::event => cx.trigger.map_or(0, |t| if e[k::stat].is(k::power) { t.power.or0() } else { t.amount.or0() }),
+        // CR 400.7.
+        k::attacks_this_turn => ref_objects(cx, e[k::of].node()).first().map_or(0, |o| len(attacks_by(g, ObjectRef::new(o.id, o.zcc), cx.fresh).len())),
+        k::counters_removed => res.map_or(0, |r| r.counters_removed.or_else(|| r.entry.cost_lki.as_ref()?.counters_removed).or0()),
+        // CR 702.179a.
+        k::speed => g.players.get(you).map_or(0, |p| p.speed.or0()),
+        k::flips_won => res.map_or(0, |r| if e[k::lost].t() { r.flips_lost.or0() } else { r.flips_won.or0() }),
+        // CR 700.8.
+        k::party => {
+            const ROLES: [Atom; 4] = [k::Cleric, k::Rogue, k::Warrior, k::Wizard];
+            let who: Vec<u8> = g
+                .board()
+                .filter(|o| o.controller == you && chars(g, o).types.has(k::Creature))
+                .map(|o| (0..4).filter(|i| chars(g, o).subtypes.has(ROLES[*i])).map(|i| 1 << i).sum())
+                .filter(|m| *m != 0)
+                .collect();
+            // Which sets of roles can be filled at once.
+            let mut sets = [false; 16];
+            sets[0] = true;
+            for m in who {
+                for used in (0..16u8).rev().filter(|u| sets[*u as usize]).collect::<Vec<_>>() {
+                    (0..4).filter(|i| m & !used & (1 << i) != 0).for_each(|i| sets[(used | 1 << i) as usize] = true);
+                }
+            }
+            (0..16u8).filter(|u| sets[*u as usize]).map(|u| u.count_ones() as i32).max().unwrap_or(0)
+        }
+        // CR 702.101a.
+        k::life_lost => res.map_or(0, |r| r.life_lost.or0()),
+        k::opponents_attacked => {
+            let player = |t: AttackTarget| if let AttackTarget::Player { player } = t { Some(player).filter(|p| *p != you) } else { None };
+            if e[k::thisTurn].t() {
+                return len(uniq(attacks_made(g, false, cx.fresh).iter().filter(|a| a.was.is_some() && a.by == you).filter_map(|a| player(a.target))).len());
+            }
+            // CR 702.121a.
+            let now = g.combat.iter().flat_map(|c| c.attackers.iter()).filter(|(id, _)| g.get(*id).is_some_and(|o| o.controller == you)).filter_map(|(_, a)| player(a.target));
+            len(uniq(now).len())
+        }
+        // CR 608.2h.
+        k::cost_lki => {
+            let cost = e[k::cost].a();
+            let lki = [res.and_then(|r| r.entry.cost_lki.as_ref()), res.and_then(|r| r.lki_this_way.as_ref()), cx.trigger.and_then(|t| t.lki_this_way.as_ref())];
+            let list = lki.into_iter().flatten().filter_map(|l| cost_lki(l, cost)).find(|l| !l.is_empty());
+            list.map_or(0, |l| {
+                l.iter()
+                    .map(|x| match e[k::stat].a() {
+                        k::power => x.power,
+                        k::toughness => x.toughness,
+                        _ => x.mana_value,
+                    })
+                    .sum()
+            })
+        }
+        // CR 702.44a.
+        k::colors_spent => how_cast(cx, None).map_or(0, |h| h.colors.or0()),
+        // CR 702.56a, 702.157a.
+        k::paid_times => how_cast(cx, None).map_or(0, |h| len(h.paid.iter().filter(|p| e[k::cost].is(**p)).count())),
+        // CR 702.33c.
+        k::kicks => how_cast(cx, None).map_or(0, |h| h.kicks.unwrap_or(h.kicked as i32)),
+        k::total_power => fitting(false)
+            .iter()
+            .map(|o| match e[k::stat].a() {
+                k::mana_value => mana_value_of(g, o),
+                k::toughness => max(0, toughness(g, o)),
+                _ => max(0, power(g, o)),
+            })
+            .sum(),
+        // CR 903.4.
+        k::commander_colors => {
+            let mine = g.objects.values().filter(|o| o.commander && o.owner == you && !o.spell_copy);
+            len(uniq(mine.filter_map(|o| g.card(o.card)).flat_map(|c| c.color_identity.iter().copied())).len())
+        }
+        k::commander_casts => g.commander_casts.iter().filter(|(id, _)| g.get(*id).is_some_and(|o| o.owner == you)).map(|(_, n)| *n).sum(),
+        // CR 702.40a: storm.
+        k::cast_before => {
+            let all = casts(g, false, &[]);
+            let of = e[k::of].node();
+            let at = match (of.tag, cx.trigger.and_then(|t| t.object)) {
+                (k::trigger_object, Some(r)) => cast_of(&all, r),
+                (k::self_, _) => cx.source.and_then(|o| own_cast(&all, o, cx.source_zcc.unwrap_or(o.zcc))),
+                _ => ref_objects(cx, of).first().and_then(|o| own_cast(&all, o, o.zcc)),
+            };
+            let fx = Fx::new(you, None);
+            at.map_or(0, |i| len(all[..i].iter().filter(|c| (!e[k::yours].t() || c.player == you) && cast_matches(g, c, e[k::filter].opt(), &fx)).count()))
+        }
+        _ => 0,
+    }
+}
+pub fn cost_lki(l: &CostLki, cost: Atom) -> Option<&Vec<LkiStats>> {
+    Some(match cost {
+        k::sacrificed => &l.sacrificed,
+        k::discarded => &l.discarded,
+        k::exiled => &l.exiled,
+        k::tapped => &l.tapped,
+        _ => return None,
+    })
+}
+/// CR 122.1: the counters on an object or a player.
+fn counters_on(cx: &Cx, e: &Node) -> i32 {
+    let g = cx.g;
+    let of = e[k::of].node();
+    let kind = e[k::counter].word();
+    let player = if of.tag == k::target { cx.targets.get(index_of(of) as usize).and_then(|l| l.first()) } else { None };
+    if of.tag == k::players || of.tag == k::trigger_player {
+        return ref_players(cx, of).iter().map(|p| g.p(*p)).map(|ps| kind.map_or(0, |c| if c == k::poison { ps.poison } else { ps.counters.n(c) })).sum();
+    }
+    let whose = match player {
+        Some(TargetRef::Player { player }) => Some(*player),
+        _ if of.tag == k::you => Some(cx.controller),
+        _ => None,
+    };
+    if let Some(ps) = whose.and_then(|p| g.players.get(p)) {
+        return match kind {
+            // CR 122.1f.
+            Some(k::poison) => ps.poison,
+            Some(c) => ps.counters.n(c),
+            None => ps.counters.values().sum::<i32>() + ps.poison,
+        };
+    }
+    let o = ref_objects(cx, of).first().copied();
+    let lki = cx.trigger.and_then(|t| t.lki.as_ref());
+    let counters = match o {
+        // CR 400.7j, 608.2h: a card that just left the battlefield had them there.
+        Some(o) if o.zone != k::battlefield && o.counters.is_empty() => g.lk_at(o.id, o.zcc - 1).map(|l| &l.counters).or(Some(&o.counters)),
+        Some(o) => Some(&o.counters),
+        // CR 603.10a.
+        None if of.tag == k::trigger_object && lki.is_some() => lki.map(|l| &l.counters),
+        // CR 704.5d: a token that is gone.
+        None => ref_refs(cx, of).first().and_then(|r| g.lk(r.id).filter(|l| l.zcc == r.zcc || (lki.is_some() && l.zcc == r.zcc - 1))).map(|l| &l.counters),
+    };
+    counters.map_or(0, |m| kind.map_or_else(|| m.values().sum(), |c| m.n(c)))
+}
+fn players_who(cx: &Cx, e: &Node) -> i32 {
+    let g = cx.g;
+    let you = cx.controller;
+    if e[k::lostGame].t() {
+        return len(g.order.iter().filter(|p| g.p(**p).lost).count());
+    }
+    let hand = |p: Pid| len(zone_list(g, k::hand, p).len());
+    let lands = |p: Pid| {
+        len(g
+            .turn_log
+            .entered
+            .get(p)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| g.get(*id))
+            .filter(|o| if o.zone == k::battlefield { has_type(g, o, k::Land) } else { face_of(g, o).types.has(k::Land) })
+            .count())
+    };
+    let fits = |p: Pid| {
+        (e[k::who].is(k::each) || p != you)
+            && (!e[k::lostLife].t() || life_change(g, p, -1, false, cx.fresh) > 0)
+            && (e[k::drew].none() || g.turn_log.drawn.n(p) >= e[k::drew].n())
+            && (e[k::landsEntered].none() || lands(p) >= e[k::landsEntered].n())
+            && (!e[k::drewThisWay].t() || cx.resolution.is_some_and(|r| r.drew.n(p) > 0))
+            && (!e[k::discardedNone].t() || cx.resolution.is_none_or(|r| r.discarded.n(p) == 0))
+            && (e[k::handAtMost].none() || hand(p) <= e[k::handAtMost].n())
+            && (e[k::handAtLeast].none() || hand(p) >= e[k::handAtLeast].n())
+            && (!e[k::handMoreThanYou].t() || hand(p) > hand(you))
+            && e[k::controlsMore].opt().is_none_or(|f| controlled_count(cx, p, f) > controlled_count(cx, you, f))
+            && e[k::controlsFewer].opt().is_none_or(|f| controlled_count(cx, p, f) < controlled_count(cx, you, f))
+            && (!e[k::combatDamaged].t() || combat_hits(g, false, cx.fresh).iter().any(|d| d.0 == p))
+            && (!e[k::damaged].t() || damage_dealt(g, false, cx.fresh).iter().any(|d| d.to == DamageRecipient::Player { player: p }))
+    };
+    len(live_players(g).into_iter().filter(|p| fits(*p)).count())
+}
+/// What this resolution (or its cost) moved in this way: `e` says how, and which.
+pub fn moved_this_way(cx: &Cx, e: &Node) -> Vec<MovedWas> {
+    let how = e[k::how].a();
+    let paid = cx.resolution.filter(|_| how == k::sacrificed).and_then(|r| r.entry.cost_lki.as_ref()).map_or(&[][..], |l| &l.sacrificed);
+    let from_cost = paid.iter().map(|s| MovedWas {
+        id: Oid::new(""),
+        effect: k::sacrifice,
+        from: k::battlefield,
+        to: k::graveyard,
+        types: s.types.clone(),
+        subtypes: s.subtypes.clone(),
+        controller: cx.controller,
+        token: s.token,
+        ..d()
+    });
+    let by = e[k::controlledBy].opt().map(|r| ref_players(cx, r));
+    let fits = |m: &MovedWas| {
+        let right = match how {
+            k::destroyed => m.effect == k::destroy && m.from == k::battlefield,
+            k::exiled => m.to == k::exile,
+            k::sacrificed => m.effect.s().starts_with("sacrifice") && m.from == k::battlefield,
+            k::graveyard => m.to == k::graveyard,
+            k::returned => m.to == k::hand && m.from == k::battlefield,
+            k::discarded => m.effect == k::discard && m.from == k::hand,
+            k::library => m.to == k::library,
+            k::hand => m.to == k::hand && m.from != k::battlefield,
+            _ => m.effect == k::mill && m.from == k::library,
+        };
+        right
+            && !(e[k::yours].t() && m.controller != cx.controller)
+            && by.as_ref().is_none_or(|l| l.contains(&m.controller))
+            && !(e[k::other].t() && cx.source.is_some_and(|s| s.id == m.id))
+            && (e[k::subtypes].none() || e[k::subtypes].atoms().any(|t| m.subtypes.contains(&t)))
+            && (e[k::types].none() || e[k::types].atoms().any(|t| m.types.contains(&t)))
+            && !e[k::notTypes].atoms().any(|t| m.types.contains(&t))
+            && (e[k::token].none() || e[k::token].t() == m.token)
+    };
+    from_cost.chain(cx.resolution.into_iter().flat_map(|r| r.moves.iter().cloned())).filter(fits).collect()
+}
+
+/// Read what a filter refers to ("other than that creature", "with power X or less") into what it means here.
+pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
+    let g = cx.g;
+    let mut f = f.clone();
+    if f[k::controller].is(k::defending) {
+        if let Some(r) = cx.trigger.and_then(|t| t.object) {
+            f = bound_defender(g, &f, Some(r));
+        }
+    }
+    // CR 608.2h.
+    for key in [k::power, k::toughness, k::manaValue] {
+        let n = &f[key][k::n];
+        if matches!(n, Val::Node(_)) || n.is(k::X) {
+            let to = f[key].node().with(k::n, amount_of(cx, n));
+            f = f.with(key, to);
+        }
+    }
+    let nothing = || node! { id: "", zcc: -1 };
+    let object = |o: Option<&GameObject>| o.map_or_else(nothing, |o| node! { id: o.id, zcc: o.zcc });
+    let player = |r: &Val| ref_players(cx, r.node()).first().copied().unwrap_or(NOBODY);
+    if f[k::attachedTo].is(k::affected) {
+        f = f.without(&[k::attachedTo]).with(k::attachedToObject, object(cx.affected));
+    }
+    if f.has(k::attachedToRef) {
+        let o = ref_objects(cx, f[k::attachedToRef].node()).first().copied().filter(|o| o.zone == k::battlefield);
+        f = f.without(&[k::attachedToRef]).with(k::attachedToObject, object(o));
+    }
+    if f.has(k::attachedToPlayerRef) {
+        let p = player(&f[k::attachedToPlayerRef]);
+        f = f.without(&[k::attachedToPlayerRef]).with(k::attachedToPlayerId, p);
+    }
+    if f.has(k::attackingPlayerRef) {
+        let p = player(&f[k::attackingPlayerRef]);
+        f = f.without(&[k::attackingPlayerRef]).with(k::attackingPlayer, p);
+    }
+    if f[k::subtypesChosenThisWay].t() {
+        let chosen = uniq(cx.resolution.into_iter().flat_map(|r| r.chosen_types.iter().copied()));
+        f = f.without(&[k::subtypesChosenThisWay]).with(k::subtypes, if chosen.is_empty() { vec![NOBODY] } else { chosen });
+    }
+    let sacrificed = |paid: bool| {
+        let r = cx.resolution?;
+        let from = |l: &'_ Option<CostLki>| l.as_ref().and_then(|l| l.sacrificed.first().cloned());
+        if paid { from(&r.entry.cost_lki).or_else(|| from(&r.lki_this_way)) } else { from(&r.lki_this_way) }
+    };
+    // CR 608.2h.
+    if f[k::sharesCreatureTypeWithSacrificed].t() {
+        let was = sacrificed(true).map_or(vec![], |s| s.creature_types);
+        f = f.without(&[k::sharesCreatureTypeWithSacrificed]).with(k::sharesCreatureTypes, was);
+    }
+    let only = |f: &Node, types: Vec<Atom>| if f.has(k::types) { f[k::types].atoms().filter(|t| types.contains(t)).collect() } else { types };
+    if f[k::sharesCardTypeWithSacrificed].t() {
+        let was = sacrificed(false).map_or(vec![], |s| s.types);
+        let types = only(&f, PERMANENT_TYPES.into_iter().filter(|t| was.contains(t)).collect());
+        f = f.without(&[k::sharesCardTypeWithSacrificed]).with(k::types, types);
+    }
+    if f.has(k::sharesCardTypeWith) {
+        let o = ref_refs(cx, f[k::sharesCardTypeWith].node()).first().and_then(|r| as_it_last_was(g, *r));
+        let types = only(&f, o.map_or(vec![], |o| chars(g, o).types.to_vec()));
+        f = f.without(&[k::sharesCardTypeWith]).with(k::types, types);
+    }
+    let first = |r: &Val| ref_objects(cx, r.node()).first().copied();
+    if f.has(k::radianceOf) {
+        let o = first(&f[k::radianceOf]);
+        f = f.with(k::radiance, o.map_or_else(|| node! { id: "", colors: Vec::<Atom>::new() }, |o| node! { id: o.id, colors: &chars(g, o).colors }));
+    }
+    const NO_NAME: Atom = a!("(no name)");
+    if f.has(k::sameNameAs) {
+        let n = first(&f[k::sameNameAs]).map_or(NO_NAME, |o| name_of(g, o));
+        f = f.with(k::sameName, n);
+    }
+    if f.has(k::differentNameAs) {
+        let n = first(&f[k::differentNameAs]).map_or(NO_NAME, |o| name_of(g, o));
+        f = f.with(k::differentName, n);
+    }
+    if f.has(k::sharesCreatureTypeWith) {
+        let o = ref_as_last(cx, f[k::sharesCreatureTypeWith].node());
+        f = f.with(k::sharesCreatureTypes, o.map_or(vec![], |o| creature_types_of(chars(g, o)).into_owned()));
+    }
+    if f.has(k::otherThan) {
+        let ids: Vec<Oid> = ref_objects(cx, f[k::otherThan].node()).iter().map(|o| o.id).collect();
+        f = f.with(k::notObject, ids);
+    }
+    f
+}

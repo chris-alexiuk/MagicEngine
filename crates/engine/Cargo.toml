@@ -1,0 +1,25 @@
+[package]
+name = "magicengine"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+description = "The rules engine in Rust (docs/RUST-PORT.md)."
+
+[lib]
+name = "magicengine"
+path = "src/lib.rs"
+
+[dependencies]
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+debug = "line-tables-only"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.build-override]
+opt-level = 1

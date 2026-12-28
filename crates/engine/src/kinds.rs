@@ -1,0 +1,74 @@
+//! Which kinds of abilities the cards of a game have. "Nothing in this game does that" is a quick answer to many
+//! questions, asked before looking at the board.
+
+use crate::*;
+
+pub const BASIC_TYPES: [Atom; 5] = [k::Plains, k::Island, k::Swamp, k::Mountain, k::Forest];
+
+/// Do these keywords bring an activated mana ability?
+pub fn grants_mana<'a>(kws: impl IntoIterator<Item = &'a Node>) -> bool {
+    kws.into_iter().any(|x| x[k::abilities].nodes().any(|a| a.tag == k::activated && a.has(k::mana)))
+}
+/// The abilities printed on a face, those of its keywords among them.
+pub fn all_printed(face: &FaceDef) -> Vec<Node> {
+    face.abilities.iter().cloned().chain(face.keywords.iter().flat_map(|x| x[k::abilities].nodes().cloned())).collect()
+}
+fn kinds_of(a: &Node, out: &mut Vec<Atom>) {
+    if a.tag == k::triggered {
+        out.push(f!("when:{}", a[k::trigger].node().tag));
+        let zone = a[k::zone].a();
+        if zone == k::graveyard || zone == k::command {
+            out.push(f!("triggers from {zone}"));
+        }
+        return;
+    }
+    if a.tag != k::static_ {
+        return;
+    }
+    let e = a[k::effect].node();
+    out.push(e.tag);
+    if e.tag == k::player_rule {
+        out.push(f!("rule:{}", e[k::rule].a()));
+    }
+    if e.tag != k::continuous {
+        return;
+    }
+    let add = &e[k::addTypes];
+    let mut when = |yes: bool, kind: Atom| {
+        if yes {
+            out.push(kind);
+        }
+    };
+    when(e.has(k::alsoPlayer), ALSO_PLAYER);
+    when(e.has(k::alsoPlayer), f!("rule:{}", e[k::alsoPlayer].a()));
+    when(e[k::fromGraveyard].t(), a!("continuous:graveyard"));
+    when(add[k::elsewhere].t(), a!("continuous:elsewhere"));
+    when(add[k::chosenType].t() || add[k::subtypes].atoms().any(|s| BASIC_TYPES.contains(&s)), a!("continuous:land types"));
+    when(e[k::loseAbilities].t() || e.has(k::landTypes), a!("continuous:loses"));
+    when(e[k::rules].has(k::cant_activate), a!("continuous:cant_activate"));
+    when(grants_mana(e[k::keywords].nodes()) || e.has(k::abilitiesOf), a!("continuous:mana"));
+    when(e.has(k::control), a!("continuous:control"));
+    when(add.t() || e.has(k::setTypes) || e.has(k::loseTypes), a!("continuous:types"));
+    when(!e[k::keywords].l().is_empty() || e.has(k::abilitiesOf), a!("continuous:keywords"));
+}
+pub fn of_card(def: &CardDef) -> Vec<Atom> {
+    fn any_player(v: &Val) -> bool {
+        match v {
+            Val::List(l) => l.iter().any(any_player),
+            Val::Node(n) => n.fields.iter().any(|(key, v)| (*key == k::anyPlayer && *v == Val::Bool(true)) || any_player(v)),
+            _ => false,
+        }
+    }
+    let mut out = Vec::new();
+    for face in &def.faces {
+        all_printed(face).iter().for_each(|a| kinds_of(a, &mut out));
+        out.extend(face.keywords.iter().map(|x| f!("keyword:{}", x.tag)));
+    }
+    if any_player(&def.raw[k::faces]) {
+        out.push(a!("any player"));
+    }
+    uniq(out)
+}
+pub fn in_game(g: &GameState, kind: Atom) -> bool {
+    g.cards.has_kind(kind)
+}

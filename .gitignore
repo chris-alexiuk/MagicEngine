@@ -13,3 +13,5 @@ packages/lab/out/
 # The engine's code with a flag in every block: written by the card checks to see what each card's play runs through.
 packages/engine/.impact/
 __pycache__/
+# The Rust engine's build
+crates/*/target/

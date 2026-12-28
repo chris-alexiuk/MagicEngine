@@ -1,0 +1,2689 @@
+//! The state of a game: what `packages/engine/src/types.ts` says, in Rust. build.rs writes the code that reads and
+//! writes these as JSON from the field names (`lands_played` is `landsPlayed`); an `Option` that is `None` and a
+//! `Flag` that is not up are left out, a `Nullable` is written as null.
+
+use crate::*;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModesChosen {
+    pub turn: i32,
+    pub modes: Vec<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ManaTrigger {
+    pub controller: Pid,
+    pub ability: Node,
+    pub turn: i32,
+}
+
+/// A reference that goes stale when the object changes zones.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct ObjectRef {
+    pub id: Oid,
+    pub zcc: i32,
+}
+
+// js: tag=kind
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum TargetRef {
+    Player { player: Pid },
+    Object { id: Oid, zcc: i32 },
+    Ability { entry: Atom },
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TurnTrigger {
+    pub id: Atom,
+    pub controller: Pid,
+    pub source: ObjectRef,
+    pub source_name: Atom,
+    pub ability: Node,
+    pub turn: i32,
+    pub until_turn_of: Option<Pid>,
+    pub targets: OptVec<Vec<TargetRef>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GameConfig {
+    pub format: Atom,
+    pub starting_life: i32,
+    pub starting_hand_size: i32,
+    pub max_hand_size: i32,
+    /// First mulligan doesn't reduce hand size (multiplayer).
+    pub free_mulligan: bool,
+    pub seed: Val,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SkipNext {
+    pub turn: Option<i32>,
+    pub untap: Option<i32>,
+    pub draw: Option<i32>,
+    pub combat: Option<i32>,
+    pub combat_this_turn: Option<i32>,
+    pub combat_turn: Option<i32>,
+    pub combat_all_turn: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ManaHaste {
+    pub filter: Node,
+    pub eot: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RestrictedMana {
+    pub color: Atom,
+    pub amount: i32,
+    /// What it can be spent on (CR 106.6); anything, if absent.
+    pub spend: Option<Node>,
+    /// Mana that isn't lost as steps and phases end, until then (CR 500.5).
+    pub keep: Option<Atom>,
+    /// What made it ("a creature spell of the chosen type" is the type chosen for that permanent).
+    pub source: Option<ObjectRef>,
+    /// "When that mana is spent to cast …" (Path of Ancestry).
+    pub on_spent: Option<Node>,
+    /// "If any of that mana is spent on a creature spell, it gains haste until end of turn." (Arena of Glory)
+    pub haste: Option<ManaHaste>,
+    /// Opal Palace: spent to cast your commander, it enters with a +1/+1 counter for each time it's been cast from the command zone.
+    pub commander_counters: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InDungeon {
+    pub card: Atom,
+    pub room: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TurnCount {
+    pub turn: i32,
+    pub n: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlayerState {
+    pub id: Pid,
+    pub name: Atom,
+    pub life: i32,
+    pub poison: i32,
+    /// CR 122.1: other counters a player can have — energy (CR 107.14), experience, rad.
+    pub counters: OptMap<Atom, i32>,
+    /// CR 123.2c: the name stickers they have for this game, on something or not.
+    pub stickers: OptVec<Atom>,
+    /// CR 614.10: "skips their next turn / untap step / draw step / combat phase" — how many are still to be skipped.
+    pub skip_next: Option<SkipNext>,
+    pub pool: Pool,
+    /// CR 106.6: mana that can be spent only on certain things; it empties with the pool (CR 500.5).
+    pub restricted: OptVec<RestrictedMana>,
+    /// CR 309.3: the dungeon card this player owns in the command zone, and the room their venture marker is in.
+    pub dungeon: Option<InDungeon>,
+    /// CR 309.7: names of the dungeons this player has completed.
+    pub completed: OptVec<Atom>,
+    /// CR 701.54c: how many times the Ring has tempted this player (their emblem named The Ring).
+    pub ring_tempted: Option<i32>,
+    pub lands_played_this_turn: i32,
+    /// "You may play an additional land this turn." (CR 305.2)
+    pub extra_lands: Option<TurnCount>,
+    /// Set when the player attempted to draw from an empty library since the last SBA check.
+    pub drew_from_empty_library: bool,
+    /// How many turns this player has begun ("if it's your first, second, or third turn of the game").
+    pub turns_begun: Option<i32>,
+    /// Laboratory Maniac: "you win the game instead" — the game ends as state-based actions are next checked (CR 104.2b).
+    pub won_by_effect: Option<bool>,
+    pub lost: bool,
+    /// For simulations: this player passes without being asked — `always`, a seat nobody plays; `between_mains`, whenever it isn't their own main phase or
+    /// there is nothing to answer in their own turn. The game goes on to the next thing somebody decides.
+    pub passes: Option<Atom>,
+    pub mulligans: i32,
+    pub kept_hand: bool,
+    /// Clock values at the beginning of this player's last two upkeeps (CR 702.30a echo).
+    pub upkeeps: OptVec<i32>,
+    /// CR 702.179: speed, once a player has any (start your engines!); the turn it last increased.
+    pub speed: Option<i32>,
+    pub speed_turn: Option<i32>,
+    /// Designations that are only markers, kept for the rest of the game: "the city's blessing" (ascend, CR 702.131c), "an enduring story" (storied, CR
+    /// 702.195b) — each as the rules say it.
+    pub designations: OptMap<Atom, bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stands {
+    /// CR 611.2a: "until end of turn", or for the rest of the game when no duration is stated.
+    pub until: Atom,
+    /// "until your next turn": it ends as this player's next turn begins.
+    pub until_turn_of: Option<Pid>,
+    /// "until the end of your next turn": it ends in the cleanup step of this turn.
+    pub through_turn: Option<i32>,
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct CardFace {
+    pub card: Atom,
+    pub face: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UntapLock {
+    pub id: Oid,
+    pub zcc: i32,
+    pub while_: Option<Atom>,
+    pub controller: Option<Pid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MustBlock {
+    pub attacker: Option<ObjectRef>,
+    pub turn: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CantBlockThis {
+    pub attacker: ObjectRef,
+    pub turn: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CastInfo {
+    pub by: Pid,
+    pub from: Atom,
+    pub kicked: Flag,
+    pub kicks: Option<i32>,
+    pub kicked_with: OptVec<Atom>,
+    pub colors: Option<i32>,
+    pub copy: Flag,
+    pub paid: OptVec<Atom>,
+    pub suspended: Flag,
+    pub gift_to: Option<Pid>,
+    pub uncounterable: Flag,
+    pub main_phase: Flag,
+    pub mana_spent: Option<i32>,
+    pub haste_until: Option<i32>,
+    pub enter_counters: OptMap<Atom, i32>,
+    pub phyrexian_life: Option<i32>,
+    pub off_sorcery_timing: Flag,
+    pub convoked: OptVec<ObjectRef>,
+    pub sacrificed: Option<i32>,
+    pub controlled_at_cast: OptVec<Atom>,
+    pub spent: OptMap<Atom, i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HandPt {
+    pub power: i32,
+    pub toughness: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AttacksPlayer {
+    pub player: Pid,
+    pub turn: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Chosen {
+    pub color: Option<Atom>,
+    pub creature_type: Option<Atom>,
+    pub card_name: Option<Atom>,
+    pub card_type: Option<Atom>,
+    pub player: Option<Pid>,
+    pub word: Option<Atom>,
+    pub land_type: Option<Atom>,
+    pub number: Option<i32>,
+    pub noted: Option<Atom>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Melded {
+    pub own: Atom,
+    pub partner: Oid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GameObject {
+    /// Ojer Pakpatiq: "it gains rebound" — this incarnation of the spell (CR 702.88a).
+    pub rebound_granted: Option<i32>,
+    pub id: Oid,
+    /// Key into GameState.cards.
+    pub card: Atom,
+    pub owner: Pid,
+    pub controller: Pid,
+    pub zone: Atom,
+    /// Number of zone changes; an object that changes zones is a new object (CR 400.7).
+    pub zcc: i32,
+    /// Index of the face that is up / being cast.
+    pub face: i32,
+    pub tapped: bool,
+    /// True until its controller has controlled it continuously since their most recent turn began.
+    pub sick: bool,
+    pub damage: i32,
+    pub counters: Map<Atom, i32>,
+    pub token: Flag,
+    /// Designated as its owner's commander (CR 903.3). Survives zone changes.
+    pub commander: Flag,
+    /// Dealt damage by a deathtouch source since state-based actions were last checked (CR 704.5h).
+    pub deathtouched: Flag,
+    /// Loyalty abilities activated this turn (once-per-turn limit).
+    pub loyalty_activated_turn: Option<i32>,
+    /// Oath of Teferi: how many loyalty abilities of it were activated in `loyaltyActivatedTurn`.
+    pub loyalty_activations: Option<i32>,
+    /// CR 613.7d: set when it enters a zone; orders continuous effects from its static abilities.
+    pub timestamp: i32,
+    /// CR 613.7: when each keyword counter (CR 122.1b) was first put on it, for effects that came before.
+    pub counter_stamps: OptMap<Atom, i32>,
+    /// The object an Aura or Equipment is attached to (CR 701.3).
+    pub attached_to: Option<ObjectRef>,
+    /// CR 114.1: an emblem in the command zone (not a card or a permanent).
+    pub emblem: Flag,
+    /// Not an emblem but a rule in force for a while ("Until your next turn, …"), kept beside them: what ends it (duration.ts).
+    pub stands: Option<Stands>,
+    /// CR 701.15: the players who goaded it (until each one's next turn).
+    pub goaded_by: OptVec<Pid>,
+    /// Dack Fayden, Helping Hand: "goaded for the rest of the game" — by these players, whose next turn doesn't end it.
+    pub goaded_for_good: OptVec<Pid>,
+    /// Biomancer's Familiar: the turn it adapts, once, as though it had no +1/+1 counters on it.
+    pub adapts_freely: Option<i32>,
+    /// The last turn it was dealt damage ("creature that was dealt damage this turn").
+    pub damaged_turn: Option<i32>,
+    /// CR 702.171b: saddled this turn.
+    pub saddled_turn: Option<i32>,
+    /// CR 702.112b: it became renowned.
+    pub renowned: Flag,
+    /// CR 719.3b: a Case that became solved.
+    pub solved: Flag,
+    /// CR 702.95b: the creature it's paired with (soulbond), as that object.
+    pub paired_with: Option<ObjectRef>,
+    /// CR 701.60a: suspected (the timestamp it became so: its menace and "can't block" are layer 6 abilities, CR 701.60c).
+    pub suspected: Option<i32>,
+    /// CR 702.177a: abilities activated "only once" (by index).
+    pub activated_once: OptMap<i32, bool>,
+    /// CR 702.143a: foretold (exiled face down from hand) on this turn.
+    pub foretold: Option<i32>,
+    /// CR 406.3a: exiled face down; only this player may look at it (hideaway, CR 702.75a) — '' for no one (Necropotence).
+    pub hidden_for: Option<Pid>,
+    /// CR 702.170a: plotted on this turn.
+    pub plotted: Option<i32>,
+    /// CR 702.62a: suspended (in exile with time counters).
+    pub suspended: Flag,
+    /// CR 708: face down, and how it got that way (its own card is still there to turn face up).
+    pub face_down: Option<Atom>,
+    /// When it came under its controller's control (a clock value; CR 702.30a echo).
+    pub arrived: Option<i32>,
+    /// CR 123: the name stickers on it, in the order they were put there. They stay as it moves to a public zone (CR 123.5).
+    pub stickers: OptVec<Atom>,
+    /// Deadpool, Trading Card: the card (and face) whose rules text is in its text box instead of its own; null: none is (layer 3).
+    pub text_box: Option<Nullable<CardFace>>,
+    /// Only of an object as it last existed (`asItLastWas`), which is in no zone: the characteristics it had.
+    pub last: Option<Arc<Chars>>,
+    /// CR 707.2: the card (and face) whose copiable values this permanent has, if it's a copy.
+    pub copy_of: Option<CardFace>,
+    /// CR 611.2a: what it was a copy of before an "until end of turn" copy effect (restored at cleanup).
+    pub copy_revert: OptVec<Nullable<CardFace>>,
+    /// CR 303.4: the player an Aura with "enchant player" is attached to.
+    pub attached_to_player: Option<Pid>,
+    /// CR 701.19a: regeneration shields until end of turn.
+    pub regen_shields: Option<i32>,
+    /// "This ability triggers only once each turn": ability index → turn it last triggered.
+    pub triggered_turn: OptMap<i32, i32>,
+    /// CR 603.2h: "Do this only once each turn." — the turn its controller took that action, by "zcc:ability text" (a new object, CR 400.7, starts over).
+    pub done_once: OptMap<Atom, i32>,
+    /// CR 107.3m: the X paid for the spell it was, for its enters abilities.
+    pub x: Option<i32>,
+    /// CR 709.5c: a Room's unlocked designations — [left half, right half].
+    pub unlocked: Option<[bool; 2]>,
+    /// "It doesn't untap during its controller's untap step for as long as ~ remains tapped." "… doesn't untap … for as long as ~ remains tapped" (or `while`
+    /// "you control ~", "~ remains on the battlefield").
+    pub untap_locks: OptVec<UntapLock>,
+    /// CR 509.1c: "blocks ~ this turn if able" (an attacker) or "blocks this turn if able" (none) — for that turn.
+    pub must_block: OptVec<MustBlock>,
+    /// "Target creature can't block ~ this turn": the attackers it can't block, for that turn.
+    pub cant_block_this: OptVec<CantBlockThis>,
+    /// CR 702.26: phased out (treated as though it doesn't exist), directly or along with what it's attached to.
+    pub phased_out: Option<Atom>,
+    /// CR 701.54a: this is that player's Ring-bearer (until another creature is, or another player controls it).
+    pub ring_bearer: Option<Pid>,
+    /// CR 701.37b: monstrous until it leaves the battlefield.
+    pub monstrous: Flag,
+    /// CR 701.64b: harnessed (until it leaves the battlefield).
+    pub harnessed: Flag,
+    /// CR 702.34a: cast with flashback — exiled instead of going anywhere else when it leaves the stack. 'graveyard': only instead of a graveyard ("If that
+    /// spell would be put into a graveyard, exile it instead").
+    pub exile_on_leave: Option<Val>,
+    /// How it was cast, kept as the spell becomes a permanent ("if it was kicked", "if you cast it"). How it was cast. `before`: how many spells had been
+    /// cast this turn before it (storm, CR 702.40a). A copy of a spell wasn't cast (CR 707.10) but keeps the choices made for the original, like kicker. /
+    /// `giftTo`: the opponent promised the gift (CR 702.174a). hasteUntil: the permanent it becomes has haste through this turn (Arena of Glory's mana; MAX
+    /// for good).
+    pub cast: Option<CastInfo>,
+    /// CR 707.10: a copy of a spell (it ceases to exist off the stack, CR 704.5e).
+    pub spell_copy: Flag,
+    /// CR 722.3a: a permanent with a prepare spell that is prepared.
+    pub prepared: Flag,
+    /// CR 702.103b: cast bestowed — an Aura with enchant creature, not a creature, until it ceases to be bestowed.
+    pub bestowed: Flag,
+    /// Necromancy: "it becomes an Aura with "enchant creature put onto the battlefield with Necromancy"" (until it leaves).
+    pub became_aura: Flag,
+    /// CR 702.102: a fused split spell — both halves cast together (on the stack only).
+    pub fused: Flag,
+    /// CR 718.3b: cast prototyped — it has the inset mana cost, power and toughness (and that cost's colors).
+    pub prototyped: Flag,
+    /// CR 701.43a: exerted — it won't untap during its controller's next untap step.
+    pub exerted: Flag,
+    /// CR 702.104b: whether tribute was paid as it entered (absent: it had no tribute).
+    pub tribute_paid: Option<bool>,
+    /// Its size or loyalty is in a line of its text the engine couldn't read, and its controller is being asked for it as it enters (the "size" and "loyalty"
+    /// choices). Until they answer it isn't put into the graveyard for having none (CR 704.5f, 704.5i).
+    pub unsized_: Flag,
+    /// The power and toughness its controller gave it by hand, where its own text would set them (applied as that would be, layer 7a).
+    pub hand_pt: Option<HandPt>,
+    /// Encore: "attacks that opponent this turn if able" (CR 702.141a).
+    pub attacks_player: Option<AttacksPlayer>,
+    /// Activations this turn of abilities with a per-turn limit, by what `usesOf` counts them under.
+    pub activations: OptMap<i32, TurnCount>,
+    /// CR 722.3c: the copy of a prepare spell in exile, castable while this permanent stays prepared.
+    pub prepare_of: Option<ObjectRef>,
+    /// CR 110.2: the player it entered the battlefield under; control effects (layer 2) apply on top.
+    pub base_controller: Option<Pid>,
+    /// "If that creature would die this turn, exile it instead" — the turn it applies.
+    pub exile_if_dies_turn: Option<i32>,
+    /// "If it would leave the battlefield, exile it instead of putting it anywhere else" (unearth, CR 702.84a).
+    pub exile_when_leaves: Flag,
+    /// CR 716.2: a Class's level (1 if it has none, CR 716.2d).
+    pub class_level: Option<i32>,
+    /// "It doesn't untap during its controller's next untap step": how many untap steps it skips.
+    pub skip_untap: Option<i32>,
+    /// Combat Celebrant: the turn it was last exerted ("if this creature hasn't been exerted this turn").
+    pub exerted_turn: Option<i32>,
+    /// CR 607.2a: the permanent whose ability exiled this card (for "the exiled card").
+    pub exiled_by: Option<ObjectRef>,
+    /// CR 614.12: what was chosen as it entered ("As ~ enters, choose a color").
+    pub chosen: Option<Chosen>,
+    /// CR 702.82b: how many creatures it devoured as it entered ("for each creature it devoured").
+    pub devoured: Option<i32>,
+    /// CR 712.4a: a melded permanent — one object represented by two cards. It has its combined back face (`card` is that face's key while it's melded);
+    /// `own` is this object's own card and `partner` the other card's object, which is kept off every zone list (`meldedInto` this one) until the permanent
+    /// leaves the battlefield (CR 712.21).
+    pub melded: Option<Melded>,
+    pub melded_into: Option<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Zones {
+    pub library: Map<Atom, Vec<Oid>>,
+    pub hand: Map<Atom, Vec<Oid>>,
+    pub graveyard: Map<Atom, Vec<Oid>>,
+    pub battlefield: Vec<Oid>,
+    pub exile: Vec<Oid>,
+    pub command: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskMulligan {
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskBottomCards {
+    pub player: Pid,
+    pub count: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskOpeningBattlefield {
+    pub player: Pid,
+    pub candidates: Vec<Oid>,
+    pub exile_for: OptVec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskDiscardToHandSize {
+    pub player: Pid,
+    pub count: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskKeepTapped {
+    pub player: Pid,
+    pub candidates: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskUntapLimit {
+    pub player: Pid,
+    pub candidates: Vec<Oid>,
+    pub n: i32,
+    pub keep: Vec<Oid>,
+    pub chosen: Vec<Vec<Oid>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskDredge {
+    pub player: Pid,
+    pub candidates: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskLegendRule {
+    pub player: Pid,
+    pub name: Atom,
+    pub objects: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskCommanderZone {
+    pub player: Pid,
+    pub object: Oid,
+    pub zone: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskManualResolution {
+    pub player: Pid,
+    pub text: Atom,
+    pub source_name: Atom,
+    pub step: Flag,
+}
+
+// js: tag=kind
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum AttackTarget {
+    Player { player: Pid },
+    Planeswalker { object: Oid },
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskDeclareAttackers {
+    pub player: Pid,
+    pub attackers: Vec<Oid>,
+    pub targets: Vec<AttackTarget>,
+    pub exertable: OptVec<Oid>,
+    pub enlisters: OptVec<Oid>,
+    pub enlistable: OptVec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskDeclareBlockers {
+    pub player: Pid,
+    pub blockers: Vec<Oid>,
+    pub attackers: Vec<Oid>,
+}
+
+// js: tag=kind
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum DamageRecipient {
+    Player { player: Pid },
+    Permanent { object: Oid },
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DamageAssignment {
+    pub to: DamageRecipient,
+    pub amount: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DamageChoice {
+    pub attacker: Oid,
+    pub power: i32,
+    /// Blockers that can be assigned damage.
+    pub blockers: Vec<Oid>,
+    /// With trample: the attacked player or planeswalker, which can take damage past lethal.
+    pub trample_target: Nullable<DamageRecipient>,
+    /// "as though it weren't blocked" (CR 510.1c): all of it may go to what it's attacking instead.
+    pub unblocked_target: Option<DamageRecipient>,
+    pub suggested: Vec<DamageAssignment>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskAssignCombatDamage {
+    pub player: Pid,
+    pub choices: Vec<DamageChoice>,
+}
+
+/// A target prompt: the printed phrase and who or what can be chosen. How the targets chosen for one "target" must be related to each other (CR 115.3: an
+/// instance of "target" is checked as a whole): "controlled by different players", "that each have a different mana value", "that share a creature type"
+/// / "a card type", "with total mana value N or less" (the number it comes to).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TargetsRelation {
+    pub different_controllers: Flag,
+    pub distinct_mana_values: Flag,
+    pub share_creature_type: Flag,
+    pub share_card_type: Flag,
+    pub max_total_mv: Option<i32>,
+}
+
+// js: tag=kind
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum Target {
+    Player { player: Pid },
+    Object { object: Oid },
+    Ability { entry: Atom },
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TargetPrompt {
+    pub text: Atom,
+    pub count: i32,
+    pub up_to: bool,
+    /// With `upTo`: the fewest that may be chosen.
+    pub min: Option<i32>,
+    /// The targets chosen must be related like this: not every set of the candidates is a legal choice (relatedPick finds one).
+    pub related: Option<TargetsRelation>,
+    /// "from a single graveyard": every chosen object has the same owner.
+    pub same_owner: Flag,
+    /// "For each opponent, … target … that player controls": each chosen object belongs to a different player.
+    pub per_player: Flag,
+    /// "another target creature", "up to one other target …": not one chosen for an earlier prompt (CR 115.3).
+    pub another: Flag,
+    /// "… and up to one target creature that player controls": controlled by the player chosen for prompt N (or by the controller of the permanent chosen for
+    /// it); for cards ("target cards from their graveyard"), owned by that player.
+    pub controlled_by_target: Option<i32>,
+    /// Fiery Annihilation: "target Equipment attached to that creature" — only what's attached to that earlier target.
+    pub attached_to_target: Option<i32>,
+    pub candidates: Vec<Target>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskModesOption {
+    pub text: Atom,
+    pub prompts: Vec<TargetPrompt>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskModes {
+    pub min: i32,
+    pub max: i32,
+    pub repeat: Flag,
+    pub used: OptVec<i32>,
+    pub options: Vec<AskModesOption>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskTriggerTargets {
+    pub player: Pid,
+    pub trigger: Atom,
+    pub source_name: Atom,
+    pub text: Atom,
+    pub prompts: Vec<TargetPrompt>,
+    /// used: modes that can't be chosen again ("choose one that hasn't been chosen this turn").
+    pub modes: Option<AskModes>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskScry {
+    pub player: Pid,
+    pub objects: Vec<Oid>,
+    pub reorder: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskSurveil {
+    pub player: Pid,
+    pub objects: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskDiscard {
+    pub player: Pid,
+    pub count: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskMay {
+    pub player: Pid,
+    pub text: Atom,
+    pub source_name: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActPass {
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsMulligan {
+    pub keep: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsBottomCards {
+    pub objects: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsOpeningBattlefield {
+    pub objects: Vec<Oid>,
+    pub exile: OptVec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsDiscardToHandSize {
+    pub objects: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsKeepTapped {
+    pub objects: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsUntapLimit {
+    pub objects: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsDredge {
+    pub object: Nullable<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsLegendRule {
+    pub keep: Oid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsCommanderZone {
+    pub move_: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsManualResolution {
+    pub done: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AttackDecl {
+    pub attacker: Oid,
+    pub target: AttackTarget,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Enlist {
+    pub attacker: Oid,
+    pub tap: Oid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsDeclareAttackers {
+    pub attacks: Vec<AttackDecl>,
+    pub exert: OptVec<Oid>,
+    pub enlist: OptVec<Enlist>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BlockDecl {
+    pub blocker: Oid,
+    pub attacker: Oid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsDeclareBlockers {
+    pub blocks: Vec<BlockDecl>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsAssignCombatDamage {
+    pub assignments: Map<Oid, Vec<DamageAssignment>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsTriggerTargets {
+    pub modes: OptVec<i32>,
+    pub targets: Vec<Vec<Target>>,
+    pub divide: OptVec<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsCopyTargets {
+    pub targets: OptVec<Vec<Target>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RemoveCounters {
+    pub object: Oid,
+    pub counter: Atom,
+    pub n: i32,
+}
+
+/// Choices made while paying costs that need them (CR 601.2h): what to sacrifice, what to discard.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CostChoices {
+    pub sacrifice: OptVec<Oid>,
+    pub discard: OptVec<Oid>,
+    /// CR 702.122a: the creatures tapped to crew a Vehicle.
+    pub crew: OptVec<Oid>,
+    /// Cards exiled to pay a cost ("Exile five other cards from your graveyard", escape).
+    pub exile: OptVec<Oid>,
+    /// CR 107.4f: how each Phyrexian mana symbol is paid, in order — with mana or with 2 life (by default: mana when it can).
+    pub phyrexian: OptVec<Atom>,
+    /// CR 702.51a: creatures tapped to help cast a spell with convoke.
+    pub convoke: OptVec<Oid>,
+    /// CR 702.66a: cards exiled from your graveyard for a spell with delve.
+    pub delve: OptVec<Oid>,
+    /// CR 702.126a: artifacts tapped for a spell with improvise.
+    pub improvise: OptVec<Oid>,
+    /// CR 702.174a: the opponent chosen as the gift cost is paid (the next opponent in turn order by default).
+    pub gift_to: Option<Pid>,
+    /// Ninjutsu, sneak: the unblocked attacking creature returned to its owner's hand (CR 702.49a, 702.190a).
+    pub returned: OptVec<Oid>,
+    /// "Remove any number of storage counters from ~": how many (it's X for the ability).
+    pub counters: Option<i32>,
+    /// CR 702.47a: cards revealed from your hand to splice onto the spell, in the order their text happens.
+    pub splice: OptVec<Oid>,
+    /// "Reveal a Dragon card from your hand", "behold a Dragon" (CR 701.4a): the card or permanent.
+    pub reveal: OptVec<Oid>,
+    /// CR 701.68a: the creature you control that gets the -1/-1 counters when you blight.
+    pub blighted: OptVec<Oid>,
+    /// Processors: the cards an opponent owns put from exile into their owners' graveyards.
+    pub processed: OptVec<Oid>,
+    /// CR 701.61a: forage by sacrificing a Food (in `sacrifice`) rather than exiling three cards (in `exile`).
+    pub forage_food: Option<bool>,
+    /// Forge Anew, Bruenor Battlehammer: pay {0} rather than this equip ability's cost (the first equip ability this turn).
+    pub free_equip: Option<bool>,
+    /// CR 701.67a: artifacts and creatures tapped to pay a waterbend cost's generic mana.
+    pub waterbend: OptVec<Oid>,
+    /// "Remove a counter from a permanent you control": which counters, from which permanents.
+    pub removed: OptVec<RemoveCounters>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsCastFree {
+    pub cast: bool,
+    pub targets: OptVec<Vec<Target>>,
+    pub modes: OptVec<i32>,
+    pub costs: Option<CostChoices>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsScry {
+    pub top: Vec<Oid>,
+    pub bottom: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsSurveil {
+    pub top: Vec<Oid>,
+    pub graveyard: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsDiscard {
+    pub objects: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsMay {
+    pub yes: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsChooseOption {
+    pub choice: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsPay {
+    pub pay: bool,
+    pub x: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsSearch {
+    pub objects: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsSacrifice {
+    pub objects: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsProliferate {
+    pub objects: Vec<Oid>,
+    pub players: Vec<Pid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsChooseObjects {
+    pub objects: Vec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsAsEntersSize {
+    pub power: i32,
+    pub toughness: i32,
+    pub counters: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnsAsEnters {
+    pub pay: Option<bool>,
+    pub reveal: Option<Nullable<Oid>>,
+    pub choice: Option<Atom>,
+    pub copy: Option<Nullable<Oid>>,
+    pub sacrifice: OptVec<Oid>,
+    pub attach: Option<Oid>,
+    pub size: Option<AnsAsEntersSize>,
+    pub loyalty: Option<i32>,
+}
+
+// js: tag=kind
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChoiceAnswer {
+    Mulligan(AnsMulligan),
+    BottomCards(AnsBottomCards),
+    OpeningBattlefield(AnsOpeningBattlefield),
+    DiscardToHandSize(AnsDiscardToHandSize),
+    KeepTapped(AnsKeepTapped),
+    UntapLimit(AnsUntapLimit),
+    Dredge(AnsDredge),
+    LegendRule(AnsLegendRule),
+    CommanderZone(AnsCommanderZone),
+    ManualResolution(AnsManualResolution),
+    DeclareAttackers(AnsDeclareAttackers),
+    DeclareBlockers(AnsDeclareBlockers),
+    AssignCombatDamage(AnsAssignCombatDamage),
+    TriggerTargets(AnsTriggerTargets),
+    CopyTargets(AnsCopyTargets),
+    CastFree(AnsCastFree),
+    Scry(AnsScry),
+    Surveil(AnsSurveil),
+    Discard(AnsDiscard),
+    May(AnsMay),
+    ChooseOption(AnsChooseOption),
+    Pay(AnsPay),
+    Search(AnsSearch),
+    Sacrifice(AnsSacrifice),
+    Proliferate(AnsProliferate),
+    ChooseObjects(AnsChooseObjects),
+    AsEnters(AnsAsEnters),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActChoose {
+    pub player: Pid,
+    pub answer: ChoiceAnswer,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActPlayLand {
+    pub player: Pid,
+    pub object: Oid,
+    pub face: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActTurnFaceUp {
+    pub player: Pid,
+    pub object: Oid,
+    pub auto_tap: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActUnlock {
+    pub player: Pid,
+    pub object: Oid,
+    pub half: i32,
+    pub auto_tap: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActForetell {
+    pub player: Pid,
+    pub object: Oid,
+    pub auto_tap: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActPlot {
+    pub player: Pid,
+    pub object: Oid,
+    pub auto_tap: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActSuspend {
+    pub player: Pid,
+    pub object: Oid,
+    pub auto_tap: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActActivateMana {
+    pub player: Pid,
+    pub object: Oid,
+    pub ability: i32,
+    pub choice: Option<Val>,
+    pub costs: Option<CostChoices>,
+    pub bonus: OptVec<Val>,
+    /// The ability has a mana cost of its own (a Signet's {1}): tap other sources for it as needed (CR 605.3a).
+    pub auto_tap: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActCast {
+    pub player: Pid,
+    pub object: Oid,
+    pub face: Option<i32>,
+    pub x: Option<i32>,
+    /// Only in what `legalActions` lists: the most X this player can pay for (the listed `x` is the least it can be cast with). A client asks for a number in
+    /// between; `apply` ignores this field and checks the X it is given.
+    pub x_max: Option<i32>,
+    pub auto_tap: Option<bool>,
+    /// CR 702.33a: pay the kicker cost too. Kicked (CR 702.33a), or how many times for multikicker (CR 702.33c); for "Kicker A and/or B", which of the two
+    /// (0, 1) — `true` is both.
+    pub kicked: Option<Val>,
+    /// CR 118.9: an alternative cost to cast it with, by id ("evoke", "dash", "escape", "alt").
+    pub alt: Option<Atom>,
+    /// CR 601.2f: optional additional costs paid, by id ("buyback", "entwine").
+    pub extras: OptVec<Atom>,
+    /// One list per target the spell asks for (CR 601.2c).
+    pub targets: OptVec<Vec<Target>>,
+    /// Chosen modes of a modal spell, by index (CR 700.2a).
+    pub modes: OptVec<i32>,
+    /// What to sacrifice or discard for additional costs (CR 601.2f).
+    pub costs: Option<CostChoices>,
+    /// CR 601.2d: how to divide its damage among the targets (default: evenly).
+    pub divide: OptVec<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActActivate {
+    pub player: Pid,
+    pub object: Oid,
+    /// Index into activatedAbilities() for that permanent.
+    pub ability: i32,
+    pub x: Option<i32>,
+    /// Only in what `legalActions` lists: the most X this player can pay for (see `cast`).
+    pub x_max: Option<i32>,
+    pub auto_tap: Option<bool>,
+    pub targets: OptVec<Vec<Target>>,
+    pub modes: OptVec<i32>,
+    pub costs: Option<CostChoices>,
+    pub divide: OptVec<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActActivateManual {
+    pub player: Pid,
+    pub object: Oid,
+    pub line: i32,
+    pub auto_tap: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpMove {
+    pub object: Oid,
+    pub to: Atom,
+    pub position: Option<Atom>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpLife {
+    pub target: Pid,
+    pub delta: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpTap {
+    pub object: Oid,
+    pub tapped: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpCounters {
+    pub object: Oid,
+    pub counter: Atom,
+    pub delta: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpSize {
+    pub object: Oid,
+    pub power: i32,
+    pub toughness: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpDraw {
+    pub count: i32,
+}
+
+// js: tag=kind
+#[derive(Clone, Debug, PartialEq)]
+pub enum ManualOp {
+    Move(OpMove),
+    Life(OpLife),
+    Tap(OpTap),
+    Counters(OpCounters),
+    Size(OpSize),
+    Draw(OpDraw),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActManual {
+    pub player: Pid,
+    pub op: ManualOp,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActConcede {
+    pub player: Pid,
+}
+
+// js: tag=type
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    Pass(ActPass),
+    Choose(ActChoose),
+    PlayLand(ActPlayLand),
+    TurnFaceUp(ActTurnFaceUp),
+    Unlock(ActUnlock),
+    Foretell(ActForetell),
+    Plot(ActPlot),
+    Suspend(ActSuspend),
+    ActivateMana(ActActivateMana),
+    Cast(ActCast),
+    Activate(ActActivate),
+    ActivateManual(ActActivateManual),
+    Manual(ActManual),
+    Concede(ActConcede),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Resume {
+    pub action: Action,
+    pub keys: Vec<Atom>,
+    pub answers: Vec<Atom>,
+    pub pending: Option<Box<PendingChoice>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskChooseOption {
+    pub player: Pid,
+    pub options: Vec<Atom>,
+    pub text: Atom,
+    pub source_name: Atom,
+    pub resume: Option<Resume>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskCastFree {
+    pub player: Pid,
+    pub object: Oid,
+    pub source_name: Atom,
+    pub text: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskCopyTargets {
+    pub player: Pid,
+    pub object: Oid,
+    pub ability: Flag,
+    pub source_name: Atom,
+    pub text: Atom,
+    pub prompts: Vec<TargetPrompt>,
+    pub current: Vec<Vec<Target>>,
+    pub must_change: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskPayX {
+    pub max: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskPay {
+    pub player: Pid,
+    pub cost: Atom,
+    pub text: Atom,
+    pub source_name: Atom,
+    pub x: Option<AskPayX>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TotalMv {
+    pub max: i32,
+    pub of: Map<Oid, i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskSearch {
+    pub player: Pid,
+    pub candidates: Vec<Oid>,
+    pub count: i32,
+    pub must_find: bool,
+    pub text: Atom,
+    pub same_land_type: Flag,
+    pub total_mv: Option<TotalMv>,
+    pub distinct_names: Flag,
+    pub kinds: OptMap<Oid, Vec<i32>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskSacrifice {
+    pub player: Pid,
+    pub candidates: Vec<Oid>,
+    pub count: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskProliferate {
+    pub player: Pid,
+    pub objects: Vec<Oid>,
+    pub players: Vec<Pid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskChooseObjects {
+    pub player: Pid,
+    pub candidates: Vec<Oid>,
+    pub min: i32,
+    pub max: i32,
+    pub text: Atom,
+    pub revealed: OptVec<Oid>,
+    /// Other cards the chooser looks at (the top of their library).
+    pub seen: OptVec<Oid>,
+    /// The answer's order matters.
+    pub ordered: Flag,
+    /// Sludge Titan: each chosen card stands for a different kind — the kinds each candidate can stand for.
+    pub kinds: OptMap<Oid, Vec<i32>>,
+    /// "… with total mana value N or less" (Lively Dirge): the chosen cards' mana values add up to `max` or less.
+    pub total_mv: Option<TotalMv>,
+    /// Eerie Ultimatum: "… with different names".
+    pub distinct_names: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AskAsEnters {
+    pub player: Pid,
+    pub object: Oid,
+    pub source_name: Atom,
+    pub text: Atom,
+    pub choice: Atom,
+    pub amount: Option<i32>,
+    pub candidates: OptVec<Oid>,
+    pub options: OptVec<Atom>,
+    /// size, loyalty: the lines of the card the engine couldn't read, one of which says what to set.
+    pub lines: OptVec<Atom>,
+}
+
+// js: tag=kind
+#[derive(Clone, Debug, PartialEq)]
+pub enum PendingChoice {
+    Mulligan(AskMulligan),
+    BottomCards(AskBottomCards),
+    OpeningBattlefield(AskOpeningBattlefield),
+    DiscardToHandSize(AskDiscardToHandSize),
+    KeepTapped(AskKeepTapped),
+    UntapLimit(AskUntapLimit),
+    Dredge(AskDredge),
+    LegendRule(AskLegendRule),
+    CommanderZone(AskCommanderZone),
+    ManualResolution(AskManualResolution),
+    DeclareAttackers(AskDeclareAttackers),
+    DeclareBlockers(AskDeclareBlockers),
+    AssignCombatDamage(AskAssignCombatDamage),
+    TriggerTargets(AskTriggerTargets),
+    Scry(AskScry),
+    Surveil(AskSurveil),
+    Discard(AskDiscard),
+    May(AskMay),
+    ChooseOption(AskChooseOption),
+    CastFree(AskCastFree),
+    CopyTargets(AskCopyTargets),
+    Pay(AskPay),
+    Search(AskSearch),
+    Sacrifice(AskSacrifice),
+    Proliferate(AskProliferate),
+    ChooseObjects(AskChooseObjects),
+    AsEnters(AskAsEnters),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpeningBottom {
+    pub player: Pid,
+    pub count: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Opening {
+    pub undecided: Vec<Pid>,
+    pub mulligans: Vec<Pid>,
+    pub bottoms: Vec<OpeningBottom>,
+    pub actions: OptVec<Pid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AttackerState {
+    pub zcc: i32,
+    pub target: AttackTarget,
+    /// CR 509.1h: stays blocked even if its blockers leave combat.
+    pub blocked: bool,
+    pub blockers: Vec<ObjectRef>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CombatBlocker {
+    pub zcc: i32,
+    pub blocking: Oid,
+    pub also_blocking: OptVec<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CombatDamageQueue {
+    pub player: Pid,
+    pub choices: Vec<DamageChoice>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CombatRemoved {
+    pub zcc: i32,
+    pub target: AttackTarget,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Combat {
+    pub attackers: Map<Oid, AttackerState>,
+    /// Blocker id → the attacker it blocks.
+    pub blockers: Map<Oid, CombatBlocker>,
+    /// CR 510.1: damage assignments still to be announced (defending players after the active player), and those made.
+    pub damage_queue: OptVec<CombatDamageQueue>,
+    pub assigned: OptMap<Oid, Vec<DamageAssignment>>,
+    pub attackers_declared: bool,
+    /// CR 508.5: attackers since removed from combat, and what each was attacking.
+    pub removed: OptMap<Oid, CombatRemoved>,
+    /// Kytheon: the creatures declared as attackers this combat (CR 508.1).
+    pub declared: OptVec<ObjectRef>,
+    /// Pack tactics: the attackers' total power as they were declared.
+    pub declared_power: Option<i32>,
+    /// Defending players still to declare blockers, in APNAP order (CR 802.4).
+    pub to_declare_blockers: Vec<Pid>,
+    /// Creatures that had first strike or double strike when a first-strike damage step began (CR 510.4).
+    pub first_strikers: Nullable<Vec<Oid>>,
+    /// CR 509: blockers have been declared (the blockers_done event was sent).
+    pub blockers_done: Flag,
+    /// Which damage step is current: the extra first-strike step or the regular one.
+    pub damage_step: Nullable<Atom>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LivePt {
+    pub power: Val,
+    pub toughness: Val,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WhilePresent {
+    pub id: Oid,
+    pub zcc: i32,
+    pub player: Option<Pid>,
+}
+
+/// A continuous effect from a resolved spell or ability (CR 611.2), locked to the objects it affected (CR 611.2c).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ContinuousEffect {
+    pub id: Atom,
+    pub timestamp: i32,
+    pub source: ObjectRef,
+    pub controller: Pid,
+    pub objects: Vec<ObjectRef>,
+    /// CR 611.2c: an effect that changes no characteristics or control ("Creatures without flying can't block this turn", Magmatic Chasm) applies to whatever
+    /// matches this as it goes — creatures that enter later included. `objects` is empty.
+    pub filter: Option<Node>,
+    pub power: Option<i32>,
+    pub toughness: Option<i32>,
+    pub keywords: OptVec<Node>,
+    pub rules: OptVec<Atom>,
+    pub combat: Option<Node>,
+    /// Layer 6: keywords it loses ("loses flying until end of turn").
+    pub lose_keywords: OptVec<Atom>,
+    /// "can't have or gain hexproof": stripped whatever grants it.
+    pub cant_have: OptVec<Atom>,
+    /// Layer 4: card types and subtypes it becomes; added to its own if `retainTypes` (CR 205.1b).
+    pub types: Option<Vec<Atom>>,
+    pub subtypes: Option<Vec<Atom>>,
+    pub retain_types: Option<bool>,
+    /// Layer 5: the colors it becomes.
+    pub colors: Option<Vec<Atom>>,
+    /// Layer 5: "in addition to its other colors" — colors it gets as well.
+    pub add_colors: OptVec<Atom>,
+    /// Layer 4: its creature types become these ("becomes a Bird").
+    pub creature_types: Option<Vec<Atom>>,
+    /// Layer 4 (CR 305.7): its land types become these; it loses its rules-text abilities.
+    pub land_types: Option<Vec<Atom>>,
+    /// Layer 6: "loses all abilities".
+    pub lose_abilities: Flag,
+    /// Layer 7b: power and toughness set to these values.
+    pub set_power: Option<i32>,
+    pub set_toughness: Option<i32>,
+    /// Layer 7b: a granted "This creature's power and toughness are each equal to …" (Druid Class) — counted continuously for the object; granted, it isn't a
+    /// characteristic-defining ability (CR 604.3a), so it applies in 7b (CR 613.4b).
+    pub live_pt: Option<LivePt>,
+    /// Layer 2 (CR 613.1b): this player controls the objects.
+    pub control: Option<Pid>,
+    /// Layer 7d (CR 613.4d): power and toughness switched.
+    pub switch_pt: Flag,
+    /// CR 611.2a: "until end of turn", or for the rest of the game when no duration is stated.
+    pub until: Atom,
+    /// CR 511.3: "until end of combat" — it ends as the end of combat step ends.
+    pub end_of_combat: Flag,
+    /// CR 611.2b: "for as long as ~ remains tapped" — it ends once that object isn't tapped (or is gone).
+    pub while_tapped: Option<ObjectRef>,
+    /// Sower of Temptation: "for as long as ~ remains on the battlefield"; `player`: "for as long as you control ~".
+    pub while_present: Option<WhilePresent>,
+    /// CR 702.99c: for as long as this card remains exiled (the card encoded on the creature this is about).
+    pub while_exiled: Option<ObjectRef>,
+    /// Promise of Loyalty: "for as long as it has a vow counter on it" — each object for as long as it has one (CR 611.2b).
+    pub while_counter: Option<Atom>,
+    /// "until your next turn": it ends as this player's next turn begins.
+    pub until_turn_of: Option<Pid>,
+    /// "until the end of your next turn": it ends in the cleanup step of this turn.
+    pub through_turn: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TriggerInfoLki {
+    pub counters: Map<Atom, i32>,
+}
+
+/// What paid costs were, for "the sacrificed creature's power" (CR 608.2h: as it last existed). CR 608.2h: what a sacrificed or discarded object was, as
+/// it last existed ("the sacrificed creature's power", "if the discarded card wasn't a land card").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LkiStats {
+    pub power: i32,
+    pub toughness: i32,
+    pub mana_value: i32,
+    pub types: OptVec<Atom>,
+    pub subtypes: OptVec<Atom>,
+    pub supertypes: OptVec<Atom>,
+    pub colors: OptVec<Atom>,
+    pub token: Flag,
+    /// Its creature types (every one, with changeling — CR 702.73a).
+    pub creature_types: OptVec<Atom>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CostLki {
+    pub sacrificed: OptVec<LkiStats>,
+    pub discarded: OptVec<LkiStats>,
+    /// Food Chain: "Exile a creature you control" — what was exiled, as it last existed on the battlefield.
+    pub exiled: OptVec<LkiStats>,
+    /// CR 607.2a: the cards this payment exiled, as the objects they are in exile — "the exiled card" in the same spell or ability's text (Necropolis
+    /// activated twice: each time, the card that activation exiled).
+    pub exiled_cards: OptVec<ObjectRef>,
+    /// The creature tapped for a station ability.
+    pub tapped: OptVec<LkiStats>,
+    /// Jeweled Amulet: the types of mana spent on it (only for an ability that asks).
+    pub mana_types: OptVec<Atom>,
+    /// What the creature returned for ninjutsu or sneak was attacking (CR 702.49c, 702.190b).
+    pub attack_target: Option<AttackTarget>,
+    /// Molten Hydra: "Remove all +1/+1 counters from this creature: … equal to the number of +1/+1 counters removed this way."
+    pub counters_removed: Option<i32>,
+}
+
+/// What a trigger event was about, for "that creature" / "that player" (CR 603.10).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TriggerInfo {
+    /// A state trigger (CR 603.8) — at most one of it waiting or on the stack.
+    pub state: Flag,
+    pub object: Option<ObjectRef>,
+    pub player: Option<Pid>,
+    /// A stack entry the trigger is about (an ability that targeted something, for ward).
+    pub entry: Option<Atom>,
+    /// A "becomes the target" trigger: the permanent that became a target ("that creature").
+    pub targeted: Option<ObjectRef>,
+    /// "Whenever equipped creature …, it …": what the source was attached to as it triggered — "it", though that dies or the Equipment moves on.
+    pub host: Option<ObjectRef>,
+    /// CR 603.10a: the object as it last existed on the battlefield.
+    pub lki: Option<TriggerInfoLki>,
+    /// How much happened ("that much life", "that many +1/+1 counters"): damage dealt, life gained or lost.
+    pub amount: Option<i32>,
+    /// A cast trigger: the mana spent to cast the spell (CR 601.2h), as it was cast — if it's countered, still known.
+    pub mana_spent: Option<i32>,
+    /// A cast trigger: the spell's mana value on the stack (X included, CR 202.3e) — if it's countered, still known.
+    pub mv: Option<i32>,
+    /// Zaxara: a cast trigger's "X" — the value of X chosen for that spell (CR 107.3), still known if it's countered.
+    pub x: Option<i32>,
+    /// CR 400.7f: a trigger on the enchanted permanent leaving — the Aura can be found in its owner's graveyard.
+    pub aura_find: Flag,
+    /// The Skullspore Nexus: the total power of the creatures that died together (as they last existed, CR 603.10a).
+    pub power: Option<i32>,
+    /// Tokens the original ability created, for a delayed trigger ("sacrifice it at the next end step").
+    pub created: OptVec<ObjectRef>,
+    /// What the original effect put onto the battlefield, for a delayed trigger ("Exile those creatures …").
+    pub moved_onto: OptVec<ObjectRef>,
+    /// CR 603.12: what the resolution that created a reflexive ability rolled, and what it sacrificed (as it last existed).
+    pub die_result: Option<i32>,
+    pub lki_this_way: Option<CostLki>,
+}
+
+/// A triggered ability waiting to be put on the stack (CR 603.3).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PendingTrigger {
+    pub id: Atom,
+    pub controller: Pid,
+    pub source: ObjectRef,
+    pub source_name: Atom,
+    /// The ability itself (printed, or defined by a keyword).
+    pub ability: Node,
+    pub info: TriggerInfo,
+    /// Targets fixed in advance (a delayed trigger affects what its creator did, CR 603.7c).
+    pub bound_targets: OptVec<Vec<TargetRef>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChosenThisWay {
+    pub color: Option<Atom>,
+    pub colors: OptVec<Atom>,
+    pub creature_type: Option<Atom>,
+    pub land_type: Option<Atom>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MovedWas {
+    pub id: Oid,
+    pub effect: Atom,
+    pub from: Atom,
+    pub to: Atom,
+    pub types: Vec<Atom>,
+    pub subtypes: OptVec<Atom>,
+    pub controller: Pid,
+    pub token: Flag,
+    pub mv: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CountersPut {
+    pub id: Oid,
+    pub zcc: i32,
+    pub counter: Atom,
+}
+
+/// A spell or ability partway through resolving, waiting on a player's choice.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Resolution {
+    /// The stack entry being resolved (it may have left the stack, e.g. a spell that exiles itself).
+    pub entry: Arc<StackEntry>,
+    pub effects: Vec<Node>,
+    pub index: i32,
+    /// Scratch space for the current effect (cleared as each effect finishes).
+    pub memo: Map<Atom, Val>,
+    /// Targets still legal as it began to resolve (CR 608.2b).
+    pub targets: Vec<Vec<TargetRef>>,
+    /// Controllers of targeted objects as resolution began, for "its controller" after it moves (CR 608.2h).
+    pub lki: Map<Oid, Pid>,
+    /// CR 400.7j: objects this resolution moved to a public zone, by their new zone-change count — it can still find them.
+    pub found: OptMap<Oid, i32>,
+    /// What the latest "create … token" effect created ("the token", "sacrifice it").
+    pub created: OptVec<ObjectRef>,
+    /// CR 614.1a: the "plus an additional token" replacements already applied to the token event in progress, by player.
+    pub token_adds: OptMap<Atom, Vec<Atom>>,
+    /// What the latest effect putting cards onto the battlefield put there ("They gain haste").
+    pub moved_onto: OptVec<ObjectRef>,
+    /// Permanents this resolution's proliferate put counters on (Ripples of Potential).
+    pub proliferated: OptVec<ObjectRef>,
+    /// How many times this ability has resolved this turn, counting this time ("if this is the second time …").
+    pub ability_count: Option<i32>,
+    /// Cosmium Confluence: "Put three +1/+1 counters on a Cave you control. It becomes …" — the one chosen.
+    pub chosen_object: Option<ObjectRef>,
+    /// "An opponent draws a card": the opponent chosen as this resolution needed one.
+    pub chosen_opponent: Option<Pid>,
+    /// CR 706.2: the result of the latest die roll this resolution made ("equal to the result").
+    pub die_result: Option<i32>,
+    /// CR 608.2h: what this resolution sacrificed, as it last existed ("the sacrificed creature's power").
+    pub lki_this_way: Option<CostLki>,
+    /// CR 701.38: the votes cast as this resolves, by option (or by object id, for a vote for objects).
+    pub votes: OptMap<Atom, i32>,
+    /// CR 701.38: the objects with the most votes or tied for most votes.
+    pub voted: OptVec<ObjectRef>,
+    /// Counters this resolution's remove-counters effects removed ("for each charge counter removed this way").
+    pub counters_removed: Option<i32>,
+    /// Cards each player discarded as this resolved ("the greatest number of cards a player discarded this way").
+    pub discarded: OptMap<Atom, i32>,
+    /// Cards each player drew as this resolved (Cut a Deal: "for each opponent who drew a card this way").
+    pub drew: OptMap<Atom, i32>,
+    /// The cards drawn as this resolved (Soldevi Sage: "then discard one of them").
+    pub drawn_ids: OptVec<Oid>,
+    /// "the color of your choice", "the creature type of your choice" — chosen as this resolves.
+    pub chosen: Option<ChosenThisWay>,
+    /// Patriarch's Bidding: the creature types each player chose as this resolved ("of a type chosen this way").
+    pub chosen_types: OptVec<Atom>,
+    /// The name sticker this resolution put on something ("that sticker").
+    pub sticker: Option<Atom>,
+    /// The extra turn this resolution gave last ("that turn").
+    pub extra_turn: Option<Atom>,
+    /// Life lost to this resolution's effects ("the total life lost this way", CR 702.101a).
+    pub life_lost: Option<i32>,
+    /// Myr Battlesphere: how many permanents "you may tap X untapped Myr" tapped.
+    pub tapped_this_way: Option<i32>,
+    /// Damage this resolution's effects dealt ("You gain life equal to the damage dealt this way").
+    pub damage_dealt: Option<i32>,
+    /// The permanents this resolution dealt damage to (Underworld Fires: "a permanent dealt damage this way").
+    pub damaged_objects: OptVec<ObjectRef>,
+    /// Spells this resolution countered (Swift Silence: "for each spell countered this way").
+    pub countered: Option<i32>,
+    /// The permanents whose abilities this resolution countered (Trickbind).
+    pub countered_sources: OptVec<ObjectRef>,
+    /// How many players took an offer of this resolution ("the number of opponents who investigated this way").
+    pub accepted: Option<i32>,
+    /// Wheel of Misfortune: the numbers chosen, once they have all been revealed.
+    pub numbers: OptMap<Atom, i32>,
+    /// Hit the Mother Lode: the mana value of the card discovered (CR 701.57a).
+    pub discovered_mv: Option<i32>,
+    /// CR 120.10: excess damage this resolution dealt to permanents ("the amount of excess damage dealt this way").
+    pub excess: Option<i32>,
+    /// What this resolution moved, by the effect that moved it ("for each creature destroyed this way"). `controller`: who controlled it as it moved ("its
+    /// controller creates a 2/2 green Boar creature token"). `mv`: a spell's mana value as it left the stack, with its X (CR 202.3e) — what "that spell's
+    /// mana value" is afterwards.
+    pub moves: OptVec<MovedWas>,
+    /// Fangs of Kalonia, Spectacular Showdown: the permanents this resolution put counters on ("each creature that had a +1/+1 counter put on it this way").
+    pub counters_put: OptVec<CountersPut>,
+    /// CR 705: the result of this resolution's coin flip.
+    pub flip_won: Option<bool>,
+    /// Ral Zarek: "for each coin that comes up heads" — the flips won (and lost) as this resolves (CR 705.2).
+    pub flips_won: Option<i32>,
+    pub flips_lost: Option<i32>,
+    /// CR 701.30d: "If you win" after "Clash with an opponent".
+    pub clash_won: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DelayedOn {
+    pub who: Atom,
+    pub filter: Node,
+}
+
+/// CR 603.7: a delayed triggered ability waiting for its moment ("at the beginning of the next end step").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DelayedTrigger {
+    pub id: Atom,
+    pub controller: Pid,
+    pub source: ObjectRef,
+    pub source_name: Atom,
+    pub text: Atom,
+    /// CR 511.2: "at end of combat" is the end of combat step.
+    pub step: Atom,
+    pub created_turn: i32,
+    pub created_step: Atom,
+    pub effects: Vec<Node>,
+    /// CR 603.7c: it affects the same objects the original ability did.
+    pub targets: Vec<Vec<TargetRef>>,
+    pub info: Option<TriggerInfo>,
+    /// "at the beginning of your next upkeep" (rebound): only on its controller's turn.
+    pub whose: Option<Atom>,
+    /// Phytotitan: "at the beginning of their next upkeep" — only on that player's turn.
+    pub whose_player: Option<Pid>,
+    /// Final Fortune: "At the beginning of that turn's end step" — the extra turn's (its id), no other's.
+    pub in_turn: Option<Atom>,
+    /// "When you next cast an instant or sorcery spell this turn": fires on that event instead of a step.
+    pub on: Option<DelayedOn>,
+    /// Earthbend (CR 701.66a): "When that land dies or is put into exile" — this permanent leaving for those zones.
+    pub leaves: Option<ObjectRef>,
+    /// Ugin, the Ineffable: "When that token leaves the battlefield" — for any zone.
+    pub leaves_any_zone: Flag,
+}
+
+/// What a prevention effect does after it prevents damage (CR 615.5): its effects, who controls them, what made them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FollowUp {
+    pub effects: Vec<Node>,
+    pub controller: Pid,
+    pub source: Option<ObjectRef>,
+    /// Brace for Impact: "put a +1/+1 counter on that creature" — the targets of the spell that made the shield.
+    pub targets: OptVec<Vec<TargetRef>>,
+    /// Vigor: "that creature" is the permanent the damage would have been dealt to (else the source of the damage).
+    pub about: Option<Atom>,
+}
+
+/// CR 615: a prevention effect from a resolved spell or ability, this turn only.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PreventionShield {
+    pub id: Atom,
+    pub turn: i32,
+    /// Damage to this player or object; absent means any.
+    pub to: Option<TargetRef>,
+    /// Damage from this object; absent means any source.
+    pub by: Option<TargetRef>,
+    /// "all", or how much is left of "the next N damage" (CR 615.7).
+    pub amount: Val,
+    pub combat: Flag,
+    /// "The next time … would deal damage": used up by the first damage it prevents (CR 615.7).
+    pub once: Flag,
+    /// Obscuring Haze: "by creatures your opponents control" — whichever match as the damage would be dealt.
+    pub by_filter: Option<Node>,
+    /// "to creatures you control" — likewise for permanents dealt damage.
+    pub to_filter: Option<Node>,
+    /// Who "you" is for those filters.
+    pub controller: Option<Pid>,
+    /// Morningtide's Light: "Until your next turn, prevent all damage …" — it lasts until that player's next turn begins.
+    pub until_turn_of: Option<Pid>,
+    /// CR 615.5: "For each 1 damage prevented this way, …" (Inkshield), "If damage is prevented this way, ~ deals that much damage to that source's
+    /// controller" (Deflecting Palm) — done right after, with the amount prevented.
+    pub then: Option<FollowUp>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NextSpell {
+    pub id: Atom,
+    pub player: Pid,
+    pub turn: i32,
+    pub filter: Node,
+    pub source: ObjectRef,
+    pub uncounterable: Flag,
+    pub reduce: Option<i32>,
+    pub keyword: Option<Atom>,
+    pub flash: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlayerEffect {
+    pub player: Pid,
+    pub rule: Atom,
+    pub last_turn: i32,
+    pub filter: Option<Node>,
+    pub amount: Option<i32>,
+    pub timestamp: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CastBan {
+    pub players: Vec<Pid>,
+    pub filter: Option<Node>,
+    pub controller: Pid,
+    pub last_turn: i32,
+    pub from_zones: OptVec<Atom>,
+    pub activate_non_mana: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UntilMonarch {
+    pub controller: Pid,
+    pub was: Nullable<Pid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExiledUntil {
+    pub source: ObjectRef,
+    pub object: ObjectRef,
+    pub monarch: Option<UntilMonarch>,
+    pub return_to: Option<Atom>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reanimated {
+    pub aura: ObjectRef,
+    pub creature: ObjectRef,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LastKnown {
+    pub zcc: i32,
+    pub controller: Option<Pid>,
+    pub owner: Option<Pid>,
+    pub power: i32,
+    pub toughness: i32,
+    pub mv: i32,
+    pub name: Option<Atom>,
+    pub tapped: Flag,
+    pub counters: OptMap<Atom, i32>,
+    pub modified: Option<bool>,
+    pub enchanted: Flag,
+    pub equipped: Flag,
+    pub types: OptVec<Atom>,
+    pub subtypes: OptVec<Atom>,
+    pub supertypes: OptVec<Atom>,
+    pub colors: OptVec<Atom>,
+    pub keywords: OptVec<Atom>,
+    pub enchanted_player: Option<Pid>,
+    pub attached_to: Option<ObjectRef>,
+    pub copy_of: Option<CardFace>,
+    pub copy: CardFace,
+    pub text_box: Option<Nullable<CardFace>>,
+    pub granted: OptVec<Node>,
+    pub face_down: Option<Atom>,
+    pub chosen: Option<Chosen>,
+    pub cast: Option<CastInfo>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ceased {
+    pub card: Atom,
+    pub face: i32,
+    pub copy_of: Option<CardFace>,
+    pub owner: Pid,
+    pub controller: Pid,
+    pub zcc: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MayPlay {
+    pub object: ObjectRef,
+    pub player: Pid,
+    pub mode: Atom,
+    pub last_turn: i32,
+    pub first_turn: Option<i32>,
+    pub until_end_step: Flag,
+    pub free: Flag,
+    pub cost: Option<Atom>,
+    pub any_color: Option<Val>,
+    pub exile_on_leave: Flag,
+    pub face: Option<i32>,
+    pub more: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GraveyardGrant {
+    pub player: Pid,
+    pub filter: Node,
+    pub turn: i32,
+    pub key: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EnteringNow {
+    pub object: Oid,
+    pub zcc: i32,
+    pub node: Node,
+    pub opponent: Option<Pid>,
+    pub hosts: OptVec<ObjectRef>,
+    pub players: OptVec<Pid>,
+}
+
+/// CR 500.7: a turn to be taken after the current one, besides the players' own. `unpreventable`: damage can't be prevented during it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExtraTurn {
+    pub id: Atom,
+    pub player: Pid,
+    pub unpreventable: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Controlled {
+    pub player: Pid,
+    pub by: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ControlNext {
+    pub player: Pid,
+    pub by: Pid,
+    pub extra_turn: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvGameStarted {
+    pub order: Vec<Pid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvShuffled {
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvDrew {
+    pub player: Pid,
+    pub object: Oid,
+    pub nth: Option<i32>,
+    pub revealed: Flag,
+    pub first_in_draw_step: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvMulligan {
+    pub player: Pid,
+    pub count: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvKept {
+    pub player: Pid,
+    pub bottomed: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvTurnBegan {
+    pub turn: i32,
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvStep {
+    pub step: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvPriority {
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvPassed {
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvMoved {
+    pub object: Oid,
+    pub from: Atom,
+    pub to: Atom,
+    pub controller: Pid,
+    pub card: Atom,
+    pub face: i32,
+    pub token: Flag,
+    /// Counters it had, when it left the battlefield (CR 603.10a look-back).
+    pub counters: OptMap<Atom, i32>,
+    /// Kodama of the East Tree: the permanent whose ability put it onto the battlefield.
+    pub by: Option<ObjectRef>,
+    /// CR 712.21: the second card of a melded permanent that left the battlefield — put into the zone like a card (it triggers "a card is put into a
+    /// graveyard"), but it isn't another permanent leaving (nor dying).
+    pub meld_part: Flag,
+    /// Not every player saw which card it was: a card drawn, put into a library, exiled face down (set as the history is kept).
+    pub hidden: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvControlChanged {
+    pub object: Oid,
+    pub controller: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvPrevented {
+    pub source: Oid,
+    pub amount: i32,
+    pub to: Option<DamageRecipient>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvCreated {
+    pub object: Oid,
+    pub controller: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvEmblem {
+    pub object: Oid,
+    pub controller: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvAttached {
+    pub object: Oid,
+    pub to: Oid,
+    pub player: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvUnattached {
+    pub object: Oid,
+    pub from: Oid,
+    pub from_zcc: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvBecameCopy {
+    pub object: Oid,
+    pub of: Oid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvCopied {
+    pub object: Oid,
+    pub of: Oid,
+    pub controller: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvPrepared {
+    pub object: Oid,
+    pub prepared: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvTurnedFaceUp {
+    pub object: Oid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvDayNight {
+    pub to: Atom,
+    pub from: Option<Atom>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvSpeed {
+    pub player: Pid,
+    pub speed: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvCoinFlip {
+    pub player: Pid,
+    pub won: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvExerted {
+    pub object: Oid,
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvClashed {
+    pub player: Pid,
+    pub won: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvGoaded {
+    pub object: Oid,
+    pub by: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvStickered {
+    pub object: Oid,
+    pub player: Pid,
+    pub sticker: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvDesignation {
+    pub player: Pid,
+    pub name: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvDiscarded {
+    pub object: Oid,
+    pub player: Pid,
+    pub madness: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvTriggered {
+    pub source: Oid,
+    pub text: Atom,
+    pub controller: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvCountered {
+    pub object: Oid,
+    pub by: Option<Pid>,
+    pub caster: Option<Pid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvFizzled {
+    pub entry: Arc<StackEntry>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvRegenerated {
+    pub object: Oid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvBecameTarget {
+    pub object: Oid,
+    pub spell: Option<Oid>,
+    pub entry: Option<Atom>,
+    pub controller: Pid,
+    pub first: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvTransformed {
+    pub object: Oid,
+    pub face: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvScried {
+    pub player: Pid,
+    pub top: i32,
+    pub bottom: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvForaged {
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvSurveilled {
+    pub player: Pid,
+    pub top: i32,
+    pub graveyard: i32,
+    pub first: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvRevealed {
+    pub player: Pid,
+    pub objects: Vec<Oid>,
+    pub cards: OptVec<Atom>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvChosen {
+    pub object: Oid,
+    pub choice: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvPlayerCounters {
+    pub player: Pid,
+    pub counter: Atom,
+    pub delta: i32,
+    pub by: Option<Pid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvClassLevel {
+    pub object: Oid,
+    pub level: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvMonarch {
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvExplored {
+    pub object: Oid,
+    pub land: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvTapped {
+    pub object: Oid,
+    pub tapped: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvManaAdded {
+    pub player: Pid,
+    pub mana: Vec<Atom>,
+    pub source: Option<Oid>,
+    pub spend: Option<Node>,
+    pub triggered: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvLandPlayed {
+    pub player: Pid,
+    pub object: Oid,
+    pub from: Option<Atom>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvSearched {
+    pub player: Pid,
+    pub owner: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvProliferated {
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvCast {
+    pub player: Pid,
+    pub object: Oid,
+    pub nth: Option<i32>,
+    pub mana_before: Option<i32>,
+    pub mana_spent: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvCrime {
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvSacrificed {
+    pub object: Oid,
+    pub player: Pid,
+    pub exploited_by: Option<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvMilled {
+    pub player: Pid,
+    pub objects: Vec<Oid>,
+    pub cards: OptVec<Atom>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvBecameMonstrous {
+    pub object: Oid,
+    pub amount: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvRingTempted {
+    pub player: Pid,
+    pub object: Option<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvRoomEntered {
+    pub player: Pid,
+    pub card: Atom,
+    pub room: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvDungeonCompleted {
+    pub player: Pid,
+    pub card: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvInitiative {
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvPhased {
+    pub object: Oid,
+    pub out: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvVoted {
+    pub player: Pid,
+    pub choice: Atom,
+    pub object: Option<Oid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvDieRolled {
+    pub player: Pid,
+    pub sides: i32,
+    pub result: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvEvidenceCollected {
+    pub player: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvUnlocked {
+    pub object: Oid,
+    pub half: i32,
+    pub player: Pid,
+    pub full: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvAbilityActivated {
+    pub player: Pid,
+    pub source: Oid,
+    pub text: Atom,
+    pub entry: Atom,
+    pub loyalty: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvResolved {
+    pub entry: Arc<StackEntry>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvLife {
+    pub player: Pid,
+    pub delta: i32,
+    pub life: i32,
+    pub first_gain: Flag,
+    pub first_loss: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvCounters {
+    pub object: Oid,
+    pub counter: Atom,
+    pub delta: i32,
+    pub by: Option<Pid>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvManual {
+    pub player: Pid,
+    pub op: ManualOp,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvAttacksDeclared {
+    pub attacks: Vec<AttackDecl>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvBlocksDeclared {
+    pub player: Pid,
+    pub blocks: Vec<BlockDecl>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvDamage {
+    pub source: Oid,
+    pub source_zcc: Option<i32>,
+    pub to: DamageRecipient,
+    pub amount: i32,
+    pub combat: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvPlayerLost {
+    pub player: Pid,
+    pub reason: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvGameOver {
+    pub winner: Nullable<Pid>,
+}
+
+// js: tag=type
+#[derive(Clone, Debug, PartialEq)]
+pub enum GameEvent {
+    GameStarted(EvGameStarted),
+    Shuffled(EvShuffled),
+    Drew(EvDrew),
+    Mulligan(EvMulligan),
+    Kept(EvKept),
+    TurnBegan(EvTurnBegan),
+    Step(EvStep),
+    Priority(EvPriority),
+    Passed(EvPassed),
+    Moved(EvMoved),
+    ControlChanged(EvControlChanged),
+    Prevented(EvPrevented),
+    Created(EvCreated),
+    Emblem(EvEmblem),
+    Attached(EvAttached),
+    Unattached(EvUnattached),
+    BecameCopy(EvBecameCopy),
+    Copied(EvCopied),
+    Prepared(EvPrepared),
+    TurnedFaceUp(EvTurnedFaceUp),
+    DayNight(EvDayNight),
+    Speed(EvSpeed),
+    CoinFlip(EvCoinFlip),
+    Exerted(EvExerted),
+    Clashed(EvClashed),
+    Goaded(EvGoaded),
+    Stickered(EvStickered),
+    Designation(EvDesignation),
+    Discarded(EvDiscarded),
+    Triggered(EvTriggered),
+    Countered(EvCountered),
+    Fizzled(EvFizzled),
+    Regenerated(EvRegenerated),
+    BecameTarget(EvBecameTarget),
+    Transformed(EvTransformed),
+    Scried(EvScried),
+    Foraged(EvForaged),
+    Surveilled(EvSurveilled),
+    Revealed(EvRevealed),
+    Chosen(EvChosen),
+    PlayerCounters(EvPlayerCounters),
+    ClassLevel(EvClassLevel),
+    Monarch(EvMonarch),
+    Explored(EvExplored),
+    Tapped(EvTapped),
+    ManaAdded(EvManaAdded),
+    LandPlayed(EvLandPlayed),
+    Searched(EvSearched),
+    Proliferated(EvProliferated),
+    Cast(EvCast),
+    Crime(EvCrime),
+    Sacrificed(EvSacrificed),
+    Milled(EvMilled),
+    BecameMonstrous(EvBecameMonstrous),
+    RingTempted(EvRingTempted),
+    RoomEntered(EvRoomEntered),
+    DungeonCompleted(EvDungeonCompleted),
+    Initiative(EvInitiative),
+    Phased(EvPhased),
+    Voted(EvVoted),
+    DieRolled(EvDieRolled),
+    EvidenceCollected(EvEvidenceCollected),
+    Unlocked(EvUnlocked),
+    BlockersDone,
+    AbilityActivated(EvAbilityActivated),
+    Resolved(EvResolved),
+    Life(EvLife),
+    Counters(EvCounters),
+    Manual(EvManual),
+    AttacksDeclared(EvAttacksDeclared),
+    BlocksDeclared(EvBlocksDeclared),
+    Damage(EvDamage),
+    PlayerLost(EvPlayerLost),
+    GameOver(EvGameOver),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Cycled {
+    pub player: Pid,
+    pub source: Oid,
+    pub entry: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EnteredAs {
+    pub types: Vec<Atom>,
+    pub subtypes: Vec<Atom>,
+    pub supertypes: Vec<Atom>,
+    pub token: Flag,
+}
+
+/// What the game keeps count of during a turn that isn't a happening to ask about: marks on objects (what entered, what was targeted, where counters were
+/// put), cards drawn, and once-a-turn permissions used. (What moved, was made, was sacrificed, was discarded or was done by a player, the spells cast,
+/// the life gained and lost, the damage dealt and the attacks made are asked of the turn's history instead: history.ts.)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TurnLog {
+    /// Combat phases begun this turn (Genji Glove: "if it's the first combat phase of the turn").
+    pub combat_phases: Option<i32>,
+    /// Valiant Rescuer: the cycling abilities activated this turn, in order (who, which card, the stack entry).
+    pub cycled: OptVec<Cycled>,
+    /// Whispering Snitch: the players who've surveilled this turn.
+    pub surveilled: OptVec<Pid>,
+    /// Forge Anew: the players who activated an equip ability this turn.
+    pub equipped: OptVec<Pid>,
+    /// Active players who have drawn in this turn's draw step ("except the first one you draw in each of your draw steps").
+    pub draw_step_drew: OptVec<Pid>,
+    /// Cards the active player has actually drawn in this turn's draw step (Orcish Bowmasters).
+    pub draw_step_cards: Option<i32>,
+    /// Cards each player has drawn this turn.
+    pub drawn: OptMap<Atom, i32>,
+    /// Which cards ("cards in your hand drawn this turn", Sylvan Library).
+    pub drawn_ids: OptMap<Atom, Vec<Oid>>,
+    /// Permanents that entered the battlefield this turn, by controller (celebration).
+    pub entered: OptMap<Atom, Vec<Oid>>,
+    /// What each of them was as it entered — for a token that has since left and ceased to exist (CR 704.5d).
+    pub entered_as: OptDense<Arc<EnteredAs>>,
+    /// Who has targeted each object this turn (valiant: "for the first time each turn").
+    pub targeted: OptMap<Oid, Vec<Pid>>,
+    /// Danny Pink: the first counters event this turn for each object, keyed "id:zcc".
+    pub first_counters: OptMap<Atom, GameEvent>,
+    /// Fairgrounds Trumpeter: controllers of permanents +1/+1 counters were put on this turn.
+    pub plus_counters_on: OptVec<Pid>,
+    /// Sigardian Paladin: players who put +1/+1 counters on a creature this turn.
+    pub plus_counters_by: OptVec<Pid>,
+    /// Lurrus: the "once during each of your turns" graveyard permissions used this turn (source id:zcc).
+    pub graveyard_casts: OptVec<Atom>,
+    /// Darksteel Monolith: the once-each-turn free-cast permissions used this turn (source id:zcc).
+    pub free_once: OptVec<Atom>,
+    /// Alliance-style "if this is the second time this ability has resolved this turn": resolutions so far, by ability (source id:zcc:text).
+    pub ability_resolutions: OptMap<Atom, i32>,
+    /// Dragon Whelp: how many times each ability has been activated this turn (by source and text).
+    pub ability_activations: OptMap<Atom, i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExtraPhaseBegin {
+    pub effects: Vec<Node>,
+    pub controller: Pid,
+    pub source: ObjectRef,
+    pub source_name: Atom,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExtraPhase {
+    pub main: bool,
+    pub begin: Option<ExtraPhaseBegin>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InExtra {
+    pub main: bool,
+    pub then: Atom,
+    pub main_now: Flag,
+}
+
+/// What happened this turn, kept once: each event a "this turn" question can be about, with what it was about as it then was (CR 603.10a: what left the
+/// battlefield, as it last existed there; CR 608.2h). "If a creature died this turn", "for each permanent you sacrificed this turn", "if a card left your
+/// graveyard this turn" are questions asked of this one history — a new one of their kind needs nothing recorded for it as the game goes. * So are the
+/// questions about spells cast, life, damage, attacks and discards. Each cast is kept with the spell as it was cast, in the order they were cast (storm,
+/// CR 702.40a: "each spell cast before it this turn"; "your second spell each turn"; "if you've cast another blue spell this turn"); each gain or loss of
+/// life as it happened; each time damage was dealt, with its source as it then was (prowl, CR 702.76a: "a source that … had any of this spell's creature
+/// types"); each creature declared as an attacker, with what it attacked and what it was; each card discarded. How many, how much and who are worked out
+/// when asked. * (The turn log in conditions.ts keeps what isn't a happening to ask about: marks on objects — what entered, what was targeted, where
+/// counters were put — cards drawn, and once-a-turn permissions used.) * Nothing here is hidden information, so every player's view of the game carries
+/// it whole: a move is kept with the card it was only if all players saw that card at one end of it. A card exiled face down is kept as that and no more;
+/// a move no one sees the card of — a draw, a card put back, a spell or permanent turned face down — isn't kept; a spell cast face down is kept as what
+/// it showed, a 2/2 creature spell with no name. * An entry is never changed once recorded: the states of a game share them (actions.ts), each with its
+/// own list. * What a question can be about — died, left, sacrificed, created … — is the schema's list (HAPPENINGS): each kind is a reading of the events
+/// kept (`happened`), and a card's question is a kind and a filter on what it was about (`countHappened`). The compiler reads such a question from the
+/// card's words; nothing is added here for it. / What an event was about, as it then was.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Was {
+    pub id: Oid,
+    /// Who controlled it: for what left the battlefield, its last controller; for a sacrifice, who sacrificed it.
+    pub controller: Pid,
+    /// Its owner — unknown for something that had ceased to exist before the event was recorded.
+    pub owner: Option<Pid>,
+    pub token: bool,
+    /// Its card types as it last existed on the battlefield, for what was there; a spell's, on the stack; else as its card is printed.
+    pub types: Vec<Atom>,
+    pub subtypes: Vec<Atom>,
+    pub supertypes: Vec<Atom>,
+    /// Its card types as printed on the face it showed (a land that was a creature is still printed a Land).
+    pub printed: Vec<Atom>,
+    /// Which object it was (CR 400.7: one that changes zones is a new object) — kept where a question tells one from another: a spell cast, a source of
+    /// damage, a creature that attacked, a card discarded (as the object it became).
+    pub zcc: Option<i32>,
+    /// A source of damage: whether it was a commander (freerunning, CR 702.173a).
+    pub commander: Flag,
+}
+
+/// A spell as it was cast: what a question later in the turn is told of it, whatever has become of the card since.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpellWas {
+    pub name: Atom,
+    pub colors: Vec<Atom>,
+    pub power: i32,
+    pub toughness: i32,
+    pub has_pt: bool,
+    pub keywords: Vec<Node>,
+    /// Its mana value on the stack (CR 202.3e: with X as chosen).
+    pub mv: i32,
+    /// Where it was cast from.
+    pub from: Option<Atom>,
+    /// CR 702.185: cast for its warp cost.
+    pub warped: Flag,
+    /// The object it was on the stack, for whatever else a filter asks of it — kept for a spell cast face up, which everyone saw. (What a face-down spell is,
+    /// no one is told: CR 708.4.)
+    pub object: Option<Arc<GameObject>>,
+    /// Its place on the stack as it was cast — its targets, its X, its modes: with the object, what there is to copy of it once it has left the stack (CR
+    /// 608.2h: "copy it" after it has been countered).
+    pub entry: Option<Arc<StackEntry>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AttackWas {
+    pub attacker: Oid,
+    pub target: AttackTarget,
+    pub by: Pid,
+}
+
+/// One thing that happened: the event, and what it was about.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Happening {
+    pub e: Arc<GameEvent>,
+    /// What moved, was made, was sacrificed or was discarded; the spell cast; the source of damage; the creature that attacked.
+    pub was: Option<Arc<Was>>,
+    /// A spell cast.
+    pub spell: Option<Arc<SpellWas>>,
+    /// An attack: one creature of those declared (CR 508.1), what it attacked, and who attacked with it.
+    pub attack: Option<AttackWas>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GameState {
+    /// "Choose one that hasn't been chosen": the modes each object's ability had chosen (keyed by object, zcc and text).
+    pub modes_chosen: OptMap<Atom, ModesChosen>,
+    /// High Tide: triggered mana abilities a resolved spell set up for the rest of this turn.
+    pub mana_triggers: OptVec<ManaTrigger>,
+    /// CR 603.7: "Whenever that creature deals combat damage to a player this turn, …" — triggered abilities a resolved spell or ability created for the rest
+    /// of the turn. `targets`: the creator's targets, which the ability refers to. / Triggered abilities made for a while (CR 603.7): through turn `turn` —
+    /// or until `untilTurnOf`'s next turn begins.
+    pub turn_triggers: OptVec<TurnTrigger>,
+    pub config: GameConfig,
+    /// Definitions of every card in this game, so a game is self-contained and replayable.
+    pub cards: Arc<Cards>,
+    pub players: Map<Pid, PlayerState>,
+    /// Seating / turn order.
+    pub order: Vec<Pid>,
+    pub objects: Objects,
+    pub zones: Zones,
+    /// Last entry is the top of the stack.
+    pub stack: Vec<Arc<StackEntry>>,
+    pub turn: i32,
+    pub active: Pid,
+    pub first_player: Pid,
+    pub step: Atom,
+    pub priority: Nullable<Pid>,
+    /// Players who have passed in succession since the last action (CR 117.4).
+    pub passed: Vec<Pid>,
+    pub pending: Nullable<PendingChoice>,
+    /// True once the opening-hand process has finished.
+    pub started: bool,
+    /// Progress of the London mulligan (CR 103.5) while hands are being decided. `actions`: players still to take opening-hand actions (CR 103.6), in turn
+    /// order.
+    pub opening: Nullable<Opening>,
+    /// A cleanup step in which SBAs happened gets another cleanup step.
+    pub extra_cleanup: bool,
+    /// CR 723.1: a resolving "End the turn." — done once the spell or ability has finished resolving.
+    pub end_turn: Option<Val>,
+    /// Present during the combat phase.
+    pub combat: Nullable<Combat>,
+    /// Combat damage dealt to each player by each commander (CR 903.10a).
+    pub commander_damage: Map<Atom, Map<Oid, i32>>,
+    /// How many times each player has cast each commander from the command zone (CR 903.8).
+    pub commander_casts: Map<Oid, i32>,
+    /// CR 903.9: commanders that changed zones since state-based actions were last checked, whose owners may move them to the command zone.
+    pub commander_returns: OptVec<ObjectRef>,
+    /// Continuous effects from resolved spells and abilities (CR 611.2).
+    pub effects: Vec<Arc<ContinuousEffect>>,
+    /// Triggered abilities waiting to go on the stack (CR 603.3).
+    pub triggers: Vec<PendingTrigger>,
+    /// The spell or ability that is resolving, when it stopped for a choice.
+    pub resolving: Nullable<Box<Resolution>>,
+    /// CR 613.7: the timestamp clock.
+    pub clock: i32,
+    /// Delayed triggered abilities (CR 603.7).
+    pub delayed: Vec<DelayedTrigger>,
+    /// Prevention shields (CR 615).
+    pub prevention: Vec<PreventionShield>,
+    /// CR 615.12: "Damage can't be prevented this turn" — the turn it applies to.
+    pub unpreventable_turn: Option<i32>,
+    /// Malicious Malfunction: "If a creature would die this turn, exile it instead." — the turn it applies to (CR 614.1a).
+    pub exile_dying_turn: Option<i32>,
+    /// "The next spell you cast this turn can't be countered" / "costs {1} less to cast" — used up by that spell.
+    pub next_spell: OptVec<NextSpell>,
+    /// Rules changes for players that last a while: "you gain protection from everything until your next turn". `filter`: a rule for some spells only
+    /// (Teferi, Time Raveler: "you may cast sorcery spells as though they had flash"). The players still to draw in this draw step, in order, while one of
+    /// them is asked whether to dredge instead.
+    pub draw_step: OptVec<Pid>,
+    pub player_effects: OptVec<PlayerEffect>,
+    /// CR 101.2: "Target player can't cast spells this turn", "Until your next turn, your opponents can't cast …".
+    pub cast_bans: OptVec<CastBan>,
+    /// CR 610.3: objects exiled "until ~ leaves the battlefield", and the permanent they wait on. `monarch`: Palace Jailer's "until an opponent becomes the
+    /// monarch" (the monarch when it was exiled, then as it changes).
+    pub exiled_until: OptVec<ExiledUntil>,
+    /// Animate Dead: the creature an Aura put onto the battlefield — the only thing it can enchant now, and what it sacrifices (CR 607.2).
+    pub reanimated: OptVec<Reanimated>,
+    /// CR 608.2h: power and toughness of permanents as they last existed on the battlefield, by object.
+    pub last_known: OptDense<Arc<LastKnown>>,
+    /// CR 704.5e: copies of spells that have ceased to exist, where something they set up for later still speaks of them.
+    pub ceased: OptMap<Oid, Ceased>,
+    /// Cards a player may play or cast from where they are (impulse draw: "you may play that card this turn"). `firstTurn`: "During your next turn, you may
+    /// play that card" starts later. `free`: "… without paying its mana cost" (Dauthi Voidwalker). `cost`: airbend (CR 701.65a) — "by paying {2} rather than
+    /// paying its mana cost". anyColor: "… and you may spend mana as though it were mana of any color to cast that spell" (CR 609.4b); 'type': "… of any
+    /// type". exileOnLeave: "If that spell would be put into a graveyard, exile it instead." (Dire Fleet Daredevil; CR 614.1a). face: only that face may be
+    /// cast — a card on an adventure, "but not as an Adventure" (CR 715.3d).
+    pub may_play: OptVec<MayPlay>,
+    /// Chainer, Nightmare Adept: "You may cast a creature spell from your graveyard this turn." — one spell, this turn.
+    pub graveyard_grants: OptVec<GraveyardGrant>,
+    /// CR 725: the player who is the monarch, once someone has become it.
+    pub monarch: Option<Nullable<Pid>>,
+    /// CR 614.12: permanents that just entered and still need their "as ~ enters" choice made.
+    pub as_enters: OptVec<EnteringNow>,
+    /// CR 500.7: extra turns to take, the most recently created first.
+    pub extra_turns: OptVec<ExtraTurn>,
+    /// The extra turn being taken, if this is one (its id), and the player whose turn in the turn order this is or came last.
+    pub extra_turn: Option<Atom>,
+    pub in_order: Option<Pid>,
+    /// CR 723.1: who controls whom this turn, and whose next turn somebody will control (`extraTurn`: "After that turn, that player takes an extra turn.").
+    pub controlled: Option<Controlled>,
+    pub control_next: OptVec<ControlNext>,
+    /// CR 731.1: the game's day/night designation, once it has one.
+    pub day_night: Option<Atom>,
+    /// Events whose triggers wait for a copy choice (CR 707.5).
+    pub held_events: OptVec<GameEvent>,
+    /// What happened this turn, and how many spells each player cast last turn.
+    pub turn_log: TurnLog,
+    /// Approach of the Second Sun: the names of the spells each player has cast this game (CR 601.2i), in order.
+    pub cast_names: OptMap<Atom, Vec<Atom>>,
+    /// CR 726.1: the player who has the initiative.
+    pub initiative: Option<Pid>,
+    /// CR 702.26b: phased-out permanents — still on the battlefield, but not in its list (they're treated as though they don't exist).
+    pub phased_out: OptVec<Oid>,
+    /// Everything that ceases to exist where it doesn't belong: tokens, copies of spells and of prepare spells (see `fleeting`).
+    pub fleeting: OptVec<Oid>,
+    /// CR 500.8: additional combat phases to come after the current phase (each maybe followed by a main phase).
+    pub extra_phases: OptVec<ExtraPhase>,
+    /// The phases being added now: whether a main phase follows this combat, and the step the turn goes back to.
+    pub in_extra: Option<InExtra>,
+    /// The previous turn's log ("if you lost life last turn").
+    pub last_turn_log: Option<TurnLog>,
+    /// What happened this turn and the turn before: each event a question can be about, with what it was about (history.ts).
+    pub history: OptVec<Arc<Happening>>,
+    pub last_history: OptVec<Arc<Happening>>,
+    pub winner: Nullable<Pid>,
+    pub over: bool,
+    pub rng: Rng,
+    pub next_id: i32,
+}
+
+/// CR 405: what is on the stack: a spell (kind `spell`: the object that is the card or copy) or an ability (kind
+/// `ability`: where it is from, what it says).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StackEntry {
+    pub kind: Atom,
+    pub controller: Pid,
+    /// CR 603.4: an intervening "if" is checked again as the ability resolves.
+    pub condition: Option<Node>,
+    pub program: Option<CompiledProgram>,
+    pub targets: Vec<Vec<TargetRef>>,
+    pub x: i32,
+    pub cost_lki: Option<CostLki>,
+    /// CR 601.2d: how the damage or the counters are divided.
+    pub division: Option<Vec<i32>>,
+    /// The spell's object (spells only).
+    pub object: Option<Oid>,
+    /// The ability's own (abilities only).
+    pub id: Option<Atom>,
+    pub source: Option<ObjectRef>,
+    pub source_name: Option<Atom>,
+    pub text: Option<Atom>,
+    pub manual: Flag,
+    pub trigger: Option<TriggerInfo>,
+}
+
+/// What a spell or an ability does, with its modes chosen.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CompiledProgram {
+    pub specs: Vec<Node>,
+    pub effects: Vec<Node>,
+    pub manual: Flag,
+}

@@ -1,0 +1,1699 @@
+//! Characteristics through the layer system (CR 613), and what follows from them.
+
+use crate::game::forever;
+use crate::qualities::{Quality, color_name, read_quality, split_qualities};
+use crate::*;
+use std::sync::LazyLock;
+
+/// CR 109.3: what an object is right now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Chars {
+    pub name: Atom,
+    pub types: Words,
+    pub subtypes: Words,
+    pub supertypes: Words,
+    pub colors: Words,
+    pub keywords: Vec<Node>,
+    pub power: i32,
+    pub toughness: i32,
+    pub rules: Vec<Atom>,
+    /// CR 509.1b and the like: what it can and can't do in combat.
+    pub combat: Vec<Node>,
+    pub has_pt: bool,
+    /// CR 208.4b: before what adds to it.
+    pub base_power: Option<i32>,
+    pub base_toughness: Option<i32>,
+}
+impl Js for Chars {
+    fn read(v: &Val) -> Chars {
+        Chars {
+            name: v[k::name].a(),
+            types: Js::read(&v[k::types]),
+            subtypes: Js::read(&v[k::subtypes]),
+            supertypes: Js::read(&v[k::supertypes]),
+            colors: Js::read(&v[k::colors]),
+            keywords: v[k::keywords].to_nodes(),
+            power: v[k::power].n(),
+            toughness: v[k::toughness].n(),
+            rules: v[k::rules].to_atoms(),
+            combat: v[k::combat].to_nodes(),
+            has_pt: v[k::hasPT].t(),
+            base_power: v[k::basePower].num(),
+            base_toughness: v[k::baseToughness].num(),
+        }
+    }
+    fn write(&self, w: &mut Writer) {
+        w.open();
+        macro_rules! put {
+            ($($n:literal $v:expr),*) => { $(w.key($n); Js::write(&$v, w);)* };
+        }
+        put!("name" self.name, "types" self.types, "subtypes" self.subtypes, "supertypes" self.supertypes, "colors" self.colors, "keywords" self.keywords);
+        put!("power" self.power, "toughness" self.toughness, "rules" self.rules, "combat" self.combat, "hasPT" self.has_pt);
+        if let Some(p) = self.base_power {
+            put!("basePower" p);
+        }
+        if let Some(t) = self.base_toughness {
+            put!("baseToughness" t);
+        }
+        w.close();
+    }
+}
+impl Chars {
+    pub fn has_keyword(&self, id: Atom) -> bool {
+        self.keywords.iter().any(|x| x.tag == id)
+    }
+    fn rule(&mut self, r: Atom) {
+        self.rules.note(r);
+    }
+}
+
+// --- the layers' effects ------------------------------------------------------------------------------------
+
+/// Whom a continuous effect applies to.
+enum To {
+    /// A static ability's "affected", asked again for every object (CR 611.3a).
+    Static { affected: Node, source: Oid },
+    /// What a resolved spell or ability locked in, or the objects its filter fits now (CR 611.2c).
+    Locked(Arc<ContinuousEffect>),
+}
+struct TypeChange {
+    types: Vec<Atom>,
+    subtypes: Vec<Atom>,
+    supertypes: Vec<Atom>,
+    retain: bool,
+    lose: Option<Vec<Atom>>,
+}
+/// A continuous effect at work, however it came to be.
+pub struct Active {
+    timestamp: i32,
+    to: To,
+    /// A static ability's effect (its amounts are counted when asked).
+    e: Option<Node>,
+    /// Which objects by name, if it names any: no other needs to ask.
+    only: Option<Vec<Oid>>,
+    /// Gives something to spells.
+    spells: bool,
+    pt: bool,
+    set: Option<Atom>,
+    /// The power and toughness are counted for each object it affects.
+    pt_each: bool,
+    set_each: bool,
+    types: Option<TypeChange>,
+    name: Option<Atom>,
+    colors: Option<Vec<Atom>>,
+    add_colors: Vec<Atom>,
+    creature_types: Option<Vec<Atom>>,
+    land_types: Option<Vec<Atom>>,
+    lose_abilities: bool,
+    lose_keywords: Vec<Atom>,
+    cant_have: Vec<Atom>,
+    keywords: Vec<Node>,
+    /// "Has all activated abilities of …": whose, and which not.
+    borrows: Option<(Node, Atom)>,
+    rules: Vec<Atom>,
+    combat: Option<Node>,
+    switch_pt: bool,
+    /// Its filter asks about power or toughness: it applies after them.
+    pt_gated: bool,
+}
+impl Active {
+    fn new(timestamp: i32, to: To) -> Active {
+        Active {
+            timestamp,
+            to,
+            e: None,
+            only: None,
+            spells: false,
+            pt: false,
+            set: None,
+            pt_each: false,
+            set_each: false,
+            types: None,
+            name: None,
+            colors: None,
+            add_colors: vec![],
+            creature_types: None,
+            land_types: None,
+            lose_abilities: false,
+            lose_keywords: vec![],
+            cant_have: vec![],
+            keywords: vec![],
+            borrows: None,
+            rules: vec![],
+            combat: None,
+            switch_pt: false,
+            pt_gated: false,
+        }
+    }
+    fn applies(&self, g: &Game, o: &GameObject, c: &Chars) -> bool {
+        match &self.to {
+            To::Static { affected, source } => affected_by(g, affected, g.o(*source), o, c),
+            To::Locked(e) => match &e.filter {
+                Some(f) => o.zone == k::battlefield && o.phased_out.is_none() && matches_filter(g, o, f, &Fx::new(e.controller, g.get(e.source.id)), Some(c)),
+                None => e.objects.iter().any(|r| r.id == o.id && r.zcc == o.zcc) && e.while_counter.is_none_or(|w| o.counters.n(w) > 0),
+            },
+        }
+    }
+    /// CR 613.4c: how much it adds.
+    fn pt_of(&self, g: &Game, o: &GameObject) -> (i32, i32) {
+        match &self.to {
+            To::Static { source, .. } => {
+                let (e, s, each) = (self.e.as_ref().unwrap(), g.o(*source), self.pt_each.then_some(o));
+                (static_amount(g, &e[k::power], s, each), static_amount(g, &e[k::toughness], s, each))
+            }
+            To::Locked(e) => (e.power.or0(), e.toughness.or0()),
+        }
+    }
+    /// CR 613.4a–b: what it sets them to.
+    fn set_of(&self, g: &Game, o: &GameObject) -> (Option<i32>, Option<i32>) {
+        match &self.to {
+            To::Static { source, .. } => {
+                let (e, s, each) = (self.e.as_ref().unwrap(), g.o(*source), self.set_each.then_some(o));
+                let one = |v: &Val| if matches!(v, Val::Undef) { None } else { Some(static_amount(g, v, s, each)) };
+                (one(&e[k::setPower]), one(&e[k::setToughness]))
+            }
+            To::Locked(e) => match &e.live_pt {
+                Some(l) => (Some(static_amount(g, &l.power, o, None)), Some(static_amount(g, &l.toughness, o, None))),
+                None => (e.set_power, e.set_toughness),
+            },
+        }
+    }
+}
+/// The effects at work, by the layer they apply in.
+pub struct Effects {
+    all: Vec<Active>,
+    types: Vec<usize>,
+    names: Vec<usize>,
+    subtypes: Vec<usize>,
+    colors: Vec<usize>,
+    abilities: Vec<usize>,
+    set: Vec<usize>,
+    pt: Vec<usize>,
+    switches: Vec<usize>,
+    gated: Vec<usize>,
+    bans: Vec<usize>,
+    /// Those that don't name their objects, and the objects the others name.
+    wide: Vec<usize>,
+    named: Vec<Oid>,
+    honed: Vec<Oid>,
+}
+impl Effects {
+    fn of(&self, l: &[usize]) -> impl Iterator<Item = (usize, &Active)> {
+        l.iter().map(|i| (*i, &self.all[*i]))
+    }
+}
+
+/// CR 613.8: conditions and amounts of static abilities, each asked once.
+pub fn static_condition_holds(g: &Game, e: &Node, source: &GameObject) -> bool {
+    let Some(cond) = e[k::condition].opt() else { return true };
+    let key = (e.addr(), source.id, source.zcc);
+    let kept = g.memo.with(|m| match m.conditions.get(&key) {
+        Some((_, v)) => Some(*v),
+        // A condition that asks about itself doesn't hold.
+        None if m.checking.contains(&key) => Some(false),
+        None => {
+            m.checking.push(key);
+            None
+        }
+    });
+    if let Some(v) = kept {
+        return v;
+    }
+    let holds = eval_condition(cond, &Cx::of(g, source));
+    g.memo.with(|m| {
+        m.checking.pop();
+        m.conditions.insert(key, (e.clone(), holds));
+    });
+    holds
+}
+pub(crate) fn static_amount(g: &Game, a: &Val, source: &GameObject, affected: Option<&GameObject>) -> i32 {
+    let node = match a {
+        Val::Undef | Val::Null => return 0,
+        Val::Node(n) => n,
+        v if v.is_num() => return v.n(),
+        _ => return 0,
+    };
+    let key = (node.addr(), source.id, source.zcc, affected.map_or(Oid(u32::MAX), |o| o.id), affected.map_or(0, |o| o.zcc));
+    let base = (key.0, key.1, key.2);
+    let kept = g.memo.with(|m| match m.amounts.get(&key) {
+        Some((_, v)) => Some(*v),
+        None if m.counting.contains(&base) => Some(0),
+        None => {
+            m.counting.push(base);
+            None
+        }
+    });
+    if let Some(v) = kept {
+        return v;
+    }
+    let n = amount_of(&Cx { affected, ..Cx::of(g, source) }, a);
+    g.memo.with(|m| {
+        m.counting.pop();
+        if reusable(node) {
+            m.amounts.insert(key, (node.clone(), n));
+        }
+    });
+    n
+}
+/// An amount that is a power or toughness changes as the layers are applied.
+fn reusable(a: &Node) -> bool {
+    a.tag != k::stat && (a.tag != k::sum || a[k::parts].nodes().all(reusable))
+}
+pub(crate) fn counting(g: &Game) -> bool {
+    g.memo.with(|m| !m.counting.is_empty())
+}
+
+/// Nothing at work changes types or subtypes. (Known once the effects at work are.)
+pub(crate) fn types_unlayered(g: &Game) -> bool {
+    g.memo.with(|m| m.effects).is_some_and(|e| e.types.is_empty() && e.subtypes.is_empty())
+}
+
+/// Does any part of it speak of "the affected object"?
+fn speaks_of_affected(v: &Val, attached: bool) -> bool {
+    match v {
+        Val::List(l) => l.iter().any(|v| speaks_of_affected(v, attached)),
+        Val::Node(n) => n.fields.iter().any(|(key, v)| (v.is(k::affected) && (*key == k::ref_ || (attached && *key == k::attachedTo))) || speaks_of_affected(v, attached)),
+        _ => false,
+    }
+}
+fn has_yard_static(def: &CardDef) -> bool {
+    def.kinds.contains(&a!("continuous:graveyard"))
+}
+/// CR 611.3, 113.6b: what static abilities do.
+fn static_effects(g: &Game) -> Vec<Active> {
+    let mut out = Vec::new();
+    let mut one = |source: &GameObject, ability: &Node| {
+        let e = ability[k::effect].node();
+        if e[k::fromGraveyard].t() == (source.zone == k::graveyard) && static_condition_holds(g, e, source) {
+            out.push(static_effect(e, source));
+        }
+    };
+    for (source, ability) in statics_of(g, k::continuous) {
+        one(source, ability);
+    }
+    if in_game(g, a!("continuous:graveyard")) {
+        for o in g.order.iter().flat_map(|p| zone_list(g, k::graveyard, *p)).map(|id| g.o(*id)) {
+            if g.card(o.card).is_some_and(has_yard_static) {
+                for a in printed_statics(face_of(g, o), k::continuous) {
+                    if gate_open(g, o, a) {
+                        one(o, a);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+fn static_effect(e: &Node, source: &GameObject) -> Active {
+    let affected = e[k::affected].node();
+    // CR 613.7a: a static ability's effect is as old as the object it is on.
+    let mut x = Active::new(source.timestamp, To::Static { affected: affected.clone(), source: source.id });
+    x.e = Some(e.clone());
+    let chosen = source.chosen.as_ref();
+    if e.has(k::power) || e.has(k::toughness) {
+        x.pt = true;
+        x.pt_each = speaks_of_affected(&e[k::power], true) || speaks_of_affected(&e[k::toughness], true);
+    }
+    if !matches!((&e[k::setPower], &e[k::setToughness]), (Val::Undef, Val::Undef)) {
+        x.set = Some(e[k::setLayer].word().unwrap_or(a!("7b")));
+        x.set_each = speaks_of_affected(&e[k::setPower], false) || speaks_of_affected(&e[k::setToughness], false);
+    }
+    if e.has(k::keywords) {
+        // CR 702.16a: "protection from the chosen color" is read as it is given.
+        let bind = Bind {
+            you: source.controller,
+            granted_by: Some(source.id),
+            color: chosen.and_then(|c| c.color),
+            creature_type: chosen.and_then(|c| c.creature_type),
+            card_type: None,
+            chosen_card_type: chosen.and_then(|c| c.card_type),
+        };
+        x.keywords = bind_quality_keywords(e[k::keywords].to_nodes(), &bind);
+    }
+    if let Some(of) = e[k::abilitiesOf].opt() {
+        x.borrows = Some((of.clone(), e[k::except].a()));
+    }
+    x.rules = e[k::rules].to_atoms();
+    if let Some(c) = e[k::combat].opt() {
+        let c = c.with(k::from, source.id);
+        x.combat = Some(if c.has(k::cantAttackYou) { c.with(k::cantAttackPlayer, source.controller) } else { c });
+    }
+    // CR 205.1b: "in addition to its other types".
+    if let Some(t) = e[k::addTypes].opt() {
+        let mut subtypes = t[k::subtypes].to_atoms();
+        if t[k::chosenType].t() {
+            subtypes.extend(chosen.and_then(|c| c.creature_type.or(c.land_type)));
+        }
+        if t[k::allCreatureTypes].t() {
+            subtypes.extend(creature_types().iter());
+        }
+        x.types = Some(TypeChange { types: t[k::types].to_atoms(), subtypes, supertypes: t[k::supertypes].to_atoms(), retain: true, lose: None });
+    }
+    if let Some(t) = e[k::setTypes].opt() {
+        x.types = Some(TypeChange { types: t[k::types].to_atoms(), subtypes: t[k::subtypes].to_atoms(), supertypes: vec![], retain: false, lose: None });
+    }
+    x.name = e[k::setName].word().filter(|n| n.some());
+    if e.has(k::loseTypes) {
+        x.types = Some(TypeChange { types: vec![], subtypes: vec![], supertypes: vec![], retain: true, lose: Some(e[k::loseTypes].to_atoms()) });
+    }
+    let list = |v: &Val| v.some().then(|| v.to_atoms());
+    x.creature_types = list(&e[k::creatureTypes]);
+    x.land_types = list(&e[k::landTypes]);
+    if e.has(k::colors) {
+        x.colors = Some(e[k::colors].atoms().filter_map(|c| if c == k::chosen { chosen.and_then(|c| c.color) } else { Some(c) }).collect());
+    }
+    x.add_colors = e[k::addColors].to_atoms();
+    x.lose_abilities = e[k::loseAbilities].t();
+    x.lose_keywords = e[k::loseKeywords].to_atoms();
+    x.cant_have = e[k::cantHave].to_atoms();
+    x.pt_gated = pt_gated(e);
+    match affected.tag {
+        k::self_ => x.only = Some(vec![source.id]),
+        k::attached => x.only = Some(source.attached_to.iter().map(|r| r.id).collect()),
+        k::all => x.spells = affected[k::filter][k::zone].is(k::stack),
+        _ => {}
+    }
+    x
+}
+fn pt_gated(e: &Node) -> bool {
+    fn by_pt(f: &Node) -> bool {
+        f.has(k::power) || f.has(k::toughness) || f[k::anyOf].nodes().any(by_pt)
+    }
+    let a = e[k::affected].node();
+    a.tag == k::all
+        && by_pt(a[k::filter].node())
+        && ![
+            k::power,
+            k::toughness,
+            k::setPower,
+            k::addTypes,
+            k::setTypes,
+            k::loseTypes,
+            k::colors,
+            k::addColors,
+            k::loseAbilities,
+            k::loseKeywords,
+            k::cantHave,
+            k::creatureTypes,
+            k::landTypes,
+        ]
+        .iter()
+        .any(|x| e.has(*x))
+        && !e[k::keywords].nodes().any(|x| x.tag == k::ability || x[k::abilities].nodes().any(|a| a.tag == k::static_))
+}
+fn resolved_effect(e: &Arc<ContinuousEffect>) -> Active {
+    let mut x = Active::new(e.timestamp, To::Locked(e.clone()));
+    x.pt = e.power.is_some();
+    // CR 701.12g: exchanging or setting power and toughness is layer 7b.
+    if e.set_power.is_some() || e.set_toughness.is_some() || e.live_pt.is_some() {
+        x.set = Some(a!("7b"));
+    }
+    if let Some(t) = &e.types {
+        x.types = Some(TypeChange { types: t.clone(), subtypes: e.subtypes.clone().unwrap_or_default(), supertypes: vec![], retain: e.retain_types == Some(true), lose: None });
+    }
+    x.colors = e.colors.clone();
+    x.add_colors = e.add_colors.clone();
+    x.creature_types = e.creature_types.clone();
+    x.land_types = e.land_types.clone();
+    x.lose_abilities = e.lose_abilities;
+    x.lose_keywords = e.lose_keywords.clone();
+    x.cant_have = e.cant_have.clone();
+    x.keywords = e.keywords.clone();
+    x.rules = e.rules.clone();
+    x.combat = e.combat.clone();
+    x.switch_pt = e.switch_pt;
+    if e.filter.is_none() {
+        x.only = Some(e.objects.iter().map(|r| r.id).collect());
+    }
+    x
+}
+fn affected_by(g: &Game, r: &Node, source: &GameObject, o: &GameObject, c: &Chars) -> bool {
+    match r.tag {
+        k::self_ => o.id == source.id,
+        k::attached => source.attached_to.is_some_and(|a| a.id == o.id && a.zcc == o.zcc),
+        // CR 702.95: "as long as it's paired, each of those creatures".
+        k::pair => paired_partner(g, source).is_some_and(|p| o.id == source.id || o.id == p.id),
+        k::all => matches_filter(g, o, r[k::filter].node(), &Fx::new(source.controller, Some(source)), Some(c)),
+        _ => false,
+    }
+}
+/// The effects at work on the battlefield, oldest first (CR 613.7), by layer.
+fn effects_now(g: &Game) -> &Effects {
+    if let Some(e) = g.memo.with(|m| m.effects) {
+        return e;
+    }
+    g.memo.with(|m| {
+        m.conditions.clear();
+        m.amounts.clear();
+        m.likes.clear();
+    });
+    let mut all = static_effects(g);
+    all.extend(g.effects.iter().map(resolved_effect));
+    all.sort_by_key(|e| e.timestamp);
+    let mut out = Effects {
+        all: vec![],
+        types: vec![],
+        names: vec![],
+        subtypes: vec![],
+        colors: vec![],
+        abilities: vec![],
+        set: vec![],
+        pt: vec![],
+        switches: vec![],
+        gated: vec![],
+        bans: vec![],
+        wide: vec![],
+        named: vec![],
+        honed: g.board().filter(|o| o.attached_to.is_some() && o.counters.n(k::hone) > 0).map(|o| o.id).collect(),
+    };
+    for (i, e) in all.iter().enumerate() {
+        let put = |yes: bool, l: &mut Vec<usize>| {
+            if yes {
+                l.push(i);
+            }
+        };
+        put(e.types.is_some(), &mut out.types);
+        put(e.name.is_some(), &mut out.names);
+        put(e.creature_types.is_some() || e.land_types.is_some(), &mut out.subtypes);
+        put(e.colors.is_some() || !e.add_colors.is_empty(), &mut out.colors);
+        put(
+            !e.pt_gated && (!e.keywords.is_empty() || e.borrows.is_some() || !e.rules.is_empty() || e.combat.is_some() || e.lose_abilities || !e.lose_keywords.is_empty()),
+            &mut out.abilities,
+        );
+        put(e.set.is_some(), &mut out.set);
+        put(e.pt, &mut out.pt);
+        put(e.switch_pt, &mut out.switches);
+        put(e.pt_gated, &mut out.gated);
+        put(!e.cant_have.is_empty(), &mut out.bans);
+        put(e.only.is_none(), &mut out.wide);
+        out.named.extend(e.only.iter().flatten());
+    }
+    out.all = all;
+    let kept = g.keep(out);
+    // SAFETY: in the arena.
+    g.memo.with(|m| m.effects = Some(unsafe { forever(kept) }));
+    kept
+}
+/// What static abilities give to spells on the stack.
+fn spell_grants(g: &Game) -> &[&Active] {
+    if let Some(l) = g.memo.with(|m| m.spell_grants) {
+        return l;
+    }
+    let all = g.keep(static_effects(g));
+    let list: Vec<&'static Active> = all.iter().filter(|e| e.spells && !e.keywords.is_empty()).map(|e| unsafe { forever(e) }).collect();
+    let kept = g.keep(list);
+    // SAFETY: in the arena.
+    g.memo.with(|m| m.spell_grants = Some(unsafe { forever(&kept[..]) }));
+    kept
+}
+
+// --- characteristics ------------------------------------------------------------------------------------------
+
+/// CR 613.1, 613.7: what an object is now, with everything that applies to it.
+pub fn chars<'a>(g: &'a Game, o: &'a GameObject) -> &'a Chars {
+    if let Some(last) = &o.last {
+        return last;
+    }
+    let mine = g.get(o.id).is_some_and(|x| std::ptr::eq(x, o)) && !o.id.odd();
+    let i = o.id.0 as usize;
+    let (hit, cuts) = g.memo.with(|m| (if mine && !m.busy() { m.chars.get(i).copied().flatten() } else { None }, m.cuts));
+    if let Some(c) = hit {
+        return c;
+    }
+    let c = match layered(g, o) {
+        Ok(c) => c,
+        Err(c) => g.keep(c),
+    };
+    if mine {
+        g.memo.with(|m| {
+            if !m.busy() && (cuts == m.cuts || m.borrowing.is_empty()) {
+                if m.chars.len() <= i {
+                    m.chars.resize(i + 1, None);
+                }
+                // SAFETY: in the arena, or in the index of a face of a card of the game.
+                m.chars[i] = Some(unsafe { forever(c) });
+            }
+        });
+    }
+    c
+}
+fn no_counters(o: &GameObject) -> bool {
+    o.counters.values().all(|n| *n == 0)
+}
+/// Nothing about the object itself changes what it is.
+fn unmarked(o: &GameObject) -> bool {
+    no_counters(o)
+        && !o.cast.as_ref().is_some_and(|c| c.suspended || c.haste_until.is_some())
+        && o.stickers.is_empty()
+        && !o.became_aura
+        && o.ring_bearer.is_none()
+        && o.suspected.is_none()
+        && o.hand_pt.is_none()
+}
+pub fn keyword(id: Atom) -> Node {
+    node! { id: id }
+}
+/// A granted ability that triggers comes once for each that grants it (CR 702.85c).
+fn stacks(x: &Node) -> bool {
+    x[k::abilities].nodes().any(|a| a.tag == k::triggered)
+}
+/// `Ok` if it is just what its face says.
+fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
+    let face = face_of(g, o);
+    let ix = face.index();
+    let on_board = o.zone == k::battlefield;
+    if !on_board && o.zone != k::stack {
+        if let Some(away) = &ix.away {
+            if o.cast.is_none() && no_counters(o) && !in_game(g, a!("continuous:elsewhere")) {
+                return Ok(away);
+            }
+        }
+    }
+    let fx = on_board.then(|| effects_now(g));
+    if let (Some(fx), Some(plain)) = (fx, &ix.plain) {
+        if fx.honed.is_empty()
+            && !fx.named.contains(&o.id)
+            && unmarked(o)
+            && !(o.attached_to.is_some() && in_game(g, a!("keyword:reconfigure")))
+            && !fx.of(&fx.wide).any(|(_, e)| e.applies(g, o, plain))
+        {
+            return Ok(plain);
+        }
+    }
+    let mut c = face.printed();
+    if let Some(cast) = &o.cast {
+        // CR 702.62a: a creature cast this way has haste.
+        let haste = (cast.suspended && o.controller == cast.by) || (cast.haste_until.is_some_and(|t| g.turn <= t) && on_board);
+        if haste && !c.has_keyword(k::haste) {
+            c.keywords.push(keyword(k::haste));
+        }
+    }
+    if o.zone == k::stack {
+        return Err(on_stack(g, o, face, c));
+    }
+    let Some(fx) = fx else {
+        apply_own_cda(g, o, &mut c);
+        more_types_elsewhere(g, o, &mut c);
+        with_counters(&mut c, o);
+        return Err(c);
+    };
+    if o.became_aura && !c.subtypes.has(k::Aura) {
+        c.subtypes = c.subtypes.plus([k::Aura]);
+    }
+    // CR 613.6: an effect that started to apply goes on applying in later layers.
+    let mut started: Vec<usize> = Vec::new();
+    // CR 613.1d, layer 4; CR 613.8: after each that applies, the rest are asked again.
+    let mut ordered = fx.types.clone();
+    let mut i = 0;
+    while i < ordered.len() {
+        let at = ordered[i];
+        let e = &fx.all[at];
+        if !e.applies(g, o, &c) {
+            i += 1;
+            continue;
+        }
+        ordered.remove(i);
+        i = 0;
+        started.push(at);
+        let t = e.types.as_ref().unwrap();
+        if let Some(lose) = &t.lose {
+            c.types = c.types.without(|x| lose.contains(&x));
+            // CR 208.3: a noncreature permanent has no power or toughness.
+            if !c.types.has(k::Creature) && !c.subtypes.has(k::Vehicle) {
+                c.has_pt = false;
+            }
+            continue;
+        }
+        if t.retain {
+            c.types = c.types.plus(t.types.iter().copied());
+            c.subtypes = c.subtypes.plus(t.subtypes.iter().copied());
+            if !t.supertypes.is_empty() {
+                c.supertypes = c.supertypes.plus(t.supertypes.iter().copied());
+            }
+        } else {
+            // CR 205.1a: subtypes that go with a type it keeps stay, unless new ones of that kind are given.
+            let kept = c.subtypes.without(|s| {
+                let Some(kind) = subtype_kind(s) else { return true };
+                !t.types.iter().any(|x| subtypes_of_type(*x) == Some(kind)) || t.subtypes.iter().any(|n| subtype_kind(*n) == Some(kind))
+            });
+            c.types = t.types.as_slice().into();
+            c.subtypes = kept.plus(t.subtypes.iter().copied());
+        }
+        if c.types.has(k::Creature) {
+            c.has_pt = true;
+        }
+    }
+    for (_, e) in fx.of(&fx.names) {
+        if e.applies(g, o, &c) {
+            c.name = e.name.unwrap();
+        }
+    }
+    // CR 123.6: name stickers.
+    if !o.stickers.is_empty() {
+        c.name = stickered_name(c.name, &o.stickers);
+    }
+    for (_, e) in fx.of(&fx.subtypes) {
+        if !e.applies(g, o, &c) {
+            continue;
+        }
+        // CR 205.1b, 305.7: new creature types or land types instead of the old ones.
+        if let Some(t) = &e.creature_types {
+            c.subtypes = c.subtypes.without(is_creature_type).iter().chain(t).copied().collect();
+        }
+        if let Some(t) = &e.land_types {
+            c.subtypes = c.subtypes.without(is_land_type).iter().chain(t).copied().collect();
+            c.keywords.clear();
+        }
+    }
+    // CR 702.151b: an attached Equipment with reconfigure isn't a creature.
+    if o.attached_to.is_some() && c.types.has(k::Creature) && c.subtypes.has(k::Equipment) && c.has_keyword(k::reconfigure) {
+        c.types = c.types.without(|t| t == k::Creature);
+    }
+    // CR 701.54c: a Ring-bearer is legendary.
+    if o.ring_bearer == Some(o.controller) && !c.supertypes.has(k::Legendary) {
+        c.supertypes = c.supertypes.plus([k::Legendary]);
+    }
+    // CR 613.1e, layer 5.
+    for (_, e) in fx.of(&fx.colors) {
+        if !e.applies(g, o, &c) {
+            continue;
+        }
+        if let Some(l) = &e.colors {
+            c.colors = l.as_slice().into();
+        } else {
+            c.colors = COLORS.iter().copied().filter(|x| c.colors.has(*x) || e.add_colors.contains(x)).collect();
+        }
+    }
+    // CR 122.1b: keyword counters, each as old as it is (CR 613.7); CR 701.60c: a suspected creature has menace and can't block.
+    let stamp = |x: Atom| o.counter_stamps.get(x).copied().unwrap_or(i32::MIN);
+    let mut counters: Vec<Atom> = o.counters.iter().filter(|(x, n)| **n > 0 && is_keyword_counter(*x)).map(|(x, _)| x).collect();
+    counters.sort_by_key(|x| stamp(*x));
+    let mut next = 0;
+    let mut suspect = o.suspected;
+    let mut up_to = |t: Option<i32>, c: &mut Chars| {
+        while next < counters.len() && t.is_none_or(|t| stamp(counters[next]) < t) {
+            c.keywords.push(keyword(counters[next]));
+            next += 1;
+        }
+        if suspect.is_some_and(|s| t.is_none_or(|t| s < t)) {
+            c.keywords.push(keyword(k::menace));
+            c.keywords.push(SUSPECT.clone());
+            suspect = None;
+        }
+    };
+    // CR 613.1f, layer 6.
+    let abilities: Vec<&Active> = fx.of(&fx.abilities).map(|(_, e)| e).filter(|e| e.applies(g, o, &c)).collect();
+    for e in abilities {
+        up_to(Some(e.timestamp), &mut c);
+        if e.lose_abilities {
+            c.keywords.clear();
+        }
+        if !e.lose_keywords.is_empty() {
+            c.keywords.retain(|x| !e.lose_keywords.contains(&x.tag));
+        }
+        c.keywords.extend(e.keywords.iter().cloned());
+        if let Some((of, except)) = &e.borrows {
+            let To::Static { source, .. } = &e.to else { continue };
+            c.keywords.extend(borrowed(g, of, *except, g.o(*source)));
+        }
+        e.rules.iter().for_each(|r| c.rule(*r));
+        c.combat.extend(e.combat.clone());
+    }
+    up_to(None, &mut c);
+    let granted = apply_granted_statics(&mut c);
+    // CR 613.4a–b.
+    for layer in [a!("7a"), a!("7b")] {
+        for (i, e) in fx.of(&fx.set) {
+            if e.set != Some(layer) || !(started.contains(&i) || e.applies(g, o, &c)) {
+                continue;
+            }
+            let (p, t) = e.set_of(g, o);
+            c.power = p.unwrap_or(c.power);
+            c.toughness = t.unwrap_or(c.toughness);
+        }
+        // CR 604.3: a size set as it was put there by hand.
+        if let (a!("7a"), Some(pt), None) = (layer, &o.hand_pt, &o.copy_of) {
+            c.power = pt.power;
+            c.toughness = pt.toughness;
+        }
+    }
+    c.base_power = Some(c.power);
+    c.base_toughness = Some(c.toughness);
+    // CR 613.4c.
+    for (i, e) in fx.of(&fx.pt) {
+        if started.contains(&i) || e.applies(g, o, &c) {
+            let (p, t) = e.pt_of(g, o);
+            c.power += p;
+            c.toughness += t;
+        }
+    }
+    c.power += granted.0;
+    c.toughness += granted.1;
+    with_counters(&mut c, o);
+    // CR 122.1j: hone counters on Equipment.
+    for id in &fx.honed {
+        let e = g.o(*id);
+        if e.attached_to.is_some_and(|a| a.id == o.id && a.zcc == o.zcc) && face_of(g, e).subtypes.has(k::Equipment) {
+            c.power += e.counters.n(k::hone);
+        }
+    }
+    // CR 613.4d.
+    for (_, e) in fx.of(&fx.switches) {
+        if e.applies(g, o, &c) {
+            (c.power, c.toughness) = (c.toughness, c.power);
+        }
+    }
+    for (_, e) in fx.of(&fx.gated) {
+        if e.applies(g, o, &c) {
+            c.keywords.extend(e.keywords.iter().cloned());
+            e.rules.iter().for_each(|r| c.rule(*r));
+            c.combat.extend(e.combat.clone());
+        }
+    }
+    let banned: Vec<Atom> = fx.of(&fx.bans).filter(|(_, e)| e.applies(g, o, &c)).flat_map(|(_, e)| e.cant_have.iter().copied()).collect();
+    if !banned.is_empty() {
+        c.keywords.retain(|x| !banned.contains(&x.tag));
+    }
+    Err(c)
+}
+fn on_stack(g: &Game, o: &GameObject, face: &FaceDef, mut c: Chars) -> Chars {
+    for a in printed_statics(face, k::continuous) {
+        let e = a[k::effect].node();
+        if e[k::affected].node().tag != k::self_ || e[k::rules].l().is_empty() {
+            continue;
+        }
+        if let Some(cond) = e[k::condition].opt() {
+            if g.memo.with(|m| m.spells.contains(&o.id)) {
+                continue;
+            }
+            let x = g.stack.iter().find(|s| s.object == Some(o.id)).map_or(0, |s| s.x);
+            g.memo.with(|m| m.spells.push(o.id));
+            let holds = eval_condition(cond, &Cx { x, ..Cx::of(g, o) });
+            g.memo.with(|m| m.spells.pop());
+            if !holds {
+                continue;
+            }
+        }
+        e[k::rules].atoms().for_each(|r| c.rule(r));
+    }
+    more_types_elsewhere(g, o, &mut c);
+    // CR 613.1f: keywords given to spells.
+    let give = |e: &Active, c: &mut Chars| {
+        for x in &e.keywords {
+            if stacks(x) || !c.has_keyword(x.tag) {
+                c.keywords.push(x.clone());
+            }
+        }
+    };
+    for e in spell_grants(g) {
+        if e.applies(g, o, &c) {
+            give(e, &mut c);
+        }
+    }
+    apply_own_cda(g, o, &mut c);
+    // CR 611.2c, 400.7: what a resolved spell or ability gave this spell.
+    if !g.effects.is_empty() {
+        let mut locked: Vec<Active> = g.effects.iter().map(resolved_effect).filter(|e| e.applies(g, o, &c)).collect();
+        locked.sort_by_key(|e| e.timestamp);
+        for l in locked.iter().filter_map(|e| e.colors.as_ref()) {
+            c.colors = l.as_slice().into();
+        }
+        locked.iter().for_each(|e| give(e, &mut c));
+        locked.iter().flat_map(|e| &e.rules).for_each(|r| c.rule(*r));
+    }
+    c
+}
+/// CR 701.60c.
+static SUSPECT: LazyLock<Node> = LazyLock::new(|| {
+    let text = "This creature can't block.";
+    let effect = node! { type_: k::continuous, affected: node! { ref_: k::self_ }, rules: vec![k::cant_block] };
+    node! { id: k::ability, text: text, abilities: vec![node! { kind: k::static_, text: text, effect: effect }] }
+});
+/// The static abilities it was given ("… has 'This creature can't block.'"): what they do to it itself.
+fn apply_granted_statics(c: &mut Chars) -> (i32, i32) {
+    let mut pt = (0, 0);
+    let mut seen: Vec<usize> = Vec::new();
+    let mut i = 0;
+    while i < c.keywords.len() {
+        let x = c.keywords[i].clone();
+        i += 1;
+        if x.tag != k::ability || seen.contains(&x.addr()) {
+            continue;
+        }
+        seen.push(x.addr());
+        for a in x[k::abilities].nodes() {
+            let e = a[k::effect].node();
+            if a.tag != k::static_ || a.has(k::gate) || e.tag != k::continuous || e[k::affected].node().tag != k::self_ || e.has(k::condition) {
+                continue;
+            }
+            e[k::rules].atoms().for_each(|r| c.rule(r));
+            c.combat.extend(e[k::combat].opt().cloned());
+            c.keywords.extend(e[k::keywords].nodes().cloned());
+            if e[k::power].is_num() {
+                pt.0 += e[k::power].n();
+            }
+            if e[k::toughness].is_num() {
+                pt.1 += e[k::toughness].n();
+            }
+        }
+    }
+    pt
+}
+/// CR 604.3, 113.6a: a characteristic-defining ability works in every zone.
+fn apply_own_cda(g: &Game, o: &GameObject, c: &mut Chars) {
+    for a in printed_statics(face_of(g, o), k::continuous) {
+        let e = a[k::effect].node();
+        let own = e[k::affected].node().tag == k::self_;
+        if own && e.has(k::colors) && !e.has(k::condition) && o.zone != k::battlefield {
+            c.colors = Js::read(&e[k::colors]);
+        }
+        if !own || !e[k::setLayer].is(a!("7a")) {
+            continue;
+        }
+        if e.has(k::setPower) {
+            c.power = static_amount(g, &e[k::setPower], o, None);
+        }
+        if e.has(k::setToughness) {
+            c.toughness = static_amount(g, &e[k::setToughness], o, None);
+        }
+    }
+}
+/// `+1/+1`, `-0/-1`: what a counter adds.
+pub fn pt_counter(kind: Atom) -> Option<(i32, i32)> {
+    match kind {
+        a!("+1/+1") => return Some((1, 1)),
+        a!("-1/-1") => return Some((-1, -1)),
+        k::loyalty | k::charge | k::lore => return None,
+        _ => {}
+    }
+    let (p, t) = kind.s().split_once('/')?;
+    let one = |s: &str| {
+        let n: i32 = s.strip_prefix(['+', '-']).filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))?.parse().ok()?;
+        Some(if s.starts_with('-') { -n } else { n })
+    };
+    Some((one(p)?, one(t)?))
+}
+/// CR 122.1a, 613.4c.
+fn with_counters(c: &mut Chars, o: &GameObject) {
+    for (kind, n) in o.counters.iter().filter(|(_, n)| **n != 0) {
+        if let Some((p, t)) = pt_counter(kind) {
+            c.power += n * p;
+            c.toughness += n * t;
+        }
+    }
+}
+/// CR 122.1b.
+pub fn is_keyword_counter(x: Atom) -> bool {
+    matches!(
+        x,
+        k::flying
+            | k::first_strike
+            | k::double_strike
+            | k::deathtouch
+            | k::haste
+            | k::hexproof
+            | k::indestructible
+            | k::lifelink
+            | k::menace
+            | k::reach
+            | k::shadow
+            | k::trample
+            | k::vigilance
+    )
+}
+/// CR 205.3: the kind of subtypes a card type has.
+fn subtypes_of_type(t: Atom) -> Option<Atom> {
+    Some(match t {
+        k::Creature | k::Kindred => k::creature,
+        k::Land => k::land,
+        k::Artifact => k::artifact,
+        k::Enchantment => k::enchantment,
+        k::Planeswalker => k::planeswalker,
+        k::Instant | k::Sorcery => k::spell,
+        _ => return None,
+    })
+}
+
+// --- types that hold off the battlefield too (CR 604.1) ----------------------------------------------------------
+
+#[derive(Default)]
+pub struct Elsewhere {
+    creature_types: Vec<Pid>,
+    artifacts: Vec<Pid>,
+}
+fn elsewhere(g: &Game) -> &Elsewhere {
+    static NOWHERE: Elsewhere = Elsewhere { creature_types: vec![], artifacts: vec![] };
+    if !in_game(g, a!("continuous:elsewhere")) {
+        return &NOWHERE;
+    }
+    if let Some(e) = g.memo.with(|m| m.elsewhere) {
+        return e;
+    }
+    let mut out = Elsewhere::default();
+    for src in g.board() {
+        for a in printed_statics(face_of(g, src), k::continuous) {
+            let add = &a[k::effect][k::addTypes];
+            if !add[k::elsewhere].t() {
+                continue;
+            }
+            if add[k::allCreatureTypes].t() {
+                out.creature_types.push(src.controller);
+            }
+            if add[k::types].has(k::Artifact) {
+                out.artifacts.push(src.controller);
+            }
+        }
+    }
+    let kept = g.keep(out);
+    // SAFETY: in the arena.
+    g.memo.with(|m| m.elsewhere = Some(unsafe { forever(kept) }));
+    kept
+}
+fn whose(o: &GameObject) -> Pid {
+    if o.zone == k::stack { o.controller } else { o.owner }
+}
+fn artifact_elsewhere(g: &Game, o: &GameObject, types: &Words) -> bool {
+    !types.has(k::Land) && types.iter().any(|t| matches!(*t, k::Creature | k::Enchantment | k::Planeswalker | k::Battle)) && elsewhere(g).artifacts.contains(&whose(o))
+}
+fn more_types_elsewhere(g: &Game, o: &GameObject, c: &mut Chars) {
+    if !c.types.has(k::Artifact) && artifact_elsewhere(g, o, &c.types) {
+        c.types = c.types.plus([k::Artifact]);
+    }
+    if c.types.has(k::Creature) && elsewhere(g).creature_types.contains(&whose(o)) {
+        c.subtypes = c.subtypes.plus(creature_types().iter().copied());
+    }
+}
+
+// --- abilities ------------------------------------------------------------------------------------------------------
+
+/// Abilities at work, each with the object it is on.
+pub type Working<'a> = &'a [(&'a GameObject, &'a Node)];
+type Shelf = Table<Atom, Vec<(&'static GameObject, &'static Node)>>;
+/// The static and triggered abilities of what is on the battlefield (and of emblems), by kind.
+#[derive(Default)]
+pub struct Board {
+    statics: Shelf,
+    triggers: Shelf,
+    gated: Vec<(bool, Atom)>,
+}
+pub fn printed_statics(face: &FaceDef, kind: Atom) -> &[Node] {
+    face.index().statics.get(kind).map_or(&[], |l| l)
+}
+pub fn printed_triggers(face: &FaceDef, on: Atom) -> &[Node] {
+    face.index().triggers.get(on).map_or(&[], |l| l)
+}
+pub fn has_printed_trigger(face: &FaceDef) -> bool {
+    !face.index().triggers.is_empty()
+}
+/// The static abilities at work whose effect is of this kind.
+pub fn statics_of(g: &Game, kind: Atom) -> Working<'_> {
+    if !in_game(g, kind) {
+        return &[];
+    }
+    working(g, false, kind)
+}
+/// The triggered abilities at work that trigger on this.
+pub fn triggers_of(g: &Game, on: Atom) -> Working<'_> {
+    if !in_game(g, when_kind(on)) {
+        return &[];
+    }
+    working(g, true, on)
+}
+/// `when:dies` for `dies`.
+pub fn when_kind(on: Atom) -> Atom {
+    static WHEN: LazyLock<std::sync::RwLock<Table<Atom, Atom>>> = LazyLock::new(d);
+    if let Some(x) = WHEN.read().unwrap().get(&on) {
+        return *x;
+    }
+    let x = f!("when:{on}");
+    WHEN.write().unwrap().insert(on, x);
+    x
+}
+fn working(g: &Game, triggers: bool, kind: Atom) -> Working<'_> {
+    let b = board_of(g);
+    let Some(l) = (if triggers { &b.triggers } else { &b.statics }).get(&kind) else { return &[] };
+    if !b.gated.contains(&(triggers, kind)) {
+        return l;
+    }
+    let open: Vec<_> = l.iter().filter(|(o, a)| gate_open(g, o, a)).copied().collect();
+    g.keep(open)
+}
+fn board_of(g: &Game) -> &Board {
+    if let Some(b) = g.memo.with(|m| m.board) {
+        return b;
+    }
+    let mut out = Board::default();
+    for source in ability_sources(g) {
+        let ix = face_of(g, source).index();
+        if (ix.statics.is_empty() && ix.triggers.is_empty()) || (source.zone == k::battlefield && lost_abilities(g).contains(&source.id)) {
+            continue;
+        }
+        for (triggers, from, to) in [(false, &ix.statics, &mut out.statics), (true, &ix.triggers, &mut out.triggers)] {
+            for (kind, list) in from.iter() {
+                let all = to.entry(kind).or_default();
+                for a in list {
+                    if a.has(k::gate) {
+                        out.gated.note((triggers, kind));
+                    }
+                    // SAFETY: both last until the game changes, and the board is gone then.
+                    all.push(unsafe { (forever(source), forever(a)) });
+                }
+            }
+        }
+    }
+    let kept = g.keep(out);
+    // SAFETY: in the arena.
+    g.memo.with(|m| m.board = Some(unsafe { forever(kept) }));
+    kept
+}
+/// CR 716.2a, 711.2a: an ability that comes at a level.
+pub fn gate_open(g: &Game, o: &GameObject, a: &Node) -> bool {
+    let Some(gate) = a[k::gate].opt() else { return true };
+    if gate.tag == k::class_level {
+        return o.class_level.unwrap_or(1) >= gate[k::min].n_or(1);
+    }
+    eval_condition(gate, &Cx::of(g, o))
+}
+/// Its own abilities: those printed on it (or on what it copies), unless it lost them.
+pub fn object_abilities<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
+    if o.zone == k::battlefield && lost_abilities(g).contains(&o.id) {
+        return &[];
+    }
+    let ix = face_of(g, o).index();
+    if ix.gated { g.keep(ix.all.iter().filter(|a| gate_open(g, o, a)).cloned().collect::<Vec<_>>()) } else { &ix.all }
+}
+/// All its abilities, those it was given among them.
+pub fn abilities_of<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
+    let face = face_of(g, o);
+    if as_printed(g, o) {
+        return &face.index().all;
+    }
+    let mut out: Vec<Node> =
+        if o.zone == k::battlefield && lost_abilities(g).contains(&o.id) { vec![] } else { face.abilities.iter().filter(|a| gate_open(g, o, a)).cloned().collect() };
+    out.extend(keyword_abilities(&chars(g, o).keywords).cloned());
+    g.keep(out)
+}
+/// CR 702: what its keywords stand for.
+pub fn keyword_abilities(keywords: &[Node]) -> impl Iterator<Item = &Node> {
+    keywords.iter().flat_map(|x| x[k::abilities].nodes())
+}
+/// Nothing gives it abilities or takes them away.
+pub fn as_printed(g: &Game, o: &GameObject) -> bool {
+    let ix = face_of(g, o).index();
+    if ix.gated || o.zone == k::stack {
+        return false;
+    }
+    let same = |x: &Option<Chars>| x.as_ref().is_some_and(|x| std::ptr::eq(x, chars(g, o)));
+    if o.zone == k::battlefield { same(&ix.plain) && !lost_abilities(g).contains(&o.id) } else { same(&ix.away) }
+}
+/// Its activated abilities that work where it is and that the engine runs (mana abilities are asked for apart).
+pub fn usable_abilities<'a>(g: &'a Game, o: &'a GameObject, runs: impl Fn(&Node) -> bool) -> &'a [Node] {
+    let pick = |all: &[Node]| {
+        all.iter().filter(|a| a.tag == k::activated && !a.has(k::mana) && a[k::zone].word().unwrap_or(k::battlefield) == o.zone && runs(a)).cloned().collect::<Vec<_>>()
+    };
+    if !as_printed(g, o) {
+        return g.keep(pick(abilities_of(g, o)));
+    }
+    let ix = face_of(g, o).index();
+    ix.usable[zone_at(o.zone)].get_or_init(|| pick(&ix.all))
+}
+
+// --- losing abilities (CR 613.1f) -------------------------------------------------------------------------------------
+
+/// Which permanents have lost the abilities printed on them; `retyped`: because a land's type was set (CR 305.7).
+#[derive(Default)]
+pub struct Lost {
+    pub ids: Vec<Oid>,
+    pub retyped: Vec<Oid>,
+}
+pub fn lost_abilities(g: &Game) -> &[Oid] {
+    &lost_sets(g).ids
+}
+fn removes_abilities(e: &Node) -> bool {
+    e.has(k::loseAbilities) || e.has(k::landTypes)
+}
+fn lost_sets(g: &Game) -> &Lost {
+    static NOTHING: Lost = Lost { ids: vec![], retyped: vec![] };
+    if let Some(l) = g.memo.with(|m| m.lost) {
+        return l;
+    }
+    let locked = |e: &ContinuousEffect| e.lose_abilities || e.land_types.is_some();
+    let may = g.effects.iter().any(|e| locked(e)) || in_game(g, a!("continuous:loses"));
+    let kept = if may { g.keep(lost_now(g, &locked)) } else { &NOTHING };
+    // SAFETY: in the arena, or static.
+    g.memo.with(|m| m.lost = Some(unsafe { forever(kept) }));
+    kept
+}
+fn lost_now(g: &Game, locked: &dyn Fn(&ContinuousEffect) -> bool) -> Lost {
+    let mut out = Lost::default();
+    fn mark(out: &mut Lost, id: Oid, all: bool) {
+        out.ids.note(id);
+        if !all {
+            out.retyped.note(id);
+        }
+    }
+    for e in g.effects.iter().filter(|e| locked(e)) {
+        for r in e.objects.iter().filter(|r| g.at(**r).is_some()) {
+            mark(&mut out, r.id, e.lose_abilities);
+        }
+    }
+    let printed = |o: &'_ GameObject| printed_statics(face_of(g, g.o(o.id)), k::continuous);
+    // CR 613.1d: types are settled before abilities are lost.
+    let adders: Vec<(&GameObject, &Node)> = ability_sources(g)
+        .flat_map(|s| printed(s).iter().map(move |a| (s, a)))
+        .filter(|(_, a)| !a.has(k::gate) && !a[k::effect][k::addTypes][k::types].l().is_empty() && a[k::effect][k::condition].none())
+        .map(|(s, a)| (s, a[k::effect].node()))
+        .collect();
+    let mut kept: Map<Oid, Chars> = Map::default();
+    for source in ability_sources(g) {
+        if out.ids.contains(&source.id) {
+            continue;
+        }
+        for a in printed(source) {
+            let e = a[k::effect].node();
+            if a.has(k::gate) || !removes_abilities(e) || e.has(k::condition) {
+                continue;
+            }
+            for o in g.board() {
+                if !kept.has(o.id) {
+                    kept.set(o.id, typed(g, o, &adders));
+                }
+                if affected_by(g, e[k::affected].node(), source, o, &kept[o.id]) {
+                    mark(&mut out, o.id, e[k::loseAbilities].t());
+                }
+            }
+        }
+    }
+    out
+}
+/// What a permanent is as far as types go, before anything is lost.
+fn typed(g: &Game, o: &GameObject, adders: &[(&GameObject, &Node)]) -> Chars {
+    let mut c = face_of(g, o).printed();
+    let mut more: Vec<Atom> = Vec::new();
+    for e in g.effects.iter() {
+        if let Some(t) = e.types.as_ref().filter(|t| !t.is_empty()) {
+            if e.objects.iter().any(|r| r.id == o.id && r.zcc == o.zcc) {
+                more.extend(t);
+            }
+        }
+    }
+    for (source, e) in adders {
+        if affected_by(g, e[k::affected].node(), source, o, &c) {
+            more.extend(e[k::addTypes][k::types].atoms());
+        }
+    }
+    if more.iter().any(|x| !c.types.has(*x)) {
+        c.types = c.types.plus(more);
+    }
+    c
+}
+
+// --- borrowed abilities (CR 602.1) --------------------------------------------------------------------------------------
+
+/// An object's activated abilities, for something that has them too.
+pub fn lent_abilities(g: &Game, o: &GameObject, except: Atom) -> Vec<Node> {
+    let c = chars(g, o);
+    // CR 305.6: a basic land type brings its mana ability.
+    let intrinsic: Vec<Node> = if c.types.has(k::Land) { c.subtypes.iter().filter_map(|s| basic_land_mana(*s)).map(intrinsic_mana_ability).collect() } else { vec![] };
+    // CR 604.1: off the battlefield, only what is printed on it.
+    let own = if o.zone == k::battlefield { abilities_of(g, o) } else { &face_of(g, o).index().all };
+    intrinsic
+        .iter()
+        .chain(own)
+        .filter(|a| {
+            a.tag == k::activated
+                && a[k::zone].word().is_none_or(|z| z == k::battlefield)
+                && !(except == k::mana && a.has(k::mana))
+                && !(except == k::loyalty && a[k::cost].get(k::loyalty).some())
+        })
+        .map(|a| node! { id: k::ability, text: &a[k::text], abilities: vec![a.clone()] })
+        .collect()
+}
+/// The abilities these objects lend: one that says the same as another comes once, unless it counts its uses.
+pub fn lent_by<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, except: Atom) -> Vec<Node> {
+    let mut had: Vec<Node> = Vec::new();
+    let mut out = Vec::new();
+    for x in objects.into_iter().flat_map(|o| lent_abilities(g, o, except)) {
+        let a = x[k::abilities].l()[0].node();
+        if !(a.has(k::oncePerTurn) || a[k::maxPerTurn].t() || a.has(k::oncePerGame)) {
+            if had.contains(a) {
+                continue;
+            }
+            had.push(a.clone());
+        }
+        out.push(x);
+    }
+    out
+}
+fn borrowed(g: &Game, of: &Node, except: Atom, source: &GameObject) -> Vec<Node> {
+    let key = (source.id, of.addr());
+    let (cut, cuts) = g.memo.with(|m| {
+        let cut = m.borrowing.contains(&key);
+        m.cuts += cut as u32;
+        (cut, m.cuts)
+    });
+    if cut || of.tag != k::all {
+        return vec![];
+    }
+    let ask = (k::abilitiesOf, source.id.0 ^ (of.addr() as u32).rotate_left(7));
+    if let Some(v) = g.memo.with(|m| m.answers.get(&ask).copied()) {
+        return v.downcast_ref::<Vec<Node>>().unwrap().clone();
+    }
+    g.memo.with(|m| m.borrowing.push(key));
+    let f = of[k::filter].node();
+    let filter = if f[k::differentNameAs].node().tag == k::self_ { f.with(k::differentName, name_of(g, source)) } else { f.clone() };
+    let ids: Vec<Oid> = match f[k::zone].a() {
+        k::graveyard => g.order.iter().flat_map(|p| zone_list(g, k::graveyard, *p)).copied().collect(),
+        k::exile => g.zones.exile.clone(),
+        _ => g.zones.battlefield.clone(),
+    };
+    let fx = Fx::new(source.controller, Some(source));
+    let lenders: Vec<&GameObject> = ids.iter().map(|id| g.o(*id)).filter(|o| o.phased_out.is_none() && matches_filter(g, o, &filter, &fx, None)).collect();
+    let out = lent_by(g, lenders, except);
+    let whole = g.memo.with(|m| {
+        let whole = cuts == m.cuts || m.borrowing.len() == 1;
+        m.borrowing.pop();
+        whole
+    });
+    if whole {
+        let kept = g.keep(out.clone());
+        // SAFETY: in the arena.
+        g.memo.with(|m| m.answers.insert(ask, unsafe { forever(kept) } as _));
+    }
+    out
+}
+
+// --- questions about what an object is ------------------------------------------------------------------------------------
+
+/// Does nothing in this game change types?
+pub fn types_settled(g: &Game) -> bool {
+    if let Some(v) = g.memo.with(|m| m.settled) {
+        return v;
+    }
+    let v = !in_game(g, a!("continuous:types")) && !in_game(g, a!("keyword:reconfigure")) && !g.effects.iter().any(|e| e.types.is_some());
+    g.memo.with(|m| m.settled = Some(v));
+    v
+}
+/// CR 613.1d.
+pub fn has_type(g: &Game, o: &GameObject, t: Atom) -> bool {
+    if o.zone != k::battlefield || types_settled(g) {
+        let types = &face_of(g, o).types;
+        return types.has(t) || (o.zone != k::battlefield && t == k::Artifact && artifact_elsewhere(g, o, types));
+    }
+    chars(g, o).types.has(t)
+}
+pub fn is_creature(g: &Game, o: &GameObject) -> bool {
+    has_type(g, o, k::Creature)
+}
+pub fn has_keyword(g: &Game, o: &GameObject, id: Atom) -> bool {
+    chars(g, o).has_keyword(id)
+}
+pub fn has_rule(g: &Game, o: &GameObject, rule: Atom) -> bool {
+    chars(g, o).rules.contains(&rule)
+}
+pub fn power(g: &Game, o: &GameObject) -> i32 {
+    chars(g, o).power
+}
+pub fn toughness(g: &Game, o: &GameObject) -> i32 {
+    chars(g, o).toughness
+}
+/// CR 110.4a.
+pub const PERMANENT_TYPES: [Atom; 6] = [k::Artifact, k::Battle, k::Creature, k::Enchantment, k::Land, k::Planeswalker];
+pub fn is_permanent_card(face: &FaceDef) -> bool {
+    face.types.iter().any(|t| PERMANENT_TYPES.contains(t))
+}
+/// CR 205.3m: its creature types; every one there is, with changeling.
+pub fn creature_types_of(c: &Chars) -> std::borrow::Cow<'_, [Atom]> {
+    if c.has_keyword(k::changeling) { creature_types().to_vec().into() } else { c.subtypes.iter().copied().filter(|s| is_creature_type(*s)).collect::<Vec<_>>().into() }
+}
+pub fn shares_creature_type(a: &Chars, b: &Chars) -> bool {
+    let theirs = creature_types_of(b);
+    creature_types_of(a).iter().any(|t| theirs.contains(t))
+}
+pub(crate) fn shares_type_with_commander(g: &Game, c: &Chars, player: Pid) -> bool {
+    let mine = creature_types_of(c);
+    !mine.is_empty() && g.objects.values().any(|o| o.commander && o.owner == player && !o.spell_copy && creature_types_of(chars(g, o)).iter().any(|t| mine.contains(t)))
+}
+pub fn is_basic_land(g: &Game, o: &GameObject) -> bool {
+    let c = chars(g, o);
+    c.supertypes.has(k::Basic) && c.types.has(k::Land)
+}
+/// CR 700.9: it has a counter, is equipped, or is enchanted by an Aura its controller controls.
+pub fn is_modified(g: &Game, o: &GameObject) -> bool {
+    if o.counters.values().any(|n| *n > 0) {
+        return true;
+    }
+    o.zone == k::battlefield
+        && attached_here(g, o).any(|a| {
+            let sub = &face_of(g, a).subtypes;
+            sub.has(k::Equipment) || (sub.has(k::Aura) && a.controller == o.controller)
+        })
+}
+/// What is attached to it.
+pub fn attached_here<'a>(g: &'a Game, o: &'a GameObject) -> impl Iterator<Item = &'a GameObject> {
+    g.board().filter(|a| a.attached_to.is_some_and(|r| r.id == o.id && r.zcc == o.zcc))
+}
+pub fn colors_among(g: &Game, controller: Pid, filter: &Node, source: Option<&GameObject>) -> Vec<Atom> {
+    let yard = filter[k::zone].is(k::graveyard);
+    let ids: Vec<Oid> = if !yard {
+        g.zones.battlefield.clone()
+    } else if filter[k::owner].is(k::you) {
+        zone_list(g, k::graveyard, controller).to_vec()
+    } else {
+        g.order.iter().flat_map(|p| zone_list(g, k::graveyard, *p)).copied().collect()
+    };
+    let fx = Fx { any_zone: yard, ..Fx::new(controller, source) };
+    let mut out: Vec<Atom> = Vec::new();
+    for o in ids.iter().map(|id| g.o(*id)).filter(|o| matches_filter(g, o, filter, &fx, None)) {
+        chars(g, o).colors.iter().for_each(|c| out.note(*c));
+    }
+    COLORS.into_iter().filter(|c| out.contains(c)).collect()
+}
+/// CR 611.2c: a keyword given to it where it is no permanent (a card in hand with flash).
+pub fn granted_keyword_off(g: &Game, o: &GameObject, id: Atom) -> Option<Node> {
+    for e in g.effects.iter() {
+        if let Some(x) = e.keywords.iter().find(|x| x.tag == id) {
+            if e.objects.iter().any(|r| r.id == o.id && r.zcc == o.zcc) {
+                return Some(x.clone());
+            }
+        }
+    }
+    if !in_game(g, a!("continuous:keywords")) {
+        return None;
+    }
+    statics_of(g, k::continuous).iter().find_map(|(src, a)| {
+        let e = a[k::effect].node();
+        if src.zone != k::battlefield || e.has(k::condition) || e[k::affected].node().tag != k::all {
+            return None;
+        }
+        let x = e[k::keywords].nodes().find(|x| x.tag == id)?;
+        matches_filter(g, o, e[k::affected][k::filter].node(), &Fx::new(src.controller, Some(src)), None).then(|| x.clone())
+    })
+}
+/// CR 702.29f, 702.49d: "cycling" is also plainscycling; "ninjutsu" also commander ninjutsu.
+pub fn ability_of_keyword(text: Atom, keyword: Atom) -> bool {
+    let t = text.s().to_lowercase();
+    let ends = |t: &str, w: &str| t.strip_prefix(w).is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'));
+    match keyword {
+        k::cycling => {
+            let head: &str = &t[..t.find(|c: char| !(c.is_ascii_lowercase() || c == ' ' || c == '-')).unwrap_or(t.len())];
+            head.match_indices("cycling").any(|(i, _)| ends(&t[i..], "cycling"))
+        }
+        k::ninjutsu => ends(&t, "ninjutsu") || ends(&t, "commander ninjutsu"),
+        _ => t.strip_prefix(keyword.s()).is_some_and(|r| !r.starts_with(|c: char| c.is_ascii_lowercase())),
+    }
+}
+/// CR 608.2h: what is remembered of an object that is about to be something else.
+pub fn lki_stats(g: &Game, o: &GameObject) -> LkiStats {
+    let c = chars(g, o);
+    LkiStats {
+        power: c.power,
+        toughness: c.toughness,
+        mana_value: mana_value_of(g, o),
+        types: c.types.to_vec(),
+        subtypes: c.subtypes.to_vec(),
+        supertypes: c.supertypes.to_vec(),
+        colors: c.colors.to_vec(),
+        token: o.token,
+        creature_types: if c.types.has(k::Creature) || c.has_keyword(k::changeling) { creature_types_of(c).to_vec() } else { vec![] },
+    }
+}
+
+// --- mana abilities ------------------------------------------------------------------------------------------------------
+
+/// CR 305.6.
+pub fn basic_land_mana(subtype: Atom) -> Option<Atom> {
+    Some(match subtype {
+        k::Plains => k::W,
+        k::Island => k::U,
+        k::Swamp => k::B,
+        k::Mountain => k::R,
+        k::Forest => k::G,
+        _ => return None,
+    })
+}
+fn intrinsic_mana_ability(color: Atom) -> Node {
+    static MADE: LazyLock<Vec<Node>> = LazyLock::new(|| {
+        COLORS
+            .iter()
+            .map(|c| {
+                node! {
+                    kind: k::activated, text: f!("{{T}}: Add {{{c}}}."), cost: node! { tap: true },
+                    effects: vec![node! { type_: k::add_mana, options: vec![vec![*c]] }], mana: true,
+                }
+            })
+            .collect()
+    });
+    MADE[color_at(color).unwrap()].clone()
+}
+/// Its mana abilities that work where it is (CR 605.1a).
+pub fn mana_abilities<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
+    if as_printed(g, o) && face_of(g, o).index().statics.get(k::mana_ability_cost).is_none() {
+        let ix = face_of(g, o).index();
+        return ix.mana[zone_at(o.zone)].get_or_init(|| mana_abilities_now(g, o));
+    }
+    if g.get(o.id).is_some_and(|x| std::ptr::eq(x, o)) { g.once(k::mana, o.id.0, || mana_abilities_now(g, o)) } else { g.keep(mana_abilities_now(g, o)) }
+}
+fn mana_abilities_now(g: &Game, o: &GameObject) -> Vec<Node> {
+    let on_board = o.zone == k::battlefield;
+    // CR 602.5: "its activated abilities can't be activated".
+    if on_board && any_cant_activate(g) && has_rule(g, o, k::cant_activate) {
+        return vec![];
+    }
+    let face = face_of(g, o);
+    let mut out = Vec::new();
+    // CR 613.1f, 305.7: a land whose type was set has only the mana ability of its new type.
+    let lost = lost_sets(g);
+    let gone = on_board && lost.ids.contains(&o.id);
+    let retyped = on_board && lost.retyped.contains(&o.id);
+    let adds = on_board && any_adds_land_types(g);
+    let land_now = face.types.has(k::Land) || (adds && chars(g, o).types.has(k::Land));
+    if on_board && (retyped || (!gone && land_now)) {
+        // CR 305.6.
+        let subs = if retyped || adds { &chars(g, o).subtypes } else { &face.subtypes };
+        out.extend(subs.iter().filter_map(|s| basic_land_mana(*s)).map(intrinsic_mana_ability));
+    }
+    if !gone {
+        // CR 113.6.
+        let here = |a: &&Node| a.tag == k::activated && a.has(k::mana) && a[k::zone].word().unwrap_or(k::battlefield) == o.zone && gate_open(g, o, a);
+        out.extend(face.abilities.iter().filter(here).cloned());
+    }
+    if on_board && any_granted_mana(g) {
+        out.extend(keyword_abilities(&chars(g, o).keywords).filter(|a| a.tag == k::activated && a.has(k::mana)).cloned());
+    }
+    // CR 601.2f: "costs 1 life more to activate".
+    let dearer: &[Node] = if on_board && !gone { printed_statics(face, k::mana_ability_cost) } else { &[] };
+    if !dearer.is_empty() {
+        for a in &mut out {
+            let mut other = a[k::cost][k::other].to_nodes();
+            other.extend(dearer.iter().map(|s| node! { type_: k::pay_life, amount: s[k::effect][k::life].n() }));
+            *a = a.with(k::cost, a[k::cost].node().with(k::other, other));
+        }
+    }
+    out
+}
+/// A yes-or-no question about the whole board, asked once until something changes.
+fn flag(g: &Game, i: usize, f: impl FnOnce() -> bool) -> bool {
+    if let Some(v) = g.memo.with(|m| m.flags[i]) {
+        return v;
+    }
+    let v = f();
+    g.memo.with(|m| m.flags[i] = Some(v));
+    v
+}
+fn any_adds_land_types(g: &Game) -> bool {
+    if g.effects.is_empty() && !in_game(g, a!("continuous:land types")) {
+        return false;
+    }
+    flag(g, 0, || {
+        g.effects.iter().any(|e| e.retain_types == Some(true) && e.subtypes.iter().flatten().any(|s| BASIC_TYPES.contains(s)))
+            || statics_of(g, k::continuous).iter().any(|(o, a)| {
+                let add = &a[k::effect][k::addTypes];
+                add[k::subtypes].atoms().any(|s| BASIC_TYPES.contains(&s)) || (add[k::chosenType].t() && o.chosen.as_ref().is_some_and(|c| c.land_type.is_some()))
+            })
+    })
+}
+pub fn any_cant_activate(g: &Game) -> bool {
+    if g.effects.is_empty() && !in_game(g, a!("continuous:cant_activate")) {
+        return false;
+    }
+    flag(g, 1, || g.effects.iter().any(|e| e.rules.contains(&k::cant_activate)) || statics_of(g, k::continuous).iter().any(|(_, a)| a[k::effect][k::rules].has(k::cant_activate)))
+}
+pub fn any_mana_triggers(g: &Game) -> bool {
+    flag(g, 2, || g.mana_triggers.iter().any(|f| f.turn == g.turn) || triggers_of(g, k::tapped_for_mana).iter().any(|(o, _)| o.zone == k::battlefield))
+}
+fn any_granted_mana(g: &Game) -> bool {
+    if g.effects.is_empty() && !in_game(g, a!("continuous:mana")) {
+        return false;
+    }
+    flag(g, 3, || {
+        g.effects.iter().any(|e| grants_mana(&e.keywords))
+            || statics_of(g, k::continuous).iter().any(|(_, a)| {
+                let e = a[k::effect].node();
+                grants_mana(e[k::keywords].nodes()) || (e.has(k::abilitiesOf) && !e[k::except].is(k::mana))
+            })
+    })
+}
+/// CR 302.6, 702.10c: summoning sickness keeps a creature from {T} and {Q} abilities.
+pub fn can_use_tap_abilities(g: &Game, o: &GameObject) -> bool {
+    !o.sick || !is_creature(g, o) || has_keyword(g, o, k::haste)
+}
+pub fn can_activate_tap_abilities(g: &Game, o: &GameObject) -> bool {
+    can_use_tap_abilities(g, o)
+        || statics_of(g, k::player_rule).iter().any(|(src, a)| {
+            let e = a[k::effect].node();
+            e[k::rule].is(k::abilities_haste) && src.controller == o.controller && src.zone == k::battlefield && static_condition_holds(g, e, src)
+        })
+}
+/// CR 106.12b: "produces twice as much of that mana instead", of any permanent and of a basic land.
+pub fn mana_multipliers(g: &Game, player: Pid) -> (i32, i32) {
+    let mut out = (1, 1);
+    for (s, a) in statics_of(g, k::mana_multiplier) {
+        if s.zone == k::battlefield && s.controller == player {
+            let e = a[k::effect].node();
+            *(if e[k::basicLand].t() { &mut out.1 } else { &mut out.0 }) *= e[k::factor].n_or(1).max(1);
+        }
+    }
+    out
+}
+pub fn mana_multiplier(g: &Game, player: Pid, tapped: &GameObject) -> i32 {
+    let (any, basic) = mana_multipliers(g, player);
+    if basic == 1 || !is_basic_land(g, tapped) { any } else { any * basic }
+}
+
+// --- protection and hexproof from a quality (CR 702.16, 702.11d) ----------------------------------------------------------------
+
+pub struct Bind {
+    pub you: Pid,
+    pub granted_by: Option<Oid>,
+    pub color: Option<Atom>,
+    pub creature_type: Option<Atom>,
+    pub card_type: Option<Atom>,
+    pub chosen_card_type: Option<Atom>,
+}
+/// CR 702.16a: a keyword that names a choice ("from the chosen color") says what was chosen from when it is given.
+pub fn bind_quality_keywords(keywords: Vec<Node>, bind: &Bind) -> Vec<Node> {
+    let by_you = |x: &Node| x.tag == k::untargetable_by_opponents || (x.tag == k::untargetable && x[k::opponents].t());
+    let quality = |x: &Node| (x.tag == k::protection || x.tag == k::hexproof_from) && x[k::text].t();
+    if !keywords.iter().any(|x| quality(x) || by_you(x)) {
+        return keywords;
+    }
+    let one = |x: Node| -> Option<Node> {
+        if by_you(&x) {
+            return Some(x.with(k::you, bind.you));
+        }
+        if !quality(&x) {
+            return Some(x);
+        }
+        let mut parts: Vec<Atom> = Vec::new();
+        for q in split_qualities(x[k::text].a()) {
+            parts.push(match read_quality(*q) {
+                Some(Quality::ChosenColor | Quality::Choice { .. }) => {
+                    let c = bind.color?;
+                    if c == k::colorless || c == k::artifacts { c } else { color_name(c).unwrap_or(*q) }
+                }
+                Some(Quality::TypeChoice) => bind.card_type?,
+                Some(Quality::ChosenCardType) => bind.chosen_card_type.and_then(qualities::card_type_plural)?,
+                Some(Quality::Objects(m)) if m.chosen_type => Atom::new(&format!("{} creatures", bind.creature_type?).to_lowercase()),
+                _ => *q,
+            });
+        }
+        let text = parts.iter().map(|p| p.s()).collect::<Vec<_>>().join(" and from ");
+        let x = x.with(k::text, text.as_str()).with(k::you, bind.you);
+        Some(match bind.granted_by {
+            Some(by) => x.with(k::grantedBy, by),
+            None => x,
+        })
+    };
+    keywords.into_iter().filter_map(one).collect()
+}
+/// CR 702.16g: what it has protection from.
+pub fn protection_qualities(g: &Game, o: &GameObject) -> Vec<Atom> {
+    chars(g, o).keywords.iter().filter(|x| x.tag == k::protection && x[k::text].t()).flat_map(|x| split_qualities(x[k::text].a())).copied().collect()
+}
+/// CR 702.16a: is the source of this quality?
+pub fn source_has_quality(g: &Game, holder: &GameObject, source: &GameObject, q: Atom, you: Pid, by_ability: bool) -> bool {
+    use std::cmp::Ordering::*;
+    let Some(r) = read_quality(q) else { return false };
+    let c = chars(g, source);
+    let chosen = holder.chosen.as_ref();
+    let yours = || g.board().filter(|o| o.controller == you);
+    match r {
+        Quality::Everything => true,
+        Quality::Color(x) => c.colors.has(*x),
+        Quality::Colored => !c.colors.is_empty(),
+        Quality::Multicolored => c.colors.len() > 1,
+        Quality::Monocolored => c.colors.len() == 1,
+        Quality::Colorless => c.colors.is_empty(),
+        Quality::ChosenColor => chosen.and_then(|x| x.color).is_some_and(|x| c.colors.has(x)),
+        Quality::Choice { .. } | Quality::TypeChoice => false,
+        Quality::ManaValue { n, cmp } => {
+            let at = mana_value_of(g, source).cmp(n);
+            at == Equal || at == *cmp
+        }
+        Quality::Opponents => source.controller != you,
+        Quality::Abilities => by_ability,
+        // CR 702.16k.
+        Quality::ChosenPlayer => chosen.and_then(|x| x.player).is_some_and(|p| source.controller == p),
+        Quality::ChosenCardType => chosen.and_then(|x| x.card_type).is_some_and(|t| c.types.has(t)),
+        Quality::ChosenName => {
+            // CR 708.2: a face-down spell or permanent has no name.
+            let Some(n) = chosen.and_then(|x| x.card_name) else { return false };
+            if source.face_down.is_some() && (source.zone == k::battlefield || source.zone == k::stack) {
+                return false;
+            }
+            if c.name != face_of(g, source).name { c.name == n } else { g.card(source.card).is_some_and(|d| d.name == n || d.faces.iter().any(|f| f.name == n)) }
+        }
+        Quality::ItsColors => chars(g, holder).colors.iter().any(|x| c.colors.has(*x)),
+        Quality::ColorsAmongYours => yours().any(|o| chars(g, o).colors.iter().any(|x| c.colors.has(*x))),
+        Quality::ManaValuesAmongYours(t) => {
+            let mv = mana_value_of(g, source);
+            yours().any(|o| (!t.some() || chars(g, o).types.has(*t)) && mana_value_of(g, o) == mv)
+        }
+        Quality::OutsideIdentity => {
+            // CR 903.4.
+            let mut commanders = g.objects.values().filter(|o| o.commander && o.owner == you).peekable();
+            if commanders.peek().is_none() {
+                return false;
+            }
+            let identity: Vec<Atom> = commanders.filter_map(|o| g.card(o.card)).flat_map(|d| d.color_identity.iter().copied()).collect();
+            c.colors.iter().any(|x| !identity.contains(x))
+        }
+        Quality::Objects(m) => {
+            let creature = |x: Atom| c.subtypes.has(x) || (c.has_keyword(k::changeling) && is_creature_type(x));
+            m.types.iter().all(|t| c.types.has(*t))
+                && m.subtype.is_none_or(creature)
+                && !m.not_subtype.is_some_and(creature)
+                && (!m.chosen_type || chosen.and_then(|x| x.creature_type).is_some_and(creature))
+                && m.supertype.is_none_or(|t| c.supertypes.has(t))
+                && m.color.is_none_or(|x| c.colors.has(x))
+                && (!m.colored || !c.colors.is_empty())
+                && !(m.opponents && source.controller == you)
+                && (!m.spell || source.zone == k::stack)
+                && m.counter.is_none_or(|x| source.zone == k::battlefield && source.counters.n(x) > 0)
+                && (!m.ring_bearer || is_ring_bearer(source))
+        }
+    }
+}
+fn has_quality_keyword(g: &Game, o: &GameObject, id: Atom, source: &GameObject, keep: impl Fn(&Node) -> bool, by_ability: bool) -> bool {
+    chars(g, o).keywords.iter().any(|x| {
+        x.tag == id
+            && x[k::text].t()
+            && !keep(x)
+            && split_qualities(x[k::text].a()).iter().any(|q| source_has_quality(g, o, source, *q, x[k::you].word().unwrap_or(o.controller), by_ability))
+    })
+}
+/// CR 702.16a, 702.16j.
+pub fn has_protection_from(g: &Game, o: &GameObject, source: &GameObject) -> bool {
+    has_quality_keyword(g, o, k::protection, source, |_| false, false)
+}
+/// CR 702.16c–d: may it stay attached? (Some protection says it doesn't remove Auras.)
+pub fn protected_from_attachment(g: &Game, o: &GameObject, attachment: &GameObject) -> bool {
+    let aura = face_of(g, attachment).subtypes.has(k::Aura);
+    let keep = |x: &Node| aura && (x[k::keeps].is(k::auras) || (x[k::keeps].is(k::source) && x[k::grantedBy].word().map(Oid::from) == Some(attachment.id)));
+    has_quality_keyword(g, o, k::protection, attachment, keep, false)
+}
+/// CR 702.11d.
+pub fn has_hexproof_from(g: &Game, o: &GameObject, source: &GameObject, by_ability: bool) -> bool {
+    has_quality_keyword(g, o, k::hexproof_from, source, |_| false, by_ability)
+}

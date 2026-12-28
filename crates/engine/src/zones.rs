@@ -1,0 +1,359 @@
+//! Objects, their faces and names, and the zones they are in (CR 400).
+
+use crate::*;
+use std::sync::{LazyLock, Mutex};
+
+// --- faces ----------------------------------------------------------------------------------------
+
+/// The face an object shows: what is printed on it, or on what it copies, in the form it has now.
+pub fn face_of<'a>(g: &'a Game, o: &GameObject) -> &'a FaceDef {
+    match &o.text_box {
+        None => own_face(g, o),
+        Some(b) => with_text(g, own_face_arc(g, o), *b),
+    }
+}
+/// The empty text box (a card without rules text).
+static EMPTY_BOX: LazyLock<Arc<FaceDef>> = LazyLock::new(d);
+type Rewritten = Table<(usize, usize), (Arc<FaceDef>, Arc<FaceDef>, &'static FaceDef)>;
+static REWRITTEN: LazyLock<Mutex<Rewritten>> = LazyLock::new(d);
+/// CR 613.1c: the same card with another text box (from another card's face, or empty).
+fn with_text<'a>(g: &'a Game, face: &'a Arc<FaceDef>, text: Option<CardFace>) -> &'a FaceDef {
+    let text = text.and_then(|b| g.card(b.card)?.faces.get(b.face as usize)).unwrap_or(&EMPTY_BOX);
+    // The two faces are kept with what was made of them, so their places in memory stay theirs.
+    REWRITTEN
+        .lock()
+        .unwrap()
+        .entry((Arc::as_ptr(face) as usize, Arc::as_ptr(text) as usize))
+        .or_insert_with(|| {
+            let made = face.changed(|f| {
+                f.oracle = text.oracle;
+                f.abilities = text.abilities.clone();
+                f.keywords = text.keywords.clone();
+                f.unparsed = text.unparsed.clone();
+                f.manual_keywords = text.manual_keywords.clone();
+            });
+            (face.clone(), text.clone(), Box::leak(Box::new(made)))
+        })
+        .2
+}
+fn own_face<'a>(g: &'a Game, o: &GameObject) -> &'a FaceDef {
+    own_face_arc(g, o)
+}
+fn own_face_arc<'a>(g: &'a Game, o: &GameObject) -> &'a Arc<FaceDef> {
+    let showing = o.zone == k::battlefield || o.zone == k::stack;
+    // CR 708.2: face down, it is a 2/2 creature with nothing else to it.
+    if o.face_down.is_some() && showing {
+        return face_down_face(o);
+    }
+    // CR 707.2.
+    let at = o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face });
+    let Some(def) = g.card(at.card) else { panic!("no card definition for {}", at.card) };
+    if o.copy_of.is_none() {
+        // CR 709.5: a Room is its unlocked halves.
+        if let Some(u) = o.unlocked.filter(|_| o.zone == k::battlefield) {
+            return room_face(def, u);
+        }
+        // CR 702.102b: a fused split spell is both.
+        if o.fused && o.zone == k::stack {
+            return fused_face(def);
+        }
+    }
+    let face = def.faces.get(at.face as usize).unwrap_or(&def.faces[0]);
+    // CR 718.3b.
+    if o.prototyped && o.copy_of.is_none() && showing {
+        return prototyped_face(face);
+    }
+    if o.bestowed && showing { bestowed_face(face) } else { face }
+}
+fn joined(parts: impl IntoIterator<Item = Atom>, by: &str) -> Atom {
+    Atom::new(&parts.into_iter().map(|p| p.s()).collect::<Vec<_>>().join(by))
+}
+/// CR 702.102b, 702.102d.
+pub fn fused_face(def: &CardDef) -> &Arc<FaceDef> {
+    def.ix.fused.get_or_init(|| {
+        let l = &def.faces[0];
+        let r = def.faces.get(1).unwrap_or(l);
+        let both = |a: &[Node], b: &[Node]| a.iter().chain(b).cloned().collect::<Vec<_>>();
+        Arc::new(l.changed(|f| {
+            f.name = joined([l.name, r.name], " // ");
+            f.mana_cost = joined([l.mana_cost, r.mana_cost], "");
+            if l.type_line != r.type_line {
+                f.type_line = joined([l.type_line, r.type_line], " // ");
+            }
+            f.supertypes = l.supertypes.plus(r.supertypes.iter().copied());
+            f.types = l.types.plus(r.types.iter().copied());
+            f.subtypes = l.subtypes.plus(r.subtypes.iter().copied());
+            f.oracle = joined([l.oracle, r.oracle], "\n");
+            f.colors = l.colors.plus(r.colors.iter().copied());
+            f.keywords = both(&l.keywords, &r.keywords);
+            f.abilities = both(&l.abilities, &r.abilities);
+            f.unparsed.extend(&r.unparsed);
+            f.manual_keywords.extend(&r.manual_keywords);
+        }))
+    })
+}
+/// CR 718.3b, 105.2: cast prototyped, it has the smaller size, that cost and its color.
+pub fn prototyped_face(face: &Arc<FaceDef>) -> &Arc<FaceDef> {
+    let Some(opt) = face.abilities.iter().filter(|a| a.tag == k::static_).map(|a| a[k::effect].node()).find(|e| e.tag == k::cast_option && e.has(k::prototype)) else {
+        return face;
+    };
+    face.prototyped.get_or_init(|| {
+        let cost = opt[k::cost][k::mana].a();
+        let colors: Vec<Atom> = COLORS.into_iter().filter(|c| cost_symbols(cost.s()).any(|s| s.contains(c.s()))).collect();
+        Arc::new(face.changed(|f| {
+            f.mana_cost = cost;
+            let size = |key| match &opt[k::prototype][key] {
+                Val::Str(s) => Some(*s),
+                v => Some(f!("{}", v.n())),
+            };
+            f.power = size(k::power);
+            f.toughness = size(k::toughness);
+            if !colors.is_empty() {
+                f.colors = colors.into();
+            }
+        }))
+    })
+}
+/// CR 702.103b: bestowed, it is an Aura with enchant creature and no creature.
+pub fn bestowed_face(face: &Arc<FaceDef>) -> &Arc<FaceDef> {
+    face.bestowed.get_or_init(|| {
+        Arc::new(face.changed(|f| {
+            f.power = None;
+            f.toughness = None;
+            f.types = f.types.without(|t| t == k::Creature);
+            f.subtypes = vec![k::Aura].into();
+            f.keywords.push(node! { id: k::enchant, text: "creature", filter: node! { types: vec![k::Creature] } });
+        }))
+    })
+}
+/// CR 709.5.
+pub fn is_room(def: Option<&CardDef>) -> bool {
+    def.is_some_and(|d| d.layout == k::split && d.faces.len() == 2 && d.faces.iter().all(|f| f.subtypes.has(k::Room)))
+}
+pub fn room_face(def: &CardDef, unlocked: [bool; 2]) -> &Arc<FaceDef> {
+    def.ix.rooms[unlocked[0] as usize * 2 + unlocked[1] as usize].get_or_init(|| {
+        let halves: Vec<(usize, &Arc<FaceDef>)> = def.faces.iter().enumerate().filter(|(i, _)| unlocked[*i]).collect();
+        // "When you unlock this door" is about the half it is on.
+        let tagged = |a: &Node, door: usize| {
+            let t = a[k::trigger].node();
+            if a.tag == k::triggered && t.tag == k::unlock_door { a.with(k::trigger, t.with(k::door, door)) } else { a.clone() }
+        };
+        Arc::new(def.faces[0].changed(|f| {
+            f.name = joined(halves.iter().map(|h| h.1.name), " // ");
+            f.mana_cost = joined(halves.iter().map(|h| h.1.mana_cost), "");
+            f.colors = uniq(halves.iter().flat_map(|h| h.1.colors.iter().copied())).into();
+            f.oracle = joined(halves.iter().map(|h| h.1.oracle), "\n");
+            f.keywords = halves.iter().flat_map(|h| h.1.keywords.iter().cloned()).collect();
+            f.abilities = halves.iter().flat_map(|h| h.1.abilities.iter().map(|a| tagged(a, h.0))).collect();
+            f.unparsed = halves.iter().flat_map(|h| h.1.unparsed.iter().copied()).collect();
+        }))
+    })
+}
+
+// --- face down (CR 708) ---------------------------------------------------------------------------------
+
+pub const FACE_DOWN: Atom = a!("face-down");
+pub const FACE_DOWN_WARD: Atom = a!("face-down-ward");
+/// CR 708.2a; CR 702.168a, 701.58a: with disguise or cloaked it has ward {2}.
+static FACE_DOWN_DEFS: LazyLock<[Arc<CardDef>; 2]> = LazyLock::new(|| {
+    [FACE_DOWN, FACE_DOWN_WARD].map(|key| {
+        let ward = key == FACE_DOWN_WARD;
+        let self_ = node! { ref_: k::self_ };
+        let pays = node! {
+            type_: k::unless_pays, payer: node! { ref_: k::trigger_player }, cost: "{2}",
+            effects: vec![node! { type_: k::counter, what: node! { ref_: k::trigger_object } }],
+        };
+        let ability = node! {
+            kind: k::triggered, text: "Ward {2}", trigger: node! { type_: k::becomes_target, subject: self_, by: k::opponent }, effects: vec![pays],
+        };
+        let none: Vec<Atom> = vec![];
+        let keywords = if ward { vec![node! { id: k::ward, cost: "{2}", abilities: vec![ability] }] } else { vec![] };
+        let face = node! {
+            name: "", manaCost: "", typeLine: "Creature", supertypes: none.clone(), types: vec![k::Creature], subtypes: none.clone(),
+            oracle: if ward { "Ward {2}" } else { "" }, power: "2", toughness: "2", colors: none.clone(), keywords: keywords,
+            abilities: Vec::<Node>::new(), unparsed: none.clone(),
+        };
+        let def = node! {
+            id: key, name: "", layout: "normal", cmc: 0, colorIdentity: none, faces: vec![face], legal: Node::default(), set: "", rarity: "", automation: "full",
+        };
+        Arc::new(CardDef::read(&def.v()))
+    })
+});
+pub fn face_down_key(o: &GameObject) -> Atom {
+    if matches!(o.face_down, Some(k::disguise | k::cloak)) { FACE_DOWN_WARD } else { FACE_DOWN }
+}
+fn face_down_face(o: &GameObject) -> &'static Arc<FaceDef> {
+    &FACE_DOWN_DEFS[(face_down_key(o) == FACE_DOWN_WARD) as usize].faces[0]
+}
+pub fn face_down_def(key: Atom) -> Option<&'static Arc<CardDef>> {
+    match key {
+        FACE_DOWN => Some(&FACE_DOWN_DEFS[0]),
+        FACE_DOWN_WARD => Some(&FACE_DOWN_DEFS[1]),
+        _ => None,
+    }
+}
+/// `morph` or `disguise`, if this is one of the two faces of a face-down card.
+pub fn face_down_kind_of(f: &FaceDef) -> Option<Atom> {
+    let is = |i: usize| std::ptr::eq(f, &*FACE_DOWN_DEFS[i].faces[0]);
+    if is(0) { Some(k::morph) } else { is(1).then_some(k::disguise) }
+}
+pub const FACE_DOWN_KEYWORDS: [Atom; 3] = [k::morph, k::megamorph, k::disguise];
+
+// --- copiable values (CR 707.2) ----------------------------------------------------------------------------
+
+/// What a copy of it would be.
+pub fn copiable(o: &GameObject) -> CardFace {
+    // CR 708.2: of a face-down object, a face-down one.
+    if o.face_down.is_some() && (o.zone == k::battlefield || o.zone == k::stack) {
+        return CardFace { card: face_down_key(o), face: 0 };
+    }
+    o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face })
+}
+
+// --- names and mana values ------------------------------------------------------------------------------------
+
+/// CR 123.6: name stickers go into a name's blanks, or before it.
+pub fn stickered_name(name: Atom, stickers: &[Atom]) -> Atom {
+    let mut n = name.s().to_string();
+    for s in stickers.iter().rev() {
+        n = if n.contains("_____") { n.replacen("_____", s.s(), 1) } else { format!("{s} {n}") };
+    }
+    Atom::new(&n)
+}
+/// CR 123.6e.
+pub fn unique_vowels(sticker: Atom) -> i32 {
+    uniq(sticker.s().to_lowercase().chars().filter(|c| "aeiouy".contains(*c))).len() as i32
+}
+pub fn name_of(g: &Game, o: &GameObject) -> Atom {
+    let name = face_of(g, o).name;
+    if o.stickers.is_empty() { name } else { stickered_name(name, &o.stickers) }
+}
+/// The symbols of a cost: `{2}{W/U}` is "2" and "W/U".
+pub fn cost_symbols(cost: &str) -> impl Iterator<Item = &str> {
+    cost.split('{').skip(1).filter_map(|s| s.split_once('}').map(|x| x.0)).filter(|s| !s.is_empty())
+}
+/// CR 202.3.
+pub fn cost_mana_value(cost: Atom) -> i32 {
+    cost_symbols(cost.s())
+        .map(|s| {
+            if s.bytes().all(|b| b.is_ascii_digit()) {
+                s.parse().unwrap_or(0)
+            } else if s.starts_with("2/") {
+                2
+            } else {
+                !matches!(s, "X" | "Y" | "Z") as i32
+            }
+        })
+        .sum()
+}
+/// CR 202.3, 707.2.
+pub fn mana_value_of(g: &Game, o: &GameObject) -> i32 {
+    // CR 708.2.
+    if o.face_down.is_some() && (o.zone == k::battlefield || o.zone == k::stack) {
+        return 0;
+    }
+    let base = printed_mana_value(g, o);
+    // CR 202.3e: on the stack, X is what was chosen.
+    if o.zone == k::stack {
+        let x = g.stack.iter().find(|s| s.object == Some(o.id)).map_or(0, |s| s.x);
+        if x != 0 {
+            return base + x * cost_symbols(face_of(g, o).mana_cost.s()).filter(|s| *s == "X").count() as i32;
+        }
+    }
+    base
+}
+fn printed_mana_value(g: &Game, o: &GameObject) -> i32 {
+    // CR 718.3b, 709.5c.
+    if (o.prototyped || o.unlocked.is_some()) && o.copy_of.is_none() && (o.zone == k::battlefield || o.zone == k::stack) {
+        return cost_mana_value(face_of(g, o).mana_cost);
+    }
+    let Some(def) = g.card(o.copy_of.map_or(o.card, |x| x.card)) else { return 0 };
+    // CR 712.8g: a copy of a melded permanent has mana value 0.
+    if o.copy_of.is_some_and(|x| x.card.s().starts_with("meld:")) && def.layout == k::meld {
+        return 0;
+    }
+    if o.copy_of.is_none() {
+        // CR 709.4d.
+        if o.fused && o.zone == k::stack {
+            return cost_mana_value(fused_face(def).mana_cost);
+        }
+        // CR 709.3b: a spell with two halves is the one that was cast; a modal double-faced permanent the face that is up.
+        if def.faces.len() > 1 && ((o.zone == k::stack && matches!(def.layout, k::split | k::adventure | k::modal_dfc)) || (o.zone == k::battlefield && def.layout == k::modal_dfc))
+        {
+            return cost_mana_value(face_of(g, o).mana_cost);
+        }
+    }
+    def.cmc
+}
+
+// --- zones ----------------------------------------------------------------------------------------------------------
+
+/// CR 400.2.
+pub fn hidden_zone(z: Atom) -> bool {
+    z == k::library || z == k::hand
+}
+/// The cards of a player's library, hand or graveyard; of a shared zone, all of them.
+pub fn zone_list(g: &Game, zone: Atom, owner: Pid) -> &[Oid] {
+    let z = &g.zones;
+    match zone {
+        k::library => z.library.get(owner).map_or(&[], |l| l),
+        k::hand => z.hand.get(owner).map_or(&[], |l| l),
+        k::graveyard => z.graveyard.get(owner).map_or(&[], |l| l),
+        k::battlefield => &z.battlefield,
+        k::exile => &z.exile,
+        k::command => &z.command,
+        _ => panic!("{zone} holds no plain list of objects"),
+    }
+}
+/// The objects of a zone, in order.
+pub fn in_zone(g: &Game, zone: Atom, owner: Pid) -> impl DoubleEndedIterator<Item = &GameObject> + ExactSizeIterator {
+    zone_list(g, zone, owner).iter().map(|id| g.o(*id))
+}
+pub fn live_players(g: &GameState) -> Vec<Pid> {
+    g.order.iter().copied().filter(|p| !g.players[*p].lost).collect()
+}
+pub fn next_player(g: &GameState, after: Pid) -> Pid {
+    let n = g.order.len();
+    let at = g.order.iter().position(|p| *p == after).unwrap_or(n - 1);
+    (1..=n).map(|i| g.order[(at + i) % n]).find(|p| !g.players[*p].lost).unwrap_or(after)
+}
+/// CR 101.4: the players still in the game in turn order, the active player first.
+pub fn apnap(g: &GameState) -> Vec<Pid> {
+    let mut out: Vec<Pid> = Vec::new();
+    let mut p = g.active;
+    for _ in 0..g.order.len() {
+        if g.players.get(p).is_some_and(|x| !x.lost) {
+            out.note(p);
+        }
+        p = next_player(g, p);
+    }
+    out
+}
+/// CR 114.4: what may have abilities at work: permanents, and emblems.
+pub fn ability_sources(g: &Game) -> impl Iterator<Item = &GameObject> {
+    g.board().chain(g.zones.command.iter().filter_map(|id| g.get(*id)).filter(|o| o.emblem))
+}
+/// CR 702.95b, 702.95e: the creature it is paired with, while both are.
+pub fn paired_partner<'a>(g: &'a Game, o: &GameObject) -> Option<&'a GameObject> {
+    let r = o.paired_with.filter(|_| o.zone == k::battlefield)?;
+    let p = g.at(r).filter(|p| p.zone == k::battlefield && p.controller == o.controller)?;
+    p.paired_with.is_some_and(|b| b.id == o.id && b.zcc == o.zcc).then_some(p)
+}
+/// Which object it is, or was, on the battlefield.
+pub fn battlefield_zcc(g: &Game, o: &GameObject) -> i32 {
+    if o.zone != k::battlefield && g.lk_at(o.id, o.zcc - 1).is_some() { o.zcc - 1 } else { o.zcc }
+}
+/// CR 701.42: what it could meld with.
+pub fn meld_partners<'a>(g: &'a Game, o: &GameObject, spec: &Node, you: Pid) -> Vec<&'a GameObject> {
+    let attacks = |o: &GameObject| g.combat.as_ref().and_then(|c| c.attackers.get(o.id)).is_some_and(|a| a.zcc == o.zcc);
+    let mine = |o: &GameObject| o.zone == k::battlefield && o.owner == you && o.controller == you && o.phased_out.is_none() && (!spec[k::attacking].t() || attacks(o));
+    let Some(partner) = spec[k::partner].word().filter(|_| mine(o)) else { return vec![] };
+    g.board().filter(|x| x.id != o.id && mine(x) && name_of(g, x) == partner && spec[k::partnerTypes].atoms().all(|t| chars(g, x).types.has(t))).collect()
+}
+
+// --- the Ring (CR 701.54) -----------------------------------------------------------------------------------------------
+
+/// CR 701.54e.
+pub fn is_ring_bearer(o: &GameObject) -> bool {
+    o.zone == k::battlefield && o.ring_bearer == Some(o.controller)
+}

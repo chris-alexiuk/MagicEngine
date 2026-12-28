@@ -1,0 +1,661 @@
+//! Which objects a card means (`ObjectFilter`). A filter is read as it stands, one of its fields after another: only
+//! what a card asks is looked at.
+
+use crate::*;
+
+/// Who asks: "you" (`controller`) and "this" (`source`).
+#[derive(Clone, Copy)]
+pub struct Fx<'a> {
+    pub controller: Pid,
+    pub source: Option<&'a GameObject>,
+    /// The filter is asked of objects the caller picked, in whatever zone.
+    pub any_zone: bool,
+    /// Who controlled it as it left (CR 603.10a).
+    pub last_controller: Option<Pid>,
+    /// Ask about it as it last was on the battlefield (CR 603.10a).
+    pub look_back: bool,
+    /// Its mana value as it was cast (CR 202.3e).
+    pub mv: Option<i32>,
+}
+impl<'a> Fx<'a> {
+    pub fn new(controller: Pid, source: Option<&'a GameObject>) -> Fx<'a> {
+        Fx { controller, source, any_zone: false, last_controller: None, look_back: false, mv: None }
+    }
+    pub fn anywhere(self) -> Fx<'a> {
+        Fx { any_zone: true, ..self }
+    }
+}
+/// What `controllerPlayer` and the like say when there is nobody: no player's id.
+pub const NOBODY: Atom = a!("(nobody)");
+
+pub fn compare(v: i32, op: Atom, n: i32) -> bool {
+    match op {
+        k::le => v <= n,
+        k::ge => v >= n,
+        k::lt => v < n,
+        k::gt => v > n,
+        _ => v == n,
+    }
+}
+/// CR 115.2: the zones a filter looks in.
+pub fn filter_zones(f: Option<&Node>) -> Vec<Atom> {
+    let Some(f) = f else { return vec![k::battlefield] };
+    if let Some(z) = f[k::zone].word() {
+        return vec![z];
+    }
+    if f[k::anyOf].nodes().any(|a| a.has(k::zone)) {
+        return uniq(f[k::anyOf].nodes().map(|a| a[k::zone].word().unwrap_or(k::battlefield)));
+    }
+    vec![k::battlefield]
+}
+/// CR 702.14: a filter's "swampwalk" is `landwalk:swamp`.
+fn keyword_is(x: &Node, word: Atom) -> bool {
+    x.tag == word || (x.tag == k::landwalk && word.s().strip_prefix("landwalk:").is_some_and(|w| x[k::text].a().s().to_lowercase() == w))
+}
+/// CR 509.1g: what it blocks and what blocks it.
+pub fn combat_partners(g: &Game, id: Oid) -> Vec<Oid> {
+    let Some(combat) = &g.combat else { return vec![] };
+    let mut out = Vec::new();
+    if let Some(b) = combat.blockers.get(id) {
+        out.push(b.blocking);
+        out.extend(&b.also_blocking);
+    }
+    out.extend(combat.blockers.iter().filter(|(_, b)| b.blocking == id || b.also_blocking.contains(&id)).map(|(blocker, _)| blocker));
+    out
+}
+/// CR 608.2h: what it is, but for what it last was on the battlefield.
+fn as_last_known(now: &Chars, then: &LastKnown) -> Chars {
+    Chars {
+        name: then.name.unwrap_or(now.name),
+        types: then.types.as_slice().into(),
+        subtypes: then.subtypes.as_slice().into(),
+        supertypes: then.supertypes.as_slice().into(),
+        colors: then.colors.as_slice().into(),
+        keywords: then.keywords.iter().map(|id| now.keywords.iter().find(|x| x.tag == *id).cloned().unwrap_or_else(|| keyword(*id))).collect(),
+        power: then.power,
+        toughness: then.toughness,
+        ..now.clone()
+    }
+}
+/// CR 608.2h: the object meant, as it last was on the battlefield if it is another object now.
+pub fn as_it_last_was(g: &Game, r: ObjectRef) -> Option<&GameObject> {
+    let o = g.get(r.id);
+    if let Some(o) = o.filter(|o| o.zcc == r.zcc) {
+        return Some(o);
+    }
+    let lk = g.lk_at(r.id, r.zcc)?;
+    let base: &GameObject = match o {
+        Some(o) => o,
+        None => g.keep(GameObject {
+            id: r.id,
+            card: lk.copy.card,
+            face: lk.copy.face,
+            owner: lk.controller.unwrap_or_default(),
+            controller: lk.controller.unwrap_or_default(),
+            zone: k::graveyard,
+            zcc: r.zcc,
+            token: true,
+            ..d()
+        }),
+    };
+    let last = as_last_known(chars(g, base), lk);
+    Some(g.keep(GameObject {
+        zone: k::battlefield,
+        zcc: r.zcc,
+        controller: lk.controller.unwrap_or(base.controller),
+        counters: lk.counters.clone(),
+        copy_of: Some(lk.copy),
+        face_down: lk.face_down.or(base.face_down),
+        tapped: lk.tapped,
+        attached_to: lk.attached_to,
+        chosen: lk.chosen.clone(),
+        cast: lk.cast.clone(),
+        last: Some(Arc::new(last)),
+        ..base.clone()
+    }))
+}
+/// CR 608.2h: what a permanent was that has just left (it is one object on).
+fn just_left<'a>(g: &'a Game, s: &GameObject) -> Option<&'a LastKnown> {
+    if s.zone == k::battlefield || s.zone == k::stack { None } else { g.lk_at(s.id, s.zcc - 1) }
+}
+pub fn host_of(g: &Game, s: Option<&GameObject>) -> Option<ObjectRef> {
+    let s = s?;
+    s.attached_to.or_else(|| just_left(g, s)?.attached_to)
+}
+pub fn chosen_for<'a>(g: &'a Game, s: Option<&'a GameObject>) -> Option<&'a Chosen> {
+    let s = s?;
+    s.chosen.as_ref().or_else(|| just_left(g, s)?.chosen.as_ref())
+}
+/// CR 508.5: what it attacks, or attacked before it was removed from combat.
+pub fn attack_of(g: &Game, id: Oid, zcc: Option<i32>) -> Option<(i32, AttackTarget)> {
+    let c = g.combat.as_ref()?;
+    let a = c.attackers.get(id).map(|a| (a.zcc, a.target)).or_else(|| c.removed.get(id).map(|a| (a.zcc, a.target)))?;
+    (zcc.is_none_or(|z| z == a.0)).then_some(a)
+}
+pub fn defender_of(g: &Game, t: AttackTarget) -> Option<Pid> {
+    match t {
+        AttackTarget::Player { player } => Some(player),
+        AttackTarget::Planeswalker { object } => g.get(object).map(|o| o.controller),
+    }
+}
+/// CR 508.5: "defending player" is the one the creature it is about attacks.
+pub fn bound_defender(g: &Game, f: &Node, about: Option<ObjectRef>) -> Node {
+    match about.filter(|_| f[k::controller].is(k::defending)).and_then(|r| attack_of(g, r.id, None)) {
+        Some((_, t)) => f.without(&[k::controller]).with(k::controllerPlayer, defender_of(g, t).unwrap_or(NOBODY)),
+        None => f.clone(),
+    }
+}
+/// CR 111.7, 113.7a: the source of an ability, or what is remembered of it if it is gone.
+pub fn ability_source(g: &Game, id: Oid) -> Option<&GameObject> {
+    if let Some(o) = g.get(id) {
+        return Some(o);
+    }
+    let gone = |card, face, copy_of, owner, controller, zcc: i32| GameObject { id, card, face, copy_of, owner, controller, zone: k::graveyard, zcc: zcc + 1, token: true, ..d() };
+    if let Some(lk) = g.lk(id) {
+        let by = lk.controller.unwrap_or_default();
+        return Some(g.keep(gone(lk.copy.card, lk.copy.face, Some(lk.copy), by, by, lk.zcc)));
+    }
+    let c = g.ceased.get(id)?;
+    Some(g.keep(gone(c.card, c.face, c.copy_of, c.owner, c.controller, c.zcc)))
+}
+
+/// Does the filter ask only about types, whose it is and the like?
+fn only_types(f: &Node) -> bool {
+    f.fields.iter().all(|(key, _)| {
+        matches!(
+            *key,
+            k::zone
+                | k::types
+                | k::allTypes
+                | k::notTypes
+                | k::subtypes
+                | k::notSubtypes
+                | k::supertypes
+                | k::notSupertypes
+                | k::controller
+                | k::controllerPlayer
+                | k::another
+                | k::otherThan
+                | k::notObject
+                | k::token
+                | k::tapped
+                | k::sharesCreatureTypes
+                | k::sharesCreatureTypeWith
+        )
+    })
+}
+/// A count that many objects ask in the same words ("for each other Elf"), counted once.
+pub(crate) fn counted_once(g: &Game, node: &Node, f: &Node, source: Option<Oid>, by: Pid, count: impl FnOnce() -> i32) -> Option<i32> {
+    if !counting(g) || !only_types(f) {
+        return None;
+    }
+    let s = source.unwrap_or(Oid(u32::MAX));
+    if let Some(n) = g.memo.with(|m| m.likes.iter().find(|x| x.2 == s && x.3 == by && x.0.is(node) && x.1 == *f).map(|x| x.4)) {
+        return Some(n);
+    }
+    let n = count();
+    g.memo.with(|m| m.likes.push((node.clone(), f.clone(), s, by, n)));
+    Some(n)
+}
+/// While an effect's amount is counted, types nothing changes are as printed: its own characteristics needn't be known.
+fn types_as_printed<'a>(g: &'a Game, o: &'a GameObject, f: &Node) -> Option<&'a Chars> {
+    if o.zone != k::battlefield || o.last.is_some() || !types_unlayered(g) {
+        return None;
+    }
+    if o.became_aura || o.ring_bearer.is_some() || in_game(g, a!("keyword:changeling")) || (o.attached_to.is_some() && in_game(g, a!("keyword:reconfigure"))) || !only_types(f) {
+        return None;
+    }
+    face_of(g, o).index().plain.as_ref()
+}
+
+/// Does the object fit the filter? `known`: its characteristics so far, when asked in the middle of the layers.
+pub fn matches_filter(g: &Game, o: &GameObject, f: &Node, cx: &Fx, known: Option<&Chars>) -> bool {
+    let zone = &f[k::zone];
+    let alt_zones = zone.none() && f[k::anyOf].nodes().any(|a| a.has(k::zone));
+    if !cx.any_zone && !alt_zones && o.zone != zone.word().unwrap_or(k::battlefield) {
+        return false;
+    }
+    let is_source = cx.source.is_some_and(|s| s.id == o.id);
+    if f[k::orSource].t() && is_source {
+        return true;
+    }
+    let controller = cx.last_controller.unwrap_or(o.controller);
+    // What can be told without its characteristics first: most objects drop out here.
+    for (key, v) in f.fields.iter() {
+        let fits = match *key {
+            k::isSource => !v.t() || is_source,
+            k::controller => match v.a() {
+                k::you => controller == cx.controller,
+                k::opponent | k::not_you => controller != cx.controller,
+                _ => true,
+            },
+            k::token => v.none() || o.token == v.t(),
+            k::tapped => v.none() || cx.look_back || o.tapped == v.t(),
+            k::types if known.is_none() && o.zone == k::battlefield && types_settled(g) => {
+                let types = &face_of(g, o).types;
+                v.none() || v.atoms().any(|t| types.has(t))
+            }
+            k::notTypes if known.is_none() && o.zone == k::battlefield && types_settled(g) => {
+                let types = &face_of(g, o).types;
+                !v.atoms().any(|t| types.has(t))
+            }
+            _ => true,
+        };
+        if !fits {
+            return false;
+        }
+    }
+    // CR 603.10a: looking back, it is what it was.
+    let then = if cx.look_back && o.zone != k::battlefield { g.lk_at(o.id, o.zcc - 1) } else { None };
+    let looked;
+    let c: &Chars = match (known, then) {
+        (Some(c), _) => c,
+        (None, Some(then)) => {
+            looked = as_last_known(chars(g, o), then);
+            &looked
+        }
+        (None, None) => match if counting(g) { types_as_printed(g, o, f) } else { None } {
+            Some(c) => c,
+            None => chars(g, o),
+        },
+    };
+    let ask = Ask { g, o, f, cx, c, then, controller, alt_zones };
+    f.fields.iter().all(|(key, v)| matches!(v, Val::Undef) || ask.fits(*key, v))
+}
+
+struct Ask<'a> {
+    g: &'a Game,
+    o: &'a GameObject,
+    f: &'a Node,
+    cx: &'a Fx<'a>,
+    c: &'a Chars,
+    then: Option<&'a LastKnown>,
+    controller: Pid,
+    alt_zones: bool,
+}
+impl Ask<'_> {
+    fn has_counter(&self, v: &Val) -> bool {
+        let counters = self.then.map_or(&self.o.counters, |t| &t.counters);
+        if v.is(k::any) { counters.values().any(|n| *n > 0) } else { counters.n(v.a()) > 0 }
+    }
+    fn is_card_named(&self, n: Atom) -> bool {
+        self.g.card(self.o.card).is_some_and(|d| d.name == n || d.faces.iter().any(|x| x.name == n))
+    }
+    fn compares(&self, v: &Val, n: i32) -> bool {
+        let to = match &v[k::n] {
+            x if x.is_num() => x.n(),
+            x @ Val::Node(_) => match self.cx.source {
+                Some(s) => static_amount(self.g, x, s, None),
+                None => return false,
+            },
+            _ => return false,
+        };
+        compare(n, v[k::op].a(), to)
+    }
+    fn mv(&self) -> i32 {
+        mana_value_of(self.g, self.o)
+    }
+    /// The attack it is making.
+    fn attacks(&self) -> Option<&AttackerState> {
+        self.g.combat.as_ref()?.attackers.get(self.o.id)
+    }
+    fn blocks(&self) -> bool {
+        self.g.combat.as_ref().is_some_and(|c| c.blockers.has(self.o.id))
+    }
+    fn in_combat(&self, how: Atom) -> bool {
+        match how {
+            k::attacking => self.attacks().is_some(),
+            k::blocking => self.blocks(),
+            _ => self.attacks().is_some() || self.blocks(),
+        }
+    }
+    fn auras(&self) -> impl Iterator<Item = &GameObject> {
+        attached_here(self.g, self.o).filter(|a| chars(self.g, a).subtypes.has(k::Aura))
+    }
+    fn dealt(&self) -> impl Iterator<Item = Dealt<'_>> {
+        dealt_by(self.g, ObjectRef::new(self.o.id, self.o.zcc), false, &[]).into_iter()
+    }
+    fn fits(&self, key: Atom, v: &Val) -> bool {
+        let Ask { g, o, f, cx, c, then, controller, .. } = *self;
+        let src = cx.source;
+        let source = |yes: &dyn Fn(&GameObject) -> bool| src.is_some_and(yes);
+        let any = |l: &Words| v.atoms().any(|t| l.has(t));
+        let historic = || c.types.has(k::Artifact) || c.supertypes.has(k::Legendary) || c.subtypes.has(k::Saga);
+        let attached = |r: Option<ObjectRef>, x: &GameObject| r.is_some_and(|r| r.id == x.id && r.zcc == x.zcc);
+        match key {
+            k::types => any(&c.types),
+            k::allTypes => v.atoms().all(|t| c.types.has(t)),
+            k::notTypes => !any(&c.types),
+            k::subtypes => any(&c.subtypes),
+            k::notSubtypes => !any(&c.subtypes),
+            k::supertypes => v.atoms().all(|t| c.supertypes.has(t)),
+            k::notSupertypes => !any(&c.supertypes),
+            k::colors => any(&c.colors),
+            k::notColors => !any(&c.colors),
+            k::colorless => !v.t() || c.colors.is_empty(),
+            k::multicolored => !v.t() || c.colors.len() >= 2,
+            k::monocolored => !v.t() || c.colors.len() == 1,
+            k::sameManaValueAs => !v.is(k::self_) || source(&|s| self.mv() == mana_value_of(g, s)),
+            // CR 700.6.
+            k::historic => !v.t() || historic(),
+            k::notHistoric => !v.t() || !historic(),
+            k::damagedBySource => !v.t() || source(&|s| damage_dealt(g, false, &[]).iter().any(|d| d.to == DamageRecipient::Permanent { object: o.id } && d.source == s.id)),
+            // CR 400.7: by this very object.
+            k::dealtDamageToYou => !v.t() || self.dealt().any(|d| d.to == DamageRecipient::Player { player: cx.controller } && (!v.is(k::combat) || d.combat)),
+            k::attackedThisTurn => !v.t() || !attacks_by(g, ObjectRef::new(o.id, o.zcc), &[]).is_empty(),
+            k::notCopy => !v.t() || !o.spell_copy,
+            k::castFromZone => !v.t() || (o.zone == k::stack && o.cast.as_ref().is_some_and(|x| v.is(x.from))),
+            k::notCastFromHand => !v.t() || !o.cast.as_ref().is_some_and(|x| x.from == k::hand),
+            k::ownerPlayer => v.is(o.owner),
+            // CR 715.
+            k::hasAdventure => !v.t() || g.card(o.card).is_some_and(|d| d.layout == k::adventure),
+            // CR 108.4a: a card off the battlefield has no controller: its owner is meant.
+            k::controllerPlayer => v.is(if o.zone == k::battlefield { controller } else { o.owner }),
+            k::dealtDamageThisTurn => !v.t() || self.dealt().any(|d| d.amount > 0),
+            // CR 701.15.
+            k::goaded => !v.t() || !o.goaded_by.is_empty() || c.combat.iter().any(|r| r[k::goaded].t()),
+            k::putThereThisTurn => {
+                if !v.t() {
+                    return true;
+                }
+                let from = put_into_graveyard(g, false).iter().rev().find_map(|h| match &**h.e {
+                    GameEvent::Moved(m) if m.object == o.id => Some(m.from),
+                    _ => None,
+                });
+                o.zone == k::graveyard && from.is_some_and(|z| v.is(k::anywhere) || v.is(z))
+            }
+            // CR 701.60.
+            k::suspected => (o.zone == k::battlefield && o.suspected.is_some()) == v.t(),
+            k::controllerHitBySource => {
+                !v.t() || source(&|s| dealt_by(g, ObjectRef::new(s.id, s.zcc), false, &[]).iter().any(|d| d.combat && d.to == DamageRecipient::Player { player: controller }))
+            }
+            k::controller => match v.a() {
+                k::enchanted => source(&|s| s.attached_to_player == Some(controller)),
+                // CR 506.2: the player its source (or what that is attached to) attacks.
+                k::defending => src
+                    .and_then(|s| attack_of(g, s.id, None).or_else(|| host_of(g, src).and_then(|h| attack_of(g, h.id, Some(h.zcc)))))
+                    .is_some_and(|(_, t)| defender_of(g, t) == Some(controller)),
+                // The rest was asked first.
+                _ => true,
+            },
+            k::owner => match v.a() {
+                k::you => o.owner == cx.controller,
+                k::opponent => o.owner != cx.controller,
+                _ => true,
+            },
+            k::other => !v.t() || !source(&|s| s.id == o.id),
+            k::tapped => v.none() || then.map_or(o.tapped, |t| t.tapped) == v.t(),
+            // CR 903.3.
+            k::commander => v.none() || o.commander == v.t(),
+            k::anyOf => {
+                let cx = Fx { any_zone: if self.alt_zones { cx.any_zone } else { true }, ..*cx };
+                v.nodes().any(|alt| matches_filter(g, o, alt, &cx, Some(c)))
+            }
+            k::except => v.none() || !matches_filter(g, o, v.node(), &cx.anywhere(), Some(c)),
+            k::sourceAttachedTo | k::attachedToSource => !v.t() || source(&|s| attached(s.attached_to, o)),
+            k::notCombat => v.none() || !((!v.is(k::blocking) && self.attacks().is_some()) || (!v.is(k::attacking) && self.blocks())),
+            k::combat => v.none() || (self.in_combat(v.a()) && self.combat_as_asked()),
+            // CR 509.1g.
+            k::combatPartner => {
+                v.none() || {
+                    let cx = Fx { any_zone: false, ..*cx };
+                    combat_partners(g, o.id).iter().filter_map(|id| g.get(*id)).any(|p| matches_filter(g, p, v.node(), &cx, None))
+                }
+            }
+            k::keywords => v.atoms().any(|w| c.keywords.iter().any(|x| keyword_is(x, w))),
+            k::notKeywords => !v.atoms().any(|w| c.keywords.iter().any(|x| keyword_is(x, w))),
+            k::power => v.none() || self.compares(v, c.power),
+            k::toughness => v.none() || self.compares(v, c.toughness),
+            k::manaValue => {
+                v.none()
+                    || self.compares(
+                        v,
+                        match cx.mv.filter(|_| v[k::n].is_num()) {
+                            Some(mv) => mv,
+                            None => then.map_or_else(|| self.mv(), |t| t.mv),
+                        },
+                    )
+            }
+            k::firstCastThisTurn => v.none() || self.first_cast(v[k::fromZone].word()),
+            k::combatWithSource => v.none() || self.combat_with_source(v.a()),
+            k::statIsChosenNumber => {
+                !v.t() || chosen_for(g, src).and_then(|x| x.number).is_some_and(|n| self.mv() == n || (c.types.has(k::Creature) && (c.power == n || c.toughness == n)))
+            }
+            k::manaValueAtMostControllersGraveyard => !v.t() || self.mv() <= zone_list(g, k::graveyard, o.controller).len() as i32,
+            k::manaValueParity => v.none() || (self.mv() % 2 == 0) == v.is(k::even),
+            k::damagedThisTurn => !v.t() || o.damaged_turn == Some(g.turn),
+            // CR 201.2: by any name of the card, unless it was given another.
+            k::name => !v.t() || if c.name != face_of(g, o).name { v.is(c.name) } else { self.is_card_named(v.a()) },
+            k::notName => !v.t() || !self.is_card_named(v.a()),
+            k::manaCostIs => v.none() || v.has(face_of(g, o).mana_cost),
+            // CR 122.1, 603.10a.
+            k::counter => !v.t() || self.has_counter(v),
+            k::notCounter => !v.t() || !self.has_counter(v),
+            // CR 702.134a.
+            k::powerBelowSource => !v.t() || source(&|s| c.power < power(g, s)),
+            k::powerAboveSource => !v.t() || source(&|s| c.power > power(g, s)),
+            k::powerAboveBase => !v.t() || c.power > c.base_power.unwrap_or(c.power),
+            k::toughnessAbovePower => !v.t() || c.toughness > c.power,
+            k::totalPT => v.none() || if v[k::op].is(k::le) { c.power + c.toughness <= v[k::n].n() } else { c.power + c.toughness >= v[k::n].n() },
+            // CR 708.2.
+            k::faceDown => v.none() || then.map_or(o.face_down, |t| t.face_down).is_some() == v.t(),
+            // CR 107.3.
+            k::xInCost => v.none() || face_of(g, o).mana_cost.s().contains("{X}") == v.t(),
+            k::manaAbility => v.none() || self.has_mana_ability() == v.t(),
+            // CR 607.2a.
+            k::exiledWithSource => !v.t() || (o.zone == k::exile && source(&|s| o.exiled_by == Some(ObjectRef::new(s.id, battlefield_zcc(g, s))))),
+            k::sharesCardTypeWithExiled => {
+                !v.t()
+                    || source(&|s| {
+                        let by = Some(ObjectRef::new(s.id, battlefield_zcc(g, s)));
+                        g.zones.exile.iter().map(|id| g.o(*id)).any(|x| x.exiled_by == by && chars(g, x).types.iter().any(|t| c.types.has(*t)))
+                    })
+            }
+            k::powerAboveOthers => !v.t() || !g.board().any(|x| x.id != o.id && chars(g, x).types.has(k::Creature) && power(g, x) >= c.power),
+            k::modified => !v.t() || then.map_or_else(|| is_modified(g, o), |t| t.modified == Some(true)),
+            k::attached => !v.t() || o.attached_to.is_some_and(|r| g.at(r).is_some()),
+            k::enchanted => v.none() || self.auras().next().is_some() == v.t(),
+            k::equipped => !v.t() || attached_here(g, o).any(|a| chars(g, a).subtypes.has(k::Equipment)),
+            k::withAttached => {
+                v.none() || {
+                    let cx = Fx { any_zone: false, ..*cx };
+                    attached_here(g, o).any(|a| matches_filter(g, a, v.node(), &cx, None))
+                }
+            }
+            k::attachedToObject => v.none() || o.attached_to.is_some_and(|r| r.id == v[k::id].a().into() && r.zcc == v[k::zcc].n()),
+            // CR 303.4.
+            k::attachedToPlayerRef => f.has(k::attachedToPlayerId),
+            k::attachedToPlayerId => o.attached_to_player.is_some_and(|p| v.is(p)),
+            k::attachedTo => match v.a() {
+                k::affected => false,
+                k::self_ => source(&|s| attached(o.attached_to, s)),
+                _ => src.and_then(|s| s.attached_to).and_then(|r| g.get(r.id)).is_some_and(|h| attached(o.attached_to, h)),
+            },
+            k::attachedToType => !v.t() || o.attached_to.and_then(|r| g.at(r)).is_some_and(|h| h.zone == k::battlefield && chars(g, h).types.has(v.a())),
+            k::sharesColorWithSource => !v.t() || source(&|s| chars(g, s).colors.iter().any(|x| c.colors.has(*x))),
+            // CR 614.12, 205.2a: what was chosen as it entered.
+            k::chosenType => {
+                !v.t()
+                    || chosen_for(g, src).is_some_and(|x| match x.card_type {
+                        Some(t) => c.types.has(t),
+                        None => x.creature_type.is_some_and(|t| c.subtypes.has(t)),
+                    })
+            }
+            k::notChosenType => !v.t() || !chosen_for(g, src).and_then(|x| x.creature_type).is_some_and(|t| c.subtypes.has(t)),
+            k::chosenColor => !v.t() || chosen_for(g, src).and_then(|x| x.color).is_some_and(|x| c.colors.has(x)),
+            // CR 707.2: a copy has the name of what it copies.
+            k::chosenName => {
+                !v.t()
+                    || (o.face_down.is_none()
+                        && chosen_for(g, src)
+                            .and_then(|x| x.card_name)
+                            .is_some_and(|n| g.card(o.copy_of.map_or(o.card, |x| x.card)).is_some_and(|d| d.faces.iter().any(|x| x.name == n))))
+            }
+            k::enteredThisTurn => {
+                let entered = || g.turn_log.entered.values().any(|l| l.contains(&o.id));
+                v.none() || if v.t() { o.zone == k::battlefield && entered() } else { !entered() }
+            }
+            k::enteredUnderYou => !v.t() || (o.zone == k::battlefield && g.turn_log.entered.get(cx.controller).is_some_and(|l| l.contains(&o.id))),
+            k::sharesTypeWithCommander => !v.t() || shares_type_with_commander(g, c, cx.controller),
+            k::enchantedByYou => !v.t() || self.auras().any(|a| a.controller == cx.controller),
+            k::sharesCreatureTypeWith => v.none() || f.has(k::sharesCreatureTypes) || (v.node().tag == k::self_ && source(&|s| shares_creature_type(c, chars(g, s)))),
+            k::sharesCreatureTypes => v.none() || any(&c.subtypes) || creature_types_of(c).iter().any(|t| v.has(*t)),
+            k::sameName => v.none() || v.is(name_of(g, o)),
+            k::sameNameAs => v.none() || f.has(k::sameName),
+            k::radianceOf => {
+                let r = &f[k::radiance];
+                v.none() || (r.some() && (Oid::from(r[k::id].a()) == o.id || c.colors.iter().any(|x| r[k::colors].has(*x))))
+            }
+            k::differentName => v.none() || !v.is(name_of(g, o)),
+            k::otherThan => {
+                v.none() || f.has(k::notObject) || {
+                    match v.node().tag {
+                        k::self_ => source(&|s| s.id != o.id),
+                        k::attached => host_of(g, src).is_none_or(|h| h.id != o.id),
+                        _ => false,
+                    }
+                }
+            }
+            k::notObject => match v {
+                Val::Str(id) => Oid::from(*id) != o.id,
+                v => !v.atoms().any(|id| Oid::from(id) == o.id),
+            },
+            k::among => v.none() || v.atoms().any(|id| Oid::from(id) == o.id),
+            _ => true,
+        }
+    }
+    fn combat_as_asked(&self) -> bool {
+        let Ask { g, f, cx, .. } = *self;
+        let you = AttackTarget::Player { player: cx.controller };
+        let at = self.attacks().map(|a| a.target);
+        let combat = g.combat.as_ref();
+        // CR 506.5.
+        if f[k::attackingAlone].t() && combat.is_none_or(|c| c.attackers.len() != 1) {
+            return false;
+        }
+        // CR 509.1h.
+        if let Some(how) = f[k::blockedState].word() {
+            if !combat.is_some_and(|c| c.blockers_done) || self.attacks().is_some_and(|a| a.blocked) != (how == k::blocked) {
+                return false;
+            }
+        }
+        if f[k::attackingYou].t() && at != Some(you) {
+            return false;
+        }
+        if f[k::attackingYouOrYours].t() {
+            let yes = match at {
+                Some(AttackTarget::Player { player }) => player == cx.controller,
+                Some(AttackTarget::Planeswalker { object }) => g.get(object).is_some_and(|p| p.controller == cx.controller && chars(g, p).types.has(k::Planeswalker)),
+                None => false,
+            };
+            if !yes {
+                return false;
+            }
+        }
+        if f[k::attackingOpponent].t() && !matches!(at, Some(AttackTarget::Player { player }) if player != cx.controller) {
+            return false;
+        }
+        if f.has(k::attackingPlayer) || f.has(k::attackingPlayerRef) {
+            return matches!(at, Some(AttackTarget::Player { player }) if f[k::attackingPlayer].is(player));
+        }
+        true
+    }
+    fn first_cast(&self, from: Option<Atom>) -> bool {
+        let Ask { g, o, .. } = *self;
+        let Some(cast) = o.cast.as_ref().filter(|x| o.zone == k::stack && !x.copy) else { return false };
+        if from.is_some_and(|z| cast.from != z) {
+            return false;
+        }
+        let all = casts(g, false, &[]);
+        let first = all.iter().find(|s| s.player == cast.by && from.is_none_or(|z| s.from == Some(z)));
+        first.is_none_or(|s| s.id == o.id && s.zcc.is_none_or(|z| z == o.zcc))
+    }
+    /// CR 509.1g: "blocking or blocked by" the source, or what it is attached to.
+    fn combat_with_source(&self, how: Atom) -> bool {
+        let Ask { g, o, f, cx, .. } = *self;
+        let src = if f[k::combatWithAttached].t() {
+            let at = host_of(g, cx.source);
+            at.and_then(|r| g.get(r.id).filter(|h| h.zcc == r.zcc || just_left(g, h).is_some_and(|l| l.zcc == r.zcc)))
+        } else {
+            cx.source
+        };
+        let (Some(src), Some(combat)) = (src, &g.combat) else { return false };
+        // CR 608.2h: a source that has left is the one that was in combat.
+        let zcc = |x: &GameObject| if x.id == src.id && x.zone != k::battlefield { g.lk(x.id).map_or(x.zcc, |l| l.zcc) } else { x.zcc };
+        let blocks = |b: &GameObject, a: &GameObject| combat.blockers.get(b.id).is_some_and(|e| e.zcc == zcc(b) && (e.blocking == a.id || e.also_blocking.contains(&a.id)));
+        match how {
+            k::blocking => blocks(o, src),
+            k::blocked => blocks(src, o),
+            _ => blocks(o, src) || blocks(src, o),
+        }
+    }
+    /// CR 605.1a.
+    fn has_mana_ability(&self) -> bool {
+        let Ask { g, o, c, .. } = *self;
+        let is = |a: &Node| a.tag == k::activated && a.has(k::mana);
+        if o.zone != k::battlefield {
+            return face_of(g, o).index().all.iter().any(is);
+        }
+        (!lost_abilities(g).contains(&o.id) && face_of(g, o).abilities.iter().any(|a| is(a) && gate_open(g, o, a))) || keyword_abilities(&c.keywords).any(is)
+    }
+}
+
+// --- "targets …" and "damage …" -----------------------------------------------------------------------------------
+
+/// CR 601.2c: does this target fit "targets you or a permanent you control"?
+pub fn fits_target(g: &Game, spec: &Node, target: &TargetRef, controller: Pid, holder: &GameObject) -> bool {
+    match target {
+        TargetRef::Player { player } => spec[k::you].t() && *player == controller,
+        // CR 400.7: the object it was when it became the target.
+        TargetRef::Object { id, zcc } => {
+            let Some(f) = spec[k::objects].opt() else { return false };
+            g.at(ObjectRef::new(*id, *zcc)).is_some_and(|o| matches_filter(g, o, f, &Fx::new(controller, Some(holder)), None))
+        }
+        TargetRef::Ability { .. } => false,
+    }
+}
+pub fn fits_targets(g: &Game, spec: &Node, targets: &[Vec<TargetRef>], controller: Pid, holder: &GameObject) -> bool {
+    targets.iter().flatten().any(|t| fits_target(g, spec, t, controller, holder))
+}
+pub struct DamageAbout<'a> {
+    pub source: &'a GameObject,
+    pub to: DamageRecipient,
+    pub combat: bool,
+}
+fn fits_player(players: &Val, holder: &GameObject, p: Pid) -> bool {
+    match players.a() {
+        k::you => p == holder.controller,
+        k::opponents => p != holder.controller,
+        k::each => true,
+        k::enchanted => holder.attached_to_player == Some(p),
+        k::chosen => holder.chosen.as_ref().and_then(|c| c.player) == Some(p),
+        _ => false,
+    }
+}
+/// Which damage an ability is about ("combat damage a source you control would deal to an opponent").
+pub fn fits_damage(g: &Game, spec: Option<&Node>, holder: &GameObject, d: &DamageAbout) -> bool {
+    let Some(spec) = spec else { return true };
+    if spec.has(k::combat) && spec[k::combat].t() != d.combat {
+        return false;
+    }
+    let fx = Fx::new(holder.controller, Some(holder));
+    if let Some(by) = spec[k::by].opt() {
+        if !matches_filter(g, d.source, by, &fx.anywhere(), None) {
+            return false;
+        }
+    }
+    let (players, objects) = (&spec[k::players], &spec[k::objects]);
+    if players.some() || objects.some() {
+        let fits = match d.to {
+            DamageRecipient::Player { player } => fits_player(players, holder, player),
+            DamageRecipient::Permanent { object } => g.get(object).is_some_and(|o| match objects {
+                Val::Node(f) => matches_filter(g, o, f, &fx, None),
+                v => v.is(k::theirs) && fits_player(players, holder, o.controller),
+            }),
+        };
+        if !fits {
+            return false;
+        }
+    }
+    spec[k::anyOf].none() || spec[k::anyOf].nodes().any(|alt| fits_damage(g, Some(alt), holder, d))
+}

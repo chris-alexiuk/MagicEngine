@@ -1,0 +1,478 @@
+//! What happened this turn (and last turn): events with what the objects they are about were at the time. Questions like
+//! "if a creature died this turn" are asked of this one list (CR 603.10a, 608.2h, 702.40a).
+
+use crate::*;
+
+/// The events of a step of the game, in order. The first `logged` are in the history already.
+#[derive(Clone, Default, Debug)]
+pub struct Events {
+    pub list: Vec<Arc<GameEvent>>,
+    pub logged: usize,
+}
+impl Events {
+    pub fn push(&mut self, e: impl Into<GameEvent>) {
+        self.list.push(Arc::new(e.into()));
+    }
+    /// Those the history doesn't have yet.
+    pub fn fresh(&self) -> &[Arc<GameEvent>] {
+        &self.list[self.logged.min(self.list.len())..]
+    }
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+}
+
+/// CR 400.7: which object it was.
+fn as_it_is(g: &Game, o: &GameObject, c: &Chars, controller: Pid) -> Was {
+    // CR 707.2.
+    let at = o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face });
+    let printed = g.card(at.card).and_then(|d| d.faces.get(at.face as usize)).filter(|_| o.face_down.is_none());
+    // CR 702.73a.
+    let subtypes = if c.has_keyword(k::changeling) { c.subtypes.plus(creature_types_of(c).iter().copied()).to_vec() } else { c.subtypes.to_vec() };
+    Was {
+        id: o.id,
+        zcc: Some(o.zcc),
+        controller,
+        owner: Some(o.owner),
+        token: o.token,
+        types: c.types.to_vec(),
+        subtypes,
+        supertypes: c.supertypes.to_vec(),
+        printed: printed.map_or(&c.types, |f| &f.types).to_vec(),
+        ..d()
+    }
+}
+/// CR 601.2: a spell as it was cast.
+fn as_cast(g: &Game, e: &EvCast) -> (Was, Option<SpellWas>) {
+    let Some(o) = g.get(e.object) else { return (Was { id: e.object, controller: e.player, ..d() }, None) };
+    let c = chars(g, o);
+    let up = o.face_down.is_none();
+    let entry = g.stack.iter().find(|s| up && s.object == Some(o.id));
+    let spell = SpellWas {
+        name: c.name,
+        colors: c.colors.to_vec(),
+        power: c.power,
+        toughness: c.toughness,
+        has_pt: c.has_pt,
+        keywords: c.keywords.iter().map(|x| node! { id: x.tag, text: &x[k::text] }).collect(),
+        mv: mana_value_of(g, o),
+        from: o.cast.as_ref().map(|x| x.from),
+        warped: o.cast.as_ref().is_some_and(|x| x.paid.contains(&k::warp)),
+        object: if up { g.objects.get(o.id).cloned() } else { None },
+        entry: entry.cloned(),
+    };
+    (as_it_is(g, o, c, e.player), Some(spell))
+}
+/// CR 708.9: did everyone see this move? (A card drawn or put back into a library is not told about.)
+pub fn seen(g: &Game, e: &EvMoved) -> bool {
+    if e.hidden {
+        return false;
+    }
+    if matches!(e.from, k::battlefield | k::graveyard | k::command) {
+        return true;
+    }
+    // CR 708.2.
+    if g.get(e.object).is_some_and(|o| o.face_down.is_some() || (o.zone == k::exile && (o.hidden_for.is_some() || o.foretold.is_some()))) {
+        return false;
+    }
+    !hidden_zone(e.to) || e.from == k::stack
+}
+fn moved_was(g: &Game, e: &EvMoved) -> Was {
+    let face = g.card(e.card).and_then(|d| d.faces.get(e.face as usize));
+    let of = |f: fn(&FaceDef) -> &Words| face.map_or(vec![], |x| f(x).to_vec());
+    let left = e.from == k::battlefield;
+    let there = if left { g.lk(e.object) } else { None };
+    let printed = of(|f| &f.types);
+    Was {
+        id: e.object,
+        controller: e.controller,
+        owner: g.get(e.object).map(|o| o.owner),
+        token: e.token,
+        types: there.map_or_else(|| printed.clone(), |l| l.types.clone()),
+        subtypes: if left { there.map_or(vec![], |l| l.subtypes.clone()) } else { of(|f| &f.subtypes) },
+        supertypes: there.map_or_else(|| of(|f| &f.supertypes), |l| l.supertypes.clone()),
+        printed,
+        ..d()
+    }
+}
+/// What was made, or sacrificed (`last`: what is remembered of it).
+fn made_was(g: &Game, id: Oid, controller: Pid, last: Option<&LastKnown>) -> Was {
+    let o = g.get(id);
+    let face = o.and_then(|o| g.card(o.card)?.faces.get(o.face as usize));
+    let of = |f: fn(&FaceDef) -> &Words| face.map_or(vec![], |x| f(x).to_vec());
+    let printed = of(|f| &f.types);
+    Was {
+        id,
+        controller,
+        owner: o.map(|o| o.owner),
+        token: o.is_some_and(|o| o.token),
+        types: last.map_or_else(|| printed.clone(), |l| l.types.clone()),
+        subtypes: last.map_or_else(|| of(|f| &f.subtypes), |l| l.subtypes.clone()),
+        supertypes: last.map_or_else(|| of(|f| &f.supertypes), |l| l.supertypes.clone()),
+        printed,
+        ..d()
+    }
+}
+/// The events worth remembering, with what they were about.
+fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
+    let mut list = Vec::new();
+    let plain = |e: &Arc<GameEvent>| Happening { e: e.clone(), ..d() };
+    let with = |e: &Arc<GameEvent>, was: Was| Happening { e: e.clone(), was: Some(Arc::new(was)), ..d() };
+    for e in events {
+        match &**e {
+            GameEvent::Moved(m) => {
+                if seen(g, m) {
+                    list.push(with(e, moved_was(g, m)));
+                    continue;
+                }
+                let m = m.clone();
+                if let GameEvent::Moved(x) = Arc::make_mut(e) {
+                    x.hidden = true;
+                }
+                if m.to == k::exile {
+                    // That a card was exiled is known; which one isn't.
+                    let id = if g.get(m.object).is_some_and(|o| hidden_zone(o.zone)) { Oid::new("") } else { m.object };
+                    let was = Was { id, types: vec![], subtypes: vec![], supertypes: vec![], printed: vec![], ..moved_was(g, &m) };
+                    list.push(with(&Arc::new(EvMoved { object: id, card: Atom::NONE, face: 0, hidden: false, ..m }.into()), was));
+                }
+            }
+            GameEvent::Created(c) => list.push(with(e, made_was(g, c.object, c.controller, None))),
+            GameEvent::Sacrificed(c) => list.push(with(e, made_was(g, c.object, c.player, g.lk(c.object)))),
+            GameEvent::Cast(c) => {
+                let (was, spell) = as_cast(g, c);
+                list.push(Happening { spell: spell.map(Arc::new), ..with(e, was) });
+            }
+            GameEvent::Damage(m) => list.push(match g.get(m.source) {
+                Some(s) => with(e, Was { commander: s.commander, ..as_it_is(g, s, chars(g, s), s.controller) }),
+                None => plain(e),
+            }),
+            // CR 506.2.
+            GameEvent::AttacksDeclared(x) => {
+                for a in &x.attacks {
+                    let was = g.get(a.attacker).map(|o| Arc::new(as_it_is(g, o, chars(g, o), o.controller)));
+                    list.push(Happening { attack: Some(AttackWas { attacker: a.attacker, target: a.target, by: g.active }), was, ..plain(e) });
+                }
+            }
+            // CR 702.187b.
+            GameEvent::Discarded(x) => list.push(match g.get(x.object) {
+                Some(o) => with(e, Was { id: o.id, zcc: Some(o.zcc), controller: x.player, owner: Some(o.owner), token: o.token, ..d() }),
+                None => plain(e),
+            }),
+            GameEvent::Life(_) | GameEvent::Crime(_) | GameEvent::Searched(_) | GameEvent::AbilityActivated(_) => list.push(plain(e)),
+            _ => {}
+        }
+    }
+    list
+}
+/// Put what just happened on record. (CR 700.14: a spell learns which one of the turn it is, and the mana spent before it.)
+pub fn record_history(g: &mut Game, events: &mut Events) {
+    let from = events.logged.min(events.list.len());
+    for mut h in entries(g, &mut events.list[from..]) {
+        let known: Option<GameEvent> = match &*h.e {
+            GameEvent::Cast(c) => {
+                let before = g.history.iter().filter_map(|x| match &*x.e {
+                    GameEvent::Cast(b) if b.player == c.player => Some(b.mana_spent.or0()),
+                    _ => None,
+                });
+                let (n, spent) = before.fold((0, 0), |(n, s), m| (n + 1, s + m));
+                Some(EvCast { nth: Some(n + 1), mana_before: Some(spent), ..c.clone() }.into())
+            }
+            GameEvent::Life(l) if l.delta != 0 => {
+                let before = g.history.iter().any(|x| matches!(&*x.e, GameEvent::Life(b) if b.player == l.player && b.delta.signum() == l.delta.signum()));
+                (!before).then(|| EvLife { first_gain: l.delta > 0, first_loss: l.delta < 0, ..l.clone() }.into())
+            }
+            _ => None,
+        };
+        if let Some(e) = known {
+            let e = Arc::new(e);
+            // The same event in both lists: whoever reads the events is told too.
+            if let Some(at) = events.list[from..].iter_mut().find(|x| Arc::ptr_eq(x, &h.e)) {
+                *at = e.clone();
+            }
+            h.e = e;
+        }
+        g.history.push(Arc::new(h));
+    }
+}
+pub fn turn_history(g: &mut Game) {
+    g.last_history = std::mem::take(&mut g.history);
+}
+
+// --- asking ------------------------------------------------------------------------------------------------------
+
+/// What happened that `want` is about, this turn or last, with what isn't on record yet.
+fn happenings<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>], want: fn(&GameEvent) -> bool) -> Vec<&'a Happening> {
+    if last_turn {
+        return g.last_history.iter().map(|h| &**h).filter(|h| want(&h.e)).collect();
+    }
+    let mut out: Vec<&Happening> = g.history.iter().map(|h| &**h).filter(|h| want(&h.e)).collect();
+    if fresh.iter().any(|e| want(e)) {
+        let mut some: Vec<_> = fresh.iter().filter(|e| want(e)).cloned().collect();
+        out.extend(g.keep(entries(g, &mut some)));
+    }
+    out
+}
+pub struct Gone<'a> {
+    pub e: &'a Arc<GameEvent>,
+    pub was: &'a Was,
+}
+/// CR 712.21: the second card of a melded permanent is not another permanent that left.
+fn permanent(m: &EvMoved) -> bool {
+    m.from == k::battlefield && !m.meld_part
+}
+pub fn happened<'a>(g: &'a Game, kind: Atom, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<Gone<'a>> {
+    let found = match kind {
+        k::sacrificed => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Sacrificed(_))),
+        k::created => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Created(_))),
+        _ => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Moved(_))),
+    };
+    let fits = |h: &Happening| {
+        let GameEvent::Moved(m) = &*h.e else { return true };
+        match kind {
+            k::died => permanent(m) && m.to == k::graveyard,
+            k::left => permanent(m),
+            k::returned_to_hand => permanent(m) && m.to == k::hand,
+            k::put_into_graveyard => m.to == k::graveyard,
+            k::exiled => m.to == k::exile,
+            k::left_graveyard => m.from == k::graveyard,
+            _ => false,
+        }
+    };
+    found.into_iter().filter(|h| fits(h)).filter_map(|h| Some(Gone { e: &h.e, was: h.was.as_deref()? })).collect()
+}
+/// Does what it was fit? `card`: only cards count, as what is printed on them.
+pub fn was_matches(was: &Was, filter: Option<&Node>, you: Pid, card: bool) -> bool {
+    if card && was.token {
+        return false;
+    }
+    let Some(f) = filter else { return true };
+    let types = if card { &was.printed } else { &was.types };
+    let any = |v: &Val, of: &Vec<Atom>| v.atoms().any(|t| of.contains(&t));
+    let whose = |v: &Val, who: Option<Pid>| match v.a() {
+        k::you => who == Some(you),
+        k::opponent | k::not_you => who.is_some_and(|p| p != you),
+        _ => false,
+    };
+    f.fields.iter().all(|(key, v)| match *key {
+        k::types => any(v, types),
+        k::notTypes => !any(v, types),
+        k::subtypes => any(v, &was.subtypes),
+        k::notSubtypes => !any(v, &was.subtypes),
+        k::supertypes => v.atoms().all(|t| was.supertypes.contains(&t)),
+        k::token => v.t() == was.token,
+        k::controller => whose(v, Some(was.controller)),
+        k::owner => whose(v, was.owner),
+        // A question this can't answer is no.
+        _ => false,
+    })
+}
+/// How often it happened: `asked` has `what`, `filter`, `card`, `lastTurn`.
+pub fn count_happened(g: &Game, asked: &Node, you: Pid, fresh: &[Arc<GameEvent>]) -> i32 {
+    let card = asked[k::card].t();
+    happened(g, asked[k::what].a(), asked[k::lastTurn].t(), fresh).iter().filter(|h| was_matches(h.was, asked[k::filter].opt(), you, card)).count() as i32
+}
+pub fn put_into_graveyard(g: &Game, last_turn: bool) -> Vec<Gone<'_>> {
+    happened(g, k::put_into_graveyard, last_turn, &[]).into_iter().filter(|h| h.was.owner.is_some()).collect()
+}
+/// CR 700.11: how often a permanent card was put into this player's graveyard.
+pub fn descended(g: &Game, player: Pid, last_turn: bool) -> i32 {
+    put_into_graveyard(g, last_turn).iter().filter(|h| !h.was.token && h.was.owner == Some(player) && h.was.printed.iter().any(|t| PERMANENT_TYPES.contains(t))).count() as i32
+}
+pub fn tokens_created(g: &Game, player: Pid, last_turn: bool) -> i32 {
+    happened(g, k::created, last_turn, &[]).iter().filter(|h| h.was.controller == player).count() as i32
+}
+fn players(g: &Game, last_turn: bool, who: fn(&GameEvent) -> Option<Pid>) -> Vec<Pid> {
+    uniq((if last_turn { &g.last_history } else { &g.history }).iter().filter_map(|h| who(&h.e)))
+}
+/// CR 700.13.
+pub fn crimes(g: &Game, last_turn: bool) -> Vec<Pid> {
+    players(g, last_turn, |e| if let GameEvent::Crime(c) = e { Some(c.player) } else { None })
+}
+/// CR 701.23: who searched their own library.
+pub fn searched_own(g: &Game, last_turn: bool) -> Vec<Pid> {
+    players(g, last_turn, |e| match e {
+        GameEvent::Searched(s) if s.owner == s.player => Some(s.player),
+        _ => None,
+    })
+}
+pub fn loyalty_activated(g: &Game, last_turn: bool) -> Vec<Pid> {
+    players(g, last_turn, |e| match e {
+        GameEvent::AbilityActivated(a) if a.loyalty => Some(a.player),
+        _ => None,
+    })
+}
+/// A spell that was cast.
+#[derive(Clone, Copy)]
+pub struct CastSpell<'a> {
+    pub event: &'a Arc<GameEvent>,
+    pub player: Pid,
+    pub id: Oid,
+    pub zcc: Option<i32>,
+    pub from: Option<Atom>,
+    pub mv: i32,
+    pub warped: bool,
+    /// CR 700.14.
+    pub spent: i32,
+    pub was: &'a Was,
+    pub spell: Option<&'a SpellWas>,
+}
+/// CR 702.40a: the spells cast this turn, in order.
+pub fn casts<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<CastSpell<'a>> {
+    happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Cast(_)))
+        .into_iter()
+        .filter_map(|h| {
+            let GameEvent::Cast(e) = &*h.e else { return None };
+            let (was, s) = (h.was.as_deref()?, h.spell.as_deref());
+            Some(CastSpell {
+                event: &h.e,
+                player: e.player,
+                id: e.object,
+                zcc: was.zcc,
+                from: s.and_then(|s| s.from),
+                mv: s.map_or(0, |s| s.mv),
+                warped: s.is_some_and(|s| s.warped),
+                spent: e.mana_spent.or0(),
+                was,
+                spell: s,
+            })
+        })
+        .collect()
+}
+/// Did the spell fit the filter as it was cast?
+pub fn cast_matches(g: &Game, c: &CastSpell, filter: Option<&Node>, cx: &Fx) -> bool {
+    let Some(f) = filter.filter(|f| !f.fields.is_empty()) else { return true };
+    let Some(s) = c.spell else { return false };
+    let Some(o) = s.object.as_deref().or_else(|| g.get(c.id)) else { return false };
+    if g.card(o.copy_of.map_or(o.card, |x| x.card)).is_none() {
+        return false;
+    }
+    let was = Chars {
+        name: s.name,
+        types: c.was.types.as_slice().into(),
+        subtypes: c.was.subtypes.as_slice().into(),
+        supertypes: c.was.supertypes.as_slice().into(),
+        colors: s.colors.as_slice().into(),
+        keywords: s.keywords.clone(),
+        power: s.power,
+        toughness: s.toughness,
+        has_pt: s.has_pt,
+        ..d()
+    };
+    matches_filter(g, o, f, &Fx { any_zone: true, last_controller: Some(c.player), mv: Some(s.mv), ..*cx }, Some(&was))
+}
+/// CR 400.7: which of these is this very object (cast as it, or the spell that became it).
+pub fn own_cast(list: &[CastSpell], o: &GameObject, as_zcc: i32) -> Option<usize> {
+    let zccs: &[i32] = if as_zcc != o.zcc {
+        &[as_zcc, as_zcc - 1]
+    } else if o.zone == k::stack {
+        &[as_zcc]
+    } else if o.zone == k::battlefield && o.cast.is_some() {
+        &[as_zcc - 1]
+    } else {
+        return None;
+    };
+    list.iter().rposition(|c| c.id == o.id && c.zcc.is_none_or(|z| zccs.contains(&z)))
+}
+pub fn cast_of(list: &[CastSpell], r: ObjectRef) -> Option<usize> {
+    list.iter().rposition(|c| c.id == r.id && c.zcc.is_none_or(|z| z == r.zcc)).or_else(|| list.iter().rposition(|c| c.id == r.id))
+}
+/// All but its own.
+pub fn other_casts<'a>(list: Vec<CastSpell<'a>>, o: Option<&GameObject>, as_zcc: Option<i32>) -> Vec<CastSpell<'a>> {
+    let own = o.and_then(|o| own_cast(&list, o, as_zcc.unwrap_or(o.zcc)));
+    list.into_iter().enumerate().filter(|(i, _)| Some(*i) != own).map(|(_, c)| c).collect()
+}
+/// How much life was gained (`sign` 1) or lost (−1).
+pub fn life_change(g: &Game, player: Pid, sign: i32, last_turn: bool, fresh: &[Arc<GameEvent>]) -> i32 {
+    life_events(g, sign, last_turn, fresh).filter(|(p, _)| *p == player).map(|(_, n)| n).sum()
+}
+pub fn life_changed(g: &Game, sign: i32, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<Pid> {
+    uniq(life_events(g, sign, last_turn, fresh).map(|(p, _)| p))
+}
+fn life_events<'a>(g: &'a Game, sign: i32, last_turn: bool, fresh: &[Arc<GameEvent>]) -> impl Iterator<Item = (Pid, i32)> + use<'a> {
+    happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Life(_))).into_iter().filter_map(move |h| match &*h.e {
+        GameEvent::Life(l) if l.delta.signum() == sign => Some((l.player, l.delta.abs())),
+        _ => None,
+    })
+}
+/// Damage that was dealt.
+#[derive(Clone, Copy)]
+pub struct Dealt<'a> {
+    pub source: Oid,
+    pub zcc: Option<i32>,
+    pub to: DamageRecipient,
+    pub amount: i32,
+    pub combat: bool,
+    pub was: Option<&'a Was>,
+}
+pub fn damage_dealt<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<Dealt<'a>> {
+    happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Damage(_)))
+        .into_iter()
+        .filter_map(|h| {
+            let GameEvent::Damage(e) = &*h.e else { return None };
+            let was = h.was.as_deref();
+            Some(Dealt { source: e.source, zcc: e.source_zcc.or_else(|| was?.zcc), to: e.to, amount: e.amount, combat: e.combat, was })
+        })
+        .collect()
+}
+/// CR 400.7: by this very object.
+pub fn dealt_by<'a>(g: &'a Game, o: ObjectRef, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<Dealt<'a>> {
+    damage_dealt(g, last_turn, fresh).into_iter().filter(|x| x.was.is_some() && x.source == o.id && x.zcc == Some(o.zcc)).collect()
+}
+pub fn damage_taken(g: &Game, player: Pid, last_turn: bool, fresh: &[Arc<GameEvent>], noncombat: bool) -> i32 {
+    damage_dealt(g, last_turn, fresh).iter().filter(|x| x.to == DamageRecipient::Player { player } && !(noncombat && x.combat)).map(|x| x.amount).sum()
+}
+/// Combat damage to a player, with what dealt it.
+pub fn combat_hits<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<(Pid, &'a Was)> {
+    damage_dealt(g, last_turn, fresh)
+        .iter()
+        .filter_map(|x| match x.to {
+            DamageRecipient::Player { player } if x.combat => Some((player, x.was?)),
+            _ => None,
+        })
+        .collect()
+}
+/// An attack that was declared.
+#[derive(Clone, Copy)]
+pub struct Attack<'a> {
+    pub attacker: Oid,
+    pub target: AttackTarget,
+    pub by: Pid,
+    pub was: Option<&'a Was>,
+}
+pub fn attacks_made<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<Attack<'a>> {
+    happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::AttacksDeclared(_)))
+        .into_iter()
+        .filter_map(|h| h.attack.as_ref().map(|a| Attack { attacker: a.attacker, target: a.target, by: a.by, was: h.was.as_deref() }))
+        .collect()
+}
+/// CR 400.7.
+pub fn attacks_by<'a>(g: &'a Game, o: ObjectRef, fresh: &[Arc<GameEvent>]) -> Vec<Attack<'a>> {
+    attacks_made(g, false, fresh).into_iter().filter(|a| a.attacker == o.id && a.was.and_then(|w| w.zcc) == Some(o.zcc)).collect()
+}
+/// Each attacker once.
+pub fn attackers(list: Vec<Attack>) -> Vec<Attack> {
+    let mut seen = Vec::new();
+    list.into_iter()
+        .filter(|a| {
+            let key = (a.attacker, a.was.and_then(|w| w.zcc));
+            !seen.contains(&key) && {
+                seen.push(key);
+                true
+            }
+        })
+        .collect()
+}
+/// What was discarded: which object it became, and by whom.
+pub fn discards(g: &Game, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<(ObjectRef, Pid)> {
+    happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Discarded(_)))
+        .into_iter()
+        .filter_map(|h| {
+            let GameEvent::Discarded(e) = &*h.e else { return None };
+            let w = h.was.as_deref()?;
+            Some((ObjectRef::new(w.id, w.zcc?), e.player))
+        })
+        .collect()
+}

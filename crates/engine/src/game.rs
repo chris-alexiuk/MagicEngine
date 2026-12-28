@@ -1,0 +1,216 @@
+//! A game: its state, and what has been worked out about it since it last changed.
+//!
+//! Reading takes `&Game`, changing it `&mut Game`; so whatever is worked out while it is only read stays true, and is
+//! kept (`Memo`) until the first change. A copy of a game shares its objects with the original until one of them changes.
+
+use crate::*;
+use std::any::Any;
+use std::cell::{Cell, UnsafeCell};
+use std::ops::{Deref, DerefMut};
+
+/// An action or answer the rules don't allow, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RulesError(pub String);
+pub type R<T = ()> = Result<T, RulesError>;
+/// `bail!("no such object {id}")`: this can't be done.
+#[macro_export]
+macro_rules! bail {
+    ($($t:tt)*) => { return Err($crate::RulesError(format!($($t)*))) };
+}
+
+#[derive(Default)]
+pub struct Game {
+    pub s: GameState,
+    pub(crate) memo: Memo,
+}
+impl Clone for Game {
+    fn clone(&self) -> Game {
+        Game { s: self.s.clone(), memo: Memo::default() }
+    }
+}
+impl Deref for Game {
+    type Target = GameState;
+    #[inline]
+    fn deref(&self) -> &GameState {
+        &self.s
+    }
+}
+impl DerefMut for Game {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut GameState {
+        self.memo.stale.set(true);
+        &mut self.s
+    }
+}
+impl Game {
+    pub fn new(s: GameState) -> Game {
+        Game { s, memo: Memo::default() }
+    }
+    /// An object there must be.
+    #[inline]
+    pub fn o(&self, id: Oid) -> &GameObject {
+        self.s.objects.get(id).unwrap_or_else(|| panic!("no such object {id}"))
+    }
+    #[inline]
+    pub fn get(&self, id: Oid) -> Option<&GameObject> {
+        self.s.objects.get(id).map(|o| &**o)
+    }
+    /// The object, if it is still the one meant (CR 400.7).
+    #[inline]
+    pub fn at(&self, r: ObjectRef) -> Option<&GameObject> {
+        self.get(r.id).filter(|o| o.zcc == r.zcc)
+    }
+    /// The object to change it. (The object must be there.)
+    pub fn om(&mut self, id: Oid) -> &mut GameObject {
+        Arc::make_mut(self.objects.get_mut(id).unwrap_or_else(|| panic!("no such object {id}")))
+    }
+    pub fn p(&self, id: Pid) -> &PlayerState {
+        &self.s.players[id]
+    }
+    pub fn pm(&mut self, id: Pid) -> &mut PlayerState {
+        &mut self.players[id]
+    }
+    /// What is on the battlefield, in order.
+    pub fn board(&self) -> impl DoubleEndedIterator<Item = &GameObject> + Clone {
+        self.s.zones.battlefield.iter().map(|id| self.o(*id))
+    }
+    pub fn lk(&self, id: Oid) -> Option<&LastKnown> {
+        self.s.last_known.get(id).map(|x| &**x)
+    }
+    /// What it was as it last was this object (CR 608.2h).
+    pub fn lk_at(&self, id: Oid, zcc: i32) -> Option<&LastKnown> {
+        self.lk(id).filter(|l| l.zcc == zcc)
+    }
+    pub fn card(&self, key: Atom) -> Option<&CardDef> {
+        self.s.cards.get(key).map(|c| &**c)
+    }
+}
+
+/// What has been worked out since the last change. See `with` and `keep` for the rule that makes this sound.
+#[derive(Default)]
+pub struct Memo {
+    stale: Cell<bool>,
+    m: UnsafeCell<Kept>,
+}
+#[derive(Default)]
+pub(crate) struct Kept {
+    /// Characteristics by object number.
+    pub chars: Vec<Option<&'static Chars>>,
+    pub board: Option<&'static chars::Board>,
+    pub lost: Option<&'static chars::Lost>,
+    pub effects: Option<&'static chars::Effects>,
+    pub settled: Option<bool>,
+    pub spell_grants: Option<&'static [&'static chars::Active]>,
+    pub flags: [Option<bool>; 8],
+    pub elsewhere: Option<&'static chars::Elsewhere>,
+    pub conditions: Table<(usize, Oid, i32), (Node, bool)>,
+    pub amounts: Table<(usize, Oid, i32, Oid, i32), (Node, i32)>,
+    pub likes: Vec<(Node, Node, Oid, Pid, i32)>,
+    pub answers: Table<(Atom, u32), &'static (dyn Any + Send + Sync)>,
+    /// CR 613.8: what is being asked right now; an answer that needs itself is no.
+    pub checking: Vec<(usize, Oid, i32)>,
+    pub counting: Vec<(usize, Oid, i32)>,
+    pub spells: Vec<Oid>,
+    pub borrowing: Vec<(Oid, usize)>,
+    pub cuts: u32,
+    /// Everything the above points at.
+    arena: Vec<Box<dyn Any + Send + Sync>>,
+}
+impl Memo {
+    /// Look at or add to what is kept. `f` must not ask the game anything (this is the one place that is borrowed).
+    #[inline]
+    pub(crate) fn with<T>(&self, f: impl FnOnce(&mut Kept) -> T) -> T {
+        // SAFETY: a `Memo` is only reached through one thread's `&Game` (`Cell` makes it `!Sync`), and `f` never comes
+        // back here, so this is the only reference to `Kept`. What was given out as `&'a T` for `&'a Game` is gone once
+        // the game was borrowed mutably (`stale`), so clearing here frees nothing anyone can still see.
+        let kept = unsafe { &mut *self.m.get() };
+        if self.stale.get() {
+            self.stale.set(false);
+            kept.clear();
+        }
+        f(kept)
+    }
+}
+impl Kept {
+    fn clear(&mut self) {
+        self.chars.fill(None);
+        self.board = None;
+        self.lost = None;
+        self.effects = None;
+        self.settled = None;
+        self.spell_grants = None;
+        self.flags = [None; 8];
+        self.elsewhere = None;
+        self.conditions.clear();
+        self.amounts.clear();
+        self.likes.clear();
+        self.answers.clear();
+        self.arena.clear();
+    }
+    /// In the middle of a question whose answer may depend on itself: answers now are not for keeping.
+    pub fn busy(&self) -> bool {
+        !self.checking.is_empty() || !self.counting.is_empty() || !self.spells.is_empty()
+    }
+}
+/// Pretend a reference lasts for ever, to keep it in the memo.
+///
+/// SAFETY: only for what lives at least until the game changes (in the arena, in the state, in a card); it is dropped
+/// from the memo, or hidden behind `&'a Game` again, before that is gone.
+pub(crate) unsafe fn forever<T: ?Sized>(x: &T) -> &'static T {
+    unsafe { &*(x as *const T) }
+}
+impl Game {
+    /// Keep something made while reading for as long as the game doesn't change.
+    pub fn keep<T: Send + Sync + 'static>(&self, x: T) -> &T {
+        self.memo.with(|m| {
+            m.arena.push(Box::new(x));
+            // SAFETY: the box doesn't move, and lasts until the next change, which needs every `&self` to have ended.
+            unsafe { forever(m.arena.last().unwrap().downcast_ref::<T>().unwrap()) }
+        })
+    }
+    /// An answer worked out once until the game changes. (Not kept in the middle of a question that may depend on itself.)
+    pub fn once<T: Send + Sync + 'static>(&self, key: Atom, of: u32, f: impl FnOnce() -> T) -> &T {
+        if let Some(v) = self.memo.with(|m| if m.busy() { None } else { m.answers.get(&(key, of)).copied() }) {
+            return v.downcast_ref::<T>().expect("one kind of answer per key");
+        }
+        let v = self.keep(f());
+        self.memo.with(|m| {
+            if !m.busy() {
+                // SAFETY: in the arena.
+                m.answers.insert((key, of), unsafe { forever(v) } as &(dyn Any + Send + Sync));
+            }
+        });
+        v
+    }
+}
+
+/// What an effect, a condition or an amount is about: who, from what, with which targets.
+#[derive(Clone, Copy)]
+pub struct Cx<'a> {
+    pub g: &'a Game,
+    pub controller: Pid,
+    pub source: Option<&'a GameObject>,
+    pub source_zcc: Option<i32>,
+    pub mana_ability_key: Option<Atom>,
+    /// What has happened in this step of the resolution and isn't in the history yet.
+    pub fresh: &'a [Arc<GameEvent>],
+    pub targets: &'a [Vec<TargetRef>],
+    pub x: i32,
+    pub trigger: Option<&'a TriggerInfo>,
+    pub resolution: Option<&'a Resolution>,
+    pub affected: Option<&'a GameObject>,
+    pub each_player: Option<Pid>,
+}
+impl<'a> Cx<'a> {
+    pub fn new(g: &'a Game, controller: Pid, source: Option<&'a GameObject>) -> Cx<'a> {
+        Cx { g, controller, source, source_zcc: None, mana_ability_key: None, fresh: &[], targets: &[], x: 0, trigger: None, resolution: None, affected: None, each_player: None }
+    }
+    /// As a static ability of this object asks.
+    pub fn of(g: &'a Game, source: &'a GameObject) -> Cx<'a> {
+        Cx::new(g, source.controller, Some(source))
+    }
+    /// For a filter: "you" is the controller, "this" the source.
+    pub fn fx(&self) -> Fx<'a> {
+        Fx::new(self.controller, self.source)
+    }
+}
