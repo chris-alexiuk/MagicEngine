@@ -146,6 +146,8 @@ function choose(view: PlayerView): Action {
 async function play(seats: Seat[], decisions: number): Promise<number> {
   let n = 0;
   for (; n < decisions; n++) {
+    // (Word of whose turn it is to decide may have reached the last who did before it reaches the next.)
+    if (!seats.some((x) => x.mine)) await Promise.race(seats.map((x) => x.until(() => x.mine || Boolean(x.standing?.over))));
     const s = seats.find((x) => x.mine);
     if (!s) break;
     const error = await s.act(choose(s.view!));
@@ -185,8 +187,8 @@ describe('a game over the network', () => {
     expect(seats.map((s) => s.view!.viewer).sort()).toEqual(['p1', 'p2', 'p3', 'p4']);
     for (const s of seats) s.send({ t: 'stops', stops: { mine: ['main1', 'main2'], theirs: [], skipIfNothing: true, hold: false } });
     let n = 0;
-    while (seats.some((s) => s.mine) && n < 3000) n += await play(seats, 200);
-    expect(seats[0]!.standing!.over).toBe(true);
+    while (!seats.some((s) => s.standing!.over) && n < 3000) n += await play(seats, 200);
+    await Promise.all(seats.map((s) => s.until(() => Boolean(s.standing!.over))));
     for (const s of seats) {
       // Kept up to date by patches, it is what it would be sent whole.
       expect(plain(s.view!)).toEqual(plain(await whole(s)));
