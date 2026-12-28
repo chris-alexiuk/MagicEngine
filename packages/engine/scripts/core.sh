@@ -2,6 +2,7 @@
 # Builds the rules engine (crates/) for TypeScript to call, into packages/engine/core:
 #   sh scripts/core.sh node [release|quick]    magicengine.node, for Node: the server, the simulator, tests
 #   sh scripts/core.sh wasm                    magicengine.wasm, for the browser (needs `rustup target add wasm32-unknown-unknown`)
+#   sh scripts/core.sh fetch                   the same as CI built it for main, from the `wasm` branch
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 crates=$here/../../crates
@@ -21,8 +22,14 @@ wasm)
   cp "$crates/target/wasm32-unknown-unknown/wasm/magicengine_wasm.wasm" "$here/core/magicengine.wasm"
   ls -l "$here/core/magicengine.wasm"
   ;;
+fetch)
+  git -C "$here" fetch -q --depth 1 origin wasm
+  git -C "$here" show FETCH_HEAD:commit.txt
+  git -C "$here" show FETCH_HEAD:magicengine.wasm > "$here/core/magicengine.wasm"
+  ls -l "$here/core/magicengine.wasm"
+  ;;
 *)
-  echo "node or wasm?" >&2
+  echo "node, wasm or fetch?" >&2
   exit 2
   ;;
 esac

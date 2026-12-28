@@ -1200,7 +1200,7 @@ fn typed(g: &Game, o: &GameObject, adders: &[(&GameObject, &Node)]) -> Chars {
 
 // --- borrowed abilities (CR 602.1) --------------------------------------------------------------------------------------
 
-/// An object's activated abilities, for something that has them too.
+/// CR 113.10: an object's activated abilities, for something that has them too.
 pub fn lent_abilities(g: &Game, o: &GameObject, except: Atom) -> Vec<Node> {
     let c = chars(g, o);
     // CR 305.6: a basic land type brings its mana ability.

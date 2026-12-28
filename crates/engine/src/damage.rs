@@ -1,4 +1,4 @@
-//! Damage: what happens instead of it, and what it does (CR 120, 614.1a, 615).
+//! Damage: what happens instead of it, and what it does (CR 120, 120.1, 614.1a, 615).
 
 use crate::*;
 use std::cmp::Ordering;

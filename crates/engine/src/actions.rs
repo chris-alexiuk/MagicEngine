@@ -297,7 +297,7 @@ fn unlock_door(g: &mut Game, player: Pid, id: Oid, half: usize, auto: bool, ev: 
     give_priority(g, player);
     Ok(())
 }
-/// CR 702.37e.
+/// CR 702.37e, 116.2b.
 fn turn_face_up(g: &mut Game, player: Pid, id: Oid, auto: bool, ev: &mut Events) -> R {
     let o = there(g, id)?;
     if o.face_down.is_none() || o.zone != k::battlefield || o.controller != player {

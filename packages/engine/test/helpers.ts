@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { compileCard, compileCards, type ScryfallCard } from '@mtg/compiler';
 import type { CardDef } from '@mtg/schema';
-import { apply, createGame, type Action, type GameEvent, type GameState, type PlayerId, type Step, type ZoneName } from '../src/index.js';
-import { createObject } from '../src/zones.js';
+import { apply, createGame, createObject, type Action, type GameEvent, type GameState, type PlayerId, type Step, type ZoneName } from '../src/index.js';
 
 const fixture = JSON.parse(
   readFileSync(new URL('../../compiler/test/fixtures/scryfall-sample.json', import.meta.url), 'utf8'),

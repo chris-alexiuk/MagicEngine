@@ -1104,8 +1104,10 @@ fn losers(g: &mut Game, f: &mut Found) {
         } else if ps.drew_from_empty_library {
             "drew from an empty library"
         } else if ps.poison >= 10 {
+            // CR 704.5c.
             "ten poison counters"
         } else if g.config.format == k::commander && g.commander_damage.get(p).is_some_and(|m| m.values().any(|n| *n >= 21)) {
+            // CR 704.6c.
             "21 combat damage from one commander"
         } else {
             ""
@@ -1361,6 +1363,7 @@ pub fn apply_control_effects(g: &mut Game, ev: &mut Events) -> R {
         let o = g.o(id);
         let me = ObjectRef::new(id, o.zcc);
         let controller = changes.iter().rev().find(|c| c.1 == me).map_or(o.base_controller.unwrap_or(o.controller), |c| c.2);
+        // CR 800.4c.
         if g.players.get(controller).is_some_and(|p| p.lost) {
             nobodys.push(id);
             continue;

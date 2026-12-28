@@ -17,7 +17,7 @@ fn apply_except(face: &Node, x: &Node) -> Node {
     x[k::supertypes].atoms().for_each(|s| supers.note(s));
     let mut types = words(&f, k::types);
     let mut subs = words(&f, k::subtypes);
-    // CR 205.1a.
+    // CR 205.1a, 205.3d.
     if x.has(k::setTypes) {
         types = x[k::setTypes].to_atoms();
         let kinds: Vec<Atom> = types.iter().map(|t| if matches!(*t, k::Instant | k::Sorcery) { k::spell } else { Atom::new(&t.s().to_lowercase()) }).collect();

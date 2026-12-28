@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { legalActions } from '../src/index.js';
-import { faceOf } from '../src/zones.js';
+import { faceOf, legalActions } from '../src/index.js';
 import { act, give, makeCard, start, toStep } from './helpers.js';
 
 const CARDS = [

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apply, legalActions, type GameState } from '../src/index.js';
-import { chars } from '../src/characteristics.js';
+import { apply, chars, legalActions, type GameState } from '../src/index.js';
 import { act, actWithEvents, give, illegal, toStep } from './helpers.js';
 import { at, cast, mana, on, onTop, settle, table, tokensOf, vanilla, zone } from './cedh.js';
 

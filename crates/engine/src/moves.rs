@@ -1129,7 +1129,7 @@ fn draw_limited(g: &Game, player: Pid) -> bool {
                 }
         })
 }
-/// CR 704.5b, 614.5.
+/// CR 121.1, 704.5b, 104.3c, 614.5.
 pub fn draw_card(g: &mut Game, player: Pid, ev: &mut Events) -> R {
     draw_part(g, player, ev, None)
 }

@@ -59,7 +59,7 @@ fn own_face_arc<'a>(g: &'a Game, o: &GameObject) -> &'a Arc<FaceDef> {
         }
     }
     let face = def.faces.get(at.face as usize).unwrap_or(&def.faces[0]);
-    // CR 718.3b.
+    // CR 718.3b, 718.3d.
     if o.prototyped && o.copy_of.is_none() && showing {
         return prototyped_face(face);
     }
@@ -285,7 +285,7 @@ fn printed_mana_value(g: &Game, o: &GameObject) -> i32 {
         if o.fused && o.zone == k::stack {
             return cost_mana_value(fused_face(def).mana_cost);
         }
-        // CR 709.3b: a spell with two halves is the one that was cast; a modal double-faced permanent the face that is up.
+        // CR 709.3b, 715.3b, 712.8f: a spell with two halves is the one that was cast; a modal double-faced permanent the face that is up.
         if def.faces.len() > 1 && ((o.zone == k::stack && matches!(def.layout, k::split | k::adventure | k::modal_dfc)) || (o.zone == k::battlefield && def.layout == k::modal_dfc))
         {
             return cost_mana_value(face_of(g, o).mana_cost);

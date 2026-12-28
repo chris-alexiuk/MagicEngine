@@ -115,7 +115,7 @@ impl ManaCost {
         }
         out
     }
-    /// CR 118.7: "costs {1}{U} less": colored mana it doesn't have comes off the generic part.
+    /// CR 118.7, 702.193b: "costs {1}{U} less": colored mana it doesn't have comes off the generic part.
     pub fn reduce_by(&mut self, by: &ManaCost) {
         let mut generic = by.generic + by.hybrid.len() as i32 + by.phyrexian.len() as i32;
         for (c, n) in by.specific.iter() {

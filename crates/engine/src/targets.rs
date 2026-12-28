@@ -8,7 +8,7 @@ pub struct Aim<'a> {
     pub g: &'a Game,
     pub controller: Pid,
     pub source: Option<&'a GameObject>,
-    /// CR 115.1: the target of an ability, not of a spell.
+    /// CR 115.1, 113.1: the target of an ability, not of a spell.
     pub by_ability: bool,
     /// CR 608.2b: checked again as it resolves.
     pub resolving: bool,

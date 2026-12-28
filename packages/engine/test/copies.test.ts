@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chars, hasKeyword, matchesFilter, power, type GameState } from '../src/index.js';
-import { nameOf } from '../src/zones.js';
+import { chars, hasKeyword, matchesFilter, nameOf, power, type GameState } from '../src/index.js';
 import { act, give, makeCard, passRound, start, toStep } from './helpers.js';
 
 const card = (name: string, type_line: string, oracle_text: string, extra: Record<string, unknown> = {}) =>

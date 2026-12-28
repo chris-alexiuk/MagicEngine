@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { CORE_NODES, NODE_FIELDS } from '@mtg/schema';
+import { CORE_NODES, DOABLE, DURATIONS, LASTING_EFFECTS, NODE_FIELDS } from '@mtg/schema';
 import { describe, expect, it } from 'vitest';
 
 // The compiler and the rules engine in Rust (crates/engine) share the card language. A word of it that the engine's
@@ -37,5 +37,24 @@ describe('the card language, in the Rust engine', () => {
     const names = [...new Set(Object.values(NODE_FIELDS).flat())];
     expect(names.length).toBeGreaterThan(400);
     expect(names.filter((name) => !named.has(name))).toEqual([]);
+  });
+
+  /** What carries out this kind of effect: the function `run_effect` hands it to. */
+  const handler = (type: string): string => {
+    const name = new RegExp(`\\bk::${type}_? => (?:fx_\\w+::)?(\\w+)\\(a, e`).exec(source)?.[1];
+    const at = source.search(new RegExp(`\\nfn ${name}\\(|\\npub fn ${name}\\(`));
+    expect(name && at > 0, `nothing carries out ${type}`).toBe(true);
+    return source.slice(at, source.indexOf('\n}\n', at));
+  };
+
+  it('ends each kind of lasting effect by the one reading of how long it lasts (CR 611.2)', () => {
+    for (const type of Object.keys(LASTING_EFFECTS)) expect(/\blasting\(|\blast_turn_for\(/.test(handler(type)), `${type} works out its own duration`).toBe(true);
+    for (const list of Object.values(LASTING_EFFECTS)) expect(list.every((d) => DURATIONS.includes(d))).toBe(true);
+  });
+
+  it('judges each kind of instruction that may be followed by "if you do"', () => {
+    const at = source.indexOf('\npub fn feasible(');
+    const body = source.slice(at, source.indexOf('\n}\n', at));
+    expect(DOABLE.filter((kind) => !new RegExp(`^ +k::${kind}_?(?: if .*)? => `, 'm').test(body))).toEqual([]);
   });
 });

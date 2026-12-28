@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { GameState, PlayerId } from '../src/index.js';
-import { RULE_CHECKS, checkRules } from '../scripts/lib/rule-checks.js';
+import { checkRules, ruleChecks, type GameState, type PlayerId } from '../src/index.js';
 import { act, give, makeCard, start, toStep, type StartOptions } from './helpers.js';
 
 /**
- * The rules stated as properties (scripts/lib/rule-checks.ts) are what the random games and the card sandbox are held
+ * The rules stated as properties (crates/engine/src/rule_checks.rs) are what the random games and the card sandbox are held
  * to. A property that can't fail proves nothing — so each one is shown a state that breaks its rule, made by hand past
  * the engine, and has to name the rule. The exceptions cards make have to pass, and so does an ordinary game.
  */
@@ -128,11 +127,11 @@ const BREAKS: Record<string, () => { g: GameState; before?: GameState }> = {
 
 describe('each rule check', () => {
   it('has a state here that breaks it', () => {
-    expect(RULE_CHECKS.map((c) => c.rule).filter((rule) => !BREAKS[rule])).toEqual([]);
-    expect(Object.keys(BREAKS).filter((rule) => !RULE_CHECKS.some((c) => c.rule === rule))).toEqual([]);
+    expect(ruleChecks().map((c) => c.rule).filter((rule) => !BREAKS[rule])).toEqual([]);
+    expect(Object.keys(BREAKS).filter((rule) => !ruleChecks().some((c) => c.rule === rule))).toEqual([]);
   });
 
-  for (const check of RULE_CHECKS) {
+  for (const check of ruleChecks()) {
     it(`CR ${check.rule}: names the rule when a state breaks it — ${check.says}`, () => {
       const make = BREAKS[check.rule];
       if (!make) return;

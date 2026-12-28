@@ -7,8 +7,6 @@
   },
   "include": [
     "src",
-    "next",
-    "test",
-    "scripts"
+    "test"
   ]
 }

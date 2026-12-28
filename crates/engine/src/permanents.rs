@@ -492,7 +492,7 @@ fn put_token(g: &mut Game, face: Option<&Node>, copy: Option<CardFace>, controll
     }
     Ok(id)
 }
-/// CR 114.1.
+/// CR 114.1, 114.2.
 pub fn create_emblem(g: &mut Game, face: &Node, player: Pid) -> Oid {
     let key = f!("emblem:{}", short_hash(&json(&face.v())));
     made_card(g, key, || {

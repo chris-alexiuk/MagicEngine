@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apply, legalActions } from '../src/index.js';
-import { chars, manaAbilities } from '../src/characteristics.js';
+import { apply, chars, legalActions, manaAbilities } from '../src/index.js';
 import { act, give, illegal, toStep } from './helpers.js';
 import { at, CEDH, mana, on, settle, table, vanilla, zone } from './cedh.js';
 

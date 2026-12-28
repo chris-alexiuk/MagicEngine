@@ -320,7 +320,7 @@ pub fn extra_turn(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
-/// CR 123.3.
+/// CR 123.3, 123.6b.
 pub fn name_sticker(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let on = a.objects(&e[k::what]).into_iter().find(|id| a.g.o(*id).owner == you && !matches!(a.zone_of(*id), k::hand | k::library));
@@ -605,7 +605,7 @@ pub fn venture(a: &mut Act, e: &Node) -> R<Done> {
     }
     // CR 701.49c.
     complete_dungeon(a.g, p, a.ev);
-    // CR 309.2a.
+    // CR 309.2a, 701.49a.
     let options = dungeon_choices(a.g, e[k::undercity].t());
     let names: Vec<Atom> = options.iter().map(|c| a.g.card(*c).unwrap().name).collect();
     let card = match (&options[..], a.said()) {

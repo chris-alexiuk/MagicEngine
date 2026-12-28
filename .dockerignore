@@ -5,6 +5,7 @@
 **/__pycache__
 apps/web/public/cards.json.gz
 apps/web/public/cards.meta.json
-packages/engine/.impact
+packages/engine-ts/.impact
+packages/engine/core
 data
 **/target

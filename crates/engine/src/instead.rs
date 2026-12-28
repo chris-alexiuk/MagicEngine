@@ -1,5 +1,5 @@
 //! One path for everything that happens instead of something else (CR 614–616): what would happen is a value, effects that
-//! change it are listed, and they are applied one after another until none is left (CR 616.1f).
+//! change it are listed, and they are applied one after another until none is left (CR 616.1f, 616.2).
 
 use crate::*;
 use std::cmp::Ordering;

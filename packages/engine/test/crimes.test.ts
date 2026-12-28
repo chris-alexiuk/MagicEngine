@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GameState } from '../src/index.js';
-import { crimes } from '../src/history.js';
+import { crimes, type GameState } from '../src/index.js';
 import { act, give, makeCard, start, toStep } from './helpers.js';
 
 const card = (name: string, type_line: string, oracle_text: string, extra: Record<string, unknown> = {}) =>

@@ -1,4 +1,4 @@
-import { cloneState, type Keep, type PlayerView } from '@mtg/engine';
+import type { Keep, PlayerView } from '@mtg/engine';
 
 /**
  * What changed between two views of a game, for sending: most of a view is the same after an action as before it. Card
@@ -76,12 +76,12 @@ export function patchView(from: PlayerView | null, patch: ViewPatch, known: Reco
 }
 
 /**
- * Copies of the parts of a game, for views of it made one after another: a part that is as it was is the copy it was, for
- * every seat, so that nothing is copied twice and what hasn't changed is seen at a glance (diffView).
+ * The parts of a game, for views of it made one after another: a part that is as it was is the very one it was, for every
+ * seat, so that what hasn't changed is seen at a glance (diffView).
  */
 export class Copies {
   private step = -1;
-  private readonly held = new Map<string, { copy: object; step: number }>();
+  private readonly held = new Map<string, { part: object; step: number }>();
 
   /** For a view of the game after so many actions. */
   at(step: number): Keep {
@@ -91,12 +91,11 @@ export class Copies {
 
   private readonly keep: Keep = (name, part) => {
     const h = this.held.get(name);
-    if (h && (h.step === this.step || same(h.copy, part))) {
+    if (h && (h.step === this.step || same(h.part, part))) {
       h.step = this.step;
-      return h.copy as typeof part;
+      return h.part as typeof part;
     }
-    const copy = cloneState(part);
-    this.held.set(name, { copy, step: this.step });
-    return copy;
+    this.held.set(name, { part, step: this.step });
+    return part;
   };
 }

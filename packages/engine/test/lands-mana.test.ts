@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { legalActions, manaAbilities, parseManaCost, payFromPool } from '../src/index.js';
-import { anyColorChoices, emptyPool } from '../src/mana.js';
+import { anyColorChoices, emptyPool, legalActions, manaAbilities, parseManaCost, payFromPool } from '../src/index.js';
 import { act, give, illegal, makeCard, passRound, start, toStep } from './helpers.js';
 
 describe('playing lands', () => {

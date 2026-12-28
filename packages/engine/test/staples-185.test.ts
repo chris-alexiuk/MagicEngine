@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { chars, legalActions } from '../src/index.js';
-import type { GameState } from '../src/index.js';
+import { chars, legalActions, maxHandSize, moveObject, type GameState } from '../src/index.js';
 import { act, actWithEvents, discardedEarlier, give, illegal, lifeChangedEarlier, makeCard, sacrificedEarlier, start, toStep } from './helpers.js';
-import { maxHandSize } from '../src/player-rules.js';
-import { moveObject } from '../src/zones.js';
 
 const CARDS = [
   makeCard({ name: 'Monument to Endurance', type_line: 'Artifact', mana_cost: '{0}', oracle_text: "Whenever you discard a card, choose one that hasn't been chosen this turn —\n• Draw a card.\n• Create a Treasure token.\n• Each opponent loses 3 life." }),

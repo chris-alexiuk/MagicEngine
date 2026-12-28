@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { chars, viewFor } from '../src/index.js';
-import type { GameState } from '../src/index.js';
+import { chars, moveObject, viewFor, type GameState } from '../src/index.js';
 import { act, actWithEvents, discardedEarlier, give, makeCard, start, toStep } from './helpers.js';
-import { moveObject } from '../src/zones.js';
 
 const CARDS = [
   makeCard({ name: 'Cub', type_line: 'Creature — Bear', mana_cost: '{0}', power: '1', toughness: '1', oracle_text: '' }),

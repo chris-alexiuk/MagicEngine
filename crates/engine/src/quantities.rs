@@ -179,7 +179,7 @@ pub fn apply_life_gain(g: &mut Game, player: Pid, n: i32, ev: &mut Events) -> i3
     lose_life(g, player, -change, ev);
     change
 }
-/// CR 122.1, 614.1a, 122.1f.
+/// CR 122.1, 614.1a, 122.1f, 104.3d.
 pub fn put_player_counters(g: &mut Game, by: Pid, player: Pid, counter: Atom, n: i32, ev: &mut Events) {
     if !g.players.has(player) || n <= 0 || (counter == k::poison && player_rule(g, player, k::no_poison) > 0) {
         return;

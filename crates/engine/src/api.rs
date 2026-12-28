@@ -101,6 +101,11 @@ fn mana_cost(v: &Val) -> ManaCost {
         phyrexian: Js::read(&v[k::phyrexian]),
     }
 }
+fn mana_cost_node(c: &ManaCost) -> Node {
+    let groups = |l: &[Vec<Atom>]| l.iter().map(|x| Val::from(x.clone())).collect::<Vec<Val>>();
+    let specific = c.specific.iter().filter(|x| x.1 != 0).fold(Node::default(), |n, (color, k)| n.with(color, k));
+    node! { generic: c.generic, specific: specific, hybrid: groups(&c.hybrid), x: c.x, unsupported: c.unsupported.clone(), phyrexian: groups(&c.phyrexian) }
+}
 fn spec_list(v: &Val) -> Vec<Node> {
     v.nodes().cloned().collect()
 }
@@ -270,6 +275,9 @@ impl Core {
                     None => No("no such card".into()),
                 };
             }
+            "mana_cost" => return out(&mana_cost_node(&ManaCost::parse(a(0).a()))),
+            "pay_from_pool" => return or_null(&pay_from_pool(&Pool::read(a(0)), &mana_cost(a(1)), a(2).n())),
+            "rule_checks" => return out(&RULE_CHECKS.iter().map(|c| node! { rule: Atom::new(c.rule), says: Atom::new(c.says) }).collect::<Vec<Node>>()),
             // A game from the outside: its cards by number, and the rest of its state.
             "load" => {
                 let n = a(0).n() as u32;
@@ -442,6 +450,8 @@ impl Core {
             "any_color" => out(&any_color_choices(g, a(0).a(), a(1).t(), a(2).opt(), there(3))),
             "max_hand_size" => or_null(&max_hand_size(g, a(0).a())),
             "history" => history(g, a(0).a(), a(1)),
+            "check_rules" => reason(check_rules(g, a(0).num())),
+            "check_invariants" => reason(check_invariants(g)),
             "dummy_answer" => or_null(&dummy_answer(g)),
             _ => No(format!("the engine has no call named {name}")),
         }

@@ -1,9 +1,13 @@
-import type { RngState, Seed } from './rng.js';
 import type { PlayerRule } from '@mtg/schema';
 import type { AbilityNode, Amount, AsEntersNode, ManaSpend, ObjectFilter, CardDef, Color, CombatRules, ConditionNode, EffectNode, KeywordInstance, RuleFlag, TargetSpec, TriggeredAbility } from '@mtg/schema';
-import type { Characteristics } from './characteristics.js';
-import type { TurnLog } from './conditions.js';
-import type { Happening } from './history.js';
+
+/**
+ * A game whose players mustn't be able to work it out needs a string: of 32 hexadecimal digits, taken as they are, or any
+ * other. A number (32 bits: a player could try them all against the cards they have seen) is fine for a simulation.
+ */
+export type Seed = number | string;
+/** Where the game's dice stand. */
+export type RngState = number | readonly [number, number, number, number];
 
 export type PlayerId = string;
 export type ObjectId = string;
@@ -1295,3 +1299,130 @@ export class RulesError extends Error {
   }
 }
 const TRACE = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.MTG_TRACE === '1';
+
+// --- what is so of an object just now, and what has happened ----------------------------------------------------------------
+
+export interface Characteristics {
+  name: string;
+  types: string[];
+  subtypes: string[];
+  supertypes: string[];
+  colors: Color[];
+  keywords: KeywordInstance[];
+  power: number;
+  toughness: number;
+  /** Restrictions and requirements from continuous effects ("can't block"). */
+  rules: Set<RuleFlag>;
+  /** Blocking restrictions and requirements (CR 509.1b–c). */
+  combat: CombatRules[];
+  /** Whether it has a power and toughness at all (creatures, Vehicles…). */
+  hasPT: boolean;
+  /** CR 208.4b: power and toughness after layers 7a–7b only. */
+  basePower?: number;
+  baseToughness?: number;
+}
+
+/**
+ * What the game keeps count of during a turn that isn't a happening to ask about: marks on objects (what entered, what
+ * was targeted, where counters were put), cards drawn, and once-a-turn permissions used. (What moved, was made, was
+ * sacrificed, was discarded or was done by a player, the spells cast, the life gained and lost, the damage dealt and
+ * the attacks made are asked of the turn's history instead: history.ts.)
+ */
+export interface TurnLog {
+  /** Combat phases begun this turn (Genji Glove: "if it's the first combat phase of the turn"). */
+  combatPhases?: number;
+  /** Valiant Rescuer: the cycling abilities activated this turn, in order (who, which card, the stack entry). */
+  cycled?: { player: PlayerId; source: ObjectId; entry: string }[];
+  /** Whispering Snitch: the players who've surveilled this turn. */
+  surveilled?: PlayerId[];
+  /** Forge Anew: the players who activated an equip ability this turn. */
+  equipped?: PlayerId[];
+  /** Active players who have drawn in this turn's draw step ("except the first one you draw in each of your draw steps"). */
+  drawStepDrew?: PlayerId[];
+  /** Cards the active player has actually drawn in this turn's draw step (Orcish Bowmasters). */
+  drawStepCards?: number;
+  /** Cards each player has drawn this turn. */
+  drawn?: Record<PlayerId, number>;
+  /** Which cards ("cards in your hand drawn this turn", Sylvan Library). */
+  drawnIds?: Record<PlayerId, ObjectId[]>;
+  /** Permanents that entered the battlefield this turn, by controller (celebration). */
+  entered?: Record<PlayerId, ObjectId[]>;
+  /** What each of them was as it entered — for a token that has since left and ceased to exist (CR 704.5d). */
+  enteredAs?: Record<ObjectId, { types: string[]; subtypes: string[]; supertypes: string[]; token?: true }>;
+  /** Who has targeted each object this turn (valiant: "for the first time each turn"). */
+  targeted?: Record<ObjectId, PlayerId[]>;
+  /** Danny Pink: the first counters event this turn for each object, keyed "id:zcc". */
+  firstCounters?: Record<string, GameEvent>;
+  /** Fairgrounds Trumpeter: controllers of permanents +1/+1 counters were put on this turn. */
+  plusCountersOn?: PlayerId[];
+  /** Sigardian Paladin: players who put +1/+1 counters on a creature this turn. */
+  plusCountersBy?: PlayerId[];
+  /** Lurrus: the "once during each of your turns" graveyard permissions used this turn (source id:zcc). */
+  graveyardCasts?: string[];
+  /** Darksteel Monolith: the once-each-turn free-cast permissions used this turn (source id:zcc). */
+  freeOnce?: string[];
+  /** Alliance-style "if this is the second time this ability has resolved this turn": resolutions so far, by ability (source id:zcc:text). */
+  abilityResolutions?: Record<string, number>;
+  /** Dragon Whelp: how many times each ability has been activated this turn (by source and text). */
+  abilityActivations?: Record<string, number>;
+}
+
+/** What an event was about, as it then was. */
+export interface Was {
+  id: ObjectId;
+  /** Who controlled it: for what left the battlefield, its last controller; for a sacrifice, who sacrificed it. */
+  controller: PlayerId;
+  /** Its owner — unknown for something that had ceased to exist before the event was recorded. */
+  owner?: PlayerId;
+  token: boolean;
+  /** Its card types as it last existed on the battlefield, for what was there; a spell's, on the stack; else as its card is printed. */
+  types: string[];
+  subtypes: string[];
+  supertypes: string[];
+  /** Its card types as printed on the face it showed (a land that was a creature is still printed a Land). */
+  printed: string[];
+  /**
+   * Which object it was (CR 400.7: one that changes zones is a new object) — kept where a question tells one from
+   * another: a spell cast, a source of damage, a creature that attacked, a card discarded (as the object it became).
+   */
+  zcc?: number;
+  /** A source of damage: whether it was a commander (freerunning, CR 702.173a). */
+  commander?: true;
+}
+
+/** A spell as it was cast: what a question later in the turn is told of it, whatever has become of the card since. */
+export interface SpellWas {
+  name: string;
+  colors: string[];
+  power: number;
+  toughness: number;
+  hasPT: boolean;
+  keywords: { id: string; text?: string }[];
+  /** Its mana value on the stack (CR 202.3e: with X as chosen). */
+  mv: number;
+  /** Where it was cast from. */
+  from?: ZoneName;
+  /** CR 702.185: cast for its warp cost. */
+  warped?: true;
+  /**
+   * The object it was on the stack, for whatever else a filter asks of it — kept for a spell cast face up, which
+   * everyone saw. (What a face-down spell is, no one is told: CR 708.4.)
+   */
+  object?: GameObject;
+  /**
+   * Its place on the stack as it was cast — its targets, its X, its modes: with the object, what there is to copy of
+   * it once it has left the stack (CR 608.2h: "copy it" after it has been countered).
+   */
+  entry?: StackEntry & { kind: 'spell' };
+}
+
+/** One thing that happened: the event, and what it was about. */
+export interface Happening {
+  e: GameEvent;
+  /** What moved, was made, was sacrificed or was discarded; the spell cast; the source of damage; the creature that attacked. */
+  was?: Was;
+  /** A spell cast. */
+  spell?: SpellWas;
+  /** An attack: one creature of those declared (CR 508.1), what it attacked, and who attacked with it. */
+  attack?: { attacker: ObjectId; target: AttackTarget; by: PlayerId };
+}

@@ -83,7 +83,7 @@ const LEAST = (q: Question): Reply => (q.number ? [q.min] : Array.from({ length:
 
 export async function playPod(game: string, setup: MatchSetup, opts: PodOptions): Promise<{ record: PodResult; match: Match }> {
   const started = performance.now();
-  const match = new Match(setup, { cards: opts.cards, fast: true, turnLimit: opts.turnLimit ?? 5000 });
+  const match = new Match(setup, { cards: opts.cards, turnLimit: opts.turnLimit ?? 5000 });
   const order = setup.seats.map((s) => s.id);
   const loops = new LoopWatch();
   const copies = new Copies();

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GameState } from '../src/index.js';
-import { checkRules } from '../scripts/lib/rule-checks.js';
+import { checkRules, type GameState } from '../src/index.js';
 import { act, give, makeCard, passRound, start, toStep } from './helpers.js';
 
 /**

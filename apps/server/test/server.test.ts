@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { appendFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -25,6 +25,7 @@ let running: { child: ChildProcess; port: number; out: string[]; ended: Promise<
 beforeAll(async () => {
   writeFileSync(cardsFile, gzipSync(JSON.stringify({ cards: [...Object.values(CARDS), boss], tokens: [] })));
   await build({ entryPoints: [join(import.meta.dirname, '../games/main.ts')], bundle: true, platform: 'node', format: 'esm', target: 'node22', outfile: games, logLevel: 'error' });
+  copyFileSync(join(import.meta.dirname, '../../../packages/engine/core/magicengine.node'), join(dir, 'magicengine.node'));
 }, 60_000);
 afterAll(() => running?.child.kill('SIGKILL'));
 

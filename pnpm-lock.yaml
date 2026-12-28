@@ -108,6 +108,16 @@ importers:
         specifier: workspace:*
         version: link:../compiler
 
+  packages/engine-ts:
+    dependencies:
+      '@mtg/schema':
+        specifier: workspace:*
+        version: link:../schema
+    devDependencies:
+      '@mtg/compiler':
+        specifier: workspace:*
+        version: link:../compiler
+
   packages/host:
     dependencies:
       '@mtg/engine':

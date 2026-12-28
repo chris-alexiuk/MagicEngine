@@ -7,7 +7,7 @@
  *   tsx src/cli.ts keywords
  *
  * `trace` scans the engine and the compiler (implemented), their tests (tested) and the rule checks random games run
- * (packages/engine/scripts/lib/rule-checks.ts) for "CR x.y" citations and writes docs/rules/TRACE.md. It also keeps
+ * (crates/engine/src/rule_checks.rs) for "CR x.y" citations and writes docs/rules/TRACE.md. It also keeps
  * docs/rules/PINNED.json: the text of each cited rule as it was when it was first cited or last looked at.
  *
  * With --check it exits 1 when a citation names a rule that doesn't exist in docs/rules/rules.json, or when a cited
@@ -49,7 +49,7 @@ async function parse(input: string, output: string): Promise<void> {
 }
 
 const PINS = 'docs/rules/PINNED.json';
-const RULE_CHECKS = 'packages/engine/scripts/lib/rule-checks.ts';
+const RULE_CHECKS = 'crates/engine/src/rule_checks.rs';
 
 async function readRules(): Promise<RulesDoc | null> {
   const rulesPath = fromRoot('docs/rules/rules.json');
@@ -66,7 +66,6 @@ const writePins = (pins: Pins) => writeFile(fromRoot(PINS), JSON.stringify(pins,
 async function cite(doc: RulesDoc | null): Promise<{ citations: Citation[]; report: TraceReport }> {
   const citations: Citation[] = [];
   for (const [dir, kind] of [
-    ['packages/engine/src', 'code'],
     ['crates/engine/src', 'code'],
     ['packages/compiler/src', 'code'],
     ['packages/engine/test', 'test'],

@@ -8,7 +8,7 @@ name: Reference data
 #
 # A push does only what the change calls for: the card DB is compiled again only if Scryfall's data or the compiler
 # changed, and a card is played again only if its definition changed or its last play ran through code that did
-# (packages/engine/scripts/lib/impact.ts). The weekly run and a run started by hand play every card, and hold the
+# (packages/engine-ts/scripts/lib/impact.ts). The weekly run and a run started by hand play every card, and hold the
 # last run to it: a card that would have kept its result and plays differently fails the run. So does a push whose
 # commit message has a line "Checks: full".
 on:
@@ -21,8 +21,8 @@ on:
       - packages/compiler/scripts/**
       - packages/compiler/instruments.json
       - packages/schema/src/**
-      - packages/engine/src/**
-      - packages/engine/scripts/**
+      - packages/engine-ts/src/**
+      - packages/engine-ts/scripts/**
       - .github/workflows/data.yml
   schedule:
     - cron: '17 9 * * 1' # Mondays 09:17 UTC

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { linkMelds } from '@mtg/compiler';
-import { chars } from '../src/index.js';
-import type { GameState } from '../src/index.js';
-import { manaValueOf } from '../src/zones.js';
+import { chars, manaValueOf, type GameState } from '../src/index.js';
 import { act, give, illegal, makeCard, start, toStep } from './helpers.js';
 
 const meldCard = (fields: Parameters<typeof makeCard>[0]) => makeCard({ layout: 'meld', ...fields });

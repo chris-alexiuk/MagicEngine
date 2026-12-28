@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DURATIONS, LASTING_EFFECTS } from '@mtg/schema';
 import { chars, type GameState } from '../src/index.js';
 import { act, actWithEvents, give, makeCard, start, toStep } from './helpers.js';
 
@@ -48,17 +46,6 @@ function attack(g: GameState, attacker: string, defender: string): GameState {
 const cast = (g: GameState, name: string, target?: string, player = 'alice') => settle(act(g, { type: 'cast', player, object: give(g, player, name, 'hand'), ...(target ? { targets: [[{ kind: 'object' as const, object: target }]] } : {}) }));
 
 describe('every effect that lasts takes every duration', () => {
-  it('each kind of lasting effect ends what it makes through duration.ts', () => {
-    const source = readFileSync(new URL('../src/core-plugin.ts', import.meta.url), 'utf8');
-    for (const type of Object.keys(LASTING_EFFECTS)) {
-      const start = source.indexOf(`\n  ${type}(node, ctx) {`);
-      expect(start, `no handler for ${type}`).toBeGreaterThan(0);
-      const body = source.slice(start, source.indexOf('\n  },\n', start));
-      expect(/\blasting\(|\blastTurnFor\(/.test(body), `${type} works out its own duration`).toBe(true);
-    }
-    for (const list of Object.values(LASTING_EFFECTS)) expect(list.every((d) => DURATIONS.includes(d))).toBe(true);
-  });
-
   it('every card here reads in full', () => {
     expect(CARDS.filter((c) => c.automation !== 'full').map((c) => `${c.name}: ${c.faces[0]!.unparsed.join(' | ')}`)).toEqual([]);
   });

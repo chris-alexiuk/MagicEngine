@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { legalActions, type GameState } from '../src/index.js';
-import { faceOf, moveObject } from '../src/zones.js';
+import { faceOf, legalActions, moveObject, type GameState } from '../src/index.js';
 import { act, give, makeCard, start, toStep } from './helpers.js';
 
 const room = makeCard({

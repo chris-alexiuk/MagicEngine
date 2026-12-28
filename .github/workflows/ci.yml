@@ -32,10 +32,11 @@ jobs:
       - name: The rules engine's Rust is formatted and has no warnings
         working-directory: crates
         run: cargo fmt --check && cargo clippy --profile quick --workspace --all-targets --all-features --locked -- -D warnings && cargo test --profile quick --locked
-      # (The lab's tests search thousands of hands: they have a job of their own, below.)
+      - name: Build the rules engine for Node
+        run: pnpm --filter @mtg/engine core:quick
+      # (The lab's tests search thousands of hands: they have a job of their own, below. The engine in TypeScript, which
+      # the one in Rust is held against for a while, has to pass the same tests.)
       - run: pnpm -r --filter '!@mtg/lab' test
-      - name: The same engine tests, against the engine in Rust
-        run: pnpm --filter @mtg/engine core:quick && pnpm --filter @mtg/engine test:rust
       - name: The grammar's pattern count is the one on record
         # How many of the grammar's patterns serve one card alone may fall and may not rise. A change to the patterns
         # comes with packages/compiler/instruments.json written again (`pnpm grammar:update`, on the full card pool),
@@ -43,10 +44,6 @@ jobs:
         run: pnpm grammar:check
       - name: Check rule citations against the Comprehensive Rules
         run: pnpm rules:check
-      - name: Build the web app against the sample card DB
-        run: |
-          pnpm cards:fixture
-          pnpm --filter @mtg/web build
 
   lab:
     runs-on: ubuntu-latest
@@ -57,13 +54,23 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/target
+          key: cargo-lab-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock') }}
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @mtg/engine core:quick
       - run: pnpm --filter @mtg/lab test
 
-  # The rules engine for the browser: built here, tested in Node, and kept for whoever builds the web app without Rust's
-  # WebAssembly target.
-  wasm:
+  # The web app, and the rules engine as WebAssembly that it plays by. The module is kept on the `wasm` branch for whoever
+  # builds the web app without Rust's WebAssembly target (`pnpm core:fetch`).
+  web:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -79,9 +86,22 @@ jobs:
             crates/target
           key: cargo-wasm-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock') }}
       - run: pnpm install --frozen-lockfile
-      - run: rustup target add wasm32-unknown-unknown && pnpm core:wasm && gzip -k9 packages/engine/core/magicengine.wasm && ls -l packages/engine/core
-      - run: pnpm --filter @mtg/engine test:rust test/casting.test.ts test/combat.test.ts test/layers.test.ts test/triggers.test.ts test/instead.test.ts test/staples-160.test.ts
-      - uses: actions/upload-artifact@v4
-        with:
-          name: magicengine-wasm
-          path: packages/engine/core/magicengine.wasm
+      - name: Build the rules engine for the browser
+        run: rustup target add wasm32-unknown-unknown && pnpm core:wasm && gzip -k9 packages/engine/core/magicengine.wasm && ls -l packages/engine/core
+      # (There is no other build of the engine in this job, so that Node takes this one.)
+      - run: pnpm --filter @mtg/engine test casting combat layers triggers instead staples-160
+      - run: pnpm --filter @mtg/host test
+      - name: Build the web app against the sample card DB
+        run: |
+          pnpm cards:fixture
+          pnpm --filter @mtg/web build
+      - name: Keep the module on the wasm branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir /tmp/wasm && cp packages/engine/core/magicengine.wasm /tmp/wasm/ && cd /tmp/wasm
+          echo "$GITHUB_SHA" > commit.txt
+          git init -q -b wasm
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "The rules engine as WebAssembly, for ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" wasm

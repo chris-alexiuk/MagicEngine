@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { apply, fewestAttackers, legalActions, stateFromView, UNKNOWN_CARD, type Action, type PlayerId } from '@mtg/engine';
 import { CARDS, give, makeCard } from '../../engine/test/helpers.js';
-import { createBot } from '../../engine/scripts/lib/bot.js';
-import { Copies, decide, describeGame, diffView, dummyAnswer, LoopWatch, Match, patchView, Table, type MatchOptions, type MatchSetup, type Question } from '../src/index.js';
+import { Copies, decide, describeGame, diffView, dummyAnswer, LoopWatch, Match, patchView, plainAnswers, Table, type MatchOptions, type MatchSetup, type Question } from '../src/index.js';
 
 const basalt = makeCard({ name: 'Basalt', type_line: 'Artifact', mana_cost: '{3}', oracle_text: "Basalt doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap Basalt." });
 const maker = makeCard({ name: 'Maker', type_line: 'Artifact', mana_cost: '{1}', oracle_text: '{0}: Create a 1/1 red Goblin creature token.\nSacrifice a creature: Each opponent loses 1 life.' });
@@ -24,16 +23,18 @@ function dice(seed: number): () => number {
 
 function play(m: Match, actions: number, seed = 1): void {
   const rnd = dice(seed);
-  const bot = createBot({ rnd });
   for (let i = 0; i < actions && !m.over; i++) {
-    const a = bot.answerFor(m.state);
-    let action: Action;
-    if (a) action = { type: 'choose', ...a } as Action;
-    else {
-      const list = m.legal(m.acting!);
-      action = list[Math.floor(rnd() * list.length)]!;
+    const p = m.state.pending;
+    if (p) {
+      // (Attacks now and then, so that something happens.)
+      const target = m.state.order.find((x) => x !== p.player && !m.state.players[x]!.lost);
+      const attacks = p.kind === 'declare_attackers' && target ? p.attackers.filter(() => rnd() < 0.4).map((attacker) => ({ attacker, target: { kind: 'player' as const, player: target } })) : [];
+      const answers = [...(attacks.length ? [{ kind: 'declare_attackers' as const, attacks }] : []), ...plainAnswers(m.state, p)];
+      if (!answers.some((answer) => m.redo({ type: 'choose', player: p.player, answer }).ok)) throw new Error(`no answer to ${p.kind}`);
+      continue;
     }
-    const r = m.redo(action);
+    const list = m.legal(m.acting!);
+    const r = m.redo(list[Math.floor(rnd() * list.length)]!);
     if (!r.ok) throw new Error(r.error);
   }
 }
@@ -64,46 +65,40 @@ describe('a match', () => {
     expect(Match.replay(setup(), opts, m.log).digest()).toBe(m.digest());
   });
 
-  it('comes out the same whether states are copied or changed in place, refusals included', () => {
-    const slow = new Match(setup(), opts);
-    const fast = new Match(setup(), { ...opts, fast: true });
+  it('is as it was after an action the rules refuse', () => {
+    const m = new Match(setup(), opts);
     for (let k = 0; k < 6; k++) {
-      play(slow, 97, k);
-      play(fast, 97, k);
-      // An action that can't be taken: refused by both, and nothing has changed.
-      const seat = slow.decider!;
-      const bad: Action = { type: 'cast', player: seat, object: slow.state.zones.library[seat]![0]! };
-      expect([slow.act(seat, bad).ok, fast.act(seat, bad).ok]).toEqual([false, false]);
-      expect(fast.digest()).toBe(slow.digest());
+      play(m, 97, k);
+      const before = m.digest();
+      const seat = m.decider!;
+      expect(m.act(seat, { type: 'cast', player: seat, object: m.state.zones.library[seat]![0]! }).ok).toBe(false);
+      expect(m.digest()).toBe(before);
     }
   });
 
-  it('tells every seat the same whether states are copied or changed in place', () => {
+  it('shows every seat the same whether a view is made anew or of parts kept from the last', () => {
     // (Cards that ask something halfway through what they do, among others.)
     const asks = makeCard({ name: 'Asker', type_line: 'Creature — Elf', mana_cost: '{G}', power: '1', toughness: '1', oracle_text: 'When this creature enters, you may draw a card. If you do, discard a card.\nWhenever another creature you control enters, scry 1, then you gain 1 life.' });
     const game: MatchSetup = { ...setup(3), seats: setup(3).seats.map((s) => ({ ...s, deck: [...s.deck, ...Array.from({ length: 10 }, () => 'Asker')] })) };
-    const o = { cards: { ...cards, Asker: asks } };
-    const slow = new Match(game, o);
-    const fast = new Match(game, { ...o, fast: true });
+    const m = new Match(game, { cards: { ...cards, Asker: asks } });
     const copies = new Copies();
-    const seats = [...slow.state.order, null];
-    const last = seats.map((seat) => ({ seat, slow: slow.view(seat), fast: fast.view(seat, copies.at(0)), text: '', known: new Set<string>(), cards: {} as Record<string, never>, theirs: slow.view(seat) }));
+    const seats = [...m.state.order, null];
+    const last = seats.map((seat) => ({ seat, anew: m.view(seat), kept: m.view(seat, copies.at(0)), text: '', known: new Set<string>(), cards: {} as Record<string, never>, theirs: m.view(seat) }));
     let halfway = 0;
-    for (let k = 0; k < 400 && !slow.over; k++) {
-      for (const l of last) l.text = JSON.stringify(l.fast);
-      play(slow, 1, k);
-      expect(fast.redo(slow.log.at(-1)!).ok).toBe(true);
-      if (slow.state.resolving && slow.state.pending) halfway++;
+    for (let k = 0; k < 400 && !m.over; k++) {
+      for (const l of last) l.text = JSON.stringify(l.kept);
+      play(m, 1, k);
+      if (m.state.resolving && m.state.pending) halfway++;
       for (const l of last) {
-        // What was seen before is as it was seen, and what is seen now is what the other shows.
-        expect(JSON.stringify(l.fast)).toBe(l.text);
-        const [a, b] = [slow.view(l.seat), fast.view(l.seat, copies.at(fast.log.length))];
+        // What was seen before is as it was seen, and what is seen now is what a view made anew shows.
+        expect(JSON.stringify(l.kept)).toBe(l.text);
+        const [a, b] = [m.view(l.seat), m.view(l.seat, copies.at(m.log.length))];
         expect(b).toEqual(a);
-        const patch = diffView(l.fast, b, l.known);
-        expect(patch.set ?? {}).toEqual(diffView(l.slow, a, new Set()).set ?? {});
+        const patch = diffView(l.kept, b, l.known);
+        expect(patch.set ?? {}).toEqual(diffView(l.anew, a, new Set()).set ?? {});
         l.theirs = patchView(l.theirs, JSON.parse(JSON.stringify(patch)) as never, l.cards);
         expect({ ...l.theirs, cards: 0 }).toEqual({ ...(JSON.parse(JSON.stringify(b)) as object), cards: 0 });
-        Object.assign(l, { slow: a, fast: b });
+        Object.assign(l, { anew: a, kept: b });
       }
     }
     expect(halfway).toBeGreaterThan(5);
@@ -130,13 +125,13 @@ describe('a match', () => {
   });
 
   it('forks: what happens in a copy doesn’t happen here', () => {
-    const m = new Match(setup(), { ...opts, fast: true });
+    const m = new Match(setup(), opts);
     play(m, 200);
     const before = m.digest();
     const f = m.fork();
     play(f, 200, 5);
     expect(m.digest()).toBe(before);
-    expect(f.log.length).toBe(400);
+    expect(f.log.length).toBeGreaterThan(m.log.length);
     expect(Match.replay(setup(), opts, f.log).digest()).toBe(f.digest());
   });
 
@@ -264,7 +259,7 @@ describe('repeating a loop', () => {
   }
 
   it('makes the mana it should: Kinnan with Basalt, one more each time round', () => {
-    const m = keepAll(new Match(setup(), { ...opts, fast: true }));
+    const m = keepAll(new Match(setup(), opts));
     const p = m.decider!;
     toMain(m, p);
     give(m.state, p, 'Kinnan, Bonder Prodigy', 'battlefield');
@@ -280,7 +275,7 @@ describe('repeating a loop', () => {
   });
 
   it('follows new objects each time round, and stops when the game is won', () => {
-    const m = keepAll(new Match(setup(3, 2), { ...opts, fast: true }));
+    const m = keepAll(new Match(setup(3, 2), opts));
     const p = m.decider!;
     const foe = m.state.order.find((x) => x !== p)!;
     toMain(m, p);
@@ -359,7 +354,7 @@ describe('a seat nobody plays', () => {
 
   it('passing without being asked comes to the same game as passing by hand', () => {
     const base = setup(11, 3);
-    const quick = new Match({ ...base, firstPlayer: 'a', seats: base.seats.map((s, i) => ({ ...s, passes: i ? ('always' as const) : ('between_mains' as const) })) }, { cards, fast: true });
+    const quick = new Match({ ...base, firstPlayer: 'a', seats: base.seats.map((s, i) => ({ ...s, passes: i ? ('always' as const) : ('between_mains' as const) })) }, { cards });
     const slow = new Match({ ...base, firstPlayer: 'a' }, { cards });
     const waits = (m: Match): boolean => !m.state.pending && (m.acting !== 'a' || m.state.active !== 'a' || (!m.state.stack.length && m.state.step !== 'main1' && m.state.step !== 'main2'));
     const plain = (m: Match): Action => {

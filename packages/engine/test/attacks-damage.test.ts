@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { legalActions, viewFor, type Action, type GameState } from '../src/index.js';
-import { attackers, attacksBy, attacksMade, combatHits, damageDealt, damageTaken, dealtBy, discards } from '../src/history.js';
+import { attackers, attacksBy, attacksMade, combatHits, damageDealt, damageTaken, dealtBy, discards, legalActions, viewFor, type Action, type GameState } from '../src/index.js';
 import { act, give, illegal, makeCard, start, toStep } from './helpers.js';
 
 /**

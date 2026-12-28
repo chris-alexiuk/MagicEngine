@@ -125,7 +125,7 @@ function settleOthers(m: Match, keep = false): boolean {
 
 /** A game in words, turn by turn: what the hero did and what came of it. */
 function tell(root: Match, log: readonly Action[]): string[] {
-  const m = root.fork({ fast: false });
+  const m = root.fork();
   const out: string[] = [];
   let at = '';
   let n = 0;

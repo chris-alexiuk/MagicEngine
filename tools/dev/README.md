@@ -35,7 +35,7 @@ git fetch origin reports && git show FETCH_HEAD:cards.json.gz > /tmp/pool.json.g
    says what changed since the pool you started from:
    ```
    git show FETCH_HEAD:checks.json.gz > /tmp/checks.json.gz      # the last run's results (reports branch)
-   (cd packages/engine && npx tsx scripts/sandbox.ts /tmp/new.json.gz --jobs 2 \
+   (cd packages/engine-ts && npx tsx scripts/sandbox.ts /tmp/new.json.gz --jobs 2 \
       --out /tmp/new-checks.json.gz --baseline /tmp/checks.json.gz --report /tmp/changes.md)
    ```
    With a baseline that kept what each play ran through (any run of this script without `--plain` does), only
@@ -54,7 +54,7 @@ git fetch origin reports && git show FETCH_HEAD:cards.json.gz > /tmp/pool.json.g
    `tools/dev/fuzz-all.sh /tmp/new.json.gz SEED /tmp/focus.txt` — the pool you just reparsed, played
    as it is. Three runs: two-player games, four-player Commander games, and three-player Commander
    games with decks built from the focus cards. Zero crashes, refused moves, invariants (a state
-   that is structurally broken, or that breaks a rule stated in `packages/engine/scripts/lib/rule-checks.ts`) and
+   that is structurally broken, or that breaks a rule stated in `packages/engine-ts/scripts/lib/rule-checks.ts`) and
    unlisted moves (something the engine accepts that it didn't list); the script exits non-zero
    otherwise, and says so if a run died without a summary. An unlisted move is either a legal move
    no table offers (fix the list's enumeration or its default choice) or an illegal one the engine
@@ -90,7 +90,7 @@ moves. Test a new rule alone and with another effect on the same thing (`test/in
 **A rule about when or how something may be cast or activated goes in the reading** (`castWay`,
 `castCost`, `activationWay`, `manaAbilityWay`…), never in `legal.ts`: the list only enumerates what a
 player could try and asks the reading. For a change to the list itself,
-`packages/engine/scripts/difflegal.ts` compares it with another checkout's over random games.
+`packages/engine-ts/scripts/difflegal.ts` compares it with another checkout's over random games.
 
 **A keyword something is to have is built by `parseKeywordList(text, b, 'granted' | 'printed')`** (grammar) or
 `keywordsOf` (a keyword line), never as a bare `{ id }`: a keyword the engine knows only by its CR definition
@@ -153,7 +153,7 @@ no pool needed), and the data workflow runs the wording test against the file's 
 ## Checking the grades
 
 A card is fully automatic when every line was read **and** the sandbox found no certain problem playing it
-(`packages/engine/scripts/lib/sandbox.ts`; after each change the data workflow plays the cards the change can
+(`packages/engine-ts/scripts/lib/sandbox.ts`; after each change the data workflow plays the cards the change can
 have touched — every card weekly — and corrects the grades, `CardDef.issues`). The sandbox sees what is grossly wrong — a crash, an action offered and
 refused, a card that can't be cast, a spell that does nothing — and, through its fingerprints, any change in
 how a card plays. It does not see a card that does something plausible and wrong; that still takes reading:
@@ -168,7 +168,7 @@ Two scripts read and compare without a reviewer (what they do: `docs/ARCHITECTUR
 to how something common works — triggers, zone changes, last-known information, pronouns — on a pool compiled by this checkout:
 
 ```
-cd packages/engine
+cd packages/engine-ts
 npx tsx scripts/second-reader.ts /tmp/new.json.gz --jobs 2                # 5 minutes: spells, abilities, static bonuses
 npx tsx scripts/second-reader.ts /tmp/new.json.gz --jobs 2 --top 1500 --tour   # 2 minutes; every card: about 40
 npx tsx scripts/in-response.ts /tmp/new.json.gz --jobs 2 --top 2500       # every ability with its source gone; every card: about 50

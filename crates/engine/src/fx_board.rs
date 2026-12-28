@@ -522,7 +522,7 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
         }
     }
     let base = ContinuousEffect { source: a.me(), controller: you, ..lasting(e, a.g, you, a.src(), k::eot) };
-    // CR 701.10a, 701.11a.
+    // CR 701.10a, 701.10c, 701.11a.
     if e[k::double].t() {
         let times = if e[k::triple].t() { 2 } else { 1 };
         for id in objects {
@@ -764,7 +764,7 @@ pub fn unattach(a: &mut Act, e: &Node) -> R<Done> {
 pub fn transform(a: &mut Act, e: &Node) -> R<Done> {
     for id in a.here(&e[k::what]) {
         let o = a.g.o(id);
-        // CR 701.27a, 712.4c.
+        // CR 701.27a, 701.27c, 712.4c.
         let Some(def) = a.g.card(o.card).filter(|c| matches!(c.layout, k::transform | k::modal_dfc) && c.faces.len() == 2) else { continue };
         // CR 702.145b.
         let day_night = def.faces.iter().any(|f| f.keywords.iter().any(|x| matches!(x.tag, k::daybound | k::nightbound)));
@@ -1414,7 +1414,7 @@ pub fn phase_out_proliferated(a: &mut Act) -> R<Done> {
     }
     Ok(Done::Yes)
 }
-/// CR 707.2.
+/// CR 707.2, 613.2a.
 pub fn become_copy(a: &mut Act, e: &Node) -> R<Done> {
     let Some((of, _)) = ref_copiables(&a.cx(), e[k::of].node(), e[k::ofCard].t()).first().copied() else { return Ok(Done::Yes) };
     let mut except = e[k::except].node().clone();

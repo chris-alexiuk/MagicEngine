@@ -1,8 +1,6 @@
 import {
   actionFor,
   apply,
-  applyInPlace,
-  cloneState,
   createGame,
   decidesFor,
   eventsFor,
@@ -26,7 +24,7 @@ import { acting, decider } from './stops.js';
  *   - Seats act; what they send is checked, and an action the rules refuse changes nothing.
  *   - The game is its setup and its log: the same setup and actions give the same game, so that is what is stored.
  *   - Each seat is told what it may know: its view, and events as it saw them.
- *   - `fork` copies a game as it stands, to try something in it.
+ *   - A state never changes: an action gives a new one. `fork` goes on from a game as it stands, to try something in it.
  */
 
 export interface MatchSeat {
@@ -52,11 +50,6 @@ export interface MatchSetup {
 export interface MatchOptions {
   /** Definitions of the cards in the decks, by key. */
   cards: Record<string, CardDef>;
-  /**
-   * For simulations: the state is changed where it is instead of copied for each action, with a copy kept now and then to
-   * go back to. Whoever holds on to `state` sees it change under them.
-   */
-  fast?: boolean;
   /** Moving cards and changing life totals by hand, for cards the engine can't carry out: off unless the players allow it. */
   manual?: boolean;
   /** Actions in one turn after which the game is given up as a draw (a loop nobody can end, CR 104.4b). 0: never. */
@@ -71,9 +64,6 @@ export interface MatchResult {
 
 export type Acted = { ok: true; events: GameEvent[] } | { ok: false; error: string; /** The engine broke on it: a bug, reported as such. */ crash?: true };
 
-/** How often a fast match keeps a copy to go back to, in actions. */
-const KEEP_EVERY = 48;
-
 export class Match {
   readonly setup: MatchSetup;
   readonly opts: MatchOptions;
@@ -82,7 +72,6 @@ export class Match {
   /** What setting the game up did (shuffles, opening hands). */
   readonly opening: GameEvent[];
   private now: GameState;
-  private kept: { state: GameState; at: number };
   private listed: { at: number; seat: PlayerId; actions: Action[] } | null = null;
   private turnStart = { turn: 0, at: 0 };
   private calledOff: MatchResult | null = null;
@@ -107,7 +96,6 @@ export class Match {
       this.now = game.state;
       this.opening = game.events;
     }
-    this.kept = { state: opts.fast ? copy(this.now) : this.now, at: this.log.length };
   }
 
   /** The whole game, hidden cards and all: for whoever holds the match, never for a seat. */
@@ -155,10 +143,9 @@ export class Match {
     // CR 723.5: who controls a player decides for them, and they don't. CR 723.6: but anyone may concede, and only for themself.
     if (action.type === 'concede' ? action.player !== seat : decidesFor(this.now, action.player) !== seat) return { ok: false, error: action.player === seat ? 'Another player decides for you this turn.' : 'That is another player’s action.' };
     if ((action.type === 'manual' || action.type === 'activate_manual') && !this.opts.manual) return { ok: false, error: 'Changing the game by hand isn’t allowed in this match.' };
-    const done = this.opts.fast ? this.applyFast(action) : this.applyCopy(action);
+    const done = this.carryOut(action);
     if (!done.ok) return done;
     this.log.push(action);
-    if (this.opts.fast && this.log.length - this.kept.at >= KEEP_EVERY) this.kept = { state: copy(this.now), at: this.log.length };
     if (this.now.turn !== this.turnStart.turn) this.turnStart = { turn: this.now.turn, at: this.log.length };
     else if (this.opts.turnLimit && this.log.length - this.turnStart.at > this.opts.turnLimit && !this.now.over) this.callOff({ winner: null, by: 'stalled' });
     return done;
@@ -174,7 +161,7 @@ export class Match {
     if (!this.over) this.calledOff = result;
   }
 
-  private applyCopy(action: Action): Acted {
+  private carryOut(action: Action): Acted {
     try {
       const r = apply(this.now, action);
       if (!r.ok) return r;
@@ -186,28 +173,9 @@ export class Match {
     }
   }
 
-  private applyFast(action: Action): Acted {
-    let events: GameEvent[] | null = null;
-    try {
-      events = applyInPlace(this.now, action);
-    } catch {
-      // Found out below, on a copy.
-    }
-    if (events) return { ok: true, events };
-    // Refused, or it needs an answer first: the state is spoiled. Back to the copy kept, on to here again, and the slow way.
-    this.now = this.kept.state;
-    for (let i = this.kept.at; i < this.log.length; i++) {
-      const r = apply(this.now, this.log[i]!);
-      if (!r.ok) throw new Error(`a match didn’t replay: ${r.error}`);
-      this.now = r.state;
-    }
-    this.kept = { state: copy(this.now), at: this.log.length };
-    return this.applyCopy(action);
-  }
-
   /** The game as it stands, to go on with separately. */
   fork(opts: Partial<MatchOptions> = {}): Match {
-    return new Match(this.setup, { ...this.opts, ...opts }, { state: copy(this.now), log: this.log, opening: this.opening, calledOff: this.calledOff, turnStart: this.turnStart });
+    return new Match(this.setup, { ...this.opts, ...opts }, { state: this.now, log: this.log, opening: this.opening, calledOff: this.calledOff, turnStart: this.turnStart });
   }
 
   /** The game played again from its setup and log. */
@@ -235,10 +203,4 @@ export class Match {
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
     return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
   }
-}
-
-/** A copy of a state nothing else will change (what is frozen, and what has happened, is shared). */
-export function copy(g: GameState): GameState {
-  const { cards, history, lastHistory, ...rest } = g;
-  return { ...cloneState(rest), cards, ...(history ? { history: [...history] } : {}), ...(lastHistory ? { lastHistory } : {}) };
 }

@@ -24,7 +24,7 @@ SNAP=${4:-$(mktemp -d)}
 rm -rf "$SNAP" && mkdir -p "$SNAP"
 (cd "$ROOT" && tar --exclude=./.git -cf - .) | tar -xf - -C "$SNAP"
 echo "snapshot: $SNAP"
-cd "$SNAP/packages/engine" || exit 1
+cd "$SNAP/packages/engine-ts" || exit 1
 
 # A run that dies without its summary (out of memory, say) must not look like a pass.
 run() {

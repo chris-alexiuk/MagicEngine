@@ -1,5 +1,5 @@
-import { apply, applyInPlace, casts, chars, hasKeyword, hasType, manaAbilities, manaMade, parseManaCost, withStableChars, type Action, type ChoiceAnswer, type GameObject, type GameState, type ObjectId } from '@mtg/engine';
-import { copy, decide, plainAnswers, priorityMenu, stepOf, takeAgain, type LoopStep, type Question, type Reply } from '@mtg/host';
+import { apply, casts, chars, hasKeyword, hasType, manaAbilities, manaMade, parseManaCost, withStableChars, type Action, type ChoiceAnswer, type GameObject, type GameState, type ObjectId } from '@mtg/engine';
+import { decide, plainAnswers, priorityMenu, stepOf, takeAgain, type LoopStep, type Question, type Reply } from '@mtg/host';
 import type { AddManaEffect, CardDef } from '@mtg/schema';
 
 /**
@@ -95,23 +95,12 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
   /** The position after an action and whatever follows from it without the hero having anything to say. */
   const after = (from: Node, action: Action): Node | null => {
     let { log, steps } = from;
-    let g = copy(from.g);
+    let g = from.g;
     const act = (a: Action, mine: boolean): boolean => {
       const step = mine ? stepOf(g, a) : null;
-      let done = false;
-      try {
-        done = applyInPlace(g, a) !== null;
-      } catch (err) {
-        // A card that lay still was moved (`rest`).
-        if (!(err instanceof TypeError)) throw err;
-      }
-      if (!done) {
-        // (Refused, or a question comes with it, or it needs cards of its own: the state is spoiled, so from where it started again.)
-        g = replay(wake(from.g), from.log, log);
-        const r = apply(g, a);
-        if (!r.ok) return false;
-        g = r.state;
-      }
+      const r = apply(g, a);
+      if (!r.ok) return false;
+      g = r.state;
       log = { action: a, before: log };
       if (step) steps = { step, before: steps, n: (steps?.n ?? 0) + 1 };
       return true;
@@ -126,7 +115,6 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
         if (!act({ type: 'pass', player: HERO }, true)) return null;
       } else break;
     }
-    rest(g);
     return node(g, log, steps, from.turn);
   };
 
@@ -145,16 +133,6 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
   };
 
   const next = (from: Node, seen: Set<string>, keep: Node[]): void => {
-    try {
-      carryOn(from, seen, keep);
-    } catch (err) {
-      if (!(err instanceof TypeError)) throw err;
-      // (What could be done was looked into by doing it, and that moved a card deep in a library.)
-      carryOn({ ...from, g: wake(from.g) }, seen, keep);
-    }
-  };
-
-  const carryOn = (from: Node, seen: Set<string>, keep: Node[]): void => {
     said = 0;
     const take = (n: Node | null): void => {
       if (!n || n.value === -Infinity) return;
@@ -283,45 +261,6 @@ export function solve(root: GameState, opts: SolveOptions): Solved {
   return { log: log.reverse(), won: Boolean(win), positions, complete };
 }
 
-/**
- * Most of a state is cards that lie where they are: in libraries (but for the top ones), graveyards, exile, other players' hands.
- * Those are frozen, so that copies of the state share them; whatever does move one finds out (`wake`).
- */
-function rest(g: GameState): void {
-  const still = (id: ObjectId): void => {
-    const o = g.objects[id]!;
-    // (One that something is still noted on stays as it is.)
-    if (Object.isFrozen(o)) return;
-    for (const k in o) {
-      const v = (o as unknown as Record<string, unknown>)[k];
-      if (typeof v === 'object' && v !== null && k !== 'counters') return;
-    }
-    Object.freeze(o.counters);
-    Object.freeze(o);
-  };
-  for (const p of g.order) {
-    const ids = g.zones.library[p]!;
-    const awake = p === HERO ? 8 : 3;
-    for (let i = 0; i < ids.length; i++) {
-      if (i >= awake) still(ids[i]!);
-      else {
-        const o = g.objects[ids[i]!]!;
-        if (Object.isFrozen(o)) g.objects[o.id] = { ...o, counters: { ...o.counters } };
-      }
-    }
-    g.zones.graveyard[p]!.forEach(still);
-    if (p !== HERO) g.zones.hand[p]!.forEach(still);
-  }
-  g.zones.exile.forEach(still);
-}
-
-/** The same state with cards of its own. */
-function wake(g: GameState): GameState {
-  const objects = { ...g.objects };
-  for (const id in objects) if (Object.isFrozen(objects[id])) objects[id] = { ...objects[id]!, counters: { ...objects[id]!.counters } };
-  return { ...g, objects };
-}
-
 /** How many questions have been answered since something was last done. */
 function answers(log: Chain | null): number {
   let n = 0;
@@ -338,19 +277,6 @@ function lastSaid(log: Chain | null, kind: string): Action | null {
     if (c.action.answer.kind !== 'trigger_targets') return null;
   }
   return null;
-}
-
-/** A state again from an earlier one and what was done since. */
-function replay(from: GameState, at: Chain | null, to: Chain | null): GameState {
-  const list: Action[] = [];
-  for (let c = to; c && c !== at; c = c.before) list.push(c.action);
-  let g = from;
-  for (const a of list.reverse()) {
-    const r = apply(g, a);
-    if (!r.ok) throw new Error(`a line didn't replay: ${r.error}`);
-    g = r.state;
-  }
-  return g;
 }
 
 /** A yes or a no, the same each time; a choice of cards isn't. */

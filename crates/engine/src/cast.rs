@@ -62,7 +62,7 @@ pub fn target_life_tax(g: &Game, player: Pid, targets: &[Vec<TargetRef>]) -> i32
     let theirs = ids.into_iter().filter_map(|id| g.get(id)).filter(|o| o.zone == k::battlefield && o.controller != player);
     theirs.flat_map(|o| object_abilities(g, o)).filter(|a| a.tag == k::static_).map(|a| a[k::effect].node()).filter(|e| e.tag == k::target_life_tax).map(|e| e[k::life].n()).sum()
 }
-/// CR 702.120a, 702.172a: modes that cost more.
+/// CR 702.120a, 702.172a, 702.183a: modes that cost more.
 pub fn add_mode_costs(face: &FaceDef, modes: &[i32], cost: &mut ManaCost) {
     if let Some(c) = face.keywords.iter().filter(|x| x.tag == k::escalate).find_map(keyword_mana) {
         for _ in 1..modes.len() {
@@ -207,7 +207,7 @@ fn never_fast(g: &Game, def: &CardDef) -> bool {
     }
     !*def.ix.fast.get_or_init(|| def.faces.iter().any(|f| f.types.has(k::Instant) || f.keywords.iter().chain(&f.abilities).any(|x| speaks(&x.v()))))
 }
-/// CR 702.37e: what turning it face up costs.
+/// CR 702.37e, 701.40b: what turning it face up costs.
 pub fn face_up_cost(g: &Game, o: &GameObject) -> Option<Atom> {
     let def = g.card(o.card)?;
     let face = def.faces.get(o.face as usize).unwrap_or(&def.faces[0]);
@@ -401,7 +401,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
             bail!("{name} can’t be cast for that cost now.");
         }
     }
-    // CR 702.37c, 708.4.
+    // CR 702.37c, 702.168b, 708.4.
     let face_down = alt.as_ref().map(|a| a[k::id].a()).filter(|w| FACE_DOWN_KEYWORDS.contains(w)).map(|w| if w == k::disguise { w } else { k::morph });
     let mut face_index = a.face;
     // CR 702.146a, 712.11a.
@@ -1057,7 +1057,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
         t.info.object = Some(me);
         g.trigger(t);
     }
-    // CR 702.174b.
+    // CR 702.174b, 702.174j.
     if let (Some(p), Some(gift)) = (&mut program, statics(&way.cast_face, k::gift_spell).next().filter(|_| costed.gift_to.is_some())) {
         p.effects.insert(0, node! { type_: k::give_gift, effects: &gift[k::effects] });
     }

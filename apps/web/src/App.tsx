@@ -15,8 +15,11 @@ import { compileQuery, FILTER_HELP, sortCards, type SortKey } from './search';
 import { setTokenArt } from './skins';
 
 const BASE = import.meta.env.BASE_URL;
-// The rules engine is most of the bundle: load it when the table is first opened.
-const PlayView = lazy(() => import('./play/PlayView').then((m) => ({ default: m.PlayView })));
+// The table and the rules engine are most of what there is to load: both when a table is first opened.
+const PlayView = lazy(async () => {
+  const [view] = await Promise.all([import('./play/PlayView'), import('./play/engine').then((m) => m.engine())]);
+  return { default: view.PlayView };
+});
 const PAGE = 120;
 const LEVELS: Automation[] = ['full', 'partial', 'manual'];
 const COLOR_NAMES: Record<Color, string> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };

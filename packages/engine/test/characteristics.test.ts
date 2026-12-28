@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasProtectionFrom, protectionQualities } from '../src/characteristics.js';
+import { hasProtectionFrom, protectionQualities } from '../src/index.js';
 import { give, makeCard, start } from './helpers.js';
 
 describe('protection', () => {

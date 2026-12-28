@@ -489,7 +489,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         }
         // CR 701.37, 701.37c.
         (k::becomes_monstrous, GameEvent::BecameMonstrous(x)) if x.object == c.source.id => one(TriggerInfo { amount: Some(x.amount), ..about(c.source) }),
-        // CR 701.22.
+        // CR 701.22, 701.25.
         (k::scry, GameEvent::Scried(_) | GameEvent::Surveilled(_) | GameEvent::Foraged(_)) => {
             let (player, kind, first) = match e {
                 GameEvent::Scried(x) => (x.player, k::scry, false),

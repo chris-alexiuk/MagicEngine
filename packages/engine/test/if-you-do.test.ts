@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DOABLE } from '@mtg/schema';
 import { chars, type Action, type ChoiceAnswer, type GameState } from '../src/index.js';
@@ -42,12 +41,6 @@ const tokens = (g: GameState, name: string) => g.zones.battlefield.filter((id) =
 const hand = (g: GameState, p = 'alice') => g.zones.hand[p]!.length;
 
 describe('"[do this]. If you do, [that]", for any instruction the engine can tell was done', () => {
-  it('the engine judges each kind of instruction that may be followed by "if you do"', () => {
-    const source = readFileSync(new URL('../src/core-plugin.ts', import.meta.url), 'utf8');
-    const body = source.slice(source.indexOf('\nfunction feasible('), source.indexOf('\n}\n', source.indexOf('\nfunction feasible(')));
-    for (const kind of DOABLE) expect(body.includes(`e.type === '${kind}'`), `feasible doesn't judge ${kind}`).toBe(true);
-  });
-
   it('every card here reads in full', () => {
     expect(CARDS.filter((c) => c.automation !== 'full').map((c) => `${c.name}: ${c.faces[0]!.unparsed.join(' | ')}`)).toEqual([]);
   });

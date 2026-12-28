@@ -95,8 +95,7 @@ function telling(h: Held, run: (each: (s: { action: Action; events: GameEvent[] 
 
 function handle(id: string, r: Request): Reply {
   if (r.op === 'open') {
-    // (Fast: a game is changed where it is. What is told of it is made of copies: view.ts, patch.ts.)
-    const opts = { cards: r.cards, manual: r.manual, fast: true };
+    const opts = { cards: r.cards, manual: r.manual };
     let table: Table;
     if (r.from) {
       // From the last picture taken of it, and what was done since.

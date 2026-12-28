@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chars, hasKeyword, legalActions, type GameState } from '../src/index.js';
-import { faceOf } from '../src/zones.js';
-import { nameOf } from '../src/zones.js';
+import { chars, faceOf, hasKeyword, legalActions, nameOf, type GameState } from '../src/index.js';
 import { act, give, makeCard, passRound, start, toStep } from './helpers.js';
 
 // CR 707.9: a copy effect's exceptions are part of the copy's copiable values — so a keyword the copy is given
