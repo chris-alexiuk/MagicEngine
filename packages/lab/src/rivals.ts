@@ -43,7 +43,13 @@ export interface Play {
   chain?: true;
 }
 export interface Finder { finds: string; /** On top of the library, for the next turn. */ top?: true; creature?: true; /** Plays what it finds, up to this mana value. */ plays?: number; more?: number; cost?: number; least?: number; most?: number }
-export interface Plays { plays: Play[]; tutors: Record<string, Finder>; /** Nobody else casts anything this turn. */ hushes: string[]; /** Countered unless they pay this. */ taxes: Record<string, number>; /** Cards a turn from who lies there. */ draws: Record<string, number> }
+export interface Plays { plays: Play[]; tutors: Record<string, Finder>; /** Nobody else casts anything this turn. */ hushes: string[]; /** Countered unless they pay this. */ taxes: Record<string, number>; /** Cards a turn from who lies there. */ draws: Record<string, number>; later?: Later }
+/**
+ * Plays that only bring cards, at the end of the turn: by card, how many are kept. With one of the `flash` cards among them and the
+ * mana for it (or a land of `zone` and two mana) they win then and there; if not, next turn, with what they keep to protect it:
+ * `kit` cards go to the win itself, `off` more to get rid of a Necrodominance. That win is a spell like `key`, after others.
+ */
+export interface Later { waits: Record<string, number>; flash: string[]; zone: string[]; draws: number; kit: number; off: number; key: string }
 /** The survey of the field's key spells: protections as bits (more than 32 of them, so by arithmetic). */
 export interface FieldSurvey { protections: string[]; answers: Record<string, Record<string, number>>; hate: Record<string, string[]> }
 
@@ -62,12 +68,12 @@ export function withField(prepared: Prepared, survey: FieldSurvey): Prepared {
 }
 
 /** An attempt that the others didn't stop. `alone`: cards of mine (bits) each of which would by itself; `any`: that are some use; `need`: how many of those it takes; `storm`: three spells were cast. */
-export interface Raid { alone: number; any: number; need: number; storm: boolean; /** Whose, and what: for the report. */ play: string }
+export interface Raid { alone: number; any: number; need: number; storm: boolean; /** Whose, and what: for the report. */ play: string; /** Nothing is lost yet if this isn't stopped: it only lets one `then`, of the same number, happen. */ slow?: number; then?: number }
 /** By the turn of mine it comes after (0: before my first). */
 export type Script = Raid[][];
 
 /** How the others' turns went, over all the scripts: by round, how often somebody tried, got through, and by play. */
-export interface Tries { tried: number[]; through: number[]; plays: Record<string, [number, number]>; /** Attempts that got through and rested on a one-mana spell; had three spells or more; by one card of mine, how often it would have stopped it alone. */ ones: number; storms: number; stops: Record<string, number>; /** Of those with somebody's answer to them, how often it was protected. */ guarded: number }
+export interface Tries { tried: number[]; through: number[]; plays: Record<string, [number, number]>; /** Attempts that got through and rested on a one-mana spell; had three spells or more; by one card of mine, how often it would have stopped it alone. */ ones: number; storms: number; stops: Record<string, number>; /** Of those with somebody's answer to them, how often it was protected. */ guarded: number; /** Those that only brought cards (Later), and how many of them won at once. */ later: [number, number] }
 
 interface Attempt { play: Play; cast: Card[]; used: Card[]; left: Source[]; spells: number; /** Countering a one-mana spell of this turn would stop it. */ ones: boolean; /** So would have countering the one-mana tutor of the turn before that found a card for it. */ early: boolean }
 
@@ -260,6 +266,34 @@ export class Rival {
     return out;
   }
 
+  /** The cards of a Necropotence that resolved: whether it goes on at once, and if not, what it keeps to protect each of the next tries with. */
+  later(a: Attempt, spent: readonly Card[], l: Later, known: ReadonlySet<string>): { now: boolean; guards: () => string[] } {
+    const five = a.cast.some((c) => l.waits[c.name] === 5), deck = this.deck.filter((c) => !a.cast.some((x) => x.name === c.name)), makes = this.steady.reduce((n, s) => n + s.n, 0), open: Source[] = [];
+    // (Mana of a ritual is gone by the end step: no more is over than lands and rocks make.)
+    let over = 0;
+    for (const s of a.left) { const n = Math.min(s.n, makes - over); if (n > 0) { open.push({ ...s, n }); over += n; } }
+    let hand = [...this.hand.filter((c) => !a.used.includes(c) && !a.cast.includes(c) && !spent.includes(c)), ...deck.splice(0, l.draws)];
+    const now = hand.some((c) => l.flash.includes(c.name) && pay(open, c.cost)) || (over >= 2 && this.board.some((c) => l.zone.includes(c.name)));
+    const lands = this.board.filter((c) => c.land).flatMap((c) => c.subtypes), there = this.since.some(Boolean);
+    const free = (c: Card): boolean => c.free.some((f) => !f.away && (f.how === 'nothing' || (f.how === 'commander' && there) || (f.how === 'life' && (!f.land || lands.includes(f.land)))));
+    const guards = (): string[] => {
+      const out: string[] = [];
+      let room = (five ? 5 - l.off : 7) - l.kit, mana = makes - 2 - (five ? l.off : 0);
+      for (const c of hand.filter((x) => known.has(x.name) || this.book.hushes.includes(x.name)).sort((x, y) => Number(free(y)) - Number(free(x)) || total(x.cost) - total(y.cost))) {
+        const pitch = c.free.find((f) => f.how === 'pitch' && !f.away && !f.same);
+        if (room < 1 || out.includes(c.name)) continue;
+        if (free(c)) room--;
+        else if (c.instant && total(c.cost) <= mana) { room--; mana -= total(c.cost); }
+        else if (pitch && room > pitch.cards! && hand.filter((x) => x !== c && x.colors & pitch.color! && !out.includes(x.name)).length >= pitch.cards!) room -= 1 + pitch.cards!;
+        else continue;
+        out.push(c.name);
+      }
+      hand = deck.splice(0, 7);
+      return out;
+    };
+    return { now, guards };
+  }
+
   /** It was stopped: what was cast for it is gone (a commander goes home). */
   stopped(a: Attempt, guards: readonly Card[]): void {
     for (const c of [...a.cast, ...a.used, ...guards]) this.take(c);
@@ -277,22 +311,50 @@ export function held(answers: readonly (readonly string[])[], guards: readonly s
   return guards.some((g, i) => (hushes.includes(g) || first!.includes(g)) && held(rest, guards.filter((_, j) => j !== i), hushes));
 }
 
-export interface RaidsAsked { samples: number; hold: number; /** How often somebody with an answer to an attempt uses it. */ will: number; seed: string; /** Mindbreak Trap costs nothing against anything that is a spell, however few they cast: for how much hangs on that. */ trap?: true }
+export interface RaidsAsked { samples: number; hold: number; /** How often somebody with an answer to an attempt uses it. */ will: number; seed: string; /** Mindbreak Trap costs nothing against anything that is a spell, however few they cast: for how much hangs on that. */ trap?: true; /** Every play wins as it resolves, those that only bring cards as well. */ asgood?: true }
 
+const CHEAP = ["An Offer You Can't Refuse", 'Dispel', 'Divert', 'Flusterstorm', 'Mental Misstep', 'Pyroblast', 'Red Elemental Blast', 'Redirect Lightning', 'Spell Pierce', 'Stubborn Denial', 'Swan Song', 'Miscast', 'Guttural Response'];
 /** Games of three such opponents from one seat of mine, up to my last turn. `ours`: my cards that could stop something, by number. */
 export function raids(pod: Pod, seat: number, mates: ReadonlyMap<string, Seatmate>, prepared: Prepared, book: Plays, ours: readonly string[], q: RaidsAsked): { scripts: Script[]; tries: Tries } {
-  const wants = new Set(Object.values(prepared.answers).flatMap((a) => Object.keys(a))), rnd = dice(`${q.seed} ${pod.name} ${seat} raids`);
+  const wants = new Set(Object.values(prepared.answers).flatMap((a) => Object.keys(a))), rnd = dice(`${q.seed} ${pod.name} ${seat} raids`), rnd2 = dice(`${q.seed} ${pod.name} ${seat} later`), slowly = q.asgood ? undefined : book.later, { hushes } = book;
   const known = new Set(Object.values(prepared.answers).flatMap((a) => Object.values(a).flat())), step = prepared.answers.Reanimate?.['Mental Misstep'] ?? prepared.answers.Curiosity?.['Mental Misstep'] ?? [];
-  const tries: Tries = { tried: new Array<number>(TURNS).fill(0), through: new Array<number>(TURNS).fill(0), plays: {}, ones: 0, storms: 0, stops: {}, guarded: 0 };
+  const tries: Tries = { tried: new Array<number>(TURNS).fill(0), through: new Array<number>(TURNS).fill(0), plays: {}, ones: 0, storms: 0, stops: {}, guarded: 0, later: [0, 0] };
   const scripts = Array.from({ length: q.samples }, (): Script => {
     const script: Script = Array.from({ length: TURNS }, () => []);
     const at = [0, 1, 2, 3].filter((s) => s !== seat).map((s, k) => ({ s, r: new Rival(mates.get(weighted(rnd, pod.from[k]!).name)!, book, wants, rnd, q.hold) }));
+    const cards: { r: Rival; id: number; guards: () => string[] }[] = [];
+    let ids = 0;
+    /** What of mine would stop an attempt that got through these answers with these guards. */
+    const mine = (key: string, answers: readonly (readonly string[])[], names: readonly string[], pays: (n: string) => boolean, storm: boolean, play: string, a?: Attempt): Raid => {
+      const t: Raid = { alone: 0, any: 0, need: Math.min(3, names.length - answers.length + 1), storm, play };
+      ours.forEach((c, i) => {
+        const beaten = prepared.answers[key]?.[c];
+        let use = Boolean(beaten) && !pays(c), alone = use && !held([...answers, beaten!], names, hushes);
+        if (c === 'Mental Misstep' && !beaten) {
+          // On a one-mana spell it rests on; or on one that protects it, which leaves somebody's answer standing.
+          const cheap = names.filter((n) => hushes.includes(n) || CHEAP.includes(n));
+          use = Boolean(a?.early || a?.ones) || (answers.length > 0 && cheap.length > 0);
+          alone = Boolean(a?.early) || (use && !held([...answers, step], names, hushes) && (Boolean(a?.ones) || !held(answers, names.filter((n) => !cheap.includes(n)), hushes)));
+        }
+        if (use) t.any |= 1 << i;
+        if (alone) t.alone |= 1 << i;
+      });
+      t.any >>>= 0; t.alone >>>= 0;
+      return t;
+    };
     for (let round = 0; round < TURNS; round++) for (const { s, r } of [...at.filter((x) => x.s > seat), ...at.filter((x) => x.s < seat)]) {
       const turn = s > seat ? round : round + 1;
       if (!turn) continue;
+      // Whoever got the cards of a Necropotence goes for it now, if that one was let through.
+      for (const c of cards.filter((x) => x.r === r)) {
+        const names = c.guards(), answers = at.filter((x) => x.r !== r).flatMap(({ r: o }) => answersOf(o.position(), slowly!.key, true, prepared).filter(() => rnd2() < q.will).map((x) => (x.spell ? x.beaten : [])));
+        if (!held(answers, names, hushes)) continue;
+        script[round]!.push({ ...mine(slowly!.key, answers, names, () => false, true, slowly!.key), then: c.id });
+        cards.splice(cards.indexOf(c), 1);
+      }
       const a = r.turn(turn);
       if (!a) continue;
-      const { key, chain, name } = a.play, hushes = book.hushes;
+      const { key, chain, name } = a.play;
       const seen = (tries.plays[name] ??= [0, 0]);
       seen[0]++; tries.tried[round]!++;
       const left = a.left.reduce((n, x) => n + x.n, 0), storm = Boolean(chain) || a.spells >= 3, pays = (n: string): boolean => (book.taxes[n] ?? 99) <= left && !(n === 'Flusterstorm' && storm);
@@ -309,20 +371,13 @@ export function raids(pod: Pod, seat: number, mates: ReadonlyMap<string, Seatmat
         if (answers.length) tries.guarded++;
         const cast = a.spells + answers.length, late = Boolean(chain) || cast >= 3 || Boolean(q.trap);
         if (late) tries.storms++;
-        const t: Raid = { alone: 0, any: 0, need: Math.min(3, names.length - answers.length + 1), storm: late, play: name };
-        ours.forEach((c, i) => {
-          const beaten = prepared.answers[key]?.[c];
-          let use = Boolean(beaten) && !pays(c), alone = use && !held([...answers, beaten!], names, hushes);
-          if (c === 'Mental Misstep' && !beaten) {
-            // On a one-mana spell it rests on; or on one that protects it, which leaves somebody's answer standing.
-            const cheap = names.filter((n) => hushes.includes(n) || ['An Offer You Can\'t Refuse', 'Dispel', 'Divert', 'Flusterstorm', 'Mental Misstep', 'Pyroblast', 'Red Elemental Blast', 'Redirect Lightning', 'Spell Pierce', 'Stubborn Denial', 'Swan Song', 'Miscast', 'Guttural Response'].includes(n));
-            use = a.early || a.ones || (answers.length > 0 && cheap.length > 0);
-            alone = a.early || (use && !held([...answers, step], names, hushes) && (a.ones || !held(answers, names.filter((n) => !cheap.includes(n)), hushes)));
-          }
-          if (use) t.any |= 1 << i;
-          if (alone) { t.alone |= 1 << i; tries.stops[c] = (tries.stops[c] ?? 0) + 1; }
-        });
-        t.any >>>= 0; t.alone >>>= 0;
+        const t = mine(key, answers, names, pays, late, name, a);
+        ours.forEach((c, i) => { if (t.alone >>> i & 1) tries.stops[c] = (tries.stops[c] ?? 0) + 1; });
+        if (slowly && a.cast.some((c) => slowly.waits[c.name])) {
+          const l = r.later(a, guards.slice(0, answers.length), slowly, known);
+          tries.later[0]++;
+          if (l.now || ids >= 15) tries.later[1]++; else { t.slow = ++ids; cards.push({ r, id: ids, guards: l.guards }); }
+        }
         script[round]!.push(t);
       }
       for (const o of new Set(theirs.map((x) => x.o))) o.used(theirs.filter((x) => x.o === o).map((x) => x.x.name));

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { alongside, policyFair, policyGiven, weights } from './analysis.js';
 import type { Families } from './families.js';
 import { CHANCES, OPS } from './referee.js';
-import { listed, RACED, WAYS, type RacedList } from './race.js';
+import { listed, RACED, waited, WAYS, type RacedList } from './race.js';
 import { report, roleOf, type Report } from './report.js';
 import { plain, type Mean, type Runs } from './run.js';
 import { total } from './sheets.js';
@@ -140,6 +140,9 @@ function raceOf(runs: Runs) {
     return { name, by: by.map(avg), all: m, error: Math.sqrt(avg(all.map((x) => (x - m) ** 2)) / all.length) };
   };
   const now = pods.map((p) => games('now', p.name)), through = runs.setup.pods.map((p) => [0, 1, 2, 3].map((s) => runs.setup.race(p.name, s).tries)).flat(), total = (f: (t: (typeof through)[number]) => number[]): number => through.reduce((n, t) => n + avg(f(t)), 0), mirror = pods.some((p) => p.name === 'mirror') ? avg(games('now', 'mirror').map((g) => g.won)) : null;
+  // What became of the cards that only bring cards, over all the lists and tables.
+  const a = study.after, got = waited(lists.flatMap((l) => pods.flatMap((p) => games(l.name, p.name)))), kinds = a ? Object.entries(a.waits).flatMap(([name, k]) => { const [x, y] = k === 7 ? [got[0]!, got[1]!] : [got[2]!, got[3]!], [n, now, next, lost] = x.map((v, i) => v + y[i]!) as [number, number, number, number]; return n ? [`${name}, once it resolves, goes on to win ${pct((now + next) / n)} of the time (${pct(now / n)} at that end step), and loses the game before it can ${pct(lost / n)}`] : []; }) : [];
+  const slowly = a && kinds.length ? `${list(Object.keys(a.waits))} only bring cards, at the end step. With ${list([...a.flash, ...a.extra], 'or')} among them and the mana for it you win there; if not, you pass the turn with seven cards (${Object.keys(a.waits).filter((c) => a.waits[c] === 5).map((c) => `five with ${c}, one of them to get rid of it`).join('; ')}), have to live through a round, and fight for the win on your next turn. Theirs work the same way. ${kinds.join('. ')}.` : null;
   return {
     lists: lists.map((l) => ({ label: l.label, out: l.out, into: l.into })), names: RACED.map((p) => SHORT[p] ?? p),
     rows: pods.map((p) => ({ name: NAME[p.name] ?? p.name, at: lists.map((l) => against(l.name, p.name)), seats: [0, 1, 2, 3].map((s) => avg(games('now', p.name).filter((g) => g.seat === s).map((g) => g.won))) })),
@@ -147,9 +150,10 @@ function raceOf(runs: Runs) {
     say: 'Here the others go for it too. Each plays a real list: lands, mana, a tutor for what is missing, and as soon as it has the cards and the mana for one of its own ways to win, it goes, with whatever it holds to protect it. The other two answer with what they have. What gets past them is yours to stop with the cards you still hold, or the game is over. They can use Mental Misstep on your rituals and tutors, too.',
     lines: [
       `Of a hundred games, so many are won first by you, over all four seats and with mulligans. In small print: the change from the list as it is, in games of a hundred.`,
-      `Of what the others try, ${pct(total((t) => t.through) / total((t) => t.tried))} gets past the other two. You face ${avg(now.flat().map((g) => g.faced)).toFixed(1)} of those in a game and stop ${pct(avg(now.flat().map((g) => g.held)) / avg(now.flat().map((g) => g.faced)))} of them.${mirror === null ? '' : ` Against three copies of itself the list wins ${pct(mirror)}; a fair table would come to a little under 25%, as some games have no winner by turn ${NUMBER[LAST]}.`}`,
-      ...WAYS.flatMap((w) => w.pods.map((p) => ({ p, some: lists.filter((l) => runs.has(`race/${l.name}/${p}${w.as}`)) })).filter((x) => x.some.length > 1).map(({ p, some }) => `${w.q.trap ? 'If Mindbreak Trap were always free' : 'If those who can answer did so three times in five'}, against ${AT[p] ?? p}: ${some.map((l) => `${l.label[0]!.toLowerCase()}${l.label.slice(1)} ${pct(against(l.name, p, w.as).won, 1)}`).join('; ')}.`)),
       ...(study.race?.notes ?? []),
+      `Of what the others try, ${pct(total((t) => t.through) / total((t) => t.tried))} gets past the other two. You face ${avg(now.flat().map((g) => g.faced)).toFixed(1)} of those in a game and stop ${pct(avg(now.flat().map((g) => g.held)) / avg(now.flat().map((g) => g.faced)))} of them.${mirror === null ? '' : ` Against three copies of itself the list wins ${pct(mirror)}; a fair table would come to a little under 25%, as some games have no winner by turn ${NUMBER[LAST]}.`}`,
+      ...(slowly ? [slowly] : []),
+      ...WAYS.flatMap((w) => w.pods.map((p) => ({ p, some: lists.filter((l) => runs.has(`race/${l.name}/${p}${w.as}`)) })).filter((x) => x.some.length > 1).map(({ p, some }) => `${w.q.trap ? 'If Mindbreak Trap were always free' : w.q.off === 0 ? 'If nothing had to be kept to get rid of a Necrodominance' : 'If those who can answer did so three times in five'}, against ${AT[p] ?? p}: ${some.map((l) => `${study.candidates?.some((c) => l.label.startsWith(c)) ? l.label : `${l.label[0]!.toLowerCase()}${l.label.slice(1)}`} ${pct(against(l.name, p, w.as).won, 1)}`).join('; ')}.`)),
     ],
   };
 }

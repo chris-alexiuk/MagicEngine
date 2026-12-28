@@ -30,7 +30,7 @@ export function difference(a: Hands, b: Hands, only: (i: number) => boolean = ()
 }
 
 export class Runs {
-  constructor(readonly setup: Setup, readonly dir: string, private readonly say: (text: string) => void = () => undefined) { mkdirSync(dir, { recursive: true }); }
+  constructor(readonly setup: Setup, readonly dir: string, private readonly say: (text: string) => void = () => undefined) { mkdirSync(dir, { recursive: true }); setup.store ??= `${dir}/tables`; }
 
   file(name: string): string { return `${this.dir}/${name}.json`; }
   has(name: string): boolean { return existsSync(this.file(name)); }

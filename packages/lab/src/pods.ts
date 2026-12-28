@@ -331,6 +331,20 @@ export function seated(pods: readonly Pod[], seat: number, mates: ReadonlyMap<st
   return { entries, facts };
 }
 
+/** For each turn of mine, tables followed for a turn more: what they answer a spell with, and what they have for the next one a turn later, when the first answers are gone. Each answer is the protections that beat it. */
+export type Follow = { then: number[]; next: number[] }[][];
+export function followed(pod: Pod, seat: number, mates: ReadonlyMap<string, Seatmate>, prepared: Prepared, goal: string, protections: readonly string[], q: { samples: number; hold: number; seed: string; mv: number; turns: number }): Follow {
+  const wants = new Set(Object.values(prepared.answers).flatMap((a) => Object.keys(a))), rnd = dice(`${q.seed} ${pod.name} ${seat} followed`);
+  const mask = (a: Answer): number => protections.reduce((m, p, j) => (a.beaten.includes(p) ? m | (1 << j) : m), 0);
+  return Array.from({ length: q.turns + 1 }, (_, turn) => (turn ? Array.from({ length: q.samples }, (_x, i) => {
+    // The same three players, the same cards in the same order: once up to my turn, once for a turn more.
+    const who = [0, 1, 2, 3].filter((s) => s !== seat).map((s, k) => ({ s, mate: mates.get(weighted(rnd, pod.from[k]!).name)!, as: `${q.seed} ${pod.name} ${seat} ${turn} ${i} ${s}` }));
+    const at = (more: number): Answer[][] => who.map((w) => answersOf(sit(w.mate, (w.s < seat ? turn : turn - 1) + more, dice(w.as), wants, q.hold), goal, true, prepared, q.mv));
+    const then = at(0), next = at(1).map((all, k) => { const gone = then[k]!.map((a) => a.name); return all.filter((a) => { const j = gone.indexOf(a.name); if (j >= 0) gone.splice(j, 1); return j < 0; }); });
+    return { then: then.flat().slice(0, 14).map(mask), next: next.flat().slice(0, 14).map(mask) };
+  }) : []));
+}
+
 /**
  * The pods, from what the lists are made of rather than from what they are called: turbo are the six with the most fast mana,
  * disruption the five others with the most answers to this plan, midrange the rest; each as often as it is played.

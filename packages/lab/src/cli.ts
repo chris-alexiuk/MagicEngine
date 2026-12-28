@@ -5,6 +5,7 @@ import { loadCards } from '@mtg/sim';
 import { NativeSolver } from './native.js';
 import { pack, pieces, prepare, type Field } from './prepare.js';
 import { page } from './page.js';
+import { sift } from './race.js';
 import { plain, Runs } from './run.js';
 import { Setup } from './setup.js';
 import { JOBS, make, type Job } from './suite.js';
@@ -14,6 +15,7 @@ import type { Study } from './study.js';
  *   pnpm lab prepare STUDY --cards cards.json.gz              asks the engine about the study's cards (studies/STUDY.survey.json)
  *   pnpm lab run STUDY --cards … --out DIR [JOB…] [--scale 0.1]   the runs, those that are done left alone (JOBS in suite.ts)
  *   pnpm lab page STUDY --cards … --out DIR --to page.html    what came of it, as one page
+ *   pnpm lab swap STUDY --cards … --out DIR "Firestorm > Ad Nauseam; …"   a first look at some swaps, against opponents who go for it too
  *   pnpm lab hand STUDY --cards … "Dark Ritual; Polymorph; …"     what a hand is worth, from seven cards down to one
  */
 const args = process.argv.slice(2).filter((a) => a !== '--');
@@ -22,7 +24,7 @@ const here = fileURLToPath(new URL('..', import.meta.url));
 const from = process.env.INIT_CWD ?? '.';
 const pool = option('cards') ?? `${here}../../apps/web/public/cards.json.gz`, out = resolve(from, option('out') ?? `${here}out`), scale = Number(option('scale') ?? 1), to = option('to');
 const [command, name, ...rest] = args;
-if (!command || !name) { console.error('pnpm lab prepare|run|page|hand STUDY …'); process.exit(2); }
+if (!command || !name) { console.error('pnpm lab prepare|run|page|swap|hand STUDY …'); process.exit(2); }
 
 const cards = loadCards(resolve(from, pool));
 const find = (n: string) => cards.find(n);
@@ -51,6 +53,9 @@ if (command === 'prepare') {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, page(new Runs(setup, `${out}/${name}`), here));
     say(file);
+  } else if (command === 'swap') {
+    const pc = (x: number): string => (100 * x).toFixed(1), s = await sift(new Runs(setup, `${out}/${name}`, say), rest.join(' '), (x) => Math.max(24, Math.round(x * scale)));
+    say(`of ${s.games} games, ${pc(s.now)} of a hundred are won with the list as it is, ${pc(s.then)} with the swap: ${s.gain < 0 ? '' : '+'}${pc(s.gain)}, give or take ${pc(s.error)}`);
   } else if (command === 'hand') {
     const hand = rest.join(' ').split(';').map((c) => c.trim()).filter(Boolean);
     const main = [...hand, ...setup.study.main.filter((c) => !hand.includes(c))];

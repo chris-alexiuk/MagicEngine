@@ -132,7 +132,7 @@ int main(int argc, char **argv) {
           continue;
         }
         for (int t = 1; t < TURNS; t++) printf(" %.4f", (double)ON[t]);
-        if (race) { for (int t = 0; t < TURNS; t++) printf(" %.4f", (double)LOST[t]); printf(" %d %d %u", FACED, HELD, USED); }
+        if (race) { for (int t = 0; t < TURNS; t++) printf(" %.4f", (double)LOST[t]); printf(" %d %d %u", FACED, HELD, USED); for (int i = 0; i < 16; i++) printf(" %.4f", (double)((float *)SLOW)[i]); }
         else printf(" %d %d %d %d", ONFED, deck[0], deck[1], deck[2]);
         over += spent_out;
       }

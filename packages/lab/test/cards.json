@@ -769,6 +769,19 @@
 "colors": []
 },
 {
+"name": "Emergence Zone",
+"layout": "normal",
+"cmc": 0,
+"color_identity": [],
+"legalities": {
+"commander": "legal"
+},
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add {C}.\n{1}, {T}, Sacrifice this land: You may cast spells this turn as though they had flash.",
+"colors": []
+},
+{
 "name": "Endurance",
 "layout": "normal",
 "cmc": 3,

@@ -125,7 +125,7 @@ static long SOFT = 200000; /* after so many positions for a hand, chance is trie
 /* ---- objectives --------------------------------------------------------------------------------------------------- */
 typedef struct { u32 goals; int last; int layers; int table; float weight; float still[TURNS]; } Objective; /* still: how likely the game still goes on by that turn, and nobody has won it */
 static Objective O[MAXO];
-static int NO;
+static int NO, ASKED; /* questions; as many as were asked, while only the first of them is looked at (`best`) */
 static u32 FULL[32];     /* for each goal, which protections are a layer for it */
 #define NTAB 64
 /* a table: for a goal and a turn, samples of what the opponents answer with; each answer is the protections that beat it */
@@ -451,7 +451,7 @@ static const float *most(int turn, u32 set) {
   Most *m = &MOST[mix(key) >> 52];
   if (m->key != key) {
     m->key = key;
-    for (int o = 0; o < NO; o++) {
+    for (int o = 0; o < ASKED; o++) {
       m->v[o] = 0;
       if (O[o].table < 0) continue;
       for (int g = 1; g < 32; g++) if (O[o].goals >> g & 1) { float x = worth(o, g, turn, 0, set, 0); if (x > m->v[o]) m->v[o] = x; }
@@ -516,6 +516,12 @@ static void route(const State *s, int wild, int cols, int *tut, int *need) {
     if (inH) NEED(1, tut[0] + least(&s->L, SHOW, cols));
   }
 }
+
+/* cards of a win that waits (see `waits`) */
+enum { R_FLASH = 1 /* spells as though they had flash */, R_EXTRA = 2 /* a turn more */, R_ZONE = 4 /* a land that gives flash */, R_SEVEN = 8, R_FIVE = 16 /* it waits: seven cards at most are kept, or five */ };
+static int WAITS, AFTER_N, KIT, KITOFF;
+static u8 ROLE[MAXC];
+static float WAITED[2][2];
 
 /* `cap`: at most this can come of it, for each question. Only a last turn is judged by its mana. */
 static int bound(const State *s, float *cap) {
@@ -609,10 +615,16 @@ static int bound(const State *s, float *cap) {
       }
       if (!c && q->goals >> BACKUP) {
         /* another plan: something with that goal in hand, or a way to look for it */
-        int n = FAR;
-        EACH(k, hand) if (S[k].goal >= BACKUP && q->goals >> S[k].goal & 1 && TOT[k] < n) n = TOT[k];
-        if (tut[0] < FAR) EACH(k, and(s->L, USEFUL)) if (S[k].goal >= BACKUP && q->goals >> S[k].goal & 1 && tut[0] + TOT[k] < n) n = tut[0] + TOT[k];
+        int n = FAR, wait[2] = {FAR, FAR};
+#define PLAN(k_, x_) do { int x1 = (x_), *to = WAITS && ROLE[k_] & (R_SEVEN | R_FIVE) ? &wait[ROLE[k_] & R_FIVE ? 1 : 0] : &n; if (x1 < *to) *to = x1; } while (0)
+        EACH(k, hand) if (S[k].goal >= BACKUP && q->goals >> S[k].goal & 1) PLAN(k, TOT[k]);
+        if (tut[0] < FAR) EACH(k, and(s->L, USEFUL)) if (S[k].goal >= BACKUP && q->goals >> S[k].goal & 1) PLAN(k, tut[0] + TOT[k]);
         if (n <= m + extra[0]) c = q->weight;
+        else for (int i = 0; i < 2; i++) if (wait[i] <= m + extra[0]) { /* one that waits is worth less, unless mana can be over for the end step */
+          float w = q->weight * WAITED[i][0];
+          if (wait[i] + 2 <= m + extra[0] && q->weight * WAITED[i][1] > w) w = q->weight * WAITED[i][1];
+          if (w > c) c = w;
+        }
       }
     }
     cap[o] = c;
@@ -731,6 +743,35 @@ static void later(const State *t, int what, int card, Move m) {
   nLater++;
 }
 
+/*
+ * A win that waits: Necropotence and Necrodominance bring their cards at the end step (`after`). Until then such a goal is worth what it
+ * comes to on average, by the card and by whether mana is over for something that lets one go on at the end step.
+ */
+static int waiting(Move m, int g) {
+  if (!WAITS || m.op == M_GOAL) return -1;
+  for (int i = 0; i < 2; i++) { int c = i ? m.a : m.b; if (c < NC && S[c].goal == g && ROLE[c] & (R_SEVEN | R_FIVE)) return c; }
+  return -1;
+}
+/* mana of a ritual is gone by the end step: no more is over than lands and rocks make. Returns how much they make. */
+static int lasting(State *s) {
+  int total = 0, steady = 0;
+  EACH(c, or(s->U, s->T)) if ((S[c].types & T_LAND && S[c].kind != FETCH) || (S[c].kind == ROCK && !(S[c].flags & F_SACSELF))) steady += S[c].n;
+  for (int m = 0; m < NM; m++) total += s->pool[m];
+  for (; total > steady; total--) { int k = -1; for (int m = 0; m < NM; m++) if (s->pool[m] && (k < 0 || s->pool[m] > s->pool[k])) k = m; s->pool[k]--; }
+  return steady;
+}
+/* mana is over for one of the cards that would do, whether it is there or not */
+static int overForIt(const State *at) {
+  State t = *at, *s = &t;
+  lasting(s);
+  for (int c = 0; c < NC; c++) if (ROLE[c] & (R_FLASH | R_EXTRA) && payable(s->pool, S[c].cost)) return 1;
+  return 0;
+}
+static float waits(const State *s, int g, Move m) {
+  int c = waiting(m, g);
+  return c < 0 ? 1 : WAITED[ROLE[c] & R_FIVE ? 1 : 0][overForIt(s)];
+}
+
 /* The key spell is on the stack: which protections can be cast for it with what is left? */
 typedef struct { const State *at; int goal; float prob; int cards[12]; int n; Move m; } Fight;
 static void fightRec(const State *s, Fight *f, int i, u32 set);
@@ -744,9 +785,10 @@ static void pitch(const State *s, Fight *f, int i, u32 with, int k) {
 }
 static void fightRec(const State *s, Fight *f, int i, u32 set) {
   if (i == f->n) {
+    float slow = waits(s, f->goal, f->m);
     for (int o = 0; o < NO; o++) {
       if (s->fl & FL_NECRO && O[o].goals & ENDS) continue;
-      float v = f->prob * worth(o, f->goal, s->turn, s->storm, set, s->pad[0]);
+      float v = f->prob * worth(o, f->goal, s->turn, s->storm, set, s->pad[0]) * slow;
       if (v > TU->best[o]) TU->best[o] = TU->best[o + NO] = v;
       if (o == TU->rec && v > TU->recv + 1e-6f) {
         TU->recv = v; TU->goal = f->goal; TU->set = set; TU->what = CH_NONE; TU->path = WAY; TU->at = *f->at; TU->spent = *s;
@@ -1979,6 +2021,60 @@ static void opening(const u8 *cards, int n, int nd, u64 seed, float *out) {
   memcpy(HALF, half, sizeof half);
 }
 
+/* the first question for these cards with first draw number i */
+static float firstOf(const u8 *seven, int m, u64 seed, int i, long *all) {
+  State s; u8 k[7]; int j = 0; float w[MAXO] = {0};
+  memset(&BOTTOM, 0, sizeof BOTTOM);
+  for (int x = 0; x < 7; x++) if (m >> x & 1) k[j++] = seven[x]; else add(&BOTTOM, seven[x]);
+  startWith(&s, k, j);
+  forget();
+  nodes = 0; TU = 0; nLater = 0; WAY.n = 0; NEST = DEEP = GAMBLES = 0; nRacer = nRun = 0; FIRST = 0;
+  orders(seed);
+  Set l = drawable(&s);
+  for (int x = 0; x < NC; x++) if (has(&l, ORDER[ORDERS - 1][x]) && !i--) { draw(&s, ORDER[ORDERS - 1][x]); goOn(&s, w); break; }
+  *all += nodes;
+  return w[0];
+}
+/*
+ * Which n of the seven are best for the first question, over PICKS first draws, without looking at every part with every draw. None
+ * does better with a draw than all seven would, or all but the star, which may be of more use in the library. So the part that could
+ * still come to most is looked at next, until that is one that has been looked at with every draw.
+ */
+static int best1(const u8 *seven, int n, u64 seed, long *all) {
+  float most1[64], got[128][64], up[128]; u8 seen1[128] = {0};
+  int asked = NO, best = -1, lucky = 0, star = 0;
+  NO = 1;
+  for (int x = 0; x < 7; x++) if (S[seven[x]].flags & F_LUCK && !STARTING) lucky |= 1 << x;
+  for (int x = 0; x < 7; x++) if (seven[x] == GRIS) star = 1 << x;
+  float top = 0;
+  for (int i = 0; i < PICKS; i++) {
+    most1[i] = lucky ? 1 : firstOf(seven, 127, seed, i, all);
+    if (star && most1[i] < 1) { float v = firstOf(seven, 127 & ~star, seed, i, all); if (v > most1[i]) most1[i] = v; }
+    top += most1[i];
+  }
+  for (int m = 0; m < 128; m++) up[m] = __builtin_popcount((unsigned)m) == n ? top : -1;
+  for (;;) {
+    float high = -1;
+    for (int m = 0; m < 128; m++) if (up[m] > high) high = up[m];
+    for (best = 0; up[best] < 0 || up[best] < high - 1e-5f; best++) ;
+    if (seen1[best] == PICKS) break;
+    if (best & lucky) { /* (Gemstone Caverns has ways to begin of its own) */
+      u8 k[7]; int j = 0; float v[MAXO];
+      memset(&BOTTOM, 0, sizeof BOTTOM);
+      for (int x = 0; x < 7; x++) if (best >> x & 1) k[j++] = seven[x]; else add(&BOTTOM, seven[x]);
+      opening(k, n, PICKS, seed, v);
+      *all += nodes; up[best] = v[0] * (float)PICKS; seen1[best] = (u8)PICKS;
+      continue;
+    }
+    int i = seen1[best]++;
+    got[best][i] = firstOf(seven, best, seed, i, all);
+    up[best] = 0;
+    for (int x = 0; x < PICKS; x++) up[best] += x <= i ? got[best][x] : most1[x];
+  }
+  NO = asked;
+  return best;
+}
+
 /* seven cards seen, n kept, the rest on the bottom (CR 103.5): the best n for each question, compared at a glance over draws of their own, then judged properly */
 static void keepBest(const u8 *seven, int n, int nd, u64 seed, int main, float *out, u8 *kept) {
   if (n == 7) { memset(&BOTTOM, 0, sizeof BOTTOM); opening(seven, 7, nd, seed, out); if (kept) memcpy(kept, seven, 7); return; }
@@ -1987,7 +2083,8 @@ static void keepBest(const u8 *seven, int n, int nd, u64 seed, int main, float *
   long all = 0;
   for (int o = 0; o < NO; o++) best[o] = -1, which[o] = 0, out[o] = half[o] = out[o + NO] = half[o + NO] = 0;
   GLANCE = 1;
-  for (int m = 0; m < 128; m++) {
+  if (ONEPART && !main) which[0] = best1(seven, n, seed + 0x51ed27, &all);
+  else for (int m = 0; m < 128; m++) {
     if (__builtin_popcount((unsigned)m) != n) continue;
     u8 k[7]; int j = 0;
     memset(&BOTTOM, 0, sizeof BOTTOM);
@@ -2214,9 +2311,10 @@ static State failed(const Turn *t) {
  * Each says which cards of mine stop it by themselves, which are some use, and how many of those it takes. If I can't, the game is
  * over; if I can, the cards that are missed least are gone, and it goes on.
  */
-#define MAXRAID 4
+#define MAXRAID 6
 enum { W_STORM = 64 /* for nothing, once they have cast three spells */ };
-static const i32 *RAIDS; /* scripts, for each turn (0: before my first): how many, and for each of up to MAXRAID: alone, any, need | storm << 8 */
+static const i32 *RAIDS; /* scripts, for each turn (0: before my first): how many, and for each of up to MAXRAID: alone, any, need | storm << 8 | slow << 9 | then << 13 (rivals.ts: nothing is lost yet if a slow one isn't stopped, only its
+   `then` can come) */
 static int NRAID, RAID;  /* how many scripts; which one this game follows */
 static float LOST[TURNS]; /* the game was lost after that turn of mine, as often as it hadn't been won */
 static int FACED, HELD;   /* attempts that were mine to stop; that I did */
@@ -2252,27 +2350,116 @@ static int stopWith(const State *s, int c, int storm, const u8 *left, State *t) 
   }
   return sum;
 }
+static u32 DOOM; /* slow ones that weren't stopped */
 static int raid(State *s, int turn, const u8 *left) {
   if (!RAIDS) return 1;
   const i32 *p = RAIDS + (long)RAID * TURNS * (1 + 3 * MAXRAID) + turn * (1 + 3 * MAXRAID);
   int n = *p++;
   for (int i = 0; i < n; i++, p += 3) {
-    u32 alone = (u32)p[0], any = (u32)p[1]; int need = p[2] & 255, storm = p[2] >> 8 & 1, best = -1, low = 1 << 20;
+    u32 alone = (u32)p[0], any = (u32)p[1]; int need = p[2] & 255, storm = p[2] >> 8 & 1, slow = p[2] >> 9 & 15, then = p[2] >> 13 & 15, best = -1, low = 1 << 20;
+    if (then && !(DOOM >> then & 1)) continue;
     FACED++;
     EACH(c, s->H) if (S[c].stop && alone >> (S[c].stop - 1) & 1) { int v = stopWith(s, c, storm, left, 0); if (v >= 0 && v < low) low = v, best = c; }
     if (best >= 0) { State t; stopWith(s, best, storm, left, &t); *s = t; USED |= 1u << (S[best].stop - 1); HELD++; continue; }
-    State t = *s; u32 used = 0;
+    State t = *s; u32 used = 0; const u8 *had = left;
     if (need < 2) need = 2;
     for (; need; need--) {
       best = -1; low = 1 << 20;
       EACH(c, t.H) if (S[c].stop && any >> (S[c].stop - 1) & 1) { int v = stopWith(&t, c, storm, left, 0); if (v >= 0 && v < low) low = v, best = c; }
-      if (best < 0) return 0;
+      if (best < 0) break;
       State u; stopWith(&t, best, storm, left, &u); t = u; used |= 1u << (S[best].stop - 1);
       left = 0; /* (that mana is spent) */
     }
+    if (need) { if (!slow) return 0; DOOM |= 1u << slow; left = had; continue; }
     *s = t; USED |= used; HELD++;
   }
   return 1;
+}
+static int costs(Cost c) { int n = c.g; for (int i = 0; i < NCOL; i++) n += c.p[i]; return n; }
+/* mana for this, with up to so many instant rituals from the hand on the way */
+static int canPay(const State *s, Cost c, int rituals) {
+  if (payable(s->pool, c)) return 1;
+  if (rituals) EACH(r, s->H) {
+    const Sheet *h = &S[r];
+    if (h->kind != RITUAL || !(h->types & T_INS) || (h->flags & F_SACCRE && !onBoard(s->cz[0]) && !(NCMD > 1 && onBoard(s->cz[1]))) || !payable(s->pool, h->cost)) continue;
+    States ps;
+    pay(s, h->cost, 0, &ps);
+    for (int k = 0; k < ps.n; k++) { State t = ps.s[k]; del(&t.H, r); t.pool[h->mask] = (u8)(t.pool[h->mask] + h->n); if (canPay(&t, c, rituals - 1)) return 1; }
+  }
+  return 0;
+}
+/* the answers among these cards that could be cast for nothing, for another blue card (which isn't one of them), or with so much mana */
+static u32 shields(const State *s, int mana) {
+  u32 set = 0;
+  Set blue = and(s->H, BLUE);
+  int spare = count(&blue), there = onBoard(s->cz[0]) || (NCMD > 1 && onBoard(s->cz[1]));
+  EACH(c, and(s->H, PROTS)) if (S[c].protWays & P_FREE || (there && S[c].protWays & P_COMMANDER)) { set |= 1u << (S[c].prot - 1); spare -= has(&BLUE, c); }
+  EACH(c, and(s->H, PROTS)) if (!(set >> (S[c].prot - 1) & 1) && S[c].protWays & P_MANA && costs(S[c].protCost) <= mana) { set |= 1u << (S[c].prot - 1); spare -= has(&BLUE, c); mana -= costs(S[c].protCost); }
+  EACH(c, and(s->H, PROTS)) if (!(set >> (S[c].prot - 1) & 1) && S[c].protWays & (P_PITCH1 | P_PITCH2)) { int k = S[c].protWays & P_PITCH1 ? 2 : 3; if (spare >= k) set |= 1u << (S[c].prot - 1), spare -= k; }
+  return set;
+}
+/* the same table a turn later (pods.ts: followed): for each turn of mine, tables with what they answered then, and what they have for the next one */
+static const i32 *FOLLOW;
+static int stands(const u32 *a, int n, u32 set) {
+  u32 left[16]; int k = 0;
+  for (int i = 0; i < n && k < 16; i++) if (!(a[i] & set & LASTING)) left[k++] = a[i];
+  return beats(left, k, set & ~LASTING);
+}
+/* how often the next one gets there as well, given that these did for the first */
+static float through(int turn, u32 then, u32 now) {
+  const i32 *p = FOLLOW + FOLLOW[2 * turn]; int n = FOLLOW[2 * turn + 1], all = 0, good = 0;
+  for (int i = 0; i < n; i++) {
+    int a = *p++; const u32 *x = (const u32 *)p; p += a;
+    int b = *p++; const u32 *y = (const u32 *)p; p += b;
+    if (stands(x, a, then)) { all++; good += stands(y, b, now | (then & LASTING)); }
+  }
+  return all ? (float)good / (float)all : 0;
+}
+/* and how often nobody had anything to say to the first, so that these are all still there */
+static float calm(int turn, u32 then) {
+  const i32 *p = FOLLOW + FOLLOW[2 * turn]; int n = FOLLOW[2 * turn + 1], all = 0, none = 0;
+  for (int i = 0; i < n; i++) {
+    int a = *p++; const u32 *x = (const u32 *)p; p += a; p += 1 + *p;
+    if (stands(x, a, then)) { all++; none += stands(x, a, then & LASTING); }
+  }
+  return all ? (float)none / (float)all : 0;
+}
+/*
+ * The cards of a Necropotence (or Necrodominance) that resolved come now, at the end step. With a card among them that lets one go on
+ * at once and the mana for it, the game is won there, with all the answers drawn to protect it. If not, the turn is over: seven cards
+ * are kept (or five), some of them to win with, the rest answers; what the others try has to be stopped with those, and the next turn's
+ * attempt has to get through them. How the game is won with those cards isn't looked at: that they are there is what a win means here.
+ */
+static float SLOW[2][2][4]; /* by card, by whether mana was over: how often it resolved, won at once, won the turn after, was lost in between */
+static void after(const State *spent, int card, int open, const u8 *order, int n, int at, u32 then, float p) {
+  State s = *spent;
+  int five = ROLE[card] & R_FIVE ? 1 : 0, turn = s.turn, how = 0, over = 0;
+  float *out = SLOW[five][open];
+  out[0] += p;
+  for (int i = 0; i < AFTER_N; i++) { int c = drawFrom(&s, order, n, &at); if (c < 0) break; add(&s.H, c); }
+  int steady = lasting(&s);
+  for (int m = 0; m < NM; m++) over += s.pool[m];
+  /* (a land that gives flash takes one mana and itself) */
+  EACH(c, s.H) if (ROLE[c] & (R_FLASH | R_EXTRA) && canPay(&s, S[c].cost, 2)) how = 1;
+  EACH(c, or(s.U, s.T)) if (ROLE[c] & R_ZONE && over >= 2) how = 1;
+  /* (whoever had an answer has used it on the card that brought all this) */
+  if (how) { ON[turn] += p; out[1] += p; return; }
+  /* what is kept: answers, those first that one would miss most; with two mana for the win, and what is left for them */
+  State k = s;
+  int room = (five ? 5 - KITOFF : 7) - KIT, mana = steady - 2 - (five ? KITOFF : 0);
+  memset(&k.H, 0, sizeof k.H);
+  for (; room > 0; room--) {
+    int x = -1;
+    EACH(c, s.H) if ((S[c].prot || S[c].stop) && ((S[c].protWays | S[c].stopWays) & ~P_MANA || costs(S[c].prot ? S[c].protCost : S[c].cost) <= mana) && !(S[c].protWays & P_BOARD) && (x < 0 || S[c].keep > S[x].keep)) x = c;
+    if (x < 0) break;
+    del(&s.H, x); add(&k.H, x);
+  }
+  int faced = FACED, stopped = HELD; u32 used = USED, doom = DOOM;
+  int held = raid(&k, turn, s.pool);
+  FACED = faced; HELD = stopped; USED = used; DOOM = doom;
+  if (!held) { LOST[turn] += p; out[3] += p; return; }
+  float w = through(turn, then, shields(&k, mana));
+  ON[turn + 1 < TURNS ? turn + 1 : turn] += p * w; out[2] += p * w;
 }
 static float playOn(State s, const u8 *order, int n, int obj, int first, u64 seed, int last) {
   int at = 0, horizon = HORIZON, lastturn = LASTTURN;
@@ -2281,7 +2468,7 @@ static float playOn(State s, const u8 *order, int n, int obj, int first, u64 see
   float w[MAXO], sum = 0, alive = 1;
   u64 dice = mix(seed ^ 0xd1ceull);
   for (int t = 0; t < TURNS; t++) ON[t] = LOST[t] = 0;
-  ONFED = 0; FACED = HELD = 0; USED = 0;
+  ONFED = 0; FACED = HELD = 0; USED = DOOM = 0; memset(SLOW, 0, sizeof SLOW);
   HAD = or(or(s.U, s.T), s.G);
   if (!raid(&s, 0, 0)) { LOST[0] = 1; goto over; }
   for (int steps = 0; steps < 24 && s.turn <= last; steps++) {
@@ -2302,8 +2489,18 @@ static float playOn(State s, const u8 *order, int n, int obj, int first, u64 see
     } else {
       tellPath(&t.path, &s);
       if (t.goal >= 0 && (O[obj].goals >> t.goal & 1)) {
+        Move last1 = t.path.m[t.path.n - 1];
+        int slow = waiting(last1, t.goal);
         float p = t.recv / O[obj].still[s.turn];
-        sum += alive * t.recv; ON[s.turn] += alive * p; alive *= 1 - p;
+        if (slow >= 0) p /= waits(&t.spent, t.goal, last1);
+        if (p > 1) p = 1;
+        sum += alive * t.recv;
+        if (slow >= 0 && RAIDS && FOLLOW) {
+          int open = overForIt(&t.spent); float none = calm(s.turn, t.set);
+          if (none > 0) after(&t.at, slow, open, order, n, at, t.set & LASTING, alive * p * none);
+          if (none < 1) after(&t.spent, slow, open, order, n, at, t.set, alive * p * (1 - none));
+        } else ON[s.turn] += alive * p;
+        alive *= 1 - p;
         TOLD[nTold - 1].goal = t.goal; TOLD[nTold - 1].set = t.set;
         if (ONCE || s.turn >= last || s.fl & FL_LAST || alive * O[obj].still[s.turn + 1] < 0.08f) break;
         t.at = failed(&t);
@@ -2322,9 +2519,10 @@ static float playOn(State s, const u8 *order, int n, int obj, int first, u64 see
       case CH_DRAW: k = 1; break;
       case CH_LOOT: case CH_EXILE: case CH_WHEEL: k = S[t.card].n; break;
       case CH_NEXT:
-        if (s.fl & FL_LAST) goto over;
         downTo(&s, 7);
-        if (!raid(&s, s.turn - 1, over)) { LOST[s.turn - 1] = alive; goto over; }
+        /* (nobody else has a turn before that of a Final Fortune) */
+        if (s.fl & FL_LAST) s.fed = 0;
+        else if (!raid(&s, s.turn - 1, over)) { LOST[s.turn - 1] += alive; goto over; }
         if (s.fl & FL_NECRO) { k = NECRO_N; s.lim = (u8)keeps(&s); }
         else if (s.fed) { int c = fedCards(s.fed, s.turn - 1, (int)(dice % CASES)); ONFED += c; k = 1 + c - (s.fl & FL_BACK ? 2 : 0); if (k < 0) k = 0; dice = mix(dice); s.fed = 0; s.fl &= ~FL_BACK; }
         else { forget(); nodes = 0; HORIZON = LASTTURN = s.turn < last ? s.turn + 1 : last; newTurnTold(&s, obj, told); k = s.pad[1]; s.pad[1] = 0; }
@@ -2387,8 +2585,16 @@ int load(void) {
   const i32 *p = IN;
   NC = p[0]; GRIS = p[1]; NCMD = p[2]; HORIZON = p[3]; JESKA_N = p[4]; OPPCRE = p[5]; STARTING = p[6]; NECRO_N = p[8];
   S_DRAW1 = p[12]; S_JESKA = p[13]; S_WHEEL = p[14]; S_NECRO = p[15]; S_PLACES = p[16]; BUDGET = p[17];
-  NO = p[18]; NCLS = p[19]; SOFT = p[20]; if (p[21]) PICKS = p[21]; ONEPART = p[22]; APART = p[23]; BOTH = p[24]; ONES = p[26];
+  NO = ASKED = p[18]; NCLS = p[19]; SOFT = p[20]; if (p[21]) PICKS = p[21]; ONEPART = p[22]; APART = p[23]; BOTH = p[24]; ONES = p[26];
   RAIDS = 0; NRAID = 0; if (p[25]) RAIDS = IN + p[25] + 1, NRAID = IN[p[25]];
+  WAITS = 0; FOLLOW = p[28] ? IN + p[28] : 0;
+  if (p[27]) {
+    const i32 *q = IN + p[27];
+    WAITS = 1;
+    for (int c = 0; c < NC; c++) ROLE[c] = (u8)*q++;
+    AFTER_N = *q++; KIT = *q++; KITOFF = *q++;
+    for (int i = 0; i < 4; i++) WAITED[i >> 1][i & 1] = (float)*q++ / 1000.0f;
+  }
   p += 32;
   for (int s = 0; s < 4; s++) for (int t = 0; t < 2; t++) for (int c = 0; c < NCOL; c++) OPPLAND[s][t][c] = *p++;
   for (int s = 0; s < 4; s++) for (int k = 0; k < NFED; k++) for (int t = 0; t < TURNS; t++) for (int i = 0; i < CASES; i++) FED[s][k][t][i] = (u8)*p++;

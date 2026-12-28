@@ -128,7 +128,8 @@
     "Wheel of Fortune",
     "Windfall",
     "Yawgmoth's Will",
-    "Zuran Orb"
+    "Zuran Orb",
+    "Emergence Zone"
   ],
   "main": [
     "Griselbrand",
@@ -257,7 +258,7 @@
   "swapNotes": [
     "The price: what goes out is mostly answers for other players’ turns.",
     "Never cut here: the cards that close the game (Underworld Breach, Brain Freeze, Lion’s Eye Diamond, Aetherflux Reservoir, Borne Upon a Wind, Burnt Offering, Final Fortune, Praetor’s Grasp) and the other plans (Necropotence, Rhystic Study, Mystic Remora).",
-    "Necrodominance leaves you with five cards at most, and exiles what would go to your graveyard: no Underworld Breach while it is out.",
+    "Necrodominance leaves you with five cards at most, and exiles what would go to your graveyard: no Underworld Breach while it is out. Here it is a win once it resolves; played on, it wins less often than Necropotence (see “When they go for it too”).",
     "Never brought in: Scheming Symmetry would rank among the best, but an opponent tutors too; Windfall, Timetwister and Wheel of Fortune fill three other hands.",
     "Against opponents who go for it too, two swaps are enough, with Mental Misstep and Mindbreak Trap kept: see “When they go for it too”."
   ],
@@ -275,11 +276,50 @@
   "checks": [
     "Each shortcut the search takes was switched off in turn, to see that it throws no line away."
   ],
+  "after": {
+    "waits": {
+      "Necropotence": 7,
+      "Necrodominance": 5
+    },
+    "flash": [
+      "Borne Upon a Wind"
+    ],
+    "extra": [
+      "Final Fortune"
+    ],
+    "zone": [
+      "Emergence Zone"
+    ],
+    "draws": 30,
+    "kit": 3,
+    "off": 1
+  },
   "race": {
     "lists": [
       {
+        "id": "adn",
+        "label": "Ad Nauseam",
+        "out": [
+          "Deadly Rollick"
+        ],
+        "into": [
+          "Ad Nauseam"
+        ],
+        "ways": true
+      },
+      {
+        "id": "necro",
+        "label": "Necrodominance",
+        "out": [
+          "Deadly Rollick"
+        ],
+        "into": [
+          "Necrodominance"
+        ]
+      },
+      {
         "id": "pair",
-        "label": "Two swaps",
+        "label": "Both",
         "out": [
           "Deadly Rollick",
           "Firestorm"
@@ -287,67 +327,68 @@
         "into": [
           "Necrodominance",
           "Ad Nauseam"
+        ],
+        "ways": true
+      },
+      {
+        "id": "pairzone",
+        "label": "Both, and Emergence Zone",
+        "out": [
+          "Deadly Rollick",
+          "Firestorm",
+          "Otawara, Soaring City"
+        ],
+        "into": [
+          "Necrodominance",
+          "Ad Nauseam",
+          "Emergence Zone"
+        ]
+      },
+      {
+        "id": "adnrock",
+        "label": "Ad Nauseam and Grim Monolith",
+        "out": [
+          "Deadly Rollick",
+          "Firestorm"
+        ],
+        "into": [
+          "Ad Nauseam",
+          "Grim Monolith"
         ]
       },
       {
         "id": "four",
         "label": "Four swaps",
-        "from": "one-4",
-        "ways": true
-      },
-      {
-        "id": "fourkept",
-        "label": "Four, Misstep and Trap kept",
-        "out": [
-          "Deadly Rollick",
-          "Firestorm",
-          "Chain of Vapor",
-          "Agatha's Soul Cauldron"
-        ],
-        "into": [
-          "Necrodominance",
-          "Seething Song",
-          "Grim Monolith",
-          "Ad Nauseam"
-        ],
-        "ways": true
+        "from": "one-4"
       },
       {
         "id": "thirteen",
         "label": "Thirteen swaps",
         "from": "one"
-      },
-      {
-        "id": "thirteenkept",
-        "label": "Thirteen, both kept",
-        "from": "one",
-        "out": [
-          "Pyretic Ritual",
-          "Grim Tutor"
-        ],
-        "into": [
-          "Mental Misstep",
-          "Mindbreak Trap"
-        ]
       }
     ],
     "cards": [
-      "Mental Misstep",
-      "Mindbreak Trap",
+      "Necropotence",
       "Necrodominance",
-      "Grim Monolith",
-      "Force of Negation",
-      "Swan Song",
-      "Chain of Vapor",
-      "Agatha's Soul Cauldron",
-      "Seething Song",
       "Ad Nauseam",
-      "Deadly Rollick",
-      "Force of Will"
+      "Borne Upon a Wind",
+      "Final Fortune",
+      "Emergence Zone",
+      "Force of Will",
+      "Mental Misstep",
+      "Swan Song",
+      "Mindbreak Trap",
+      "Force of Negation",
+      "Grim Monolith",
+      "Seething Song",
+      "Agatha's Soul Cauldron",
+      "Chain of Vapor",
+      "Deadly Rollick"
     ],
     "notes": [
-      "Two swaps do as well as four here, or better: Necrodominance and Ad Nauseam bring nearly all of the gain, and Mental Misstep in the opener is worth more than Grim Monolith or Seething Song. Mental Misstep also shields your own one-mana rituals and tutors from theirs; Mindbreak Trap is at its best against turbo.",
-      "Necrodominance leaves you with five cards at most and no Underworld Breach while it is out; here it counts as a win once it resolves, like Necropotence."
+      "Over all six tables, Ad Nauseam alone (for Deadly Rollick) gains 2.1 games of a hundred, Necrodominance alone 1.4, and both together 3.2, with Firestorm cut as well. Those two are where to start. Grim Monolith instead of Necrodominance brings nothing on top of Ad Nauseam.",
+      "More ways to go on at the end step don’t help: Emergence Zone for Otawara, Soaring City changes nothing. Going for it as soon as you can seldom leaves two mana over.",
+      "The four swaps cut Mental Misstep and Mindbreak Trap, and do no better than the two. Thirteen may gain one more game of a hundred, give or take 0.7, for a very different list."
     ]
   }
 }

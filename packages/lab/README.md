@@ -69,10 +69,22 @@ gone and the game goes on. Opponents use a Mental Misstep on my one-mana spells 
   hand; the slower decks have many more ways than are listed. What stops each key spell, and which guard beats that, is the engine's
   answer (`studies/cedh-2026.survey.json`, made by `survey()`).
 - How to see that the others are neither too slow nor too fast: in the mirror, a deck should win about as often as each of the
-  three copies of it that this makes play. Sam Black's list wins 23% of those games, the three others 22% each.
+  three copies of it that this makes play. Sam Black's list wins 23% of those games, the three others 21% each.
+- Some wins have to wait: a Necropotence only brings cards, at the end step (`after` in the study, `later` in the plays of the
+  field). With Borne Upon a Wind or Final Fortune among them, and mana left over, the game is won there. If not, the turn is over:
+  seven cards are kept (five with Necrodominance), three of them to win with, one more to get rid of a Necrodominance, the others
+  answers, as many as there are. What the others try in the round after has to be stopped with those, and the next turn's attempt
+  has to get past what they have by then (`followed` in `pods.ts`: the same table, sat once to my turn and once for a turn more).
+  Opponents' own work the same way: one that isn't stopped brings one more attempt, on their next turn. How the game is won with
+  the cards isn't looked at; a win that fails there isn't tried again. What such a card comes to on average (`waits()` in `race.ts`)
+  is what the solver and the choice of hands go by.
 - A race says which list wins more often, not how often a player would win: a win is the star or a plan as good as it, as
-  everywhere here; deals, politics, attacks and what a Necropotence has yet to do aren't in it.
+  everywhere here; deals, politics and attacks aren't in it.
 - A study names the lists to be raced (`race` in `studies/NAME.json`).
+- `pnpm lab swap NAME --cards … --out DIR "Firestorm > Ad Nauseam; Deadly Rollick > Necrodominance"` is a first look at a swap: three
+  minutes on two cores, ten more the first time (the opponents that were dealt are kept in `DIR`, some 300 MB). Each hand plays at one
+  table instead of all six, and is chosen by a lighter search. The same hands at more tables say little more: the error is a quarter
+  larger, for a sixth of the games.
 
 ## What a card is worth
 
@@ -138,5 +150,6 @@ pnpm --filter @mtg/lab test                 # sheets, judge, solver, and lines r
 - Decks of four or five colours (`NCOL` in `solver/solver.c`), a commander as the star, two cards together as the goal.
 - In the odds, opponents answer the key spell, not what leads up to it, and don't win first (the race is for that).
 - In the race, opponents who hold an answer don't choose what to spend it on, and what they spend on each other isn't missing when it is my turn.
+- In the odds, a Necropotence is a win as it resolves; only the race plays out what comes after it.
 - After turn two only samples: the search is too big to look three turns ahead at once.
 - Some cards aren't read, though they'd do something early: Demonic Consultation, Intuition, Birgi, High Tide and Bubbling Muck.

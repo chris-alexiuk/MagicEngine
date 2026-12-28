@@ -1,4 +1,5 @@
 import type { CardDef } from '@mtg/schema';
+import type { Follow } from './pods.js';
 import { FILTERS, FLAG, KINDS, PROTECT, Reader, TYPE, total, type Cost, type Feed, type Sheet } from './sheets.js';
 
 /**
@@ -38,6 +39,8 @@ export interface Study {
   leaves?: string[];
   /** Lines worth telling besides those that turn on answering or bouncing one's own cards. */
   tips?: string[];
+  /** Cards that are as good as a win but bring their cards only at the end step: with the most that may be kept then; cards that let one go on at once (spells as though they had flash, a turn more, a land that gives flash); cards drawn, and how many of those kept are to win with. */
+  after?: { waits: Record<string, 7 | 5>; flash: string[]; extra: string[]; zone: string[]; draws: number; kit: number; off: number };
   /** Lists to be raced against opponents who go for it too (race.ts), besides the one as it is: from it or from a package of `swaps` (by its file), with these cards out and in; and cards to be raced by themselves. */
   race?: { lists: { id: string; label: string; from?: string; out?: string[]; into?: string[]; /** With the others some other way, too (WAYS). */ ways?: true }[]; cards: string[]; notes?: string[] };
 }
@@ -113,10 +116,19 @@ export type Feeds = (feed: Feed) => readonly (readonly number[])[];
 export const CASES = 6, TURNS = 7;
 
 /** A game in which the others go for it too (rivals.ts): what they get through each other, script by script; which cards could stop it, how each is paid for on another's turn (WAYS), and how much one would rather keep every card. */
-export interface Race { scripts: readonly (readonly (readonly { alone: number; any: number; need: number; storm: boolean }[])[])[]; stops: ReadonlyMap<string, { id: number; ways: number }>; keep: (sheet: Sheet) => number }
+export interface Race { scripts: readonly (readonly (readonly { alone: number; any: number; need: number; storm: boolean; slow?: number; then?: number }[])[])[]; stops: ReadonlyMap<string, { id: number; ways: number }>; keep: (sheet: Sheet) => number }
+/**
+ * Wins that wait: a card that brings its cards at the end step (`study.after`). It counts for `weights` (by whether seven cards are kept
+ * or five, and whether mana is over for something that lets one go on at the end step); in a race it is played out (`after` in solver.c).
+ * `kit`: how many of the cards kept are to win with, `off`: how many more if the graveyard is of no use while it lies there.
+ */
+export interface After { roles: ReadonlyMap<string, number>; draws: number; kit: number; off: number; weights: readonly [number, number, number, number]; /** The tables a turn later (pods.ts), for a race. */ follow?: Follow }
+/** What a card is for that (R_FLASH … in solver.c). */
+export const ROLE = { flash: 1, extra: 2, zone: 4, seven: 8, five: 16 } as const;
+
 /** For nothing once an opponent has cast three spells; the others as in PROTECT. (solver.c: W_STORM) */
 export const STORM = 64;
-const MAXRAID = 4;
+const MAXRAID = 6;
 
 /** A card that does nothing at all: what a slot is worth is measured against it. */
 export const BLANK = 'nothing';
@@ -222,7 +234,7 @@ export class Model {
   }
 
   /** The numbers the solver reads (load() in solver.c). */
-  config(covers: Covers, tables: Tables = { entries: [] }, lands?: Lands, /** From each seat. */ feeds?: readonly Feeds[], race?: Race): Int32Array {
+  config(covers: Covers, tables: Tables = { entries: [] }, lands?: Lands, /** From each seat. */ feeds?: readonly Feeds[], race?: Race, after?: After): Int32Array {
     if (this.objectives.length > 16) throw new Error('sixteen questions at once is all the solver has room for');
     const set = this.settings;
     const out: number[] = [];
@@ -268,12 +280,15 @@ export class Model {
     }
     out.push(tables.entries.length);
     const at = out.length + entries.length + answers.length, each = 1 + 3 * MAXRAID;
-    const all = new Int32Array(at + (race ? 1 + race.scripts.length * TURNS * each : 0));
+    const waits = at + (race ? 1 + race.scripts.length * TURNS * each : 0), follow: number[] = [];
+    if (after?.follow) { const data: number[] = []; for (let t = 0; t < TURNS; t++) { const these = after.follow[t] ?? []; follow.push(2 * TURNS + data.length, these.length); for (const f of these) data.push(f.then.length, ...f.then, f.next.length, ...f.next); } follow.push(...data); }
+    const all = new Int32Array(waits + (after ? this.sheets.length + 7 + follow.length : 0));
     all.set(out); all.set(entries, out.length); all.set(answers, out.length + entries.length);
     if (race) {
       all[25] = at; all[26] = 1; all[at] = race.scripts.length;
-      race.scripts.forEach((s, i) => { for (let t = 0; t < TURNS; t++) { const from = at + 1 + (i * TURNS + t) * each, these = (s[t] ?? []).slice(0, MAXRAID); all[from] = these.length; these.forEach((r, k) => all.set([r.alone | 0, r.any | 0, r.need | (r.storm ? 256 : 0)], from + 1 + 3 * k)); } });
+      race.scripts.forEach((s, i) => { for (let t = 0; t < TURNS; t++) { const from = at + 1 + (i * TURNS + t) * each, these = (s[t] ?? []).slice(0, MAXRAID); all[from] = these.length; these.forEach((r, k) => all.set([r.alone | 0, r.any | 0, r.need | (r.storm ? 256 : 0) | (r.slow ?? 0) << 9 | (r.then ?? 0) << 13], from + 1 + 3 * k)); } });
     }
+    if (after) { all[27] = waits; all.set([...this.sheets.map((s) => after.roles.get(s.name) ?? 0), after.draws, after.kit, after.off, ...after.weights.map((w) => Math.round(1000 * w))], waits); if (follow.length) { all[28] = waits + this.sheets.length + 7; all.set(follow, all[28]); } }
     return all;
   }
 

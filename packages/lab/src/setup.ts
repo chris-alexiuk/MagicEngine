@@ -1,14 +1,15 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { CardDef } from '@mtg/schema';
-import { fed, podsOf, seated, shares, Seatmate, type Dealt, type Fed, type Pod } from './pods.js';
+import { fed, followed, podsOf, seated, shares, Seatmate, type Dealt, type Fed, type Follow, type Pod } from './pods.js';
 import { unpack, type Field, type Packed, type Prepared } from './prepare.js';
 import { raids, withField, type FieldSurvey, type Plays, type Script, type Tries } from './rivals.js';
 import { PROTECT, type Feed, type Sheet } from './sheets.js';
-import { BACKUP, Model, SETTINGS, STORM, type Objective, type Race, type Settings, type Study } from './study.js';
+import { BACKUP, Model, ROLE, SETTINGS, STORM, type After, type Objective, type Race, type Settings, type Study, TURNS } from './study.js';
 
 /** Opponents who go for it too: how often somebody with an answer to an attempt uses it (1), and how many games of it. */
-export interface RaceAsked { will?: number; samples?: number; /** Mindbreak Trap always for nothing. */ trap?: true }
+export interface RaceAsked { will?: number; samples?: number; /** Mindbreak Trap always for nothing. */ trap?: true; /** What a win that waits comes to on average (study.after): by default all it could; `null`: such a card is won with as it resolves. */ waits?: readonly [number, number, number, number] | null; /** How many cards more it takes to win without a graveyard. */ off?: number }
 
 /** Everything a run needs, from the files of a study: the list, what the engine said about it, and who might sit across. */
 export class Setup {
@@ -20,6 +21,8 @@ export class Setup {
   readonly kinds: Record<string, string>;
   /** Every card in the list and among the candidates, for what doesn't depend on the list: goals, protections, tables. */
   readonly all: Model;
+  /** Where the opponents that were dealt are kept for the next time (Runs sets it). A file's name says what they were dealt from, so other cards or answers are dealt anew. */
+  store?: string;
   private readonly tables = new Map<string, Dealt>();
   private readonly draws = new Map<string, Fed>();
   private share?: Record<string, Record<string, number>>;
@@ -56,6 +59,18 @@ export class Setup {
     return this.draws.get(key)!;
   }
 
+  private dealtFrom?: string;
+  private stored<T>(name: string, deal: () => T): T {
+    if (!this.store) return deal();
+    this.dealtFrom ??= createHash('sha1').update(JSON.stringify([this.prepared, this.field, this.study.main, this.all.goals, this.all.protections, this.all.sheets, this.rivals.book, this.samples, this.hold, this.study.name])).digest('hex').slice(0, 10);
+    const file = `${this.store}/${name.replace(/[^\w.-]+/g, '_')}-${this.dealtFrom}.json`;
+    if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')) as T;
+    const d = deal();
+    mkdirSync(this.store, { recursive: true });
+    writeFileSync(`${file}.${process.pid}`, JSON.stringify(d)); renameSync(`${file}.${process.pid}`, file);
+    return d;
+  }
+
   /** The tables from one seat, by the names of goals and protections of `all`; `turns`: up to which turn of mine. */
   /** `ones`: with the Mental Missteps they have for a one-mana spell on the way. */
   seat(seat: number, turns = 2, ones = false): Dealt {
@@ -63,7 +78,7 @@ export class Setup {
     const known = this.tables.get(key);
     if (known) return known;
     const mv = Object.fromEntries(this.all.sheets.map((s) => [s.name, s.mv]));
-    const d = seated(this.pods, seat, this.mates, this.prepared, this.all.goals, this.all.protections, this.board(this.all.sheets), { samples: this.samples, hold: this.hold, seed: this.study.name, mv, turns, ...(ones ? { step: this.prepared.answers.Reanimate?.['Mental Misstep'] ?? [] } : {}) });
+    const d = this.stored(`seat ${key}`, () => seated(this.pods, seat, this.mates, this.prepared, this.all.goals, this.all.protections, this.board(this.all.sheets), { samples: this.samples, hold: this.hold, seed: this.study.name, mv, turns, ...(ones ? { step: this.prepared.answers.Reanimate?.['Mental Misstep'] ?? [] } : {}) }));
     this.tables.set(key, d);
     return d;
   }
@@ -87,11 +102,30 @@ export class Setup {
   }
   /** The games of a pod in which the others go for it too, from one seat. */
   race(pod: string, seat: number, q: RaceAsked = {}): { scripts: Script[]; tries: Tries } {
-    const { will = 1, samples = 4000, trap } = q, key = `${pod} ${seat} ${will} ${samples} ${trap}`, known = this.raced.get(key);
+    const { will = 1, samples = 4000, trap, waits } = q, key = `${pod} ${seat} ${will} ${samples} ${trap} ${waits === null}`, known = this.raced.get(key);
     if (known) return known;
-    const { book, prepared, stops } = this.rivals, r = raids(this.pods.find((p) => p.name === pod)!, seat, this.mates, prepared, book, [...stops.keys()], { samples, hold: this.hold, will, seed: this.study.name, ...(trap ? { trap } : {}) });
+    const { book, prepared, stops } = this.rivals, r = this.stored(`race ${key}`, () => raids(this.pods.find((p) => p.name === pod)!, seat, this.mates, prepared, book, [...stops.keys()], { samples, hold: this.hold, will, seed: this.study.name, ...(trap ? { trap } : {}), ...(waits === null ? { asgood: true as const } : {}) }));
     this.raced.set(key, r);
     return r;
+  }
+  /** The study's wins that wait, for the solver. */
+  private after(q?: RaceAsked, follow?: Follow): After | undefined {
+    const a = this.study.after;
+    if (!a || !q || q.waits === null) return undefined;
+    const roles = new Map<string, number>(Object.entries(a.waits).map(([n, k]) => [n, k === 7 ? ROLE.seven : ROLE.five]));
+    for (const [as, names] of [[ROLE.flash, a.flash], [ROLE.extra, a.extra], [ROLE.zone, a.zone]] as const) for (const n of names) roles.set(n, as);
+    return { roles, draws: a.draws, kit: a.kit, off: q.off ?? a.off, weights: q.waits ?? [1, 1, 1, 1], ...(follow ? { follow } : {}) };
+  }
+  private readonly follows = new Map<string, Follow>();
+  /** Tables followed for a turn after a win that waits, by this list's protections. */
+  private followed(pod: string, seat: number, protections: readonly string[]): Follow | undefined {
+    const goal = Object.keys(this.study.after?.waits ?? {})[0];
+    if (!goal) return undefined;
+    const key = `${pod} ${seat} ${protections.join()}`, known = this.follows.get(key);
+    if (known) return known;
+    const f = followed(this.pods.find((p) => p.name === pod)!, seat, this.mates, this.prepared, goal, protections, { samples: 400, hold: this.hold, seed: this.study.name, mv: this.find(goal)?.cmc ?? 3, turns: TURNS - 1 });
+    this.follows.set(key, f);
+    return f;
   }
   /** How much one would rather keep a card than spend it on another's turn: what does nothing first, then answers by how good they are on a turn of one's own, then what the plan is made of. */
   private readonly keep = (s: Sheet): number => {
@@ -118,12 +152,12 @@ export class Setup {
   private goalLike(goal: string): string { return goal; }
 
   /** A list's model, with tables for the pods from one seat if there are questions about them. `pod`: whose spells feed a Rhystic Study; `pay`: and whether they pay for it when they have the mana to spare. */
-  config(main: readonly string[], objectives: Objective[], seat = -1, settings: Settings = SETTINGS, pod = 'field', pay = true, race?: RaceAsked): { model: Model; config: Int32Array } {
+  config(main: readonly string[], objectives: Objective[], seat = -1, settings: Settings = SETTINGS, pod = 'field', pay = true, race?: RaceAsked, waits?: RaceAsked): { model: Model; config: Int32Array } {
     const model = new Model({ ...this.study, main: [...main] }, this.find, objectives, settings, this.prepared.found);
     // What opponents' lands could make: as in the field, for the deck's own colours.
     const lands = [0, 1, 2, 3].map((s) => this.seat(s).facts.find((f) => f.pod === 'field')!.lands.map((by) => model.colors.map((c) => by['WUBRG'.indexOf(c)]!)));
     const feeds = [0, 1, 2, 3].map((s) => (f: Feed) => this.fed(pod, s, pay ? f : { ...f, tax: 99 }).cases);
-    if (!objectives.some((o) => o.table !== undefined)) return { model, config: model.config(this.covers, undefined, lands, feeds) };
+    if (!objectives.some((o) => o.table !== undefined)) return { model, config: model.config(this.covers, undefined, lands, feeds, undefined, this.after(race ?? waits)) };
     const d = this.seat(seat, Math.max(2, ...objectives.map((o) => o.lastTurn)), Boolean(race));
     // Goals and protections have other numbers in this list than among all the cards.
     const goalOf = this.all.goals.map((g) => (g ? model.goals.indexOf(g) : -1));
@@ -131,6 +165,6 @@ export class Setup {
     const wanted = new Set(objectives.map((o) => o.table));
     const entries = d.entries.filter((e) => wanted.has(e.table) && goalOf[e.goal]! > 0).map((e) => ({ ...e, goal: goalOf[e.goal]!, answers: e.answers.map((a) => a.map((m) => bitOf.reduce((x, b, j) => (b >= 0 && m >>> j & 1 ? x | (1 << b) : x), race ? m & (1 << 31) : 0))) }));
     const against: Race | undefined = race && { scripts: this.race(pod, seat, race).scripts, stops: this.rivals.stops, keep: this.keep };
-    return { model, config: model.config(this.covers, { entries }, lands, feeds, against) };
+    return { model, config: model.config(this.covers, { entries }, lands, feeds, against, race && race.waits !== null ? this.after(race, this.followed(pod, seat, model.protections)) : undefined) };
   }
 }

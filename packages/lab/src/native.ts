@@ -52,7 +52,7 @@ export interface Hands {
 export interface PlayedHand { id: number; kept: readonly number[]; under: readonly number[] }
 export interface PlayedAsked { objective: number; begin?: number; seat: number; creature: number; times: number; last: number }
 /** `won`, `lost`: by turn of mine (`lost` from 0, before the first), how likely the game was over then. `faced`: attempts that were mine to stop, `held`: that I did, `used`: with which cards (bits). */
-export interface Raced { id: number; won: number[]; lost: number[]; faced: number; held: number; used: number }
+export interface Raced { id: number; won: number[]; lost: number[]; faced: number; held: number; used: number; /** Wins that wait: [seven cards kept or five][mana over or not]: resolved, won at once, won the turn after, lost in between. */ slow: number[] }
 export interface PlayedOn { id: number; /** How likely the goal was reached on turn 1, 2, 3, 4. */ by: number[]; fed: number; drawn: number[] }
 
 export class NativeSolver {
@@ -155,8 +155,8 @@ export class NativeSolver {
   /** The same against opponents who go for it too (rivals.ts). */
   async race(hands: readonly PlayedHand[], q: PlayedAsked): Promise<Raced[]> {
     return (await this.played('race', hands, q)).flatMap((text) => text.trim().split('\n').flatMap((l) => {
-      const [id, ...v] = l.split(' ').map(Number) as [number, ...number[]], each = 2 * TURNS + 2;
-      return Array.from({ length: v.length / each }, (_, k): Raced => { const one = v.slice(each * k, each * (k + 1)); return { id, won: one.slice(0, TURNS - 1), lost: one.slice(TURNS - 1, 2 * TURNS - 1), faced: one[2 * TURNS - 1]!, held: one[2 * TURNS]!, used: one[2 * TURNS + 1]! }; });
+      const [id, ...v] = l.split(' ').map(Number) as [number, ...number[]], each = 2 * TURNS + 18;
+      return Array.from({ length: v.length / each }, (_, k): Raced => { const one = v.slice(each * k, each * (k + 1)); return { id, won: one.slice(0, TURNS - 1), lost: one.slice(TURNS - 1, 2 * TURNS - 1), faced: one[2 * TURNS - 1]!, held: one[2 * TURNS]!, used: one[2 * TURNS + 1]!, slow: one.slice(2 * TURNS + 2) }; });
     }));
   }
   /** The same games, those that come to an attempt told move by move up to it (readLines). */

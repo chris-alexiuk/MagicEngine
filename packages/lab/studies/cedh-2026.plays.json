@@ -388,5 +388,24 @@
  },
  "draws": {
   "Tymna the Weaver": 1
+ },
+ "later": {
+  "waits": {
+   "Necropotence": 7,
+   "Necrodominance": 5
+  },
+  "flash": [
+   "Borne Upon a Wind",
+   "Valley Floodcaller",
+   "High Fae Trickster",
+   "Final Fortune"
+  ],
+  "zone": [
+   "Emergence Zone"
+  ],
+  "draws": 30,
+  "kit": 3,
+  "off": 1,
+  "key": "Underworld Breach"
  }
 }

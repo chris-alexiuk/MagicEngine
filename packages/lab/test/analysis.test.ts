@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pace, Model, Reader, SETTINGS, beyond, policy, policyApart, policyBy, policyGiven, rowsOf, scores, settled, tablesOf, tier, tiers, told, features, traded, weights, worth, Seatmate, answersOf, fed, sit, together, type Field, type Known, type Long, type Runs } from '../src/index.js';
+import { exchanged, pace, Model, Reader, SETTINGS, beyond, policy, policyApart, policyBy, policyGiven, rowsOf, scores, settled, tablesOf, tier, tiers, told, features, traded, weights, worth, Seatmate, answersOf, fed, sit, together, type Field, type Known, type Long, type Runs } from '../src/index.js';
 import { dice } from '@mtg/sim';
 import { find, prepared, study } from './cards.js';
 
@@ -169,5 +169,12 @@ describe('a better list', () => {
     expect(swap(['Flusterstorm'], ['Dispel']).in).toEqual([]);
     expect(swap(['Flusterstorm', 'Firestorm'], ['Dispel', 'Seething Song'])).toMatchObject({ out: ['Firestorm'], in: ['Seething Song'] });
     expect(swap(['Flusterstorm'], ['Seething Song'])).toMatchObject({ out: [expect.not.stringMatching('Flusterstorm')], in: ['Seething Song'] });
+  });
+  it('swaps as they are written: one card for one other, out of the list and not yet in it', () => {
+    const runs = { setup: { study, all: { sheets: [...study.main, ...study.candidates!].map((name) => ({ name })) } } } as unknown as Runs;
+    const list = exchanged(runs, 'Firestorm > Ad Nauseam; Deadly Rollick > Necrodominance');
+    expect(list.main).toHaveLength(study.main.length);
+    expect([list.main.includes('Firestorm'), list.main.includes('Ad Nauseam'), list.main.includes('Necrodominance')]).toEqual([false, true, true]);
+    for (const [text, why] of [['Firestorm', /one card for one other/], ['Black Lotus > Ad Nauseam', /not in the list/], ['Firestorm > Necropotence', /already/], ['Firestorm > Black Lotus', /candidates/]] as const) expect(() => exchanged(runs, text)).toThrow(why);
   });
 });
