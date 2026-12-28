@@ -13,12 +13,8 @@ fn rules_for(who: &Val, source: &GameObject, player: Pid) -> bool {
 }
 /// The player rules of this kind at work for this player, with what they are on.
 fn rules<'a>(g: &'a Game, player: Pid, rule: Atom) -> impl Iterator<Item = (&'a GameObject, &'a Node)> {
-    let all: Working = if has_rule_kind(g, rule) { statics_of(g, k::player_rule) } else { &[] };
+    let all: Working = if g.cards.has_rule(rule) { statics_of(g, k::player_rule) } else { &[] };
     all.iter().map(|(s, a)| (*s, a[k::effect].node())).filter(move |(s, e)| e[k::rule].is(rule) && rules_for(&e[k::who], s, player) && static_condition_holds(g, e, s))
-}
-/// Has any card of the game a player rule of this kind?
-fn has_rule_kind(g: &Game, rule: Atom) -> bool {
-    in_game(g, kinds::kind("rule:", rule))
 }
 fn fits(g: &Game, e: &Node, card: &GameObject, player: Pid, source: &GameObject) -> bool {
     e[k::filter].opt().is_none_or(|f| matches_filter(g, card, f, &Fx::new(player, Some(source)).anywhere(), None))
@@ -84,7 +80,7 @@ pub fn damage_floor(g: &Game, player: Pid) -> i32 {
 }
 /// How much of a rule applies to a player: 0 if it doesn't.
 pub fn player_rule(g: &Game, player: Pid, rule: Atom) -> i32 {
-    if g.player_effects.is_empty() && !has_rule_kind(g, rule) {
+    if g.player_effects.is_empty() && !g.cards.has_rule(rule) {
         return 0;
     }
     let mut n = effects_on(g, player, rule).filter(|e| e.filter.is_none()).count() as i32;

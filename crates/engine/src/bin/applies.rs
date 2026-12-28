@@ -135,7 +135,7 @@ fn shown_otherwise(g: &Game, r: &Val) -> Vec<(String, String)> {
     }
     let theirs = &r[k::own];
     if let Some(seat) = g.pending.as_ref().map(|p| p.player()).or(g.priority) {
-        let mine = Game::new(state_from_view(&view_for(g, Some(seat))));
+        let mine = Game::new(state_from_view(view_for(g, Some(seat))));
         hold("own list", json(&legal_actions(&mine, seat)), theirs);
     }
     out

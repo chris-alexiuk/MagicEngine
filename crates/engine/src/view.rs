@@ -120,6 +120,7 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
     let (mut hand, mut tops) = (Vec::new(), Vec::new());
     let seen = visible(g, eyes, &mut hand, &mut tops);
     let mut objects = Objects::default();
+    objects.reserve(g.next_id as usize + ROOM);
     for id in seen {
         let o = g.s.objects.get(id).unwrap();
         let shown = if is_hidden(o, eyes) {
@@ -157,18 +158,15 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
         .resolving
         .as_ref()
         .map(|r| Box::new(Resolution { entry: r.entry.clone(), effects: r.effects.clone(), index: r.index, targets: r.targets.clone(), lki: r.lki.clone(), ..d() }));
+    let z = &g.zones;
     let s = GameState {
         objects,
-        zones: Zones { library: d(), hand: d(), ..g.zones.clone() },
-        pending: None,
-        rng: d(),
-        held_events: d(),
-        fleeting: None,
+        zones: Zones { library: d(), hand: d(), graveyard: z.graveyard.clone(), battlefield: z.battlefield.clone(), exile: z.exile.clone(), command: z.command.clone() },
         resolving,
         turn_log: own_draws(&g.turn_log),
         last_turn_log: g.last_turn_log.as_ref().map(own_draws),
         config: GameConfig { seed: 0.into(), ..g.config.clone() },
-        ..g.s.clone()
+        ..g.s.clone_public()
     };
     let library = g.order.iter().map(|p| (*p, zone_list(g, k::library, *p).len() as i32)).collect();
     PlayerView { viewer, s, library, hand, tops, pending }
@@ -341,42 +339,75 @@ static UNKNOWN: LazyLock<Arc<CardDef>> = LazyLock::new(|| {
 pub fn unknown_card() -> &'static Arc<CardDef> {
     &UNKNOWN
 }
+/// Numbers kept for the cards a player can't see: so many for a hand, so many for a library.
+const HAND_ROOM: usize = 100;
+const SEAT_ROOM: usize = 500;
+const ROOM: usize = 1024 + 4 * SEAT_ROOM;
+type Unseen = Table<(i32, Pid, Atom), Vec<Arc<GameObject>>>;
+thread_local! {
+    /// They are the same in every view (nothing is known of them but whose they are and where): made once.
+    static UNSEEN: std::cell::RefCell<Unseen> = std::cell::RefCell::new(d());
+}
 /// The view as a game again, each card the viewer can't see an unknown one: to ask the engine what it is asked of a whole
 /// game, such as what its player may do. It is for looking at; the game itself goes on where the whole state is.
-pub fn state_from_view(v: &PlayerView) -> GameState {
-    let mut s = v.s.clone();
-    if s.cards.get(UNKNOWN_CARD).is_none() || [FACE_DOWN, FACE_DOWN_WARD].iter().any(|x| s.cards.get(*x).is_none()) {
-        let cards = Arc::make_mut(&mut s.cards);
-        cards.add(UNKNOWN_CARD, UNKNOWN.clone());
-        [FACE_DOWN, FACE_DOWN_WARD].iter().for_each(|x| cards.add(*x, face_down_def(*x).unwrap().clone()));
-    }
-    let unknown = |s: &mut GameState, owner: Pid, zone: Atom| {
-        let id = Oid(s.next_id as u32);
-        s.next_id += 1;
-        s.objects.set(id, Arc::new(GameObject { id, card: UNKNOWN_CARD, owner, controller: owner, zone, ..d() }));
-        id
-    };
-    for (p, h) in &v.hand {
-        let l = match h {
-            HandSeen::Cards(l) => l.clone(),
-            HandSeen::Count(n) => (0..*n).map(|_| unknown(&mut s, *p, k::hand)).collect(),
-        };
-        s.zones.hand.set(*p, l);
-    }
+pub fn state_from_view(v: PlayerView) -> GameState {
+    let PlayerView { mut s, library, hand, tops, pending, .. } = v;
     // What is seen of a library: cards on top, where they are; others (a search, cards looked at) somewhere under them.
-    for (p, n) in &v.library {
-        let top = v.tops.iter().find(|t| t.0 == *p).map_or(vec![], |t| t.1.clone());
-        let others: Vec<Oid> = v.s.objects.values().filter(|o| o.zone == k::library && o.owner == *p && !top.contains(&o.id)).map(|o| o.id).collect();
-        let mut l: Vec<Oid> = top.into_iter().chain(others).collect();
-        while (l.len() as i32) < *n {
-            l.push(unknown(&mut s, *p, k::library));
+    let mut libraries: Vec<(Pid, Vec<Oid>)> = library.iter().map(|(p, _)| (*p, tops.iter().find(|t| t.0 == *p).map_or(vec![], |t| t.1.clone()))).collect();
+    if s.objects.values().any(|o| o.zone == k::library) {
+        for (p, l) in &mut libraries {
+            let others: Vec<Oid> = s.objects.values().filter(|o| o.zone == k::library && o.owner == *p && !l.contains(&o.id)).map(|o| o.id).collect();
+            l.extend(others);
         }
-        s.zones.library.set(*p, l);
     }
-    s.pending = match &v.pending {
+    let base = (s.next_id + 1023) / 1024 * 1024;
+    s.next_id = base + (library.len() * SEAT_ROOM) as i32;
+    let mut unseen = |seat: usize, owner: Pid, zone: Atom, n: usize| -> Vec<Oid> {
+        let (first, room) = if zone == k::hand { (0, HAND_ROOM) } else { (HAND_ROOM, SEAT_ROOM - HAND_ROOM) };
+        let make = |id: Oid| Arc::new(GameObject { id, card: UNKNOWN_CARD, owner, controller: owner, zone, ..d() });
+        let mut ids: Vec<Oid> = Vec::with_capacity(n);
+        UNSEEN.with_borrow_mut(|known| {
+            if known.len() > 100 {
+                known.clear();
+            }
+            let l = known.entry((base, owner, zone)).or_default();
+            if l.first().is_some_and(|o| o.id.0 as usize != base as usize + seat * SEAT_ROOM + first) {
+                l.clear();
+            }
+            for i in l.len()..n.min(room) {
+                l.push(make(Oid((base as usize + seat * SEAT_ROOM + first + i) as u32)));
+            }
+            for o in &l[..n.min(room)] {
+                ids.push(o.id);
+                s.objects.set(o.id, o.clone());
+            }
+        });
+        while ids.len() < n {
+            let id = Oid(s.next_id as u32);
+            s.next_id += 1;
+            s.objects.set(id, make(id));
+            ids.push(id);
+        }
+        ids
+    };
+    let (mut hands, mut whole) = (Vec::new(), Vec::new());
+    for (i, (p, h)) in hand.into_iter().enumerate() {
+        let l = match h {
+            HandSeen::Cards(l) => l,
+            HandSeen::Count(n) => unseen(i, p, k::hand, n as usize),
+        };
+        hands.push((p, l));
+    }
+    for (i, ((p, mut l), (_, n))) in libraries.into_iter().zip(library).enumerate() {
+        l.extend(unseen(i, p, k::library, (n as usize).saturating_sub(l.len())));
+        whole.push((p, l));
+    }
+    s.zones.hand = hands.into_iter().collect();
+    s.zones.library = whole.into_iter().collect();
+    s.pending = match pending {
         PendingSeen::Nothing => None,
-        PendingSeen::Own(p) => Some(p.clone()),
-        PendingSeen::Hidden { kind, player } => Some(PendingChoice::read(&node! { kind: *kind, player: *player }.v())),
+        PendingSeen::Own(p) => Some(p),
+        PendingSeen::Hidden { kind, player } => Some(PendingChoice::read(&node! { kind: kind, player: player }.v())),
     };
     s
 }

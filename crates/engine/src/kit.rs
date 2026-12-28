@@ -222,6 +222,10 @@ impl<V> Dense<V> {
     pub fn values(&self) -> impl DoubleEndedIterator<Item = &V> {
         self.iter().map(|(_, v)| v)
     }
+    /// Room for numbers up to this.
+    pub fn reserve(&mut self, n: usize) {
+        self.by.reserve(n.saturating_sub(self.by.len()));
+    }
     pub fn is_empty(&self) -> bool {
         self.odd.is_empty() && self.by.iter().all(Option::is_none)
     }

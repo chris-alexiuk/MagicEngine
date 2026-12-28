@@ -1014,7 +1014,7 @@ pub fn statics_of(g: &Game, kind: Atom) -> Working<'_> {
 }
 /// The triggered abilities at work that trigger on this.
 pub fn triggers_of(g: &Game, on: Atom) -> Working<'_> {
-    if !in_game(g, kinds::kind("when:", on)) {
+    if !g.cards.has_trigger(on) {
         return &[];
     }
     working(g, true, on)

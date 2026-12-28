@@ -256,6 +256,9 @@ pub struct Cards {
     by: Table<Atom, Arc<CardDef>>,
     order: Vec<Atom>,
     kinds: Set<Atom>,
+    /// Of those, the player rules (`rule:…`) and what is triggered on (`when:…`), by their own words.
+    rules: Set<Atom>,
+    whens: Set<Atom>,
 }
 impl Cards {
     pub fn get(&self, key: Atom) -> Option<&Arc<CardDef>> {
@@ -263,12 +266,22 @@ impl Cards {
     }
     pub fn add(&mut self, key: Atom, def: Arc<CardDef>) {
         self.kinds.extend(def.kinds.iter().copied());
+        self.rules.extend(def.kinds.iter().filter_map(|w| w.s().strip_prefix("rule:")).map(Atom::new));
+        self.whens.extend(def.kinds.iter().filter_map(|w| w.s().strip_prefix("when:")).map(Atom::new));
         if self.by.insert(key, def).is_none() {
             self.order.push(key);
         }
     }
     pub fn iter(&self) -> impl Iterator<Item = (Atom, &Arc<CardDef>)> {
         self.order.iter().map(|x| (*x, &self.by[x]))
+    }
+    /// Has any card of the game a player rule of this kind?
+    pub fn has_rule(&self, rule: Atom) -> bool {
+        self.rules.contains(&rule)
+    }
+    /// Has any card of the game an ability that triggers on this?
+    pub fn has_trigger(&self, on: Atom) -> bool {
+        self.whens.contains(&on)
     }
     /// Has any card of the game an ability of this kind?
     pub fn has_kind(&self, kind: Atom) -> bool {

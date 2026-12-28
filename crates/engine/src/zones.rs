@@ -195,7 +195,7 @@ pub fn face_down_def(key: Atom) -> Option<&'static Arc<CardDef>> {
 /// The game's cards have the two faces of face-down cards among them (what is a copy of one names it).
 pub fn ensure_face_down_defs(g: &mut Game) {
     for def in FACE_DOWN_DEFS.iter() {
-        if g.card(def.id).is_none() {
+        if g.cards.get(def.id).is_none() {
             Arc::make_mut(&mut g.cards).add(def.id, def.clone());
         }
     }

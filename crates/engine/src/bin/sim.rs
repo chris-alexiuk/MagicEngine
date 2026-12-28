@@ -1,6 +1,6 @@
 //! Whole games of Commander between the built-in players.
 //!
-//!     sim CARDS.json POOL.json < SPECS.jsonl > RESULTS.jsonl
+//!     cargo run --release --features fast-alloc --bin sim -- CARDS.json POOL.json < SPECS.jsonl > RESULTS.jsonl
 //!
 //! CARDS: the compiled card database, unpacked. POOL: the decks (packages/sim/decks). SPECS: a line for each game, as
 //! packages/sim makes them: `{"game":"g1","seed":"1/0","seats":[{"deck":"…","agent":"develop"},…]}`.
@@ -11,6 +11,10 @@ use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::sync::Mutex;
 use std::time::Instant;
+
+#[cfg(feature = "fast-alloc")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 struct Db {
     by: HashMap<Atom, Arc<CardDef>>,

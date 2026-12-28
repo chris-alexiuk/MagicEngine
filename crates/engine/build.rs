@@ -288,7 +288,15 @@ fn main() {
                             write_fields(&mut one, std::slice::from_ref(f), "self.", "            ");
                             let _ = writeln!(js, "        if !but.contains(&\"{}\") {{\n{one}        }}", camel(&f.name));
                         }
-                        let _ = writeln!(js, "    }}\n}}");
+                        let _ = writeln!(
+                            js,
+                            "    }}\n    /// A copy without what a view of it is given anew.\n    #[allow(clippy::clone_on_copy)]\n    pub(crate) fn clone_public(&self) -> GameState {{\n        GameState {{"
+                        );
+                        for f in &fields {
+                            let anew = ["objects", "zones", "pending", "rng", "held_events", "fleeting", "resolving", "turn_log", "last_turn_log"].contains(&f.name.as_str());
+                            let _ = writeln!(js, "            {}: {},", f.name, if anew { "Default::default()".into() } else { format!("self.{}.clone()", f.name) });
+                        }
+                        let _ = writeln!(js, "        }}\n    }}\n}}");
                         continue;
                     }
                     write_fields(&mut js, &fields, "self.", "        ");

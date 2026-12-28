@@ -72,10 +72,3 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
 pub fn in_game(g: &GameState, kind: Atom) -> bool {
     g.cards.has_kind(kind)
 }
-
-/// `when:` and `dies` make `when:dies`; each is put together once.
-pub fn kind(prefix: &'static str, w: Atom) -> Atom {
-    static MADE: std::sync::LazyLock<std::sync::RwLock<Table<(&'static str, Atom), Atom>>> = std::sync::LazyLock::new(d);
-    let hit = MADE.read().unwrap().get(&(prefix, w)).copied();
-    hit.unwrap_or_else(|| *MADE.write().unwrap().entry((prefix, w)).or_insert_with(|| f!("{prefix}{w}")))
-}

@@ -11,6 +11,7 @@ name = "magicengine"
 path = "src/lib.rs"
 
 [dependencies]
+mimalloc = { version = "3.7.3", default-features = false, optional = true }
 regex = { version = "1.13.2", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
 
 [profile.release]
@@ -32,3 +33,7 @@ debug = "line-tables-only"
 
 [profile.dev.build-override]
 opt-level = 1
+
+[features]
+# For programs that play many games: a faster memory allocator (written in C, so not for the browser).
+fast-alloc = ["dep:mimalloc"]

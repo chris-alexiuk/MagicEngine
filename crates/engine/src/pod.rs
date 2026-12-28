@@ -44,9 +44,13 @@ pub struct PodResult {
     pub log: Vec<Action>,
     pub end: Game,
 }
+/// How often a copy is kept to go back to, in actions.
+const KEEP_EVERY: usize = 48;
 /// The game as it is being played: what may be done to it, and when it is given up.
 struct Match<'a> {
     now: Game,
+    /// The game as it was so many actions ago.
+    kept: (Game, usize),
     log: Vec<Action>,
     /// The turn it is, and where in the log it began.
     turn: (i32, usize),
@@ -60,9 +64,21 @@ impl Match<'_> {
         self.now.over || self.called_off.is_some()
     }
     fn act(&mut self, action: Action) -> Result<(), String> {
-        let (g, _) = apply(&self.now, &action)?;
-        self.now = g;
+        if apply_in_place(&mut self.now, &action).is_none() {
+            // Refused, or it needs an answer first: the game is spoiled. Back to the copy kept, on to here again, and the
+            // slow way.
+            let (mut now, at) = std::mem::take(&mut self.kept);
+            for a in &self.log[at..] {
+                now = apply(&now, a).unwrap_or_else(|e| panic!("a game didn't replay: {e}")).0;
+            }
+            self.kept = (now.clone(), self.log.len());
+            self.now = now;
+            self.now = apply(&self.now, &action)?.0;
+        }
         self.log.push(action);
+        if self.log.len() - self.kept.1 >= KEEP_EVERY {
+            self.kept = (self.now.clone(), self.log.len());
+        }
         for p in &self.now.order {
             if self.now.p(*p).lost && !self.lost.iter().any(|x| x.0 == *p) {
                 self.lost.push((*p, self.now.turn));
@@ -79,7 +95,7 @@ impl Match<'_> {
 /// `policies`: what plays, and `plays`: which of them sits where (one may have several seats).
 pub fn play_pod(new: &NewGame, policies: &mut [Box<dyn Policy>], plays: &[usize], opts: &PodOptions) -> Result<PodResult, String> {
     let (now, _) = create_game(new).map_err(|e| e.to_string())?;
-    let mut m = Match { now, log: vec![], turn: (0, 0), called_off: None, lost: vec![], opts };
+    let mut m = Match { kept: (now.clone(), 0), now, log: vec![], turn: (0, 0), called_off: None, lost: vec![], opts };
     let mut seats: Vec<SeatResult> = new.players.iter().map(|p| SeatResult { seat: p.id, ..d() }).collect();
     let at = |seat: Pid| new.players.iter().position(|p| p.id == seat).unwrap();
     while !m.over() {
@@ -103,7 +119,7 @@ pub fn play_pod(new: &NewGame, policies: &mut [Box<dyn Policy>], plays: &[usize]
         let tally = &mut seats[at(seat)];
         tally.decisions += 1;
         let policy = &mut policies[plays[at(seat)]];
-        let seen = Game::new(state_from_view(&view_for(&m.now, Some(seat))));
+        let seen = Game::new(state_from_view(view_for(&m.now, Some(seat))));
         let menu = if pending { vec![] } else { priority_menu(&seen, acting, &legal) };
         let mut problem: Option<String> = None;
         for attempt in 0.. {

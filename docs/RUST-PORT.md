@@ -61,7 +61,7 @@ The layers (CR 613) and filters, written in Rust the way they are here and run o
   - 510 games of random decks from the whole card pool, two to four players: 683,318 moves, no difference.
 - **Stage 5, the views, questions and bots, is written:** what each seat sees, the prompts for modes, targets and costs, and what a seat makes of its own view are the same at 5,903 points of 24 games.
 - **Whole games come out the same:** 184 games of the 20 cEDH decks, 384,398 actions, played from the first shuffle by each engine on its own, bots included, are the same action for action. (`src/bin/sim.rs`)
-- **A bot's game is 8.5 times as fast, before any tuning:** 24 games of the 20 cEDH decks take one processor 5.8 s instead of 49.9.
+- **A bot's game is about 30 times as fast:** 68 ms on one processor instead of 2.1 s, over 120 games of the 20 cEDH decks. Two processors play 26 games a second. Half of what was left after the port went into copying the game for every action and every view; that is gone.
 
 To check again: record with `MTG_RECORD`, run with both engines, compare (`src/bin/applies.rs`, `src/bin/listings.rs`, `src/bin/check.rs`).
 

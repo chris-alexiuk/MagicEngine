@@ -31,7 +31,7 @@ jobs:
         run: rustc --version && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
       - name: The rules engine's Rust is formatted and has no warnings
         working-directory: crates/engine
-        run: cargo fmt --check && cargo clippy --profile quick --all-targets --locked -- -D warnings
+        run: cargo fmt --check && cargo clippy --profile quick --all-targets --all-features --locked -- -D warnings
       # (The lab's tests search thousands of hands: they have a job of their own, below.)
       - run: pnpm -r --filter '!@mtg/lab' test
       - name: The grammar's pattern count is the one on record

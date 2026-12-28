@@ -122,7 +122,7 @@ impl Game {
         v
     }
     pub fn card(&self, key: Atom) -> Option<&CardDef> {
-        self.s.cards.get(key).map(|c| &**c)
+        self.s.cards.get(key).or_else(|| face_down_def(key)).or_else(|| (key == UNKNOWN_CARD).then(unknown_card)).map(|c| &**c)
     }
 }
 
