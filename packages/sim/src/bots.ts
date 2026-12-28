@@ -1,5 +1,5 @@
 import { chars, hasType, type Action, type GameState, type ObjectId, type PlayerId } from '@mtg/engine';
-import type { Question, Reply } from '@mtg/host';
+import { computer, type Question, type Reply } from '@mtg/host';
 import { dice, pickOne, shuffled, type Dice } from './dice.js';
 import type { Asked, Policy } from './pod.js';
 
@@ -170,6 +170,22 @@ export function developPolicy(seed: string | number = 1, name = 'develop'): Poli
         default:
           return Array.from({ length: Math.max(q.min, Math.min(1, q.max)) }, (_, i) => (q.repeat ? 0 : i));
       }
+    },
+  };
+}
+
+/** The computer opponent of the web app (packages/host/src/computer.ts): curves out, blocks, trades, answers threats. */
+export function computerPolicy(seed: string | number = 1, name = 'computer'): Policy {
+  const brain = computer(seed, name);
+  let last: Action | null = null;
+  return {
+    name,
+    brief: true,
+    answer: ({ question: q, state, seat, actions, problem }) => {
+      if (problem && last) brain.refused?.(last);
+      const reply = brain.answer(q, state, seat, actions);
+      if (q.kind === 'act') last = actions?.[reply[0]!] ?? null;
+      return reply;
     },
   };
 }

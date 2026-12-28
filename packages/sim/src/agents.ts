@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { cardText, describeGame, visibleCards, type Reply } from '@mtg/host';
-import { developPolicy, idlePolicy, randomPolicy } from './bots.js';
+import { computerPolicy, developPolicy, idlePolicy, randomPolicy } from './bots.js';
 import type { Asked, Policy, SeatResult } from './pod.js';
 
 /**
@@ -132,10 +132,11 @@ export function httpAgent(name: string, url: string): Policy {
   };
 }
 
-/** "random", "develop", "idle", "http://…", or a command to run. */
+/** "random", "develop", "computer", "idle", "http://…", or a command to run. */
 export function agentFrom(spec: AgentSpec, seed: string): Policy & { close?(): void } {
   if (spec.play === 'random') return randomPolicy(seed, spec.name);
   if (spec.play === 'develop') return developPolicy(seed, spec.name);
+  if (spec.play === 'computer') return computerPolicy(seed, spec.name);
   if (spec.play === 'idle') return idlePolicy(spec.name);
   if (/^https?:\/\//.test(spec.play)) return httpAgent(spec.name, spec.play);
   return processAgent(spec.name, spec.play);
@@ -147,7 +148,7 @@ export interface AgentSpec {
   play: string;
 }
 
-export const BUILT_IN = ['random', 'develop', 'idle'];
+export const BUILT_IN = ['random', 'develop', 'computer', 'idle'];
 
 /** "name=how it is played"; a built-in player or a URL may stand alone. */
 export function parseAgent(text: string): AgentSpec {

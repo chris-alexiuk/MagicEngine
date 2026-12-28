@@ -12,12 +12,13 @@ export * from '@mtg/host';
  */
 
 /**
+ * - versus: you against one to three opponents the computer plays (packages/host/src/computer.ts).
  * - solo: you against a practice dummy that never acts (a playtest).
  * - open: one person plays every seat with every hand face up; the screen follows whoever decides.
  * - hotseat: players pass the device, and each sees only their own hand.
  * - online: each on a screen of their own; the game is on a server (online.ts).
  */
-export type Mode = 'solo' | 'open' | 'hotseat' | 'online';
+export type Mode = 'versus' | 'solo' | 'open' | 'hotseat' | 'online';
 
 export interface Seat {
   id: PlayerId;
@@ -28,6 +29,8 @@ export interface Seat {
   cards: string[];
   /** The practice dummy: it never acts, and its choices are answered for it. */
   dummy?: boolean;
+  /** The computer plays it. */
+  computer?: boolean;
   /** Printings the deck asked for by another name, by card name: what those cards are drawn with. */
   skins?: Record<string, Printing>;
 }
@@ -42,8 +45,9 @@ export interface GameSetup {
 
 export const modeOf = (s: GameSetup): Mode => s.mode ?? 'hotseat';
 export const dummiesOf = (s: GameSetup): Set<PlayerId> => new Set(s.seats.filter((x) => x.dummy).map((x) => x.id));
-/** Undo replays the game without its last decision, so it's offered only where nothing hidden is learned by it. */
-export const canUndoIn = (m: Mode) => m === 'solo' || m === 'open';
+export const computersOf = (s: GameSetup): Set<PlayerId> => new Set(s.seats.filter((x) => x.computer).map((x) => x.id));
+/** Undo replays the game without its last decision, so it's offered only where no other person is at the table. */
+export const canUndoIn = (m: Mode) => m === 'versus' || m === 'solo' || m === 'open';
 
 /** A seat's stops before its player changes them. */
 export const defaultStops = (m: Mode): Stops => (m === 'solo' ? SOLO_STOPS : DEFAULT_STOPS);

@@ -1,6 +1,6 @@
 import { isRingBearer } from './ring.js';
 import type { AttackTaxNode, DamageFilter, ObjectFilter } from '@mtg/schema';
-import { abilitiesOf, canUseTapAbilities, chars, hasKeyword, hasProtectionFrom, hasRule, hasType, matchesFilter, objectAbilities, power, staticConditionHolds, toughness, staticsOf } from './characteristics.js';
+import { abilitiesOf, canUseTapAbilities, chars, hasKeyword, hasProtectionFrom, hasRule, hasType, matchesFilter, objectAbilities, power, staticConditionHolds, toughness, staticsOf, withStableChars } from './characteristics.js';
 import { fitsDamage, type DamageAbout } from './damage-filter.js';
 import { attacksBy } from './history.js';
 import { payDuringResolution } from './payment.js';
@@ -17,6 +17,7 @@ import {
   type GameObject,
   type GameState,
   type ObjectId,
+  type PendingChoice,
   type PlayerId,
 } from './types.js';
 import { replaced, type Damage } from './instead.js';
@@ -103,16 +104,20 @@ export function attackTargets(g: GameState): AttackTarget[] {
 
 /** Called as the declare attackers step begins. */
 export function promptAttackers(g: GameState): boolean {
+  const asked = withStableChars(g, () => attackersToAsk(g));
+  g.pending = asked ?? g.pending;
+  if (!asked) g.combat!.attackersDeclared = true;
+  return Boolean(asked);
+}
+
+function attackersToAsk(g: GameState): Extract<PendingChoice, { kind: 'declare_attackers' }> | null {
   const attackers = g.zones.battlefield.filter((id) => canAttack(g, g.objects[id]!));
-  if (attackers.length === 0) {
-    g.combat!.attackersDeclared = true;
-    return false;
-  }
+  if (attackers.length === 0) return null;
   const exertable = attackers.filter((id) => canExert(g, g.objects[id]!));
   // CR 702.154a: enlist — tap a non-attacking creature that could attack (haste or here since the turn began).
   const enlisters = attackers.filter((id) => chars(g, g.objects[id]!).keywords.some((k) => k.id === 'enlist'));
   const enlistable = enlisters.length ? enlistCandidates(g) : [];
-  g.pending = {
+  return {
     kind: 'declare_attackers',
     player: g.active,
     attackers,
@@ -120,7 +125,6 @@ export function promptAttackers(g: GameState): boolean {
     ...(exertable.length ? { exertable } : {}),
     ...(enlisters.length && enlistable.length ? { enlisters, enlistable } : {}),
   };
-  return true;
 }
 
 /** CR 702.154a: untapped creatures the active player controls that could be tapped to enlist. */
@@ -304,7 +308,9 @@ function unmetAttacker(g: GameState, attacks: Attacks): GameObject | null {
 }
 
 /** The smallest attack the rules allow: nobody, or those that have to. */
-export function fewestAttackers(g: GameState): Attacks {
+export const fewestAttackers = (g: GameState): Attacks => withStableChars(g, () => smallestAttack(g));
+
+function smallestAttack(g: GameState): Attacks {
   const attacks: Attacks = [];
   for (let o = unmetAttacker(g, attacks); o; o = unmetAttacker(g, attacks)) attacks.push({ attacker: o.id, target: freeAttacks(g, o, attacks)[0]! });
   // One that can't attack alone takes another along.
@@ -338,13 +344,8 @@ export function combatLimits(g: GameState): { attack: number; block: number; att
   return out;
 }
 
-export function declareAttackers(
-  g: GameState,
-  attacks: { attacker: ObjectId; target: AttackTarget }[],
-  events: GameEvent[],
-  exert: ObjectId[] = [],
-  enlist: { attacker: ObjectId; tap: ObjectId }[] = [],
-): void {
+/** Throws if this isn't an attack the rules allow (CR 508.1a–d). */
+function checkAttack(g: GameState, attacks: Attacks, exert: ObjectId[], enlist: { attacker: ObjectId; tap: ObjectId }[]): void {
   // CR 702.154a: each enlisting attacker taps one creature that isn't attacking (an optional cost to attack).
   for (const { attacker, tap } of enlist) {
     const a = g.objects[attacker];
@@ -385,11 +386,25 @@ export function declareAttackers(
   }
   const missing = unmetAttacker(g, attacks);
   if (missing) throw new RulesError(`${nameOf(g, missing)} ${goaders(g, missing).length ? 'is goaded and must attack' : 'attacks each combat'} if able.`);
+}
+
+export function declareAttackers(
+  g: GameState,
+  attacks: { attacker: ObjectId; target: AttackTarget }[],
+  events: GameEvent[],
+  exert: ObjectId[] = [],
+  enlist: { attacker: ObjectId; tap: ObjectId }[] = [],
+): void {
+  const stayUntapped = withStableChars(g, () => {
+    checkAttack(g, attacks, exert, enlist);
+    // CR 702.20b: attacking doesn't cause a creature with vigilance to tap.
+    return new Set(attacks.filter(({ attacker }) => hasKeyword(g, g.objects[attacker]!, 'vigilance')).map((a) => a.attacker));
+  });
 
   for (const { attacker, target } of attacks) {
     const o = g.objects[attacker]!;
     // CR 508.1f: attacking taps the creature; CR 702.20b: unless it has vigilance.
-    if (!hasKeyword(g, o, 'vigilance')) setTapped(g, attacker, true, events);
+    if (!stayUntapped.has(attacker)) setTapped(g, attacker, true, events);
     // CR 508.1k: it becomes an attacking creature.
     g.combat!.attackers[attacker] = { zcc: o.zcc, target, blocked: false, blockers: [] };
   }
@@ -406,7 +421,7 @@ export function declareAttackers(
   // CR 508.1: the creatures declared as attackers — the ones that "attacked" this combat, wherever they are now.
   g.combat!.declared = attacks.flatMap(({ attacker }) => (g.objects[attacker] ? [{ id: attacker, zcc: g.objects[attacker]!.zcc }] : []));
   // Pack tactics: "if you attacked with creatures with total power 6 or greater this combat" — as they were declared.
-  g.combat!.declaredPower = attacks.reduce((n, { attacker }) => n + (g.objects[attacker] ? Math.max(0, power(g, g.objects[attacker]!)) : 0), 0);
+  g.combat!.declaredPower = withStableChars(g, () => attacks.reduce((n, { attacker }) => n + (g.objects[attacker] ? Math.max(0, power(g, g.objects[attacker]!)) : 0), 0));
   // CR 702.154a: "When you do, this creature gets +X/+0 until end of turn, where X is the tapped creature's power."
   for (const { attacker, tap } of enlist) {
     const x = power(g, g.objects[tap]!);
@@ -552,7 +567,7 @@ export function promptNextBlocker(g: GameState, events?: GameEvent[]): void {
   const c = g.combat!;
   while (c.toDeclareBlockers.length) {
     const player = c.toDeclareBlockers[0]!;
-    const blockers = g.zones.battlefield.filter((id) => canBlockAtAll(g, g.objects[id]!, player));
+    const blockers = withStableChars(g, () => g.zones.battlefield.filter((id) => canBlockAtAll(g, g.objects[id]!, player)));
     const attackers = attackingCreatures(g)
       .filter((o) => defenderOf(g, c.attackers[o.id]!.target) === player)
       .map((o) => o.id);
@@ -580,7 +595,10 @@ function blockLimit(g: GameState, o: GameObject): number {
   return 1 + chars(g, o).combat.reduce((n, r) => n + (r.extraBlocks ?? 0), 0);
 }
 
-export function blockDeclarationProblem(g: GameState, player: PlayerId, blocks: { blocker: ObjectId; attacker: ObjectId }[]): string | null {
+export const blockDeclarationProblem = (g: GameState, player: PlayerId, blocks: { blocker: ObjectId; attacker: ObjectId }[]): string | null =>
+  withStableChars(g, () => blockProblems(g, player, blocks));
+
+function blockProblems(g: GameState, player: PlayerId, blocks: { blocker: ObjectId; attacker: ObjectId }[]): string | null {
   const c = g.combat!;
   const used = new Map<ObjectId, ObjectId[]>();
   const perAttacker = new Map<ObjectId, ObjectId[]>();
@@ -741,6 +759,22 @@ interface PlannedDamage {
  * controller has a real choice (several blockers, or trample), asks them first.
  */
 export function startCombatDamage(g: GameState, events: GameEvent[]): void {
+  const { queue, plan } = withStableChars(g, () => {
+    const toDivide = damageToAsk(g);
+    return { queue: toDivide, plan: toDivide.length ? [] : planDamage(g, dealersForCurrentStep(g), {}) };
+  });
+  if (queue.length) {
+    const [first, ...rest] = queue;
+    g.pending = { kind: 'assign_combat_damage', player: first!.player, choices: first!.choices };
+    g.combat!.damageQueue = rest;
+    g.combat!.assigned = {};
+    return;
+  }
+  dealCombatDamage(g, plan, events);
+}
+
+/** The players who have damage to divide, and what. */
+function damageToAsk(g: GameState): { player: PlayerId; choices: DamageChoice[] }[] {
   const dealers = dealersThisStep(g);
   const c = g.combat!;
   const choices: DamageChoice[] = [];
@@ -782,18 +816,10 @@ export function startCombatDamage(g: GameState, events: GameEvent[]): void {
     byDefender.set(o.controller, list);
   }
   // CR 510.1 / CR 802.5: the active player announces attackers' damage first, then each defending player in turn order.
-  const queue = [
+  return [
     ...(choices.length ? [{ player: g.active, choices }] : []),
     ...defendingPlayers(g).flatMap((p) => (byDefender.has(p) ? [{ player: p, choices: byDefender.get(p)! }] : [])),
   ];
-  if (queue.length) {
-    const [first, ...rest] = queue;
-    g.pending = { kind: 'assign_combat_damage', player: first!.player, choices: first!.choices };
-    c.damageQueue = rest;
-    c.assigned = {};
-    return;
-  }
-  dealCombatDamage(g, planDamage(g, dealers, {}), events);
 }
 
 /** The attackers a blocker is blocking that are still in combat. */
@@ -877,8 +903,7 @@ export function assignCombatDamage(g: GameState, assignments: Record<ObjectId, D
   const chosen = c.assigned;
   delete c.assigned;
   delete c.damageQueue;
-  const dealers = dealersForCurrentStep(g);
-  dealCombatDamage(g, planDamage(g, dealers, chosen), events);
+  dealCombatDamage(g, withStableChars(g, () => planDamage(g, dealersForCurrentStep(g), chosen)), events);
 }
 
 function dealersForCurrentStep(g: GameState): GameObject[] {

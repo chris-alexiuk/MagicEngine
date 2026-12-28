@@ -5,9 +5,11 @@ import { lookOf } from '../components/Mat';
 import { Niche } from '../components/Niche';
 import { Rose } from '../components/Rose';
 import { Identity } from '../deck/bits';
-import { deckCount, validateDeck, type Deck } from '../deck/model';
+import { validateDeck, type Deck } from '../deck/model';
 import { narrate, type LogLine } from '@mtg/host';
+import { isReady, readyDecks, shortName, type ReadyDeck } from './ready';
 import { cardsFor, clearSavedGame, dummySeat, loadSavedGame, modeOf, replay, saveGame, seatFromDeck, type GameSetup, type Mode } from './session';
+import { DeckOptions } from './DeckOptions';
 import { nextLogId, startLive, Table, type Live } from './Table';
 import { setSeatSkins } from '../skins';
 import { OnlineSeat, OnlineSetup } from './Online';
@@ -15,8 +17,11 @@ import { tickets, type Ticket } from './online';
 
 const SEAT_IDS = ['p1', 'p2', 'p3', 'p4'];
 const MODE_KEY = 'mtg-play-mode';
+const FOES_KEY = 'mtg-play-foes';
+const RANDOM = 'random';
 
 const MODES: { id: Mode; title: string; text: string }[] = [
+  { id: 'versus', title: 'Against the computer', text: 'You against one, two or three opponents. They curve out, attack, block and use removal, but play no combos.' },
   { id: 'solo', title: 'Solo playtest', text: 'Your deck against a practice dummy that never acts. Its turn comes around too, so you can act in it. Undo any decision.' },
   { id: 'open', title: 'Open hands', text: 'You play every seat with every hand face up. The table turns to whoever decides.' },
   { id: 'hotseat', title: 'Pass the device', text: '2–4 players share the screen, and each sees only their own hand.' },
@@ -113,59 +118,101 @@ export function PlayView({ db, decks, lookup, onEditDeck, toolsEl, playtest, res
 function Setup({ table, onSeat, onClearTable, decks, lookup, onStart, saved, onResume, notice, onEditDeck, dummyLand }: { table: string | null; onSeat: (t: Ticket) => void; onClearTable: () => void; decks: Deck[]; lookup: (n: string) => CardDef | undefined; onStart: (s: GameSetup) => void; saved: ReturnType<typeof loadSavedGame>; onResume: () => void; notice: string | null; onEditDeck: (id: string) => void; dummyLand: string }) {
   const [mode, setMode] = useState<Mode>(() => {
     if (table) return 'online';
-    if (decks.length <= 1) return 'solo';
     try {
       const m = localStorage.getItem(MODE_KEY);
-      if (m === 'solo' || m === 'open' || m === 'hotseat' || m === 'online') return m;
+      if (MODES.some((x) => x.id === m)) return m as Mode;
     } catch {
       /* default */
     }
-    return 'solo';
+    return 'versus';
   });
+  const [ready, setReady] = useState<ReadyDeck[]>([]);
+  useEffect(() => {
+    let on = true;
+    readyDecks().then((d) => on && setReady(d), () => undefined);
+    return () => {
+      on = false;
+    };
+  }, []);
+  const all: Deck[] = useMemo(() => [...decks, ...ready], [decks, ready]);
   const [count, setCount] = useState(2);
+  const [foes, setFoes] = useState(() => {
+    try {
+      const n = Number(localStorage.getItem(FOES_KEY));
+      if (n >= 1 && n <= 3) return n;
+    } catch {
+      /* default */
+    }
+    return 1;
+  });
+  const [rivals, setRivals] = useState([RANDOM, RANDOM, RANDOM]);
   const [names, setNames] = useState(['Player 1', 'Player 2', 'Player 3', 'Player 4']);
-  const [picks, setPicks] = useState<string[]>(() => SEAT_IDS.map((_, i) => decks[i % Math.max(1, decks.length)]?.id ?? ''));
+  const [chosenDecks, setPicks] = useState<(string | null)[]>([null, null, null, null]);
+  // Until one is picked: this player's own decks in turn, else the ready ones.
+  const own = decks.length ? decks : ready;
+  const picks = SEAT_IDS.map((_, i) => chosenDecks[i] ?? own[i % Math.max(1, own.length)]?.id ?? '');
   const [first, setFirst] = useState<string>('random');
-  const reports = useMemo(() => new Map(decks.map((d) => [d.id, validateDeck(d, lookup)])), [decks, lookup]);
-  const seats = mode === 'solo' ? 1 : count;
-  const ready = SEAT_IDS.slice(0, seats).every((_, i) => decks.some((d) => d.id === picks[i]));
+  const deckOf = (id: string | undefined) => all.find((d) => d.id === id);
+  const reports = useMemo(() => new Map([...new Set([...picks, ...rivals])].flatMap((id) => {
+    const d = all.find((x) => x.id === id);
+    return d ? [[id, validateDeck(d, lookup)] as const] : [];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  })), [picks.join(), rivals.join(), all, lookup]);
+  const seats = mode === 'solo' || mode === 'versus' ? 1 : count;
+  const canStart = SEAT_IDS.slice(0, seats).every((_, i) => deckOf(picks[i])) && (mode !== 'versus' || ready.length > 0 || rivals.slice(0, foes).every(deckOf));
 
   const go = () => {
     const seed = Math.floor(Math.random() * 2 ** 31);
+    const who = first === 'random' ? {} : { firstPlayer: first };
     if (mode === 'solo') {
-      const deck = decks.find((d) => d.id === picks[0])!;
-      onStart({ seats: [seatFromDeck('p1', 'You', deck, lookup), dummySeat('p2', dummyLand)], seed, mode, ...(first === 'random' ? {} : { firstPlayer: first === 'p2' ? 'p2' : 'p1' }) });
+      onStart({ seats: [seatFromDeck('p1', 'You', deckOf(picks[0])!, lookup), dummySeat('p2', dummyLand)], seed, mode, ...who });
       return;
     }
-    const list = SEAT_IDS.slice(0, count).map((id, i) => seatFromDeck(id, names[i]!.trim() || `Player ${i + 1}`, decks.find((d) => d.id === picks[i])!, lookup));
-    onStart({ seats: list, seed, mode, ...(first !== 'random' ? { firstPlayer: first } : {}) });
+    if (mode === 'versus') {
+      // One of the starter decks that nobody at the table has yet, as long as there is one.
+      const taken = new Set([picks[0], ...rivals.slice(0, foes)]);
+      const list = rivals.slice(0, foes).map((id) => {
+        const left = ready.filter((d) => d.group === 'starter' && !taken.has(d.id));
+        const pool = left.length ? left : ready;
+        const deck = deckOf(id) ?? pool[Math.floor(Math.random() * pool.length)]!;
+        taken.add(deck.id);
+        return deck;
+      });
+      const called = list.map(shortName);
+      const seatsOf = list.map((d, i) => ({ ...seatFromDeck(SEAT_IDS[i + 1]!, called.indexOf(called[i]!) === i ? called[i]! : `${called[i]} ${called.slice(0, i + 1).filter((n) => n === called[i]).length}`, d, lookup), computer: true }));
+      try {
+        localStorage.setItem(FOES_KEY, String(foes));
+      } catch {
+        /* not remembered */
+      }
+      onStart({ seats: [seatFromDeck('p1', 'You', deckOf(picks[0])!, lookup), ...seatsOf], seed, mode, ...who });
+      return;
+    }
+    const list = SEAT_IDS.slice(0, count).map((id, i) => seatFromDeck(id, names[i]!.trim() || `Player ${i + 1}`, deckOf(picks[i])!, lookup));
+    onStart({ seats: list, seed, mode, ...who });
   };
 
   const commandersOf = (deck: Deck | undefined) => (deck?.commanders ?? []).map((n) => lookup(n)).filter((c): c is CardDef => Boolean(c));
   const deckNiche = (i: number, label: string) => {
-    const deck = decks.find((d) => d.id === picks[i]);
+    const deck = deckOf(picks[i]);
     const report = deck ? reports.get(deck.id) : undefined;
     return (
       <li key={i}>
         <Niche colors={report?.identity ?? []} cards={commandersOf(deck)}>
-          {mode === 'solo' ? (
+          {seats === 1 ? (
             <span className="seat-label">{label}</span>
           ) : (
             <input className="text-input seat-name" value={names[i]} onChange={(e) => setNames(names.map((n, j) => (j === i ? e.target.value : n)))} aria-label={`Player ${i + 1} name`} />
           )}
-          <select className="text-input" value={picks[i]} onChange={(e) => setPicks(picks.map((p, j) => (j === i ? e.target.value : p)))} aria-label={`${label} deck`}>
-            <option value="">Choose a deck…</option>
-            {decks.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} ({deckCount(d)})
-              </option>
-            ))}
+          <select className="text-input" value={picks[i]} onChange={(e) => setPicks(chosenDecks.map((p, j) => (j === i ? e.target.value : p)))} aria-label={`${label} deck`}>
+            {!deck && <option value="">Choose a deck…</option>}
+            <DeckOptions decks={all} />
           </select>
           {report && deck && (
             <span className={report.problems.length ? 'deck-status warn' : 'deck-status ok'}>
               <Identity colors={report.identity} />
               {report.problems.length ? `${report.problems.length} deck problem${report.problems.length > 1 ? 's' : ''}` : 'Legal'}
-              {report.problems.length > 0 && (
+              {report.problems.length > 0 && !isReady(deck) && (
                 <button type="button" className="linkish" onClick={() => onEditDeck(deck.id)}>
                   Fix
                 </button>
@@ -176,8 +223,24 @@ function Setup({ table, onSeat, onClearTable, decks, lookup, onStart, saved, onR
       </li>
     );
   };
+  const rivalNiche = (i: number) => {
+    const deck = deckOf(rivals[i]);
+    const report = deck ? reports.get(deck.id) : undefined;
+    return (
+      <li key={`rival${i}`}>
+        <Niche colors={report?.identity ?? []} cards={commandersOf(deck)} className={deck ? '' : 'dummy'} empty={<Rose detail="full" colors={[]} />}>
+          <span className="seat-label">{foes > 1 ? `Opponent ${i + 1}` : 'Opponent'}</span>
+          <select className="text-input" value={rivals[i]} onChange={(e) => setRivals(rivals.map((p, j) => (j === i ? e.target.value : p)))} aria-label={`Opponent ${i + 1} deck`}>
+            <option value={RANDOM}>Any of the ready decks</option>
+            <DeckOptions decks={all} />
+          </select>
+          <span className="muted small">{deck ? (isReady(deck) && deck.about) || (isReady(deck) ? 'Built on combos, which the computer doesn’t play.' : deck.name) : 'Picked as the game starts.'}</span>
+        </Niche>
+      </li>
+    );
+  };
   // The page stands in the light of the decks chosen on it.
-  const chosen = lookOf(SEAT_IDS.slice(0, seats).flatMap((_, i) => commandersOf(decks.find((d) => d.id === picks[i])))).colors;
+  const chosen = lookOf(SEAT_IDS.slice(0, seats).flatMap((_, i) => commandersOf(deckOf(picks[i])))).colors;
 
   return (
     <>
@@ -197,16 +260,7 @@ function Setup({ table, onSeat, onClearTable, decks, lookup, onStart, saved, onR
           </button>
         </div>
       )}
-      {decks.length === 0 ? (
-        <div className="empty-state">
-          <p>A game needs a deck, and you don’t have one yet.</p>
-          <p className="muted">Paste a list from Moxfield, Archidekt, MTGO or Arena, or build one card by card.</p>
-          <a className="primary big" href="#/decks">
-            Go to decks
-          </a>
-        </div>
-      ) : (
-        <>
+      <>
           <div className="mode-cards" role="radiogroup" aria-label="Kind of game">
             {MODES.map((m) => (
               <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} className={`mode-card${mode === m.id ? ' on' : ''}`} onClick={() => (setMode(m.id), table && m.id !== 'online' && onClearTable())}>
@@ -216,7 +270,7 @@ function Setup({ table, onSeat, onClearTable, decks, lookup, onStart, saved, onR
             ))}
           </div>
           <p className="mode-note">{MODES.find((m) => m.id === mode)!.text}</p>
-          {mode === 'online' && <OnlineSetup key={table ?? ''} decks={decks} lookup={lookup} code={table} onSeat={onSeat} onClearCode={onClearTable} />}
+          {mode === 'online' && <OnlineSetup key={`${table ?? ''}${all.length ? '' : '-'}`} decks={all} lookup={lookup} code={table} onSeat={onSeat} onClearCode={onClearTable} />}
           {(mode === 'open' || mode === 'hotseat') && (
             <div className="seg-group" role="radiogroup" aria-label="Players">
               <span className="seg-label">Players</span>
@@ -227,8 +281,23 @@ function Setup({ table, onSeat, onClearTable, decks, lookup, onStart, saved, onR
               ))}
             </div>
           )}
+          {mode === 'versus' && (
+            <div className="seg-group" role="radiogroup" aria-label="Opponents">
+              <span className="seg-label">Opponents</span>
+              {[1, 2, 3].map((n) => (
+                <button key={n} type="button" role="radio" aria-checked={foes === n} className={foes === n ? 'seg active' : 'seg'} onClick={() => setFoes(n)}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          )}
           {mode !== 'online' && <ol className="seat-setup">
-            {mode === 'solo' ? (
+            {mode === 'versus' ? (
+              <>
+                {deckNiche(0, 'Your deck')}
+                {[0, 1, 2].slice(0, foes).map(rivalNiche)}
+              </>
+            ) : mode === 'solo' ? (
               <>
                 {deckNiche(0, 'Your deck')}
                 <li>
@@ -247,10 +316,14 @@ function Setup({ table, onSeat, onClearTable, decks, lookup, onStart, saved, onR
             <span>Who goes first</span>
             <select className="text-input" value={first} onChange={(e) => setFirst(e.target.value)}>
               <option value="random">Random</option>
-              {mode === 'solo' ? (
+              {seats === 1 ? (
                 <>
                   <option value="p1">You</option>
-                  <option value="p2">The dummy</option>
+                  {mode === 'solo' ? <option value="p2">The dummy</option> : [0, 1, 2].slice(0, foes).map((i) => (
+                    <option key={i} value={SEAT_IDS[i + 1]}>
+                      {foes > 1 ? `Opponent ${i + 1}` : 'Your opponent'}
+                    </option>
+                  ))}
                 </>
               ) : (
                 SEAT_IDS.slice(0, count).map((id, i) => (
@@ -261,13 +334,20 @@ function Setup({ table, onSeat, onClearTable, decks, lookup, onStart, saved, onR
               )}
             </select>
           </label>
-          <button type="button" className="primary big start" disabled={!ready} onClick={go}>
+          <button type="button" className="primary big start" disabled={!canStart} onClick={go}>
             Start game
           </button>
           </div>}
-          <p className="hint">Decks with problems can still be played; the engine plays whatever is in them.</p>
-        </>
-      )}
+          <p className="hint">
+            {decks.length ? (
+              'Decks with problems can still be played; the engine plays whatever is in them.'
+            ) : (
+              <>
+                These decks come with the app. To play your own, <a href="#/decks">paste its list</a>.
+              </>
+            )}
+          </p>
+      </>
     </div>
     </>
   );

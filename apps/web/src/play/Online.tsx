@@ -4,8 +4,9 @@ import { Light } from '../components/Light';
 import { lookOf } from '../components/Mat';
 import { Niche } from '../components/Niche';
 import { Rose } from '../components/Rose';
-import { deckCount, type Deck } from '../deck/model';
+import type { Deck } from '../deck/model';
 import { setSeatSkins } from '../skins';
+import { DeckOptions } from './DeckOptions';
 import { ask, deckFor, dropTicket, keepTicket, OnlineGame, serverAddress, serverThere, setServerAddress, tickets, type RoomInfo, type Ticket } from './online';
 import { seatFromDeck } from './session';
 import { Table, type Live } from './Table';
@@ -100,11 +101,7 @@ export function OnlineSetup({ decks, lookup, code, onSeat, onClearCode }: { deck
         <label className="inline-field">
           <span>Your deck</span>
           <select className="text-input" value={deckId} onChange={(e) => setDeckId(e.target.value)}>
-            {decks.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} ({deckCount(d)})
-              </option>
-            ))}
+            <DeckOptions decks={decks} />
           </select>
         </label>
       </div>

@@ -1,6 +1,6 @@
 import { plainCopy } from './clone.js';
 import type { Amount, AmountExpr, EffectNode, ObjectFilter, Ref } from '@mtg/schema';
-import { abilitySource, asItLastWas, attackOf, boundDefender, chars, colorsAmong, creatureTypesOf, filterZones, hasType, matchesFilter, power, toughness } from './characteristics.js';
+import { abilitySource, asItLastWas, attackOf, boundDefender, chars, colorsAmong, countedOnce, creatureTypesOf, filterZones, hasType, matchesFilter, power, toughness } from './characteristics.js';
 import { enteredThisTurn, unrecorded } from './conditions.js';
 import { attackers, attacksBy, attacksMade, castMatches, castOf, casts, combatHits, countHappened, damageDealt, damageTaken, dealtBy, discards, lifeChange, otherCasts, ownCast } from './history.js';
 import { runEffect, type EffectContext } from './registry.js';
@@ -506,6 +506,15 @@ function count(ctx: EffectContext, e: AmountExpr): number {
     case 'count': {
       // "for each creature target player controls"
       const owners = e.filter.controlledBy ? refPlayers(ctx, e.filter.controlledBy as Ref) : null;
+      // Coat of Arms: each creature counts all the others like it. Those of a kind are counted once for all of them.
+      const { affected } = ctx;
+      if (affected && !e.most && !owners && (e.filter.otherThan as { ref?: string } | undefined)?.ref === 'affected') {
+        const { otherThan: _o, ...rest } = e.filter;
+        const like = bindFilter(ctx, rest);
+        const fits = (o: GameObject): boolean => matchesFilter(g, o, like, { controller: ctx.controller, source });
+        const all = countedOnce(e, like, `${source?.id}:${ctx.controller}`, () => g.zones.battlefield.filter((id) => fits(g.objects[id]!)).length);
+        if (all !== null) return all - (affected.zone === 'battlefield' && fits(affected) ? 1 : 0);
+      }
       const filter = bindFilter(ctx, e.filter);
       const matching = g.zones.battlefield.filter((id) => (!owners || owners.includes(g.objects[id]!.controller)) && matchesFilter(g, g.objects[id]!, filter, { controller: ctx.controller, source }));
       if (e.most) return Math.max(0, ...livePlayers(g).filter((p) => e.anyPlayer || p !== ctx.controller).map((p) => matching.filter((id) => g.objects[id]!.controller === p).length));

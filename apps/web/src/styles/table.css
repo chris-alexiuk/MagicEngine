@@ -1045,6 +1045,9 @@ button.pile:hover .pile-name {
   justify-content: flex-end;
   width: clamp(220px, 18vw, 272px);
 }
+.on-narrow {
+  display: none;
+}
 .action-bar:empty {
   width: 0;
 }
@@ -1916,7 +1919,7 @@ button.pile:hover .pile-name {
 }
 .mode-cards {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 18px;
 }
@@ -1953,7 +1956,7 @@ button.pile:hover .pile-name {
   margin: 26px 0 22px;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 252px));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 228px));
   justify-content: center;
   gap: 24px;
 }
@@ -1989,6 +1992,9 @@ button.pile:hover .pile-name {
     padding: 10px;
     text-align: center;
     align-content: center;
+  }
+  .mode-card:first-child {
+    grid-column: 1 / -1;
   }
   .mode-card strong {
     font-size: 19px;
@@ -2335,6 +2341,12 @@ button.pile:hover .pile-name {
     min-width: 0;
     flex: 1;
   }
+  .on-wide {
+    display: none;
+  }
+  .on-narrow {
+    display: inline;
+  }
   /* The main button on the right, under the thumb, and the others stacked beside it. */
   .actions-buttons {
     display: grid;
@@ -2360,7 +2372,7 @@ button.pile:hover .pile-name {
   .action-bar .actions .ghost {
     grid-column: 1;
     min-width: 0;
-    padding: 4px 9px;
+    padding: 4px 6px;
     font-size: 12px;
     line-height: 1.1;
     white-space: nowrap;

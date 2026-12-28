@@ -15,6 +15,7 @@ import {
   RulesError,
   targetingAs,
   withCostAnswers,
+  withStableChars,
   type Action,
   type AttackTarget,
   type ChoiceAnswer,
@@ -189,12 +190,14 @@ function* pickTargets(g: GameState, prompts: readonly TargetPrompt[], ability: b
       out.push(relatedPick(g, pr.related, from, least));
       continue;
     }
-    const reply = yield { kind: 'targets', text: `Target${max > 1 ? 's' : ''}: ${pr.text}`, options: from.map((t) => targetText(g, t)), min: Math.min(least, max), max };
+    const reply = yield { kind: 'targets', text: `Target${max > 1 ? 's' : ''}: ${pr.text}`, options: said(g, from, (t) => targetText(g, t)), min: Math.min(least, max), max };
     out.push(reply.map((n) => from[n]!));
   }
   return out;
 }
 
+/** Each of these in words, with the board's characteristics worked out once for all of them. */
+const said = <T>(g: GameState, list: readonly T[], text: (x: T) => string): string[] => withStableChars(g, () => list.map(text));
 const targetText = (g: GameState, t: Target): string => (t.kind === 'object' ? objectText(g, t.object) : t.kind === 'player' ? `player ${targetLabel(g, t)}` : targetLabel(g, t));
 const attackText = (g: GameState, t: AttackTarget): string => (t.kind === 'player' ? (g.players[t.player]?.name ?? t.player) : objectText(g, t.object));
 
@@ -209,7 +212,7 @@ function* some(g: GameState, kind: string, text: string, ids: readonly string[],
   const most = Math.min(max, ids.length);
   const least = Math.min(min, most);
   if (most === 0 || (least === most && ids.length === most && !ordered)) return ids.slice(0, most);
-  return (yield { kind, text, options: ids.map((id) => objectText(g, id)), min: least, max: most, ...(ordered ? { ordered } : {}) }).map((i) => ids[i]!);
+  return (yield { kind, text, options: said(g, ids, (id) => objectText(g, id)), min: least, max: most, ...(ordered ? { ordered } : {}) }).map((i) => ids[i]!);
 }
 
 function* answerPending(g: GameState, p: PendingChoice): Answering {
@@ -347,8 +350,8 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
     }
     case 'declare_attackers': {
       const forced = fewestAttackers(g);
-      const pairs = p.attackers.flatMap((attacker) => p.targets.filter((t) => !attackRestriction(g, g.objects[attacker]!, t)).map((target) => ({ attacker, target })));
-      const picks = pairs.length ? yield { kind: p.kind, text: `Declare attackers: pick any number, each creature once (none: no attack).${forced.length ? ` Of these, each has to attack if it can: ${forced.map((x) => objectText(g, x.attacker)).join(', ')}.` : ''}`, options: pairs.map((x) => `${objectText(g, x.attacker)} attacks ${attackText(g, x.target)}`), min: 0, max: pairs.length } : [];
+      const pairs = withStableChars(g, () => p.attackers.flatMap((attacker) => p.targets.filter((t) => !attackRestriction(g, g.objects[attacker]!, t)).map((target) => ({ attacker, target }))));
+      const picks = pairs.length ? yield { kind: p.kind, text: `Declare attackers: pick any number, each creature once (none: no attack).${forced.length ? ` Of these, each has to attack if it can: ${forced.map((x) => objectText(g, x.attacker)).join(', ')}.` : ''}`, options: said(g, pairs, (x) => `${objectText(g, x.attacker)} attacks ${attackText(g, x.target)}`), min: 0, max: pairs.length } : [];
       const attacks: { attacker: string; target: AttackTarget }[] = [];
       for (const i of picks) if (!attacks.some((x) => x.attacker === pairs[i]!.attacker)) attacks.push(pairs[i]!);
       const exert = yield* some(g, p.kind, 'Exert any of these as they attack?', attacks.map((x) => x.attacker).filter((id) => p.exertable?.includes(id)), 0, 99);
@@ -361,8 +364,8 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
       return { kind: p.kind, attacks, ...(exert.length ? { exert } : {}), ...(enlist.length ? { enlist } : {}) };
     }
     case 'declare_blockers': {
-      const pairs = p.blockers.flatMap((blocker) => p.attackers.filter((a) => !blockProblem(g, g.objects[blocker]!, g.objects[a]!)).map((attacker) => ({ blocker, attacker })));
-      const picks = pairs.length ? yield { kind: p.kind, text: 'Declare blockers: pick any number (none: no blocks).', options: pairs.map((x) => `${objectText(g, x.blocker)} blocks ${objectText(g, x.attacker)}`), min: 0, max: pairs.length } : [];
+      const pairs = withStableChars(g, () => p.blockers.flatMap((blocker) => p.attackers.filter((a) => !blockProblem(g, g.objects[blocker]!, g.objects[a]!)).map((attacker) => ({ blocker, attacker }))));
+      const picks = pairs.length ? yield { kind: p.kind, text: 'Declare blockers: pick any number (none: no blocks).', options: said(g, pairs, (x) => `${objectText(g, x.blocker)} blocks ${objectText(g, x.attacker)}`), min: 0, max: pairs.length } : [];
       return { kind: p.kind, blocks: picks.map((i) => pairs[i]!) };
     }
     case 'assign_combat_damage': {

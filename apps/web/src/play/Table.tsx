@@ -25,7 +25,7 @@ import type { Pick } from './pick';
 import { touching } from './pointer';
 import { openView, previewTaps } from './preview';
 import { extraCasts, hasXRange } from '@mtg/host';
-import { acting, advance, canUndoIn, clearSavedGame, decider, DEFAULT_STOPS, defaultStops, dummiesOf, modeOf, newGame, passUntilDone, peekPass, replay, saveGame, step, TURN_STEPS, type Ctx, type GameSetup, type Mode, type PassUntil, type Stops } from './session';
+import { acting, advance, canUndoIn, clearSavedGame, computer, COMPUTER_STOPS, computerMove, computersOf, decider, DEFAULT_STOPS, defaultStops, dummiesOf, modeOf, newGame, passUntilDone, peekPass, replay, saveGame, step, TURN_STEPS, type Applied, type Brain, type Ctx, type GameSetup, type Mode, type PassUntil, type Stops } from './session';
 import { setSound, sounds } from './sound';
 import type { OnlineGame, Step as OnlineStep } from './online';
 import { OnlineStatus } from './Online';
@@ -143,7 +143,8 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
   const busy = playback.busy || Boolean(online?.sending || online?.waiting);
   const mode = modeOf(live.setup);
   const dummies = useMemo(() => dummiesOf(live.setup), [live.setup]);
-  const humans = g.order.filter((p) => !dummies.has(p));
+  const computers = useMemo(() => computersOf(live.setup), [live.setup]);
+  const humans = g.order.filter((p) => !dummies.has(p) && !computers.has(p));
   const [stops, setStop] = useStops(g.order, mode, online);
   const [holder, setHolder] = useState<PlayerId | null>(null);
   const [passUntil, setPassUntil] = useState<PassUntil>(null);
@@ -172,7 +173,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
   const setPick = useCallback((p: Pick | null) => setPickState(p), []);
   const tableRef = useRef<HTMLDivElement>(null);
   const handW = useHandWidth();
-  const ctx: Ctx = { stops, passUntil, dummies, holding: holdOnce };
+  const ctx: Ctx = { stops: { ...stops, ...Object.fromEntries([...computers].map((p) => [p, COMPUTER_STOPS])) }, passUntil, dummies, holding: holdOnce };
   // Shift held as a card, or an entry of its menu, is clicked: it's cast or activated and priority is kept, this once.
   const shift = useRef(false);
   useEffect(() => {
@@ -293,7 +294,8 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
     playback.play(r.applied.steps, ends, live.log.length, (mode === 'open' || mode === 'hotseat') && next !== null && next !== seat);
     const actions = [...live.actions, ...r.applied.steps.map((s) => s.action)];
     const marks = extraMark ? [...live.marks, live.actions.length] : live.marks;
-    const history = [...live.history, { state: live.state, actions: live.actions.length, log: live.log.length }].slice(-40);
+    // (What the computer does goes with the decision before it: undo is back to that one.)
+    const history = extraMark ? [...live.history, { state: live.state, actions: live.actions.length, log: live.log.length }].slice(-40) : live.history;
     setLive({ ...live, state: r.applied.state, actions, marks, log: [...live.log, ...lines], history });
     saveGame({ setup: live.setup, actions, marks, savedAt: new Date().toISOString() });
     setError(null);
@@ -345,7 +347,47 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
   const endTurn = () => viewer && passUntilThen({ player: viewer, turn: g.turn });
   const toStep = (s: Step) => viewer && passUntilThen({ player: viewer, turn: g.turn, step: s });
 
-  // ---- undo (solo and open hands): back to before the last decision ----------
+  // ---- the computer's seats ------------------------------------------------
+  const brains = useRef(new Map<PlayerId, Brain>());
+  // The game waits for one of them (while anybody it plays against is still in the game).
+  const thinking = !online && !playback.busy && computers.size > 0 && humans.some((p) => !live.state.players[p]!.lost) ? decider(live.state) : null;
+  const itsTurn = thinking && computers.has(thinking) ? thinking : null;
+  // Skipping what one of them does skips the rest too, up to this player's next decision.
+  const skipped = useRef(-1);
+  const skip = () => {
+    skipped.current = live.marks.length;
+    playback.skip();
+  };
+  useEffect(() => {
+    if (!itsTurn) return;
+    const t = setTimeout(() => {
+      const rush = skipped.current === live.marks.length;
+      const done: Applied = { state: live.state, steps: [] };
+      const until = performance.now() + (rush ? 60 : 25);
+      // One thing at a time, so that each is seen; passes and the like go along with the next.
+      for (let p: PlayerId | null = itsTurn; p && computers.has(p); p = decider(done.state)) {
+        let brain = brains.current.get(p);
+        if (!brain) brains.current.set(p, (brain = computer(`${live.setup.seed}/${p}`)));
+        const action = computerMove(done.state, brain);
+        const r = action ? step(done.state, action, ctx) : null;
+        if (!action || !r?.ok) {
+          const why = r && !r.ok ? r.error : 'nothing it can do';
+          console.error('MagicEngine: the computer’s move was refused.', JSON.stringify(action), why);
+          if (!done.steps.length) return setError({ text: `${g.players[p]?.name ?? 'The computer'} is stuck: ${why}`, bug: true });
+          break;
+        }
+        done.state = r.applied.state;
+        done.steps.push(...r.applied.steps);
+        if ((!rush && action.type !== 'pass') || performance.now() > until || done.state.over) break;
+      }
+      commit({ ok: true, applied: done }, false);
+      if (rush) playback.clear();
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itsTurn, live.state]);
+
+  // ---- undo (where nobody else is at the table): back to before the last decision ----------
   const undoable = canUndoIn(mode) && live.marks.length > 0 && !curtained && !busy;
   const undo = () => {
     if (!undoable) return;
@@ -494,8 +536,8 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
   const passGoesToEnd = !top && peek?.kind === 'step' && peek.step === 'end';
 
   // ---- keys: Space/Enter primary, Esc cancel, F2 pass, F6 pass to end of turn, Z undo -----
-  const keyState = useRef({ pass, endTurn, toStep, undo, toggleHold, myPriority, flow, menu, step: g.step, busy, skip: playback.skip });
-  keyState.current = { pass, endTurn, toStep, undo, toggleHold, myPriority, flow, menu, step: g.step, busy, skip: playback.skip };
+  const keyState = useRef({ pass, endTurn, toStep, undo, toggleHold, myPriority, flow, menu, step: g.step, busy, skip });
+  keyState.current = { pass, endTurn, toStep, undo, toggleHold, myPriority, flow, menu, step: g.step, busy, skip };
   useEffect(() => {
     // A button clicked with the mouse doesn't keep the keyboard: Space after "Attack with all" is the main button, not
     // that one again. (A button reached with Tab keeps it — `detail` is 0 for a keyboard click.)
@@ -586,7 +628,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
       <ActionBarSlot.Provider value={barEl}>
         <div className={`play mode-${mode} seats-${g.order.length}${prompt ? ' prompting' : ''}${busy ? ' showing' : ''}${myPriority ? ' my-priority' : ''}${viewer && who === viewer ? ' my-move' : ''}`} style={{ ['--hand-w' as string]: `${handW}px` }}>
           <Light colors={activeLook.colors} sun={g.over ? 0.5 : sunAt(g.step)} heat={heat} power={g.over ? 1.35 : 0.82} size={g.over ? 1.25 : 1.12} at={[0.5, 0.47]} still={settings.speed === 'off'} />
-          <div className="table" ref={tableRef} tabIndex={-1} onPointerDownCapture={() => busy && playback.skip()}>
+          <div className="table" ref={tableRef} tabIndex={-1} onPointerDownCapture={() => busy && skip()}>
             <div className={`opps n${nOpp}`}>
               {nOpp > 1 && <OpponentTabs g={g} players={others} watched={watched} onWatch={(player) => setWatching({ player, turn: g.turn })} h={h} who={who} lookOf={lookOf} />}
               {others.map((p) => (
@@ -656,7 +698,8 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
                 </button>
                 {beforeEnd && !passGoesToEnd && (
                   <button type="button" className="secondary" title="Pass until this turn’s end step and stop there, unless something targets you first (F4)" onClick={() => toStep('end')}>
-                    To end step
+                    <span className="on-wide">To end step</span>
+                    <span className="on-narrow">End step</span>
                   </button>
                 )}
                 {!passEndsTurn && (
@@ -742,7 +785,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
                 </ActionBarSlot.Provider>
               </div>
             )}
-            {g.over && !busy && <GameOver g={g} colors={activeLook.colors} lost={(mode === 'solo' && g.winner !== humans[0]) || (mode === 'online' && me !== null && g.winner !== me)} onNew={() => { clearSavedGame(); onLeave(); }} />}
+            {(g.over || (mode === 'versus' && g.players[humans[0]!]?.lost)) && !busy && <GameOver g={g} colors={activeLook.colors} lost={(mode === 'solo' && g.winner !== humans[0]) || (mode === 'versus' && Boolean(g.players[humans[0]!]?.lost)) || (mode === 'online' && me !== null && g.winner !== me)} onNew={() => { clearSavedGame(); onLeave(); }} />}
           </div>
 
           <div className="fx" ref={layerRef} aria-hidden="true" />
@@ -1193,7 +1236,7 @@ function GameOver({ g, colors, lost, onNew }: { g: GameState; colors: readonly s
   return (
     <div className="game-over" role="status">
       <Window colors={colors} power={lost ? 0.4 : 1} className="over-rose" />
-      <p className="over-title">{g.winner ? (lost ? 'Defeated' : asYou(`${g.players[g.winner]!.name} wins`)) : 'The game is a draw'}</p>
+      <p className="over-title">{g.over && !g.winner ? 'The game is a draw' : lost ? 'Defeated' : asYou(`${g.players[g.winner!]!.name} wins`)}</p>
       <p className="over-sub">{`After ${Math.max(...g.order.map((p) => g.players[p]?.turnsBegun ?? 0))} turns`}</p>
       <div className="btn-row">
         <button type="button" className="primary big" onClick={onNew}>

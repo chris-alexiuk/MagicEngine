@@ -24,7 +24,7 @@ const HELP = `sim — games of Commander played by program
   sim replay FILE GAME              a game of a results file (made with --logs) in words
   sim env                           games for a program at the other end of stdin and stdout (python/magic_sim)
 
-  --agents   random, develop, idle; NAME=http://… ; NAME=a command to run   (PROTOCOL.md)
+  --agents   random, develop, computer, idle; NAME=http://… ; NAME=a command to run   (PROTOCOL.md)
   --cards    the card database            (apps/web/public/cards.json.gz; pnpm cards:build)
   --pool     the decks                    (decks/cedh-2026.json)
   --combos   cards that win together, for sim lines   (decks/combos.json)

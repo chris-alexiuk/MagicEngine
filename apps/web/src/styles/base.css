@@ -546,6 +546,18 @@ select.text-input {
 .state.error p:first-child {
   color: var(--danger);
 }
+.oops {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  align-content: center;
+  min-height: 100dvh;
+  text-align: center;
+}
+.oops .small {
+  max-width: 60ch;
+  overflow-wrap: anywhere;
+}
 .empty-state {
   padding: 40px 0;
   font-size: 15px;

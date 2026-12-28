@@ -25,7 +25,9 @@ Who wins a game is decided by the deck, the seat and the draw as much as by the 
 deal, in which each of four players has each of the four decks once; ratings of agents, decks and seats are fitted together, with
 the range each is in (`src/bench.ts`). A results file can be gone on with, and `sim replay FILE GAME` tells a game in words.
 
-`develop` plays its cards and knows no combos; it is there to be beaten. Two hundred-card decks played by programs take about
+`develop` plays its cards and knows no combos; it is there to be beaten. `computer` is the opponent of the web app
+(`packages/host/src/computer.ts`): it also blocks, weighs attacks and aims its removal, and at a table with three of `develop`,
+with the creature decks of `decks/starters.json` (`--pool`), it won 86 games of 200 (36–50% at 95%; 25% is par). Two hundred-card decks played by programs take about
 2 ms an action.
 
 ## Lines

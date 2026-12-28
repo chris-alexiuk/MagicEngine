@@ -11,6 +11,8 @@
  */
 export * from './targets.js';
 export * from './stops.js';
+export * from './computer.js';
+export * from './dice.js';
 export * from './dummy.js';
 export * from './match.js';
 export * from './loops.js';

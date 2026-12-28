@@ -1493,6 +1493,43 @@ export function abilitySource(g: GameState, id: string): GameObject | undefined 
   return was ? { id, ...was, zone: 'graveyard', zcc: was.zcc + 1, tapped: false, sick: false, damage: 0, counters: {}, timestamp: 0, token: true } : undefined;
 }
 
+/**
+ * A count a static ability makes of permanents by their types, once for each kind of thing it counts (see `amountMemo`);
+ * null where that can't be kept.
+ */
+export function countedOnce(node: object, f: ObjectFilter, by: string, count: () => number): number | null {
+  if (!amountMemo || !counting.length || !onlyTypes(f)) return null;
+  const key = `like ${by} ${JSON.stringify(f)}`;
+  let m = amountMemo.get(node);
+  if (!m) amountMemo.set(node, (m = new Map()));
+  let n = m.get(key);
+  if (n === undefined) m.set(key, (n = count()));
+  return n;
+}
+
+/** What a filter can ask that a permanent's types, and what is plain to see of it, answer. */
+const ABOUT_TYPES = new Set(['zone', 'types', 'allTypes', 'notTypes', 'subtypes', 'notSubtypes', 'supertypes', 'notSupertypes', 'controller', 'controllerPlayer', 'another', 'otherThan', 'notObject', 'token', 'tapped', 'sharesCreatureTypes', 'sharesCreatureTypeWith']);
+/**
+ * What a card says, where that is all a filter needs: a count of creatures by their types, while nothing on the table
+ * changes any types (layer 4). A count made for each creature of all the others (Coat of Arms) asks this very often.
+ */
+const onlyTypes = (f: ObjectFilter): boolean => {
+  for (const k in f) if (!ABOUT_TYPES.has(k)) return false;
+  return true;
+};
+function typesAsPrinted(g: GameState, o: GameObject, f: ObjectFilter): Characteristics | null {
+  if (o.zone !== 'battlefield' || o.last !== undefined || effectsMemo?.g !== g) return null;
+  const { types, subtypes } = effectsMemo.layers;
+  if (types.length || subtypes.length || o.becameAura || o.ringBearer !== undefined || inGame(g, 'keyword:changeling') || (o.attachedTo && inGame(g, 'keyword:reconfigure'))) return null;
+  if (!onlyTypes(f)) return null;
+  const { plain } = indexOf(faceOf(g, o));
+  if (SHADOW && plain) {
+    const now = chars(g, o);
+    for (const k of ['types', 'subtypes', 'supertypes'] as const) if (now[k].join() !== plain[k].join()) throw new Error(`${o.card} (${o.id}): ${k} are ${now[k].join(' ')}, not as printed`);
+  }
+  return plain ?? null;
+}
+
 export function matchesFilter(
   g: GameState,
   o: GameObject,
@@ -1523,7 +1560,7 @@ export function matchesFilter(
   // a God without the devotion didn't, a Clone died as what it had copied.
   const last = ctx.lookBack && o.zone !== 'battlefield' ? g.lastKnown?.[o.id] : undefined;
   const then = last && last.zcc === o.zcc - 1 ? last : undefined;
-  const c = known ?? (then ? asLastKnown(chars(g, o), then) : chars(g, o));
+  const c = known ?? (then ? asLastKnown(chars(g, o), then) : ((counting.length ? typesAsPrinted(g, o, f) : null) ?? chars(g, o)));
   if (f.types && !f.types.some((t) => c.types.includes(t))) return false;
   if (f.allTypes && !f.allTypes.every((t) => c.types.includes(t))) return false;
   if (f.notTypes?.some((t) => c.types.includes(t))) return false;
@@ -1768,7 +1805,7 @@ export function matchesFilter(
     const theirs = creatureTypesOf(chars(g, ctx.source));
     if (!creatureTypesOf(c).some((t) => theirs.includes(t))) return false;
   }
-  if (f.sharesCreatureTypes && !creatureTypesOf(c).some((t) => f.sharesCreatureTypes!.includes(t))) return false;
+  if (f.sharesCreatureTypes && !f.sharesCreatureTypes.some((t) => c.subtypes.includes(t)) && !creatureTypesOf(c).some((t) => f.sharesCreatureTypes!.includes(t))) return false;
   if (f.sameName !== undefined && nameOf(g, o) !== f.sameName) return false;
   if (f.sameNameAs && f.sameName === undefined) return false;
   if (f.radianceOf && !(f.radiance && (f.radiance.id === o.id || c.colors.some((x) => f.radiance!.colors.includes(x))))) return false;
