@@ -516,9 +516,12 @@ impl Room {
 
     async fn sync(&self, c: &Client, seat: &str) {
         let reply = self.ask_pool(Op::Other, &format!(r#"{{"op":"sync","seat":"{seat}"}}"#)).await;
-        if let (true, Some(view)) = (reply.ok, reply.view) {
-            c.send(format!(r#"{{"t":"sync","view":{},"stops":{},{}}}"#, view.get(), self.r.stops.get(seat).map_or("null", |s| s.get()), self.now()).into());
-        }
+        let Some(view) = reply.view.as_ref().filter(|_| reply.ok) else {
+            // Someone at a table without a view of it would wait for ever: they come back, and the game is opened again if it has to be.
+            note(format!("{}: no view for “{seat}”: {}", self.r.code, reply.error()));
+            return c.close(1012, "The table was opened again.");
+        };
+        c.send(format!(r#"{{"t":"sync","view":{},"stops":{},{}}}"#, view.get(), self.r.stops.get(seat).map_or("null", |s| s.get()), self.now()).into());
     }
     async fn sync_all(&self) {
         for (c, seat) in self.clients.values() {

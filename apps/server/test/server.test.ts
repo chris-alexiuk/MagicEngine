@@ -107,7 +107,7 @@ class Seat {
   until(test: () => boolean, ms = 8000): Promise<void> {
     if (test()) return Promise.resolve();
     return new Promise((ok, fail) => {
-      const t = setTimeout(() => fail(new Error(`waited too long; last: ${JSON.stringify(this.messages.at(-1))?.slice(0, 300)}`)), ms);
+      const t = setTimeout(() => fail(new Error(`waited too long; closed: ${JSON.stringify(this.closed)}; heard: ${this.messages.slice(-12).map((m) => m.t).join(' ')}; last: ${JSON.stringify(this.messages.at(-1))?.slice(0, 300)}; the server: ${running?.out.join('').slice(-600)}`)), ms);
       this.waiting.push({ test, ok: () => (clearTimeout(t), ok()) });
     });
   }
@@ -280,6 +280,14 @@ describe('what it doesn’t let happen', () => {
     for (const m of ['{', '[]', '"x"', '{"t":"nope"}', '{"t":"stops","stops":{"mine":"all"}}']) other.ws.send(m);
     expect(await who.act({ type: 'choose', answer: { kind: 'mulligan', keep: true } })).toBe(null);
     expect(plain(who.view!)).toEqual(plain(await whole(who)));
+    // What is said before the table has answered is heard once it has.
+    const hasty = new Seat(port, a.room, a.token);
+    const welcome = hasty.connect();
+    hasty.ws.once('open', () => hasty.send({ t: 'nope', id: 'early' }));
+    await welcome;
+    await hasty.until(() => hasty.messages.some((m) => m.id === 'early'));
+    expect(hasty.messages.find((m) => m.id === 'early')).toMatchObject({ error: 'There is no such message.' });
+    hasty.close();
     // Too much at once.
     const flood = await new Seat(port, a.room, a.token).connect();
     for (let i = 0; i < 200; i++) flood.ws.send('{"t":"ping"}');

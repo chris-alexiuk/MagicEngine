@@ -68,6 +68,8 @@ pub async fn greet<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(mut 
     let client = Client { id: IDS.fetch_add(1, Ordering::Relaxed), out, behind: Arc::default(), kill: Arc::default() };
     let mut room: Option<Handle> = None;
     let mut entering: Option<oneshot::Receiver<Res<Handle>>> = None;
+    // What they say between being welcomed by the room and this end of it hearing that they were.
+    let mut early: Vec<Message> = vec![];
     let mut rate = Bucket::new(60.0, 20.0);
     let mut beat = interval_at(Instant::now() + HEARTBEAT, HEARTBEAT);
     let mut alive = true;
@@ -104,6 +106,8 @@ pub async fn greet<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(mut 
                                 let (tell, told) = oneshot::channel();
                                 entering = Some(told);
                                 tokio::spawn(enter(rooms.clone(), client.clone(), m, tell));
+                            } else if entering.is_some() {
+                                early.push(m);
                             } else {
                                 stats.refused.fetch_add(1, Ordering::Relaxed);
                                 client.refuse(&m.id, &Trouble::Refusal(Refusal { status: 400, message: "Say which table first.".into() }));
@@ -140,12 +144,18 @@ pub async fn greet<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(mut 
                 r = async { entering.as_mut().expect("someone entering").await }, if entering.is_some() => {
                     entering = None;
                     match r {
-                        Ok(Ok(handle)) => room = Some(handle),
+                        Ok(Ok(handle)) => {
+                            for message in early.drain(..) {
+                                let _ = handle.ask.send(Ask::Hear { client: client.id, message });
+                            }
+                            room = Some(handle);
+                        }
                         Ok(Err(why)) => {
                             if let Trouble::Broken(e) = &why {
                                 note(format!("entering: {e}"));
                             }
                             stats.refused.fetch_add(1, Ordering::Relaxed);
+                            early.clear();
                             client.refuse(&None, &why);
                         }
                         Err(_) => return,
