@@ -43,6 +43,9 @@ impl Dice {
         }
         Dice(h)
     }
+    pub fn from(n: u32) -> Dice {
+        Dice(n as i32)
+    }
     /// From 0 up to 1.
     pub fn roll(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x6d2b79f5);

@@ -33,6 +33,15 @@ const CARDS = [
     oracle_text: 'Secret council — Each player secretly votes for truth or consequences, then those votes are revealed. You draw cards equal to the number of truth votes.',
   }),
   makeCard({ name: 'Time Vote', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: "Council's dilemma — Starting with you, each player votes for time or money. For each time vote, take an extra turn after this one." }),
+  makeCard({
+    name: 'Custodi Squire',
+    type_line: 'Creature — Spirit Cleric',
+    mana_cost: '{0}',
+    power: '3',
+    toughness: '3',
+    oracle_text:
+      'Will of the council — When this creature enters, starting with you, each player votes for an artifact, creature, or enchantment card in your graveyard. Return each card with the most votes or tied for most votes to your hand.',
+  }),
   makeCard({ name: 'Grizzly Cub', type_line: 'Creature — Bear', mana_cost: '{0}', power: '2', toughness: '2', oracle_text: '' }),
 ];
 
@@ -123,3 +132,15 @@ function resolveUntilVote(g: GameState): GameState {
   for (let guard = 0; guard < 20 && !g.pending; guard++) g = act(g, { type: 'pass', player: g.priority! });
   return g;
 }
+
+describe('CR 701.38b: voting for cards', () => {
+  it('in a graveyard, too (Custodi Squire)', () => {
+    let g = toStep(start({ extra: CARDS }), 'main1');
+    const [cub, other] = [give(g, 'alice', 'Grizzly Cub', 'graveyard'), give(g, 'alice', 'Grizzly Cub', 'graveyard')];
+    give(g, 'bob', 'Grizzly Cub', 'graveyard');
+    g = act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Custodi Squire', 'hand') });
+    const r = resolve(g, [cub, cub]);
+    expect(r.voters).toEqual(['alice', 'bob']);
+    expect([r.g.objects[cub]!.zone, r.g.objects[other]!.zone]).toEqual(['hand', 'graveyard']);
+  });
+});

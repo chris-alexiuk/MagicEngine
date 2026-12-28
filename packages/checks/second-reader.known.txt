@@ -1,0 +1,868 @@
+Abomination, Irradiated Brute [it attacks and is blocked] none: +1/+1
+Abstruse Interference [cast] tap: says 0, was 1
+Academic Ascent [cast] tokens: says 0, was 1
+Aerial Guide [it attacks alone] triggered 0, should 1
+Aerith Gainsborough [it attacks and is blocked] +1/+1: says 1, was 0
+Aerith Gainsborough [it attacks and is blocked] none: +1/+1
+Aerith Gainsborough [it blocks] +1/+1: says 1, was 0
+Aerith Gainsborough [it blocks] none: +1/+1
+Aerith Gainsborough [it is destroyed] none: +1/+1
+Aether Syphon [I cycle] triggered 0, should 1
+Aether Syphon [I draw] triggered 0, should 2
+Aether Syphon [a round of turns] triggered 0, should 1
+Airbending Lesson [cast] exile: says 0, was 1
+Ajani, Nacatl Pariah // Ajani, Nacatl Avenger [Food, Clue, Treasure and Blood] triggered 0, should 1
+Ajani, Nacatl Pariah // Ajani, Nacatl Avenger [my colossus comes and goes] triggered 0, should 1
+Akroan Horse [it blocks a flyer] triggered 1, should 0
+Akroan Horse [it blocks] triggered 1, should 0
+Akroan Horse [my spells in their turn] triggered 1, should 0
+Angel of Flight Alabaster [a round of turns] triggered 0, should 1
+Anthroplasm [ability 0] none: +1/+1
+Appa, Aang's Companion [it attacks alone] triggered 0, should 1
+Arachnogenesis [cast] none: tokens
+Archfiend of Despair [a round of turns] none: lose
+Archfiend of Despair [it blocks a flyer] none: lose
+Archfiend of Despair [it blocks] none: lose
+Archfiend of Despair [my spells in their turn] none: lose
+Archway Angel [cast] none: gain
+Arlinn, Voice of the Pack [ability 0] +1/+1: says 0, was 1
+Aron, Benalia's Ruin [ability 0] +1/+1: says 11, was 10
+Asmira, Holy Avenger [a round of turns] none: +1/+1
+Asmira, Holy Avenger [it blocks a flyer] none: +1/+1
+Asmira, Holy Avenger [it blocks] none: +1/+1
+Asmira, Holy Avenger [my spells in their turn] none: +1/+1
+Atreus, Impulsive Son [ability 0] none: draw
+Aura Finesse [cast] pump: says 0, was 2
+Avenging Huntbonder [it attacks alone] triggered 0, should 1
+Back to Nature [cast] dies: says 5, was 3
+Bazaar Krovod [it attacks alone] triggered 0, should 1
+Bituminous Blast [cast] draw: says 0, was 1
+Bleed Dry [cast] pump: says 26, was 0
+Blessed Hippogriff // Tyr's Blessing [it attacks alone] triggered 0, should 1
+Bloodtracker [it blocks a flyer] none: draw
+Bloodtracker [it blocks] none: draw
+Bloodtracker [it is destroyed] none: draw
+Bloodtracker [it is exiled] none: draw
+Bloodtracker [it is returned] none: draw
+Body Count [cast] none: draw
+Bone Devourer [it blocks a flyer] none: draw, lose
+Bone Devourer [it blocks] none: draw, lose
+Bone Devourer [it is destroyed] none: draw, lose
+Bramble Familiar // Fetch Quest [cast face 1] reanimate: says 0, was 1
+Burst of Energy [cast] untap: says 0, was 1
+Calamitous Cave-In [cast] none: damage
+Caller of the Claw [cast] none: tokens
+Captain N'ghathrod [it blocks a flyer] triggered 0, should 1
+Captain N'ghathrod [it blocks] triggered 0, should 1
+Captain N'ghathrod [my spells in their turn] triggered 0, should 1
+Captured Sunlight [cast] draw: says 0, was 1
+Caretaker's Talent [static] p1's token:Soldier:1vrmi6k is 1/1, should be 3/3
+Case of the Crimson Pulse [a round of turns] triggered 0, should 1
+Case of the Ransacked Lab [Food, Clue, Treasure and Blood] triggered 0, should 2
+Case of the Ransacked Lab [I discard] triggered 0, should 1
+Case of the Ransacked Lab [I draw] triggered 0, should 1
+Case of the Ransacked Lab [I gain life] triggered 0, should 1
+Case of the Ransacked Lab [I lose life] triggered 0, should 1
+Case of the Ransacked Lab [I mill] triggered 0, should 1
+Case of the Ransacked Lab [I sacrifice others] triggered 0, should 1
+Case of the Ransacked Lab [I sacrifice] triggered 0, should 1
+Case of the Ransacked Lab [I scry and surveil] triggered 0, should 2
+Case of the Ransacked Lab [a kicked spell, and one with X] triggered 0, should 2
+Case of the Ransacked Lab [a spell from my graveyard] triggered 0, should 2
+Case of the Ransacked Lab [another grows] triggered 0, should 1
+Case of the Ransacked Lab [it is returned] triggered 0, should 1
+Case of the Ransacked Lab [it is tapped and untapped] triggered 0, should 1
+Case of the Ransacked Lab [my graveyard] triggered 0, should 2
+Case of the Ransacked Lab [my spell of every color] triggered 0, should 1
+Case of the Ransacked Lab [my spells in their turn] triggered 0, should 1
+Case of the Ransacked Lab [their creature dies] triggered 0, should 1
+Case of the Ransacked Lab [they are stung] triggered 0, should 1
+Case of the Ransacked Lab [they mill] triggered 0, should 1
+Case of the Ransacked Lab [tokens] triggered 0, should 1
+Case of the Shattered Pact [a round of turns] triggered 0, should 1
+Case of the Shattered Pact [it attacks alone] triggered 0, should 1
+Case of the Shattered Pact [it attacks and is blocked] triggered 0, should 1
+Case of the Shattered Pact [it blocks a flyer] triggered 0, should 1
+Case of the Shattered Pact [it blocks] triggered 0, should 1
+Case of the Shattered Pact [my spells in their turn] triggered 0, should 1
+Case of the Trampled Garden [a round of turns] triggered 0, should 1
+Case of the Trampled Garden [it attacks alone] triggered 0, should 1
+Case of the Trampled Garden [it attacks and is blocked] triggered 0, should 1
+Catti-brie of Mithral Hall [a round of turns] none: +1/+1
+Catti-brie of Mithral Hall [it attacks alone] none: +1/+1
+Catti-brie of Mithral Hall [it attacks and is blocked] none: +1/+1
+Celestine, the Living Saint [it blocks a flyer] triggered 0, should 1
+Celestine, the Living Saint [it blocks] triggered 0, should 1
+Celestine, the Living Saint [my spells in their turn] triggered 0, should 1
+Chandra Nalaar [ability 2] damage: says 10, was 110
+Chandra's Flame Wave [cast] damage: says 2, was 22
+Chandra's Revolution [cast] tap: says 1, was 0
+Chandra, Bold Pyromancer [ability 2] damage: says 10, was 130
+Chandra, Flame's Fury [ability 2] damage: says 10, was 110
+Chandra, Pyrogenius [ability 2] damage: says 6, was 66
+Chasm Skulker [it attacks and is blocked] none: tokens
+Chasm Skulker [it blocks] none: tokens
+Chasm Skulker [it is destroyed] none: tokens
+Chasm Skulker [it is stung] none: tokens
+Children of Korlis [ability 0] none: gain
+Clammy Prowler [it attacks alone] triggered 0, should 1
+Cleanfall [cast] dies: says 5, was 3
+Clock of Omens [ability 0] untap: says 0, was 1
+Collector's Cage [ability 0] draw: says 0, was 1
+Commissar Severina Raine [it attacks alone] none: lose
+Condescend [cast] tap: says 0, was 2
+Consul's Shieldguard [it attacks alone] triggered 0, should 1
+Crazed Firecat [cast] none: +1/+1
+Cruel Sadist [ability 1] none: damage
+Crumbling Ashes [a round of turns] triggered 0, should 1
+Crystal, Inhuman Princess [Food, Clue, Treasure and Blood] none: damage
+Crystal, Inhuman Princess [I discard] none: damage
+Crystal, Inhuman Princess [I draw] none: damage
+Crystal, Inhuman Princess [I gain life] none: damage
+Crystal, Inhuman Princess [I lose life] none: damage
+Crystal, Inhuman Princess [I mill] none: damage
+Crystal, Inhuman Princess [I sacrifice others] none: damage
+Crystal, Inhuman Princess [I sacrifice] none: damage
+Crystal, Inhuman Princess [I scry and surveil] none: damage
+Crystal, Inhuman Princess [a kicked spell, and one with X] none: damage
+Crystal, Inhuman Princess [a spell from my graveyard] none: damage
+Crystal, Inhuman Princess [another grows] none: damage
+Crystal, Inhuman Princess [it grows] none: damage
+Crystal, Inhuman Princess [it is returned] none: damage
+Crystal, Inhuman Princess [it is tapped and untapped] none: damage
+Crystal, Inhuman Princess [my Aura and Equipment] none: damage
+Crystal, Inhuman Princess [my artifact] none: damage
+Crystal, Inhuman Princess [my enchantment] none: damage
+Crystal, Inhuman Princess [my graveyard] none: damage
+Crystal, Inhuman Princess [my spells in their turn] none: damage
+Crystal, Inhuman Princess [their creature dies] none: damage
+Crystal, Inhuman Princess [they are stung] none: damage
+Crystal, Inhuman Princess [they mill] none: damage
+Crystal, Inhuman Princess [tokens] none: damage
+Culling Dais [ability 1] none: draw
+Curse of Disturbance [a round of turns] tokens: says 1, was 2
+Curse of Disturbance [it blocks a flyer] tokens: says 1, was 2
+Curse of Disturbance [it blocks] tokens: says 1, was 2
+Curse of Opulence [a round of turns] tokens: says 1, was 2
+Curse of Opulence [it blocks a flyer] tokens: says 1, was 2
+Curse of Opulence [it blocks] tokens: says 1, was 2
+Curse of Verbosity [a round of turns] they draw: says 0, was 1
+Curse of Verbosity [it blocks a flyer] they draw: says 0, was 1
+Curse of Verbosity [it blocks] they draw: says 0, was 1
+Curse of Vitality [a round of turns] they gain: says 0, was 2
+Curse of Vitality [it blocks a flyer] they gain: says 0, was 2
+Curse of Vitality [it blocks] they gain: says 0, was 2
+Dancing from Dark to Dawn [my creature] none: +1/+1
+Dancing from Dark to Dawn [my spells in their turn] none: +1/+1
+Dark Suspicions [a round of turns] none: lose
+Dark Temper [cast] damage: says 2, was 0
+Dauthi Ghoul [it is destroyed] +1/+1: says 1, was 0
+Dauthi Ghoul [it is stung] +1/+1: says 1, was 0
+Deadpool, Trading Card [a round of turns] triggered 0, should 1
+Deekah, Fractal Theorist [Food, Clue, Treasure and Blood] none: +1/+1
+Deekah, Fractal Theorist [I discard] none: +1/+1
+Deekah, Fractal Theorist [I draw] none: +1/+1
+Deekah, Fractal Theorist [I gain life] none: +1/+1
+Deekah, Fractal Theorist [I lose life] none: +1/+1
+Deekah, Fractal Theorist [I mill] none: +1/+1
+Deekah, Fractal Theorist [I sacrifice others] none: +1/+1
+Deekah, Fractal Theorist [I sacrifice] none: +1/+1
+Deekah, Fractal Theorist [I scry and surveil] none: +1/+1
+Deekah, Fractal Theorist [a kicked spell, and one with X] none: +1/+1
+Deekah, Fractal Theorist [a spell from my graveyard] none: +1/+1
+Deekah, Fractal Theorist [another grows] none: +1/+1
+Deekah, Fractal Theorist [it grows] none: +1/+1
+Deekah, Fractal Theorist [it is returned] none: +1/+1
+Deekah, Fractal Theorist [it is tapped and untapped] none: +1/+1
+Deekah, Fractal Theorist [my graveyard] none: +1/+1
+Deekah, Fractal Theorist [my spells in their turn] none: +1/+1
+Deekah, Fractal Theorist [their creature dies] none: +1/+1
+Deekah, Fractal Theorist [they are stung] none: +1/+1
+Deekah, Fractal Theorist [they mill] none: +1/+1
+Deekah, Fractal Theorist [tokens] none: +1/+1
+Defiling Daemogoth [it blocks a flyer] none: lose
+Defiling Daemogoth [it blocks] none: lose
+Defiling Daemogoth [my spells in their turn] none: lose
+Deny Reality [cast] draw: says 0, was 1
+Descendant of Masumaro [a round of turns] none: +1/+1
+Deserted Temple [ability 0] untap: says 0, was 1
+Devastate [cast] dies: says 1, was 6
+Devouring Sugarmaw // Have for Dinner [cast face 1] tokens: says 1, was 2
+Dirgur Island Dragon // Skimming Strike [cast face 1] shuffle: says 0, was 1
+Disease Carriers [it attacks and is blocked] pump: says 4, was 0
+Disease Carriers [it blocks] pump: says 4, was 0
+Disease Carriers [it is destroyed] pump: says 4, was 0
+Disrupt [cast] tap: says 0, was 1
+Docent of Perfection // Final Iteration [Food, Clue, Treasure and Blood] triggered 1, should 2
+Docent of Perfection // Final Iteration [I scry and surveil] triggered 1, should 2
+Docent of Perfection // Final Iteration [a kicked spell, and one with X] triggered 1, should 2
+Docent of Perfection // Final Iteration [a spell from my graveyard] triggered 1, should 2
+Docent of Perfection // Final Iteration [my graveyard] triggered 1, should 2
+Dovescape [Food, Clue, Treasure and Blood] none: tokens
+Dovescape [I am stung] none: tokens
+Dovescape [I discard] none: tokens
+Dovescape [I draw] none: tokens
+Dovescape [I gain life] none: tokens
+Dovescape [I lose life] none: tokens
+Dovescape [I mill] none: tokens
+Dovescape [I sacrifice others] none: tokens
+Dovescape [I sacrifice] none: tokens
+Dovescape [I scry and surveil] none: tokens
+Dovescape [a kicked spell, and one with X] none: tokens
+Dovescape [a spell from my graveyard] none: tokens
+Dovescape [another grows] none: tokens
+Dovescape [it is destroyed] none: tokens
+Dovescape [it is exiled] none: tokens
+Dovescape [it is returned] none: tokens
+Dovescape [it is tapped and untapped] none: tokens
+Dovescape [my Aura and Equipment] none: tokens
+Dovescape [my artifact] none: tokens
+Dovescape [my colossus comes and goes] none: tokens
+Dovescape [my creature dies] none: tokens
+Dovescape [my enchantment] none: tokens
+Dovescape [my graveyard] none: tokens
+Dovescape [my spells in their turn] none: tokens
+Dovescape [their creature dies] none: tokens
+Dovescape [they are stung] none: tokens
+Dovescape [they discard] none: tokens
+Dovescape [they draw] none: tokens
+Dovescape [they gain life] none: tokens
+Dovescape [they lose life] none: tokens
+Dovescape [they mill] none: tokens
+Dovescape [tokens] none: tokens
+Draining Whelk [cast] counter: says 1, was 0
+Draining Whelk [cast] none: +1/+1
+Dream Salvage [cast] none: draw
+Dungeoneer's Pack [ability 0] search: says 0, was 1; shuffle: says 0, was 1
+Dusk Urchins [it is destroyed] none: draw
+Duty Beyond Death [cast] +1/+1: says 10, was 9
+Echoing Calm [cast] dies: says 1, was 3
+Echoing Ruin [cast] dies: says 1, was 2
+Eddytrail Hawk [it attacks alone] triggered 0, should 1
+Elder Owyn Lyons [it attacks and is blocked] triggered 0, should 1
+Elder Owyn Lyons [it blocks] triggered 0, should 1
+Elder Owyn Lyons [it is destroyed] triggered 0, should 1
+Elderfang Ritualist [it attacks and is blocked] triggered 0, should 1
+Elderfang Ritualist [it blocks] triggered 0, should 1
+Elderfang Ritualist [it is destroyed] triggered 0, should 1
+Elderfang Ritualist [it is stung] triggered 0, should 1
+Embalmed Ascendant [Food, Clue, Treasure and Blood] triggered 0, should 2
+Embalmed Ascendant [I sacrifice others] triggered 0, should 1
+Embalmed Ascendant [I sacrifice] triggered 0, should 1
+Embalmed Ascendant [my colossus comes and goes] triggered 0, should 1
+Embalmed Ascendant [my creature dies] triggered 0, should 1
+Emissary Green [a round of turns] none: +1/+1
+Emissary Green [it attacks alone] none: +1/+1
+Emissary Green [it attacks and is blocked] none: +1/+1
+Encampment Keeper [ability 0] pump: says 44, was 40
+Endrek Sahr, Master Breeder [my creature] none: tokens
+Endrek Sahr, Master Breeder [my spells in their turn] none: tokens
+Endrider Spikespitter [a round of turns] triggered 0, should 1
+Enervate [cast] tap: says 1, was 0
+Eriette's Whisper [cast] pump: says 0, was 2
+Essence Bottle [ability 1] none: gain
+Essence Pulse [cast] dies: says 0, was 12
+Expel from Orazca [cast] bounce: says 1, was 0
+Explosive Getaway [cast] damage: says 84, was 80
+Eyes in the Skies [cast] tokens: says 1, was 2
+Ezuri, Claw of Progress [a round of turns] none: +1/+1
+Ezuri, Claw of Progress [it attacks alone] none: +1/+1
+Ezuri, Claw of Progress [it attacks and is blocked] none: +1/+1
+Ezuri, Claw of Progress [it blocks a flyer] none: +1/+1
+Ezuri, Claw of Progress [it blocks] none: +1/+1
+Ezuri, Claw of Progress [my spells in their turn] none: +1/+1
+Fathom Fleet Cutthroat [cast] dies: says 1, was 0
+Fear of Impostors [cast] counter: says 1, was 0
+Fell Beast of Mordor [a round of turns] none: gain, lose
+Fell Beast of Mordor [it attacks alone] none: gain, lose
+Fell Beast of Mordor [it attacks and is blocked] none: gain, lose
+Feral Deathgorger // Dusk Sight [cast face 1] shuffle: says 0, was 1
+Festering Wound [a round of turns] none: damage
+Fey Steed [it attacks alone] triggered 0, should 1
+Final Punishment [cast] none: lose
+Final-Sting Faerie [cast] dies: says 1, was 0
+Fire // Ice [cast face 1] tap: says 1, was 0
+Flame Wave [cast] damage: says 4, was 44
+Flay Essence [cast] none: gain
+Flip the Switch [cast] tap: says 0, was 4
+Forbidden Friendship [cast] tokens: says 1, was 2
+Forceful Denial [cast] draw: says 0, was 1
+Form of the Dragon [a round of turns] trouble: never settles
+Foul-Tongue Shriek [cast] none: gain, lose
+Fraying Sanity [a round of turns] none: mill
+Fraying Sanity [it blocks a flyer] none: mill
+Fraying Sanity [it blocks] none: mill
+Fraying Sanity [my spells in their turn] none: mill
+Free from Flesh [cast] pump: says 4, was 0
+Fresh Meat [cast] none: tokens
+From the Rubble [a round of turns] triggered 0, should 1
+From the Rubble [it blocks a flyer] triggered 0, should 1
+From the Rubble [it blocks] triggered 0, should 1
+From the Rubble [my spells in their turn] triggered 0, should 1
+Fully Grown [cast] pump: says 6, was 0
+Fungusaur [it attacks and is blocked] +1/+1: says 1, was 0
+Fungusaur [it blocks] +1/+1: says 1, was 0
+Furious Spinesplitter [it blocks a flyer] none: +1/+1
+Furious Spinesplitter [it blocks] none: +1/+1
+Furious Spinesplitter [my spells in their turn] none: +1/+1
+Gadrak, the Crown-Scourge [a round of turns] none: tokens
+Gadrak, the Crown-Scourge [it blocks a flyer] none: tokens
+Gadrak, the Crown-Scourge [it blocks] none: tokens
+Gadrak, the Crown-Scourge [my spells in their turn] none: tokens
+Galadhrim Ambush [cast] none: tokens
+Garza Zol, Plague Queen [it blocks] +1/+1: says 1, was 0
+Gates Ablaze [cast] none: damage
+Genesis Effect [cast] dies: says 1, was 2
+Germinate Recruits [cast] none: tokens
+Give // Take [cast face 1] none: draw
+Goblin Negotiation [cast] none: tokens
+Goliath Truck [it is crewed and attacks] triggered 0, should 1
+Grandmother Goby [Food, Clue, Treasure and Blood] none: tokens
+Grandmother Goby [I discard] none: tokens
+Grandmother Goby [I draw] none: tokens
+Grandmother Goby [I gain life] none: tokens
+Grandmother Goby [I lose life] none: tokens
+Grandmother Goby [I mill] none: tokens
+Grandmother Goby [I sacrifice others] none: tokens
+Grandmother Goby [I sacrifice] none: tokens
+Grandmother Goby [I scry and surveil] none: tokens
+Grandmother Goby [a spell from my graveyard] none: tokens
+Grandmother Goby [another grows] none: tokens
+Grandmother Goby [it grows] none: tokens
+Grandmother Goby [it is returned] none: tokens
+Grandmother Goby [it is tapped and untapped] none: tokens
+Grandmother Goby [my Aura and Equipment] none: tokens
+Grandmother Goby [my artifact] none: tokens
+Grandmother Goby [my enchantment] none: tokens
+Grandmother Goby [my graveyard] none: tokens
+Grandmother Goby [my spells in their turn] none: tokens
+Grandmother Goby [their creature dies] none: tokens
+Grandmother Goby [they are stung] none: tokens
+Grandmother Goby [they mill] none: tokens
+Grandmother Goby [tokens] none: tokens
+Grave-Shell Scarab [ability 0] draw: says 1, was 0; raise: says 0, was 1
+Greasefang, Okiba Boss [a round of turns] triggered 0, should 1
+Greasefang, Okiba Boss [it attacks alone] triggered 0, should 1
+Greasefang, Okiba Boss [it attacks and is blocked] triggered 0, should 1
+Greasefang, Okiba Boss [it blocks a flyer] triggered 0, should 1
+Greasefang, Okiba Boss [it blocks] triggered 0, should 1
+Greasefang, Okiba Boss [my spells in their turn] triggered 0, should 1
+Grindclock [ability 1] none: mill
+Groffskithur [it attacks and is blocked] triggered 0, should 1
+Gryffwing Cavalry [it attacks alone] triggered 0, should 1
+Guilty Conscience [it attacks and is blocked] none: damage
+Guilty Conscience [it blocks] none: damage
+Gul Dukat, Colonial Prefect [a round of turns] none: gain, lose
+Gul Dukat, Colonial Prefect [it blocks a flyer] none: gain, lose
+Gul Dukat, Colonial Prefect [it blocks] none: gain, lose
+Gul Dukat, Colonial Prefect [my spells in their turn] none: gain, lose
+Hearthhull, the Worldseed [I sacrifice others] triggered 0, should 1
+Heidegger, Shinra Executive [a round of turns] none: tokens
+Heidegger, Shinra Executive [it blocks a flyer] none: tokens
+Heidegger, Shinra Executive [it blocks] none: tokens
+Heidegger, Shinra Executive [my spells in their turn] none: tokens
+Heightened Reflexes [cast] pump: says 1, was 0
+Hell to Pay [cast] none: tokens
+Herald of Hadar [ability 0] tokens: says 2, was 0
+Herd Migration [cast] gain: says 3, was 0
+Hide // Seek [cast face 1] none: gain
+Hidetsugu and Kairi [it blocks] none: lose
+Hidetsugu and Kairi [it is destroyed] none: lose
+Homing Lightning [cast] damage: says 4, was 12
+Hope Estheim [it blocks a flyer] none: mill
+Hope Estheim [it blocks] none: mill
+Hope Estheim [my spells in their turn] none: mill
+Hope Tender [ability 0] untap: says 0, was 1
+Horncaller's Chant [cast] tokens: says 1, was 2
+Hornet Harasser [it attacks and is blocked] pump: says 4, was 0
+Hornet Harasser [it blocks] pump: says 4, was 0
+Hornet Harasser [it is destroyed] pump: says 4, was 0
+Hungering Hydra [it attacks and is blocked] none: +1/+1
+Hungering Hydra [it blocks] none: +1/+1
+Hush [cast] dies: says 5, was 3
+Incendiary Sabotage [cast] damage: says 63, was 60
+Incendiary [I sacrifice] none: damage
+Incendiary [it attacks and is blocked] none: damage
+Incendiary [it blocks] none: damage
+Incendiary [its host is destroyed] none: damage
+Infernal Genesis [a round of turns] none: tokens
+Infernal Genesis [it blocks a flyer] none: tokens
+Infernal Genesis [it blocks] none: tokens
+Infernal Genesis [my spells in their turn] none: tokens
+Infuse [cast] untap: says 0, was 1
+Into the Maw of Hell [cast] dies: says 1, was 2
+Iron Maiden [a round of turns] none: damage
+Item Shopkeep [it attacks alone] triggered 0, should 1
+Ivory Tower [a round of turns] none: gain
+Izzet Staticaster [ability 0] damage: says 1, was 3
+Jaws of Defeat [my colossus comes and goes] none: lose
+Jaws of Defeat [my creature] none: lose
+Jaws of Defeat [my spells in their turn] none: lose
+Jaws of Defeat [tokens] none: lose
+Joven and Chandler [Food, Clue, Treasure and Blood] none: +1/+1
+Kaervek the Merciless [I am stung] none: damage
+Kaervek the Merciless [it is destroyed] none: damage
+Kaervek the Merciless [it is exiled] none: damage
+Kaervek the Merciless [it is stung] none: damage
+Kaervek the Merciless [it is tapped and untapped] none: damage
+Kaervek the Merciless [my colossus comes and goes] none: damage
+Kaervek the Merciless [my creature dies] none: damage
+Kaervek the Merciless [their creature] none: damage
+Kaervek the Merciless [they discard] none: damage
+Kaervek the Merciless [they draw] none: damage
+Kaervek the Merciless [they gain life] none: damage
+Kaervek the Merciless [they lose life] none: damage
+Karn, Gilded Guardian [cast] none: draw
+Kazarov, Sengir Pureblood [it blocks] +1/+1: says 1, was 0
+Keeper of Secrets [a spell from my graveyard] none: damage
+Keldon Warcaller [a round of turns] triggered 0, should 1
+Keldon Warcaller [it attacks alone] triggered 0, should 1
+Keldon Warcaller [it attacks and is blocked] triggered 0, should 1
+Kemba, Kha Regent [a round of turns] none: tokens
+Khabál Ghoul [a round of turns] none: +1/+1
+Khabál Ghoul [it blocks a flyer] none: +1/+1
+Khabál Ghoul [it blocks] none: +1/+1
+Khabál Ghoul [my spells in their turn] none: +1/+1
+Kick in the Door [cast] search: says 0, was 1; shuffle: says 0, was 1
+Kithkin Spellduster [ability 0] reanimate: says 0, was 1
+Knollspine Invocation [ability 0] none: damage
+Leonardo, Cutting Edge [it attacks and is blocked] +1/+1: says 1, was 0
+Leonardo, Cutting Edge [it blocks] +1/+1: says 1, was 0
+Lightning Reaver [it blocks a flyer] none: damage
+Lightning Reaver [it blocks] none: damage
+Lightning Reaver [my spells in their turn] none: damage
+Liliana's Indignation [cast] none: lose
+Liliana's Standard Bearer [cast] none: draw
+Liliana, the Last Hope [ability 2] none: tokens
+Lord of Shatterskull Pass [a round of turns] triggered 0, should 1
+Lord of Shatterskull Pass [it attacks alone] triggered 0, should 1
+Lord of Shatterskull Pass [it attacks and is blocked] triggered 0, should 1
+Lost Legacy [cast] none: draw
+Lumberknot [it attacks and is blocked] +1/+1: says 1, was 0
+Lumberknot [it blocks] +1/+1: says 1, was 0
+Lumithread Field [static] p1's Sandbox Bear is 3/2, should be 3/3; p1's Sandbox Soldier is 1/1, should be 1/2; p1's Sandbox Drake is 2/3, should be 2/4; p1's Sandbox Giant is 5/5, should be 5/6
+Lurking Deadeye [cast] dies: says 1, was 0
+Madame Vastra [a round of turns] tokens: says 1, was 2
+Madame Vastra [it attacks alone] tokens: says 1, was 2
+Maelstrom Pulse [cast] dies: says 1, was 3
+Magma Mine [ability 1] none: damage
+Magmatic Core [a round of turns] triggered 0, should 1
+Magmatic Core [it blocks a flyer] triggered 0, should 1
+Magmatic Core [it blocks] triggered 0, should 1
+Magmatic Core [my spells in their turn] triggered 0, should 1
+Mahadi, Emporium Master [a round of turns] none: tokens
+Mahadi, Emporium Master [it blocks a flyer] none: tokens
+Mahadi, Emporium Master [it blocks] none: tokens
+Mahadi, Emporium Master [my spells in their turn] none: tokens
+Marang River Regent // Coil and Catch [cast face 1] shuffle: says 0, was 1
+Marneus Calgar [ability 0] draw: says 0, was 1
+Master Pakku [a round of turns] none: mill
+Master Pakku [it attacks alone] none: mill
+Master Pakku [it attacks and is blocked] none: mill
+Master Pakku [it is tapped and untapped] none: mill
+Maw of the Obzedat [ability 0] pump: says 22, was 20
+Mendicant Core, Guidelight [my Aura and Equipment] triggered 0, should 1
+Mendicant Core, Guidelight [my artifact] triggered 0, should 1
+Mendicant Core, Guidelight [my colossus comes and goes] triggered 0, should 1
+Merciless Enforcers [ability 0] gain: says 0, was 2
+Midnight Snack [ability 0] none: lose
+Militant Angel [cast] none: tokens
+Mirkwood Elk [a round of turns] triggered 0, should 1
+Mirkwood Elk [it attacks alone] triggered 0, should 1
+Mirkwood Elk [it attacks and is blocked] triggered 0, should 1
+Mister Gutsy [it attacks and is blocked] none: tokens
+Mister Gutsy [it blocks] none: tokens
+Mister Gutsy [it is destroyed] none: tokens
+Mister Gutsy [it is stung] none: tokens
+Mistford River Turtle [it attacks alone] triggered 0, should 1
+Mole Module [it is crewed and attacks] reanimate: says 0, was 1
+Monkey Cage [my creature] none: tokens
+Monkey Cage [my spells in their turn] none: tokens
+Monkey Cage [their creature] none: tokens
+Monkey Cage [tokens] none: tokens
+Monstrous Rage [cast] pump: says 2, was 4
+Moonshae Pixie // Pixie Dust [cast] none: draw
+Morcant's Loyalist [it attacks and is blocked] triggered 0, should 1
+Morcant's Loyalist [it blocks] triggered 0, should 1
+Morcant's Loyalist [it is destroyed] triggered 0, should 1
+Muddle, the Ever-Changing [Food, Clue, Treasure and Blood] triggered 1, should 2
+Muddle, the Ever-Changing [I scry and surveil] triggered 1, should 2
+Muddle, the Ever-Changing [a kicked spell, and one with X] triggered 1, should 2
+Muddle, the Ever-Changing [a spell from my graveyard] triggered 1, should 2
+Muddle, the Ever-Changing [my graveyard] triggered 1, should 2
+Mycoloth [a round of turns] none: tokens
+Mystic Snake [cast] counter: says 1, was 0
+Natural Reclamation [cast] draw: says 0, was 1
+Necrodominance [a spell from my graveyard] trouble: no flashback
+Necromentia [cast] none: tokens
+No Admittance [cast] tokens: says 0, was 1
+Nova Cleric [ability 0] dies: says 5, was 3
+Ob Nixilis of the Black Oath [ability 2] none: draw, gain
+Ob Nixilis's Cruelty [cast] pump: says 10, was 0
+Oboro Breezecaller [ability 0] untap: says 0, was 1
+Obsessive Pursuit [a round of turns] none: +1/+1
+Obsessive Pursuit [it attacks alone] none: +1/+1
+Obsessive Pursuit [it attacks and is blocked] none: +1/+1
+Octomancer [a round of turns] triggered 0, should 3
+Octomancer [it blocks a flyer] triggered 0, should 1
+Octomancer [it blocks] triggered 0, should 1
+Octomancer [my spells in their turn] triggered 0, should 1
+Odunos River Trawler [cast] raise: says 1, was 0
+Offering to Asha [cast] tap: says 0, was 4
+Ogre Errant [a round of turns] triggered 0, should 1
+Ogre Errant [it attacks alone] triggered 0, should 1
+Olag and Miau, New Friends [it blocks a flyer] none: lose
+Olag and Miau, New Friends [it blocks] none: lose
+Olag and Miau, New Friends [my spells in their turn] none: lose
+Orah, Skyclave Hierophant [it attacks and is blocked] triggered 0, should 1
+Orah, Skyclave Hierophant [it blocks] triggered 0, should 1
+Orah, Skyclave Hierophant [it is destroyed] triggered 0, should 1
+Orah, Skyclave Hierophant [my colossus comes and goes] triggered 0, should 1
+Otherworld Atlas [ability 1] none: draw
+Ovika, Enigma Goliath [Food, Clue, Treasure and Blood] none: tokens
+Ovika, Enigma Goliath [I discard] none: tokens
+Ovika, Enigma Goliath [I draw] none: tokens
+Ovika, Enigma Goliath [I gain life] none: tokens
+Ovika, Enigma Goliath [I lose life] none: tokens
+Ovika, Enigma Goliath [I mill] none: tokens
+Ovika, Enigma Goliath [I sacrifice others] none: tokens
+Ovika, Enigma Goliath [I sacrifice] none: tokens
+Ovika, Enigma Goliath [I scry and surveil] none: tokens
+Ovika, Enigma Goliath [a kicked spell, and one with X] none: tokens
+Ovika, Enigma Goliath [a spell from my graveyard] none: tokens
+Ovika, Enigma Goliath [another grows] none: tokens
+Ovika, Enigma Goliath [it grows] none: tokens
+Ovika, Enigma Goliath [it is returned] none: tokens
+Ovika, Enigma Goliath [it is tapped and untapped] none: tokens
+Ovika, Enigma Goliath [my Aura and Equipment] none: tokens
+Ovika, Enigma Goliath [my artifact] none: tokens
+Ovika, Enigma Goliath [my enchantment] none: tokens
+Ovika, Enigma Goliath [my graveyard] none: tokens
+Ovika, Enigma Goliath [my spells in their turn] none: tokens
+Ovika, Enigma Goliath [their creature dies] none: tokens
+Ovika, Enigma Goliath [they are stung] none: tokens
+Ovika, Enigma Goliath [they mill] none: tokens
+Ovika, Enigma Goliath [tokens] none: tokens
+Parting Thoughts [cast] none: draw, lose
+Patrician's Scorn [cast] dies: says 5, was 3
+Peace and Quiet [cast] dies: says 2, was 1
+Pegasus Courser [it attacks alone] triggered 0, should 1
+Pestilent Cauldron // Restorative Burst [ability 1] none: mill
+Phase Dolphin [it attacks alone] triggered 0, should 1
+Phyrexian Etchings [a round of turns] none: draw
+Phyrexian Etchings [it blocks a flyer] none: draw
+Phyrexian Etchings [it blocks] none: draw
+Phyrexian Etchings [it is destroyed] none: lose
+Phyrexian Etchings [my spells in their turn] none: draw
+Phyrexian Pegasus [it attacks alone] triggered 0, should 1
+Pride of the Road [a round of turns] triggered 0, should 1
+Pride of the Road [it attacks alone] triggered 0, should 1
+Pride of the Road [it attacks and is blocked] triggered 0, should 1
+Pride of the Road [it blocks a flyer] triggered 0, should 1
+Pride of the Road [it blocks] triggered 0, should 1
+Pride of the Road [my spells in their turn] triggered 0, should 1
+Priest of the Blessed Graf [a round of turns] none: tokens
+Priest of the Blessed Graf [it blocks a flyer] none: tokens
+Priest of the Blessed Graf [it blocks] none: tokens
+Priest of the Blessed Graf [my spells in their turn] none: tokens
+Priest of the Crossing [a round of turns] none: +1/+1
+Priest of the Crossing [it blocks a flyer] none: +1/+1
+Priest of the Crossing [it blocks] none: +1/+1
+Priest of the Crossing [my spells in their turn] none: +1/+1
+Private Research [I sacrifice] none: draw
+Private Research [it attacks and is blocked] none: draw
+Private Research [it blocks] none: draw
+Private Research [its host is destroyed] none: draw
+Protege's Awakening [cast] tokens: says 0, was 1
+Pyre-Sledge Arsonist [ability 0] none: damage
+Queen's Bay Paladin [a round of turns] none: lose
+Queen's Bay Paladin [it attacks alone] none: lose
+Queen's Bay Paladin [it attacks and is blocked] none: lose
+Quirion Beastcaller [it attacks and is blocked] triggered 0, should 1
+Quirion Beastcaller [it blocks] triggered 0, should 1
+Quirion Beastcaller [it is destroyed] triggered 0, should 1
+Rackling [a round of turns] none: damage
+Rackling [it blocks a flyer] none: damage
+Rackling [it blocks] none: damage
+Rackling [my spells in their turn] none: damage
+Ramos, Dragon Engine [Food, Clue, Treasure and Blood] none: +1/+1
+Ramos, Dragon Engine [I discard] none: +1/+1
+Ramos, Dragon Engine [I draw] none: +1/+1
+Ramos, Dragon Engine [I gain life] none: +1/+1
+Ramos, Dragon Engine [I lose life] none: +1/+1
+Ramos, Dragon Engine [I mill] none: +1/+1
+Ramos, Dragon Engine [I sacrifice others] none: +1/+1
+Ramos, Dragon Engine [I sacrifice] none: +1/+1
+Ramos, Dragon Engine [I scry and surveil] none: +1/+1
+Ramos, Dragon Engine [a kicked spell, and one with X] none: +1/+1
+Ramos, Dragon Engine [a spell from my graveyard] none: +1/+1
+Ramos, Dragon Engine [another grows] none: +1/+1
+Ramos, Dragon Engine [it grows] none: +1/+1
+Ramos, Dragon Engine [it is returned] none: +1/+1
+Ramos, Dragon Engine [it is tapped and untapped] none: +1/+1
+Ramos, Dragon Engine [my Aura and Equipment] none: +1/+1
+Ramos, Dragon Engine [my artifact] none: +1/+1
+Ramos, Dragon Engine [my creature] none: +1/+1
+Ramos, Dragon Engine [my enchantment] none: +1/+1
+Ramos, Dragon Engine [my graveyard] none: +1/+1
+Ramos, Dragon Engine [my spells in their turn] none: +1/+1
+Ramos, Dragon Engine [their creature dies] none: +1/+1
+Ramos, Dragon Engine [they are stung] none: +1/+1
+Ramos, Dragon Engine [they mill] none: +1/+1
+Ramos, Dragon Engine [tokens] none: +1/+1
+Ravenous Amulet [ability 1] none: lose
+Red Guardian, Super-Soldier [cast] dies: says 1, was 0
+Respite [cast] none: gain
+Revered Unicorn [it attacks and is blocked] none: gain
+Revered Unicorn [it blocks] none: gain
+Revered Unicorn [it is destroyed] none: gain
+Revered Unicorn [it is exiled] none: gain
+Revered Unicorn [it is returned] none: gain
+Rhystic Shield [cast] tap: says 0, was 2
+Ribtruss Roaster [a round of turns] none: tokens
+Ribtruss Roaster [it blocks a flyer] none: tokens
+Ribtruss Roaster [it blocks] none: tokens
+Ribtruss Roaster [my spells in their turn] none: tokens
+Riling Dawnbreaker // Signaling Roar [cast face 1] shuffle: says 0, was 1
+Ripples of Undeath [a round of turns] tap: says 0, was 1
+Risen Necroregent [a round of turns] triggered 0, should 1
+Risen Necroregent [it blocks a flyer] triggered 0, should 1
+Risen Necroregent [it blocks] triggered 0, should 1
+Risen Necroregent [my spells in their turn] triggered 0, should 1
+Rite of Passage [it attacks and is blocked] +1/+1: says 1, was 0
+Rite of Passage [it blocks] +1/+1: says 1, was 0
+Ro Laren, Double Agent [ability 0] damage: says 0, was 4
+Roc Charger [it attacks alone] triggered 0, should 1
+Rooftop Assassin [cast] dies: says 1, was 0
+Rumor Gatherer [tokens] scry: says 1, was 0
+Runeboggle [cast] tap: says 0, was 1
+Sanguinary Priest [Food, Clue, Treasure and Blood] gain: says 0, was 1
+Sanguinary Priest [I sacrifice others] gain: says 0, was 1
+Sanguinary Priest [I sacrifice] gain: says 0, was 1
+Sanguinary Priest [my colossus comes and goes] gain: says 0, was 1
+Sanguinary Priest [my creature dies] gain: says 0, was 1
+Selfless Cathar [ability 0] pump: says 22, was 20
+Shatter the Oath [cast] they lose: says 0, was 2; dies: says 1, was 2
+Showdown of the Skalds [a round of turns] +1/+1: says 1, was 0
+Siegehorn Ceratops [it attacks and is blocked] +1/+1: says 2, was 0
+Siegehorn Ceratops [it blocks] +1/+1: says 2, was 0
+Sigarda's Imprisonment [ability 0] dies: says 0, was 1
+Silvanus's Invoker [ability 0] untap: says 0, was 1
+Simulacrum [cast] none: gain
+Sleeper Agent [it blocks a flyer] triggered 1, should 0
+Sleeper Agent [it blocks] triggered 1, should 0
+Sleeper Agent [my spells in their turn] triggered 1, should 0
+Smelted Chargebug [it attacks alone] triggered 0, should 1
+Smuggler's Share [a round of turns] none: draw, tokens
+Smuggler's Share [it blocks a flyer] none: draw, tokens
+Smuggler's Share [it blocks] none: draw, tokens
+Smuggler's Share [my spells in their turn] none: draw, tokens
+Snapping Sailback [it attacks and is blocked] +1/+1: says 1, was 0
+Snapping Sailback [it blocks] +1/+1: says 1, was 0
+Sokka's Haiku [cast] untap: says 0, was 1
+Soulcatcher [it blocks a flyer] +1/+1: says 1, was 0
+Soulcatcher [it blocks] +1/+1: says 1, was 0
+Soulcatcher [it is destroyed] +1/+1: says 1, was 0
+Soulcatcher [it is stung] +1/+1: says 1, was 0
+Soulherder [it is exiled] +1/+1: says 1, was 0
+Spontaneous Combustion [cast] damage: says 63, was 60
+Spontaneous Flight [cast] pump: says 4, was 0
+Stingblade Assassin [cast] dies: says 1, was 0
+Storm World [a round of turns] none: damage
+Storm World [it blocks a flyer] none: damage
+Storm World [it blocks] none: damage
+Storm World [my spells in their turn] none: damage
+Storm, Queen of Wakanda [it attacks alone] triggered 0, should 1
+Stormshriek Feral // Flush Out [cast face 1] shuffle: says 0, was 1
+Strefan, Maurer Progenitor [it blocks a flyer] none: tokens
+Strefan, Maurer Progenitor [it blocks] none: tokens
+Strefan, Maurer Progenitor [my spells in their turn] none: tokens
+Stymied Hopes [cast] tap: says 0, was 1
+Sudden Spinnerets [cast] pump: says 4, was 0
+Sundering Growth [cast] tokens: says 0, was 1
+Sunflare Shaman [ability 0] none: damage
+Swarm of Bloodflies [it blocks a flyer] +1/+1: says 1, was 0
+Syr Faren, the Hengehammer [it attacks alone] triggered 0, should 1
+Take Heart [cast] none: gain
+Tam's Resistance [cast] tokens: says 0, was 1
+Taniwha [a round of turns] triggered 0, should 1
+Tel-Jilad Defiance [cast] pump: says 0, was 1
+Tempest of Light [cast] dies: says 5, was 3
+Test of Talents [cast] none: draw
+Teval, Arbiter of Virtue [Food, Clue, Treasure and Blood] none: lose
+Teval, Arbiter of Virtue [I discard] none: lose
+Teval, Arbiter of Virtue [I draw] none: lose
+Teval, Arbiter of Virtue [I gain life] none: lose
+Teval, Arbiter of Virtue [I lose life] none: lose
+Teval, Arbiter of Virtue [I mill] none: lose
+Teval, Arbiter of Virtue [I sacrifice others] none: lose
+Teval, Arbiter of Virtue [I sacrifice] none: lose
+Teval, Arbiter of Virtue [I scry and surveil] none: lose
+Teval, Arbiter of Virtue [a kicked spell, and one with X] none: lose
+Teval, Arbiter of Virtue [a spell from my graveyard] none: lose
+Teval, Arbiter of Virtue [another grows] none: lose
+Teval, Arbiter of Virtue [it grows] none: lose
+Teval, Arbiter of Virtue [it is returned] none: lose
+Teval, Arbiter of Virtue [it is tapped and untapped] none: lose
+Teval, Arbiter of Virtue [my Aura and Equipment] none: lose
+Teval, Arbiter of Virtue [my artifact] none: lose
+Teval, Arbiter of Virtue [my creature] none: lose
+Teval, Arbiter of Virtue [my enchantment] none: lose
+Teval, Arbiter of Virtue [my graveyard] none: lose
+Teval, Arbiter of Virtue [my spells in their turn] none: lose
+Teval, Arbiter of Virtue [their creature dies] none: lose
+Teval, Arbiter of Virtue [they are stung] none: lose
+Teval, Arbiter of Virtue [they mill] none: lose
+Teval, Arbiter of Virtue [tokens] none: lose
+Thalisse, Reverent Medium [a round of turns] none: tokens
+Thalisse, Reverent Medium [it blocks a flyer] none: tokens
+Thalisse, Reverent Medium [it blocks] none: tokens
+Thalisse, Reverent Medium [my spells in their turn] none: tokens
+The Frightful Four [I am stung] none: lose
+The Frightful Four [it is destroyed] none: lose
+The Frightful Four [it is exiled] none: lose
+The Frightful Four [it is stung] none: lose
+The Frightful Four [it is tapped and untapped] none: lose
+The Frightful Four [my colossus comes and goes] none: lose
+The Frightful Four [my creature dies] none: lose
+The Frightful Four [they discard] none: lose
+The Frightful Four [they draw] none: lose
+The Frightful Four [they gain life] none: lose
+The Frightful Four [they lose life] none: lose
+The Lord of Pain [I am stung] none: damage
+The Lord of Pain [it is destroyed] none: damage
+The Lord of Pain [it is exiled] none: damage
+The Lord of Pain [it is stung] none: damage
+The Lord of Pain [it is tapped and untapped] none: damage
+The Lord of Pain [my colossus comes and goes] none: damage
+The Lord of Pain [my creature dies] none: damage
+The Lord of Pain [my spells in their turn] none: damage
+The Lord of Pain [their creature] none: damage
+The Lord of Pain [they discard] none: damage
+The Lord of Pain [they draw] none: damage
+The Lord of Pain [they gain life] none: damage
+The Lord of Pain [they lose life] none: damage
+The One Ring [a round of turns] none: lose
+The Rack [a round of turns] none: damage
+The Rack [it blocks a flyer] none: damage
+The Rack [it blocks] none: damage
+The Rack [my spells in their turn] none: damage
+The Stone Brain [ability 0] none: draw
+The Unspeakable [a round of turns] triggered 0, should 1
+The Unspeakable [it attacks alone] triggered 0, should 1
+The Unspeakable [it attacks and is blocked] triggered 0, should 1
+Thelonite Hermit [static] p1's Sandbox Shapeshifter is 2/2, should be 3/3; p1's Sandbox Shapeshifter is 1/1, should be 2/2
+Thor, God of Thunder [Food, Clue, Treasure and Blood] none: damage
+Thor, God of Thunder [I discard] none: damage
+Thor, God of Thunder [I draw] none: damage
+Thor, God of Thunder [I gain life] none: damage
+Thor, God of Thunder [I lose life] none: damage
+Thor, God of Thunder [I mill] none: damage
+Thor, God of Thunder [I sacrifice others] none: damage
+Thor, God of Thunder [I sacrifice] none: damage
+Thor, God of Thunder [I scry and surveil] none: damage
+Thor, God of Thunder [a kicked spell, and one with X] none: damage
+Thor, God of Thunder [a spell from my graveyard] none: damage
+Thor, God of Thunder [another grows] none: damage
+Thor, God of Thunder [it grows] none: damage
+Thor, God of Thunder [it is returned] none: damage
+Thor, God of Thunder [it is tapped and untapped] none: damage
+Thor, God of Thunder [my Aura and Equipment] none: damage
+Thor, God of Thunder [my artifact] none: damage
+Thor, God of Thunder [my enchantment] none: damage
+Thor, God of Thunder [my graveyard] none: damage
+Thor, God of Thunder [my spells in their turn] none: damage
+Thor, God of Thunder [their creature dies] none: damage
+Thor, God of Thunder [they are stung] none: damage
+Thor, God of Thunder [they mill] none: damage
+Thor, God of Thunder [tokens] none: damage
+Thunder of Unity [a round of turns] gain: says 1, was 0; they lose: says 2, was 0
+Tilonalli's Skinshifter [it attacks alone] triggered 0, should 1
+Toothy, Imaginary Friend [it attacks and is blocked] none: draw
+Toothy, Imaginary Friend [it blocks] none: draw
+Toothy, Imaginary Friend [it is destroyed] none: draw
+Toothy, Imaginary Friend [it is exiled] none: draw
+Toothy, Imaginary Friend [it is returned] none: draw
+Toothy, Imaginary Friend [it is stung] none: draw
+Topple the Statue [cast] tap: says 1, was 0
+Tranquil Path [cast] dies: says 5, was 3
+Tranquility [cast] dies: says 5, was 3
+Trusted Pegasus [it attacks alone] triggered 0, should 1
+Twitching Doll [ability 0] none: tokens
+Type-03 Borg Vessel [Food, Clue, Treasure and Blood] triggered 0, should 2
+Type-03 Borg Vessel [I discard] triggered 0, should 1
+Type-03 Borg Vessel [I draw] triggered 0, should 1
+Type-03 Borg Vessel [I gain life] triggered 0, should 1
+Type-03 Borg Vessel [I lose life] triggered 0, should 1
+Type-03 Borg Vessel [I mill] triggered 0, should 1
+Type-03 Borg Vessel [I sacrifice others] triggered 0, should 1
+Type-03 Borg Vessel [I sacrifice] triggered 0, should 1
+Type-03 Borg Vessel [I scry and surveil] triggered 0, should 2
+Type-03 Borg Vessel [a kicked spell, and one with X] triggered 0, should 2
+Type-03 Borg Vessel [a spell from my graveyard] triggered 0, should 2
+Type-03 Borg Vessel [another grows] triggered 0, should 1
+Type-03 Borg Vessel [it is returned] triggered 0, should 1
+Type-03 Borg Vessel [it is tapped and untapped] triggered 0, should 1
+Type-03 Borg Vessel [my Aura and Equipment] triggered 0, should 2
+Type-03 Borg Vessel [my artifact] triggered 0, should 1
+Type-03 Borg Vessel [my colossus comes and goes] triggered 0, should 1
+Type-03 Borg Vessel [my creature] triggered 0, should 1
+Type-03 Borg Vessel [my enchantment] triggered 0, should 1
+Type-03 Borg Vessel [my graveyard] triggered 0, should 2
+Type-03 Borg Vessel [my spell of every color] triggered 0, should 1
+Type-03 Borg Vessel [my spells in their turn] triggered 0, should 2
+Type-03 Borg Vessel [their creature dies] triggered 0, should 1
+Type-03 Borg Vessel [they are stung] triggered 0, should 1
+Type-03 Borg Vessel [they mill] triggered 0, should 1
+Type-03 Borg Vessel [tokens] triggered 0, should 1
+Undead Servant [cast] none: tokens
+Unmoored Ego [cast] none: draw
+Urabrask's Anointer [cast] none: damage
+Urdnan, Dromoka Warrior [it attacks alone] triggered 0, should 1
+Vampiric Dragon [it blocks] +1/+1: says 1, was 0
+Venom, Eddie Brock [it blocks] +1/+1: says 1, was 0
+Venus, Torn Between Worlds [it attacks and is blocked] none: +1/+1
+Venus, Torn Between Worlds [it blocks] none: +1/+1
+Vial Smasher the Fierce [my spells in their turn] none: damage
+Violent Echoes [cast] tokens: says 0, was 1
+Violent Outburst [cast] draw: says 0, was 1
+Viseling [a round of turns] none: damage
+Vogar, Necropolis Tyrant [it blocks] none: draw
+Vogar, Necropolis Tyrant [it is destroyed] none: draw
+Voracious Greatshark [cast] counter: says 1, was 0
+Vraska's Finisher [cast] dies: says 1, was 0
+Wake of Destruction [cast] dies: says 1, was 5
+Wheel of Misfortune [cast] none: damage
+Wheel of Torture [a round of turns] none: damage
+Wheel of Torture [it blocks a flyer] none: damage
+Wheel of Torture [it blocks] none: damage
+Wheel of Torture [my spells in their turn] none: damage
+Whirlwind Technique [cast] exile: says 0, was 2
+Whirlwing Stormbrood // Dynamic Soar [cast face 1] shuffle: says 0, was 1
+Wick's Patrol [cast] dies: says 0, was 1
+Wild Might [cast] tap: says 0, was 2
+Wildwood Mentor [it attacks alone] triggered 0, should 1
+Willowdusk, Essence Seer [ability 0] none: +1/+1
+Windswift Slice [cast] none: tokens
+Wing It [cast] pump: says 4, was 0
+Withdraw [cast] tap: says 0, was 1
+Wojek Embermage [ability 0] damage: says 1, was 5
+Wound Reflection [a round of turns] none: lose
+Wound Reflection [it blocks a flyer] none: lose
+Wound Reflection [it blocks] none: lose
+Wound Reflection [my spells in their turn] none: lose
+Wurmcoil Engine [it is destroyed] tokens: says 1, was 2
+Wurmcoil Larva [it attacks and is blocked] tokens: says 1, was 2
+Wurmcoil Larva [it blocks] tokens: says 1, was 2
+Wurmcoil Larva [it is destroyed] tokens: says 1, was 2
+Wyleth, Soul of Steel [a round of turns] none: draw
+Wyleth, Soul of Steel [it attacks alone] none: draw
+Wyleth, Soul of Steel [it attacks and is blocked] none: draw
+Zahur, Glory's Past [I sacrifice others] triggered 0, should 1
+Zahur, Glory's Past [I sacrifice] triggered 0, should 1
+Zahur, Glory's Past [my colossus comes and goes] triggered 0, should 1
+Zahur, Glory's Past [my creature dies] triggered 0, should 1
+Zedruu the Greathearted [a round of turns] none: draw, gain
+Zellix, Sanity Flayer [ability 0] tokens: says 0, was 1
+Zenith Flare [cast] none: damage, gain
+_____-o-saurus [cast] none: +1/+1

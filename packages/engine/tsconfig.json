@@ -4,5 +4,5 @@
     "types": []
   },
   "include": ["src"],
-  "exclude": ["src/node.ts", "src/node-core.ts", "src/strict.ts"]
+  "exclude": ["src/node.ts", "src/node-core.ts", "src/checks.ts", "src/strict.ts"]
 }

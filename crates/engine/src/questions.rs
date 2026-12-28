@@ -295,7 +295,7 @@ pub fn live_candidates(g: &Game, prompts: &[TargetPrompt], picked: &[Vec<Target>
 pub fn prompt_range(pr: &TargetPrompt) -> (i32, i32) {
     (if pr.up_to { pr.min.or0() } else { pr.count }, pr.count)
 }
-fn related(g: &Game, pr: &TargetPrompt, from: &[Target], n: i32) -> Vec<Target> {
+pub(crate) fn related(g: &Game, pr: &TargetPrompt, from: &[Target], n: i32) -> Vec<Target> {
     let spec = parse(&json(pr.related.as_ref().unwrap())).unwrap();
     related_pick(&Aim::new(g, d(), None), spec.node(), from, n)
 }

@@ -34,8 +34,7 @@ jobs:
         run: cargo fmt --check && cargo clippy --profile quick --workspace --all-targets --all-features --locked -- -D warnings && cargo test --profile quick --locked
       - name: Build the rules engine for Node
         run: pnpm --filter @mtg/engine core:quick
-      # (The lab's tests search thousands of hands: they have a job of their own, below. The engine in TypeScript, which
-      # the one in Rust is held against for a while, has to pass the same tests.)
+      # (The lab's tests search thousands of hands: they have a job of their own, below.)
       - run: pnpm -r --filter '!@mtg/lab' test
       - name: The grammar's pattern count is the one on record
         # How many of the grammar's patterns serve one card alone may fall and may not rise. A change to the patterns

@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { CORE_NODES, DOABLE, DURATIONS, LASTING_EFFECTS, NODE_FIELDS } from '@mtg/schema';
+import { CORE_NODES, DOABLE, DURATIONS, LASTING_EFFECTS, NODE_FIELDS, SUBTYPES } from '@mtg/schema';
 import { describe, expect, it } from 'vitest';
 
 // The compiler and the rules engine in Rust (crates/engine) share the card language. A word of it that the engine's
@@ -31,6 +31,12 @@ describe('the card language, in the Rust engine', () => {
 
   it('has no excuse for a word it does name', () => {
     expect(Object.keys(NO_USE).filter((t) => named.has(t))).toEqual([]);
+  });
+
+  it('has the same subtypes, each of the same type (CR 205.3)', () => {
+    const text = readFileSync(new URL('subtypes.rs', dir), 'utf8');
+    const lists = [...text.matchAll(/pub const ([A-Z]+): &\[&str\] =\s*&\[([^\]]*)\]/g)].map((m) => [m[1]!.toLowerCase(), [...m[2]!.matchAll(/"([^"]+)"/g)].map((x) => x[1]!)] as const);
+    expect(Object.fromEntries(lists)).toEqual(SUBTYPES);
   });
 
   it('names every parameter the compiler can put on a node (schema NODE_FIELDS)', () => {

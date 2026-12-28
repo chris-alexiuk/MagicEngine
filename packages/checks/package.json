@@ -1,0 +1,20 @@
+{
+  "name": "@mtg/checks",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "cards": "node --import tsx src/cards.ts",
+    "games": "node --import tsx src/games.ts",
+    "second-reader": "node --import tsx src/second-reader.ts",
+    "in-response": "node --import tsx src/in-response.ts",
+    "demo": "node --import tsx src/demo-game.ts"
+  },
+  "dependencies": {
+    "@mtg/compiler": "workspace:*",
+    "@mtg/engine": "workspace:*",
+    "@mtg/schema": "workspace:*"
+  }
+}

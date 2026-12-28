@@ -10,8 +10,6 @@ apps/web/public/coverage.md
 apps/web/public/coverage.json
 # What the lab's runs come to (hours of counting; kept outside the repository).
 packages/lab/out/
-# The engine's code with a flag in every block: written by the card checks to see what each card's play runs through.
-packages/engine-ts/.impact/
 __pycache__/
 # The Rust engine's build
 crates/target/

@@ -231,12 +231,12 @@ pub fn attack_tax(g: &Game, attacks: &[AttackDecl]) -> String {
     out
 }
 /// CR 506.4: how many may attack and block; and how many may attack a player.
-struct Limits {
-    attack: usize,
-    block: usize,
-    attack_player: Vec<(Pid, usize)>,
+pub struct Limits {
+    pub attack: usize,
+    pub block: usize,
+    pub attack_player: Vec<(Pid, usize)>,
 }
-fn combat_limits(g: &Game) -> Limits {
+pub fn combat_limits(g: &Game) -> Limits {
     let mut out = Limits { attack: usize::MAX, block: usize::MAX, attack_player: vec![] };
     for (o, a) in statics_of(g, k::combat_limit).iter().filter(|(o, _)| o.zone == k::battlefield) {
         let e = a[k::effect].node();

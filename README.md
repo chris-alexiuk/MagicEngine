@@ -46,7 +46,7 @@ Card images come from Scryfall's CDN on demand and are cached by a service worke
 | `packages/rules` | Comprehensive Rules parser and the rule-citation trace |
 | `crates/engine` | Rules engine, in Rust; `crates/node` and `crates/wasm` are how Node and a browser load it |
 | `packages/engine` | The rules engine as TypeScript calls it, and its tests |
-| `packages/engine-ts` | The engine as it was before Rust, to check the new one against for a while ([the port](docs/RUST-PORT.md)), and the card checks |
+| `packages/checks` | What tries the engine out: every card played once, random games, a second reader of the cards' texts |
 | `packages/host` | One game held in one place: seats, views, questions in words, loops. What the server, the simulator and the web app play on |
 | `packages/sim` | [Simulator](packages/sim/README.md): agents at a table of four, tournament decks, a search for winning lines |
 | `packages/lab` | [Lab](packages/lab/README.md): the odds of a deck's first turns, what each card is worth to them, better lists, real tables |
@@ -55,9 +55,9 @@ Card images come from Scryfall's CDN on demand and are cached by a service worke
 
 ## Scripts
 
-`pnpm test` · `pnpm typecheck` · `pnpm build` · `pnpm rules:trace` (regenerates the rules trace) · `pnpm rules:check` · `pnpm rules:subtypes` / `pnpm rules:keywords` (regenerate the subtype lists, and the keyword and keyword-action definitions, the compiler reads from the Comprehensive Rules) · `pnpm cards:reparse` (re-runs the grammar over the built card DB and checks the compiler/engine contract) · `pnpm cards:check` (plays every card of the built card DB once in a sandbox and says what it did) · `pnpm fuzz` (random games with the built card DB)
+`pnpm test` · `pnpm typecheck` · `pnpm build` · `pnpm rules:trace` (regenerates the rules trace) · `pnpm rules:check` · `pnpm rules:subtypes` / `pnpm rules:keywords` (regenerate the subtype lists, and the keyword and keyword-action definitions, the compiler reads from the Comprehensive Rules) · `pnpm cards:reparse` (re-runs the grammar over the built card DB and checks the compiler/engine contract) · `pnpm cards:check` (plays every card of the built card DB once in a sandbox and says what it did; half a minute) · `pnpm cards:read` (reads the cards' plainest sentences once more and holds them against what happened) · `pnpm fuzz` (random games with the built card DB)
 
-The **Reference data** workflow refreshes the Comprehensive Rules and rebuilds the full card DB weekly, on demand, and whenever the parsers or the engine change. It plays the cards in the sandbox — on a push, the ones the change can have touched; every card weekly — corrects the grades by what it saw, and fails if a card left the pool or stopped working without the commit saying so. The card DB, the coverage report and the sandbox's results land on the `reports` branch.
+The **Reference data** workflow refreshes the Comprehensive Rules and rebuilds the full card DB weekly, on demand, and whenever the parsers or the engine change. It plays every card in the sandbox, corrects the grades by what it saw, and fails if a card left the pool or stopped working without the commit saying so. The card DB, the coverage report and the sandbox's results land on the `reports` branch.
 
 ## Data
 

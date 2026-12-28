@@ -17,6 +17,8 @@ pub mod bots;
 pub mod cards;
 pub mod cast;
 pub mod chars;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod checks;
 pub mod combat;
 pub mod conditions;
 pub mod copies;

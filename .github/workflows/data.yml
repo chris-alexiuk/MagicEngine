@@ -6,11 +6,8 @@ name: Reference data
 #     its coverage report and the sandbox's results to the `reports` branch (and as a build artifact)
 # Runs weekly, on demand, and whenever the parsers, the engine or the rules source change.
 #
-# A push does only what the change calls for: the card DB is compiled again only if Scryfall's data or the compiler
-# changed, and a card is played again only if its definition changed or its last play ran through code that did
-# (packages/engine-ts/scripts/lib/impact.ts). The weekly run and a run started by hand play every card, and hold the
-# last run to it: a card that would have kept its result and plays differently fails the run. So does a push whose
-# commit message has a line "Checks: full".
+# The card DB is compiled again only if Scryfall's data or the compiler changed. Every card is played on every run: that
+# takes less than a minute.
 on:
   push:
     branches: [main]
@@ -21,8 +18,9 @@ on:
       - packages/compiler/scripts/**
       - packages/compiler/instruments.json
       - packages/schema/src/**
-      - packages/engine-ts/src/**
-      - packages/engine-ts/scripts/**
+      - packages/engine/src/**
+      - packages/checks/src/**
+      - crates/engine/**
       - .github/workflows/data.yml
   schedule:
     - cron: '17 9 * * 1' # Mondays 09:17 UTC
@@ -80,6 +78,16 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # (The rules engine is written in Rust; the runner has a toolchain.)
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/target
+          key: cargo-data-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock') }}
+      - name: Build the rules engine
+        run: pnpm --filter @mtg/engine core:quick
       - name: The last run's card DB and checks, to go by and to compare with
         run: |
           mkdir -p /tmp/last
@@ -120,37 +128,45 @@ jobs:
         # published, below) if a card left the pool, if a card got a certain problem it didn't have, or if more cards
         # stopped being fully automatic than the commit message's "Regrades: N" line allows. The failure is an alarm,
         # raised once: what this run publishes is what the next run compares with.
-        #
-        # On a push, the cards the change can have touched; the rest keep the last run's result. Every card on the
-        # weekly run, on one started by hand, and for a commit that says "Checks: full" — and then a card that would
-        # have kept its result and plays differently fails the run too.
         run: |
           set -o pipefail
           allowed="$(git log -1 --format=%B | sed -n 's/^Regrades: *\([0-9][0-9]*\).*/\1/p' | head -n1)"
-          full=""
-          if [ "$GITHUB_EVENT_NAME" != push ] || git log -1 --format=%B | grep -qiE '^Checks: *full'; then full="--full"; fi
           status=0
-          pnpm cards:check --jobs "$(nproc)" $full --commit "$GITHUB_SHA" --out /tmp/checks.json.gz \
+          pnpm cards:check --commit "$GITHUB_SHA" --out /tmp/checks.json.gz \
             --baseline /tmp/last/checks.json.gz --previous-pool /tmp/last/cards.json.gz \
             --report /tmp/changes.md --save ../../apps/web/public --strict --allow-regrades "${allowed:-0}" 2>&1 | tee /tmp/checks.log || status=$?
           echo "$status" > /tmp/checks.status
           [ -f /tmp/changes.md ] && cat /tmp/changes.md >> "$GITHUB_STEP_SUMMARY"
           exit 0
-      - name: Fuzz games with random decks from the full card pool
-        # Fails on a crash, a listed move the engine refuses, or a broken invariant. A move the engine would take and
-        # never listed is reported (here and in fuzz.log) without failing: these games find such gaps by chance, old
-        # ones as a rule, and the gate before each commit (tools/dev/fuzz-all.sh) is where they fail.
-        #
-        # One process per core. A push looks for unlisted moves in fewer states; the weekly run plays twice the games
-        # and looks as often as the gate does.
+      - name: Random games with decks from the full card pool
+        # Fails on a crash, a listed move the engine refuses, a broken invariant, or a player shown what is hidden from
+        # them. A move the engine would take and never listed is reported (here and in fuzz.log) without failing: these
+        # games find such gaps by chance, old ones as a rule, and the gate before each commit (tools/dev/fuzz-all.sh) is
+        # where they fail. The weekly run plays five times as many.
         run: |
           set -o pipefail
-          games=60; probe=120
-          if [ "$GITHUB_EVENT_NAME" != push ]; then games=120; probe=40; fi
-          pnpm fuzz --as-is --jobs "$(nproc)" --games "$games" --probe "$probe" --seed "$GITHUB_RUN_NUMBER" --report-unlisted 2>&1 | tee /tmp/fuzz.log
+          games=400
+          if [ "$GITHUB_EVENT_NAME" != push ]; then games=2000; fi
+          for format in constructed commander; do
+            pnpm fuzz --games "$games" --format "$format" --seed "$GITHUB_RUN_NUMBER" --report-unlisted 2>&1 | tee -a /tmp/fuzz.log
+          done
           if grep -q "unlisted: [1-9]" /tmp/fuzz.log; then
-            echo "::warning::The fuzz games found moves the engine takes but never lists (fuzz.log on the reports branch)."
-            { echo; echo "### Moves the engine takes but never lists"; echo; echo '```'; sed -n '/unlisted: /,$p' /tmp/fuzz.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::The random games found moves the engine takes but never lists (fuzz.log on the reports branch)."
+            { echo; echo "### Moves the engine takes but never lists"; echo; echo '```'; sed -n '/unlisted: /,/games,/p' /tmp/fuzz.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: A second reader
+        # What the plainest sentences on the cards say, read again by patterns of their own and held against what happened
+        # when the card was played — and, on the weekly run, against everything that commonly happens around a permanent.
+        # A disagreement that isn't on record (packages/checks/second-reader.known.txt) is a card for a person to read: it
+        # is reported and doesn't fail the run.
+        run: |
+          set -o pipefail
+          tour=""
+          if [ "$GITHUB_EVENT_NAME" != push ]; then tour="--tour"; fi
+          for how in "" $tour; do pnpm cards:read $how 2>&1 | tee -a /tmp/second-reader.log; done
+          if grep -q "disagree, [1-9]" /tmp/second-reader.log; then
+            echo "::warning::The second reader disagrees with how some cards play (second-reader.log on the reports branch)."
+            { echo; echo "### The second reader disagrees"; echo; echo '```'; grep -vE '^> |^$' /tmp/second-reader.log | cut -c1-400 | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -176,6 +192,7 @@ jobs:
           [ -f /tmp/cards-build.log ] && tail -c 200000 /tmp/cards-build.log > /tmp/reports/build.log
           [ -f /tmp/reparse.log ] && cp /tmp/reparse.log /tmp/reports/reparse.log
           [ -f /tmp/fuzz.log ] && cp /tmp/fuzz.log /tmp/reports/fuzz.log
+          [ -f /tmp/second-reader.log ] && cp /tmp/second-reader.log /tmp/reports/second-reader.log
           [ -f /tmp/instruments.log ] && cp /tmp/instruments.log /tmp/reports/instruments.log
           # The card checks give their verdict in the last step, after this one: say it here too.
           status="${{ job.status }}"

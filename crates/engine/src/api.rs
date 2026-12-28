@@ -190,6 +190,12 @@ fn history(g: &Game, what: Atom, o: &Val) -> Answer {
         w => No(format!("the history can't be asked about {w}")),
     }
 }
+/// An action as somebody sent it: it may be of no kind there is, or an answer of none.
+fn action_of(v: &Val) -> Result<Action, String> {
+    let a = Action::read(v);
+    let answered = if let Action::Choose(c) = &a { c.answer.tag() == v[a!("answer")][k::kind].a() } else { true };
+    if a.tag() == v[k::type_].a() && answered { Ok(a) } else { Err("There is no such action.".into()) }
+}
 type Choices = (Option<Vec<Vec<Target>>>, Option<Vec<i32>>, Option<CostChoices>);
 
 impl Core {
@@ -351,6 +357,56 @@ impl Core {
                 w.close();
                 return Json(w.out);
             }
+            // Something done with every one of these cards of the pool (`checks`): `ids`, `jobs`, and what the boards are made of.
+            #[cfg(not(target_arch = "wasm32"))]
+            "check_cards" | "second_reader" | "in_response" | "tours" => {
+                use crate::checks::*;
+                let Some(pool) = self.table(a(0).n() as u32) else { return Gone };
+                let (o, jobs) = (a(1), a(1)[a!("jobs")].n_or(1) as usize);
+                let props = Props::read(o);
+                let cards: Vec<Arc<CardDef>> = o[a!("ids")].atoms().filter_map(|id| pool.get(id).cloned()).collect();
+                let texts = |l: Vec<String>| l.iter().map(|s| Atom::new(s)).collect::<Vec<Atom>>();
+                return match name {
+                    "check_cards" => {
+                        let opts = CheckOptions { max_runs: o[a!("maxRuns")].num().map(|n| n as usize), trace: o[a!("trace")].t() };
+                        out(&check_cards(&cards, &props, &opts, jobs))
+                    }
+                    "second_reader" => {
+                        let stops = o[a!("stops")].word().map(|w| regex::Regex::new(w.s())).transpose();
+                        let Ok(stops) = stops else { return No("that is no pattern for stops".into()) };
+                        let r = second_reader(&cards, &props, stops.as_ref(), jobs);
+                        out(&node! { plays: r.plays, compared: r.compared, lines: texts(r.lines), never: texts(r.never), silent: texts(r.silent) })
+                    }
+                    "in_response" => {
+                        let r = in_response(&cards, &props, Ways { other: o[a!("other")].t(), token: o[k::token].t() }, jobs);
+                        out(&node! { abilities: r.abilities, same: r.same, lines: texts(r.lines) })
+                    }
+                    _ => out(&tours(&cards, &props, jobs).into_iter().map(texts).collect::<Vec<Vec<Atom>>>()),
+                };
+            }
+            // Random games with cards of the pool, every action checked (`random_games.rs`).
+            #[cfg(not(target_arch = "wasm32"))]
+            "random_games" => {
+                use crate::checks::*;
+                let Some(pool) = self.table(a(0).n() as u32) else { return Gone };
+                let o = a(1);
+                let size = |key: &str| o[Atom::new(key)].num().map(|n| n as usize);
+                let games = Games {
+                    games: size("games").unwrap_or(40),
+                    seed: o[k::seed].n_or(1) as u32,
+                    players: size("players").unwrap_or(0),
+                    commander: o[k::commander].t(),
+                    focus: o[a!("focus")].to_atoms(),
+                    dungeons: o[a!("dungeons")].l().iter().map(|c| Arc::new(CardDef::read(c))).collect(),
+                    probe: size("probe").unwrap_or(40),
+                    views: size("views").unwrap_or(10),
+                    jobs: size("jobs").unwrap_or(1),
+                    only: size("only"),
+                    at: size("at"),
+                    log: o[a!("log")].t(),
+                };
+                return out(&random_games(&pool, &games));
+            }
             // The fastest win there is to be found from a shuffle.
             "find_line" => {
                 let Some(cards) = self.table(a(0).n() as u32) else { return Gone };
@@ -421,8 +477,8 @@ impl Core {
         let there = |i: usize| g.get(id(i));
         // What changes the game makes another of it.
         let changed = match name {
-            "apply" => Some(apply(g, &act(0))),
-            "foresee" => Some(foresee(g, &act(0))),
+            "apply" => Some(action_of(a(0)).and_then(|x| apply(g, &x))),
+            "foresee" => Some(action_of(a(0)).and_then(|x| foresee(g, &x))),
             // By hand: for tests that put a table together.
             "move" => {
                 let mut g = g.clone();

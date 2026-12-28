@@ -24,7 +24,8 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
             }
             p = next_player(a.g, p);
         }
-        let candidates = among.map(|f| a.board(f));
+        // (For cards too: "votes for an artifact card in your graveyard".)
+        let candidates = among.map(|f| a.objects(&node! { ref_: k::all, filter: f }.v()));
         if candidates.as_ref().is_some_and(Vec::is_empty) {
             ballots.clear();
         }

@@ -24,9 +24,10 @@
     "grammar:check": "pnpm --filter @mtg/compiler patterns -- --check",
     "grammar:wording": "pnpm --filter @mtg/compiler mutate -- ../../apps/web/public/cards.json.gz 600 --check",
     "grammar:update": "pnpm --filter @mtg/compiler patterns -- ../../apps/web/public/cards.json.gz --update && pnpm --filter @mtg/compiler mutate -- ../../apps/web/public/cards.json.gz 600 --update",
-    "fuzz": "pnpm --filter @mtg/engine-ts fuzz -- ../../apps/web/public/cards.json.gz",
-    "cards:check": "pnpm --filter @mtg/engine-ts sandbox -- ../../apps/web/public/cards.json.gz",
-    "demo": "pnpm --filter @mtg/engine-ts demo -- ../../apps/web/public/cards.json.gz ../../.cache/replay.json && node tools/replay/build.cjs tools/replay/template.html .cache/replay.json docs/rules/rules.json .cache/replay.html",
+    "cards:check": "pnpm --filter @mtg/checks cards -- ../../apps/web/public/cards.json.gz",
+    "cards:read": "pnpm --filter @mtg/checks second-reader -- ../../apps/web/public/cards.json.gz",
+    "fuzz": "pnpm --filter @mtg/checks games -- ../../apps/web/public/cards.json.gz",
+    "demo": "pnpm --filter @mtg/checks demo -- ../../apps/web/public/cards.json.gz ../../.cache/replay.json && node tools/replay/build.cjs tools/replay/template.html .cache/replay.json docs/rules/rules.json .cache/replay.html",
     "sim": "pnpm --silent --filter @mtg/sim build && node packages/sim/dist/sim.mjs",
     "lab": "pnpm --silent --filter @mtg/lab build && pnpm --silent --filter @mtg/lab lab"
   },

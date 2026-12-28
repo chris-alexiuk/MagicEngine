@@ -12,6 +12,7 @@
       "default": "./src/node.ts"
     },
     "./browser": "./src/browser.ts",
+    "./checks": "./src/checks.ts",
     "./magicengine.wasm": "./core/magicengine.wasm",
     "./strict": "./src/strict.ts"
   },

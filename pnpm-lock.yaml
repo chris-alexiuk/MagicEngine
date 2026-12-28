@@ -92,6 +92,18 @@ importers:
         specifier: ^8.3.5
         version: 8.3.5(@types/node@26.6.5)(esbuild@0.28.2)(tsx@4.23.15)
 
+  packages/checks:
+    dependencies:
+      '@mtg/compiler':
+        specifier: workspace:*
+        version: link:../compiler
+      '@mtg/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@mtg/schema':
+        specifier: workspace:*
+        version: link:../schema
+
   packages/compiler:
     dependencies:
       '@mtg/schema':
@@ -99,16 +111,6 @@ importers:
         version: link:../schema
 
   packages/engine:
-    dependencies:
-      '@mtg/schema':
-        specifier: workspace:*
-        version: link:../schema
-    devDependencies:
-      '@mtg/compiler':
-        specifier: workspace:*
-        version: link:../compiler
-
-  packages/engine-ts:
     dependencies:
       '@mtg/schema':
         specifier: workspace:*

@@ -18,7 +18,7 @@ git fetch origin reports && git show FETCH_HEAD:cards.json.gz > /tmp/pool.json.g
 2. **See what the compiler makes of the text.** `tools/dev/probe.sh --card POOL "Card Name"`, or
    `probe.sh "Creature — Elf" "Some rules text."` for a line you're working on.
 3. **Teach it.** Grammar in `packages/compiler/src/grammar`, node types in `packages/schema`,
-   behaviour in `packages/engine/src`. A node the engine has no handler for fails the tests.
+   behaviour in `crates/engine/src` (then `pnpm core`, which builds it for the tests). A node the engine has no handler for fails the tests.
 4. **Test with the real text.** `packages/engine/test/helpers.ts` compiles cards from Oracle text
    (`makeCard`), so a test plays the card as written.
 5. **Reparse the pool and compare.**
@@ -35,28 +35,22 @@ git fetch origin reports && git show FETCH_HEAD:cards.json.gz > /tmp/pool.json.g
    says what changed since the pool you started from:
    ```
    git show FETCH_HEAD:checks.json.gz > /tmp/checks.json.gz      # the last run's results (reports branch)
-   (cd packages/engine-ts && npx tsx scripts/sandbox.ts /tmp/new.json.gz --jobs 2 \
+   (cd packages/checks && npx tsx src/cards.ts /tmp/new.json.gz \
       --out /tmp/new-checks.json.gz --baseline /tmp/checks.json.gz --report /tmp/changes.md)
    ```
-   With a baseline that kept what each play ran through (any run of this script without `--plain` does), only
-   the cards your change can have touched are played: those whose definition changed, and those whose last play
-   ran through a block of code that isn't what it was. The output says how many and why. A change to something
-   every card runs (`matchesFilter`, the listing, `cast`) plays them all: about a quarter of an hour for the
-   whole pool on two cores. `--full` plays every card whatever the baseline says and reports any card that would
-   have kept its result and plays differently — that would be a bug in `scripts/lib/impact.ts`, which decides.
-   `--top 3000` or `--card "Name" --trace` for less.
+   Half a minute for the whole pool on two cores. `--top 3000` or `--card "Name" --trace` for less.
    Read `/tmp/changes.md`: **played differently** should be the cards you meant to change and no others; **a
    certain problem that is new** is a bug; **no longer fully automatic** needs a `Regrades: N` line in the commit
    message, or CI fails. A card you made full should show its runs doing what its text says
    (`--card "Name"` prints what each run changed). After the push, read `status.txt` and `changes.md` on the
    `reports` branch: a failed check is an alarm raised once — the next run compares with what that one published.
-7. **Fuzz.** `pool.py focus POOL /tmp/new.json.gz /tmp/focus.txt` then
-   `tools/dev/fuzz-all.sh /tmp/new.json.gz SEED /tmp/focus.txt` — the pool you just reparsed, played
-   as it is. Three runs: two-player games, four-player Commander games, and three-player Commander
+7. **Random games.** `pool.py focus POOL /tmp/new.json.gz /tmp/focus.txt` then
+   `tools/dev/fuzz-all.sh /tmp/new.json.gz SEED /tmp/focus.txt` — the pool you just reparsed. Three runs: two-player games, four-player Commander games, and three-player Commander
    games with decks built from the focus cards. Zero crashes, refused moves, invariants (a state
-   that is structurally broken, or that breaks a rule stated in `packages/engine-ts/scripts/lib/rule-checks.ts`) and
+   that is structurally broken, or that breaks a rule stated in `crates/engine/src/rule_checks.rs`) and
    unlisted moves (something the engine accepts that it didn't list); the script exits non-zero
-   otherwise, and says so if a run died without a summary. An unlisted move is either a legal move
+   otherwise. A failure says which game and step it was in: `games.ts POOL --seed S --game N --at STEP` goes back there, and
+   `--dump FILE` writes the state and the action. An unlisted move is either a legal move
    no table offers (fix the list's enumeration or its default choice) or an illegal one the engine
    takes (fix the reading); `--probe 4` looks in every fourth state instead of every fortieth when
    you want to sweep for them. CI's own games print unlisted moves in `fuzz.log` on the `reports`
@@ -67,30 +61,29 @@ git fetch origin reports && git show FETCH_HEAD:cards.json.gz > /tmp/pool.json.g
 
 **A replacement effect is a rule in the table for what it replaces**, never a line in the function that does
 the thing: a function that finds the effects of its sort applying to the happening as it stands and returns what
-each makes of it. Which of several goes first is not the rule's business (`instead.ts`: the affected player is
+each makes of it. Which of several goes first is not the rule's business (`instead.rs`: the affected player is
 asked, or the order best for them is taken).
 
 | What is about to happen | Rules | Done by |
 |---|---|---|
-| a card changes zones | `instead-moves.ts` (`elsewhere(move, zone, position, also)`) | `moveObject`, `moveTogether` |
-| a player draws | `instead-draws.ts` | `drawCard` |
-| a permanent enters | `instead-enters.ts`; a card's own: a handler in the plugin's `enterReplacements` | `onEnterBattlefield` |
-| damage is dealt | `instead-damage.ts`; which damage an ability is about: `DamageFilter`, read by `fitsDamage` | `dealDamage` |
-| a permanent is destroyed | `instead-destroy.ts` | `destroy`, `destroyTogether` |
-| tokens are created | `instead-tokens.ts` | `createTokens`, `createTokenCopies` |
-| life is gained or lost | `LIFE_RULES` in `quantities.ts` | `applyLifeGain`, `lifeLoss` |
-| an amount of counters, cards milled, copies | a `replace_quantity` static with its `op` | `replaceQuantity` |
+| a card changes zones | `move_rules` in `moves.rs` | `move_object`, `move_together` |
+| a player draws | `draw_rules` in `moves.rs` | `draw_card` |
+| a permanent enters | `own_rules` in `moves.rs` | `onEnterBattlefield` |
+| damage is dealt | `damage_rules` in `damage.rs`; which damage an ability is about: `DamageFilter`, read by `fits_damage` | `deal_damage` |
+| a permanent is destroyed | `destroy_rules` in `permanents.rs` | `destroy`, `destroy_together` |
+| tokens are created | `token_rules` in `permanents.rs` | `create_tokens`, `create_token_copies` |
+| life is gained or lost | `quantities.rs` | `gain_life`, `life_loss` |
+| an amount of counters, cards milled, copies | a `replace_quantity` static with its `op` | `replace_quantity` |
 
 What goes with a replacement — a counter, life, a token, "put that many counters" — is an `also` on the result,
 run once the happening is settled; a rule changes nothing itself. An effect its player may leave unapplied has
 `may` (the question, and what leaving it is called). An effect that moves, sacrifices or destroys several
-permanents does it through `moveTogether`, `sacrificeTogether` or `destroyTogether`, never in a loop of single
+permanents does it through `move_together`, `sacrifice_together` or `destroy_together`, never in a loop of single
 moves. Test a new rule alone and with another effect on the same thing (`test/instead.test.ts`).
 
-**A rule about when or how something may be cast or activated goes in the reading** (`castWay`,
-`castCost`, `activationWay`, `manaAbilityWay`…), never in `legal.ts`: the list only enumerates what a
-player could try and asks the reading. For a change to the list itself,
-`packages/engine-ts/scripts/difflegal.ts` compares it with another checkout's over random games.
+**A rule about when or how something may be cast or activated goes in the reading** (`cast_way`,
+`cast_cost`, `activation_way`, `mana_ability_way`…), never in `legal.rs`: the list only enumerates what a
+player could try and asks the reading.
 
 **A keyword something is to have is built by `parseKeywordList(text, b, 'granted' | 'printed')`** (grammar) or
 `keywordsOf` (a keyword line), never as a bare `{ id }`: a keyword the engine knows only by its CR definition
@@ -108,13 +101,13 @@ The shared parts to reach for first, and the one function that reads each:
 
 | It says | Part | Read by |
 |---|---|---|
-| which objects | `ObjectFilter` (`filter`, `subject`) | `matchesFilter` |
-| how many | `Amount` (`amount`) | `amountOf` |
-| when it applies | `ConditionNode`: `condition` on a static ability, `while` on a trigger ("during an opponent's turn") | `evalCondition`, `staticConditionHolds` |
-| which damage | `DamageFilter` (`damage`) | `fitsDamage` |
-| what a spell targets | `TargetsFilter` (`targets`) | `fitsTargets` |
-| what else a replacement or prevention effect does | `then`, a list of effects that ask nothing | `runThrough` |
-| the abilities of a keyword ("cycling abilities") | `keyword` | `abilityOfKeyword` |
+| which objects | `ObjectFilter` (`filter`, `subject`) | `matches_filter` |
+| how many | `Amount` (`amount`) | `amount_of` |
+| when it applies | `ConditionNode`: `condition` on a static ability, `while` on a trigger ("during an opponent's turn") | `eval_condition`, `static_condition_holds` |
+| which damage | `DamageFilter` (`damage`) | `fits_damage` |
+| what a spell targets | `TargetsFilter` (`targets`) | `fits_targets` |
+| what else a replacement or prevention effect does | `then`, a list of effects that ask nothing | `run_through` |
+| the abilities of a keyword ("cycling abilities") | `keyword` | `ability_of_keyword` |
 | where a card goes, with what counters | `to`, `position`, `counters`, as on `move` | the mover |
 
 One name for one idea: "for the first time each turn" is `firstEachTurn`, "one or more" is `batch`, combat or noncombat
@@ -153,8 +146,8 @@ no pool needed), and the data workflow runs the wording test against the file's 
 ## Checking the grades
 
 A card is fully automatic when every line was read **and** the sandbox found no certain problem playing it
-(`packages/engine-ts/scripts/lib/sandbox.ts`; after each change the data workflow plays the cards the change can
-have touched — every card weekly — and corrects the grades, `CardDef.issues`). The sandbox sees what is grossly wrong — a crash, an action offered and
+(`crates/engine/src/checks/sandbox.rs`; after each change the data workflow plays every card and corrects the grades,
+`CardDef.issues`). The sandbox sees what is grossly wrong — a crash, an action offered and
 refused, a card that can't be cast, a spell that does nothing — and, through its fingerprints, any change in
 how a card plays. It does not see a card that does something plausible and wrong; that still takes reading:
 
@@ -168,10 +161,10 @@ Two scripts read and compare without a reviewer (what they do: `docs/ARCHITECTUR
 to how something common works — triggers, zone changes, last-known information, pronouns — on a pool compiled by this checkout:
 
 ```
-cd packages/engine-ts
-npx tsx scripts/second-reader.ts /tmp/new.json.gz --jobs 2                # 5 minutes: spells, abilities, static bonuses
-npx tsx scripts/second-reader.ts /tmp/new.json.gz --jobs 2 --top 1500 --tour   # 2 minutes; every card: about 40
-npx tsx scripts/in-response.ts /tmp/new.json.gz --jobs 2 --top 2500       # every ability with its source gone; every card: about 50
+cd packages/checks
+npx tsx src/second-reader.ts /tmp/new.json.gz           # half a minute: spells, abilities, static bonuses
+npx tsx src/second-reader.ts /tmp/new.json.gz --tour    # some minutes: what triggers, how often, and what it does
+npx tsx src/in-response.ts /tmp/new.json.gz             # some minutes: every ability with its source gone
 ```
 
 What they print is a card to read, not a bug. A disagreement read and found right goes on record with `--accept`
