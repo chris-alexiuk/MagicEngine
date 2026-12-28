@@ -2688,3 +2688,57 @@ pub struct CompiledProgram {
     pub effects: Vec<Node>,
     pub manual: Flag,
 }
+
+// --- what a listed action lets its player choose (ui.rs) ---------------------------------------------------------------
+
+/// The modes a modal spell or ability offers, as they can be chosen now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModeMenu {
+    pub min: i32,
+    pub max: i32,
+    /// "You may choose the same mode more than once."
+    pub repeat: bool,
+    /// Modes that can't be chosen again ("choose one that hasn't been chosen this turn").
+    pub used: Vec<i32>,
+    /// CR 700.2i: the most pawprints the chosen modes may add up to.
+    pub budget: Option<i32>,
+    pub options: Vec<ModeOption>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModeOption {
+    pub text: Atom,
+    pub manual: bool,
+    pub cost: Option<Atom>,
+    /// Its pawprints.
+    pub weight: Option<i32>,
+    /// It can't be chosen now: there is nothing legal for one of its targets (CR 700.2a).
+    pub no_targets: Flag,
+}
+/// One thing a player decides as a cost is paid (CR 601.2h): which objects one part of it takes. `list` and `at` say where the
+/// answer goes in the action's `costs`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CostPrompt {
+    pub list: Atom,
+    pub at: i32,
+    /// How many: exactly `min` when `max` is the same.
+    pub min: i32,
+    pub max: i32,
+    pub candidates: Vec<Oid>,
+    /// What the action has for it now.
+    pub chosen: Vec<Oid>,
+    /// What happens to what is chosen: "sacrifice", "discard", "tap".
+    pub verb: Atom,
+    pub text: Atom,
+    /// A total the chosen objects must reach, with what each candidate counts for.
+    pub total: Option<CostTotal>,
+    /// May be left empty: convoke, improvise, delve and waterbend only pay mana another way.
+    pub optional: Flag,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CostTotal {
+    pub need: i32,
+    pub of: Atom,
+    pub each: Map<Oid, i32>,
+}

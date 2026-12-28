@@ -56,7 +56,12 @@ The layers (CR 613) and filters, written in Rust the way they are here and run o
 - **Stage 1 is done:** on 5,508 positions from the engine's tests, 106,689 objects' characteristics and 138,431 questions of filters, conditions and amounts have the same answers.
 - **Stage 2 is done:** 54,117 listings are the same, action for action: 40,469 positions from the tests and 13,648 from 20 games of the 20 cEDH decks.
 - **Listing is about 10 times as fast:** 0.042 ms against 0.43 ms on 1,120 positions of those games, both warmed up. That passes the mark of 8.
-- **Stages 3 and 4 are written:** turns, the stack, combat, triggers, replacements and all 194 kinds of effect. The engine's tests make 65,922 moves; the state and the events after them are the same for all but one, which had a malformed target in the test. Whole games side by side come next.
+- **Stages 3 and 4 are done:** turns, the stack, combat, triggers, replacements and all 194 kinds of effect.
+  - The engine's tests make 65,922 moves. The state and the events after them are the same for all but one, which had a malformed target in the test.
+  - 510 games of random decks from the whole card pool, two to four players: 683,318 moves, no difference.
+- **Stage 5, the views, questions and bots, is written:** what each seat sees, the prompts for modes, targets and costs, and what a seat makes of its own view are the same at 5,903 points of 24 games.
+- **Whole games come out the same:** 184 games of the 20 cEDH decks, 384,398 actions, played from the first shuffle by each engine on its own, bots included, are the same action for action. (`src/bin/sim.rs`)
+- **A bot's game is 8.5 times as fast, before any tuning:** 24 games of the 20 cEDH decks take one processor 5.8 s instead of 49.9.
 
 To check again: record with `MTG_RECORD`, run with both engines, compare (`src/bin/applies.rs`, `src/bin/listings.rs`, `src/bin/check.rs`).
 

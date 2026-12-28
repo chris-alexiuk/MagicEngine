@@ -279,6 +279,18 @@ fn main() {
                         let _ = writeln!(js, "                {} => s.{} = Js::read(v),", konst(&c), f.name);
                     }
                     let _ = writeln!(js, "                _ => {{}}\n            }}\n        }}\n        s\n    }}\n    fn write(&self, w: &mut Writer) {{\n        w.open();");
+                    if n == "GameState" {
+                        // (A view is written as the state it is, but for some of its parts.)
+                        let _ = writeln!(js, "        self.write_parts(w, &[]);\n        w.close();\n    }}\n}}");
+                        let _ = writeln!(js, "impl GameState {{\n    /// Its fields, without these.\n    pub(crate) fn write_parts(&self, w: &mut Writer, but: &[&str]) {{");
+                        for f in &fields {
+                            let mut one = String::new();
+                            write_fields(&mut one, std::slice::from_ref(f), "self.", "            ");
+                            let _ = writeln!(js, "        if !but.contains(&\"{}\") {{\n{one}        }}", camel(&f.name));
+                        }
+                        let _ = writeln!(js, "    }}\n}}");
+                        continue;
+                    }
                     write_fields(&mut js, &fields, "self.", "        ");
                     let _ = writeln!(js, "        w.close();\n    }}\n}}");
                 }

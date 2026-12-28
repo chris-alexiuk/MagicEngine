@@ -11,6 +11,7 @@ name = "magicengine"
 path = "src/lib.rs"
 
 [dependencies]
+regex = { version = "1.13.2", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
 
 [profile.release]
 lto = "thin"
