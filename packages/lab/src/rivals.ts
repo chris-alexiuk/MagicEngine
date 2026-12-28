@@ -68,7 +68,7 @@ export function withField(prepared: Prepared, survey: FieldSurvey): Prepared {
 }
 
 /** An attempt that the others didn't stop. `alone`: cards of mine (bits) each of which would by itself; `any`: that are some use; `need`: how many of those it takes; `storm`: three spells were cast. */
-export interface Raid { alone: number; any: number; need: number; storm: boolean; /** Whose, and what: for the report. */ play: string; /** Nothing is lost yet if this isn't stopped: it only lets one `then`, of the same number, happen. */ slow?: number; then?: number }
+export interface Raid { alone: number; any: number; need: number; storm: boolean; /** What, and whose: for the report. */ play: string; who?: string; /** Nothing is lost yet if this isn't stopped: it only lets one `then`, of the same number, happen. */ slow?: number; then?: number }
 /** By the turn of mine it comes after (0: before my first). */
 export type Script = Raid[][];
 
@@ -315,13 +315,15 @@ export interface RaidsAsked { samples: number; hold: number; /** How often someb
 
 const CHEAP = ["An Offer You Can't Refuse", 'Dispel', 'Divert', 'Flusterstorm', 'Mental Misstep', 'Pyroblast', 'Red Elemental Blast', 'Redirect Lightning', 'Spell Pierce', 'Stubborn Denial', 'Swan Song', 'Miscast', 'Guttural Response'];
 /** Games of three such opponents from one seat of mine, up to my last turn. `ours`: my cards that could stop something, by number. */
-export function raids(pod: Pod, seat: number, mates: ReadonlyMap<string, Seatmate>, prepared: Prepared, book: Plays, ours: readonly string[], q: RaidsAsked): { scripts: Script[]; tries: Tries } {
+export function raids(pod: Pod, seat: number, mates: ReadonlyMap<string, Seatmate>, prepared: Prepared, book: Plays, ours: readonly string[], q: RaidsAsked): { scripts: Script[]; tries: Tries; /** Who sat at the table of each script, in the order of their seats. */ tables: string[][] } {
+  const tables: string[][] = [];
   const wants = new Set(Object.values(prepared.answers).flatMap((a) => Object.keys(a))), rnd = dice(`${q.seed} ${pod.name} ${seat} raids`), rnd2 = dice(`${q.seed} ${pod.name} ${seat} later`), slowly = q.asgood ? undefined : book.later, { hushes } = book;
   const known = new Set(Object.values(prepared.answers).flatMap((a) => Object.values(a).flat())), step = prepared.answers.Reanimate?.['Mental Misstep'] ?? prepared.answers.Curiosity?.['Mental Misstep'] ?? [];
   const tries: Tries = { tried: new Array<number>(TURNS).fill(0), through: new Array<number>(TURNS).fill(0), plays: {}, ones: 0, storms: 0, stops: {}, guarded: 0, later: [0, 0] };
   const scripts = Array.from({ length: q.samples }, (): Script => {
     const script: Script = Array.from({ length: TURNS }, () => []);
     const at = [0, 1, 2, 3].filter((s) => s !== seat).map((s, k) => ({ s, r: new Rival(mates.get(weighted(rnd, pod.from[k]!).name)!, book, wants, rnd, q.hold) }));
+    tables.push(at.map((x) => x.r.mate.field.name));
     const cards: { r: Rival; id: number; guards: () => string[] }[] = [];
     let ids = 0;
     /** What of mine would stop an attempt that got through these answers with these guards. */
@@ -349,7 +351,7 @@ export function raids(pod: Pod, seat: number, mates: ReadonlyMap<string, Seatmat
       for (const c of cards.filter((x) => x.r === r)) {
         const names = c.guards(), answers = at.filter((x) => x.r !== r).flatMap(({ r: o }) => answersOf(o.position(), slowly!.key, true, prepared).filter(() => rnd2() < q.will).map((x) => (x.spell ? x.beaten : [])));
         if (!held(answers, names, hushes)) continue;
-        script[round]!.push({ ...mine(slowly!.key, answers, names, () => false, true, slowly!.key), then: c.id });
+        script[round]!.push({ ...mine(slowly!.key, answers, names, () => false, true, slowly!.key), then: c.id, who: r.mate.field.name });
         cards.splice(cards.indexOf(c), 1);
       }
       const a = r.turn(turn);
@@ -371,7 +373,7 @@ export function raids(pod: Pod, seat: number, mates: ReadonlyMap<string, Seatmat
         if (answers.length) tries.guarded++;
         const cast = a.spells + answers.length, late = Boolean(chain) || cast >= 3 || Boolean(q.trap);
         if (late) tries.storms++;
-        const t = mine(key, answers, names, pays, late, name, a);
+        const t: Raid = { ...mine(key, answers, names, pays, late, name, a), who: r.mate.field.name };
         ours.forEach((c, i) => { if (t.alone >>> i & 1) tries.stops[c] = (tries.stops[c] ?? 0) + 1; });
         if (slowly && a.cast.some((c) => slowly.waits[c.name])) {
           const l = r.later(a, guards.slice(0, answers.length), slowly, known);
@@ -386,7 +388,7 @@ export function raids(pod: Pod, seat: number, mates: ReadonlyMap<string, Seatmat
     return script;
   });
   const n = q.samples;
-  return { scripts, tries: { ...tries, tried: tries.tried.map((x) => x / n), through: tries.through.map((x) => x / n) } };
+  return { scripts, tables, tries: { ...tries, tried: tries.tried.map((x) => x / n), through: tries.through.map((x) => x / n) } };
 }
 
 /** For the field file's decks and for a study's own list. */

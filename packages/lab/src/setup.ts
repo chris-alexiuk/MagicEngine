@@ -27,7 +27,7 @@ export class Setup {
   private readonly draws = new Map<string, Fed>();
   private share?: Record<string, Record<string, number>>;
   private known?: { book: Plays; prepared: Prepared; stops: Map<string, { id: number; ways: number }> };
-  private readonly raced = new Map<string, { scripts: Script[]; tries: Tries }>();
+  private readonly raced = new Map<string, ReturnType<typeof raids>>();
 
   /** `without`: a card that answers nothing here, for how much it matters that it does. */
   constructor(private readonly dir: string, private readonly name: string, private readonly fieldFile: string, readonly find: (n: string) => CardDef | undefined, readonly samples = 1500, readonly hold = 0.5, without?: string) {
@@ -101,7 +101,7 @@ export class Setup {
     return (this.known = { book, prepared, stops });
   }
   /** The games of a pod in which the others go for it too, from one seat. */
-  race(pod: string, seat: number, q: RaceAsked = {}): { scripts: Script[]; tries: Tries } {
+  race(pod: string, seat: number, q: RaceAsked = {}): ReturnType<typeof raids> {
     const { will = 1, samples = 4000, trap, waits } = q, key = `${pod} ${seat} ${will} ${samples} ${trap} ${waits === null}`, known = this.raced.get(key);
     if (known) return known;
     const { book, prepared, stops } = this.rivals, r = this.stored(`race ${key}`, () => raids(this.pods.find((p) => p.name === pod)!, seat, this.mates, prepared, book, [...stops.keys()], { samples, hold: this.hold, will, seed: this.study.name, ...(trap ? { trap } : {}), ...(waits === null ? { asgood: true as const } : {}) }));
