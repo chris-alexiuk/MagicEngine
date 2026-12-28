@@ -1,0 +1,319 @@
+/**
+ * MagicEngine rules engine.
+ *
+ *   - Pure and deterministic: no DOM, no clock, no Math.random. Same seed and same actions give the same game, in the browser
+ *     or on the server.
+ *   - createGame() sets up; apply(state, action) is the only way state changes. It returns the new state plus the events it
+ *     produced.
+ *   - When a player must decide, state.pending says who and what.
+ *   - The rules are carried out in Rust (crates/engine), where they are cited as "CR x.y"; this is how TypeScript calls it.
+ */
+import type { ActivatedAbility, CardDef, Color, FaceDef, KeywordInstance, ManaSpend, ObjectFilter, TargetSpec } from '@mtg/schema';
+import type { ManaCost } from '../src/mana.js';
+import type { Action, AttackTarget, ChoiceAnswer, CostChoices, GameEvent, GameObject, GameState, ObjectId, PlayerId, Target, TargetPrompt, TargetRef, ZoneName } from '../src/types.js';
+import { act, ask, become, create, keptFor } from './core.js';
+
+export { setStrict, useCore, type Core } from './core.js';
+export { cloneState, freezeCards } from '../src/clone.js';
+export { learnCreatureTypes } from '../src/creature-types.js';
+export { emptyPool, parseManaCost, payFromPool, type ManaCost } from '../src/mana.js';
+export * from './history.js';
+export * from '../src/types.js';
+
+export type Result = { ok: true; state: GameState; events: GameEvent[] } | { ok: false; error: string };
+
+export interface PlayerSetup {
+  id: PlayerId;
+  name: string;
+  deck: string[];
+  commanders?: string[];
+  stickers?: string[];
+  passes?: 'untargeted' | 'always';
+}
+export interface NewGameOptions {
+  players: PlayerSetup[];
+  cards: Record<string, CardDef>;
+  format?: 'commander' | 'constructed';
+  seed: number | string;
+  firstPlayer?: PlayerId;
+}
+
+export const createGame = ({ cards, ...options }: NewGameOptions): { state: GameState; events: GameEvent[] } => create<GameEvent>(cards, options);
+export const apply = (g: GameState, a: Action): Result => act<GameEvent>('apply', g, a);
+/** What an action would come to, with nothing asked on the way (which of several replacement effects applies first). */
+export const foresee = (g: GameState, a: Action): Result => act<GameEvent>('foresee', g, a);
+/** Changes this very state. Null: refused, and nothing has changed. */
+export function applyInPlace(g: GameState, a: Action): GameEvent[] | null {
+  const r = apply(g, a);
+  if (!r.ok) return null;
+  become(g, r.state);
+  return r.events;
+}
+
+export const legalActions = (g: GameState, player: PlayerId): Action[] => ask('legal_actions', g, player);
+
+// --- what objects are ------------------------------------------------------------------------------------------------------
+
+export interface Characteristics {
+  name: string;
+  types: string[];
+  subtypes: string[];
+  supertypes: string[];
+  colors: Color[];
+  keywords: KeywordInstance[];
+  power: number;
+  toughness: number;
+  /** Restrictions and requirements from continuous effects ("can't block"). */
+  rules: Set<string>;
+  combat: unknown[];
+  /** Whether it has a power and toughness at all (creatures, Vehicles…). */
+  hasPT: boolean;
+  /** CR 208.4b: power and toughness after layers 7a–7b only. */
+  basePower?: number;
+  baseToughness?: number;
+}
+const characteristics = new WeakMap<GameState, { of: number; by: Map<ObjectId, Characteristics> }>();
+export function chars(g: GameState, o: GameObject): Characteristics {
+  const of = keptFor(g);
+  let k = characteristics.get(g);
+  if (k?.of !== of) characteristics.set(g, (k = { of, by: new Map() }));
+  let c = k.by.get(o.id);
+  if (!c) {
+    const all = ask<Record<ObjectId, Omit<Characteristics, 'rules'> & { rules: string[] }>>('chars', g, o.id, o.zone === 'battlefield');
+    for (const [id, x] of Object.entries(all)) k.by.set(id, { ...x, rules: new Set(x.rules) });
+    c = k.by.get(o.id);
+    if (!c) throw new Error(`no such object ${o.id}`);
+  }
+  return c;
+}
+/** (Kept for those who worked out much about one state at once: the engine now keeps what it has worked out by itself.) */
+export const withStableChars = <T>(_g: GameState, fn: () => T): T => fn();
+export const withCharsCache = <T>(fn: () => T): T => fn();
+export const hasType = (g: GameState, o: GameObject, type: string): boolean => chars(g, o).types.includes(type);
+export const hasKeyword = (g: GameState, o: GameObject, id: string): boolean => chars(g, o).keywords.some((k) => k.id === id);
+export const hasRule = (g: GameState, o: GameObject, rule: string): boolean => chars(g, o).rules.has(rule);
+export const power = (g: GameState, o: GameObject): number => chars(g, o).power;
+export const toughness = (g: GameState, o: GameObject): number => chars(g, o).toughness;
+export const hasProtectionFrom = (g: GameState, o: GameObject, source: GameObject): boolean => ask('protected_from', g, o.id, source.id);
+export const protectionQualities = (g: GameState, o: GameObject): string[] => ask('protections', g, o.id);
+export const manaAbilities = (g: GameState, o: GameObject): ActivatedAbility[] => ask('mana_abilities', g, o.id);
+export const activatedAbilities = (g: GameState, o: GameObject): ActivatedAbility[] => ask('activated_abilities', g, o.id);
+export const faceOf = (g: GameState, o: GameObject): FaceDef => ask('face', g, o.id);
+export const nameOf = (g: GameState, o: GameObject): string => ask('name', g, o.id);
+export const manaValueOf = (g: GameState, o: GameObject): number => ask('mana_value', g, o.id);
+export interface FilterContext {
+  controller: PlayerId;
+  source?: GameObject | null;
+  anyZone?: boolean;
+  lastController?: PlayerId;
+  lookBack?: boolean;
+}
+export const matchesFilter = (g: GameState, o: GameObject, f: ObjectFilter, ctx: FilterContext): boolean => ask('matches', g, o.id, f, { ...ctx, source: ctx.source?.id });
+
+// --- what an action asks for --------------------------------------------------------------------------------------------------
+
+type Choosing = Extract<Action, { type: 'cast' | 'activate' }>;
+type Paying = Extract<Action, { type: 'cast' | 'activate' | 'activate_mana' }>;
+/** The modes a modal spell or ability offers, as they can be chosen now. */
+export interface ModeMenu {
+  min: number;
+  max: number;
+  /** "You may choose the same mode more than once." */
+  repeat: boolean;
+  /** Modes that can't be chosen again ("choose one that hasn't been chosen this turn"). */
+  used: number[];
+  /** CR 700.2i: the most pawprints the chosen modes may add up to. */
+  budget?: number;
+  /** `noTargets`: the mode can't be chosen now — there is nothing legal for one of its targets (CR 700.2a). */
+  options: { text: string; manual: boolean; cost?: string; weight?: number; noTargets?: true }[];
+}
+/** One thing a player decides as a cost is paid (CR 601.2h): which objects one part of it takes. */
+export interface CostPrompt {
+  list: 'sacrifice' | 'discard' | 'exile' | 'crew' | 'returned' | 'reveal' | 'blighted' | 'processed' | 'convoke' | 'improvise' | 'delve' | 'waterbend';
+  at: number;
+  min: number;
+  max: number;
+  candidates: ObjectId[];
+  chosen: ObjectId[];
+  verb: string;
+  text: string;
+  total?: { need: number; of: 'power' | 'mana value'; each: Record<ObjectId, number> };
+  optional?: true;
+}
+export const choiceModes = (g: GameState, a: Choosing): ModeMenu | null => ask('choice_modes', g, a);
+export const choicePrompts = (g: GameState, a: Choosing, modes: number[] | undefined = a.modes): TargetPrompt[] => ask('choice_prompts', g, a, modes);
+export const costPrompts = (g: GameState, a: Paying): CostPrompt[] => ask('cost_prompts', g, a);
+/** Whether a cost prompt leaves the player anything to decide: more candidates than it takes, or a number that is theirs to pick. */
+export const costPromptOpen = (p: CostPrompt): boolean => p.min !== p.max || p.candidates.length > p.min;
+/** The action with these answers to its cost prompts (one list of objects per prompt, in the prompts' order). */
+export function withCostAnswers<T extends Paying>(a: T, prompts: readonly CostPrompt[], answers: readonly (readonly ObjectId[])[]): T {
+  const costs: CostChoices = { ...(a.costs ?? {}) };
+  for (const list of new Set(prompts.map((p) => p.list))) {
+    const all = prompts.flatMap((p, i) => (p.list === list ? [...(answers[i] ?? [])] : []));
+    if (all.length) costs[list] = all;
+    else delete costs[list];
+  }
+  return { ...a, costs };
+}
+export const defaultCastChoice = (g: GameState, player: PlayerId, id: ObjectId): { targets?: Target[][]; modes?: number[] } | null => ask('default_cast', g, player, id);
+export const defaultChoiceAtX = (g: GameState, a: Choosing, x: number): { targets?: Target[][]; modes?: number[]; costs?: CostChoices } | null => ask('default_at_x', g, a, x);
+export const whyNotActivated = (g: GameState, player: PlayerId, object: ObjectId, ability: number): string | null => ask('why_not_activated', g, player, object, ability);
+
+// --- targets (CR 115) ------------------------------------------------------------------------------------------------------------
+
+let byAbility = false;
+/** Whose targets are asked about in there: an ability's (CR 115.1), else a spell's. */
+export function targetingAs<T>(ability: boolean, fn: () => T): T {
+  const before = byAbility;
+  byAbility = ability;
+  try {
+    return fn();
+  } finally {
+    byAbility = before;
+  }
+}
+const how = () => ({ ability: byAbility });
+export const targetCandidates = (g: GameState, controller: PlayerId, spec: TargetSpec, source: GameObject | null): Target[] => ask('target_candidates', g, controller, spec, source?.id, null, how());
+export const targetPrompts = (g: GameState, controller: PlayerId, specs: TargetSpec[], source: GameObject | null, x = 0): TargetPrompt[] => ask('target_prompts', g, controller, specs, source?.id, x, how());
+export const canChooseTargets = (g: GameState, controller: PlayerId, specs: TargetSpec[], source: GameObject | null, x = 0): boolean => ask('can_choose_targets', g, controller, specs, source?.id, x, how());
+export const defaultTargets = (g: GameState, controller: PlayerId, specs: TargetSpec[], source: GameObject | null, x = 0): Target[][] | null => ask('default_targets', g, controller, specs, source?.id, x, how());
+export const isLegalTarget = (g: GameState, controller: PlayerId, spec: TargetSpec, t: TargetRef | Target, source: GameObject | null): boolean => ask('is_legal_target', g, controller, spec, source?.id, null, how(), t);
+/** The first of these targets that may be chosen together (`related`: "with different controllers", "that share a creature type"). */
+export const relatedPick = (g: GameState, related: NonNullable<TargetPrompt['related']>, candidates: readonly Target[], n: number): Target[] => ask('related_pick', g, related, candidates, n);
+
+// --- combat (CR 508, 509) ----------------------------------------------------------------------------------------------------------
+
+type Attack = { attacker: ObjectId; target: AttackTarget };
+export const attackTargets = (g: GameState): AttackTarget[] => ask('attack_targets', g);
+export const attackRestriction = (g: GameState, o: GameObject, target: AttackTarget): string | null => ask('attack_restriction', g, o.id, target);
+export const attackTax = (g: GameState, attacks: readonly Attack[]): string => ask('attack_tax', g, attacks);
+export const mustAttack = (g: GameState, o: GameObject): boolean => ask('must_attack', g, o.id);
+export const fewestAttackers = (g: GameState): Attack[] => ask('fewest_attackers', g);
+export const defendingPlayers = (g: GameState): PlayerId[] => ask('defending_players', g);
+/** Why this creature can't block that one, if it can't. */
+export const blockProblem = (g: GameState, blocker: GameObject, attacker: GameObject): string | null => ask('block_problem', g, blocker.id, attacker.id);
+export const blockDeclarationProblem = (g: GameState, player: PlayerId, blocks: { blocker: ObjectId; attacker: ObjectId }[]): string | null => ask('blocks_problem', g, player, blocks);
+
+// --- mana ------------------------------------------------------------------------------------------------------------------------------
+
+export interface PlannedActivation {
+  object: ObjectId;
+  ability: number;
+  choice?: number | string;
+  bonus?: (number | string)[];
+  costs?: CostChoices;
+}
+/** Which permanents to tap to pay for this, or null if it can't be paid. */
+export const planAutoTap = (g: GameState, player: PlayerId, cost: ManaCost, x = 0, exclude: readonly ObjectId[] = []): PlannedActivation[] | null => ask('plan_auto_tap', g, player, cost, x, exclude);
+export const manaMade = (g: GameState, player: PlayerId, id: ObjectId, index: number): { amount: number; now: boolean } => ask('mana_made', g, player, id, index);
+export const maxHandSize = (g: GameState, player: PlayerId): number => ask<number | null>('max_hand_size', g, player) ?? Infinity;
+export const anyColorChoices = (g: GameState, player: PlayerId, identity = false, effect?: object, source?: GameObject | null): Color[] => ask('any_color', g, player, identity, effect, source?.id);
+export type { ManaSpend };
+
+// --- what a player sees ------------------------------------------------------------------------------------------------------------------
+
+/** Who makes this player's decisions now: another player for the turn they control them, else the player (CR 723.5). */
+export function decidesFor(g: Pick<GameState, 'controlled' | 'players'>, player: PlayerId): PlayerId {
+  const c = g.controlled;
+  return c && c.player === player && !g.players[c.by]?.lost ? c.by : player;
+}
+export interface PlayerView extends Omit<GameState, 'objects' | 'zones' | 'cards' | 'pending' | 'rng'> {
+  viewer: PlayerId | null;
+  objects: Record<ObjectId, GameObject>;
+  cards: Record<string, CardDef>;
+  zones: {
+    library: Record<PlayerId, number>;
+    hand: Record<PlayerId, ObjectId[] | number>;
+    graveyard: Record<PlayerId, ObjectId[]>;
+    battlefield: ObjectId[];
+    exile: ObjectId[];
+    command: ObjectId[];
+  };
+  /** Cards of a library the viewer sees where they are, from the top: revealed, or looked at (scry). */
+  tops?: Record<PlayerId, ObjectId[]>;
+  /** The viewer's own pending choice in full; someone else's only as who and what kind. */
+  pending: NonNullable<GameState['pending']> | { kind: NonNullable<GameState['pending']>['kind']; player: PlayerId; hidden: true } | null;
+}
+/** Gives a copy of a part of the game, known by a name of its own, that what happens next doesn't change. */
+export type Keep = <T extends object>(name: string, part: T) => T;
+
+const everywhere = new Map<string, CardDef>();
+const cardOf = (g: GameState, key: string): CardDef => {
+  let c = g.cards[key] ?? everywhere.get(key);
+  if (!c) everywhere.set(key, (c = ask<CardDef>('card', null, key)));
+  return c;
+};
+/** `keep`: for whoever makes many views of one game, to use the copies of the parts that are as they were. */
+export function viewFor(g: GameState, viewer: PlayerId | null, keep?: Keep): PlayerView {
+  const { cardKeys, ...v } = ask<PlayerView & { cardKeys: string[] }>('view', g, viewer);
+  v.cards = Object.fromEntries(cardKeys.map((k) => [k, cardOf(g, k)]));
+  if (keep) {
+    const own = new Set(['viewer', 'objects', 'cards', 'zones', 'tops', 'pending', 'config', 'turnLog', 'lastTurnLog', 'resolving']);
+    const parts = v as unknown as Record<string, unknown>;
+    for (const [k, x] of Object.entries(parts)) if (!own.has(k) && typeof x === 'object' && x !== null) parts[k] = keep(k, x);
+    for (const [id, o] of Object.entries(v.objects)) v.objects[id] = keep(id, o);
+    v.zones.graveyard = keep('graveyard', v.zones.graveyard);
+  }
+  return v;
+}
+/** Choices everyone sees made. (The others — which cards are kept on top, put on the bottom — only that they were.) */
+export type SeenAction = Action | { type: 'choose'; player: PlayerId; hidden: ChoiceAnswer['kind'] };
+export function actionFor(action: Action, viewer: PlayerId | null, after?: GameState): SeenAction {
+  if (action.player === viewer || action.type !== 'choose') return action;
+  const seen = after ? ask<Action | null>('seen_action', after, action, viewer) : OPEN.has(action.answer.kind) ? action : null;
+  return seen ? action : { type: 'choose', player: action.player, hidden: action.answer.kind };
+}
+const OPEN: ReadonlySet<ChoiceAnswer['kind']> = new Set<ChoiceAnswer['kind']>(['mulligan', 'opening_battlefield', 'keep_tapped', 'untap_limit', 'legend_rule', 'commander_zone', 'manual_resolution', 'declare_attackers', 'declare_blockers', 'assign_combat_damage', 'trigger_targets', 'copy_targets', 'may', 'choose_option', 'pay', 'sacrifice', 'proliferate']);
+/** The events of an action as one player saw them. `after`: the game once the action was applied. */
+export const eventsFor = (after: GameState, events: readonly GameEvent[], viewer: PlayerId | null): GameEvent[] => ask('events_for', after, events, viewer);
+
+/** The card key of a card the viewer can't see. */
+export const UNKNOWN_CARD = '?';
+/** The view as a game state again, each card the viewer can't see an unknown one: for a client to ask the engine about. */
+export function stateFromView(v: PlayerView): GameState {
+  const { viewer: _v, tops, objects: shownObjects, zones, cards, pending, ...rest } = v;
+  const objects: Record<ObjectId, GameObject> = { ...shownObjects };
+  const unknown = (owner: PlayerId, zone: 'hand' | 'library', i: number): ObjectId => {
+    const id = `?${zone}:${owner}:${i}`;
+    objects[id] = { id, card: UNKNOWN_CARD, owner, controller: owner, zone, zcc: 0, face: 0, tapped: false, sick: false, damage: 0, counters: {}, timestamp: 0 };
+    return id;
+  };
+  const library: Record<PlayerId, ObjectId[]> = {};
+  const hand: Record<PlayerId, ObjectId[]> = {};
+  for (const p of v.order) {
+    const held = zones.hand[p] ?? 0;
+    hand[p] = typeof held === 'number' ? Array.from({ length: held }, (_, i) => unknown(p, 'hand', i)) : [...held];
+    // What is seen of a library: cards on top, where they are; others (a search, cards looked at) somewhere under them.
+    const top = tops?.[p] ?? [];
+    const others = Object.values(shownObjects).filter((o) => o.zone === 'library' && o.owner === p && !top.includes(o.id)).map((o) => o.id);
+    const n = Math.max(0, (zones.library[p] ?? 0) - top.length - others.length);
+    library[p] = [...top, ...others, ...Array.from({ length: n }, (_, i) => unknown(p, 'library', i))];
+  }
+  return {
+    ...rest,
+    cards: { ...cards, [UNKNOWN_CARD]: cardOf({ cards } as GameState, UNKNOWN_CARD) },
+    objects,
+    zones: { library, hand, graveyard: zones.graveyard, battlefield: zones.battlefield, exile: zones.exile, command: zones.command },
+    pending: pending && 'hidden' in pending ? { kind: pending.kind, player: pending.player } : pending,
+    rng: 0,
+  } as GameState;
+}
+
+// --- by hand, for tests ----------------------------------------------------------------------------------------------------------------
+
+export function moveObject(g: GameState, id: ObjectId, to: ZoneName, events: GameEvent[], opts: object = {}): void {
+  const r = act<GameEvent>('move', g, id, to, opts);
+  if (!r.ok) throw new Error(r.error);
+  become(g, r.state);
+  events.push(...r.events);
+}
+/** A new object for a card, straight into a zone, whatever the rules say of it. */
+export function createObject(g: GameState, card: string, owner: PlayerId, zone: Exclude<ZoneName, 'stack'>): GameObject {
+  const id = `o${g.nextId++}`;
+  const here = zone === 'battlefield';
+  const o: GameObject = { id, card, owner, controller: owner, zone, zcc: 0, face: 0, tapped: false, sick: here, damage: 0, counters: {}, timestamp: ++g.clock, ...(here ? { baseController: owner } : {}) };
+  g.objects[id] = o;
+  const z = g.zones[zone];
+  (Array.isArray(z) ? z : (z[owner] ??= [])).push(id);
+  return o;
+}

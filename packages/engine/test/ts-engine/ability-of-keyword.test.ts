@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { abilityOfKeyword } from '../src/characteristics.js';
+import { abilityOfKeyword } from '../../src/characteristics.js';
 
 /**
  * "Equip abilities", "a cycling ability", "ninjutsu abilities": which activated abilities a keyword names — one reading

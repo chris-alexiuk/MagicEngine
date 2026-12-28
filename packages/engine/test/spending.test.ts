@@ -74,7 +74,7 @@ describe('CR 106.6: mana that can be spent only on certain things', () => {
     expect(() => act(g, { type: 'cast', player: 'alice', object: bear })).toThrow(/mana/);
     g = settle(act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Fireball Lite', 'hand') }));
     expect(g.players.alice!.life).toBe(23);
-    expect(g.players.alice!.restricted).toEqual([]);
+    expect(g.players.alice!.restricted ?? []).toEqual([]);
     g = act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Prism Lite', 'hand') });
     g = act(act(g, { type: 'pass', player: 'alice' }), { type: 'pass', player: 'bob' });
     g = act(act(g, { type: 'pass', player: 'alice' }), { type: 'pass', player: 'bob' });

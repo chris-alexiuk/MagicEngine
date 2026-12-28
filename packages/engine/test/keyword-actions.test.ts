@@ -123,7 +123,7 @@ describe('CR 610.3: exile until ~ leaves the battlefield', () => {
     expect(g.objects[theirs]!.zone).toBe('exile');
     g = act(g, { type: 'manual', player: 'alice', op: { kind: 'move', object: light, to: 'graveyard' } });
     expect(g.objects[theirs]).toMatchObject({ zone: 'battlefield', controller: 'bob' });
-    expect(g.exiledUntil).toEqual([]);
+    expect(g.exiledUntil ?? []).toEqual([]);
   });
 
   it('CR 610.3a: if it leaves before the ability resolves, nothing is exiled', () => {

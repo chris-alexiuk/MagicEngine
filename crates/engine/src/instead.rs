@@ -278,3 +278,124 @@ pub fn in_force<'a>(g: &'a Game, tag: Atom) -> impl Iterator<Item = (&'a GameObj
         .filter(|(s, a)| static_condition_holds(g, a[k::effect].node(), s))
         .map(move |(s, a)| (*s, a[k::effect].node(), a[k::text].a(), ability_key(g, &format!("{tag}:"), s, a)))
 }
+
+#[cfg(test)]
+mod tests {
+    //! The path itself, with rules made up for the purpose: cards that use it are in packages/engine/test/instead.test.ts.
+    use super::*;
+    use std::cell::RefCell;
+
+    /// A card on its way to a zone, and what has been done to that.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Going(&'static str, Vec<&'static str>);
+    impl Happens for Going {
+        fn outcome(&self) -> String {
+            format!("{} {}", self.0, self.1.join(" "))
+        }
+    }
+    /// Name, the zone it applies to, the zone it makes of it, a mark it leaves, and which kind it is.
+    type Rule = (&'static str, &'static str, &'static str, &'static str, Option<First>);
+    fn rule(key: &'static str, when: &'static str, to: &'static str) -> Rule {
+        (key, when, to, "", None)
+    }
+    fn run_twice(rules: &[Rule], answers: Option<&[&str]>, times: usize) -> R<Vec<Going>> {
+        let orders = answers.map(|x| RefCell::new(Orders::new(x.iter().map(|w| Atom::new(w)).collect())));
+        let g = Game { orders, ..Game::default() };
+        let that_apply = |h: &Going| {
+            let on = rules.iter().filter(|r| r.1 == h.0).map(|&(key, _, to, mark, first)| Replacement {
+                first,
+                ..Replacement::new(Atom::new(key), key, move |h: &Going| Going(to, [&h.1[..], if mark.is_empty() { &[] } else { std::slice::from_ref(&mark) }].concat()))
+            });
+            on.collect::<Vec<_>>()
+        };
+        let about = || ("Which first?".to_string(), Atom::new("Bear"));
+        (0..times).map(|_| replaced(&g, Going("graveyard", vec![]), &that_apply, Choice::By { player: Pid::default(), about: &about, no_worse: None }, &mut vec![])).collect()
+    }
+    fn run(rules: &[Rule], answers: &[&str]) -> Going {
+        run_twice(rules, Some(answers), 1).unwrap().remove(0)
+    }
+    fn asked(rules: &[Rule], answers: &[&str]) -> Vec<String> {
+        match run_twice(rules, Some(answers), 1) {
+            Err(Stop::Order(o)) => o.options.iter().map(|x| x.0.s().to_string()).collect(),
+            _ => vec![],
+        }
+    }
+
+    #[test]
+    fn nothing_applies() {
+        assert_eq!(run(&[rule("a", "hand", "exile")], &[]), Going("graveyard", vec![]));
+    }
+    /// CR 614.5: though it would apply to what it made of it.
+    #[test]
+    fn each_applies_once() {
+        assert_eq!(run(&[("a", "graveyard", "graveyard", "A", None)], &[]), Going("graveyard", vec!["A"]));
+    }
+    /// CR 616.1f: an effect on what it became applies, one on what it was no longer does.
+    #[test]
+    fn looked_at_afresh() {
+        let rules = [rule("exile", "graveyard", "exile"), rule("from exile", "exile", "hand"), rule("late", "graveyard", "library")];
+        assert_eq!(run_twice(&rules, None, 1).unwrap()[0].0, "hand");
+    }
+    #[test]
+    fn the_same_in_any_order_is_not_asked() {
+        assert_eq!(run(&[rule("a", "graveyard", "exile"), rule("b", "graveyard", "exile")], &[]).0, "exile");
+    }
+    /// CR 616.1: the affected player is asked, and gets what they chose.
+    #[test]
+    fn asked_when_it_matters() {
+        let rules = [rule("a", "graveyard", "exile"), ("b", "graveyard", "exile", "token", None), rule("c", "graveyard", "library")];
+        assert_eq!(asked(&rules, &[]), ["a", "b", "c"]);
+        assert_eq!(run(&rules, &["a"]), Going("exile", vec![]));
+        assert_eq!(run(&rules, &["b"]), Going("exile", vec!["token"]));
+        assert_eq!(run(&rules, &["c"]), Going("library", vec![]));
+    }
+    #[test]
+    fn a_second_question() {
+        let rules = [("a", "graveyard", "exile", "A", None), ("b", "graveyard", "exile", "B", None), ("c", "exile", "hand", "C", None), ("d", "exile", "library", "D", None)];
+        assert_eq!(asked(&rules, &[]), ["a", "b"]);
+        assert_eq!(asked(&rules, &["b"]), ["c", "d"]);
+        assert_eq!(run(&rules, &["b", "d"]), Going("library", vec!["B", "D"]));
+    }
+    #[test]
+    fn a_look_ahead_asks_nobody() {
+        assert_eq!(run_twice(&[rule("a", "graveyard", "exile"), rule("b", "graveyard", "library")], None, 1).unwrap()[0].0, "exile");
+    }
+    /// CR 616.1a–d: a self-replacement effect first, then control, then copying.
+    #[test]
+    fn some_kinds_go_first() {
+        let rules = [rule("other", "graveyard", "library"), ("copy", "graveyard", "hand", "", Some(First::Copy)), ("self", "graveyard", "exile", "", Some(First::Itself))];
+        assert_eq!(run(&rules, &[]).0, "exile");
+        assert_eq!(run(&rules[..2], &[]).0, "hand");
+    }
+    #[test]
+    fn the_same_choice_again_is_answered_the_same() {
+        let both = run_twice(&[rule("a", "graveyard", "exile"), rule("b", "graveyard", "library")], Some(&["b"]), 2).unwrap();
+        assert!(both.iter().all(|x| x.0 == "library"));
+    }
+    /// The game went on in between: the answer, and those after it, are dropped.
+    #[test]
+    fn an_answer_that_fits_no_option() {
+        assert_eq!(asked(&[rule("a", "graveyard", "exile"), rule("b", "graveyard", "library")], &["gone", "b"]), ["a", "b"]);
+    }
+
+    /// CR 702.29f, 702.49d: typecycling abilities are cycling abilities, and commander ninjutsu is ninjutsu.
+    #[test]
+    fn the_abilities_of_a_keyword() {
+        let is = |text: &str, keyword: &str| ability_of_keyword(Atom::new(text), Atom::new(keyword));
+        for (text, keyword) in [
+            ("Equip {2}", "equip"),
+            ("Equip—Pay 2 life.", "equip"),
+            ("Exhaust — {3}: Draw a card.", "exhaust"),
+            ("Cycling {2}", "cycling"),
+            ("Swampcycling {2}", "cycling"),
+            ("Basic landcycling {1}{G}", "cycling"),
+            ("Ninjutsu {1}{U}", "ninjutsu"),
+            ("Commander ninjutsu {U}{B}", "ninjutsu"),
+        ] {
+            assert!(is(text, keyword), "{text}");
+        }
+        for (text, keyword) in [("{T}: Add {G}.", "equip"), ("Equipped creature gets +1/+1.", "equip"), ("Ninjutsu {1}{U}", "cycling"), ("", "equip")] {
+            assert!(!is(text, keyword), "{text}");
+        }
+    }
+}

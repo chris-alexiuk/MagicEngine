@@ -1,0 +1,17 @@
+[package]
+name = "magicengine-node"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The rules engine as a Node addon."
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+magicengine = { path = "../engine" }
+napi = { version = "3", default-features = false, features = ["napi6"] }
+napi-derive = "3"
+
+[build-dependencies]
+napi-build = "2"

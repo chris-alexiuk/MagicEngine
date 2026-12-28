@@ -8,6 +8,8 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "dev": "pnpm --filter @mtg/web dev",
+    "core": "pnpm --filter @mtg/engine core",
+    "core:wasm": "pnpm --filter @mtg/engine core:wasm",
     "cards:fixture": "pnpm --filter @mtg/compiler compile -- --input packages/compiler/test/fixtures/scryfall-sample.json --out apps/web/public",
     "cards:build": "pnpm --filter @mtg/compiler compile -- --download --out apps/web/public",
     "rules:parse": "pnpm --filter @mtg/rules cli parse docs/rules/MagicCompRules.txt docs/rules/rules.json",

@@ -1,0 +1,41 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { CORE_NODES, NODE_FIELDS } from '@mtg/schema';
+import { describe, expect, it } from 'vitest';
+
+// The compiler and the rules engine in Rust (crates/engine) share the card language. A word of it that the engine's
+// source never names is one it can't be reading: a card that uses it would do less than it says.
+
+const dir = new URL('../../../../crates/engine/src/', import.meta.url);
+const files = readdirSync(dir).filter((f) => f.endsWith('.rs'));
+const source = files.map((f) => readFileSync(new URL(f, dir), 'utf8').replace(/^\s*\/\/.*$/gm, '')).join('\n');
+/** `k::name` (with an underscore after a word of Rust's own), `a!("any text")`, or the name of a field. */
+const named = new Set([...source.matchAll(/k::(?:r#)?([A-Za-z0-9_]+)/g)].flatMap((m) => [m[1]!, m[1]!.replace(/_$/, '')]).concat([...source.matchAll(/"([^"\n]+)"/g)].map((m) => m[1]!)));
+
+/** Words the engine has no use for, and why. */
+const NO_USE: Record<string, string> = {
+  deck_rule: 'how a deck is built, not how it plays',
+  friends_forever: 'which two cards may be commanders together: the deck check',
+  choose_a_background: 'the same',
+  doctor_s_companion: 'the same',
+  partner_with: 'the same (its search is a triggered ability of its own)',
+  dungeon_entry: 'a line on a dungeon card, whose rooms the compiler gives with where they lead',
+  devoid: 'the card’s colors are printed data, and come without any',
+  assist: 'another player may help pay: never required',
+};
+
+describe('the card language, in the Rust engine', () => {
+  it.each(['effects', 'statics', 'triggers', 'costs', 'conditions', 'amounts', 'keywords'] as const)('names every one of the %s the compiler can emit', (kind) => {
+    expect(CORE_NODES[kind].length).toBeGreaterThan(5);
+    expect((CORE_NODES[kind] as readonly string[]).filter((t) => !named.has(t) && !NO_USE[t])).toEqual([]);
+  });
+
+  it('has no excuse for a word it does name', () => {
+    expect(Object.keys(NO_USE).filter((t) => named.has(t))).toEqual([]);
+  });
+
+  it('names every parameter the compiler can put on a node (schema NODE_FIELDS)', () => {
+    const names = [...new Set(Object.values(NODE_FIELDS).flat())];
+    expect(names.length).toBeGreaterThan(400);
+    expect(names.filter((name) => !named.has(name))).toEqual([]);
+  });
+});

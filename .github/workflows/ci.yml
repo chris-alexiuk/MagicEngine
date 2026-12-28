@@ -22,18 +22,20 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/server/target
-            crates/engine/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('apps/server/Cargo.lock', 'crates/engine/Cargo.lock') }}
+            crates/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('apps/server/Cargo.lock', 'crates/Cargo.lock') }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - name: The server's Rust is formatted and has no warnings
         working-directory: apps/server
         run: rustc --version && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
       - name: The rules engine's Rust is formatted and has no warnings
-        working-directory: crates/engine
-        run: cargo fmt --check && cargo clippy --profile quick --all-targets --all-features --locked -- -D warnings
+        working-directory: crates
+        run: cargo fmt --check && cargo clippy --profile quick --workspace --all-targets --all-features --locked -- -D warnings && cargo test --profile quick --locked
       # (The lab's tests search thousands of hands: they have a job of their own, below.)
       - run: pnpm -r --filter '!@mtg/lab' test
+      - name: The same engine tests, against the engine in Rust
+        run: pnpm --filter @mtg/engine core:quick && pnpm --filter @mtg/engine test:rust
       - name: The grammar's pattern count is the one on record
         # How many of the grammar's patterns serve one card alone may fall and may not rise. A change to the patterns
         # comes with packages/compiler/instruments.json written again (`pnpm grammar:update`, on the full card pool),
@@ -57,3 +59,29 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @mtg/lab test
+
+  # The rules engine for the browser: built here, tested in Node, and kept for whoever builds the web app without Rust's
+  # WebAssembly target.
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/target
+          key: cargo-wasm-${{ runner.os }}-${{ hashFiles('crates/Cargo.lock') }}
+      - run: pnpm install --frozen-lockfile
+      - run: rustup target add wasm32-unknown-unknown && pnpm core:wasm && gzip -k9 packages/engine/core/magicengine.wasm && ls -l packages/engine/core
+      - run: pnpm --filter @mtg/engine test:rust test/casting.test.ts test/combat.test.ts test/layers.test.ts test/triggers.test.ts test/instead.test.ts test/staples-160.test.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magicengine-wasm
+          path: packages/engine/core/magicengine.wasm

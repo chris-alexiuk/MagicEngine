@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { applyInPlace, cloneState, legalActions } from '../src/index.js';
-import { chars, charsChanged, withStableChars } from '../src/characteristics.js';
-import { give, makeCard, start, toStep } from './helpers.js';
+import { applyInPlace, cloneState, legalActions } from '../../src/index.js';
+import { chars, charsChanged, withStableChars } from '../../src/characteristics.js';
+import { give, makeCard, start, toStep } from '../helpers.js';
 
 // Code that only reads the state (listing the legal actions, checking state-based actions) asks for the same
 // permanents' characteristics many times over. Inside withStableChars() each object's are worked out once.

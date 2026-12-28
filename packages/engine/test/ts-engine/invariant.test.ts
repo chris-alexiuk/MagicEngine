@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { CORE_NODES, NODE_FIELDS } from '@mtg/schema';
 import { describe, expect, it } from 'vitest';
-import { CONDITION_TYPES } from '../src/conditions.js';
-import { COST_TYPES } from '../src/payment.js';
-import { AMOUNT_KINDS } from '../src/resolve.js';
-import { hasEffectHandler, hasStaticHandler, hasTriggerMatcher } from '../src/index.js';
+import { CONDITION_TYPES } from '../../src/conditions.js';
+import { COST_TYPES } from '../../src/payment.js';
+import { AMOUNT_KINDS } from '../../src/resolve.js';
+import { hasEffectHandler, hasStaticHandler, hasTriggerMatcher } from '../../src/index.js';
 
 describe('the compiler/engine contract', () => {
   it('has a handler for every node tag the compiler can emit', () => {
@@ -19,7 +19,7 @@ describe('the compiler/engine contract', () => {
   it('gives an object no keyword of its own making that it would not apply', () => {
     // A keyword instance the engine builds itself ("gains haste", a suspected creature's menace, a bestowed Aura's
     // "enchant creature") has no compiled definition with it: it must be one the engine applies by its id.
-    const dir = new URL('../src/', import.meta.url);
+    const dir = new URL('../../src/', import.meta.url);
     const made: string[] = [];
     for (const f of readdirSync(dir).filter((name) => name.endsWith('.ts'))) {
       const source = readFileSync(new URL(f, dir), 'utf8');
@@ -31,7 +31,7 @@ describe('the compiler/engine contract', () => {
 
   it('knows every parameter the compiler can put on a node (schema NODE_FIELDS)', () => {
     // A parameter the engine's source never names is one it can't be reading: the card would do less than it says.
-    const dir = new URL('../src/', import.meta.url);
+    const dir = new URL('../../src/', import.meta.url);
     const source = readdirSync(dir)
       .filter((f) => f.endsWith('.ts'))
       .map((f) => readFileSync(new URL(f, dir), 'utf8'))

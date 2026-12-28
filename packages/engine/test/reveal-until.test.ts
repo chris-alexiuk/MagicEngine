@@ -84,7 +84,7 @@ describe('reveal until, exile instead, kept mana', () => {
     expect(g.players.alice!.restricted).toMatchObject([{ color: 'G', keep: 'end_of_turn' }]);
     // It still pays for things.
     g = settle(act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Bear', 'hand') }));
-    expect(g.players.alice!.restricted).toEqual([]);
+    expect(g.players.alice!.restricted ?? []).toEqual([]);
     g.objects[k]!.tapped = false;
     g = act(g, { type: 'activate_mana', player: 'alice', object: k, ability: 0 });
     g = toStep(g, 'upkeep', 'bob');

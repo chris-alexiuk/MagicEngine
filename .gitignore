@@ -14,4 +14,6 @@ packages/lab/out/
 packages/engine/.impact/
 __pycache__/
 # The Rust engine's build
-crates/*/target/
+crates/target/
+# … and what TypeScript loads of it (packages/engine/scripts/core.sh)
+packages/engine/core/

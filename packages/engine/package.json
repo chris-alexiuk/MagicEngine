@@ -11,6 +11,10 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run --no-isolate",
+    "test:rust": "vitest run --config vitest.rust.config.ts --no-isolate",
+    "core": "sh scripts/core.sh node",
+    "core:quick": "sh scripts/core.sh node quick",
+    "core:wasm": "sh scripts/core.sh wasm",
     "demo": "tsx scripts/demo-game.ts",
     "fuzz": "tsx scripts/fuzz.ts",
     "sandbox": "tsx scripts/sandbox.ts"

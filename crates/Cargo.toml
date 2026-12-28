@@ -1,0 +1,35 @@
+# The rules engine (docs/RUST-PORT.md): the engine itself, and the ways into it from Node and from a browser.
+[workspace]
+members = ["engine", "node", "wasm"]
+default-members = ["engine"]
+resolver = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+debug = "line-tables-only"
+
+# To try things out: ready much sooner, and nearly as fast.
+[profile.quick]
+inherits = "release"
+opt-level = 2
+debug = false
+lto = false
+codegen-units = 16
+incremental = true
+
+# For the browser: small.
+[profile.wasm]
+inherits = "release"
+debug = false
+strip = true
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.build-override]
+opt-level = 1
