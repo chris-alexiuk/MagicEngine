@@ -871,7 +871,12 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
                 }
             }
         } else if !helpers.is_empty() {
-            let h = helper_choices(g, player, o, &helpers, &cost);
+            let pays = |h: &CostChoices| {
+                let mut left = cost.clone();
+                let busy = [&costs.crew[..], &h.convoke, &h.improvise].concat();
+                help_with(g, player, o, &helpers, &mut left, h).is_ok() && plan_mana_only(g, player, &left, x, &busy, purpose, a.whether).is_some()
+            };
+            let h = helper_choices(g, player, o, &helpers, &cost, &pays);
             for (to, from) in [(&mut costs.convoke, h.convoke), (&mut costs.improvise, h.improvise), (&mut costs.delve, h.delve)] {
                 if !from.is_empty() {
                     *to = from;

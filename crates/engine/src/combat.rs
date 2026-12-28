@@ -640,8 +640,49 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
             return Some(format!("{} must block if able.", name_of(g, b)));
         }
     }
+    // CR 509.1c: as many requirements as can be met together. An attacker that must be blocked may go unblocked if blocking it
+    // would leave another requirement unmet.
+    struct Blocks<'a> {
+        potential: &'a [&'a GameObject],
+        able: &'a dyn Fn(&GameObject, &GameObject) -> bool,
+        /// What it blocks, and whether it could block another besides.
+        blocking: &'a dyn Fn(&GameObject) -> (Option<&'a GameObject>, bool),
+        /// Blocks what it has to.
+        bound: &'a dyn Fn(&GameObject) -> bool,
+        /// Has to be blocked, and would no longer be with one blocker fewer.
+        needed: &'a dyn Fn(&GameObject) -> bool,
+    }
+    impl Blocks<'_> {
+        /// Whether this creature can turn to another attacker, someone else taking its place if need be.
+        fn free(&self, b: &GameObject, tried: &mut Vec<Oid>) -> bool {
+            let (Some(now), false) = (self.blocking)(b) else { return true };
+            !(self.bound)(b) && (!(self.needed)(now) || self.other(now, tried))
+        }
+        fn other(&self, a: &GameObject, tried: &mut Vec<Oid>) -> bool {
+            self.potential.iter().any(|b| {
+                let new = !tried.contains(&b.id) && (self.blocking)(b).0.is_none_or(|x| x.id != a.id) && (self.able)(b, a);
+                if new {
+                    tried.push(b.id);
+                }
+                new && self.free(b, tried)
+            })
+        }
+    }
+    let spare = |b: &GameObject| used.iter().find(|u| u.0 == b.id).is_none_or(|u| (u.1.len() as i32) <= chars(g, b).combat.iter().map(|r| r[k::extraBlocks].n()).sum::<i32>());
+    let bound = |b: &GameObject| {
+        let now = blocking(b);
+        lured(now) || b.must_block.iter().any(|m| m.turn == g.turn && m.attacker.is_some_and(|r| now == Some(r.id)))
+    };
+    let blocks = Blocks {
+        potential: &potential,
+        able: &able,
+        blocking: &|b| (blocking(b).and_then(|id| g.get(id)), spare(b)),
+        bound: &bound,
+        needed: &|a| requires(a, k::one) && count(a.id) <= blocker_limits(g, a).0,
+    };
     for a in attackers.iter().filter(|a| requires(a, k::one) && reachable(a) && count(a.id) == 0) {
-        if potential.iter().any(|b| able(b, a) && !lured(blocking(b))) {
+        let mut tried = vec![];
+        if (0..blocker_limits(g, a).0).all(|_| blocks.other(a, &mut tried)) {
             return Some(format!("{} must be blocked if able.", name_of(g, a)));
         }
     }

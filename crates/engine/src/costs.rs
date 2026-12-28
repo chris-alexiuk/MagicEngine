@@ -187,10 +187,26 @@ pub fn pay_helpers(g: &mut Game, choices: &CostChoices, ev: &mut Events) -> R {
     }
     Ok(())
 }
-/// What a player who doesn't care would help with.
-pub fn helper_choices(g: &Game, player: Pid, spell: &GameObject, keywords: &[Atom], cost: &ManaCost) -> CostChoices {
+/// What a player who doesn't care would help with: all there is, or what leaves enough mana for the rest (`pays`).
+pub fn helper_choices(g: &Game, player: Pid, spell: &GameObject, keywords: &[Atom], cost: &ManaCost, pays: &dyn Fn(&CostChoices) -> bool) -> CostChoices {
+    let all = helpers_but(g, player, spell, keywords, cost, &[]);
+    if (all.convoke.is_empty() && all.improvise.is_empty()) || pays(&all) {
+        return all;
+    }
+    // Tapped to help, a Black Lotus pays for {1}: what makes mana is spared, the most of it longest.
+    let makes = |o: &GameObject| {
+        let one = |e: &Node| e[k::options].l().iter().filter_map(|x| mana_option(x, Some(o))).map(|m| m.len() as i32).max().unwrap_or(0).max(e[k::amount].n_or(1));
+        mana_abilities(g, o).iter().flat_map(|ab| ab[k::effects].nodes()).filter(|e| e.tag == k::add_mana).map(one).max()
+    };
+    let mut sources: Vec<(i32, Oid)> =
+        g.board().filter(|o| o.controller == player && !o.tapped && (is_creature(g, o) || has_type(g, o, k::Artifact))).filter_map(|o| Some((makes(o)?, o.id))).collect();
+    sources.sort_by_key(|(n, _)| *n);
+    let spared: Vec<Oid> = sources.into_iter().map(|x| x.1).collect();
+    (0..spared.len()).map(|n| helpers_but(g, player, spell, keywords, cost, &spared[n..])).find(|c| pays(c)).unwrap_or(all)
+}
+fn helpers_but(g: &Game, player: Pid, spell: &GameObject, keywords: &[Atom], cost: &ManaCost, spared: &[Oid]) -> CostChoices {
     let mut out = CostChoices::default();
-    let untapped = || g.board().filter(|o| o.controller == player && !o.tapped);
+    let untapped = || g.board().filter(|o| o.controller == player && !o.tapped && !spared.contains(&o.id));
     let mut generic = cost.generic;
     let mut specific = cost.specific;
     if keywords.contains(&k::convoke) {

@@ -1,3 +1,4 @@
+import type { CardDef } from '@mtg/schema';
 import { describe, expect, it } from 'vitest';
 import type { GameState } from '../src/index.js';
 import { act, give, illegal, makeCard, passRound, start, toStep } from './helpers.js';
@@ -15,8 +16,8 @@ const CARDS = [
   make('Big Bear', 'Creature — Bear', '', '3'),
 ];
 
-function attackWith(names: string[], blockers: string[]): { g: GameState; attackers: string[]; blockers: string[] } {
-  let g = toStep(start({ extra: CARDS }), 'main1');
+function attackWith(names: string[], blockers: string[], more: CardDef[] = []): { g: GameState; attackers: string[]; blockers: string[] } {
+  let g = toStep(start({ extra: [...CARDS, ...more] }), 'main1');
   const attackers = names.map((n) => give(g, 'alice', n, 'battlefield'));
   const bs = blockers.map((n) => give(g, 'bob', n, 'battlefield'));
   g = passRound(toStep(g, 'beginning_of_combat'));
@@ -57,6 +58,23 @@ describe('blocking restrictions (CR 509.1b)', () => {
 });
 
 describe('blocking requirements (CR 509.1c)', () => {
+  it('two that must be blocked and one blocker: either will do', () => {
+    const { g, attackers: [one, two, bears], blockers: [b] } = attackWith(['Taunting Elf', 'Taunting Elf', 'Grizzly Bears'], ['Grizzly Bears']);
+    act(g, block(g, [[b!, one!]]));
+    act(g, block(g, [[b!, two!]]));
+    expect(illegal(g, block(g, [[b!, bears!]]))).toMatch(/must be blocked/);
+    expect(illegal(g, block(g, []))).toMatch(/must be blocked/);
+  });
+
+  it('two that must be blocked and two blockers: both are, if one can take the other’s place', () => {
+    // Only the big one can block the Raider that must be blocked; the other can block the Elf.
+    const taunting = make('Bold Raider', 'Creature — Human Rogue', "This creature must be blocked if able.\nThis creature can't be blocked by creatures with power 2 or less.");
+    const { g, attackers: [raider, elf], blockers: [big, small] } = attackWith(['Bold Raider', 'Taunting Elf'], ['Big Bear', 'Grizzly Bears'], [taunting]);
+    expect(illegal(g, block(g, [[big!, elf!]]))).toMatch(/must be blocked/);
+    expect(illegal(g, block(g, [[big!, elf!], [small!, elf!]]))).toMatch(/must be blocked/);
+    act(g, block(g, [[big!, raider!], [small!, elf!]]));
+  });
+
   it('“must be blocked if able”: someone has to block it', () => {
     const { g, attackers: [elf, bears], blockers: [b] } = attackWith(['Taunting Elf', 'Grizzly Bears'], ['Grizzly Bears']);
     expect(illegal(g, block(g, []))).toMatch(/must be blocked/);

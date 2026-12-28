@@ -159,7 +159,15 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
         .as_ref()
         .map(|r| Box::new(Resolution { entry: r.entry.clone(), effects: r.effects.clone(), index: r.index, targets: r.targets.clone(), lki: r.lki.clone(), ..d() }));
     let z = &g.zones;
+    // A delayed ability remembers what its spell found (Summoner's Pact), also a card this player has no way to follow.
+    let mut delayed = g.delayed.clone();
+    for info in delayed.iter_mut().filter_map(|t| t.info.as_mut()) {
+        let followed = |r: &ObjectRef| objects.get(r.id).is_some() || g.get(r.id).is_none_or(|o| ![k::hand, k::library].contains(&o.zone));
+        info.created.retain(followed);
+        info.moved_onto.retain(followed);
+    }
     let s = GameState {
+        delayed,
         objects,
         zones: Zones { library: d(), hand: d(), graveyard: z.graveyard.clone(), battlefield: z.battlefield.clone(), exile: z.exile.clone(), command: z.command.clone() },
         resolving,

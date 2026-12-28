@@ -1819,6 +1819,10 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
         then.push(node! { type_: k::shuffle, who: you(), asPlayer: owner });
         return Ok(Done::Expand(then));
     }
+    // CR 701.23e.
+    if e[k::reveal].t() && !chosen.is_empty() {
+        a.ev.push(EvRevealed { player, objects: chosen.clone(), ..d() });
+    }
     let to = e[k::to].a();
     if to == k::library {
         let rest = zone_list_mut(a.g, k::library, owner);

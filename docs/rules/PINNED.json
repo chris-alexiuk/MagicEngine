@@ -511,6 +511,7 @@
   "701.23a": "To search for a card in a zone, look at all cards in that zone (even if it’s a hidden zone) and find a card that matches the given description.",
   "701.23b": "If a player is searching a hidden zone for cards with a stated quality, such as a card with a certain card type or color, that player isn’t required to find some or all of those cards even if they’re present in that zone.",
   "701.23d": "If a player is searching a hidden zone simply for a quantity of cards, such as “a card” or “three cards,” that player must find that many cards (or as many as possible, if the zone doesn’t contain enough cards).",
+  "701.23e": "If the effect that contains the search instruction doesn’t also contain instructions to reveal the found card(s), then they’re not revealed.",
   "701.24a": "To shuffle a library or a face-down pile of cards, randomize the cards within it so that no player knows their order.",
   "701.25": "Surveil",
   "701.25a": "To “surveil N” means to look at the top N cards of your library, then put any number of them into your graveyard and the rest on top of your library in any order.",

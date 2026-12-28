@@ -468,47 +468,72 @@ pub fn divided_cap(effects: &[Node], x: i32, count: &dyn Fn(&Val) -> i32) -> Opt
 
 /// The first legal choice of targets, if there is one.
 pub fn default_targets(a: &Aim, specs: &[Node]) -> Option<Vec<Vec<Target>>> {
-    let a = &a.at_x(a.x.or0());
-    let g = a.g;
     let mut out: Vec<Vec<Target>> = Vec::new();
-    for spec in specs {
-        let pick = {
-            let a = Aim { prior: Some(&out), ..*a };
-            let mut candidates = target_candidates(&a, spec);
-            if another(spec) {
-                candidates.retain(|t| !out.iter().flatten().any(|u| t == u));
-            }
-            let n = target_count(&a, spec).max(0) as usize;
-            let need = targets_required(&a, spec, &candidates);
-            if (candidates.len() as i32) < need {
-                return None;
-            }
-            if spec[k::perPlayer].some() {
-                per_player_set(&a, spec).into_iter().filter_map(|p| candidates.iter().find(|c| whose_target(g, c) == Some(p)).copied()).collect()
-            } else if spec[k::sameOwner].t() {
-                let need = targets_required(&Aim { x: None, ..a }, spec, &candidates);
-                let owner = |t: &Target| if let Target::Object { object } = t { g.get(*object).map(|o| o.owner) } else { None };
-                let of = |p: Pid| candidates.iter().filter(move |t| owner(t) == Some(p));
-                let whose = uniq(candidates.iter().filter_map(owner)).into_iter().find(|p| of(*p).count() as i32 >= need);
-                // CR 601.2c.
-                if whose.is_none() && need > 0 {
-                    return None;
-                }
-                whose.map_or(vec![], |p| of(p).take(n).copied().collect())
-            } else if related(spec) {
-                let pick = related_pick(&a, spec, &candidates, n as i32);
-                if (pick.len() as i32) < need {
-                    return None;
-                }
-                pick
-            } else {
-                candidates.truncate(n);
-                candidates
-            }
-        };
-        out.push(pick);
+    fill_targets(&a.at_x(a.x.or0()), specs, &mut out).then_some(out)
+}
+/// Targets for the specs that have none yet. What a later one can be may hang on an earlier one ("target player and target creature
+/// that player controls", "another target creature"): if the first choice leaves a later one without, the next is tried.
+fn fill_targets(a: &Aim, specs: &[Node], out: &mut Vec<Vec<Target>>) -> bool {
+    let i = out.len();
+    let Some(spec) = specs.get(i) else { return true };
+    let Some((pick, candidates)) = first_targets(a, spec, out) else { return false };
+    let single = pick.len() == 1;
+    out.push(pick.clone());
+    if fill_targets(a, specs, out) {
+        return true;
     }
-    Some(out)
+    out.truncate(i);
+    let hangs = |s: &Node| {
+        let f = s[k::filter].node();
+        another(s) || [controlled_by_target(f), owned_by_target(f)].contains(&Some(i as i32)) || (f.has(k::attachedToRef) && f[k::attachedToRef][k::index].n() == i as i32)
+    };
+    if !single || !specs[i + 1..].iter().any(hangs) {
+        return false;
+    }
+    for t in candidates.into_iter().filter(|t| *t != pick[0]) {
+        out.push(vec![t]);
+        if fill_targets(a, specs, out) {
+            return true;
+        }
+        out.truncate(i);
+    }
+    false
+}
+/// The first choice for one spec, and what it was chosen from.
+fn first_targets(a: &Aim, spec: &Node, out: &[Vec<Target>]) -> Option<(Vec<Target>, Vec<Target>)> {
+    let g = a.g;
+    let a = Aim { prior: Some(out), ..*a };
+    let mut candidates = target_candidates(&a, spec);
+    if another(spec) {
+        candidates.retain(|t| !out.iter().flatten().any(|u| t == u));
+    }
+    let n = target_count(&a, spec).max(0) as usize;
+    let need = targets_required(&a, spec, &candidates);
+    if (candidates.len() as i32) < need {
+        return None;
+    }
+    let pick = if spec[k::perPlayer].some() {
+        per_player_set(&a, spec).into_iter().filter_map(|p| candidates.iter().find(|c| whose_target(g, c) == Some(p)).copied()).collect()
+    } else if spec[k::sameOwner].t() {
+        let need = targets_required(&Aim { x: None, ..a }, spec, &candidates);
+        let owner = |t: &Target| if let Target::Object { object } = t { g.get(*object).map(|o| o.owner) } else { None };
+        let of = |p: Pid| candidates.iter().filter(move |t| owner(t) == Some(p));
+        let whose = uniq(candidates.iter().filter_map(owner)).into_iter().find(|p| of(*p).count() as i32 >= need);
+        // CR 601.2c.
+        if whose.is_none() && need > 0 {
+            return None;
+        }
+        whose.map_or(vec![], |p| of(p).take(n).copied().collect())
+    } else if related(spec) {
+        let pick = related_pick(&a, spec, &candidates, n as i32);
+        if (pick.len() as i32) < need {
+            return None;
+        }
+        pick
+    } else {
+        candidates.iter().take(n).copied().collect()
+    };
+    Some((pick, candidates))
 }
 /// CR 115.3: "with different mana values", "controlled by different players", "that share a creature type".
 fn related(spec: &Node) -> bool {

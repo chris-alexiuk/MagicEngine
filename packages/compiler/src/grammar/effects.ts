@@ -6611,6 +6611,8 @@ const VERBS: Record<string, VerbHandler> = {
       // — in the order they're chosen.
       /^your library for (.+?), (?:reveal (?:it|that card|them|those cards), )?then shuffle and put (?:that card|it|the card|those cards|them) (on top)(?: in any order)?$/.exec(args);
     if (!m) return null;
+    // CR 701.23e: found cards are shown only when the effect says so.
+    const reveals = /, reveal (?:it|them|those cards|that card), /.test(args);
     // Krosan Verge: "a Forest card and a Plains card" — one of each.
     // Shard Convergence: "a Plains card, an Island card, a Swamp card, and a Mountain card" — one of each too.
     // Invent, Axgard Armory: "an instant card and/or a sorcery card" — both can be found, not one of them.
@@ -6622,7 +6624,7 @@ const VERBS: Record<string, VerbHandler> = {
       const filters = fs.map((f) => (({ zone: _z, owner: _o, ...rest }) => rest)(f!.filter));
       const to = m[2]!.startsWith('into your hand') ? 'hand' : m[2]!.startsWith('onto') ? 'battlefield' : m[2] === 'on top' ? 'library' : m[2] === 'into exile' ? 'exile' : 'graveyard';
       if (to === 'library' || to === 'exile') return null;
-      const node: EffectNode = { type: 'search', filter: { zone: 'library', owner: 'you' }, filters, amount: filters.length, to, ...(to === 'hand' && /, reveal (?:it|them|those cards|that card), /.test(args) ? { reveal: true } : {}) };
+      const node: EffectNode = { type: 'search', filter: { zone: 'library', owner: 'you' }, filters, amount: filters.length, to, ...(reveals ? { reveal: true } : {}) };
       if (theirs) node.who = who;
       if (m[3]) node.tapped = true;
       return [node];
@@ -6645,7 +6647,7 @@ const VERBS: Record<string, VerbHandler> = {
     const pf = parseFilter(`${q[4]!.replace(/ that share a land type$/, '')} in your library`, b);
     if (!pf || pf.plural !== (amount === 'X' || (amount as number) > 1) || (share && (amount === 'X' || (amount as number) < 2))) return null;
     const to = m[2]!.startsWith('into your hand') ? 'hand' : m[2]!.startsWith('onto') ? 'battlefield' : m[2] === 'on top' ? 'library' : m[2] === 'into exile' ? 'exile' : 'graveyard';
-    const node: EffectNode = { type: 'search', filter: pf.filter, amount, to };
+    const node: EffectNode = { type: 'search', filter: pf.filter, amount, to, ...(reveals ? { reveal: true } : {}) };
     if (exiling?.[1]) node.faceDown = true;
     if (to === 'exile') b.it = { ref: 'created' };
     if (zones) node.zones = zones;
