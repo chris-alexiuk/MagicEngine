@@ -65,11 +65,8 @@ export function previewLabel(made: NonNullable<ReturnType<typeof manaPreview>>):
   return `Add ${made.own.length ? count(made.own) : 'no mana'}${more ? `, and ${more}` : ''}`;
 }
 
-/**
- * What a listed action does, in words, for its button. `brief`: without working out what a mana ability would add on top of
- * what it says (Kinnan), which takes carrying it out on a copy — for a program that reads thousands of these.
- */
-export function actionLabel(g: GameState, a: Action, brief = false): string {
+/** What a listed action does, in words, for its button. */
+export function actionLabel(g: GameState, a: Action): string {
   switch (a.type) {
     case 'pass':
       return 'Pass priority';
@@ -109,11 +106,11 @@ export function actionLabel(g: GameState, a: Action, brief = false): string {
       else if (typeof a.choice === 'number' && effect?.options?.[a.choice]) what = effect.options[a.choice]!.map((c) => `{${c}}`).join('');
       // What it really adds, where that can be worked out: all of it ("two mana of any one color" is two symbols), and
       // whatever is added on top as the permanent is tapped.
-      const made = brief ? null : manaPreview(g, a);
+      const made = manaPreview(g, a);
       if (made?.own.length && made.own.length <= 12) return previewLabel(made);
       const bonus = a.bonus?.length ? ` (+${a.bonus.map((b) => (typeof b === 'string' ? `{${b}}` : String(b))).join('')})` : '';
       // CR 106.5: it can be activated with nothing to add (Mox Amber and no legend); the button says that's what it does.
-      if (!made && !what && !brief) return `${ab?.text ?? 'Mana ability'} (no mana right now)`;
+      if (!made && !what) return `${ab?.text ?? 'Mana ability'} (no mana right now)`;
       return what ? `Add ${what}${bonus}` : `${ab?.text ?? 'Mana ability'}${bonus}`;
     }
     case 'activate_manual': {

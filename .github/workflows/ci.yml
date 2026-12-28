@@ -28,7 +28,8 @@ jobs:
       - name: The server's Rust is formatted and has no warnings
         working-directory: apps/server
         run: rustc --version && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
-      - run: pnpm test
+      # (The lab's tests search thousands of hands: they have a job of their own, below.)
+      - run: pnpm -r --filter '!@mtg/lab' test
       - name: The grammar's pattern count is the one on record
         # How many of the grammar's patterns serve one card alone may fall and may not rise. A change to the patterns
         # comes with packages/compiler/instruments.json written again (`pnpm grammar:update`, on the full card pool),
@@ -40,3 +41,15 @@ jobs:
         run: |
           pnpm cards:fixture
           pnpm --filter @mtg/web build
+
+  lab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @mtg/lab test

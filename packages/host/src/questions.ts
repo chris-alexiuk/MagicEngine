@@ -74,7 +74,7 @@ export function replyProblem(q: Question, reply: unknown): string | null {
 
 /**
  * The questions that lead to this player's next action. `g`: the game, or what the player sees of it (stateFromView).
- * `brief`: options said in as few words as will do (actionLabel). `menu`: what there is to do, if that's been worked out.
+ * `brief`: what can be done isn't said in words, for a player that goes by the actions. `menu`: what there is to do, if that's been worked out.
  */
 export function* decide(g: GameState, player: PlayerId, listed: readonly Action[] = g.pending ? [] : legalActions(g, player), brief = false, menu = g.pending ? [] : priorityMenu(g, player, listed, brief)): Asking {
   // CR 723.5: for a player they control this turn.
@@ -106,13 +106,14 @@ export function priorityMenu(g: GameState, player: PlayerId, listed: readonly Ac
     kicked.add(a.object);
     all.push(...extraCasts(g, player, a.object, listed.filter((x) => !hasXRange(x))));
   }
-  return all.map((action) => ({ text: actionText(g, action, brief), action }));
+  // (A player that goes by the actions has no use for what they are called, and finding that out takes a while.)
+  return all.map((action) => ({ text: brief ? `${action.type}${'object' in action && typeof action.object === 'string' ? ` [${action.object}]` : ''}` : actionText(g, action), action }));
 }
 
 /** An action in words, with the card it is about. */
-export function actionText(g: GameState, a: Action, brief = false): string {
+export function actionText(g: GameState, a: Action): string {
   if (a.type === 'pass') return g.stack.length ? 'Pass priority' : 'Pass priority (nothing on the stack: the game goes on to the next step)';
-  const label = hasXRange(a) ? actionLabel(g, a, brief).replace(/ ?\(X = \d+\)/, ` (X from ${a.x ?? 0} to ${a.xMax})`) : actionLabel(g, a, brief);
+  const label = hasXRange(a) ? actionLabel(g, a).replace(/ ?\(X = \d+\)/, ` (X from ${a.x ?? 0} to ${a.xMax})`) : actionLabel(g, a);
   return 'object' in a && typeof a.object === 'string' ? `${objectText(g, a.object)}: ${label}` : label;
 }
 

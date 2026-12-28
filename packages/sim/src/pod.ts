@@ -1,5 +1,5 @@
 import { decidesFor, stateFromView, type Action, type GameState, type PlayerId } from '@mtg/engine';
-import { decide, dummyAnswer, LoopWatch, Match, meaningful, narrate, priorityMenu, lineFor, replyProblem, touches, type MatchResult, type MatchSetup, type Question, type Reply } from '@mtg/host';
+import { Copies, decide, dummyAnswer, LoopWatch, Match, meaningful, narrate, priorityMenu, lineFor, replyProblem, touches, type MatchResult, type MatchSetup, type Question, type Reply } from '@mtg/host';
 import type { CardDef } from '@mtg/schema';
 
 /**
@@ -12,7 +12,7 @@ export interface Asked {
   game: string;
   seat: PlayerId;
   question: Question;
-  /** The game as this seat sees it: unknown cards are unknown (`stateFromView`). */
+  /** The game as this seat sees it: unknown cards are unknown (`stateFromView`). To be read, not changed: the other seats see the same copies. */
   state: GameState;
   /** With an 'act' question: the action each option stands for (null: one of the pod's own, such as passing on). */
   actions?: (Action | null)[];
@@ -26,7 +26,7 @@ export interface Policy {
   /** What plays, for the results. */
   name: string;
   answer(asked: Asked): Reply | Promise<Reply>;
-  /** It goes by the state and the actions: its options are said in few words, and it isn't told the news. (Words take time.) */
+  /** It goes by the state and the actions: what it can do isn't said in words, and it isn't told the news. (Words take time.) */
   brief?: true;
   begin?(game: string, seat: PlayerId, setup: { players: { id: PlayerId; name: string; commanders: string[] }[]; deck: string[] }): void | Promise<void>;
   end?(game: string, seat: PlayerId, result: SeatResult): void | Promise<void>;
@@ -86,6 +86,7 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
   const match = new Match(setup, { cards: opts.cards, fast: true, turnLimit: opts.turnLimit ?? 5000 });
   const order = setup.seats.map((s) => s.id);
   const loops = new LoopWatch();
+  const copies = new Copies();
   const seats = new Map(order.map((id) => [id, { seat: id, policy: opts.policies[id]!.name, won: false, life: 0, mulligans: 0, decisions: 0, questions: 0, refused: 0, defaulted: 0, ms: 0 } as SeatResult]));
   const news = new Map<PlayerId, string[]>(order.map((id) => [id, []]));
   const reading = order.filter((id) => !opts.policies[id]!.brief);
@@ -167,7 +168,7 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
     }
     const tally = seats.get(seat)!;
     tally.decisions++;
-    const state = stateFromView(match.view(seat));
+    const state = stateFromView(match.view(seat, copies.at(match.log.length)));
     const policy = opts.policies[seat]!;
     const since = news.get(seat)!;
     news.set(seat, []);
