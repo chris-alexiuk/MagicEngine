@@ -18,7 +18,7 @@ const port = Number(args[args.indexOf('--port') + 1]) || 5310;
 const ranges = !args.includes('--no-range');
 const policy = args.includes('--open')
   ? null
-  : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; worker-src blob: 'self'";
+  : "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; worker-src blob: 'self'";
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.gz': 'application/gzip', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.html': 'text/html', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 
 http
