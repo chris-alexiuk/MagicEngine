@@ -7,3 +7,4 @@ apps/web/public/cards.json.gz
 apps/web/public/cards.meta.json
 packages/engine/.impact
 data
+**/target

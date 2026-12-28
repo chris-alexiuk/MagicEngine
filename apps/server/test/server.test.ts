@@ -16,18 +16,20 @@ const boss = makeCard({ name: 'Boss', type_line: 'Legendary Creature — Bear', 
 const deck = { name: 'Bears', commanders: ['Boss'], cards: ['Boss', ...Array.from({ length: 34 }, () => 'Forest'), ...Array.from({ length: 20 }, () => 'Grizzly Bears'), ...Array.from({ length: 10 }, () => 'Llanowar Elves'), ...Array.from({ length: 5 }, () => 'Birds of Paradise')] };
 
 const dir = mkdtempSync(join(tmpdir(), 'mtg-server-'));
-const program = join(dir, 'server.mjs');
+/** Built before these run (package.json). */
+const program = process.env.SERVER ?? join(import.meta.dirname, '../target/debug/server');
+const games = join(dir, 'games.mjs');
 const cardsFile = join(dir, 'cards.json.gz');
 let running: { child: ChildProcess; port: number; out: string[]; ended: Promise<number | null> } | null = null;
 
 beforeAll(async () => {
   writeFileSync(cardsFile, gzipSync(JSON.stringify({ cards: [...Object.values(CARDS), boss], tokens: [] })));
-  await build({ entryPoints: [join(import.meta.dirname, '../src/main.ts')], bundle: true, platform: 'node', format: 'esm', target: 'node22', outfile: program, logLevel: 'error', banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" } });
+  await build({ entryPoints: [join(import.meta.dirname, '../games/main.ts')], bundle: true, platform: 'node', format: 'esm', target: 'node22', outfile: games, logLevel: 'error' });
 }, 60_000);
 afterAll(() => running?.child.kill('SIGKILL'));
 
 async function start(data: string, env: Record<string, string> = {}): Promise<number> {
-  const child = spawn(process.execPath, [program], { env: { PATH: process.env.PATH ?? '', PORT: '0', HOST: '127.0.0.1', DATA_DIR: data, CARDS: cardsFile, WORKERS: '2', ACTION_TIME_MS: '3000', TEST_HOOKS: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(program, [], { env: { PATH: process.env.PATH ?? '', NODE: process.execPath, GAMES: games, PORT: '0', HOST: '127.0.0.1', DATA_DIR: data, CARDS: cardsFile, WORKERS: '2', ACTION_TIME_MS: '3000', TEST_HOOKS: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   const out: string[] = [];
   const ended = new Promise<number | null>((ok) => child.on('exit', ok));
   const port = await new Promise<number>((ok, fail) => {
@@ -222,7 +224,7 @@ describe('a game over the network', () => {
     await stop('SIGKILL');
   }, 90_000);
 
-  it('survives an engine that never comes back, and so do the other games in its thread', async () => {
+  it('survives an engine that never comes back, and so do the other games in its process', async () => {
     const port = await start(fresh(), { WORKERS: '1' });
     const [one, two] = [await table(port, 2), await table(port, 2)];
     await play(one, 8);
@@ -233,8 +235,8 @@ describe('a game over the network', () => {
     expect(await play(two, 6)).toBe(6);
     expect(await play(one, 6)).toBe(6);
     void views;
-    const health = (await (await fetch(`http://127.0.0.1:${port}/healthz`)).json()) as { threadsReplaced: number; ok: boolean };
-    expect(health).toMatchObject({ ok: true, threadsReplaced: 1 });
+    const health = (await (await fetch(`http://127.0.0.1:${port}/healthz`)).json()) as { processesReplaced: number; ok: boolean };
+    expect(health).toMatchObject({ ok: true, processesReplaced: 1 });
     await stop('SIGKILL');
   }, 90_000);
 
@@ -288,7 +290,7 @@ describe('what it doesn’t let happen', () => {
     await big.until(() => big.closed !== null);
     // (1006: the line was cut while the rest was still on its way, before the reason got through.)
     expect([1009, 1006]).toContain(big.closed!.code);
-    expect((await (await fetch(`http://127.0.0.1:${port}/healthz`)).json()) as object).toMatchObject({ ok: true, threadsReplaced: 0 });
+    expect((await (await fetch(`http://127.0.0.1:${port}/healthz`)).json()) as object).toMatchObject({ ok: true, processesReplaced: 0 });
     // One more table, and then not for a while.
     expect((await post(port, '', { name: 'Ann', deck })).status).toBe(201);
     expect((await post(port, '', { name: 'Ann', deck })).status).toBe(201);

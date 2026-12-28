@@ -15,8 +15,19 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      # The game server is written in Rust (apps/server); the runner has a toolchain.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/server/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('apps/server/Cargo.lock') }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - name: The server's Rust is formatted and has no warnings
+        working-directory: apps/server
+        run: rustc --version && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
       - run: pnpm test
       - name: The grammar's pattern count is the one on record
         # How many of the grammar's patterns serve one card alone may fall and may not rise. A change to the patterns

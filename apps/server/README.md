@@ -1,11 +1,15 @@
 # Game server
 
-One process: it serves the web app, opens tables, and holds every game. Players each see only what their seat can see.
+It serves the web app, opens tables, and holds every game. Players each see only what their seat can see.
+
+The server is a Rust program (`src/`): requests, connections, tables, limits, and the files games are kept in. The rules
+engine is the web app's own, in TypeScript, so the server plays its games in a few Node processes (`games/`) that it starts,
+watches and replaces. It takes [Rust](https://rustup.rs) 1.88 and Node 22.
 
 ```sh
 pnpm cards:build                                      # the card database, once
 pnpm --filter @mtg/web build && pnpm --filter @mtg/server build
-WEB_DIR=apps/web/dist CARDS=apps/web/public/cards.json.gz DATA_DIR=./data node apps/server/dist/server.mjs
+WEB_DIR=apps/web/dist CARDS=apps/web/public/cards.json.gz DATA_DIR=./data apps/server/target/release/server
 ```
 
 or `docker build -t magicengine . && docker run -p 8787:8787 -v magic-games:/data magicengine`. Then open
@@ -17,15 +21,16 @@ WebSocket upgrades of `/play` on, and set `TRUST_PROXY=1` so that limits count p
 - **Being killed at any moment.** Each action is written to the room's file before anyone is told of it; on starting again a
   room is taken up from its file when somebody asks for it. A line cut off in the middle is one nobody was told of, and is
   dropped. A picture of the game every 300 actions keeps that quick, and if the picture can't be used the actions can.
-- **An engine that breaks, or never comes back.** Games run in threads of their own (`worker.ts`). One that throws leaves the
-  game where it was. One that takes more than `ACTION_TIME_MS` is replaced, and the games it held go on from their files.
+- **An engine that breaks, or never comes back.** Games run in processes of their own. One that throws leaves the game where it
+  was. One that dies, or takes more than `ACTION_TIME_MS`, is replaced, and the games it held go on from their files.
 - **A new version under a game.** A room keeps the definitions of its cards as they were when it began.
 - **People coming and going.** Clients come back by themselves and are sent the game as it is. A seat is its token. When
   someone has been away for a minute the others can play on without them; if they return, they decide for themselves again.
 - **Too much of anything.** Message, request, connection and table limits; a client that can't keep up is let go and gets the
   whole view when it returns.
 
-`test/server.test.ts` does all of that to a real process. `scripts/load.ts URL --tables 50` plays that many tables at once.
+`test/server.test.ts` does all of that to a real process (`pnpm --filter @mtg/server test`, after the Rust unit tests).
+`scripts/load.ts URL --tables 50` plays that many tables at once.
 
 ## Settings
 
@@ -35,7 +40,8 @@ WebSocket upgrades of `/play` on, and set `TRUST_PROXY=1` so that limits count p
 | `DATA_DIR` | where rooms are kept: back this up | ./data |
 | `CARDS` | the card database | ../web/public/cards.json.gz |
 | `WEB_DIR` | the built web app | none |
-| `WORKERS` | game threads | one fewer than there are cores |
+| `WORKERS` | game processes | one fewer than there are cores |
+| `GAMES`, `NODE` | what a game process runs, and what runs it | `games.mjs` beside the server, or `dist/games.mjs`; `node` |
 | `ACTION_TIME_MS` | how long one action may take | 15000 |
 | `MAX_ROOMS`, `ROOMS_PER_HOUR` | in all; opened from one address | 2000, 30 |
 | `MAX_CONNECTIONS`, `CONNECTIONS_PER_ADDRESS`, `REQUESTS_PER_SECOND` | | 5000, 40, 5 |
@@ -63,5 +69,12 @@ WebSocket upgrades of `/play` on, and set `TRUST_PROXY=1` so that limits count p
 | `steps` | what happened: each action as this seat saw it, its events, and what changed in the view (`patchView`) |
 | `done`, `refused`, `error` | what became of a message |
 
-There is no database and no second process: one machine holds its tables. To run several, send each room's requests to the
+There is no database: one machine holds its tables. To run several, send each room's requests to the
 machine that has it (by code), or give each its own address.
+
+## Between the server and its games
+
+`src/pool.rs` and `games/main.ts` talk over the process's standard input and output: four bytes of length (lowest first), then
+JSON, `{n, id, request}` one way and `{n, reply}` the other (`games/games.ts` has the types). The server reads of an answer
+only what it needs itself; views, patches and actions go on to the players and the files as they came. Rooms are tasks that do
+one thing at a time (`src/room.rs`), so nothing in a room is locked.

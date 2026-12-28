@@ -1,11 +1,10 @@
-import { parentPort } from 'node:worker_threads';
 import type { Action, GameEvent, GameState, PlayerId, PlayerView, SeenAction } from '@mtg/engine';
 import { diffView, isQuiet, Table, type MatchResult, type MatchSetup, type PassUntil, type Stops, type ViewPatch } from '@mtg/host';
 import type { CardDef } from '@mtg/schema';
 
 /**
- * The thread games run in. The rules engine works here and nowhere else in the server: whatever it does — take long, break,
- * never come back — the rest goes on, and the games it held are opened again from what was written down.
+ * What games run in. The rules engine works here and nowhere else in the server: whatever it does — take long, break, never
+ * come back — the rest goes on, and the games it held are opened again from what was written down.
  */
 
 /** Everyone who isn't playing sees the same. */
@@ -162,14 +161,11 @@ function handle(id: string, r: Request): Reply {
   }
 }
 
-export function runWorker(): void {
-  parentPort!.on('message', ({ n, id, request }: { n: number; id: string; request: Request }) => {
-    let reply: Reply;
-    try {
-      reply = handle(id, request);
-    } catch (err) {
-      reply = { ok: false, error: (err as Error).message, crash: true };
-    }
-    parentPort!.postMessage({ n, reply });
-  });
+/** What is asked, answered: whatever breaks in here is the answer too. */
+export function answer(id: string, request: Request): Reply {
+  try {
+    return handle(id, request);
+  } catch (err) {
+    return { ok: false, error: (err as Error).message, crash: true };
+  }
 }

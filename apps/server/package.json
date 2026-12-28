@@ -5,19 +5,20 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run",
-    "build": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/server.mjs --log-level=warning --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\"",
-    "start": "node dist/server.mjs"
+    "test": "cargo test --quiet && cargo build --quiet && vitest run",
+    "build": "cargo build --release && pnpm build:games",
+    "build:games": "esbuild games/main.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/games.mjs --log-level=warning",
+    "start": "target/release/server"
   },
   "dependencies": {
     "@mtg/engine": "workspace:*",
     "@mtg/host": "workspace:*",
-    "@mtg/schema": "workspace:*",
-    "ws": "8.18.3"
+    "@mtg/schema": "workspace:*"
   },
   "devDependencies": {
     "@mtg/compiler": "workspace:*",
     "@types/ws": "8.18.1",
-    "esbuild": "^0.28.0"
+    "esbuild": "^0.28.0",
+    "ws": "8.18.3"
   }
 }

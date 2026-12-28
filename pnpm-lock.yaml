@@ -32,9 +32,6 @@ importers:
       '@mtg/schema':
         specifier: workspace:*
         version: link:../../packages/schema
-      ws:
-        specifier: 8.18.3
-        version: 8.18.3
     devDependencies:
       '@mtg/compiler':
         specifier: workspace:*
@@ -45,6 +42,9 @@ importers:
       esbuild:
         specifier: ^0.28.0
         version: 0.28.2
+      ws:
+        specifier: 8.18.3
+        version: 8.18.3
 
   apps/web:
     dependencies:

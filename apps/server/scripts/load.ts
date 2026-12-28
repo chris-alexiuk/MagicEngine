@@ -67,7 +67,8 @@ function sit(room: string, token: string): Promise<void> {
       setTimeout(() => {
         if (ws.readyState !== WebSocket.OPEN || !view) return;
         let action: Action | object = { type: 'pass' };
-        if (!failed) {
+        // (After a refusal, a pass; but a question is asked until it is answered.)
+        if (!failed || view.pending) {
           const g = stateFromView(view);
           const asking = decide(g, view.viewer!, g.pending ? [] : legalActions(g, view.viewer!), true);
           let next = asking.next();
