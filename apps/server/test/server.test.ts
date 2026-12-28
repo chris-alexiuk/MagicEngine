@@ -153,7 +153,11 @@ async function play(seats: Seat[], decisions: number): Promise<number> {
     const s = seats.find((x) => x.mine);
     if (!s) break;
     const error = await s.act(choose(s.view!));
-    if (error) await s.act(s.view!.pending ? { type: 'choose', answer: { kind: s.view!.pending.kind, objects: [] } } : { type: 'pass' });
+    // Refused (blocks picked at random often are): the plain answer. More tries at random would run into the limit on messages.
+    if (error) {
+      const again = await s.act(s.view!.pending ? { type: 'choose', answer: { kind: s.view!.pending.kind, objects: [] } } : { type: 'pass' });
+      if (s.closed) throw new Error(`${s.view!.viewer} was cut off: ${s.closed.reason} After: ${error} ${again}`);
+    }
     const at = Math.max(...seats.map((x) => x.standing!.n));
     await Promise.all(seats.map((x) => x.until(() => x.standing!.n >= at)));
   }

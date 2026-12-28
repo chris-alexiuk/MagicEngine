@@ -77,3 +77,12 @@ describe('blocking requirements (CR 509.1c)', () => {
     act(g, block(g, []));
   });
 });
+
+describe('a declaration that names nothing', () => {
+  it('is nobody blocking, however it was sent (CR 509.1a)', () => {
+    const { g } = attackWith(['Grizzly Bears'], ['Big Bear']);
+    const after = act(g, { type: 'choose', player: 'bob', answer: { kind: 'declare_blockers', objects: [] } as never });
+    expect(after.pending).toBeNull();
+    expect(after.combat?.attackers).toBeDefined();
+  });
+});

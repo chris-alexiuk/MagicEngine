@@ -307,14 +307,15 @@ function choose(g: GameState, player: PlayerId, answer: ChoiceAnswer, events: Ga
         continueResolution(g, events, answer);
       } else completeManualResolution(g, events);
       return;
+    // (A declaration that names nothing is nobody attacking or blocking, not a reason for the engine to break.)
     case 'declare_attackers':
       g.pending = null;
-      declareAttackers(g, answer.attacks, events, answer.exert ?? [], answer.enlist ?? []);
+      declareAttackers(g, answer.attacks ?? [], events, answer.exert ?? [], answer.enlist ?? []);
       // CR 508.2: then the active player gets priority.
       givePriority(g, g.active);
       return;
     case 'declare_blockers':
-      declareBlockers(g, player, answer.blocks, events);
+      declareBlockers(g, player, answer.blocks ?? [], events);
       promptNextBlocker(g, events);
       // CR 509.2: once blockers are declared, the active player gets priority.
       if (!g.pending) givePriority(g, g.active);
