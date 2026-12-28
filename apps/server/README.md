@@ -2,12 +2,14 @@
 
 It serves the web app, opens tables, and holds every game. Players each see only what their seat can see.
 
-The server is a Rust program (`src/`): requests, connections, tables, limits, and the files games are kept in. The rules
-engine is the web app's own, in TypeScript, so the server plays its games in a few Node processes (`games/`) that it starts,
-watches and replaces. It takes [Rust](https://rustup.rs) 1.88 and Node 22.
+The server is a Rust program (`src/`): requests, connections, tables, limits, and the files games are kept in. It plays its
+games in a few Node processes (`games/`) that it starts, watches and replaces: what goes on at a table around the rules engine
+(stops, views, what each seat is told) is the web app's own code, in TypeScript. The rules engine is in Rust, loaded there as an
+addon. It takes [Rust](https://rustup.rs) 1.88 and Node 22.
 
 ```sh
 pnpm cards:build                                      # the card database, once
+pnpm core && pnpm core:wasm                           # the rules engine, for Node and for the browser
 pnpm --filter @mtg/web build && pnpm --filter @mtg/server build
 WEB_DIR=apps/web/dist CARDS=apps/web/public/cards.json.gz DATA_DIR=./data apps/server/target/release/server
 ```
@@ -41,7 +43,7 @@ WebSocket upgrades of `/play` on, and set `TRUST_PROXY=1` so that limits count p
 | `CARDS` | the card database | ../web/public/cards.json.gz |
 | `WEB_DIR` | the built web app | none |
 | `WORKERS` | game processes | one fewer than there are cores |
-| `GAMES`, `NODE` | what a game process runs, and what runs it | `games.mjs` beside the server, or `dist/games.mjs`; `node` |
+| `GAMES`, `NODE` | what a game process runs, and what runs it | `games.mjs` beside the server (with `magicengine.node`), or `dist/games.mjs`; `node` |
 | `ACTION_TIME_MS` | how long one action may take | 15000 |
 | `MAX_ROOMS`, `ROOMS_PER_HOUR` | in all; opened from one address | 2000, 30 |
 | `MAX_CONNECTIONS`, `CONNECTIONS_PER_ADDRESS`, `REQUESTS_PER_SECOND` | | 5000, 40, 5 |

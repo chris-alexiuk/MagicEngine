@@ -55,7 +55,7 @@ export function seatWith(id: string, name: string, d: SimDeck, cards: Cards, int
   const key = (n: string): string => {
     const c = cards.find(n);
     if (!c) throw new Error(`${d.name}: no card named ${n}`);
-    into[c.name] = c;
+    if (!into[c.name]) into[c.name] = c;
     return c.name;
   };
   const commanders = d.commanders.map(key);

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { BUILT_IN, Player, type BuiltIn } from '@mtg/engine';
 import { cardText, describeGame, visibleCards, type Reply } from '@mtg/host';
-import { computerPolicy, developPolicy, idlePolicy, randomPolicy } from './bots.js';
 import type { Asked, Policy, SeatResult } from './pod.js';
 
 /**
@@ -134,10 +134,7 @@ export function httpAgent(name: string, url: string): Policy {
 
 /** "random", "develop", "computer", "idle", "http://…", or a command to run. */
 export function agentFrom(spec: AgentSpec, seed: string): Policy & { close?(): void } {
-  if (spec.play === 'random') return randomPolicy(seed, spec.name);
-  if (spec.play === 'develop') return developPolicy(seed, spec.name);
-  if (spec.play === 'computer') return computerPolicy(seed, spec.name);
-  if (spec.play === 'idle') return idlePolicy(spec.name);
+  if (isBuiltIn(spec.play)) return builtIn(spec.play, seed, spec.name);
   if (/^https?:\/\//.test(spec.play)) return httpAgent(spec.name, spec.play);
   return processAgent(spec.name, spec.play);
 }
@@ -148,7 +145,11 @@ export interface AgentSpec {
   play: string;
 }
 
-export const BUILT_IN = ['random', 'develop', 'computer', 'idle'];
+export const isBuiltIn = (play: string): play is BuiltIn => (BUILT_IN as readonly string[]).includes(play);
+/** One of the engine's own players. Asked about anything but its move (a loop, whether to stop it), it lets things be. */
+export function builtIn(play: BuiltIn, seed: string | number = 1, name: string = play): Policy {
+  return { name, player: new Player(play, String(seed)), answer: ({ question: q }) => (q.number ? [q.min] : Array.from({ length: q.min }, (_, i) => (q.repeat ? 0 : i))) };
+}
 
 /** "name=how it is played"; a built-in player or a URL may stand alone. */
 export function parseAgent(text: string): AgentSpec {

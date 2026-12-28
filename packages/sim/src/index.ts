@@ -6,7 +6,6 @@ export * from './cards.js';
 export * from './decks.js';
 export * from './dice.js';
 export * from './pod.js';
-export * from './bots.js';
 export * from './agents.js';
 export * from './bench.js';
 export * from './lines.js';

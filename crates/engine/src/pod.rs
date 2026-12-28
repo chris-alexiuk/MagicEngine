@@ -34,6 +34,15 @@ pub struct SeatResult {
     /// Decisions made for it, after too many of those.
     pub defaulted: i32,
 }
+impl SeatResult {
+    pub fn node(&self) -> Node {
+        let n = node! {
+            seat: self.seat, won: self.won, life: self.life, mulligans: self.mulligans, decisions: self.decisions, questions: self.questions, refused: self.refused,
+            defaulted: self.defaulted
+        };
+        self.lost_on_turn.map_or(n.clone(), |t| n.with(a!("lostOnTurn"), t))
+    }
+}
 pub struct PodResult {
     pub winner: Option<Pid>,
     /// `rules`: the game ended by its own rules; else as it was called off.
@@ -92,6 +101,91 @@ impl Match<'_> {
         Ok(())
     }
 }
+/// One decision of a player's.
+struct Turn<'a> {
+    /// The game as this seat sees it.
+    seen: &'a Game,
+    acting: Pid,
+    seat: Pid,
+    menu: &'a [Action],
+    /// What a seat that does nothing would answer, if it is asked something.
+    plain: Option<ChoiceAnswer>,
+    tries: i32,
+}
+impl Turn<'_> {
+    /// Asks until there is an action the rules take, or takes the plainest. An error: not even that will do.
+    fn decided(self, policy: &mut dyn Policy, tally: &mut SeatResult, act: &mut dyn FnMut(Action) -> Result<(), String>) -> Result<(), String> {
+        tally.decisions += 1;
+        let mut problem: Option<String> = None;
+        for attempt in 0.. {
+            let by_default = attempt >= self.tries;
+            tally.defaulted += by_default as i32;
+            let mut said = problem.take();
+            let mut wrong = false;
+            let mut ask = |q: Question| {
+                if by_default {
+                    return Ok(q.least());
+                }
+                tally.questions += 1;
+                let reply = policy.answer(&Asked { question: &q, g: self.seen, seat: self.seat, menu: self.menu, problem: said.as_deref() });
+                if let Some(why) = q.problem(&reply) {
+                    wrong = true;
+                    return Err(Stop::No(why));
+                }
+                said = None;
+                Ok(reply)
+            };
+            let failed = match decide(self.seen, self.acting, self.menu, &mut ask) {
+                Ok(action) => match act(action) {
+                    Ok(()) => return Ok(()),
+                    // Not even the plainest answer will do: the engine's own for a seat that does nothing.
+                    Err(why) if by_default => {
+                        let player = self.acting;
+                        let plain = match self.plain {
+                            Some(answer) => Action::Choose(ActChoose { player, answer }),
+                            None => Action::Pass(ActPass { player }),
+                        };
+                        return act(plain).map_err(|_| format!("stuck: {why}"));
+                    }
+                    Err(why) => why,
+                },
+                Err(e) if !wrong && by_default => return Err(format!("stuck: {e}")),
+                Err(e) => e.to_string(),
+            };
+            tally.refused += 1;
+            problem = Some(failed);
+        }
+        unreachable!()
+    }
+}
+/// What a player does now: an action the rules take, and what it took to get there. `None`: nobody is asked anything.
+/// `everywhere`: asked wherever something could be done; else, as a person's seat would be, in its main phases, in combat, as a
+/// turn ends, and to respond.
+pub fn move_of(g: &Game, policy: &mut dyn Policy, everywhere: bool) -> Result<Option<(Action, SeatResult)>, String> {
+    let Some(acting) = acting(g) else { return Ok(None) };
+    let seat = decides_for(g, acting);
+    let pending = g.pending.is_some();
+    let mut tally = SeatResult { seat, ..d() };
+    let pass = Action::Pass(ActPass { player: acting });
+    let stops: &[Atom] = if g.active == acting { &[k::main1, k::declare_blockers, k::main2, k::end] } else { &[k::declare_blockers, k::end] };
+    if !pending && !everywhere && g.stack.is_empty() && !stops.contains(&g.step) {
+        return Ok(Some((pass, tally)));
+    }
+    let legal = if pending { vec![] } else { legal_actions(g, acting) };
+    if !pending && !legal.iter().any(meaningful) {
+        return Ok(Some((pass, tally)));
+    }
+    let seen = Game::new(state_from_view(view_for(g, Some(seat))));
+    let menu = if pending { vec![] } else { priority_menu(&seen, acting, &legal) };
+    let turn = Turn { seen: &seen, acting, seat, menu: &menu, plain: dummy_answer(g).filter(|_| pending), tries: PodOptions::default().tries };
+    let mut taken = None;
+    turn.decided(policy, &mut tally, &mut |a| {
+        apply(g, &a)?;
+        taken = Some(a);
+        Ok(())
+    })?;
+    Ok(taken.map(|a| (a, tally)))
+}
 /// `policies`: what plays, and `plays`: which of them sits where (one may have several seats).
 pub fn play_pod(new: &NewGame, policies: &mut [Box<dyn Policy>], plays: &[usize], opts: &PodOptions) -> Result<PodResult, String> {
     let (now, _) = create_game(new).map_err(|e| e.to_string())?;
@@ -109,61 +203,18 @@ pub fn play_pod(new: &NewGame, policies: &mut [Box<dyn Policy>], plays: &[usize]
             break;
         };
         let seat = decides_for(&m.now, acting);
-        let pass = || Action::Pass(ActPass { player: acting });
         let pending = m.now.pending.is_some();
         let legal = if pending { vec![] } else { legal_actions(&m.now, acting) };
         if !pending && !opts.ask_always && !legal.iter().any(meaningful) {
-            m.act(pass()).map_err(|e| format!("passing was refused: {e}"))?;
+            m.act(Action::Pass(ActPass { player: acting })).map_err(|e| format!("passing was refused: {e}"))?;
             continue;
         }
-        let tally = &mut seats[at(seat)];
-        tally.decisions += 1;
-        let policy = &mut policies[plays[at(seat)]];
         let seen = Game::new(state_from_view(view_for(&m.now, Some(seat))));
         let menu = if pending { vec![] } else { priority_menu(&seen, acting, &legal) };
-        let mut problem: Option<String> = None;
-        for attempt in 0.. {
-            let by_default = attempt >= opts.tries;
-            tally.defaulted += by_default as i32;
-            let mut said = problem.take();
-            let mut wrong: Option<String> = None;
-            let mut ask = |q: Question| {
-                if by_default {
-                    return Ok(q.least());
-                }
-                tally.questions += 1;
-                let reply = policy.answer(&Asked { question: &q, g: &seen, seat, menu: &menu, problem: said.as_deref() });
-                if let Some(why) = q.problem(&reply) {
-                    wrong = Some(why.clone());
-                    return Err(Stop::No(why));
-                }
-                said = None;
-                Ok(reply)
-            };
-            let decided = decide(&seen, acting, &menu, &mut ask);
-            let failed = match decided {
-                Ok(action) => match m.act(action) {
-                    Ok(()) => break,
-                    Err(why) => {
-                        // Not even the plainest answer will do: the engine's own for a seat that does nothing.
-                        if by_default {
-                            let plain = if pending { dummy_answer(&m.now).map(|answer| Action::Choose(ActChoose { player: acting, answer })) } else { Some(pass()) };
-                            if plain.is_none_or(|a| m.act(a).is_err()) {
-                                m.called_off = Some(format!("stuck: {why}"));
-                            }
-                            break;
-                        }
-                        why
-                    }
-                },
-                Err(e) if wrong.is_none() && by_default => {
-                    m.called_off = Some(format!("stuck: {e}"));
-                    break;
-                }
-                Err(e) => e.to_string(),
-            };
-            tally.refused += 1;
-            problem = Some(failed);
+        let plain = dummy_answer(&m.now).filter(|_| pending);
+        let at_table = Turn { seen: &seen, acting, seat, menu: &menu, plain, tries: opts.tries };
+        if let Err(why) = at_table.decided(policies[plays[at(seat)]].as_mut(), &mut seats[at(seat)], &mut |a| m.act(a)) {
+            m.called_off = Some(why);
         }
     }
     let winner = if m.called_off.is_none() { m.now.winner } else { None };

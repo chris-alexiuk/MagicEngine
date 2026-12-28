@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { CardDef } from '@mtg/schema';
 import { CARDS, makeCard } from '../../engine/test/helpers.js';
 import pool20 from '../decks/cedh-2026.json';
-import { agentFrom, cardsFrom, deckProblems, developPolicy, findLine, idlePolicy, parseAgent, playPod, playSpec, processAgent, randomPolicy, schedule, serveEnvironment, standings, type Asked, type DeckPool, type PodRecord, type Policy, type SimDeck } from '../src/index.js';
+import { agentFrom, builtIn, cardsFrom, deckProblems, findLine, parseAgent, playPod, playSpec, processAgent, schedule, serveEnvironment, standings, type Asked, type DeckPool, type PodRecord, type Policy, type SimDeck } from '../src/index.js';
 
 // A small pool: decks of cards the fixture has, with a way to win written for them.
 const boss = makeCard({ name: 'Boss', type_line: 'Legendary Creature — Bear', mana_cost: '{G}', power: '2', toughness: '2', oracle_text: 'Trample', color_identity: ['G'], colors: ['G'], legalities: { commander: 'legal' } });
@@ -83,12 +83,21 @@ describe('a pod', () => {
   const policies = (...list: Policy[]) => new Map(list.map((p) => [p.name, p]));
 
   it('plays to the end, and the same way again', async () => {
-    const go = () => playSpec(spec(['random', 'develop']), pool, cards, policies(randomPolicy('s'), developPolicy('s')), { ...quick, logs: true });
+    const go = () => playSpec(spec(['random', 'develop']), pool, cards, policies(builtIn('random', 's'), builtIn('develop', 's')), { ...quick, logs: true });
     const [a, b] = [await go(), await go()];
     expect(a.log!.length).toBeGreaterThan(50);
     expect(b.log).toEqual(a.log);
     expect(b.result).toEqual(a.result);
     expect(a.seats.reduce((n, s) => n + s.refused, 0)).toBe(0);
+  });
+
+  it('comes out the same played in the engine as asked for each move from out here', async () => {
+    const at = () => policies(builtIn('computer', 's'), builtIn('develop', 's'));
+    const inside = await playSpec(spec(['computer', 'develop']), pool, cards, at(), { ...quick, logs: true });
+    const outside = await playSpec(spec(['computer', 'develop']), pool, cards, at(), { ...quick, logs: true, outside: true });
+    expect(outside.log).toEqual(inside.log);
+    const bare = (r: PodRecord) => ({ ...r.result, turns: r.turns, seats: r.seats.map(({ ms: _ms, ...s }) => s) });
+    expect(bare(outside)).toEqual(bare(inside));
   });
 
   it('counts answers that aren’t, says why, and decides for whoever goes on giving them', async () => {
@@ -101,7 +110,7 @@ describe('a pod', () => {
         return [[99], [0, 0], [NaN]][n++ % 3]!;
       },
     };
-    const r = await playSpec(spec(['bad', 'idle', 'idle', 'idle']), pool, cards, policies(bad, idlePolicy()), { ...quick, maxTurns: 6 });
+    const r = await playSpec(spec(['bad', 'idle', 'idle', 'idle']), pool, cards, policies(bad, builtIn('idle')), { ...quick, maxTurns: 6 });
     expect(r.seats[0]!.defaulted).toBeGreaterThan(0);
     expect(r.seats[0]!.refused).toBe(3 * r.seats[0]!.defaulted);
     expect(problems[0]).toMatch(/There is no option 99/);
@@ -110,7 +119,7 @@ describe('a pod', () => {
 
   it('doesn’t wait for ever', async () => {
     const slow: Policy = { name: 'slow', answer: () => new Promise(() => undefined) };
-    const r = await playSpec(spec(['slow', 'idle', 'idle', 'idle']), pool, cards, policies(slow, idlePolicy()), { ...quick, maxTurns: 1, answerTime: 5 });
+    const r = await playSpec(spec(['slow', 'idle', 'idle', 'idle']), pool, cards, policies(slow, builtIn('idle')), { ...quick, maxTurns: 1, answerTime: 5 });
     expect(r.seats[0]!.defaulted).toBeGreaterThan(0);
   });
 
@@ -123,7 +132,7 @@ describe('a pod', () => {
         const g = a.state;
         for (const p of g.order) for (const id of [...(p === a.seat ? [] : g.zones.hand[p]!), ...g.zones.library[p]!]) if (a.question.kind !== 'search') expect(g.objects[id]!.card).toBe('?');
         expect(JSON.stringify(g.config)).toContain('"seed":0');
-        return idlePolicy().answer(a);
+        return builtIn('idle').answer(a);
       },
     };
     await playSpec(spec(['look']), pool, cards, policies(look), { ...quick, maxTurns: 8, askAlways: true } as never);
@@ -197,7 +206,7 @@ describe('players outside this program', () => {
     expect(agentFrom({ name: 'z', play: 'random' }, '1').name).toBe('z');
   });
 });
-const policies2 = (p: Policy) => new Map([p, idlePolicy()].map((x) => [x.name, x]));
+const policies2 = (p: Policy) => new Map([p, builtIn('idle')].map((x) => [x.name, x]));
 
 describe('lines', () => {
   it('finds the win that is there, and it plays', () => {

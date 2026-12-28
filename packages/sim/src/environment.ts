@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import type { Reply } from '@mtg/host';
-import { agentFrom, BUILT_IN, Teller, type AgentSpec } from './agents.js';
+import { builtIn, isBuiltIn, Teller } from './agents.js';
 import type { PodSpec } from './bench.js';
 import type { Cards } from './cards.js';
 import type { DeckPool } from './decks.js';
@@ -62,7 +62,7 @@ export async function serveEnvironment(pool: DeckPool, cards: Cards, input: Read
       const game = m.game;
       const spec: PodSpec = { game, round: 0, seed: String(m.seed ?? 1), seats: m.seats };
       const names = [...new Set(m.seats.map((s) => s.agent))];
-      const policies = new Map(names.map((n) => [n, BUILT_IN.includes(n) ? agentFrom({ name: n, play: n } satisfies AgentSpec, `${game} ${spec.seed} ${n}`) : outside(n)]));
+      const policies = new Map(names.map((n) => [n, isBuiltIn(n) ? builtIn(n, `${game} ${spec.seed} ${n}`) : outside(n)]));
       const run = playSpec(spec, pool, cards, policies, { agents: [], maxTurns: m.turns ?? 40, answerTime: 0 })
         .then((r) => say({ type: 'done', ...r }))
         .catch((err: Error) => say({ type: 'done', game, error: err.message }));

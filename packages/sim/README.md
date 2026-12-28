@@ -4,6 +4,7 @@ Games of Commander played by programs: agents at a table of four, and one deck b
 
 ```sh
 pnpm cards:build                    # the card database, once
+pnpm core                           # the rules engine for Node (it takes Rust), once and after changes to it
 pnpm --filter @mtg/sim build
 alias sim="node packages/sim/dist/sim.mjs"
 sim decks                           # the twenty decks, and whether every card in them plays by itself (they do)
@@ -25,10 +26,11 @@ Who wins a game is decided by the deck, the seat and the draw as much as by the 
 deal, in which each of four players has each of the four decks once; ratings of agents, decks and seats are fitted together, with
 the range each is in (`src/bench.ts`). A results file can be gone on with, and `sim replay FILE GAME` tells a game in words.
 
-`develop` plays its cards and knows no combos; it is there to be beaten. `computer` is the opponent of the web app
-(`packages/host/src/computer.ts`): it also blocks, weighs attacks and aims its removal, and at a table with three of `develop`,
-with the creature decks of `decks/starters.json` (`--pool`), it won 86 games of 200 (36–50% at 95%; 25% is par). Two hundred-card decks played by programs take about
-2 ms an action.
+`develop` plays its cards and knows no combos; it is there to be beaten. `computer` is the opponent of the web app: it also
+blocks, weighs attacks and aims its removal, and at a table with three of `develop`, with the creature decks of
+`decks/starters.json` (`--pool`), it won 86 games of 200 (36–50% at 95%; 25% is par). These, `random` and `idle` are part of the
+engine (`crates/engine/src/bots.rs`). A table with nobody else at it is played in the engine from beginning to end: some 0.15 s
+a game of cEDH decks on one core.
 
 ## Lines
 
@@ -37,7 +39,7 @@ sim lines --deck kraum-tymna --hands 10 --time 60
 sim lines --deck kraum-tymna --hand "Underworld Breach; Lion's Eye Diamond; Brain Freeze; Volcanic Island"
 ```
 
-How fast a deck wins from a shuffle with nobody stopping it, and how, in words. The search (`src/solve.ts`) carries on every
+How fast a deck wins from a shuffle with nobody stopping it, and how, in words. The search (`crates/engine/src/solve.rs`) carries on every
 promising position by everything worth doing, turn by turn; the engine plays each action, so a line that is found works.
 
 What to make of it:

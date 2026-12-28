@@ -4,6 +4,9 @@ use magicengine::api::Core;
 use napi_derive::napi;
 use std::cell::RefCell;
 
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 thread_local! {
     static CORE: RefCell<Core> = RefCell::default();
 }

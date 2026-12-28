@@ -134,14 +134,21 @@ export function act<E>(name: string, g: GameState, ...args: unknown[]): { ok: tr
   if (answer[0] === '-') return { ok: false, error: answer.slice(1) };
   return { ok: true, ...born<E>(JSON.parse(answer.slice(1)) as Born<E>, g.cards) };
 }
-export function create<E>(cards: Record<string, CardDef>, options: unknown): { state: GameState; events: E[] } {
+/** Asks something that takes a table of cards, and is given its answer as it came. */
+export function withCards(name: string, cards: Record<string, CardDef>, ...args: unknown[]): string {
   for (const c of Object.values(cards)) freeze(c);
-  let answer = engine().call('create', 0, `[${tableOf(cards)},${json(options)}]`);
+  const more = args.map((x) => `,${json(x)}`).join('');
+  let answer = engine().call(name, 0, `[${tableOf(cards)}${more}]`);
   if (answer[0] === '?') {
     tables.delete(cards);
-    answer = engine().call('create', 0, `[${tableOf(cards)},${json(options)}]`);
+    answer = engine().call(name, 0, `[${tableOf(cards)}${more}]`);
   }
-  return born<E>(JSON.parse(said(answer)) as Born<E>, cards);
+  return said(answer);
+}
+/** A game begun with these cards, and what else came of beginning it. */
+export function begin<A>(name: string, cards: Record<string, CardDef>, ...args: unknown[]): { state: GameState; answer: A } {
+  const r = JSON.parse(withCards(name, cards, ...args)) as Born<never> & A;
+  return { state: born(r, cards).state, answer: r };
 }
 /** This very state becomes that one: whoever holds a part of it holds that part of what it is now. */
 export function become(g: GameState, now: GameState): void {

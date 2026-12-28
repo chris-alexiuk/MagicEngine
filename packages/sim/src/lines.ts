@@ -1,14 +1,12 @@
-import type { Action, GameState, PlayerId } from '@mtg/engine';
-import { asYou, lineFor, Match, narrate, plainAnswers, STEP_NAME } from '@mtg/host';
+import { searchLine, type Action, type GameState } from '@mtg/engine';
+import { asYou, lineFor, Match, narrate, STEP_NAME } from '@mtg/host';
 import type { CardDef } from '@mtg/schema';
 import type { Cards } from './cards.js';
 import { seatWith, type SimDeck } from './decks.js';
-import { dice } from './dice.js';
-import { HERO, PLAIN_TASTE, roundOf, solve, type Solved, type Taste } from './solve.js';
 
 /**
- * The fastest a deck can win from a given shuffle, with nobody stopping it: a line found by search (solve.ts), played out by
- * the engine action by action, so a line that is found works.
+ * The fastest a deck can win from a given shuffle, with nobody stopping it: a line found by search (crates/engine/src/solve.rs),
+ * played out by the engine action by action, so a line that is found works.
  *
  * It plays the same shuffle over and over, so in effect it knows the order of the library. What comes out is a ceiling —
  * the best that was there to be found — not what a player who can't see the next card would do; and only as good as the
@@ -26,6 +24,8 @@ export interface LineOptions {
   turns?: number;
   /** Milliseconds to search for. */
   time?: number;
+  /** The most positions to look at. */
+  limit?: number;
   /** Sets of cards that win together. Those the deck has are looked for. */
   combos?: readonly (readonly string[])[];
   /** Stop at the first win found, not looking for a faster one. */
@@ -43,84 +43,29 @@ export interface Line {
   positions: number;
   /** What was done, in words, turn by turn. */
   text: string[];
-  /** The whole game, to be played again (Match.replay). */
+  /** The actions, from the first turn on. */
   log: Action[];
 }
+
+/** Whose line is looked for. */
+const HERO = 'you';
 
 export function findLine(deck: SimDeck, seed: string, opts: LineOptions): Line {
   const defs: Record<string, CardDef> = { ...opts.cards.dungeons };
   const foes = opts.foes ?? 3;
   const seats = [{ ...seatWith(HERO, 'You', deck, opts.cards, defs), passes: 'between_mains' as const }, ...Array.from({ length: foes }, (_, i) => ({ ...seatWith(`foe${i + 1}`, `Foe ${i + 1}`, deck, opts.cards, defs), passes: 'always' as const }))];
-  const root = new Match({ seats, seed, firstPlayer: HERO }, { cards: defs, turnLimit: 0 });
-  // The seven cards dealt are kept: another hand is another seed.
-  settleOthers(root, true);
-  if (opts.hand?.length) dealInstead(root.state, opts.hand);
-  const until = performance.now() + (opts.time ?? 30_000);
-  const own = new Set([...deck.commanders, ...Object.keys(deck.main)]);
-  const combos = (opts.combos ?? []).filter((c) => c.every((n) => own.has(n)));
-  const turnOf = (log: readonly Action[]): number => {
-    const m = root.fork();
-    for (const a of log) if (!m.redo(a).ok) throw new Error('a line that was found doesn’t replay');
-    return roundOf(m.state);
-  };
-  // Look after look, each with another taste for what is promising, and wider as time goes on; once there is a win, only for a
-  // faster one.
-  const rnd = dice(`line ${seed}`);
-  const other = (): Taste => Object.fromEntries(Object.keys(PLAIN_TASTE).map((k) => [k, 2 ** (2.4 * rnd() - 1.2)])) as unknown as Taste;
-  let taste = PLAIN_TASTE;
-  let turns = opts.turns ?? 5;
-  let positions = 0;
-  let best: Solved | null = null;
-  let turn: number | null = null;
-  const first = opts.width ?? 8;
-  for (let look = 0; turns >= 1 && performance.now() < until; look++) {
-    const found = solve(root.state, { turns, width: Math.round(first * 2 ** (look / 4)), until, combos, taste });
-    taste = other();
-    positions += found.positions;
-    if (found.won) {
-      best = found;
-      turn = turnOf(found.log);
-      turns = opts.any ? 0 : turn - 1;
-    } else if (!best) best = found;
-  }
-  return { turn, positions, text: best ? tell(root, best.log) : [], log: best?.log ?? [] };
+  const { state, turn, positions, log } = searchLine(
+    { players: seats, cards: defs, format: 'commander', seed, firstPlayer: HERO },
+    { turns: opts.turns ?? 5, time: opts.time ?? 30_000, combos: opts.combos ?? [], width: opts.width ?? 8, ...(opts.limit ? { limit: opts.limit } : {}), ...(opts.any ? { any: true } : {}), ...(opts.hand?.length ? { hand: opts.hand } : {}) },
+  );
+  const root = new Match({ seats, seed, firstPlayer: HERO }, { cards: defs, turnLimit: 0 }, { state, log: [], opening: [], calledOff: null, turnStart: { turn: state.turn, at: 0 } });
+  return { turn, positions, text: tell(root, log), log };
 }
 
-/** These cards in the hero's hand, each in place of one dealt, which goes where it was in the library. */
-function dealInstead(g: GameState, names: readonly string[]): void {
-  const hand = g.zones.hand[HERO]!;
-  const library = g.zones.library[HERO]!;
-  const nameOf = (id: string): string => g.cards[g.objects[id]!.card]!.name;
-  const kept = new Set<string>();
-  for (const name of names) {
-    const is = (id: string): boolean => !kept.has(id) && (nameOf(id) === name || nameOf(id).startsWith(`${name} //`));
-    let id = hand.find(is);
-    if (!id) {
-      const at = library.findIndex(is);
-      if (at < 0) throw new Error(`no ${name} in this library`);
-      const out = hand.findIndex((x) => !kept.has(x));
-      if (out < 0) throw new Error('That is more cards than there are in a hand.');
-      id = library[at]!;
-      library[at] = hand[out]!;
-      hand[out] = id;
-      g.objects[library[at]!]!.zone = 'library';
-      g.objects[id]!.zone = 'hand';
-    }
-    kept.add(id);
-  }
-}
-
-/** Everyone but the hero does nothing until the hero has something to decide. False: the game is over. */
-function settleOthers(m: Match, keep = false): boolean {
-  while (!m.over) {
-    const seat = m.decider;
-    const p = m.acting;
-    if (!seat || !p) return false;
-    const pending = m.state.pending;
-    if (p === HERO && !(keep && pending?.kind === 'mulligan')) return true;
-    if (!pending ? !m.act(seat, { type: 'pass', player: p }).ok : !plainAnswers(m.state, pending).some((answer) => m.act(seat, { type: 'choose', player: pending.player, answer }).ok)) return false;
-  }
-  return false;
+/** Which of the hero's turns it is, or the last there was: a turn more, right after another, is part of the same one. */
+function roundOf(g: GameState): number {
+  const others = Math.max(0, ...g.order.map((p) => (p === HERO ? 0 : (g.players[p]!.turnsBegun ?? 0))));
+  return g.active === HERO ? others + 1 : others;
 }
 
 /** A game in words, turn by turn: what the hero did and what came of it. */
@@ -157,7 +102,7 @@ function tell(root: Match, log: readonly Action[]): string[] {
     if (!r.ok) throw new Error(`the line doesn’t replay: ${r.error}`);
     if (before.active !== HERO && a.player !== HERO) continue;
     for (const l of narrate(before, m.state, r.events, () => n++)) {
-      if (!lineFor(l, HERO as PlayerId) || l.kind === 'turn') continue;
+      if (!lineFor(l, HERO) || l.kind === 'turn') continue;
       const more = (m.state.players[HERO]!.turnsBegun ?? 0) - roundOf(m.state);
       const now = `Turn ${roundOf(m.state)}, ${more > 0 && m.state.active === HERO ? `extra turn ${more}, ` : ''}${STEP_NAME[m.state.step]}`;
       if (now !== at && before.active === HERO) {

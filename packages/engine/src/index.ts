@@ -10,10 +10,11 @@
  */
 import type { ActivatedAbility, CardDef, Color, FaceDef, ManaSpend, ObjectFilter, RuleFlag, TargetSpec } from '@mtg/schema';
 import type { Action, AttackTarget, Characteristics, ChoiceAnswer, CostChoices, GameEvent, GameObject, GameState, ManaColor, ManaPool, ObjectId, PlayerId, Seed, Target, TargetPrompt, TargetRef, ZoneName } from './types.js';
-import { act, ask, become, create, keptFor } from './core.js';
+import { act, ask, become, begin, keptFor } from './core.js';
 
 export { setStrict, useCore, type Core } from './core.js';
 export * from './history.js';
+export * from './players.js';
 export * from './types.js';
 
 export type Result = { ok: true; state: GameState; events: GameEvent[] } | { ok: false; error: string };
@@ -35,7 +36,10 @@ export interface NewGameOptions {
   firstPlayer?: PlayerId;
 }
 
-export const createGame = ({ cards, ...options }: NewGameOptions): { state: GameState; events: GameEvent[] } => create<GameEvent>(cards, options);
+export const createGame = ({ cards, ...options }: NewGameOptions): { state: GameState; events: GameEvent[] } => {
+  const { state, answer } = begin<{ events: GameEvent[] }>('create', cards, options);
+  return { state, events: answer.events };
+};
 export const apply = (g: GameState, a: Action): Result => act<GameEvent>('apply', g, a);
 /** What an action would come to, with nothing asked on the way (which of several replacement effects applies first). */
 export const foresee = (g: GameState, a: Action): Result => act<GameEvent>('foresee', g, a);
@@ -295,6 +299,30 @@ export function stateFromView(v: PlayerView): GameState {
     pending: pending && 'hidden' in pending ? { kind: pending.kind, player: pending.player } : pending,
     rng: 0,
   } as GameState;
+}
+
+// --- searching ------------------------------------------------------------------------------------------------------------------------
+
+export interface LineSearch {
+  /** Turns of the deck's own the search looks at. */
+  turns: number;
+  /** Milliseconds to search for. */
+  time: number;
+  /** The most positions to look at: the same search each time, however fast the machine. */
+  limit?: number;
+  /** Sets of cards that win together. Those the deck has are looked for. */
+  combos: readonly (readonly string[])[];
+  /** Stop at the first win found, not looking for a faster one. */
+  any?: boolean;
+  /** Cards to have in the opening hand, by name, in place of as many of those dealt. */
+  hand?: readonly string[];
+  /** Positions kept at each step to begin with; more as time goes on. */
+  width: number;
+}
+/** The fastest win the player `you` can be found to have from a shuffle, the others doing nothing (crates/engine/src/solve.rs). */
+export function searchLine({ cards, ...options }: NewGameOptions, search: LineSearch): { state: GameState; turn: number | null; positions: number; log: Action[] } {
+  const { state, answer } = begin<{ turn: number | null; positions: number; log: Action[] }>('find_line', cards, options, search);
+  return { state, turn: answer.turn, positions: answer.positions, log: answer.log };
 }
 
 // --- by hand, for tests ----------------------------------------------------------------------------------------------------------------

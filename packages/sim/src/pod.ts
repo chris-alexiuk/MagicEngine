@@ -1,4 +1,4 @@
-import { decidesFor, stateFromView, type Action, type GameState, type PlayerId } from '@mtg/engine';
+import { decidesFor, stateFromView, type Action, type GameState, type Player, type PlayerId } from '@mtg/engine';
 import { Copies, decide, dummyAnswer, LoopWatch, Match, meaningful, narrate, priorityMenu, lineFor, replyProblem, touches, type MatchResult, type MatchSetup, type Question, type Reply } from '@mtg/host';
 import type { CardDef } from '@mtg/schema';
 
@@ -26,8 +26,8 @@ export interface Policy {
   /** What plays, for the results. */
   name: string;
   answer(asked: Asked): Reply | Promise<Reply>;
-  /** It goes by the state and the actions: what it can do isn't said in words, and it isn't told the news. (Words take time.) */
-  brief?: true;
+  /** One of the engine's own players: it is asked for its move, not question by question. */
+  player?: Player;
   begin?(game: string, seat: PlayerId, setup: { players: { id: PlayerId; name: string; commanders: string[] }[]; deck: string[] }): void | Promise<void>;
   end?(game: string, seat: PlayerId, result: SeatResult): void | Promise<void>;
 }
@@ -89,7 +89,7 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
   const copies = new Copies();
   const seats = new Map(order.map((id) => [id, { seat: id, policy: opts.policies[id]!.name, won: false, life: 0, mulligans: 0, decisions: 0, questions: 0, refused: 0, defaulted: 0, ms: 0 } as SeatResult]));
   const news = new Map<PlayerId, string[]>(order.map((id) => [id, []]));
-  const reading = order.filter((id) => !opts.policies[id]!.brief);
+  const reading = order.filter((id) => !opts.policies[id]!.player);
   const passOn = new Map<PlayerId, PassOn>();
   const maxTurns = opts.maxTurns ?? 40;
   const tries = opts.tries ?? 3;
@@ -168,6 +168,17 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
     }
     const tally = seats.get(seat)!;
     tally.decisions++;
+    const player = opts.policies[seat]!.player;
+    if (player) {
+      const t0 = performance.now();
+      const move = player.move(match.state, true);
+      tally.ms += performance.now() - t0;
+      if (move) for (const k of ['questions', 'refused', 'defaulted'] as const) tally[k] += move[k];
+      const failed = move ? act(seat, move.action) : 'nothing it can do';
+      if (failed) match.callOff({ winner: null, by: `stuck: ${failed}` });
+      else if (move!.action.type === 'pass') choseToPass.set(match.log.length - 1, seat);
+      continue;
+    }
     const state = stateFromView(match.view(seat, copies.at(match.log.length)));
     const policy = opts.policies[seat]!;
     const since = news.get(seat)!;
@@ -176,8 +187,8 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
     for (let attempt = 0; ; attempt++) {
       const byDefault = attempt >= tries;
       if (byDefault) tally.defaulted++;
-      const menu = pending ? [] : priorityMenu(state, as, match.legal(as), policy.brief);
-      const asking = decide(state, as, [], policy.brief, menu);
+      const menu = pending ? [] : priorityMenu(state, as, match.legal(as));
+      const asking = decide(state, as, [], false, menu);
       let next = asking.next();
       let failed: string | null = null;
       let repeat = 0;

@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import type { Action } from '@mtg/engine';
+import { playGame, type Action } from '@mtg/engine';
 import type { CardDef } from '@mtg/schema';
-import { agentFrom, BUILT_IN, type AgentSpec } from './agents.js';
+import { agentFrom, isBuiltIn, type AgentSpec } from './agents.js';
 import type { PodRecord, PodSpec } from './bench.js';
 import type { Cards } from './cards.js';
 import { seatWith, type DeckPool } from './decks.js';
@@ -18,24 +18,49 @@ export interface PlayOptions {
   askAlways?: boolean;
   /** Keep every game's actions with its result, so that it can be watched again. */
   logs?: boolean;
+  /** Ask the engine's own players for each move from out here, as others are asked, also where nobody else is at the table. */
+  outside?: boolean;
 }
 
 export type Finished = PodRecord & { log?: Action[] };
 
 const seatIds = ['p1', 'p2', 'p3', 'p4'];
 
+const tables = new WeakMap<Cards, WeakMap<DeckPool, Record<string, CardDef>>>();
+/** The definitions of everything in a pool's decks, as one table: the engine reads it once, for however many games. */
+function cardsOf(pool: DeckPool, cards: Cards): Record<string, CardDef> {
+  let by = tables.get(cards);
+  if (!by) tables.set(cards, (by = new WeakMap()));
+  let table = by.get(pool);
+  if (!table) {
+    table = { ...cards.dungeons };
+    for (const d of pool.decks) for (const n of [...d.commanders, ...Object.keys(d.main)]) for (const c of [cards.find(n)]) if (c) table[c.name] = c;
+    by.set(pool, Object.freeze(table));
+  }
+  return table;
+}
+
 /** One game of a schedule. */
 export async function playSpec(spec: PodSpec, pool: DeckPool, cards: Cards, policies: ReadonlyMap<string, Policy>, opts: PlayOptions): Promise<Finished> {
-  const defs: Record<string, CardDef> = { ...cards.dungeons };
+  const defs = cardsOf(pool, cards);
   const seats = spec.seats.map((s, i) => {
     const deck = pool.decks.find((d) => d.id === s.deck);
     if (!deck) throw new Error(`There is no deck ${s.deck}.`);
     // (A table where two seats have the same name can't be talked about: seats are named by where they sit.)
     return seatWith(seatIds[i]!, `Player ${i + 1}`, deck, cards, defs);
   });
+  const setup = { seats, seed: spec.seed, firstPlayer: seatIds[0]! };
+  // A table of the engine's own players needs nothing from out here: the whole game is played in the engine, some ten times as fast.
+  const own = spec.seats.flatMap((s) => policies.get(s.agent)!.player ?? []);
+  if (own.length === seats.length && !opts.askAlways && !opts.outside) {
+    const started = performance.now();
+    const { log, seats: played, ...rest } = playGame({ players: seats, cards: defs, format: 'commander', seed: spec.seed, firstPlayer: setup.firstPlayer }, own, { maxTurns: opts.maxTurns, ...(opts.logs ? { log: true } : {}) });
+    const ms = Math.round(performance.now() - started);
+    return { game: spec.game, ...rest, ms, seats: played.map((s, i) => ({ ...s, policy: spec.seats[i]!.agent, ms: 0 })), spec, ...(log ? { log } : {}) };
+  }
   const { record, match } = await playPod(
     spec.game,
-    { seats, seed: spec.seed, firstPlayer: seatIds[0]! },
+    setup,
     { cards: defs, maxTurns: opts.maxTurns, answerTime: opts.answerTime, ...(opts.askAlways ? { askAlways: true } : {}), policies: Object.fromEntries(spec.seats.map((s, i) => [seatIds[i]!, policies.get(s.agent)!])) },
   );
   return { ...record, spec, ...(opts.logs ? { log: match.log } : {}) };
@@ -53,7 +78,7 @@ export async function playHere(specs: readonly PodSpec[], pool: DeckPool, cards:
     }
   };
   const shared = new Map<string, Policy & { close?(): void }>();
-  for (const a of opts.agents) if (!BUILT_IN.includes(a.play)) shared.set(a.name, agentFrom(a, ''));
+  for (const a of opts.agents) if (!isBuiltIn(a.play)) shared.set(a.name, agentFrom(a, ''));
   try {
     await Promise.all(Array.from({ length: Math.max(1, parallel) }, work));
   } finally {

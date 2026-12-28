@@ -101,7 +101,7 @@ fn main() {
             w.key("ms");
             (started.elapsed().as_millis() as i32).write(&mut w);
             w.key("seats");
-            w.list(&r.seats.iter().zip(spec[k::seats].nodes()).map(|(s, x)| seat_node(s, x[k::agent].a())).collect::<Vec<Node>>());
+            w.list(&r.seats.iter().zip(spec[k::seats].nodes()).map(|(s, x)| s.node().with(a!("policy"), x[k::agent].a())).collect::<Vec<Node>>());
             if logs {
                 w.key("log");
                 w.list(&r.log);
@@ -113,11 +113,4 @@ fn main() {
     let started = Instant::now();
     std::thread::scope(|s| (0..number("JOBS", std::thread::available_parallelism().map_or(1, |n| n.get()))).for_each(|_| drop(s.spawn(play))));
     eprintln!("{} games in {:.2} s", specs.len(), started.elapsed().as_secs_f64());
-}
-fn seat_node(s: &SeatResult, policy: Atom) -> Node {
-    let n = node! {
-        seat: s.seat, policy: policy, won: s.won, life: s.life, mulligans: s.mulligans, decisions: s.decisions, questions: s.questions, refused: s.refused,
-        defaulted: s.defaulted
-    };
-    s.lost_on_turn.map_or(n.clone(), |t| n.with(a!("lostOnTurn"), t))
 }

@@ -195,3 +195,6 @@ export function peekPass(g: GameState, me: PlayerId, ctx: Ctx): { kind: 'step'; 
   }
   return { kind: 'other' };
 }
+
+/** Where a seat of the computer's is asked (`Player.move`): in its main phases, in combat, as each turn ends, and to respond. */
+export const COMPUTER_STOPS: Stops = { mine: ['main1', 'declare_blockers', 'main2', 'end'], theirs: ['declare_blockers', 'end'], skipIfNothing: true, hold: false };

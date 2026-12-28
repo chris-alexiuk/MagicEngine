@@ -1,6 +1,6 @@
 import type { CardDef } from '@mtg/schema';
 import { annotateOracle } from '@mtg/schema';
-import { chars, legalActions, viewFor, withCharsCache, type Action, type Characteristics, type ChoiceAnswer, type GameState, type PendingChoice, type PlayerId, type PlayerView, type Step } from '@mtg/engine';
+import { chars, legalActions, Player, viewFor, withCharsCache, type Action, type Characteristics, type ChoiceAnswer, type GameState, type PendingChoice, type PlayerId, type PlayerView, type Step } from '@mtg/engine';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { AUTOMATION_LABEL, AutomationMark, TestPlayIssues, automationHint } from '../components/bits';
@@ -25,7 +25,7 @@ import type { Pick } from './pick';
 import { touching } from './pointer';
 import { openView, previewTaps } from './preview';
 import { extraCasts, hasXRange } from '@mtg/host';
-import { acting, advance, canUndoIn, clearSavedGame, computer, COMPUTER_STOPS, computerMove, computersOf, decider, DEFAULT_STOPS, defaultStops, dummiesOf, modeOf, newGame, passUntilDone, peekPass, replay, saveGame, step, TURN_STEPS, type Applied, type Brain, type Ctx, type GameSetup, type Mode, type PassUntil, type Stops } from './session';
+import { acting, advance, canUndoIn, clearSavedGame, COMPUTER_STOPS, computersOf, decider, DEFAULT_STOPS, defaultStops, dummiesOf, modeOf, newGame, passUntilDone, peekPass, replay, saveGame, step, TURN_STEPS, type Applied, type Ctx, type GameSetup, type Mode, type PassUntil, type Stops } from './session';
 import { setSound, sounds } from './sound';
 import type { OnlineGame, Step as OnlineStep } from './online';
 import { OnlineStatus } from './Online';
@@ -348,7 +348,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
   const toStep = (s: Step) => viewer && passUntilThen({ player: viewer, turn: g.turn, step: s });
 
   // ---- the computer's seats ------------------------------------------------
-  const brains = useRef(new Map<PlayerId, Brain>());
+  const brains = useRef(new Map<PlayerId, Player>());
   // The game waits for one of them (while anybody it plays against is still in the game).
   const thinking = !online && !playback.busy && computers.size > 0 && humans.some((p) => !live.state.players[p]!.lost) ? decider(live.state) : null;
   const itsTurn = thinking && computers.has(thinking) ? thinking : null;
@@ -367,8 +367,8 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
       // One thing at a time, so that each is seen; passes and the like go along with the next.
       for (let p: PlayerId | null = itsTurn; p && computers.has(p); p = decider(done.state)) {
         let brain = brains.current.get(p);
-        if (!brain) brains.current.set(p, (brain = computer(`${live.setup.seed}/${p}`)));
-        const action = computerMove(done.state, brain);
+        if (!brain) brains.current.set(p, (brain = new Player('computer', `${live.setup.seed}/${p}`)));
+        const action = brain.move(done.state)?.action ?? null;
         const r = action ? step(done.state, action, ctx) : null;
         if (!action || !r?.ok) {
           const why = r && !r.ok ? r.error : 'nothing it can do';

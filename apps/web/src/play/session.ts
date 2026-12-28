@@ -12,7 +12,7 @@ export * from '@mtg/host';
  */
 
 /**
- * - versus: you against one to three opponents the computer plays (packages/host/src/computer.ts).
+ * - versus: you against one to three opponents the computer plays (the engine's own `computer`: crates/engine/src/bots.rs).
  * - solo: you against a practice dummy that never acts (a playtest).
  * - open: one person plays every seat with every hand face up; the screen follows whoever decides.
  * - hotseat: players pass the device, and each sees only their own hand.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { apply, createGame, type Action, type GameState, type PlayerId } from '@mtg/engine';
+import { apply, createGame, Player, type Action, type GameState, type PlayerId } from '@mtg/engine';
 import { act, CARDS, give, makeCard, start, toStep } from '../../engine/test/helpers.js';
-import { computer, COMPUTER_STOPS, computerMove, decider, step, type Ctx } from '../src/index.js';
+import { COMPUTER_STOPS, decider, step, type Ctx } from '../src/index.js';
 
 const vanilla = (name: string, power: number, toughness: number, extra: object = {}) => makeCard({ name, type_line: 'Creature — Bear', mana_cost: '{2}', cmc: 2, power: String(power), toughness: String(toughness), ...extra });
 const EXTRA = [
@@ -22,12 +22,13 @@ const board = (): GameState => {
   g.cards = { ...g.cards, ...Object.fromEntries(EXTRA.map((c) => [c.name, c])) };
   return g;
 };
+const computer = () => new Player('computer', 'test');
 /** What the computer does with a seat until the game waits for somebody else, or is somewhere else. */
 function plays(g: GameState, seat: PlayerId, while_: (g: GameState) => boolean = () => true): { g: GameState; did: Action[] } {
-  const brain = computer('test');
+  const brain = computer();
   const did: Action[] = [];
   while (decider(g) === seat && while_(g) && did.length < 50) {
-    const a = computerMove(g, brain)!;
+    const a = brain.move(g)!.action;
     did.push(a);
     g = act(g, a);
     if (a.type === 'pass') break;
@@ -68,7 +69,7 @@ describe('the computer as an opponent', () => {
       for (const n of theirs) give(g, 'bob', n, 'battlefield');
       g.players.bob!.life = life;
       g = toAttack(g);
-      const a = computerMove(g, computer('test'))!;
+      const a = computer().move(g)!.action;
       return a.type === 'choose' && a.answer.kind === 'declare_attackers' ? a.answer.attacks.length : -1;
     };
     expect(attack(6, ['Middle', 'Middle', 'Middle'], ['Large'])).toBe(3);
@@ -102,7 +103,7 @@ describe('the computer as an opponent', () => {
       const no = give(g, 'bob', 'No', 'hand');
       g = act(g, { type: 'cast', player: 'alice', object: s });
       g = act(g, { type: 'pass', player: 'alice' });
-      const a = computerMove(g, computer('test'))!;
+      const a = computer().move(g)!.action;
       expect(g.objects[no]!.zone).toBe('hand');
       return a.type;
     };
@@ -134,10 +135,10 @@ describe('the computer as an opponent', () => {
     const cards = { ...CARDS, ...Object.fromEntries(EXTRA.map((c) => [c.name, c])) };
     let g = createGame({ players: ids.map((id) => ({ id, name: id, deck })), cards, format: 'constructed', seed: 5 }).state;
     const ctx: Ctx = { stops: Object.fromEntries(ids.map((p) => [p, COMPUTER_STOPS])), passUntil: null, dummies: new Set() };
-    const brains = new Map(ids.map((p) => [p, computer(p)]));
+    const brains = new Map(ids.map((p) => [p, new Player('computer', p)]));
     let n = 0;
     while (!g.over && n++ < 6000) {
-      const a = computerMove(g, brains.get(decider(g)!)!)!;
+      const a = brains.get(decider(g)!)!.move(g)!.action;
       const r = step(g, a, ctx);
       if (!r.ok) throw new Error(`${JSON.stringify(a)}: ${r.error}`);
       g = r.applied.state;

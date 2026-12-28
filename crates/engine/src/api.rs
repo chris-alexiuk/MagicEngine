@@ -6,13 +6,18 @@
 
 use crate::*;
 
-/// Games kept, the latest used last.
+/// Games kept, the latest used last; tables of cards; and players. (A player that is gone can't be sent again, so that there is
+/// room for as many as a server could want.)
 const KEPT: usize = 48;
+const TABLES: usize = 64;
+const PLAYERS: usize = 100_000;
 
 #[derive(Default)]
 pub struct Core {
     games: Vec<(u32, Game)>,
     cards: Vec<(u32, Arc<Cards>)>,
+    /// The built-in players that sit at games, with what they remember.
+    players: std::collections::BTreeMap<u32, Box<dyn Policy>>,
     next: u32,
 }
 #[derive(Debug, PartialEq)]
@@ -100,6 +105,17 @@ fn mana_cost(v: &Val) -> ManaCost {
         unsupported: Js::read(&v[k::unsupported]),
         phyrexian: Js::read(&v[k::phyrexian]),
     }
+}
+fn new_game<'a>(o: &Val, cards: &'a Arc<Cards>) -> NewGame<'a> {
+    let player = |p: &Val| PlayerSetup {
+        id: p[k::id].a(),
+        name: p[k::name].a(),
+        deck: p[k::deck].to_atoms(),
+        commanders: p[k::commanders].to_atoms(),
+        stickers: p[k::stickers].to_atoms(),
+        passes: p[k::passes].word(),
+    };
+    NewGame { players: o[k::players].l().iter().map(player).collect(), cards, format: o[k::format].word(), seed: o[k::seed].clone(), first_player: o[k::firstPlayer].word() }
 }
 fn mana_cost_node(c: &ManaCost) -> Node {
     let groups = |l: &[Vec<Atom>]| l.iter().map(|x| Val::from(x.clone())).collect::<Vec<Val>>();
@@ -191,6 +207,9 @@ impl Core {
     }
     /// Take in a table of cards: what a game's `cards` are.
     fn keep_cards(&mut self, c: Arc<Cards>) -> u32 {
+        if self.cards.len() >= TABLES {
+            self.cards.remove(0);
+        }
         self.next += 1;
         self.cards.push((self.next, c));
         self.next
@@ -202,6 +221,11 @@ impl Core {
         self.next += 1;
         self.games.push((self.next, g));
         self.next
+    }
+    fn table(&mut self, id: u32) -> Option<Arc<Cards>> {
+        let t = self.cards.remove(self.cards.iter().rposition(|x| x.0 == id)?);
+        self.cards.push(t);
+        self.cards.last().map(|x| x.1.clone())
     }
     fn game(&mut self, id: u32) -> Option<&Game> {
         let i = self.games.iter().rposition(|x| x.0 == id)?;
@@ -275,34 +299,121 @@ impl Core {
                     None => No("no such card".into()),
                 };
             }
+            // A built-in player: "random", "develop", "computer" or "idle", with dice of its own.
+            "player" => {
+                let Some(p) = built_in(a(0).a().s(), a(1).a().s()) else { return No(format!("there is no player {}", a(0).a())) };
+                if self.players.len() >= PLAYERS {
+                    self.players.pop_first();
+                }
+                self.next += 1;
+                self.players.insert(self.next, p);
+                return out(&(self.next as i32));
+            }
+            // A game between built-in players from beginning to end; `plays`: who sits where (one may have several seats).
+            "play_pod" => {
+                let Some(cards) = self.table(a(0).n() as u32) else { return Gone };
+                let o = a(2);
+                let plays: Vec<u32> = o[a!("plays")].l().iter().map(|n| n.n() as u32).collect();
+                let who = uniq(plays.iter().copied());
+                if who.iter().any(|n| !self.players.contains_key(n)) {
+                    return No("one of the players has gone home".into());
+                }
+                let mut policies: Vec<Box<dyn Policy>> = who.iter().map(|n| self.players.remove(n).unwrap()).collect();
+                let plain = PodOptions::default();
+                let limit = o[a!("turnLimit")].num().map_or(plain.turn_limit, |n| n as usize);
+                let opts = PodOptions {
+                    max_turns: o[a!("maxTurns")].n_or(plain.max_turns),
+                    turn_limit: limit,
+                    ask_always: o[a!("askAlways")].t(),
+                    tries: o[a!("tries")].n_or(plain.tries),
+                };
+                let places: Vec<usize> = plays.iter().map(|n| who.iter().position(|x| x == n).unwrap()).collect();
+                let r = play_pod(&new_game(a(1), &cards), &mut policies, &places, &opts);
+                self.players.extend(who.into_iter().zip(policies));
+                let r = match r {
+                    Ok(r) => r,
+                    Err(why) => return No(why),
+                };
+                let mut w = Writer::default();
+                w.open();
+                w.key("result");
+                node! { winner: r.winner.map_or(Val::Null, Val::from), by: Atom::new(&r.by) }.write(&mut w);
+                w.key("turns");
+                r.turns.write(&mut w);
+                w.key("actions");
+                (r.log.len() as i32).write(&mut w);
+                w.key("seats");
+                w.list(&r.seats.iter().map(SeatResult::node).collect::<Vec<Node>>());
+                if o[a!("log")].t() {
+                    w.key("log");
+                    w.list(&r.log);
+                }
+                w.close();
+                return Json(w.out);
+            }
+            // The fastest win there is to be found from a shuffle.
+            "find_line" => {
+                let Some(cards) = self.table(a(0).n() as u32) else { return Gone };
+                let o = a(2);
+                let opts = LineOptions {
+                    turns: o[a!("turns")].n(),
+                    time: o[a!("time")].float(),
+                    limit: o[a!("limit")].num().map_or(usize::MAX, |n| n as usize),
+                    combos: o[a!("combos")].l().iter().map(Val::to_atoms).collect(),
+                    any: o[k::any].t(),
+                    hand: o[k::hand].to_atoms(),
+                    width: o[a!("width")].n() as usize,
+                };
+                let line = match find_line(&new_game(a(1), &cards), a(1)[k::seed].a().s(), &opts) {
+                    Ok(l) => l,
+                    Err(why) => return No(why),
+                };
+                let mut w = Writer::default();
+                w.open();
+                w.key("cardKeys");
+                line.root.cards.iter().map(|c| c.0).collect::<Vec<Atom>>().write(&mut w);
+                self.born(line.root, Some(&cards), &mut w);
+                w.key("turn");
+                line.turn.map_or(Val::Null, Val::from).write(&mut w);
+                w.key("positions");
+                (line.positions as i32).write(&mut w);
+                w.key("log");
+                line.log.write(&mut w);
+                w.close();
+                return Json(w.out);
+            }
             "mana_cost" => return out(&mana_cost_node(&ManaCost::parse(a(0).a()))),
             "pay_from_pool" => return or_null(&pay_from_pool(&Pool::read(a(0)), &mana_cost(a(1)), a(2).n())),
             "rule_checks" => return out(&RULE_CHECKS.iter().map(|c| node! { rule: Atom::new(c.rule), says: Atom::new(c.says) }).collect::<Vec<Node>>()),
             // A game from the outside: its cards by number, and the rest of its state.
             "load" => {
-                let n = a(0).n() as u32;
-                let Some(cards) = self.cards.iter().find(|x| x.0 == n).map(|x| x.1.clone()) else { return Gone };
+                let Some(cards) = self.table(a(0).n() as u32) else { return Gone };
                 let mut s = GameState::read(a(1));
                 s.cards = cards;
                 return out(&(self.keep(Game::new(s)) as i32));
             }
             "create" => {
-                let n = a(0).n() as u32;
-                let Some(cards) = self.cards.iter().find(|x| x.0 == n).map(|x| x.1.clone()) else { return Gone };
-                let o = a(1);
-                let players = o[k::players].l().iter().map(|p| PlayerSetup {
-                    id: p[k::id].a(),
-                    name: p[k::name].a(),
-                    deck: p[k::deck].to_atoms(),
-                    commanders: p[k::commanders].to_atoms(),
-                    stickers: p[k::stickers].to_atoms(),
-                    passes: p[k::passes].word(),
-                });
-                let new = NewGame { players: players.collect(), cards: &cards, format: o[k::format].word(), seed: o[k::seed].clone(), first_player: o[k::firstPlayer].word() };
+                let Some(cards) = self.table(a(0).n() as u32) else { return Gone };
+                let new = new_game(a(1), &cards);
                 let made = create_game(&new).map(|(g, ev)| (g, ev.list)).map_err(|e| e.to_string());
                 return self.done(made, Some(cards), true);
             }
             _ => {}
+        }
+        if name == "player_move" {
+            let n = a(0).n() as u32;
+            let Some(mut p) = self.players.remove(&n) else { return No("that player has gone home".into()) };
+            let Some(g) = self.game(game) else {
+                self.players.insert(n, p);
+                return Gone;
+            };
+            let r = move_of(g, p.as_mut(), a(1).t());
+            self.players.insert(n, p);
+            return match r {
+                Ok(None) => Json("null".into()),
+                Ok(Some((action, tally))) => out(&tally.node().with(a!("action"), parse(&json(&action)).unwrap())),
+                Err(why) => No(why),
+            };
         }
         let Some(g) = self.game(game) else { return Gone };
         let act = |i: usize| Action::read(a(i));

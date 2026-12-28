@@ -6,10 +6,12 @@ Status: playable, on one screen and online. The engine runs whole Commander game
 
 ## Quick start
 
-Requires Node 22+ and pnpm 10.
+Requires Node 22+, pnpm 10 and [Rust](https://rustup.rs) 1.88+ (the rules engine is written in it).
 
 ```sh
 pnpm install
+rustup target add wasm32-unknown-unknown && pnpm core:wasm   # the rules engine for the browser
+pnpm core                                                    # … and for Node: tests, the simulator, the server
 pnpm cards:fixture   # ~30-card sample DB, works offline
 # or
 pnpm cards:build     # downloads Scryfall's Oracle Cards file (~150 MB) and compiles every card
@@ -24,6 +26,7 @@ pnpm dev             # http://localhost:5173
 git clone https://github.com/chris-alexiuk/magicengine.git
 cd magicengine
 pnpm install
+rustup target add wasm32-unknown-unknown && pnpm core:wasm
 pnpm cards:build     # downloads Scryfall's Oracle Cards file and compiles the full card DB (a few minutes)
 pnpm dev             # then open http://localhost:5173
 ```
@@ -41,7 +44,9 @@ Card images come from Scryfall's CDN on demand and are cached by a service worke
 | `packages/schema` | Compiled card format and ability AST, shared by everything |
 | `packages/compiler` | Scryfall JSON → compiled card DB + coverage report |
 | `packages/rules` | Comprehensive Rules parser and the rule-citation trace |
-| `packages/engine` | Rules engine |
+| `crates/engine` | Rules engine, in Rust; `crates/node` and `crates/wasm` are how Node and a browser load it |
+| `packages/engine` | The rules engine as TypeScript calls it, and its tests |
+| `packages/engine-ts` | The engine as it was before Rust, to check the new one against for a while ([the port](docs/RUST-PORT.md)), and the card checks |
 | `packages/host` | One game held in one place: seats, views, questions in words, loops. What the server, the simulator and the web app play on |
 | `packages/sim` | [Simulator](packages/sim/README.md): agents at a table of four, tournament decks, a search for winning lines |
 | `packages/lab` | [Lab](packages/lab/README.md): the odds of a deck's first turns, what each card is worth to them, better lists, real tables |

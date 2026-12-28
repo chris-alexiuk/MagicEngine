@@ -190,6 +190,7 @@ name = "magicengine-node"
 version = "0.1.0"
 dependencies = [
  "magicengine",
+ "mimalloc",
  "napi",
  "napi-build",
  "napi-derive",
