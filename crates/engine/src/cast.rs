@@ -1156,6 +1156,9 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     g.stack.push(Arc::new(entry));
     // CR 700.14.
     ev.push(EvCast { player, object: id, nth: Some(0), mana_before: Some(0), mana_spent: Some(spent_now) });
+    if way.modes.as_ref().is_some_and(|m| !m.is_empty()) {
+        player_did(g, k::faced_dilemma, player, ev);
+    }
     announce_targets(g, ev);
     // CR 601.2i.
     if during.is_none() {

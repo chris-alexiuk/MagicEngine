@@ -335,8 +335,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
         }
     }
     if costed.phyrexian_life > 0 {
-        let lost = life_loss(g, player, costed.phyrexian_life);
-        lose_life(g, player, lost, ev);
+        pay_life(g, player, costed.phyrexian_life, ev);
     }
     if cost[k::tap].t() {
         set_tapped(g, id, true, ev);
@@ -390,6 +389,9 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
         ..d()
     }));
     ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty) });
+    if c.modes.as_ref().is_some_and(|m| !m.is_empty()) {
+        player_did(g, k::faced_dilemma, player, ev);
+    }
     // CR 702.29.
     if is_cycling(text) {
         g.turn_log.cycled.push(Cycled { player, source: id, entry });

@@ -171,6 +171,14 @@ pub fn lose_life(g: &mut Game, player: Pid, lost: i32, ev: &mut Events) {
     let life = p.life;
     ev.push(EvLife { player, delta: -lost, life, ..d() });
 }
+/// CR 119.4: life paid is life lost, and "whenever you pay life" sees it.
+pub fn pay_life(g: &mut Game, player: Pid, n: i32, ev: &mut Events) {
+    let lost = life_loss(g, player, n);
+    lose_life(g, player, lost, ev);
+    if n > 0 {
+        say_did(g, EvDid { what: k::paid_life, player, n: Some(n), ..d() }, ev);
+    }
+}
 /// CR 119.3, 119.7, 119.8.
 pub fn apply_life_gain(g: &mut Game, player: Pid, n: i32, ev: &mut Events) -> i32 {
     if !g.players.has(player) || n <= 0 || player_rule(g, player, k::cant_gain_life) > 0 || player_rule(g, player, k::life_cant_change) > 0 {

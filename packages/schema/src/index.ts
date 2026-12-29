@@ -14,7 +14,7 @@ export const SCHEMA_VERSION = 2 as const;
 export { SUBTYPES } from './subtypes.js';
 export * from './qualities.js';
 export { CONDITIONAL_STATICS, COUNTED_FIELDS, COUNTER_LASTING, DOABLE, DURATIONS, LASTING_EFFECTS, STANDING_STATICS, type Duration } from './durations.js';
-export { HAPPENED_FILTER, HAPPENINGS, type HappeningKind } from './happenings.js';
+export { DID, HAPPENED_FILTER, HAPPENINGS, type Did, type HappeningKind } from './happenings.js';
 export { isTokenFace, linkTokenArt, tokenArtFinder, tokenTextKey } from './token-art.js';
 export { NODE_FIELDS, ONE_CARD_PARAMETERS, nodeFields, oneCardParameters, parameterUse, undeclaredFields } from './node-fields.js';
 import { qualitiesRead } from './qualities.js';
@@ -271,7 +271,7 @@ export interface TriggeredAbility extends AbilityBase, Program {
    * "When you cast this spell" works on the stack (storm, CR 702.40a). 'command': eminence — from the command zone and the
    * battlefield both ("if Edgar is in the command zone or on the battlefield").
    */
-  zone?: 'graveyard' | 'stack' | 'command';
+  zone?: 'graveyard' | 'stack' | 'command' | 'exile';
   /** The compiler couldn't read its effect (a dungeon's room ability, CR 309.4c): it triggers, then is resolved by hand. */
   manual?: true;
 }
@@ -504,6 +504,15 @@ export interface ObjectFilter {
   drawnThisWay?: true;
   /** Kutzil: "with power greater than its base power" (CR 208.4b: base power is set by layers 7a–7b). */
   powerAboveBase?: true;
+  /** Symmetry Matrix: "with power equal to its toughness". */
+  powerEqualsToughness?: true;
+  /** Rapid Augmenter: "with base power 1" (CR 208.4b). */
+  basePower?: number;
+  /** Battlegate Mimic: "a spell that's both red and white" — all of these colors. */
+  allColors?: Color[];
+  /** CR 702.112b, 702.171b. */
+  renowned?: true;
+  saddled?: true;
   /** CR 702.78a (conspire): "that each share a color with it" — the source. */
   sharesColorWithSource?: true;
   /** Attached to a permanent ("if this permanent is attached to a creature", reconfigure). */
@@ -707,6 +716,8 @@ export type Ref =
   | { ref: 'owner_of'; of: Ref }
   /** CR 607.2a: "the exiled card", "cards exiled with ~" — what this object's linked ability exiled. */
   | { ref: 'exiled_with' }
+  /** CR 702.55b: the creature this card haunts, from exile. */
+  | { ref: 'haunted' }
   /** CR 303.4: "enchanted player" — the player an Aura is attached to. */
   | { ref: 'enchanted_player' }
   /** Souls of the Faultless: "attacking player" — the player whose turn it is, who attacked (CR 506.2). */
@@ -1740,7 +1751,7 @@ export const CORE_NODES = {
     'players_do', 'emblem', 'standing_rule', 'copy_spell', 'manifest', 'grant_rebound', 'radiation', 'cast_free', 'play_free', 'play_exiled', 'cast_among_free', 'choose_among', 'for_each', 'choose_counter', 'paradigm', 'double_mana', 'cast_copy_of', 'look_sort', 'name_and_dig', 'tainted_pact', 'repeat_may', 'hideaway', 'put_lki_counters', 'cascade', 'ripple', 'discover', 'suspend_tick', 'madness_cast',
     'remove_counters', 'choose_opponent', 'opponents_may', 'become_renowned', 'day_night', 'become_saddled', 'fight', 'fight_distinct', 'scroll_rack', 'plot', 'move_chosen', 'choose_from_hand', 'bolster', 'reorder_top', 'dig', 'increase_speed', 'shuffle', 'populate', 'flip_coin', 'look_at_hand', 'tap_or_untap', 'extra_turn', 'choose_value', 'goad', 'suspect', 'solve', 'soulbond_pair', 'game_result', 'process', 'kinship', 'reveal_choose', 'fateseal', 'extirpate', 'meld',
     'become_prepared', 'become_unprepared', 'end_turn', 'reveal_random', 'shuffle_zones', 'extra_land', 'clash', 'piles', 'mana_trigger_this_turn', 'look_at_top', 'put_counters', 'ninjutsu', 'move_counters', 'myriad', 'encore', 'miracle_cast',
-    'harness', 'ring_tempts', 'venture', 'take_initiative', 'reveal_until', 'give_gift', 'become_copy', 'extra_combat', 'phase_out', 'phase_out_proliferated', 'return_from_each_graveyard', 'chain_copy', 'lock_untap', 'unlock', 'must_block', 'unattach', 'remove_from_combat', 'prevent_chosen_source', 'cant_block_attacker', 'untap_chosen', 'craft_return', 'damage_unpreventable', 'roll_die', 'vote', 'repeat', 'prohibit_casting', 'retarget', 'player_effect', 'choose_one', 'blight', 'forage', 'reflexive', 'next_spell', 'double_counters', 'swap_graveyard', 'next_draw_instead', 'sylvan_library', 'cast_from_hand', 'reveal_top', 'wheel', 'each_deals', 'keep_choose', 'turn_trigger', 'cast_paid', 'reanimate_attach', 'sacrifice_linked', 'delayed_leave', 'airbend', 'tempting_offer', 'exchange_with_card', 'exile_chosen', 'control_player', 'adapt', 'adapt_freely', 'end_combat', 'secret_numbers', 'note_mana', 'encode', 'name_sticker',
+    'harness', 'haunt', 'ring_tempts', 'venture', 'take_initiative', 'reveal_until', 'give_gift', 'become_copy', 'extra_combat', 'phase_out', 'phase_out_proliferated', 'return_from_each_graveyard', 'chain_copy', 'lock_untap', 'unlock', 'must_block', 'unattach', 'remove_from_combat', 'prevent_chosen_source', 'cant_block_attacker', 'untap_chosen', 'craft_return', 'damage_unpreventable', 'roll_die', 'vote', 'repeat', 'prohibit_casting', 'retarget', 'player_effect', 'choose_one', 'blight', 'forage', 'reflexive', 'next_spell', 'double_counters', 'swap_graveyard', 'next_draw_instead', 'sylvan_library', 'cast_from_hand', 'reveal_top', 'wheel', 'each_deals', 'keep_choose', 'turn_trigger', 'cast_paid', 'reanimate_attach', 'sacrifice_linked', 'delayed_leave', 'airbend', 'tempting_offer', 'exchange_with_card', 'exile_chosen', 'control_player', 'adapt', 'adapt_freely', 'end_combat', 'secret_numbers', 'note_mana', 'encode', 'name_sticker',
   ],
   conditions: [
     'greatest_power', 'kicked', 'cast_by_you', 'self_tapped', 'your_turn', 'count', 'life', 'hand', 'graveyard', 'this_turn', 'happened', 'spells_last_turn',
@@ -1757,6 +1768,7 @@ export const CORE_NODES = {
     'becomes_target', 'deals_damage', 'dealt_damage', 'player_dealt_damage', 'lose_life', 'chapter', 'becomes_level',
     'player_attacked', 'mutates', 'turned_face_up', 'last_counter_removed', 'day_night_changed', 'either', 'becomes_tapped', 'state', 'activate', 'exerted', 'clashed', 'put_into_graveyard',
     'you_attack', 'unblocked', 'combat_damage_batch', 'leave_graveyard', 'discard', 'scry', 'counters_put', 'sacrificed',
+    'did', 'becomes_attached',
     'becomes_monstrous', 'copies', 'ring_tempted', 'room', 'dungeon_completed', 'crime', 'expend', 'transforms', 'unlock_door', 'fully_unlocked', 'die_rolled', 'reflexive', 'mana_spent', 'tapped_for_mana', 'land_played', 'searched', 'counters_spell', 'spell_countered', 'proliferated', 'explores', 'coin_flipped', 'unattached', 'milled', 'became_monarch', 'counters_removed',
   ],
   costs: ['exert_self', 'sacrifice_self', 'pay_life', 'discard_self', 'sacrifice', 'discard', 'exile_self', 'pay_energy', 'crew', 'exile_cards', 'remove_counters_self', 'station', 'return_unblocked', 'tap_creatures', 'craft', 'collect_evidence', 'return_permanents', 'reveal_from_hand', 'behold', 'blight', 'forage', 'exile_self_hand', 'discard_hand', 'exile_self_battlefield', 'put_counters_self', 'mill', 'return_self', 'remove_counters', 'process', 'exile_top', 'unattach_self'],

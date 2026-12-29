@@ -744,6 +744,8 @@ export function parseCount(text: string, b: Binder): AmountExpr | null {
   if (t === 'the greatest number of cards a player discarded this way') return { kind: 'discarded_this_way', max: true };
   if (t === 'the number of cards discarded this way') return { kind: 'discarded_this_way' };
   if (t === 'the damage dealt this way') return { kind: 'damage_this_way' };
+  // Fall of Cair Andros: "Whenever a creature … is dealt excess noncombat damage, … where X is that excess damage."
+  if (b.eventAmount && t === 'that excess damage') return { kind: 'event' };
   // CR 120.10: "the amount of excess damage dealt to that creature this way", "the excess damage dealt this way",
   // "that excess damage" (after "If excess damage was dealt this way").
   if (/^(?:the amount of excess damage|the excess damage|that excess damage)(?: dealt(?: to (?:that|the) (?:creature|permanent))?(?: this way)?)?$/.test(t)) return { kind: 'excess_this_way' };

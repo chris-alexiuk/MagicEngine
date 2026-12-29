@@ -251,6 +251,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::paradigm => fx_spells::paradigm(a, e),
         k::double_mana => double_mana(a),
         k::phase_out => fx_board::phase_out(a, e),
+        k::haunt => fx_cards::haunt(a, e),
         k::phase_out_proliferated => fx_board::phase_out_proliferated(a),
         k::piles => fx_cards::piles(a, e),
         k::play_exiled => fx_spells::play_exiled(a, e),

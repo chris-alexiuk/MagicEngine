@@ -42,6 +42,8 @@ export const OTHER_WORDS: OtherWords[] = [
   [/^(?:At|When|Whenever) [^"]+, if [^"]+ that (?:many|much|number of) [^"]+$/, (m) => thatManyLine(m[0]!)],
   // Mazemind Tome: "When there are four or more page counters on this artifact, exile it."
   [/^When there are (\w+ or more|no) (\S+) counters on ~, (.+)$/s, (m) => [`When ~ has ${m[1]} ${m[2]} counters on it, ${m[3]}`]],
+  // Haunt (CR 702.55c): from the battlefield, and then from exile. Bartered Cow: from the battlefield, or from the hand.
+  [/^When ~ (enters or the creature it haunts dies|dies and when you discard (?:~|this card)), (.+)$/s, (m) => (m[1]!.startsWith('enters') ? ['enters', 'HAUNTED'] : ['dies', 'DISCARDED']).map((w) => (w === 'HAUNTED' ? `When the creature ~ haunts dies, ${m[2]}` : w === 'DISCARDED' ? `When you discard ~, ${m[2]}` : `When ~ ${w}, ${m[2]}`))],
   // What cards and spells are, too, off the battlefield (becomes.ts).
   [/^.+ that aren't on the battlefield\b.*$/s, (m, _name, env) => elsewhereLine(m[0]!, env)],
   // Entering as a copy (copying.ts).

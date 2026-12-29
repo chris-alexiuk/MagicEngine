@@ -521,7 +521,7 @@ pub fn tap_or_untap(a: &mut Act, e: &Node) -> R<Done> {
         let or = if e[k::optional].t() { ", or leave it" } else { "" };
         return a.ask_may(a.controller, f!("Tap {}? (No: untap it{or}.)", name_of(a.g, a.g.o(id))));
     };
-    set_tapped(a.g, id, yes, a.ev);
+    set_tapped_by(a.g, id, yes, Some(a.controller), a.ev);
     Ok(Done::Yes)
 }
 /// As that player, for as long as `f` takes.
@@ -712,6 +712,8 @@ pub fn give_gift(a: &mut Act, e: &Node) -> R<Done> {
             return Ok(Done::No);
         }
     }
+    // CR 702.174: the one who promised it gives it.
+    player_did(a.g, k::gave_gift, a.controller, a.ev);
     Ok(Done::Yes)
 }
 /// CR 701.54a.
@@ -742,8 +744,7 @@ pub fn ring_tempts(a: &mut Act) -> R<Done> {
 // --- paying as something resolves (CR 118.12) -------------------------------------------------------------------------------------
 
 fn lose_paid(a: &mut Act, payer: Pid, life: i32) {
-    let lost = life_loss(a.g, payer, life);
-    crate::lose_life(a.g, payer, lost, a.ev);
+    pay_life(a.g, payer, life, a.ev);
 }
 fn pays(a: &mut Act) -> Option<AnsPay> {
     match a.fx.answer.take() {

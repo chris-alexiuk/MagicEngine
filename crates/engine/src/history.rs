@@ -167,7 +167,7 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
                     list.push(with(e, as_it_is(g, o, chars(g, o), x.by.unwrap_or(o.controller))));
                 }
             }
-            GameEvent::Life(_) | GameEvent::Crime(_) | GameEvent::Searched(_) | GameEvent::AbilityActivated(_) => list.push(plain(e)),
+            GameEvent::Did(_) | GameEvent::Life(_) | GameEvent::Crime(_) | GameEvent::Searched(_) | GameEvent::AbilityActivated(_) => list.push(plain(e)),
             _ => {}
         }
     }

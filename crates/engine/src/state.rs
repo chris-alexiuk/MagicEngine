@@ -427,6 +427,8 @@ pub struct GameObject {
     pub exerted_turn: Option<i32>,
     /// CR 607.2a: the permanent whose ability exiled this card (for "the exiled card").
     pub exiled_by: Option<ObjectRef>,
+    /// CR 702.55b: the creature this card, in exile, haunts.
+    pub haunts: Option<ObjectRef>,
     /// CR 614.12: what was chosen as it entered ("As ~ enters, choose a color").
     pub chosen: Option<Chosen>,
     /// CR 702.82b: how many creatures it devoured as it entered ("for each creature it devoured").
@@ -2106,6 +2108,8 @@ pub struct EvDiscarded {
     pub object: Oid,
     pub player: Pid,
     pub madness: Flag,
+    /// Whose spell or ability caused it, if one did.
+    pub by: Option<Pid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2209,6 +2213,8 @@ pub struct EvExplored {
 pub struct EvTapped {
     pub object: Oid,
     pub tapped: bool,
+    /// Whose spell or ability did it, if one did.
+    pub by: Option<Pid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2386,6 +2392,25 @@ pub struct EvDamage {
     pub to: DamageRecipient,
     pub amount: i32,
     pub combat: bool,
+    /// The source was a spell (it may be a card in a graveyard by the time anything looks).
+    pub spell: Flag,
+    /// CR 120.10: how much of it was excess damage.
+    pub excess: Option<i32>,
+}
+
+/// Something the rules have a word for (CR 701, 702: "evolves", "becomes crewed", "faces a dilemma"), done by a player or a
+/// permanent, that nothing else is recorded about.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvDid {
+    pub what: Atom,
+    pub player: Pid,
+    pub object: Option<Oid>,
+    /// What it was done to, or with: the Vehicle a creature crewed.
+    pub other: Option<Oid>,
+    /// How much: the life paid.
+    pub n: Option<i32>,
+    /// Whose spell or ability did it to them: a player who became a target.
+    pub by: Option<Pid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2427,6 +2452,7 @@ pub enum GameEvent {
     CoinFlip(EvCoinFlip),
     Exerted(EvExerted),
     Mutated(EvMutated),
+    Did(EvDid),
     Clashed(EvClashed),
     Goaded(EvGoaded),
     Stickered(EvStickered),

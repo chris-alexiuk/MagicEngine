@@ -779,8 +779,8 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             // CR 701.9a.
             k::discard => chosen.into_iter().try_for_each(|x| discard_card(g, x, ev))?,
             k::pay_life => {
-                let life = life_loss(g, player, life_cost(g, player, g.o(id), c));
-                lose_life(g, player, life, ev);
+                let life = life_cost(g, player, g.o(id), c);
+                pay_life(g, player, life, ev);
             }
             k::sacrifice_self => sacrifice(g, id, ev)?,
             // CR 701.43a.
@@ -837,7 +837,16 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
                 };
                 take_counters(g, id, kind, n, ev);
             }
-            k::crew | k::station | k::tap_creatures => chosen.into_iter().for_each(|x| set_tapped(g, x, !c[k::untap].t(), ev)),
+            k::crew | k::station | k::tap_creatures => {
+                // CR 702.122b, 702.171c: it crews the Vehicle, or saddles the Mount, as it is tapped for that.
+                let does = g.get(id).filter(|o| c.tag == k::crew && o.zone == k::battlefield).map(|o| if has_keyword(g, o, k::saddle) { k::saddles } else { k::crews });
+                for x in chosen {
+                    set_tapped(g, x, !c[k::untap].t(), ev);
+                    if let Some(what) = does {
+                        did(g, what, x, Some(id), ev);
+                    }
+                }
+            }
             k::return_unblocked | k::return_permanents => {
                 for x in chosen {
                     move_object(g, x, k::hand, ev, d())?;
@@ -1355,8 +1364,7 @@ pub fn pay_during_resolution(g: &mut Game, player: Pid, mana: Atom, ev: &mut Eve
         bail!("You can’t pay {mana}.");
     }
     if life > 0 {
-        let lost = life_loss(g, player, life);
-        lose_life(g, player, lost, ev);
+        pay_life(g, player, life, ev);
     }
     Ok(())
 }

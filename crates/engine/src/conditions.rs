@@ -395,7 +395,13 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             who.into_iter().any(|p| cmp(g.p(p).poison, c))
         }
         k::different_powers => cmp(len(uniq(my_creatures().map(|o| power(g, o))).len()), c),
-        k::total_power => cmp(my_creatures().map(|o| if c[k::stat].is(k::toughness) { toughness(g, o) } else { power(g, o) }.max(0)).sum(), c),
+        k::total_power => cmp(
+            my_creatures()
+                .filter(|o| c[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &fx, None)))
+                .map(|o| if c[k::stat].is(k::toughness) { toughness(g, o) } else { power(g, o) }.max(0))
+                .sum(),
+            c,
+        ),
         k::happened => {
             let Some(p) = player(k::of) else { return false };
             let n = count_happened(g, c, p, asked_about(cx, c), cx.fresh);

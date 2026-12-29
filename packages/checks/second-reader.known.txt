@@ -119,6 +119,7 @@ Consul's Shieldguard [it attacks alone] triggered 0, should 1
 Crazed Firecat [cast] none: +1/+1
 Cruel Sadist [ability 1] none: damage
 Crumbling Ashes [a round of turns] triggered 0, should 1
+Cry of Contrition [cast] exile: says 0, was 1
 Crystal, Inhuman Princess [Food, Clue, Treasure and Blood] none: damage
 Crystal, Inhuman Princess [I discard] none: damage
 Crystal, Inhuman Princess [I draw] none: damage
@@ -653,6 +654,7 @@ Sanguinary Priest [I sacrifice others] gain: says 0, was 1
 Sanguinary Priest [I sacrifice] gain: says 0, was 1
 Sanguinary Priest [my colossus comes and goes] gain: says 0, was 1
 Sanguinary Priest [my creature dies] gain: says 0, was 1
+Seize the Soul [cast] tokens: says 2, was 1; exile: says 0, was 1
 Selfless Cathar [ability 0] pump: says 22, was 20
 Shatter the Oath [cast] they lose: says 0, was 2; dies: says 1, was 2
 Showdown of the Skalds [a round of turns] +1/+1: says 1, was 0

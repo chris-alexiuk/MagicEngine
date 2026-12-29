@@ -344,7 +344,15 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
     let wither = infect || has_keyword(g, s, k::wither);
     let deathtouch = has_keyword(g, s, k::deathtouch);
     let toxic: i32 = if combat { chars(g, s).keywords.iter().filter(|x| x.tag == k::toxic).map(|x| x[k::n].n()).sum() } else { 0 };
-    let (id, zcc, controller, commander) = (s.id, s.zcc, s.controller, s.commander);
+    // CR 120.10.
+    let excess = match damage.to {
+        DamageRecipient::Permanent { object } if in_game(g, a!("when:excess")) => {
+            let before = g.get(object).map_or(i32::MAX, |o| damage_before_excess(g, s, o));
+            (damage.amount > before).then(|| damage.amount - before)
+        }
+        _ => None,
+    };
+    let (id, zcc, controller, commander, spell) = (s.id, s.zcc, s.controller, s.commander, s.zone == k::stack);
     // CR 615.5.
     run_also(g, id, &damage.also, When::Now, ev)?;
     run_also(g, id, &damage.also, When::Late, ev)?;
@@ -352,7 +360,7 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
     if amount <= 0 {
         return Ok(0);
     }
-    let said = EvDamage { source: id, source_zcc: Some(zcc), to, amount, combat, ..d() };
+    let said = EvDamage { source: id, source_zcc: Some(zcc), to, amount, combat, spell, excess };
     match to {
         DamageRecipient::Player { player } => {
             if g.players.get(player).is_none_or(|p| p.lost) {

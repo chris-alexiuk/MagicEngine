@@ -24,3 +24,15 @@ export type HappeningKind = (typeof HAPPENINGS)[number];
  * asks for more, and the engine answers none.
  */
 export const HAPPENED_FILTER: readonly string[] = ['types', 'notTypes', 'subtypes', 'notSubtypes', 'supertypes', 'token', 'controller', 'owner'];
+
+/**
+ * What the `did` trigger knows of: things the rules have a word for (CR 701, 702), done by a permanent or by a player, that no other
+ * trigger is about. A new keyword action whose cards say "whenever … does it" is one more word here and one line where the engine does it.
+ */
+export const DID = [
+  // A permanent (CR 702.100b, 702.112b, 701.50, 701.14, 702.170, 702.154, 702.171b, 702.122e, 702.171c, 702.122b, 702.26).
+  'evolved', 'renowned', 'connived', 'fought', 'plotted', 'enlisted', 'saddled', 'crewed', 'saddles', 'crews', 'phased_in', 'phased_out', 'resolved',
+  // A player (CR 702.174, 700.2, 119.4, 701.24, 104.3).
+  'gave_gift', 'faced_dilemma', 'paid_life', 'shuffled', 'lost_game', 'targeted',
+] as const;
+export type Did = (typeof DID)[number];

@@ -132,6 +132,7 @@ pub struct FaceIndex {
     /// Has it abilities that trigger from a graveyard, and from the command zone?
     pub yard_triggers: bool,
     pub command_triggers: bool,
+    pub exile_triggers: bool,
     /// Has it a static ability that changes card types, and does any speak of abilities that can't be activated?
     pub types_change: bool,
     pub stops_abilities: bool,
@@ -215,7 +216,7 @@ impl FaceDef {
                 _ => {}
             }
         }
-        let from = |zone: Atom| self.abilities.iter().any(|a| a.tag == k::triggered && a[k::zone].is(zone));
+        let from = |zone: Atom| ix.all.iter().any(|a| a.tag == k::triggered && a[k::zone].is(zone));
         ix.types_change = ix.statics.get(k::continuous).is_some_and(|l| {
             l.iter().any(|a| {
                 let e = a[k::effect].node();
@@ -225,6 +226,7 @@ impl FaceDef {
         ix.stops_abilities = ix.all.iter().any(stops_abilities);
         ix.yard_triggers = from(k::graveyard);
         ix.command_triggers = from(k::command);
+        ix.exile_triggers = from(k::exile);
         // Colors and power or toughness its own abilities define (CR 604.3) hold in every zone.
         let defines = ix.statics.get(k::continuous).is_some_and(|l| {
             l.iter().any(|a| {

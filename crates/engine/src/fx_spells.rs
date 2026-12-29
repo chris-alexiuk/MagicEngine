@@ -230,7 +230,7 @@ pub fn chain_copy(a: &mut Act, e: &Node) -> R<Done> {
                 if gives.is_some() {
                     sacrifice(a.g, id, p, a.ev, None)?;
                 } else {
-                    discard_card(a.g, id, a.ev)?;
+                    discard_card_by(a.g, id, Some(a.controller), a.ev)?;
                 }
             }
         }
@@ -264,7 +264,7 @@ pub fn chain_copy(a: &mut Act, e: &Node) -> R<Done> {
             set_targets(a, at, p, &t)?;
         }
         let entry = a.g.stack[at].clone();
-        announce(&entry, a.ev);
+        announce(a.g, &entry, a.ev);
     }
     Ok(Done::Yes)
 }
@@ -380,7 +380,7 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
     for id in made {
         if let Some(at) = entry_of(a.g, id) {
             let entry = a.g.stack[at].clone();
-            announce(&entry, a.ev);
+            announce(a.g, &entry, a.ev);
         }
     }
     Ok(Done::Yes)
@@ -432,7 +432,7 @@ pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
         };
         Arc::make_mut(&mut a.g.stack[at]).targets = options.swap_remove(pick).1;
         let entry = a.g.stack[at].clone();
-        announce(&entry, a.ev);
+        announce(a.g, &entry, a.ev);
         return Ok(Done::Yes);
     }
     // CR 115.7a.
@@ -454,7 +454,7 @@ pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
         same_number(&entry.targets, &t)?;
         set_targets(a, at, who, &t)?;
         let entry = a.g.stack[at].clone();
-        announce(&entry, a.ev);
+        announce(a.g, &entry, a.ev);
         return Ok(Done::Yes);
     }
     if was.is_none() {

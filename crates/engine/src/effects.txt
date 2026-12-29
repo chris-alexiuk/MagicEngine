@@ -124,6 +124,7 @@ ninjutsu
 note_mana
 opponents_may
 paradigm
+haunt
 phase_out
 phase_out_proliferated
 piles

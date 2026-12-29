@@ -1,6 +1,7 @@
 import { cards } from './whole.js';
 import { dieTrigger } from './dice.js';
 import { copyTrigger } from './copying.js';
+import { moreTriggers, type ParsedTrigger } from './trigger-words.js';
 import type {
   AmountExpr,
   AttackTaxNode,
@@ -971,7 +972,7 @@ export const activatedRule: GrammarRule = {
     // Only its stats are known (cost_lki); anything else about it isn't something the ability can find.
     if (sacCost && JSON.stringify(program).includes('"sacrificed_this_way"')) return null;
     if (unfindable(program)) return null;
-    if (b.selfZone) {
+    if (b.selfZone && b.selfZone !== 'exile') {
       // "{2}{B}: Return ~ from your graveyard to your hand."
       if (node.zone && node.zone !== b.selfZone) return null;
       node.zone = b.selfZone;
@@ -988,13 +989,6 @@ export const activatedRule: GrammarRule = {
 // ---------------------------------------------------------------------------
 // Triggered abilities (CR 603.1: "[When/Whenever/At] [trigger event], [effect].")
 // ---------------------------------------------------------------------------
-
-interface ParsedTrigger {
-  trigger: TriggerNode;
-  /** What "it" means in the effect. */
-  it: Ref | null;
-  player: Ref | null;
-}
 
 const STEP_WORDS: Record<string, string> = {
   upkeep: 'upkeep',
@@ -1019,7 +1013,16 @@ const duringTurn = (yours: boolean, whose: 'yours' | 'theirs' = 'yours'): Condit
 /** A damage trigger's "combat damage" / "noncombat damage": `combat` true or false, as for any damage (schema DamageFilter); any damage if it says neither. */
 const damageKind = (word: string | undefined): { combat?: boolean } => (word === 'combat' ? { combat: true } : word === 'noncombat' ? { combat: false } : {});
 
+/** What triggers it: by one of the readers of whole phrases here, or put together from its parts (trigger-words.ts). */
 function parseTrigger(word: string, text: string, b: Binder): ParsedTrigger | null {
+  const known = b.clone();
+  known.named = { ...b.named };
+  const r = triggerPhrase(word, text, known);
+  if (!r) return moreTriggers(word, text.trim(), b, parseTrigger);
+  b.adopt(known);
+  return r;
+}
+function triggerPhrase(word: string, text: string, b: Binder): ParsedTrigger | null {
   // CR 903.3: Tome of Legends: "Whenever your commander enters or attacks" — a commander you own.
   const t = text.trim().replace(/^your commander (?=enters|attacks|dies|deals|becomes|blocks)/, 'a commander you own ');
   // Ruby, Daring Tracker: "Whenever Ruby attacks while you control a creature with power 4 or greater" — the condition is
@@ -1251,7 +1254,7 @@ function parseTrigger(word: string, text: string, b: Binder): ParsedTrigger | nu
   }
   // Quilled Greatwurm: "Whenever a creature you control deals combat damage during your turn, put that many +1/+1
   // counters on it." — once for all the damage it dealt at once.
-  const othersDeal = /^(a|an|another) (.+?) deals (combat )?damage$/.exec(t);
+  const othersDeal = / creature or spell deals /.test(t) ? null : /^(a|an|another) (.+?) deals (combat )?damage$/.exec(t);
   if (othersDeal) {
     const pf = parseFilter(othersDeal[2]!, b);
     if (!pf || pf.plural || pf.filter.zone) return null;
@@ -2538,7 +2541,7 @@ export const triggeredRule: GrammarRule = {
         // not where what follows goes on with the trigger — "Whenever ~ attacks, blocks, or …" — which then is more than
         // was read.)
         const goesOn = /^(?:or|and) |^(?:attacks|blocks|dies|enters|leaves|becomes|is|deals|taps|untaps|transforms|explores|mutates|crews|saddles|fights|connives|casts|plays|draws|discards|gains|loses|sacrifices|activates|cycles|exiles|creates|puts|returns)\b/.test(body.slice(comma.index! + 2));
-        if (byHandOn() && !goesOn && b.selfZone !== 'hand' && b.selfZone !== 'command') triggers.push({ kind: 'triggered', text: original, trigger: trig.trigger, effects: [], manual: true, ...(b.selfZone === 'graveyard' ? { zone: 'graveyard' as const } : {}) });
+        if (byHandOn() && !goesOn && b.selfZone !== 'hand' && b.selfZone !== 'command') triggers.push({ kind: 'triggered', text: original, trigger: trig.trigger, effects: [], manual: true, ...(b.selfZone ? { zone: b.selfZone } : {}) });
         b.it = trig.it;
         b.player = trig.player;
         // God-Eternal Bontu: "When ~ dies or is put into exile from the battlefield, you may put her into her owner's library"
@@ -2656,7 +2659,7 @@ export const triggeredRule: GrammarRule = {
           offers[0]!.doOnce = true;
         }
         if (eminence && b.selfZone) return null;
-        return program ? { trig, program, oncePerTurn, doOnce, condition, zone: eminence ? ('command' as const) : (b.selfZone as 'graveyard' | null) } : null;
+        return program ? { trig, program, oncePerTurn, doOnce, condition, zone: eminence ? ('command' as const) : (b.selfZone as 'graveyard' | 'exile' | null) } : null;
       });
       if (r) {
         // A triggered ability has no X announced for "X target …" (CR 601.2b).

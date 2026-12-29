@@ -1058,10 +1058,14 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         // next end step." — what follows may belong to the ability; only a last sentence is read this way.
         // Jace Reawakened: "… whenever you cast a spell, copy it. You may choose new targets for the copy." — one ability.
         const newTargets = i === sentences.length - 2 && /^You may choose new targets for (?:the|that) copy$/.test(sentences[i + 1]!);
-        if (i !== sentences.length - 1 && !newTargets) return null;
+        // Fire Giant's Fury: "exile that many cards from the top of your library. Until the end of your next turn, you may play
+        // those cards." — of the ability too: the cards are its own.
+        const playThem = i === sentences.length - 2 && /\bexile\b/.test(turnTrig[4]!) && /^(?:Until .+?, y|Y)ou may (?:play|cast) (?:those cards|that card|them|it)(?: this turn)?$/.test(sentences[i + 1]!);
+        const more = newTargets || playThem;
+        if (i !== sentences.length - 1 && !more) return null;
         let cond = turnTrig[2]!;
-        let effect = newTargets ? `${turnTrig[4]!}. ${sentences[i + 1]!}` : turnTrig[4]!;
-        if (newTargets) i++;
+        let effect = more ? `${turnTrig[4]!}. ${sentences[i + 1]!}` : turnTrig[4]!;
+        if (more) i++;
         if (b.player?.ref === 'target' && / to that player$/.test(cond)) cond = cond.replace(/ to that player$/, ` to TARGETPLAYER${b.player.index}`);
         if (b.it?.ref === 'target') {
           cond = cond.replace(/^(?:that creature|that permanent|it)(?= )/, `TARGETREF${b.it.index}`);
@@ -2424,7 +2428,8 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
           list.flatMap((x) => [...(x.type === 'copy_spell' ? [x] : []), ...['then', 'effects', 'else'].flatMap((k) => (Array.isArray(x[k]) ? copiesIn(x[k] as EffectNode[]) : []))]);
         // Narset's Reversal: "Copy target instant or sorcery spell, then return it to its owner's hand. You may choose new
         // targets for the copy." — the latest copy, even with an instruction after it.
-        const last = copiesIn(out.slice(-1));
+        // Banish into Fable: "copy it if …, then copy it if …. You may choose new targets for the copies." — for each.
+        const last = copiesIn(/copies$/.test(s) ? out : out.slice(-1));
         const copies = last.length ? last : out.length > 1 && out[out.length - 1]!.type === 'move' ? copiesIn(out.slice(-2, -1)) : [];
         if (!copies.length) return null;
         for (const c of copies) c.newTargets = true;
@@ -6092,8 +6097,10 @@ const VERBS: Record<string, VerbHandler> = {
     }
     // CR 508.4: "… tokens that are tapped and attacking"
     // Soaring Lightbringer: "… token that's tapped and attacking that player" — the player the trigger is about.
-    const attackingPlayer = / (?:that are|that's|that is) tapped and attacking that player$/.test(args) ? parsePlayerRef('that player', b) : null;
-    if (attackingPlayer) args = args.replace(/ that player$/, '');
+    // Ellie: "a tapped … token named Cordyceps Infected that's attacking that opponent".
+    const attackingWhom = / (?:that are|that's|that is) (?:tapped and )?attacking that (player|opponent)$/.exec(args);
+    const attackingPlayer = attackingWhom ? parsePlayerRef(`that ${attackingWhom[1]}`, b) : null;
+    if (attackingPlayer) args = args.replace(/ that (?:player|opponent)$/, '');
     const attackingSuffix = / (?:that are|that's|that is) tapped and attacking$|,? tapped and attacking$/;
     // Brimaz: "… token with vigilance that's attacking" — attacking, but not tapped (CR 508.4).
     const untappedAttacking = !attackingSuffix.test(args) && / (?:that are|that's|that is) attacking$/.test(args);

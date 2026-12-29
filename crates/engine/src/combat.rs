@@ -414,6 +414,7 @@ pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events)
     for e in &a.enlist {
         let x = power(g, g.o(e.tap));
         set_tapped(g, e.tap, true, ev);
+        did(g, k::enlisted, e.attacker, Some(e.tap), ev);
         let o = g.o(e.attacker);
         let ability = node! {
             kind: k::triggered, text: "Enlist", trigger: node! { type_: k::enlisted },

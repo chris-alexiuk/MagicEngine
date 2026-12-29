@@ -161,7 +161,7 @@ impl Act<'_> {
             let was = lki_stats(self.g, self.g.o(id));
             self.res().unwrap().lki_this_way.get_or_insert_default().discarded.push(was);
         }
-        discard_card(self.g, id, self.ev)
+        discard_card_by(self.g, id, Some(self.controller), self.ev)
     }
     pub fn total_mv(&self, limit: &Val, ids: &[Oid]) -> TotalMv {
         TotalMv { max: self.amount(limit), of: ids.iter().map(|id| (*id, mana_value_of(self.g, self.g.o(*id)))).collect() }

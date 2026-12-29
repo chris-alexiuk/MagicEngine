@@ -297,8 +297,7 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
                 if amount > 0 && g.p(player).life < amount {
                     bail!("You don’t have {amount} life to pay.");
                 }
-                let lost = life_loss(g, player, amount);
-                lose_life(g, player, lost, ev);
+                pay_life(g, player, amount, ev);
             } else {
                 g.om(id).tapped = true;
             }

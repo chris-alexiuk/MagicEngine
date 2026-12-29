@@ -965,7 +965,7 @@ pub fn choose_from_hand(a: &mut Act, e: &Node) -> R<Done> {
                     enter_attacking(a.g, id, how);
                 }
             }
-            _ => discard_card(a.g, id, a.ev)?,
+            _ => discard_card_by(a.g, id, Some(a.controller), a.ev)?,
         }
     }
     if matches!(then, k::battlefield | k::exile) {
@@ -1514,7 +1514,18 @@ pub fn plot(a: &mut Act, e: &Node) -> R<Done> {
     for id in a.objects(&e[k::what]) {
         if a.zone_of(id) == k::exile {
             a.g.om(id).plotted = Some(turn);
+            did(a.g, k::plotted, id, None, a.ev);
         }
+    }
+    Ok(Done::Yes)
+}
+/// CR 702.55a: this card, from the graveyard, haunting that creature.
+pub fn haunt(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(host) = a.here(&e[k::what]).first().and_then(|id| a.g.get(*id)).map(refer) else { return Ok(Done::Yes) };
+    let Some(id) = a.src().filter(|s| s.zone == k::graveyard).map(|s| s.id) else { return Ok(Done::Yes) };
+    move_object(a.g, id, k::exile, a.ev, d())?;
+    if a.zone_of(id) == k::exile {
+        a.g.om(id).haunts = Some(host);
     }
     Ok(Done::Yes)
 }
@@ -2281,7 +2292,7 @@ pub fn wheel(a: &mut Act, e: &Node) -> R<Done> {
             match to {
                 k::bottom => a.move_at(id, Position::Bottom)?,
                 k::shuffle => a.move_to(id, k::library)?,
-                _ => discard_card(a.g, id, a.ev)?,
+                _ => discard_card_by(a.g, id, Some(a.controller), a.ev)?,
             }
         }
         // CR 701.24a.

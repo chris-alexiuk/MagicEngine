@@ -129,6 +129,8 @@ fn fight_pair(a: &mut Act, x: Option<Oid>, y: Option<Oid>) -> R {
             }
         }
     }
+    did(a.g, k::fought, x, Some(y), a.ev);
+    did(a.g, k::fought, y, Some(x), a.ev);
     Ok(())
 }
 /// CR 701.14a.
@@ -185,7 +187,7 @@ pub fn regenerate(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 701.26a, 701.26b.
 pub fn tap(a: &mut Act, e: &Node, tapped: bool) -> R<Done> {
     for id in a.here(&e[k::what]) {
-        set_tapped(a.g, id, tapped, a.ev);
+        set_tapped_by(a.g, id, tapped, Some(a.controller), a.ev);
     }
     Ok(Done::Yes)
 }
@@ -1019,7 +1021,7 @@ fn take(a: &mut Act, id: Oid, counter: Atom, n: i32) {
     if c.add(counter, -n) == 0 {
         c.remove(counter);
     }
-    a.ev.push(EvCounters { object: id, counter, delta: -n, ..d() });
+    a.ev.push(EvCounters { object: id, counter, delta: -n, by: Some(a.controller) });
 }
 fn kinds_on(a: &Act, id: Oid) -> Vec<Atom> {
     a.g.o(id).counters.iter().filter(|x| *x.1 > 0).map(|x| x.0).collect()
@@ -1259,6 +1261,7 @@ pub fn become_saddled(a: &mut Act, e: &Node) -> R<Done> {
     let those = if e.has(k::what) { a.here(&e[k::what]) } else { itself(a) };
     for id in those {
         a.g.om(id).saddled_turn = Some(turn);
+        did(a.g, k::saddled, id, None, a.ev);
     }
     Ok(Done::Yes)
 }
@@ -1270,6 +1273,7 @@ fn itself(a: &Act) -> Vec<Oid> {
 pub fn become_renowned(a: &mut Act) -> R<Done> {
     for id in itself(a) {
         a.g.om(id).renowned = true;
+        did(a.g, k::renowned, id, None, a.ev);
     }
     Ok(Done::Yes)
 }
@@ -1638,11 +1642,15 @@ pub fn connive(a: &mut Act, e: &Node) -> R<Done> {
         for id in discarded {
             let o = a.g.o(id);
             nonland += !a.g.card(o.card).unwrap().faces[o.face as usize].types.has(k::Land) as i32;
-            discard_card(a.g, id, a.ev)?;
+            discard_card_by(a.g, id, Some(a.controller), a.ev)?;
         }
         let id = Oid::read(&c[k::id]);
         if nonland > 0 && a.g.at(ObjectRef::new(id, c[k::zcc].n())).is_some_and(|o| o.zone == k::battlefield) {
             a.add_counters(id, a!("+1/+1"), nonland);
+        }
+        // CR 701.50b, 701.50c: it connives even if it is no longer there.
+        if a.g.get(id).is_some() {
+            did(a.g, k::connived, id, None, a.ev);
         }
         queue.remove(0);
         drew = false;

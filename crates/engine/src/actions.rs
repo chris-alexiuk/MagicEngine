@@ -264,7 +264,10 @@ fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, auto: boo
     let o = g.om(id);
     match kind {
         k::foretell => o.foretold = Some(turn),
-        k::plot => o.plotted = Some(turn),
+        k::plot => {
+            o.plotted = Some(turn);
+            did(g, k::plotted, id, None, ev);
+        }
         _ => {
             // CR 702.62a.
             o.suspended = true;

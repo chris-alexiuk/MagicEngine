@@ -880,6 +880,19 @@ export class ParserRegistry {
         }];
         result.manualKeywords = result.manualKeywords.filter((l) => !/^Craft\b/.test(l));
       }
+      // CR 702.55a, on a permanent and on a spell.
+      if (kw.id === 'haunt') {
+        const spell = /\b(?:Instant|Sorcery)\b/.test(ctx.typeLine);
+        kw.abilities = [{
+          kind: 'triggered',
+          text: 'Haunt',
+          trigger: spell ? { type: 'did', what: 'resolved', subject: { ref: 'self' } } : { type: 'dies', subject: { ref: 'self' } },
+          ...(spell ? { zone: 'graveyard' as const } : {}),
+          targets: [{ what: 'object', filter: { types: ['Creature'] }, text: 'target creature' }],
+          effects: [{ type: 'haunt', what: { ref: 'target', index: 0 } }],
+        }];
+        result.manualKeywords = result.manualKeywords.filter((l) => l !== 'Haunt');
+      }
       if (kw.id === 'teamwork' && kw.n !== undefined) {
         kw.abilities = [{ kind: 'static', text: `Teamwork ${kw.n}`, effect: { type: 'cast_option', id: 'teamwork', kind: 'additional', cost: { other: [{ type: 'crew', power: kw.n }] } } }];
         result.manualKeywords = result.manualKeywords.filter((l) => !/^Teamwork\b/.test(l));

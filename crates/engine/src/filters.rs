@@ -335,6 +335,7 @@ impl Ask<'_> {
             k::notColors => !any(&c.colors),
             k::colorless => !v.t() || c.colors.is_empty(),
             k::multicolored => !v.t() || c.colors.len() >= 2,
+            k::allColors => v.atoms().all(|w| c.colors.contains(&w)),
             k::monocolored => !v.t() || c.colors.len() == 1,
             k::sameManaValueAs => !v.is(k::self_) || source(&|s| self.mv() == mana_value_of(g, s)),
             // CR 700.6.
@@ -378,6 +379,8 @@ impl Ask<'_> {
             }
             // CR 701.60.
             k::suspected => (o.zone == k::battlefield && o.suspected.is_some()) == v.t(),
+            k::renowned => (o.zone == k::battlefield && o.renowned) == v.t(),
+            k::saddled => (o.zone == k::battlefield && o.saddled_turn == Some(g.turn)) == v.t(),
             k::controllerHitBySource => {
                 !v.t() || source(&|s| dealt_by(g, ObjectRef::new(s.id, s.zcc), false, &[]).iter().any(|d| d.combat && d.to == DamageRecipient::Player { player: controller }))
             }
@@ -450,6 +453,9 @@ impl Ask<'_> {
             k::powerAboveSource => !v.t() || source(&|s| c.power > power(g, s)),
             k::powerAboveBase => !v.t() || c.power > c.base_power.unwrap_or(c.power),
             k::toughnessAbovePower => !v.t() || c.toughness > c.power,
+            k::powerEqualsToughness => !v.t() || c.toughness == c.power,
+            // CR 208.4b.
+            k::basePower => c.base_power.unwrap_or(c.power) == v.n(),
             k::totalPT => v.none() || if v[k::op].is(k::le) { c.power + c.toughness <= v[k::n].n() } else { c.power + c.toughness >= v[k::n].n() },
             // CR 708.2.
             k::faceDown => v.none() || then.map_or(o.face_down, |t| t.face_down).is_some() == v.t(),

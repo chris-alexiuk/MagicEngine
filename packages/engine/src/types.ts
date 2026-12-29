@@ -1,5 +1,5 @@
 import type { PlayerRule } from '@mtg/schema';
-import type { AbilityNode, Amount, AsEntersNode, ManaSpend, ObjectFilter, CardDef, Color, CombatRules, ConditionNode, EffectNode, KeywordInstance, RuleFlag, TargetSpec, TriggeredAbility } from '@mtg/schema';
+import type { AbilityNode, Amount, AsEntersNode, Did, ManaSpend, ObjectFilter, CardDef, Color, CombatRules, ConditionNode, EffectNode, KeywordInstance, RuleFlag, TargetSpec, TriggeredAbility } from '@mtg/schema';
 
 /**
  * A game whose players mustn't be able to work it out needs a string: of 32 hexadecimal digits, taken as they are, or any
@@ -325,6 +325,8 @@ export interface GameObject {
   exertedTurn?: number;
   /** CR 607.2a: the permanent whose ability exiled this card (for "the exiled card"). */
   exiledBy?: ObjectRef;
+  /** CR 702.55b: the creature this card, in exile, haunts. */
+  haunts?: ObjectRef;
   /** CR 614.12: what was chosen as it entered ("As ~ enters, choose a color"). */
   chosen?: { color?: Color; creatureType?: string; cardName?: string; cardType?: string; player?: PlayerId; word?: string; landType?: string; number?: number; /** Jeweled Amulet: the type of mana it noted last. */ noted?: ManaColor };
   /** CR 702.82b: how many creatures it devoured as it entered ("for each creature it devoured"). */
@@ -1078,13 +1080,19 @@ export type GameEvent =
   | { type: 'exerted'; object: ObjectId; player: PlayerId }
   /** CR 702.140d: a mutating creature spell merged with this creature. */
   | { type: 'mutated'; object: ObjectId; player: PlayerId }
+  /**
+   * Something the rules have a word for (CR 701, 702: "evolves", "becomes crewed", "pays life"), done by a player or a permanent, that
+   * nothing else is recorded about. `other`: what it was done to; `n`: how much.
+   */
+  | { type: 'did'; what: Did; player: PlayerId; object?: ObjectId; other?: ObjectId; n?: number; /** Whose spell or ability did it to them. */ by?: PlayerId }
   /** CR 701.30: a player clashed (and whether they won). */
   | { type: 'clashed'; player: PlayerId; won: boolean }
   | { type: 'goaded'; object: ObjectId; by: PlayerId }
   | { type: 'stickered'; object: ObjectId; player: PlayerId; sticker: string }
   | { type: 'designation'; player: PlayerId; name: string }
   /** CR 701.9a: discarded; `madness`: exiled instead (CR 702.35a). */
-  | { type: 'discarded'; object: ObjectId; player: PlayerId; madness?: true }
+  /** `by`: whose spell or ability caused it, if one did. */
+  | { type: 'discarded'; object: ObjectId; player: PlayerId; madness?: true; by?: PlayerId }
   | { type: 'triggered'; source: ObjectId; text: string; controller: PlayerId }
   /** `by`: who controls the spell or ability that countered it. */
   | { type: 'countered'; object: ObjectId; by?: PlayerId; /** Multani's Presence: who controlled the spell. */ caster?: PlayerId }
@@ -1110,7 +1118,8 @@ export type GameEvent =
   | { type: 'monarch'; player: PlayerId }
   /** CR 701.44b: a permanent explored. */
   | { type: 'explored'; object: ObjectId; land: boolean }
-  | { type: 'tapped'; object: ObjectId; tapped: boolean }
+  /** `by`: whose spell or ability did it, if one did. */
+  | { type: 'tapped'; object: ObjectId; tapped: boolean; by?: PlayerId }
   /**
    * `source`: the object whose ability or effect added it (a permanent tapped for mana; Kinnan, for the mana it adds on
    * top). `spend`: what it can be spent on, when that's restricted (CR 106.6). `triggered`: added by a "whenever …
@@ -1161,7 +1170,7 @@ export type GameEvent =
   | { type: 'manual'; player: PlayerId; op: ManualOp }
   | { type: 'attacks_declared'; attacks: { attacker: ObjectId; target: AttackTarget }[] }
   | { type: 'blocks_declared'; player: PlayerId; blocks: { blocker: ObjectId; attacker: ObjectId }[] }
-  | { type: 'damage'; source: ObjectId; /** CR 400.7: the object it was as it dealt the damage. */ sourceZcc?: number; to: DamageRecipient; amount: number; combat: boolean }
+  | { type: 'damage'; source: ObjectId; /** CR 400.7: the object it was as it dealt the damage. */ sourceZcc?: number; to: DamageRecipient; amount: number; combat: boolean; /** The source was a spell. */ spell?: true; /** CR 120.10: how much of it was excess damage (told only in a game with something that asks). */ excess?: number }
   | { type: 'player_lost'; player: PlayerId; reason: string }
   | { type: 'game_over'; winner: PlayerId | null };
 

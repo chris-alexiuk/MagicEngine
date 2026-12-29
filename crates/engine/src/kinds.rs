@@ -16,8 +16,11 @@ pub fn all_printed(face: &FaceDef) -> Vec<Node> {
 fn kinds_of(a: &Node, out: &mut Vec<Atom>) {
     if a.tag == k::triggered {
         out.push(f!("when:{}", a[k::trigger].node().tag));
+        if a[k::trigger].node()[k::excess].t() {
+            out.push(a!("when:excess"));
+        }
         let zone = a[k::zone].a();
-        if zone == k::graveyard || zone == k::command {
+        if zone == k::graveyard || zone == k::command || zone == k::exile {
             out.push(f!("triggers from {zone}"));
         }
         return;
@@ -67,7 +70,18 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
             _ => false,
         }
     }
+    /// Does any ability of it, or one it gives, trigger on that?
+    fn hears(v: &Val) -> bool {
+        match v {
+            Val::List(l) => l.iter().any(hears),
+            Val::Node(n) => matches!(n.tag, k::did | k::becomes_attached) || n.fields.iter().any(|(_, v)| hears(v)),
+            _ => false,
+        }
+    }
     let mut out = Vec::new();
+    if hears(&def.raw[k::faces]) {
+        out.push(HEARD);
+    }
     if asks_what_made_it(&def.raw[k::faces]) {
         out.push(k::mana_from);
     }
@@ -80,6 +94,8 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     }
     uniq(out)
 }
+/// Some card of the game has a trigger on what is `did` (or becomes attached): only then is it said (EvDid), or listened to.
+pub const HEARD: Atom = k::did;
 pub fn in_game(g: &GameState, kind: Atom) -> bool {
     g.cards.has_kind(kind)
 }

@@ -435,8 +435,13 @@ fn to_graveyard_after_resolving(g: &mut Game, id: Oid, ev: &mut Events) -> R {
             return Ok(());
         }
     }
+    let haunts = face.keywords.iter().any(|x| x.tag == k::haunt);
     // CR 608.2n.
     move_object(g, id, if to_hand { k::hand } else { k::graveyard }, ev, d())?;
+    // CR 702.55a: "when this spell is put into a graveyard during its resolution".
+    if haunts && g.get(id).is_some_and(|o| o.zone == k::graveyard) {
+        did(g, k::resolved, id, None, ev);
+    }
     Ok(())
 }
 /// CR 603.7: something happens later. When it was set up is given here.
@@ -450,6 +455,17 @@ fn finish_resolution(g: &mut Game, entry: &Arc<StackEntry>, ev: &mut Events) {
     // CR 608.2n.
     g.stack.retain(|e| !(e.kind == entry.kind && e.object == entry.object && e.id == entry.id));
     ev.push(EvResolved { entry: entry.clone() });
+    // What a keyword's ability did as it resolved: CR 702.122e, 702.100b.
+    if let (Some(text), Some(r)) = (entry.text, entry.source) {
+        let there = g.at(r).is_some_and(|o| o.zone == k::battlefield);
+        if there && ability_of_keyword(text, k::crew) {
+            did(g, k::crewed, r.id, None, ev);
+        }
+        let grew = || ev.list.iter().rev().take(8).any(|e| matches!(&**e, GameEvent::Counters(x) if x.object == r.id && x.delta > 0 && x.counter == a!("+1/+1")));
+        if there && ability_of_keyword(text, k::evolve) && grew() {
+            did(g, k::evolved, r.id, None, ev);
+        }
+    }
     // CR 117.3b.
     let active = g.active;
     give_priority(g, active);

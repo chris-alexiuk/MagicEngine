@@ -71,6 +71,11 @@ export function parseTokenPhrase(text: string, b: Binder): ParsedToken | null {
   // Koma: "a 3/3 blue Serpent creature token named Koma's Coil" — the card's own name was shortened to "~".
   const legendary = /^(\w+) (tapped )?legendary /.test(text.trim());
   if (legendary) text = text.trim().replace(/^(\w+ (?:tapped )?)legendary /, '$1');
+  // Dragonbroods' Relic: "a 4/4 Dragon creature token named Reliquary Dragon that's all colors".
+  if (/ that's all colors$/.test(text)) {
+    const inner = parseTokenPhrase(text.replace(/ that's all colors$/, ''), b);
+    return inner && !inner.face.colors.length ? { ...inner, face: { ...inner.face, colors: ['W', 'U', 'B', 'R', 'G'] } } : null;
+  }
   // Overlord of the Hauntwoods: "a tapped colorless land token named Everywhere that is every basic land type".
   const everyBasic = / named [A-Z]\w* that is every basic land type$/.test(text.trim());
   if (everyBasic) text = text.trim().replace(/ that is every basic land type$/, '');
@@ -78,7 +83,7 @@ export function parseTokenPhrase(text: string, b: Binder): ParsedToken | null {
   text = text.trim().replace(/^(.+? tokens?) with ([a-z][a-z ,]*?) named ([A-Z][\w' -]*)$/, '$1 named $3 with $2');
   const m = /^(\w+) (tapped )?(?:(\d+|X)\/(\d+|X) )?(.+?) tokens?(?: named ((?:~'s )?[A-Z][^,]*?))?(?: with (.+))?$/.exec(text.trim());
   // "… named Storm Crow for each spell you've cast this turn": the count isn't part of the name.
-  if (m?.[6] && / for each | equal to /.test(m[6])) return null;
+  if (m?.[6] && / for each | equal to | that(?:'s| is| are) /.test(m[6])) return null;
   if (m?.[6]?.startsWith('~')) m[6] = m[6].replace(/^~/, b.env.faceName.split(',')[0]!);
   if (!m) return null;
   const amount = parseAmount(m[1]!);

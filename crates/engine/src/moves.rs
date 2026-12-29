@@ -764,11 +764,30 @@ pub fn create_object(g: &mut Game, card: Atom, owner: Pid, zone: Atom) -> Oid {
 }
 /// CR 701.9a, 702.35a.
 pub fn discard_card(g: &mut Game, id: Oid, ev: &mut Events) -> R {
+    discard_card_by(g, id, None, ev)
+}
+/// `by`: whose spell or ability causes it.
+pub fn discard_card_by(g: &mut Game, id: Oid, by: Option<Pid>, ev: &mut Events) -> R {
     let made = move_object(g, id, k::graveyard, ev, MoveOptions { discard: true, ..d() })?;
     let mad = made.is_some_and(|m| m.also.iter().any(|a| a.key == MADNESS));
     let o = g.o(id);
-    ev.push(EvDiscarded { object: id, player: o.owner, madness: mad && o.zone == k::exile });
+    ev.push(EvDiscarded { object: id, player: o.owner, madness: mad && o.zone == k::exile, by });
     Ok(())
+}
+/// A permanent did something the rules have a word for.
+pub fn did(g: &Game, what: Atom, object: Oid, other: Option<Oid>, ev: &mut Events) {
+    let player = g.get(object).map_or(NOBODY, |o| o.controller);
+    say_did(g, EvDid { what, player, object: Some(object), other, ..d() }, ev);
+}
+/// Said only in a game where some card listens.
+pub fn say_did(g: &Game, e: EvDid, ev: &mut Events) {
+    if in_game(g, kinds::HEARD) {
+        ev.push(e);
+    }
+}
+/// A player did.
+pub fn player_did(g: &Game, what: Atom, player: Pid, ev: &mut Events) {
+    say_did(g, EvDid { what, player, ..d() }, ev);
 }
 pub fn shuffle_library(g: &mut Game, player: Pid, ev: &mut Events) {
     let mut list = std::mem::take(zone_list_mut(g, k::library, player));
@@ -783,6 +802,10 @@ pub fn entering_banned(g: &Game, o: &GameObject, from: Atom) -> bool {
     })
 }
 pub fn set_tapped(g: &mut Game, id: Oid, tapped: bool, ev: &mut Events) {
+    set_tapped_by(g, id, tapped, None, ev);
+}
+/// `by`: whose spell or ability does it.
+pub fn set_tapped_by(g: &mut Game, id: Oid, tapped: bool, by: Option<Pid>, ev: &mut Events) {
     if g.o(id).tapped == tapped {
         return;
     }
@@ -797,7 +820,7 @@ pub fn set_tapped(g: &mut Game, id: Oid, tapped: bool, ev: &mut Events) {
         return;
     }
     o.tapped = tapped;
-    ev.push(EvTapped { object: id, tapped });
+    ev.push(EvTapped { object: id, tapped, by });
 }
 
 // --- Sagas (CR 714) ----------------------------------------------------------------------------------------------
