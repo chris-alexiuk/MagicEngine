@@ -256,22 +256,30 @@ describe('a game over the network', () => {
     const data = fresh();
     const port = await start(data);
     const seats = await table(port, 3, {}, wells);
+    /** Whose decision it is, once everybody has heard how things stand. */
     const decide = async (): Promise<Seat> => {
       await Promise.race(seats.map((x) => x.until(() => x.mine)));
-      return seats.find((x) => x.mine)!;
+      const at = Math.max(...seats.map((x) => x.standing!.n));
+      await Promise.all(seats.map((x) => x.until(() => x.standing!.n >= at)));
+      return seats.find((x) => x.mine) ?? decide();
     };
-    for (let s = await decide(); s.view!.pending; s = await decide()) await s.act(choose(s.view!));
-    while (seats[0]!.view!.step !== 'main1') await (await decide()).act({ type: 'pass' });
+    for (let i = 0; i < 40; i++) {
+      const s = await decide();
+      if (!s.view!.pending && s.view!.step === 'main1') break;
+      expect(await s.act(s.view!.pending ? choose(s.view!) : { type: 'pass' })).toBeNull();
+    }
     const me = await decide();
     const [one, two] = seats.filter((x) => x !== me) as [Seat, Seat];
     const p = me.view!.viewer!;
     const does = async (type: string): Promise<void> => {
       const a = legalActions(stateFromView(me.view!), p).find((x) => x.type === type && !('manual' in x))!;
       expect(await me.act(a)).toBeNull();
-      for (let s = await decide(); s !== me || me.view!.stack.length; s = await decide()) {
+      for (let i = 0; i < 10; i++) {
+        const s = await decide();
+        if (s === me && !me.view!.stack.length) return;
         expect(await s.act({ type: 'pass' })).toBeNull();
-        await Promise.all(seats.map((x) => x.until(() => x.standing!.n === s.standing!.n)));
       }
+      throw new Error(`${type} never resolved`);
     };
     await does('cast');
     expect(me.standing!.loop).toBeUndefined();
