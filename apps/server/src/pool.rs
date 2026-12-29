@@ -32,6 +32,9 @@ pub struct Standing {
     pub over: bool,
     pub result: Option<Raw>,
     pub turn: i64,
+    /// A loop that could be gone round again, or that somebody proposes to.
+    #[serde(default, rename = "loop", skip_serializing_if = "Option::is_none")]
+    pub round: Option<Raw>,
 }
 
 #[derive(Default, Deserialize)]

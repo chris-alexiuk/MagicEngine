@@ -1,6 +1,6 @@
 import type { CardDef } from '@mtg/schema';
 import { annotateOracle } from '@mtg/schema';
-import { chars, legalActions, Player, viewFor, withCharsCache, type Action, type Characteristics, type ChoiceAnswer, type GameState, type PendingChoice, type PlayerId, type PlayerView, type Step } from '@mtg/engine';
+import { chars, legalActions, Player, viewFor, withCharsCache, type Action, type Characteristics, type ChoiceAnswer, type GameEvent, type GameState, type PendingChoice, type PlayerId, type PlayerView, type Step } from '@mtg/engine';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { AUTOMATION_LABEL, AutomationMark, TestPlayIssues, automationHint } from '../components/bits';
@@ -24,7 +24,8 @@ import { asYou, lineFor, narrate, publicName, STEP_NAME, type LogLine } from '@m
 import type { Pick } from './pick';
 import { touching } from './pointer';
 import { openView, previewTaps } from './preview';
-import { extraCasts, hasXRange } from '@mtg/host';
+import { extraCasts, hasXRange, LoopRun, LoopWatch, type Loop, type LoopStep, type ShownLoop } from '@mtg/host';
+import { LoopGoing, loopLines, LoopPanel, LoopProposed, NoLoop } from './Loop';
 import { acting, advance, canUndoIn, clearSavedGame, COMPUTER_STOPS, computersOf, decider, DEFAULT_STOPS, defaultStops, dummiesOf, modeOf, newGame, passUntilDone, peekPass, replay, saveGame, step, TURN_STEPS, type Applied, type Ctx, type GameSetup, type Mode, type PassUntil, type Stops } from './session';
 import { setSound, sounds } from './sound';
 import type { OnlineGame, Step as OnlineStep } from './online';
@@ -259,7 +260,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
     const ends: number[] = [];
     const lines: LogLine[] = [];
     for (const s of steps) {
-      lines.push(...narrate(s.before, s.after, s.events, nextLogId));
+      lines.push(...(s.loop ? loopLines(s.before, s.loop, s.after.turn, nextLogId) : narrate(s.before, s.after, s.events, nextLogId)));
       ends.push(lines.length);
     }
     playback.play(steps, ends, live.log.length, false, steps[0]!.action.player === online?.seat);
@@ -290,6 +291,10 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
     setFlowHold(false);
     return true;
   };
+  // ---- loops (CR 732.2) ------------------------------------------------------
+  const loops = useRef(new LoopWatch(120));
+  /** What the watch had seen before each decision, for undo. */
+  const seenBefore = useRef(new Map<number, readonly LoopStep[]>());
   const commit = (r: ReturnType<typeof step>, extraMark = true, until: PassUntil = passUntil, held: PlayerId | null = holdOnce): boolean => {
     if (!r.ok) return false;
     const ends: number[] = [];
@@ -297,6 +302,10 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
     for (const s of r.applied.steps) {
       lines.push(...narrate(s.before, s.after, s.events, nextLogId));
       ends.push(lines.length);
+    }
+    if (!online) {
+      if (extraMark && canUndoIn(mode)) seenBefore.current.set(live.actions.length, loops.current.seen.slice());
+      for (const s of r.applied.steps) loops.current.note(s.before, s.action);
     }
     const next = acting(r.applied.state);
     playback.play(r.applied.steps, ends, live.log.length, (mode === 'open' || mode === 'hotseat') && next !== null && next !== seat, extraMark);
@@ -357,6 +366,13 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
 
   // ---- the computer's seats ------------------------------------------------
   const brains = useRef(new Map<PlayerId, Player>());
+  const brainOf = (p: PlayerId): Player => {
+    let brain = brains.current.get(p);
+    if (!brain) brains.current.set(p, (brain = new Player('computer', `${live.setup.seed}/${p}`)));
+    return brain;
+  };
+  /** What one of them said it would do about a loop, where it was asked: it does that, when the game gets there. */
+  const said = useRef<{ at: GameState; action: Action } | null>(null);
   // The game waits for one of them (while anybody it plays against is still in the game).
   const thinking = !online && !playback.busy && computers.size > 0 && humans.some((p) => !live.state.players[p]!.lost) ? decider(live.state) : null;
   const itsTurn = thinking && computers.has(thinking) ? thinking : null;
@@ -374,9 +390,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
       const until = performance.now() + (rush ? 60 : 25);
       // One thing at a time, so that each is seen; passes and the like go along with the next.
       for (let p: PlayerId | null = itsTurn; p && computers.has(p); p = decider(done.state)) {
-        let brain = brains.current.get(p);
-        if (!brain) brains.current.set(p, (brain = new Player('computer', `${live.setup.seed}/${p}`)));
-        const action = brain.move(done.state)?.action ?? null;
+        const action = (said.current?.at === done.state ? said.current.action : brainOf(p).move(done.state)?.action) ?? null;
         const r = action ? step(done.state, action, ctx) : null;
         if (!action || !r?.ok) {
           const why = r && !r.ok ? r.error : 'nothing it can do';
@@ -395,6 +409,76 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itsTurn, live.state]);
 
+  // ---- doing a loop again -----------------------------------------------------
+  // Looked for whenever this player has something to decide: what they have just gone round, if it can go on for good. (Online,
+  // the server looks: it has the whole game.)
+  const [offer, setOffer] = useState<{ at: GameState; loop: Loop } | null>(null);
+  const [looping, setLooping] = useState<{ at: GameState; loop: ShownLoop | null; run?: LoopRun; rounds?: number } | null>(null);
+  const mine = !busy && !curtained && !g.over && viewer !== null && who === viewer && (!online || viewer === online.seat);
+  useEffect(() => {
+    if (!mine || online) return;
+    const t = setTimeout(() => {
+      const loop = loops.current.find(g, viewer!, true);
+      setOffer(loop && { at: g, loop });
+    }, 0);
+    return () => clearTimeout(t);
+  }, [g, mine, viewer, online]);
+  const proposed = online?.loop?.times !== undefined && !busy ? online.loop : null;
+  const offered: ShownLoop | null = !mine || proposed ? null : online ? (online.loop?.player === viewer ? online.loop : null) : offer?.at === g ? offer.loop : null;
+  const loopOpen = mine && !proposed && looping?.at === g ? looping : null;
+  const openLoop = () => {
+    if (!mine || proposed) return;
+    setFlow(null);
+    setFlowHold(false);
+    setPickState(null);
+    setMenu(null);
+    setError(null);
+    if (offered || !online) setLooping({ at: g, loop: offered ?? loops.current.find(g, viewer!) });
+    else void online.aboutLoop({}).then((refused) => setLooping({ at: g, loop: refused ? null : online.loop }));
+  };
+  const say = (what: { times?: number; back?: true; let?: boolean }): void => {
+    setLooping(null);
+    void online?.aboutLoop(what).then((refused) => refused && setError({ text: refused, bug: false }));
+  };
+  const goRound = (loop: ShownLoop, times: number) => {
+    if (online) return say({ times });
+    // (An opponent of the computer's may do something about it the first time round; if it doesn't then, it won't.)
+    const other = (p: PlayerId, s: GameState): boolean => {
+      const action = computers.has(p) ? brainOf(p).move(s)?.action : undefined;
+      if (!action || action.type === 'pass') return false;
+      said.current = { at: s, action };
+      return true;
+    };
+    setLooping({ at: g, loop, run: new LoopRun(g, loop as Loop, times, other), rounds: 0 });
+  };
+  const running = loopOpen?.run;
+  useEffect(() => {
+    if (!running || !loopOpen) return;
+    const t = setTimeout(() => {
+      running.go(40);
+      if (running.done) finishLoop(running);
+      else setLooping({ ...loopOpen, rounds: running.rounds });
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, loopOpen?.rounds]);
+  /** Puts on the table what has come of it: one thing in the log, and one decision to undo. */
+  const finishLoop = (run: LoopRun) => {
+    setLooping(null);
+    if (!run.actions.length) return;
+    const before = live.state;
+    const { done, events } = run.told(before);
+    const lines = loopLines(before, done, run.state.turn, nextLogId);
+    playback.play([{ action: run.actions.at(-1)!, before, after: run.state, events }], [lines.length], live.log.length, false, true);
+    const actions = [...live.actions, ...run.actions];
+    const marks = [...live.marks, live.actions.length];
+    seenBefore.current.set(live.actions.length, loops.current.seen.slice());
+    setLive({ ...live, state: run.state, actions, marks, log: [...live.log, ...lines], history: [...live.history, { state: live.state, actions: live.actions.length, log: live.log.length }].slice(-40) });
+    saveGame({ setup: live.setup, actions, marks, savedAt: new Date().toISOString() });
+    setPassUntil(null);
+    setHoldOnce(null);
+  };
+
   // ---- undo (where nobody else is at the table): back to before the last decision ----------
   const undoable = canUndoIn(mode) && live.marks.length > 0 && !curtained && !busy;
   const undo = () => {
@@ -411,6 +495,8 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
       if (state) next = { ...live, state, actions: live.actions.slice(0, mark), marks: live.marks.slice(0, -1), log, history: [] };
     }
     if (!next) return;
+    loops.current.backTo(seenBefore.current.get(mark) ?? []);
+    setLooping(null);
     playback.clear();
     setLive(next);
     saveGame({ setup: live.setup, actions: next.actions, marks: next.marks, savedAt: new Date().toISOString() });
@@ -544,8 +630,8 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
   const passGoesToEnd = !top && peek?.kind === 'step' && peek.step === 'end';
 
   // ---- keys: Space/Enter primary, Esc cancel, F2 pass, F6 pass to end of turn, Z undo -----
-  const keyState = useRef({ pass, endTurn, toStep, undo, toggleHold, myPriority, flow, menu, step: g.step, busy, skip });
-  keyState.current = { pass, endTurn, toStep, undo, toggleHold, myPriority, flow, menu, step: g.step, busy, skip };
+  const keyState = useRef({ pass, endTurn, toStep, undo, toggleHold, openLoop, looping: Boolean(loopOpen), closeLoop: () => setLooping(null), myPriority, flow, menu, step: g.step, busy, skip });
+  keyState.current = { pass, endTurn, toStep, undo, toggleHold, openLoop, looping: Boolean(loopOpen), closeLoop: () => setLooping(null), myPriority, flow, menu, step: g.step, busy, skip };
   useEffect(() => {
     // A button clicked with the mouse doesn't keep the keyboard: Space after "Attack with all" is the main button, not
     // that one again. (A button reached with Tab keeps it — `detail` is 0 for a keyboard click.)
@@ -568,6 +654,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
         setShowStops(false);
         setShowSettings(false);
         if (k.menu) setMenu(null);
+        else if (k.looping) k.closeLoop();
         else if (k.flow) {
           setFlow(null);
           setFlowHold(false);
@@ -597,6 +684,9 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
       } else if ((e.key === 'h' || e.key === 'H') && !e.altKey && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         k.toggleHold();
+      } else if ((e.key === 'l' || e.key === 'L') && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        k.openLoop();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -617,7 +707,12 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
   ) : null;
   const [barEl, setBarEl] = useState<HTMLElement | null>(null);
   const [overlayBarEl, setOverlayBarEl] = useState<HTMLElement | null>(null);
-  const prompt = error || (pendingMine && !overlayChoice) || flow;
+  const prompt = error || (pendingMine && !overlayChoice) || flow || loopOpen || proposed;
+  const loopOffer = (where = '') => offered && !loopOpen && !flow && (
+    <button type="button" className={`secondary loop-offer ${where}`} onClick={openLoop} title="You’ve gone round a loop: do it again as often as you like (L)">
+      Repeat loop
+    </button>
+  );
   const nOpp = others.length;
   // The largest a battlefield card is drawn; each seat's cards shrink from there to fit its room.
   const oppMax = nOpp === 1 ? 138 : nOpp === 2 ? 112 : 96;
@@ -684,21 +779,24 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
               </div>
             </div>
 
-            {myPriority && !flow && (
+            {myPriority && !flow && !loopOpen && !proposed && (
               <Actions
                 hint={top ? `${top.kind === 'spell' ? publicName(top.object, g) : `${top.sourceName}’s ability`} is on the stack` : null}
                 aside={
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={holding}
-                    className="hold-toggle"
-                    onClick={toggleHold}
-                    title="Keep priority when your own spell or ability goes on the stack, so you can respond to it yourself before it resolves (H). Shift+click a card to hold priority for that one only."
-                  >
-                    Hold priority
-                    <span className="switch" aria-hidden="true" />
-                  </button>
+                  <>
+                    {loopOffer('on-wide')}
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={holding}
+                      className="hold-toggle"
+                      onClick={toggleHold}
+                      title="Keep priority when your own spell or ability goes on the stack, so you can respond to it yourself before it resolves (H). Shift+click a card to hold priority for that one only."
+                    >
+                      Hold priority
+                      <span className="switch" aria-hidden="true" />
+                    </button>
+                  </>
                 }
               >
                 <button type="button" className="primary pass" onClick={pass} title="Space or F2">
@@ -715,6 +813,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
                     {g.active === viewer ? 'End turn' : 'Pass turn'}
                   </button>
                 )}
+                {loopOffer('on-narrow')}
               </Actions>
             )}
 
@@ -726,8 +825,17 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
                     {error.bug && <span className="hint"> (Logged to the console with the action.)</span>}
                   </div>
                 )}
-                {pendingMine && !overlayChoice ? (
+                {proposed ? (
+                  <LoopProposed g={g} loop={proposed} times={proposed.times!} waiting={proposed.waiting ?? []} me={online!.seat} onBack={() => say({ back: true })} onLet={(yes) => say({ let: yes })} />
+                ) : loopOpen?.run ? (
+                  <LoopGoing rounds={loopOpen.rounds ?? 0} of={loopOpen.run.times} onStop={() => finishLoop(loopOpen.run!)} />
+                ) : loopOpen?.loop ? (
+                  <LoopPanel key={live.actions.length} g={g} loop={loopOpen.loop} agree={mode === 'hotseat' ? 'here' : online ? 'theirs' : null} onStart={(n) => goRound(loopOpen.loop!, n)} onCancel={() => setLooping(null)} />
+                ) : loopOpen ? (
+                  <NoLoop onCancel={() => setLooping(null)} />
+                ) : pendingMine && !overlayChoice ? (
                   <>
+                    {loopOffer()}
                     <p className="prompt-kind">{choiceTitle(pendingMine)}</p>
                     <Resolving g={g} view={view} />
                     {choicePanel}
@@ -781,10 +889,11 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
                 onClose={() => setMenu(null)}
               />
             )}
-            {overlayChoice && choicePanel && (
+            {overlayChoice && choicePanel && !loopOpen && !proposed && (
               <div className="overlay" role="dialog" aria-label={choiceTitle(pendingMine)}>
                 <ActionBarSlot.Provider value={overlayBarEl}>
                   <div className={`overlay-panel kind-${pendingMine.kind}`}>
+                    {loopOffer()}
                     <p className="prompt-kind">{choiceTitle(pendingMine)}</p>
                     <Resolving g={g} view={view} />
                     {choicePanel}
@@ -822,6 +931,11 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
                   </button>
                   {showStops && (stopsOf ?? humans[0]) && <StopsEditor stops={stops[(stopsOf ?? humans[0])!] ?? DEFAULT_STOPS} onChange={(s) => setStop((stopsOf ?? humans[0])!, s)} name={g.players[(stopsOf ?? humans[0])!]!.name} mode={mode} onClose={() => setShowStops(false)} />}
                 </span>
+                {(!online || online.seat) && (
+                  <button type="button" className={`tool${loopOpen ? ' on' : ''}`} onClick={() => { setShowTools(false); openLoop(); }} disabled={!mine} title="Do what you’ve just gone round again, as often as you say (L)">
+                    Loop
+                  </button>
+                )}
                 <button type="button" className={`tool${showLog ? ' on' : ''}`} onClick={() => { setShowLog(!showLog); setShowTools(false); }} aria-expanded={showLog}>
                   Log
                 </button>
@@ -1357,7 +1471,7 @@ function StopsEditor({ stops, onChange, name, mode, onClose }: { stops: Stops; o
         <input type="checkbox" checked={stops.hold} onChange={(e) => onChange({ ...stops, hold: e.target.checked })} />
         Hold priority: ask me while my own spell or ability is on the stack
       </label>
-      <p className="hint keys">Keys: Space or Enter for the main button. F2 pass, F4 to the end step, F6 end the turn, H hold priority, Z undo, Esc cancel. Shift+click a card to cast it and hold priority once.</p>
+      <p className="hint keys">Keys: Space or Enter for the main button. F2 pass, F4 to the end step, F6 end the turn, H hold priority, L repeat a loop, Z undo, Esc cancel. Shift+click a card to cast it and hold priority once.</p>
       <button type="button" className="ghost tiny" onClick={onClose}>
         Done
       </button>

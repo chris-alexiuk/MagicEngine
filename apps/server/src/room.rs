@@ -81,7 +81,7 @@ pub enum Ask {
     /// A message from a connection.
     Hear {
         client: u64,
-        message: Message,
+        message: Box<Message>,
     },
     Exit {
         client: u64,
@@ -102,6 +102,11 @@ pub struct Message {
     pub token: Option<Value>,
     action: Option<Raw>,
     holding: Option<Value>,
+    /// Of a loop: how many times, that it is taken back, or whether another player's may happen.
+    times: Option<Value>,
+    back: Option<Value>,
+    #[serde(rename = "let")]
+    lets: Option<Value>,
     stops: Option<Value>,
     until: Option<Value>,
     seat: Option<Value>,
@@ -238,7 +243,7 @@ impl Room {
                     let Some((c, _)) = self.clients.get(&client) else { continue };
                     let c = c.clone();
                     let id = message.id.clone();
-                    if let Err(e) = self.hear(&c, message).await {
+                    if let Err(e) = self.hear(&c, *message).await {
                         if let Trouble::Broken(why) = &e {
                             note(format!("{}: {why}", self.r.code));
                         }
@@ -495,7 +500,11 @@ impl Room {
         let now = self.now();
         let mut messages: HashMap<&str, Bytes> = HashMap::new();
         for (c, seat) in self.clients.values() {
-            let Some(steps) = reply.updates.get(seat) else { continue };
+            // (Nothing happened, but how the game stands may be another: a loop is proposed.)
+            let Some(steps) = reply.updates.get(seat) else {
+                c.send(messages.entry(seat).or_insert_with(|| format!(r#"{{"t":"standing",{now}}}"#).into()).clone());
+                continue;
+            };
             c.send(messages.entry(seat).or_insert_with(|| format!(r#"{{"t":"steps","steps":{},{now}}}"#, steps.get()).into()).clone());
         }
         if self.r.log.len() - self.picture_at >= PICTURE_EVERY && over.is_none() {
@@ -617,6 +626,21 @@ impl Room {
         Ok(())
     }
 
+    /// Does what someone at the table asked for, and tells them that it is done, or why it isn't.
+    async fn carry_out(&mut self, c: &Client, id: &str, request: &str) -> Res<()> {
+        let reply = self.ask(request).await?;
+        if !reply.ok {
+            c.send(format!(r#"{{"t":"refused","id":{id},"error":{}}}"#, serde_json::to_string(reply.error())?).into());
+            if reply.crash {
+                note(format!("{}: the engine broke on {}: {}", self.r.code, request.chars().take(300).collect::<String>(), reply.error()));
+            }
+            return Ok(());
+        }
+        self.settle(reply).await?;
+        c.send(format!(r#"{{"t":"done","id":{id}}}"#).into());
+        Ok(())
+    }
+
     /// A message from someone at the table.
     async fn hear(&mut self, c: &Client, m: Message) -> Res<()> {
         let seat = match self.clients.get(&c.id) {
@@ -628,17 +652,19 @@ impl Room {
             Some("act") => {
                 let Some(action) = action_of(m.action.as_deref(), &seat) else { return refuse(400, "That isn’t an action.") };
                 let holding = if m.holding == Some(Value::Bool(true)) { r#","holding":true"# } else { "" };
-                let reply = self.ask(&format!(r#"{{"op":"act","seat":"{seat}","action":{action}{holding}}}"#)).await?;
-                if !reply.ok {
-                    c.send(format!(r#"{{"t":"refused","id":{id},"error":{}}}"#, serde_json::to_string(reply.error())?).into());
-                    if reply.crash {
-                        note(format!("{}: the engine broke on {}: {}", self.r.code, action.chars().take(300).collect::<String>(), reply.error()));
-                    }
-                    return Ok(());
+                self.carry_out(c, id, &format!(r#"{{"op":"act","seat":"{seat}","action":{action}{holding}}}"#)).await
+            }
+            // CR 732.2: going round something again and again, which the others let happen or don't.
+            Some("loop") => {
+                let mut request = serde_json::json!({ "op": "loop", "seat": seat });
+                if let Some(lets) = m.lets.as_ref().and_then(Value::as_bool) {
+                    request["let"] = lets.into();
+                } else if m.back == Some(Value::Bool(true)) {
+                    request["back"] = true.into();
+                } else if let Some(times) = m.times.as_ref().and_then(Value::as_u64) {
+                    request["times"] = times.into();
                 }
-                self.settle(reply).await?;
-                c.send(format!(r#"{{"t":"done","id":{id}}}"#).into());
-                Ok(())
+                self.carry_out(c, id, &request.to_string()).await
             }
             Some("stops") => {
                 let stops = stops_from(m.stops.as_ref());

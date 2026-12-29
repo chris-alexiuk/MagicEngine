@@ -1,5 +1,5 @@
 import type { Action, GameEvent, GameState, PlayerId, PlayerView, SeenAction } from '@mtg/engine';
-import { diffView, isQuiet, Table, type MatchResult, type MatchSetup, type PassUntil, type Stops, type ViewPatch } from '@mtg/host';
+import { diffView, isQuiet, Table, type LoopDone, type MatchResult, type MatchSetup, type PassUntil, type Stops, type TableLoop, type TableStep, type ViewPatch } from '@mtg/host';
 import type { CardDef } from '@mtg/schema';
 
 /**
@@ -14,6 +14,8 @@ export interface WireStep {
   action: SeenAction;
   events: GameEvent[];
   patch: ViewPatch;
+  /** Not one action but a loop gone round, and what came of it. */
+  loop?: LoopDone;
 }
 
 /** How a game stands, for whoever runs the room. */
@@ -24,12 +26,16 @@ export interface Standing {
   over: boolean;
   result: MatchResult | null;
   turn: number;
+  /** What could be done again, or is proposed to be. */
+  loop?: TableLoop;
 }
 
 export type Request =
   | { op: 'open'; setup: MatchSetup; cards: Record<string, CardDef>; manual: boolean; log: Action[]; from?: { n: number; state: Omit<GameState, 'cards'> }; stops: Record<PlayerId, Stops>; absent: PlayerId[] }
   | { op: 'act'; seat: PlayerId; action: Action; holding?: boolean }
   | { op: 'timeout'; seat: PlayerId }
+  /** About a loop: to look for one (nothing else said), to propose going round it so many times, to take that back; or to let another player's happen, or not. */
+  | { op: 'loop'; seat: PlayerId; times?: number; back?: boolean; let?: boolean }
   | { op: 'stops'; seat: PlayerId; stops: Stops }
   | { op: 'until'; seat: PlayerId; until: PassUntil }
   | { op: 'absent'; seat: PlayerId; absent: boolean }
@@ -56,15 +62,16 @@ const viewer = (seat: string): PlayerId | null => (seat === SPECTATORS ? null : 
 
 function standing(t: Table): Standing {
   const m = t.match;
-  return { n: m.log.length, decider: m.decider, over: m.over, result: m.result, turn: m.state.turn };
+  const { loop } = t;
+  return { n: m.log.length, decider: m.decider, over: m.over, result: m.result, turn: m.state.turn, ...(loop ? { loop } : {}) };
 }
 
 /** Runs something that takes actions, and makes of them what each seat is told. */
-function telling(h: Held, run: (each: (s: { action: Action; events: GameEvent[] }) => void) => { ok: true } | { ok: false; error: string; crash?: true }): Reply {
+function telling(h: Held, run: (each: (s: TableStep) => void) => { ok: true } | { ok: false; error: string; crash?: true }): Reply {
   const { match } = h.table;
   const actions: Action[] = [];
   const updates: Record<string, WireStep[]> = {};
-  const waiting = new Map<string, { action: SeenAction; events: GameEvent[] }>();
+  const waiting = new Map<string, { action: SeenAction; events: GameEvent[]; loop?: LoopDone }>();
   const flush = (seat: string): void => {
     const w = waiting.get(seat);
     if (!w) return;
@@ -76,15 +83,15 @@ function telling(h: Held, run: (each: (s: { action: Action; events: GameEvent[] 
     (updates[seat] ??= []).push({ ...w, patch });
     h.sent.set(seat, { view, known, cards: patch.cards ? { ...last?.cards, ...patch.cards } : (last?.cards ?? {}) });
   };
-  const r = run(({ action, events }) => {
-    actions.push(action);
+  const r = run(({ action, events, loop }) => {
+    if (loop) for (const a of loop.actions) actions.push(a);
+    else actions.push(action);
     for (const seat of h.watching) {
       const seen = match.seen(action, events, viewer(seat));
       const w = waiting.get(seat);
       // (Passes nobody sees anything of go with what comes after them.)
-      if (w) waiting.set(seat, { action: seen.action, events: [...w.events, ...seen.events] });
-      else waiting.set(seat, seen);
-      if (!isQuiet(events)) flush(seat);
+      waiting.set(seat, { action: seen.action, events: [...(w?.events ?? []), ...seen.events], ...(loop ? { loop: loop.done } : {}) });
+      if (loop || !isQuiet(events)) flush(seat);
     }
   });
   if (!r.ok) return r;
@@ -118,6 +125,8 @@ function handle(id: string, r: Request): Reply {
       return telling(h, (each) => table.act(r.seat, r.action, each, r.holding));
     case 'timeout':
       return telling(h, (each) => table.timeOut(r.seat, each));
+    case 'loop':
+      return telling(h, (each) => (r.let !== undefined ? table.answerLoop(r.seat, r.let, each) : r.back ? table.takeBack(r.seat) : r.times !== undefined ? table.propose(r.seat, r.times, each) : table.lookForLoop(r.seat)));
     case 'stops':
       table.setStops(r.seat, r.stops);
       return telling(h, (each) => (table.advance(each), { ok: true }));

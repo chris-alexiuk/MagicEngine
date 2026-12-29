@@ -1,5 +1,5 @@
 import { stateFromView, type Action, type GameEvent, type GameState, type PlayerId, type PlayerView } from '@mtg/engine';
-import { patchView, type PassUntil, type Stops, type ViewPatch } from '@mtg/host';
+import { patchView, type LoopDone, type PassUntil, type Stops, type TableLoop, type ViewPatch } from '@mtg/host';
 import type { Printing } from '../skins';
 import type { GameSetup, Seat } from './session';
 
@@ -21,6 +21,8 @@ export interface Step {
   before: GameState;
   after: GameState;
   events: GameEvent[];
+  /** Not one action but a loop gone round, and what came of it. */
+  loop?: LoopDone;
 }
 /** What has arrived and isn't on the table yet: things that happened — or, after a gap, the game as it is. */
 export type Arrived = { steps: Step[] } | { whole: GameState };
@@ -111,6 +113,8 @@ export class OnlineGame {
   /** When the time of whoever is deciding runs out, by this browser's clock. */
   deadline = 0;
   decider: PlayerId | null = null;
+  /** What whoever decides could go round again, or proposes to. */
+  loop: TableLoop | null = null;
   /** The stops the server has for this seat. */
   stops: Stops | null = null;
   /** The game as last told. */
@@ -170,9 +174,10 @@ export class OnlineGame {
   }
 
   private hear(m: Record<string, unknown> & { t: string }): void {
-    const standing = m.standing as { decider: PlayerId | null; over: boolean } | undefined;
+    const standing = m.standing as { decider: PlayerId | null; over: boolean; loop?: TableLoop } | undefined;
     if (standing) {
       this.decider = standing.over ? null : standing.decider;
+      this.loop = standing.over ? null : (standing.loop ?? null);
       this.deadline = typeof m.deadline === 'number' ? m.deadline : 0;
     }
     switch (m.t) {
@@ -194,10 +199,10 @@ export class OnlineGame {
         break;
       case 'steps': {
         const steps: Step[] = [];
-        for (const s of m.steps as { action: Action; events: GameEvent[]; patch: ViewPatch }[]) {
+        for (const s of m.steps as { action: Action; events: GameEvent[]; patch: ViewPatch; loop?: LoopDone }[]) {
           this.view = patchView(this.view, s.patch, this.known);
           const after = stateFromView(this.view);
-          steps.push({ action: s.action, events: s.events, before: this.state ?? after, after });
+          steps.push({ action: s.action, events: s.events, before: this.state ?? after, after, ...(s.loop ? { loop: s.loop } : {}) });
           this.state = after;
         }
         this.queue.push({ steps });
@@ -248,8 +253,15 @@ export class OnlineGame {
 
   /** Sends an action; what comes back is why it was refused, or null once it is done. */
   act(action: Action, holding = false): Promise<string | null> {
+    return this.request({ t: 'act', action, ...(holding ? { holding: true } : {}) });
+  }
+  /** About a loop: to look for one ({}), to propose going round it so often, to take that back; or to let another's happen or not. */
+  aboutLoop(what: { times?: number; back?: true; let?: boolean }): Promise<string | null> {
+    return this.request({ t: 'loop', ...what });
+  }
+  private request(m: object): Promise<string | null> {
     const id = ++this.n;
-    if (!this.send({ t: 'act', id, action, ...(holding ? { holding: true } : {}) })) return Promise.resolve('There is no connection to the game right now. It is being tried again.');
+    if (!this.send({ ...m, id })) return Promise.resolve('There is no connection to the game right now. It is being tried again.');
     return new Promise((resolve) => {
       this.asked.set(id, resolve);
       this.changed();

@@ -98,7 +98,7 @@ pub async fn greet<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(mut 
                             if m.t == "ping" {
                                 client.send(Bytes::from_static(b"{\"t\":\"pong\"}"));
                             } else if let Some(r) = &room {
-                                if r.ask.send(Ask::Hear { client: client.id, message: m }).is_err() {
+                                if r.ask.send(Ask::Hear { client: client.id, message: Box::new(m) }).is_err() {
                                     // The room broke, or rests: whoever comes back finds it again.
                                     client.close(1012, "The table was opened again.");
                                 }
@@ -146,7 +146,7 @@ pub async fn greet<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(mut 
                     match r {
                         Ok(Ok(handle)) => {
                             for message in early.drain(..) {
-                                let _ = handle.ask.send(Ask::Hear { client: client.id, message });
+                                let _ = handle.ask.send(Ask::Hear { client: client.id, message: Box::new(message) });
                             }
                             room = Some(handle);
                         }

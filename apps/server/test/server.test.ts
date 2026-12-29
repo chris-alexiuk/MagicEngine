@@ -15,6 +15,10 @@ import { CARDS, makeCard } from '../../../packages/engine/test/helpers.js';
 const boss = makeCard({ name: 'Boss', type_line: 'Legendary Creature — Bear', mana_cost: '{G}', power: '4', toughness: '4', oracle_text: 'Trample, haste', color_identity: ['G'], colors: ['G'] });
 const deck = { name: 'Bears', commanders: ['Boss'], cards: ['Boss', ...Array.from({ length: 34 }, () => 'Forest'), ...Array.from({ length: 20 }, () => 'Grizzly Bears'), ...Array.from({ length: 10 }, () => 'Llanowar Elves'), ...Array.from({ length: 5 }, () => 'Birds of Paradise')] };
 
+/** A commander for nothing whose ability costs nothing: a loop on the first turn. */
+const well = makeCard({ name: 'Well', type_line: 'Legendary Creature — Bear', mana_cost: '{0}', power: '1', toughness: '1', oracle_text: '{0}: You gain 1 life.', color_identity: [], colors: [] });
+const wells = { name: 'Wells', commanders: ['Well'], cards: ['Well', ...Array.from({ length: 70 }, () => 'Wastes')] };
+
 const dir = mkdtempSync(join(tmpdir(), 'mtg-server-'));
 /** Built before these run (package.json). */
 const program = process.env.SERVER ?? join(import.meta.dirname, '../target/debug/server');
@@ -23,7 +27,7 @@ const cardsFile = join(dir, 'cards.json.gz');
 let running: { child: ChildProcess; port: number; out: string[]; ended: Promise<number | null> } | null = null;
 
 beforeAll(async () => {
-  writeFileSync(cardsFile, gzipSync(JSON.stringify({ cards: [...Object.values(CARDS), boss], tokens: [] })));
+  writeFileSync(cardsFile, gzipSync(JSON.stringify({ cards: [...Object.values(CARDS), boss, well, ...(CARDS.Wastes ? [] : [makeCard({ name: 'Wastes', type_line: 'Basic Land', oracle_text: '{T}: Add {C}.' })])], tokens: [] })));
   await build({ entryPoints: [join(import.meta.dirname, '../games/main.ts')], bundle: true, platform: 'node', format: 'esm', target: 'node22', outfile: games, logLevel: 'error' });
   copyFileSync(join(import.meta.dirname, '../../../packages/engine/core/magicengine.node'), join(dir, 'magicengine.node'));
 }, 60_000);
@@ -63,7 +67,7 @@ class Seat {
   ws!: WebSocket;
   view: PlayerView | null = null;
   known: PlayerView['cards'] = {};
-  standing: { n: number; decider: string | null; over: boolean; result: unknown; turn: number } | null = null;
+  standing: { n: number; decider: string | null; over: boolean; result: unknown; turn: number; loop?: { player: string; times?: number; waiting?: string[]; each: object[] } } | null = null;
   messages: Record<string, unknown>[] = [];
   raw = '';
   closed: { code: number; reason: string } | null = null;
@@ -113,9 +117,12 @@ class Seat {
     });
   }
   /** Sends an action and waits for what became of it. */
-  async act(action: Action | object): Promise<string | null> {
+  act(action: Action | object): Promise<string | null> {
+    return this.ask({ t: 'act', action });
+  }
+  async ask(m: object): Promise<string | null> {
     const id = Math.random();
-    this.send({ t: 'act', id, action });
+    this.send({ ...m, id });
     await this.until(() => this.closed !== null || this.messages.some((m) => m.id === id));
     return (this.messages.find((m) => m.id === id)?.error as string | undefined) ?? (this.closed ? 'closed' : null);
   }
@@ -165,12 +172,12 @@ async function play(seats: Seat[], decisions: number): Promise<number> {
   return n;
 }
 
-async function table(port: number, players: number, settings: object = {}): Promise<Seat[]> {
-  const first = await post(port, '', { name: 'Ann', deck, settings });
+async function table(port: number, players: number, settings: object = {}, played = deck): Promise<Seat[]> {
+  const first = await post(port, '', { name: 'Ann', deck: played, settings });
   expect(first.status).toBe(201);
   const { code, token } = first.body;
   const tokens = [token];
-  for (let i = 1; i < players; i++) tokens.push((await post(port, `/${code}/join`, { name: `Player ${i}`, deck })).body.token);
+  for (let i = 1; i < players; i++) tokens.push((await post(port, `/${code}/join`, { name: `Player ${i}`, deck: played })).body.token);
   const seats = await Promise.all(tokens.map((t) => new Seat(port, code, t).connect()));
   expect((await post(port, `/${code}/start`, { token })).status).toBe(200);
   await Promise.all(seats.map((s) => s.until(() => s.view !== null)));
@@ -244,6 +251,58 @@ describe('a game over the network', () => {
     expect(health).toMatchObject({ ok: true, processesReplaced: 1 });
     await stop('SIGKILL');
   }, 90_000);
+
+  it('has a loop gone round as often as its player says, once the others let it happen', async () => {
+    const data = fresh();
+    const port = await start(data);
+    const seats = await table(port, 3, {}, wells);
+    const decide = async (): Promise<Seat> => {
+      await Promise.race(seats.map((x) => x.until(() => x.mine)));
+      return seats.find((x) => x.mine)!;
+    };
+    for (let s = await decide(); s.view!.pending; s = await decide()) await s.act(choose(s.view!));
+    while (seats[0]!.view!.step !== 'main1') await (await decide()).act({ type: 'pass' });
+    const me = await decide();
+    const [one, two] = seats.filter((x) => x !== me) as [Seat, Seat];
+    const p = me.view!.viewer!;
+    const does = async (type: string): Promise<void> => {
+      const a = legalActions(stateFromView(me.view!), p).find((x) => x.type === type && !('manual' in x))!;
+      expect(await me.act(a)).toBeNull();
+      for (let s = await decide(); s !== me || me.view!.stack.length; s = await decide()) {
+        expect(await s.act({ type: 'pass' })).toBeNull();
+        await Promise.all(seats.map((x) => x.until(() => x.standing!.n === s.standing!.n)));
+      }
+    };
+    await does('cast');
+    expect(me.standing!.loop).toBeUndefined();
+    expect(await me.ask({ t: 'loop' })).toContain('Nothing you’ve just done');
+    await does('activate');
+    const life = me.view!.players[p]!.life;
+    await one.until(() => one.standing!.loop !== undefined);
+    expect(await one.ask({ t: 'loop', times: 5 })).toBe('It isn’t your decision.');
+    expect(await me.ask({ t: 'loop', times: 500 })).toBeNull();
+    for (const s of [one, two]) await s.until(() => s.standing!.loop?.times === 500);
+    expect(two.standing!.loop).toMatchObject({ player: p, each: [{ kind: 'life', n: 1 }] });
+    expect([...two.standing!.loop!.waiting!].sort()).toEqual([one, two].map((s) => s.view!.viewer!).sort());
+    expect(await one.ask({ t: 'loop', let: true })).toBeNull();
+    expect(await two.ask({ t: 'loop', let: true })).toBeNull();
+    for (const s of seats) await s.until(() => s.view!.players[p]!.life === life + 500);
+    for (const s of seats) expect(plain(s.view!)).toEqual(plain(await whole(s)));
+    // Stopped by one of them: it is theirs to act.
+    expect(await me.ask({ t: 'loop', times: 500 })).toBeNull();
+    expect(await two.ask({ t: 'loop', let: false })).toBeNull();
+    await two.until(() => two.mine);
+    expect(two.view!.players[p]!.life).toBe(life + 500);
+    expect(await two.act({ type: 'pass' })).toBeNull();
+    await me.until(() => me.view!.players[p]!.life === life + 501);
+    await Promise.all(seats.map((x) => x.until(() => x.standing!.n === me.standing!.n)));
+    const before = seats.map((s) => plain(s.view!));
+    // Everything of it is on disk.
+    await stop('SIGKILL');
+    const again = await start(data);
+    for (const [i, s] of seats.entries()) expect(plain(await whole(s, again))).toEqual(before[i]);
+    await stop('SIGKILL');
+  }, 60_000);
 
   it('tells everyone when it stops, and keeps their game', async () => {
     const data = fresh();

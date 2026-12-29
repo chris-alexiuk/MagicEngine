@@ -1161,6 +1161,70 @@ button.pile:hover .pile-name {
   white-space: nowrap;
 }
 
+/* ---- Repeating a loop ------------------------------------------------------------ */
+.loop-offer {
+  border-color: var(--act);
+  color: var(--act-strong);
+}
+.action-bar .actions-head .loop-offer {
+  flex: none;
+  order: -1;
+  margin: -6px auto -2px 0;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  line-height: 16px;
+}
+.prompt-panel > .loop-offer,
+.overlay-panel > .loop-offer {
+  float: right;
+  margin: -4px 0 6px 10px;
+  padding: 5px 11px;
+  font-size: 13px;
+}
+.loop-steps {
+  margin: 0 0 8px;
+  padding-left: 20px;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.loop-steps li + li {
+  margin-top: 3px;
+}
+.loop-each,
+.loop-total {
+  margin: 0 0 10px;
+}
+.loop-total {
+  font-weight: 600;
+}
+.loop-ways {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.loop-ways .mini-input {
+  width: 74px;
+}
+.loop-count {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.loop-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+.loop-bar span {
+  display: block;
+  height: 100%;
+  background: var(--act);
+}
+
 /* ---- The decision panel (bottom right, above the dock) and overlays ------------- */
 
 .prompt-panel {

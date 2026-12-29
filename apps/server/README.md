@@ -62,13 +62,15 @@ WebSocket upgrades of `/play` on, and set `TRUST_PROXY=1` so that limits count p
 | `{t:'enter', room, token?}` | first; without a token, to watch |
 | `{t:'act', id, action, holding?}` | an action (`@mtg/engine`'s `Action`); answered with `done` or `refused` and the same `id` |
 | `{t:'stops', stops}`, `{t:'until', until}` | when priority is passed for this seat (`@mtg/host`, stops.ts) |
+| `{t:'loop', id, times?, back?, let?}` | CR 732.2: goes round what this player has just gone round so many times more, once the others have said `let: true`; `let: false` stops it where they first have priority; `back` takes it back; with nothing said, looks for a loop. Whoever hasn't answered when the time is up lets it happen |
 | `{t:'absent', seat}` | play on without someone who has been away |
 
 | Server | |
 |---|---|
 | `welcome`, `room` | who is at the table |
 | `sync` | the whole view of this seat |
-| `steps` | what happened: each action as this seat saw it, its events, and what changed in the view (`patchView`) |
+| `steps` | what happened: each action as this seat saw it, its events, and what changed in the view (`patchView`); a loop gone round is one of these, with what came of it |
+| `standing` | whose decision it is, and the loop there is to go round or that somebody proposes to (`loop`; `sync` and `steps` carry it too) |
 | `done`, `refused`, `error` | what became of a message |
 
 There is no database: one machine holds its tables. To run several, send each room's requests to the

@@ -160,6 +160,13 @@ export class Match {
     return this.act(action.type === 'concede' ? action.player : decidesFor(this.now, action.player), action);
   }
 
+  /** The game went on from here to there by these actions, each carried out by the engine: a loop gone round (loops.ts). */
+  went(to: GameState, actions: readonly Action[]): void {
+    this.now = to;
+    for (const a of actions) this.log.push(a);
+    if (to.turn !== this.turnStart.turn) this.turnStart = { turn: to.turn, at: this.log.length };
+  }
+
   /** Ends the match without the game having ended: a time limit, players gone, a draw agreed. */
   callOff(result: MatchResult): void {
     if (!this.over) this.calledOff = result;
