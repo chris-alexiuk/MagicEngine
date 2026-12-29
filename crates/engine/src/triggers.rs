@@ -1507,7 +1507,10 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
     if g.delayed.is_empty() {
         return;
     }
-    g.delayed.retain(|x| x.on.is_none() || x.created_turn == turn);
+    let stays = |x: &DelayedTrigger| x.on.is_none() || x.created_turn == turn;
+    if !g.delayed.iter().all(stays) {
+        g.delayed.retain(stays);
+    }
     let ready = |x: DelayedTrigger, trigger: Node, info: TriggerInfo, targets: Vec<Vec<TargetRef>>| PendingTrigger {
         controller: x.controller,
         source: x.source,

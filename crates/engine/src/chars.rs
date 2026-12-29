@@ -192,14 +192,32 @@ pub struct Effects {
     switches: Vec<usize>,
     gated: Vec<usize>,
     bans: Vec<usize>,
-    /// Those that don't name their objects, and the objects the others name.
+    /// Those that don't name their objects; and by object, those that name it.
     wide: Vec<usize>,
-    named: Vec<Oid>,
+    named: Vec<(Oid, usize)>,
     honed: Vec<Oid>,
 }
+/// So many effects are gone through for each object as they are; of more than these, only those that could be about it.
+const FEW: usize = 24;
 impl Effects {
-    fn of(&self, l: &[usize]) -> impl Iterator<Item = (usize, &Active)> {
-        l.iter().map(|i| (*i, &self.all[*i]))
+    fn names_it(&self, o: Oid) -> bool {
+        self.named.binary_search_by_key(&o, |x| x.0).is_ok()
+    }
+    /// Those that could be about this object, oldest first, where there are many that are each about one of their own (a
+    /// thousand tokens that each untap something and give it haste).
+    fn near(&self, o: Oid) -> Option<Vec<usize>> {
+        if self.named.len() <= FEW {
+            return None;
+        }
+        let from = self.named.partition_point(|x| x.0 < o);
+        let mut l: Vec<usize> = self.named[from..].iter().take_while(|x| x.0 == o).map(|x| x.1).chain(self.wide.iter().copied()).collect();
+        l.sort_unstable();
+        Some(l)
+    }
+    /// The effects of a layer (`near`: of those near an object).
+    fn of<'a>(&'a self, layer: &'a [usize], near: &'a Option<Vec<usize>>) -> impl Iterator<Item = (usize, &'a Active)> {
+        let l = near.as_deref().unwrap_or(layer);
+        l.iter().filter(move |i| near.is_none() || layer.binary_search(i).is_ok()).map(|i| (*i, &self.all[*i]))
     }
 }
 
@@ -486,8 +504,10 @@ fn effects_now(g: &Game) -> &Effects {
         put(e.pt_gated, &mut out.gated);
         put(!e.cant_have.is_empty(), &mut out.bans);
         put(e.only.is_none(), &mut out.wide);
-        out.named.extend(e.only.iter().flatten());
+        out.named.extend(e.only.iter().flatten().map(|o| (*o, i)));
     }
+    out.named.sort_unstable();
+    out.named.dedup();
     out.all = all;
     let kept = g.keep(out);
     // SAFETY: in the arena.
@@ -576,10 +596,10 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     let fx = on_board.then(|| effects_now(g));
     if let (Some(fx), Some(plain)) = (fx, &ix.plain) {
         if fx.honed.is_empty()
-            && !fx.named.contains(&o.id)
+            && !fx.names_it(o.id)
             && unmarked(o)
             && !(o.attached_to.is_some() && in_game(g, a!("keyword:reconfigure")))
-            && !fx.of(&fx.wide).any(|(_, e)| e.applies(g, o, plain))
+            && !fx.of(&fx.wide, &None).any(|(_, e)| e.applies(g, o, plain))
         {
             return Ok(plain);
         }
@@ -607,7 +627,8 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     // CR 613.6: an effect that started to apply goes on applying in later layers.
     let mut started: Vec<usize> = Vec::new();
     // CR 613.1d, layer 4; CR 613.8: after each that applies, the rest are asked again.
-    let mut ordered = fx.types.clone();
+    let near = fx.near(o.id);
+    let mut ordered: Vec<usize> = fx.of(&fx.types, &near).map(|x| x.0).collect();
     let mut i = 0;
     while i < ordered.len() {
         let at = ordered[i];
@@ -647,7 +668,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
             c.has_pt = true;
         }
     }
-    for (_, e) in fx.of(&fx.names) {
+    for (_, e) in fx.of(&fx.names, &near) {
         if e.applies(g, o, &c) {
             c.name = e.name.unwrap();
         }
@@ -656,7 +677,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     if !o.stickers.is_empty() {
         c.name = stickered_name(c.name, &o.stickers);
     }
-    for (_, e) in fx.of(&fx.subtypes) {
+    for (_, e) in fx.of(&fx.subtypes, &near) {
         if !e.applies(g, o, &c) {
             continue;
         }
@@ -678,7 +699,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         c.supertypes = c.supertypes.plus([k::Legendary]);
     }
     // CR 613.1e, layer 5.
-    for (_, e) in fx.of(&fx.colors) {
+    for (_, e) in fx.of(&fx.colors, &near) {
         if !e.applies(g, o, &c) {
             continue;
         }
@@ -706,7 +727,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         }
     };
     // CR 613.1f, layer 6.
-    let abilities: Vec<&Active> = fx.of(&fx.abilities).map(|(_, e)| e).filter(|e| e.applies(g, o, &c)).collect();
+    let abilities: Vec<&Active> = fx.of(&fx.abilities, &near).map(|(_, e)| e).filter(|e| e.applies(g, o, &c)).collect();
     for e in abilities {
         up_to(Some(e.timestamp), &mut c);
         if e.lose_abilities {
@@ -727,7 +748,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     let granted = apply_granted_statics(&mut c);
     // CR 613.4a–b.
     for layer in [a!("7a"), a!("7b")] {
-        for (i, e) in fx.of(&fx.set) {
+        for (i, e) in fx.of(&fx.set, &near) {
             if e.set != Some(layer) || !(started.contains(&i) || e.applies(g, o, &c)) {
                 continue;
             }
@@ -744,7 +765,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     c.base_power = Some(c.power);
     c.base_toughness = Some(c.toughness);
     // CR 613.4c.
-    for (i, e) in fx.of(&fx.pt) {
+    for (i, e) in fx.of(&fx.pt, &near) {
         if started.contains(&i) || e.applies(g, o, &c) {
             let (p, t) = e.pt_of(g, o);
             c.power += p;
@@ -762,19 +783,19 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         }
     }
     // CR 613.4d.
-    for (_, e) in fx.of(&fx.switches) {
+    for (_, e) in fx.of(&fx.switches, &near) {
         if e.applies(g, o, &c) {
             (c.power, c.toughness) = (c.toughness, c.power);
         }
     }
-    for (_, e) in fx.of(&fx.gated) {
+    for (_, e) in fx.of(&fx.gated, &near) {
         if e.applies(g, o, &c) {
             c.keywords.extend(e.keywords.iter().cloned());
             e.rules.iter().for_each(|r| c.rule(*r));
             c.combat.extend(e.combat.clone());
         }
     }
-    let banned: Vec<Atom> = fx.of(&fx.bans).filter(|(_, e)| e.applies(g, o, &c)).flat_map(|(_, e)| e.cant_have.iter().copied()).collect();
+    let banned: Vec<Atom> = fx.of(&fx.bans, &near).filter(|(_, e)| e.applies(g, o, &c)).flat_map(|(_, e)| e.cant_have.iter().copied()).collect();
     if !banned.is_empty() {
         c.keywords.retain(|x| !banned.contains(&x.tag));
     }
@@ -1104,7 +1125,7 @@ fn touched(g: &Game) -> &Touched {
         return t;
     }
     let mut out = Touched::default();
-    for e in &g.effects {
+    for e in g.effects.iter() {
         if !e.keywords.is_empty() || e.lose_abilities || !e.lose_keywords.is_empty() || e.land_types.is_some() || !e.cant_have.is_empty() {
             out.all |= e.filter.is_some();
             out.ids.extend(e.objects.iter().map(|r| r.id));

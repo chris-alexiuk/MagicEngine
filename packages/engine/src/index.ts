@@ -253,6 +253,7 @@ export function viewFor(g: GameState, viewer: PlayerId | null, last?: { view: Pl
   const cards = cardKeys ? Object.fromEntries(cardKeys.map((k) => [k, cardOf(g, k)])) : last!.view.cards;
   if (!('set' in v)) return { ...(v as PlayerView), cards };
   const now = { ...last!.view, ...v.set, objects: objectsAfter(last!.view.objects, v), cards } as PlayerView;
+  for (const [k, l] of Object.entries(v.more ?? {})) Object.assign(now, { [k]: [...(last!.view as unknown as Record<string, unknown[]>)[k]!, ...l] });
   for (const k of v.unset ?? []) delete (now as unknown as Record<string, unknown>)[k];
   return now;
 }

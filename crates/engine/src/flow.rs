@@ -1352,7 +1352,7 @@ pub fn apply_control_effects(g: &mut Game, ev: &mut Events) -> R {
             changes.push((s.timestamp, to, s.controller));
         }
     }
-    for e in &g.effects {
+    for e in g.effects.iter() {
         if let Some(to) = e.control {
             changes.extend(e.objects.iter().map(|r| (e.timestamp, *r, to)));
         }

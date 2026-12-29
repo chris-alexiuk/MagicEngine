@@ -46,6 +46,15 @@ Measured on 28 December 2026, old and new turn about on one core of one machine:
 
 One change is of the player and not of the engine: `computer` had gone on repeating Ad Nauseam to below 0 life, for thousands of actions, in 10 of 80 games. It stops at 12 life now. That took some 20 ms off the first line.
 
+A loop repeated a thousand times (`packages/host`, `loops.ts`) had every action take longer than the one before it, because all that had happened in the turn was sent with each. Of a list that has only grown, what is new is sent now; and of a thousand effects that are each about one permanent, only those near a permanent are looked at for it:
+
+| A thousand times round | Actions | Before | After |
+|---|---|---|---|
+| Food Chain and Squee | 6,000 | 18.1 s | 1.5 s |
+| Isochron Scepter with Dramatic Reversal | 12,000 | 9.1 s | 0.9 s |
+| Dualcaster Mage and Twinflame (a thousand tokens) | 9,000 | 7.4 s | 3.4 s |
+| Kiki-Jiki and Zealous Conscripts (a thousand tokens, two thousand effects) | 10,000 | 20.6 s | 9.5 s |
+
 In the browser, with a processor slowed six times to stand for a slow phone: a click shows something after 0.13 to 0.34 s (0.49 to 0.70 s before), and a saved game is open after 6 to 7 s (8 to 13 s).
 
 What did most:

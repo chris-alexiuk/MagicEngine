@@ -39,13 +39,38 @@ fn or_null<T: Js>(x: &Option<T>) -> Answer {
 fn reason(x: Option<String>) -> Answer {
     or_null(&x.map(|s| Atom::new(&s)))
 }
-/// What there is besides the parts that changed: those it no longer has, and the objects that are new, another, or gone.
-pub(crate) fn write_differences(unset: Vec<&'static str>, now: &Objects, was: &Objects, w: &mut Writer) {
-    if !unset.is_empty() {
+/// What there is to say of a state besides the parts that are another now.
+#[derive(Default)]
+pub(crate) struct Besides {
+    /// Parts it no longer has.
+    pub gone: Vec<&'static str>,
+    /// Lists that are as they were, with more at the end: from where on. (What happened this turn is a long one.)
+    pub more: Vec<(&'static str, usize)>,
+}
+/// How long a list was, if there is more at the end of it now and the rest is as it was.
+pub(crate) fn grown<T>(now: &[T], was: &[T], same: impl Fn(&T, &T) -> bool) -> Option<usize> {
+    (!was.is_empty() && now.len() > was.len() && now.iter().zip(was).all(|(a, b)| same(a, b))).then_some(was.len())
+}
+/// Two lists of what is mostly the very same: those needn't be looked into.
+pub(crate) fn same_list<T: PartialEq>(now: &[Arc<T>], was: &[Arc<T>]) -> bool {
+    now.len() == was.len() && now.iter().zip(was).all(|(a, b)| Arc::ptr_eq(a, b) || a == b)
+}
+/// What there is besides the parts that changed, and the objects that are new, another, or gone.
+pub(crate) fn write_differences(besides: Besides, now: &GameState, was: &GameState, w: &mut Writer) {
+    if !besides.gone.is_empty() {
         w.key("unset");
-        unset.into_iter().map(Atom::new).collect::<Vec<Atom>>().write(w);
+        besides.gone.into_iter().map(Atom::new).collect::<Vec<Atom>>().write(w);
     }
-    let (new, gone) = now.changes(was);
+    if !besides.more.is_empty() {
+        w.key("more");
+        w.open();
+        for (name, n) in besides.more {
+            w.key(name);
+            now.write_from(name, n, w);
+        }
+        w.close();
+    }
+    let (new, gone) = now.objects.changes(&was.objects);
     if !new.is_empty() {
         w.key("objects");
         w.open();
@@ -268,12 +293,11 @@ impl Core {
     /// `was`: the game it came of, where the other side has that, and is told only what is another now.
     fn born(&mut self, g: Game, was: Option<&Game>, before: Option<&Arc<Cards>>, w: &mut Writer) {
         if let Some(was) = was {
-            let mut gone = Vec::new();
             w.key("set");
             w.open();
-            g.s.write_changes(was, &[], w, &mut gone);
+            let besides = g.s.write_changes(was, &[], w);
             w.close();
-            write_differences(gone, &g.objects, &was.objects, w);
+            write_differences(besides, &g.s, was, w);
         } else {
             w.key("state");
             w.open();

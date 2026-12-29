@@ -117,6 +117,8 @@ export interface Changes {
   set?: Plain;
   /** Parts it no longer has. */
   unset?: string[];
+  /** Lists with more at the end than they had, and as they were before that. */
+  more?: Record<string, unknown[]>;
   /** Objects that are new or different, and those that are gone. */
   objects?: GameState['objects'];
   gone?: string[];
@@ -149,6 +151,7 @@ function changed(g: GameState, r: Changes): Plain {
   const now: Plain = {};
   for (const key of fields) {
     if (r.set && key in r.set) now[key] = r.set[key];
+    else if (r.more && key in r.more) now[key] = [...(was[key] as unknown[]), ...r.more[key]!];
     else if (key === 'objects') now[key] = objectsAfter(g.objects, r);
     else if (key !== 'cards' && key in was && !r.unset?.includes(key)) now[key] = was[key];
   }

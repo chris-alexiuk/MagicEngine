@@ -2574,7 +2574,7 @@ pub struct GameState {
     /// CR 903.9: commanders that changed zones since state-based actions were last checked, whose owners may move them to the command zone.
     pub commander_returns: OptVec<ObjectRef>,
     /// Continuous effects from resolved spells and abilities (CR 611.2).
-    pub effects: Vec<Arc<ContinuousEffect>>,
+    pub effects: Long<Arc<ContinuousEffect>>,
     /// Triggered abilities waiting to go on the stack (CR 603.3).
     pub triggers: Vec<PendingTrigger>,
     /// The spell or ability that is resolving, when it stopped for a choice.
@@ -2582,7 +2582,7 @@ pub struct GameState {
     /// CR 613.7: the timestamp clock.
     pub clock: i32,
     /// Delayed triggered abilities (CR 603.7).
-    pub delayed: Vec<DelayedTrigger>,
+    pub delayed: Long<DelayedTrigger>,
     /// Prevention shields (CR 615).
     pub prevention: Vec<PreventionShield>,
     /// CR 615.12: "Damage can't be prevented this turn" — the turn it applies to.

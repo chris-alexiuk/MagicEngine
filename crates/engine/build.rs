@@ -233,6 +233,10 @@ fn items(text: &str) -> Vec<Item> {
 fn skipped(ty: &str) -> bool {
     ["Option<", "OptVec<", "OptLong<", "OptMap<", "OptDense<"].iter().any(|p| ty.starts_with(p)) || ty == "Flag"
 }
+/// A list. (Held in an `Arc` each, two of its elements are the same one more often than not, and needn't be compared.)
+fn is_list(ty: &str) -> bool {
+    ["Vec<", "OptVec<", "Long<", "OptLong<"].iter().any(|p| ty.starts_with(p))
+}
 fn konst(w: &str) -> String {
     format!("k::{}", ident(w).unwrap())
 }
@@ -295,15 +299,35 @@ fn main() {
                         );
                         let _ = writeln!(
                             js,
-                            "    /// What is another than it was, but for its cards, its objects and `but`; `gone`: what it no longer has.\n    pub(crate) fn write_changes(&self, was: &GameState, but: &[&str], w: &mut Writer, gone: &mut Vec<&'static str>) {{"
+                            "    /// What is another than it was, but for its cards, its objects and `but`; and what it no longer has, and the lists that\n    /// have only grown.\n    pub(crate) fn write_changes(&self, was: &GameState, but: &[&str], w: &mut Writer) -> crate::api::Besides {{\n        let mut besides = crate::api::Besides::default();"
                         );
                         for f in fields.iter().filter(|f| f.name != "cards" && f.name != "objects") {
                             let mut one = String::new();
                             write_fields(&mut one, std::slice::from_ref(f), "self.", "            ");
                             let name = camel(&f.name);
-                            let left = if skipped(&f.ty) { format!("            if Js::absent(&self.{}) {{ gone.push(\"{name}\"); }}\n", f.name) } else { String::new() };
-                            let _ = writeln!(js, "        if self.{0} != was.{0} && !but.contains(&\"{name}\") {{\n{one}{left}        }}", f.name);
+                            let left = if skipped(&f.ty) { format!("            if Js::absent(&self.{}) {{ besides.gone.push(\"{name}\"); }}\n", f.name) } else { String::new() };
+                            let arcs = f.ty.contains("Arc<");
+                            let grown = if is_list(&f.ty) {
+                                let same = if arcs { "|a, b| Arc::ptr_eq(a, b) || a == b" } else { "|a, b| a == b" };
+                                format!(
+                                    "            if let Some(n) = crate::api::grown(&self.{0}, &was.{0}, {same}) {{ besides.more.push((\"{name}\", n)); }} else {{\n{one}{left}            }}\n",
+                                    f.name
+                                )
+                            } else {
+                                format!("{one}{left}")
+                            };
+                            let other =
+                                if is_list(&f.ty) && arcs { format!("!crate::api::same_list(&self.{0}, &was.{0})", f.name) } else { format!("self.{0} != was.{0}", f.name) };
+                            let _ = writeln!(js, "        if {other} && !but.contains(&\"{name}\") {{\n{grown}        }}");
                         }
+                        let _ = writeln!(
+                            js,
+                            "        besides\n    }}\n    /// What there is of one of its lists from the `n`th on.\n    pub(crate) fn write_from(&self, name: &str, n: usize, w: &mut Writer) {{\n        match name {{"
+                        );
+                        for f in fields.iter().filter(|f| is_list(&f.ty)) {
+                            let _ = writeln!(js, "            \"{}\" => w.list(&self.{}[n..]),", camel(&f.name), f.name);
+                        }
+                        let _ = writeln!(js, "            _ => unreachable!(\"{{name}} is no list\"),\n        }}");
                         let _ = writeln!(
                             js,
                             "    }}\n    /// A copy without what a view of it is given anew.\n    #[allow(clippy::clone_on_copy)]\n    pub(crate) fn clone_public(&self) -> GameState {{\n        GameState {{"

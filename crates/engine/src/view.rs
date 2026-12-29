@@ -157,10 +157,12 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
     let z = &g.zones;
     // A delayed ability remembers what its spell found (Summoner's Pact), also a card this player has no way to follow.
     let mut delayed = g.delayed.clone();
-    for info in delayed.iter_mut().filter_map(|t| t.info.as_mut()) {
-        let followed = |r: &ObjectRef| objects.get(r.id).is_some() || g.get(r.id).is_none_or(|o| ![k::hand, k::library].contains(&o.zone));
-        info.created.retain(followed);
-        info.moved_onto.retain(followed);
+    let followed = |r: &ObjectRef| objects.get(r.id).is_some() || g.get(r.id).is_none_or(|o| ![k::hand, k::library].contains(&o.zone));
+    if !delayed.iter().filter_map(|t| t.info.as_ref()).all(|i| i.created.iter().chain(i.moved_onto.iter()).all(followed)) {
+        for info in delayed.iter_mut().filter_map(|t| t.info.as_mut()) {
+            info.created.retain(followed);
+            info.moved_onto.retain(followed);
+        }
     }
     let s = GameState {
         delayed,
@@ -273,25 +275,24 @@ impl PlayerView {
     }
     /// As JSON: what is another than in an earlier view of the same player's.
     pub fn write_changes(&self, was: &PlayerView, w: &mut Writer) {
-        let mut gone = Vec::new();
         w.open();
         w.key("set");
         w.open();
-        self.s.write_changes(&was.s, &["zones", "pending"], w, &mut gone);
+        let mut besides = self.s.write_changes(&was.s, &["zones", "pending"], w);
         if self.library != was.library || self.hand != was.hand || self.s.zones != was.s.zones {
             self.write_zones(w);
         }
         if self.tops != was.tops {
             self.write_tops(w);
             if self.tops.is_empty() {
-                gone.push("tops");
+                besides.gone.push("tops");
             }
         }
         if self.pending != was.pending {
             self.write_pending(w);
         }
         w.close();
-        crate::api::write_differences(gone, &self.s.objects, &was.s.objects, w);
+        crate::api::write_differences(besides, &self.s, &was.s, w);
         w.close();
     }
     pub fn json(&self) -> String {

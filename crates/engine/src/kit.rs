@@ -342,6 +342,8 @@ impl<T: Js> Js for Shared<T> {
 }
 /// `x?: T[]`: left out when it is empty; a long list.
 pub type OptLong<T> = Shared<Vec<T>>;
+/// The same of a list that is written when it is empty too.
+pub type Long<T> = Shared<Vec<T>>;
 pub type Objects = Dense<Arc<GameObject>>;
 
 // --- mana ---------------------------------------------------------------------------------------
