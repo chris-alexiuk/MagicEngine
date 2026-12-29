@@ -314,7 +314,7 @@ patterns! {
     ADDS = r"(?i)(?-u:\b)add \{";
     SEARCH_DRAW_CREATE = r"(?i)search|draw|create";
     FINDS_LAND_KIND = r"(?i)search your library for [^.]*(?:land|forest|basic)";
-    FINDS_LAND = r"(?i)search your library for [^.]*land";
+    FINDS_LAND = r"(?i)search your library for [^.]*(?:land|plains|swamp|mountain|forest)";
     TAPPED = r"(?i)enters? (?:the battlefield )?tapped";
     EQUIPS = r"(?i)^equip|^\s*attach";
     EQUIP = r"(?i)equip";

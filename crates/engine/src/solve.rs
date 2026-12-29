@@ -1017,7 +1017,9 @@ impl Judge {
         }
         if q.kind == k::choose_option && n > 8 {
             // Naming a card: one that isn't in the library (Demonic Consultation), or the best one there.
-            let library: Set<Atom> = zone_list(g, k::library, HERO).iter().map(|id| card_of(g, *id).name).collect();
+            // (A card with two faces goes by either of their names.)
+            let names = |id: &Oid| card_of(g, *id).faces.iter().map(|f| f.name).chain([card_of(g, *id).name]).collect::<Vec<Atom>>();
+            let library: Set<Atom> = zone_list(g, k::library, HERO).iter().flat_map(names).collect();
             let word = |i: &usize| if let Pick::Word(w) = &q.options[*i] { *w } else { d() };
             let gone = (0..n).find(|i| !library.contains(&word(i)));
             let there = (0..n).find(|i| self.pieces.contains(&word(i)) && library.contains(&word(i))).unwrap_or(0);

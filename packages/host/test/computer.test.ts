@@ -13,6 +13,7 @@ const EXTRA = [
   makeCard({ name: 'Grow', type_line: 'Enchantment — Aura', mana_cost: '{0}', oracle_text: 'Enchant creature\nEnchanted creature gets +2/+2.' }),
   makeCard({ name: 'No', type_line: 'Instant', mana_cost: '{0}', oracle_text: 'Counter target spell.' }),
   makeCard({ name: 'Costly', type_line: 'Sorcery', mana_cost: '{0}', cmc: 6, oracle_text: 'Draw three cards.' }),
+  makeCard({ name: 'Marsh', type_line: 'Land', oracle_text: '{T}, Pay 1 life, Sacrifice this land: Search your library for a Plains or Forest card, put it onto the battlefield, then shuffle.' }),
   makeCard({ name: 'Flood', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: 'Destroy all creatures.' }),
 ];
 const forests = Array.from({ length: 40 }, () => 'Forest');
@@ -127,6 +128,13 @@ describe('the computer as an opponent', () => {
     };
     expect(wipes([], ['Large', 'Large', 'Large'])).toBe(true);
     expect(wipes(['Large', 'Large'], ['Small'])).toBe(false);
+  });
+
+  it('gives up a land that finds another, whatever kinds it names', () => {
+    const g = board();
+    const marsh = give(g, 'alice', 'Marsh', 'battlefield');
+    const r = plays(g, 'alice');
+    expect(r.did.some((a) => a.type === 'activate' && a.object === marsh)).toBe(true);
   });
 
   it('plays a whole table to the end by itself, with nothing it does refused', () => {
