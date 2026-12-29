@@ -11,7 +11,7 @@ import { parseAmount } from './words.js';
 
 export const COUNTERS: Reader[] = [
   // Suspend: "Exile target creature and put two time counters on it. If it doesn't have suspend, it gains suspend."; Doom's Time Platform:
-  // "exile target nonland card from your graveyard with two time counters on it. …" (CR 702.62f)
+  // "exile target nonland card from your graveyard with two time counters on it. …" (CR 702.62b)
   [
     /^([Ee]xile .+?)(?: with| and put) (an?|two|three|four|five|X) time counters? on (?:it|them)(?:\.|, and| and) (?:[Ii]f (?:it|that (?:card|spell)|the card) doesn't have suspend, )?it gains suspend\.$/,
     (m, b) => {
