@@ -1521,6 +1521,10 @@ pub struct CountersPut {
 pub struct Resolution {
     /// The stack entry being resolved (it may have left the stack, e.g. a spell that exiles itself).
     pub entry: Arc<StackEntry>,
+    /// What happens instead of a draw resolves on its own (draws.rs): what it interrupted.
+    pub outer: Option<Box<Resolution>>,
+    /// CR 614.5: what has already replaced the draws it is about.
+    pub draws_applied: OptVec<Atom>,
     pub effects: Vec<Node>,
     pub index: i32,
     /// Scratch space for the current effect (cleared as each effect finishes).
@@ -1724,6 +1728,15 @@ pub struct PlayerEffect {
     pub filter: Option<Node>,
     pub amount: Option<i32>,
     pub timestamp: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NextDraw {
+    pub id: i32,
+    pub turn: i32,
+    pub player: Pid,
+    /// What happens instead: whose it is, its targets and its X.
+    pub entry: StackEntry,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2644,6 +2657,10 @@ pub struct GameState {
     /// (Teferi, Time Raveler: "you may cast sorcery spells as though they had flash"). The players still to draw in this draw step, in order, while one of
     /// them is asked whether to dredge instead.
     pub draw_step: OptVec<Pid>,
+    /// Draws that nothing is resolving for, by player: they come before anybody gets priority (draws.rs).
+    pub owed_draws: OptVec<Pid>,
+    /// "The next time you would draw a card this turn, … instead."
+    pub next_draw: OptVec<NextDraw>,
     pub player_effects: OptVec<PlayerEffect>,
     /// CR 101.2: "Target player can't cast spells this turn", "Until your next turn, your opponents can't cast …".
     pub cast_bans: OptVec<CastBan>,

@@ -55,6 +55,8 @@ pub enum Done {
     Ask(PendingChoice),
     /// These instead of it, now.
     Expand(Vec<Node>),
+    /// This resolves first, on its own.
+    Enter(Box<Resolution>),
 }
 /// An effect being carried out.
 pub struct Act<'a> {
@@ -172,6 +174,8 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::discover => fx_spells::discover(a, e),
         k::double_counters => fx_board::double_counters(a, e),
         k::draw => fx_cards::draw(a, e),
+        k::draw_one => draw_one(a, e),
+        k::next_draw_instead => next_draw_instead(a, e),
         k::each_deals => fx_board::each_deals(a, e),
         k::emblem => fx_choice::emblem(a, e, false),
         k::encode => fx_cards::encode(a),
@@ -306,7 +310,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::suspect => fx_board::suspect(a, e),
         k::suspend_tick => fx_spells::suspend_tick(a),
         k::swap_graveyard => fx_cards::swap_graveyard(a, e),
-        k::sylvan_library => fx_cards::sylvan_library(a),
+        k::sylvan_library => fx_cards::sylvan_library(a, e),
         k::tainted_pact => fx_cards::tainted_pact(a),
         k::take_initiative => fx_choice::take_initiative(a, e),
         k::tap => fx_board::tap(a, e, true),

@@ -855,6 +855,7 @@ Willowdusk, Essence Seer [ability 0] none: +1/+1
 Windswift Slice [cast] none: tokens
 Wing It [cast] pump: says 4, was 0
 Withdraw [cast] tap: says 0, was 1
+Withering Gaze [cast] none: draw
 Wojek Embermage [ability 0] damage: says 1, was 5
 Wound Reflection [a round of turns] none: lose
 Wound Reflection [it blocks a flyer] none: lose

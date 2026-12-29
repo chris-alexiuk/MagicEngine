@@ -40,6 +40,9 @@ pub fn draw(a: &mut Act, e: &Node) -> R<Done> {
         None => vec![n; players.len()],
     };
     let whose: Vec<Pid> = players.iter().zip(&counts).flat_map(|(p, n)| std::iter::repeat_n(*p, (*n).max(0) as usize)).collect();
+    if a.resolving && !a.memo.has(k::done) && draws_are_open(a.g) {
+        return Ok(Done::Expand(whose.into_iter().map(|p| node! { type_: k::draw_one, asPlayer: p }).collect()));
+    }
     let mut answer = a.picked();
     let from = a.ev.len();
     let note = |a: &mut Act| {
@@ -100,14 +103,17 @@ pub fn set_life(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(if out.is_empty() { Done::Yes } else { Done::Expand(out) })
 }
-pub fn sylvan_library(a: &mut Act) -> R<Done> {
+pub fn sylvan_library(a: &mut Act, e: &Node) -> R<Done> {
     let p = a.controller;
-    let mut stage = a.memo.get(k::stage).map(Val::a);
+    let mut stage = a.memo.get(k::stage).map(Val::a).or(e[k::stage].word());
     if stage.is_none() {
         match a.yes() {
             None => return a.ask_may(p, "Draw two additional cards?"),
             Some(false) => return Ok(Done::Yes),
             Some(true) => {}
+        }
+        if draws_are_open(a.g) {
+            return Ok(Done::Expand(vec![node! { type_: k::draw, amount: 2, who: node! { ref_: k::you } }, node! { type_: k::sylvan_library, stage: k::choose }]));
         }
         draw_card(a.g, p, a.ev)?;
         draw_card(a.g, p, a.ev)?;
@@ -498,7 +504,9 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
     if to == k::library && e[k::order].is(k::any) {
         let on_top = position == k::top;
         let mut ids = what;
-        ids.retain(|id| !matches!(a.zone_of(*id), k::stack | k::library));
+        // (Cards revealed from the top of a library haven't left it.)
+        let from_there = e[k::what][k::ref_].is(k::looked_at);
+        ids.retain(|id| !(a.zone_of(*id) == k::stack || (a.zone_of(*id) == k::library && !from_there)));
         if ids.len() > 1 {
             let Some(picked) = a.picked() else {
                 let n = ids.len() as i32;
@@ -1018,7 +1026,12 @@ pub fn dig(a: &mut Act, e: &Node) -> R<Done> {
         Some(v) => oids(Some(v)),
         None => {
             let n = a.amount(&e[k::amount]);
-            first(&a.library(who), n)
+            let top = first(&a.library(who), n);
+            let refs = a.refs(&top);
+            if let Some(r) = a.res() {
+                r.looked_at = refs;
+            }
+            top
         }
     };
     a.memo.set(k::looked, listed(&looked));
@@ -2288,6 +2301,7 @@ pub fn reveal_top_card(a: &mut Act) -> R<Done> {
     let one = refer(a.g.o(top));
     if let Some(r) = a.res() {
         r.chosen_object = Some(one);
+        r.looked_at = vec![one];
     }
     Ok(Done::Yes)
 }

@@ -684,10 +684,11 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     if !o.stickers.is_empty() {
         c.name = stickered_name(c.name, &o.stickers);
     }
-    for (_, e) in fx.of(&fx.subtypes, &near) {
-        if !e.applies(g, o, &c) {
+    for (i, e) in fx.of(&fx.subtypes, &near) {
+        if !(started.contains(&i) || e.applies(g, o, &c)) {
             continue;
         }
+        started.push(i);
         // CR 205.1b, 305.7: new creature types or land types instead of the old ones.
         if let Some(t) = &e.creature_types {
             c.subtypes = c.subtypes.without(is_creature_type).iter().chain(t).copied().collect();
@@ -706,10 +707,11 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         c.supertypes = c.supertypes.plus([k::Legendary]);
     }
     // CR 613.1e, layer 5.
-    for (_, e) in fx.of(&fx.colors, &near) {
-        if !e.applies(g, o, &c) {
+    for (i, e) in fx.of(&fx.colors, &near) {
+        if !(started.contains(&i) || e.applies(g, o, &c)) {
             continue;
         }
+        started.push(i);
         if let Some(l) = &e.colors {
             c.colors = l.as_slice().into();
         } else {
@@ -734,8 +736,9 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         }
     };
     // CR 613.1f, layer 6.
-    let abilities: Vec<&Active> = fx.of(&fx.abilities, &near).map(|(_, e)| e).filter(|e| e.applies(g, o, &c)).collect();
-    for e in abilities {
+    let abilities: Vec<(usize, &Active)> = fx.of(&fx.abilities, &near).filter(|(i, e)| started.contains(i) || e.applies(g, o, &c)).collect();
+    for (i, e) in abilities {
+        started.push(i);
         up_to(Some(e.timestamp), &mut c);
         if e.lose_abilities {
             c.keywords.clear();
@@ -1067,8 +1070,17 @@ fn board_of(g: &Game) -> &Board {
     let mut out = Board::default();
     for source in ability_sources(g) {
         let ix = face_of(g, source).index();
-        if (ix.statics.is_empty() && ix.triggers.is_empty()) || (source.zone == k::battlefield && lost_abilities(g).contains(&source.id)) {
+        if (ix.statics.is_empty() && ix.triggers.is_empty() && ix.held.is_empty()) || (source.zone == k::battlefield && lost_abilities(g).contains(&source.id)) {
             continue;
+        }
+        for (kind, list) in ix.held.iter() {
+            let all = out.statics.entry(kind).or_default();
+            for a in list {
+                for o in holders(g, source, a[k::holders].node()).filter(|o| !lost_abilities(g).contains(&o.id)) {
+                    // SAFETY: as below.
+                    all.push(unsafe { (forever(o), forever(a)) });
+                }
+            }
         }
         for (triggers, from, to) in [(false, &ix.statics, &mut out.statics), (true, &ix.triggers, &mut out.triggers)] {
             for (kind, list) in from.iter() {
@@ -1087,6 +1099,28 @@ fn board_of(g: &Game) -> &Board {
     // SAFETY: in the arena.
     g.memo.with(|m| m.board = Some(unsafe { forever(kept) }));
     kept
+}
+/// CR 113.10: the permanents that have a static ability this gives them. They are told by what is printed on them, by whose they are and by what they
+/// are attached to: which abilities there are comes before what those change.
+fn holders<'a>(g: &'a Game, source: &'a GameObject, r: &'a Node) -> impl Iterator<Item = &'a GameObject> {
+    let f = r[k::filter].node();
+    let fits = move |o: &&GameObject| {
+        let c = &face_of(g, o).index().printed;
+        let any = |v: &Val, has: &Words| v.none() || v.atoms().any(|x| has.has(x));
+        any(&f[k::types], &c.types)
+            && any(&f[k::subtypes], &c.subtypes)
+            && any(&f[k::supertypes], &c.supertypes)
+            && f[k::allTypes].atoms().all(|x| c.types.has(x))
+            && !f[k::notTypes].atoms().any(|x| c.types.has(x))
+            && !f[k::notSubtypes].atoms().any(|x| c.subtypes.has(x))
+            && (!f[k::controller].is(k::you) || o.controller == source.controller)
+            && (!f[k::owner].is(k::you) || o.owner == source.controller)
+            && (!f[k::commander].t() || o.commander)
+            && (!f[k::token].t() || o.token)
+            && (!f[k::other].t() || o.id != source.id)
+    };
+    let on = source.attached_to.filter(|_| r.tag == k::attached).and_then(|a| g.at(a));
+    g.board().filter(move |_| r.tag == k::all).chain(on).filter(fits)
 }
 /// CR 716.2a, 711.2a: an ability that comes at a level.
 pub fn gate_open(g: &Game, o: &GameObject, a: &Node) -> bool {

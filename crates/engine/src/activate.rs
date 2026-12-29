@@ -115,6 +115,9 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
     if !yours && !(o.zone == k::battlefield && ability.is_some_and(|a| a[k::anyPlayer].t())) {
         bail!("You can’t activate abilities of that object.");
     }
+    if yours && ability.is_some_and(|a| a[k::anyPlayer].is(k::opponents)) {
+        bail!("Only your opponents may activate that ability.");
+    }
     let name = name_of(g, o);
     let Some(ability) = ability else { bail!("{name} has no such ability.") };
     // CR 101.2.

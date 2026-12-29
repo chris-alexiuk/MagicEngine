@@ -255,6 +255,21 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   // Firemane Commando: "if none of those creatures attacked you" — the attackers just declared.
   if (t === 'none of those creatures attacked you' && b.named['those creatures']) return { type: 'attacking_you', max: 0 };
   // CR 120.10: "If excess damage was dealt this way", "… to that creature this way", "… to a permanent this way".
+  // Demonic Junker: "a creature you controlled was destroyed this way"; Flood of Tears: "you return four or more nontoken permanents you control this way";
+  // Mr. Foxglove: "you didn't draw cards this way"; Transcendent Archaic: "you draw one or more cards this way"; Nashi: "you put no cards into your hand this way".
+  const mineGone = /^an? (creature|artifact|enchantment|land) you controlled was destroyed this way$/.exec(t);
+  if (mineGone) return { type: 'amount', amount: { kind: 'moved_this_way', how: 'destroyed', types: [mineGone[1]!.replace(/^./, (c) => c.toUpperCase())], yours: true }, op: 'ge', n: 1 };
+  const mineBack = /^you return (\w+) or more nontoken permanents you control this way$/.exec(t);
+  if (mineBack && typeof parseAmount(mineBack[1]!) === 'number') return { type: 'amount', amount: { kind: 'moved_this_way', how: 'returned', token: false, yours: true }, op: 'ge', n: parseAmount(mineBack[1]!) as number };
+  if (t === 'you draw one or more cards this way') return { type: 'amount', amount: { kind: 'drawn_this_way' }, op: 'ge', n: 1 };
+  if (t === "you didn't draw cards this way") return { type: 'amount', amount: { kind: 'drawn_this_way' }, op: 'le', n: 0 };
+  if (t === 'you put no cards into your hand this way') return { type: 'amount', amount: { kind: 'moved_this_way', how: 'hand' }, op: 'le', n: 0 };
+  // Flow State: "there is an instant card and a sorcery card in your graveyard"
+  const both = /^there is an? (\w+) card and an? (\w+) card in your graveyard$/.exec(t);
+  if (both) {
+    const each = [both[1]!, both[2]!].map((k) => parseCondition(`there are one or more ${k} cards in your graveyard`, b));
+    if (each.every(Boolean)) return { type: 'and', all: each as ConditionNode[] };
+  }
   if (/^excess damage was dealt (?:to (?:that creature|that permanent|a permanent|a creature) )?this way$/.test(t)) return { type: 'amount', amount: { kind: 'excess_this_way' }, op: 'ge', n: 1 };
   // Saw in Half: "If that creature dies this way" — put into a graveyard from the battlefield by this (CR 700.4).
   if (/^(?:that creature|it) dies this way$/.test(t)) return { type: 'amount', amount: { kind: 'moved_this_way', how: 'graveyard' }, op: 'ge', n: 1 };

@@ -1,9 +1,9 @@
 import { parseEffectText, readingByHand, readingModifiers } from './grammar/effects.js';
-import type { AbilityNode, AsEntersNode, CastOptionNode, ConditionNode, EffectNode, KeywordInstance, ObjectFilter, SpellAbility } from '@mtg/schema';
+import type { AbilityNode, AsEntersNode, CastOptionNode, ConditionNode, EffectNode, KeywordInstance, ObjectFilter, Ref, SpellAbility, StaticAbility } from '@mtg/schema';
 import { keywordSupported, shortName, stripReminder, SUBTYPES } from '@mtg/schema';
 import { Binder, type GrammarEnv } from './grammar/binder.js';
 import { parseFilter } from './grammar/nouns.js';
-import { putQuotesBack, setAsideQuotes } from './grammar/quoted.js';
+import { grantableStatic, putQuotesBack, setAsideQuotes } from './grammar/quoted.js';
 import { OTHER_WORDS } from './grammar/other-words.js';
 import { parseCondition } from './grammar/conditions.js';
 import { parseCount } from './grammar/amounts.js';
@@ -27,6 +27,9 @@ import { CORE_RULES } from './rules/index.js';
  * Grammar rules see a normalised line where every self-reference
  * ("Kinnan", "Llanowar Elves", "this creature") is replaced with "~".
  */
+
+/** Static abilities that work from whatever permanent has them (each is asked for among all those at work). */
+const HELD = new Set(['continuous', 'player_rule', 'cost_modifier', 'prevent_damage', 'combat_limit', 'draw_replacement', 'replace_quantity', 'trigger_extra', 'attack_tax', 'enter_counters_others', 'cast_prohibition', 'graveyard_cast', 'top_permission']);
 
 export interface ParseContext {
   /** Full card name and face name; both are used to spot self-references. */
@@ -1016,6 +1019,43 @@ export class ParserRegistry {
     return this.inOtherWords(result, ctx, env);
   }
 
+  /**
+   * 'Commander creatures you own have "Creature tokens you control get +2/+2."': a static ability given to other permanents works from each of them
+   * (`holders`); whatever else the line says is read without it. Which permanents: by what is printed on them.
+   */
+  private held(said: string, quotes: string[], ctx: ParseContext, env: ParseContext): { abilities: AbilityNode[]; rest: string } | null {
+    const m = /^(As long as enchanted permanent is an Equipment, it|Enchanted (?:creature|permanent)|Equipped creature|(?:All )?[A-Z][^"]*?(?: you control| you own| creatures)) ((?:gets?|has|have|is|are) .+)$/.exec(said);
+    const grammar = m && envOf(env);
+    if (!grammar) return null;
+    let holders: Ref;
+    if (/^As long as/.test(m[1]!)) holders = { ref: 'attached', filter: { subtypes: ['Equipment'] } } as Ref;
+    else if (/^(?:Enchanted|Equipped)/.test(m[1]!)) holders = { ref: 'attached' };
+    else {
+      const who = m[1]!.replace(/^All /, '');
+      const pf = parseFilter(who.replace(/^[A-Z]/, (c) => c.toLowerCase()), new Binder(grammar)) ?? parseFilter(who, new Binder(grammar));
+      const PRINTED = new Set(['types', 'subtypes', 'supertypes', 'allTypes', 'notTypes', 'notSubtypes', 'controller', 'owner', 'commander', 'token', 'other']);
+      if (!pf || !Object.keys(pf.filter).every((k) => PRINTED.has(k))) return null;
+      holders = { ref: 'all', filter: pf.filter };
+    }
+    const abilities: AbilityNode[] = [];
+    let rest = m[2]!;
+    for (const [i, quote] of quotes.entries()) {
+      if (/\bthis (?:equipment|aura|enchantment|artifact)\b/i.test(quote)) return null;
+      const r = this.parse(/[.:]$/.test(quote) ? quote : `${quote}.`, { cardName: '\u0001', faceName: '\u0001', typeLine: /\bthis planeswalker\b/.test(quote) ? 'Planeswalker' : 'Creature' } as ParseContext);
+      if (r.unparsed.length || r.manualKeywords.length || r.keywords.length || !r.abilities.length || !r.abilities.every((a) => a.kind === 'static' && HELD.has(a.effect.type) && !grantableStatic(a))) continue;
+      const e = r.abilities.map((a) => (a as StaticAbility).effect);
+      if (e.some((x) => ['addTypes', 'setTypes', 'loseTypes', 'abilitiesOf', 'loseAbilities', 'landTypes', 'elsewhere'].some((k) => k in x))) return null;
+      abilities.push(...r.abilities.map((a) => ({ ...a, holders }) as AbilityNode));
+      rest = rest
+        .replace(new RegExp(`(,? and|,) QUOTED_${i}(?=[,.]| and )`), '')
+        .replace(new RegExp(`QUOTED_${i},? and `), '')
+        .replace(new RegExp(`^(?:has|have) QUOTED_${i}\\.?$`), '')
+        .replace(new RegExp(`(,? and|,) (?:has|have) QUOTED_${i}(?=[,.])`), '');
+      if (rest.includes(`QUOTED_${i}`)) return null;
+    }
+    return abilities.length ? { abilities, rest: rest && `${m[1]} ${rest}` } : null;
+  }
+
   /** Lines nothing read, said in other words (grammar/other-words.ts): each keeps its own text. */
   private inOtherWords(result: ParseResult, ctx: ParseContext, env: ParseContext): ParseResult {
     const again = (lines: string[]): string[] =>
@@ -1025,6 +1065,15 @@ export class ParserRegistry {
         const masked = setAsideQuotes(stripReminder(line), quotes);
         // ("Solved — " means something: CR 702.169a.)
         const said = normaliseSelf(/^Solved — /.test(masked) ? masked : stripAbilityWord(masked), env).replace(/[‘’]/g, "'");
+        const held = quotes.length ? this.held(said, quotes, ctx, env) : null;
+        if (held) {
+          const r = held.rest ? this.parse(putQuotesBack(held.rest, quotes), ctx) : null;
+          if (!r || (!r.unparsed.length && !r.manualKeywords.length && (r.abilities.length || r.keywords.length))) {
+            for (const a of [...held.abilities, ...(r?.abilities ?? [])]) result.abilities.push({ ...a, text: line });
+            result.keywords.push(...(r?.keywords ?? []));
+            return false;
+          }
+        }
         for (const [re, words] of OTHER_WORDS) {
           const m = re.exec(said);
           const made = m && words(m, ctx.faceName, envOf(env));

@@ -114,6 +114,8 @@ pub struct FaceIndex {
     pub all: Vec<Node>,
     /// Its static abilities by the kind of effect; those that also give their controller something, under `ALSO_PLAYER`.
     pub statics: Map<Atom, Vec<Node>>,
+    /// Static abilities it gives to other permanents ("Commander creatures you own have …"): theirs, not its own.
+    pub held: Map<Atom, Vec<Node>>,
     /// Its triggered abilities by what they trigger on.
     pub triggers: Map<Atom, Vec<Node>>,
     /// Does any ability come only at a level?
@@ -202,6 +204,7 @@ impl FaceDef {
         for a in &ix.all {
             match a.tag {
                 k::triggered => ix.triggers.at(a[k::trigger].node().tag).push(a.clone()),
+                k::static_ if a.has(k::holders) => ix.held.at(a[k::effect].node().tag).push(a.clone()),
                 k::static_ => {
                     let e = a[k::effect].node();
                     ix.statics.at(e.tag).push(a.clone());

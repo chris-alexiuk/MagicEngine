@@ -1079,12 +1079,12 @@ pub fn queue_as_enters(g: &mut Game, id: Oid, e: &Node) {
 // --- drawing (CR 121) -------------------------------------------------------------------------------------------------
 
 #[derive(Clone, Copy)]
-struct Draw {
-    player: Pid,
-    n: i32,
+pub struct Draw {
+    pub player: Pid,
+    pub n: i32,
     /// The first card of the player's draw step, which some effects leave alone.
-    first: bool,
-    wins: bool,
+    pub first: bool,
+    pub wins: bool,
 }
 impl Happens for Draw {
     fn outcome(&self) -> String {
@@ -1092,13 +1092,13 @@ impl Happens for Draw {
     }
 }
 /// CR 614.1a, 616.1.
-fn draw_rules(g: &Game, h: &Draw) -> Vec<Replacement<Draw>> {
+pub fn draw_rules(g: &Game, h: &Draw) -> Vec<Replacement<Draw>> {
     if h.wins || statics_of(g, k::draw_replacement).is_empty() {
         return vec![];
     }
     let empty = zone_list(g, k::library, h.player).is_empty();
     let (mut stolen, mut doubled, mut wins) = (vec![], vec![], vec![]);
-    for (s, e, text, key) in in_force(g, k::draw_replacement) {
+    for (s, e, text, key) in in_force(g, k::draw_replacement).filter(|x| !x.1.has(k::effects)) {
         let mine = s.controller == h.player;
         let label = || says(g, s, text);
         if e[k::steal].t() {
@@ -1116,7 +1116,7 @@ fn draw_rules(g: &Game, h: &Draw) -> Vec<Replacement<Draw>> {
     }
     stolen.into_iter().chain(doubled).chain(wins).collect()
 }
-fn draw_limited(g: &Game, player: Pid) -> bool {
+pub fn draw_limited(g: &Game, player: Pid) -> bool {
     g.turn_log.drawn.n(player) > 0
         && statics_of(g, k::player_rule).iter().any(|(s, a)| {
             let e = a[k::effect].node();
@@ -1131,6 +1131,11 @@ fn draw_limited(g: &Game, player: Pid) -> bool {
 }
 /// CR 121.1, 704.5b, 104.3c, 614.5.
 pub fn draw_card(g: &mut Game, player: Pid, ev: &mut Events) -> R {
+    // What would happen instead has to resolve (draws.rs).
+    if draws_are_open(g) {
+        g.owed_draws.push(player);
+        return Ok(());
+    }
     draw_part(g, player, ev, None)
 }
 fn draw_part(g: &mut Game, player: Pid, ev: &mut Events, part: Option<(&mut Vec<Atom>, bool)>) -> R {
@@ -1161,6 +1166,14 @@ fn draw_part(g: &mut Game, player: Pid, ev: &mut Events, part: Option<(&mut Vec<
             draw_part(g, draw.player, ev, Some((applied, first && draw.player == player && i == 0)))?;
         }
         return Ok(());
+    }
+    draw_now(g, player, ev)
+}
+/// The top card of the library, and nothing instead.
+pub fn draw_now(g: &mut Game, player: Pid, ev: &mut Events) -> R {
+    let in_draw_step = g.step == k::draw && g.active == player;
+    if in_draw_step {
+        g.turn_log.draw_step_drew.note(player);
     }
     let Some(top) = zone_list(g, k::library, player).first().copied() else {
         g.pm(player).drew_from_empty_library = true;

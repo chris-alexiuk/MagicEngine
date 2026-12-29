@@ -615,6 +615,14 @@ const ACTIVATION_LIMITS: [RegExp, (a: ActivatedAbility) => void][] = [
   [/ Any player may activate this ability\.$/, (a) => (a.anyPlayer = true)],
   // Scandalmonger: "Any player may activate this ability but only as a sorcery."
   [/ Any player may activate this ability but only as a sorcery\.$/, (a) => ((a.anyPlayer = true), (a.timing = 'sorcery'))],
+  // Infinite Hourglass, Well of Knowledge, Volrath's Dungeon: "Any player may activate this ability but only during any upkeep step." / "their
+  // draw step." / "their turn." — theirs is the one's who activates it.
+  [/ Any player may activate this ability but only during any upkeep step\.$/, (a) => ((a.anyPlayer = true), andIf(a, { type: 'step', step: 'upkeep' }))],
+  [/ Any player may activate this ability but only during their draw step\.$/, (a) => ((a.anyPlayer = true), andIf(a, { type: 'step', step: 'draw', yours: true }))],
+  [/ Any player may activate this ability but only during their turn\.$/, (a) => ((a.anyPlayer = true), andIf(a, { type: 'your_turn', value: true }))],
+  // Detention Vortex: "Only your opponents may activate this ability and only as a sorcery."
+  [/ Only your opponents may activate this ability\.$/, (a) => (a.anyPlayer = 'opponents')],
+  [/ Only your opponents may activate this ability and only as a sorcery\.$/, (a) => ((a.anyPlayer = 'opponents'), (a.timing = 'sorcery'))],
   // CR 702.177a (exhaust)
   [/ Activate only once\.$/, (a) => (a.oncePerGame = true)],
   // Throne of Eldraine: "Spend only mana of the chosen color to activate this ability."

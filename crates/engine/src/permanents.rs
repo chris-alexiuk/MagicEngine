@@ -187,7 +187,8 @@ pub fn can_attach(g: &Game, attachment: &GameObject, target: &GameObject) -> boo
         let filter = if face.subtypes.has(k::Aura) { enchants(g, attachment).and_then(|x| x[k::filter].opt()) } else { None };
         return filter.is_some_and(|f| f[k::zone].is(target.zone) && matches_filter(g, target, f, &fx, None));
     }
-    if face.subtypes.has(k::Equipment) {
+    // (Whatever became one: "Clues you control are Equipment in addition to their other types".)
+    if chars(g, attachment).subtypes.has(k::Equipment) {
         // CR 301.5c, 702.151b, 702.16d.
         return is_creature(g, target) && (!is_creature(g, attachment) || face.keywords.iter().any(|x| x.tag == k::reconfigure)) && !safe(target);
     }

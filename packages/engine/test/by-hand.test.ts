@@ -7,11 +7,12 @@ import { act, give, makeCard, start, toStep } from './helpers.js';
  * One sentence by hand, not the whole ability. Where one sentence of a spell or ability is unread and stands apart
  * from the rest, the engine carries out the others and stops at that one for its controller to do by hand; and a
  * triggered ability whose trigger reads goes on the stack when it triggers even if nothing of what it does was read.
- * (The wordings are Stream of Thought's, Worldfire's, Conduit of Storms' and Season of the Witch's.)
+ * (The wordings are like Stream of Thought's and Worldfire's, but for the names, which no card asks for and so nothing
+ * reads; and Conduit of Storms' and Season of the Witch's.)
  */
 const CARDS = [
-  makeCard({ name: 'Stream', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: 'Target player mills four cards. You shuffle up to four cards from your graveyard into your library.' }),
-  makeCard({ name: 'Fire', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: "Exile all permanents. Exile all cards from all hands and graveyards. Each player's life total becomes 1." }),
+  makeCard({ name: 'Stream', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: 'Target player mills four cards. You shuffle up to four cards with five-letter names from your graveyard into your library.' }),
+  makeCard({ name: 'Fire', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: "Exile all permanents. Exile all cards with five-letter names from all hands and graveyards. Each player's life total becomes 1." }),
   makeCard({ name: 'Conduit', type_line: 'Creature — Werewolf', mana_cost: '{0}', power: '2', toughness: '3', oracle_text: 'Whenever this creature attacks, add {C}{C} at the beginning of your next main phase this turn.' }),
   makeCard({ name: 'Season', type_line: 'Enchantment', mana_cost: '{0}', oracle_text: "At the beginning of the end step, destroy all untapped creatures that didn't attack this turn, except for creatures that couldn't attack." }),
   makeCard({ name: 'Charm', type_line: 'Instant', mana_cost: '{0}', oracle_text: 'Choose one or both —\n• You gain 3 life.\n• Roll a d20 and subtract the number of cards in your hand.' }),
@@ -34,8 +35,8 @@ describe('one sentence by hand, the others carried out', () => {
   it('such a card is never graded fully automatic, and says which sentence is the player\'s', () => {
     expect(card('Stream').automation).toBe('partial');
     expect(card('Stream').faces[0]!.unparsed).toEqual([]);
-    expect(byHand(card('Stream').faces[0]!.abilities)).toEqual(['You shuffle up to four cards from your graveyard into your library.']);
-    expect(byHand(card('Fire').faces[0]!.abilities)).toEqual(['Exile all cards from all hands and graveyards.']);
+    expect(byHand(card('Stream').faces[0]!.abilities)).toEqual(['You shuffle up to four cards with five-letter names from your graveyard into your library.']);
+    expect(byHand(card('Fire').faces[0]!.abilities)).toEqual(['Exile all cards with five-letter names from all hands and graveyards.']);
   });
 
   it('the engine does what it read, then stops at the sentence for its controller', () => {
@@ -45,7 +46,7 @@ describe('one sentence by hand, the others carried out', () => {
     g = cast(g, 'Stream', { targets: [[{ kind: 'player', player: 'bob' }]] });
     // Milled, by the engine.
     expect(g.zones.library.bob!.length).toBe(before - 4);
-    expect(g.pending).toMatchObject({ kind: 'manual_resolution', player: 'alice', step: true, text: 'You shuffle up to four cards from your graveyard into your library.' });
+    expect(g.pending).toMatchObject({ kind: 'manual_resolution', player: 'alice', step: true, text: 'You shuffle up to four cards with five-letter names from your graveyard into your library.' });
     // By hand, with the table's manual moves — only its controller, and nothing else goes on meanwhile.
     expect(legalActions(g, 'bob')).toEqual([]);
     g = act(g, { type: 'manual', player: 'alice', op: { kind: 'move', object: yard, to: 'library', position: 'top' } });
@@ -62,7 +63,7 @@ describe('one sentence by hand, the others carried out', () => {
     const bear = give(g, 'bob', 'Bear', 'battlefield');
     g = cast(g, 'Fire');
     expect(g.objects[bear]!.zone).toBe('exile');
-    expect(g.pending).toMatchObject({ kind: 'manual_resolution', step: true, text: 'Exile all cards from all hands and graveyards.' });
+    expect(g.pending).toMatchObject({ kind: 'manual_resolution', step: true, text: 'Exile all cards with five-letter names from all hands and graveyards.' });
     // Not yet: the life totals change after the sentence done by hand.
     expect(g.players.alice!.life).toBeGreaterThan(1);
     g = done(g);

@@ -18,11 +18,11 @@ const read = (oracle_text: string, type_line = 'Sorcery', name = 'Probe') => {
 
 describe('one sentence left to the player', () => {
   it('an instruction that can be carried out by hand, among sentences that read', () => {
-    const r = read('Target player mills four cards. You shuffle up to four cards from your graveyard into your library.');
+    const r = read('Target player mills four cards. You shuffle up to four cards with five-letter names from your graveyard into your library.');
     expect([r.grade, r.unread]).toEqual(['partial', []]);
-    expect(r.abilities).toMatchObject([{ kind: 'spell', effects: [{ type: 'mill', amount: 4 }, { type: 'manual', text: 'You shuffle up to four cards from your graveyard into your library.' }] }]);
+    expect(r.abilities).toMatchObject([{ kind: 'spell', effects: [{ type: 'mill', amount: 4 }, { type: 'manual', text: 'You shuffle up to four cards with five-letter names from your graveyard into your library.' }] }]);
     // The card's view marks the line as run by the engine but for that sentence.
-    expect(r.lines).toMatchObject([{ status: 'partly', byHand: ['You shuffle up to four cards from your graveyard into your library.'] }]);
+    expect(r.lines).toMatchObject([{ status: 'partly', byHand: ['You shuffle up to four cards with five-letter names from your graveyard into your library.'] }]);
   });
 
   it('in the middle, with what follows still compiled; in the words the card prints', () => {
@@ -30,12 +30,12 @@ describe('one sentence left to the player', () => {
     expect(r.grade).toBe('partial');
     expect(r.abilities[0]).toMatchObject({ effects: [{ type: 'sacrifice_choice' }, { type: 'manual', text: 'Return up to X cards from your graveyard to your hand, where X is the number of colors that creature was.' }, { type: 'move', to: 'exile' }] });
     // The card's own name, not the "~" the grammar reads it as.
-    const named = read('{1}, {T}: Another target creature gains indestructible until end of turn. Put a +1/+1 counter and a lifelink counter on that creature and a +1/+1 counter and a lifelink counter on Arwen.', 'Legendary Creature — Elf Noble', 'Arwen, Mortal Queen');
-    expect(named.steps).toEqual(['Put a +1/+1 counter and a lifelink counter on that creature and a +1/+1 counter and a lifelink counter on Arwen.']);
+    const named = read('{1}, {T}: Another target creature gains indestructible until end of turn. Put a +1/+1 counter on each creature with a five-letter name and on Arwen.', 'Legendary Creature — Elf Noble', 'Arwen, Mortal Queen');
+    expect(named.steps).toEqual(['Put a +1/+1 counter on each creature with a five-letter name and on Arwen.']);
   });
 
   it('never a card graded fully automatic', () => {
-    for (const text of ['Target player mills four cards. You shuffle up to four cards from your graveyard into your library.', "Exile all permanents. Exile all cards from all hands and graveyards. Each player's life total becomes 1."]) expect(read(text).grade).toBe('partial');
+    for (const text of ['Target player mills four cards. You shuffle up to four cards with five-letter names from your graveyard into your library.', "Exile all permanents. Exile all cards with five-letter names from all hands and graveyards. Each player's life total becomes 1."]) expect(read(text).grade).toBe('partial');
   });
 
   it('not a sentence that says how another is carried out', () => {

@@ -55,7 +55,7 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     fn any_player(v: &Val) -> bool {
         match v {
             Val::List(l) => l.iter().any(any_player),
-            Val::Node(n) => n.fields.iter().any(|(key, v)| (*key == k::anyPlayer && *v == Val::Bool(true)) || any_player(v)),
+            Val::Node(n) => n.fields.iter().any(|(key, v)| (*key == k::anyPlayer && v.t()) || any_player(v)),
             _ => false,
         }
     }

@@ -268,8 +268,11 @@ pub fn says(g: &Game, source: &GameObject, text: Atom) -> String {
 }
 /// Which ability of which object it is (CR 614.5).
 pub fn ability_key(g: &Game, tag: &str, source: &GameObject, ability: &Node) -> Atom {
-    let i = object_abilities(g, source).iter().position(|a| a.is(ability)).unwrap_or(0);
-    f!("{tag}{}:{}:{i}", source.id, source.zcc)
+    match object_abilities(g, source).iter().position(|a| a.is(ability)) {
+        Some(i) => f!("{tag}{}:{}:{i}", source.id, source.zcc),
+        // One that something else gives it.
+        None => f!("{tag}{}:{}:{}", source.id, source.zcc, ability.addr()),
+    }
 }
 /// Static abilities of a kind that are in force: the source, the effect, the text and the key.
 pub fn in_force<'a>(g: &'a Game, tag: Atom) -> impl Iterator<Item = (&'a GameObject, &'a Node, Atom, Atom)> {

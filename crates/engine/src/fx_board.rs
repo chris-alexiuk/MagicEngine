@@ -1571,6 +1571,12 @@ pub fn connive(a: &mut Act, e: &Node) -> R<Done> {
         Some(ChoiceAnswer::Discard(x)) => Some(x.objects),
         _ => None,
     };
+    // Going on after draws that something could replace.
+    if e.has(k::queue) && !a.memo.has(k::queue) {
+        for key in [k::queue, k::n, k::drew] {
+            a.memo.set(key, e[key].clone());
+        }
+    }
     let mut queue: Vec<Node> = a.memo.get(k::queue).map_or(vec![], Val::to_nodes);
     let mut n = a.memo.get(k::n).map_or(1, Val::n);
     if !a.memo.has(k::queue) {
@@ -1598,6 +1604,10 @@ pub fn connive(a: &mut Act, e: &Node) -> R<Done> {
     while let Some(c) = queue.first().cloned() {
         let who = c[k::who].a();
         if !std::mem::replace(&mut drew, true) {
+            if a.resolving && draws_are_open(a.g) {
+                let rest = e.with(k::queue, queue).with(k::n, n).with(k::drew, true);
+                return Ok(Done::Expand(vec![node! { type_: k::draw, amount: n, who: node! { ref_: k::you }, asPlayer: who }, rest]));
+            }
             for _ in 0..n {
                 draw_card(a.g, who, a.ev)?;
             }

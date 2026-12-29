@@ -67,6 +67,19 @@ const counterKinds = (words: string): { n: number; kind: string }[] | null => {
   const each = words.split(/,? or /).map((w) => /^(an?|one|two|three|four) (\S+(?: strike)?) counters?$/.exec(w));
   return each.some((m) => !m) ? null : each.map((m) => ({ n: /^an?$/.test(m![1]!) ? 1 : num(m![1]!)!, kind: m![2]! }));
 };
+/** What a player may do, as they do it: "pay 5 life", "sacrifice a creature of their choice", "have ~ deal 4 damage to them". */
+const asThey = (words: string, b: Binder): EffectNode[] | null => {
+  const hurt = /^have (?:~|it|this creature|this enchantment) deal (\d+) damage to (?:them|that player)$/.exec(words);
+  if (hurt) return [{ type: 'deal_damage', amount: Number(hurt[1]), to: YOU }];
+  const life = /^pay (?:(\d+) life|half their life, rounded up)$/.exec(words);
+  if (life) return [{ type: 'lose_life', amount: life[1] ? Number(life[1]) : ({ kind: 'life', who: YOU, half: 'up' } as AmountExpr), who: YOU, paid: true }];
+  const does = words.replace(/ of their choice\b/g, '').replace(/\btheir\b/g, 'your').replace(/\bthey control\b/g, 'you control');
+  if (/\b(?:they|them|their)\b/.test(does)) return null;
+  const c = b.clone();
+  c.it = null;
+  const effects = effectsOf(sentence(does), c);
+  return effects && c.targets.length === b.targets.length ? effects : null;
+};
 const sentence = (s: string): string => cap(s.endsWith('.') ? s : `${s}.`);
 
 export const ODD: Reader[] = [
@@ -286,6 +299,35 @@ export const ODD: Reader[] = [
       const theirs = (t: string) => all({ types: [t], controlledBy: who } as ObjectFilter);
       const kinds = ['Artifact', 'Creature', 'Land'];
       return [{ type: 'choose_one', labels: [...kinds.map((t) => `Tap all ${t.toLowerCase()}s`), ...kinds.map((t) => `Untap all ${t.toLowerCase()}s`)], options: [...kinds.map((t) => [{ type: 'tap', what: theirs(t) }]), ...kinds.map((t) => [{ type: 'untap', what: theirs(t) }])] }];
+    },
+  ],
+  // Browbeat: "Any player may have ~ deal 5 damage to them. If no one does, target player draws three cards."; Desecration Demon: "any opponent may
+  // sacrifice a creature of their choice. If a player does, tap ~ and put a +1/+1 counter on it." — each of them in turn order may (CR 101.4), and
+  // what follows happens once.
+  [
+    /^Any (player|opponent) may ([^.]+)\. If (a player does|a player does either|they do|no one does|no player does), (.+)$/s,
+    (m, b) => {
+      const theirs = m[2]!.split(/ or (?=have |sacrifice |pay |discard )/).map((x) => asThey(x, b));
+      if (theirs.some((x) => !x?.length)) return null;
+      const does = theirs.length === 1 ? theirs[0]! : [{ type: 'choose_one', feasibleOnly: true, labels: m[2]!.split(/ or (?=have |sacrifice |pay |discard )/).map(cap), options: theirs as EffectNode[][] }];
+      const effects = effectsOf(cap(m[4]!), b);
+      if (!effects?.length) return null;
+      const cond = { type: 'amount', amount: { kind: 'accepted_this_way' }, op: 'ge', n: 1 } as ConditionNode;
+      return [
+        { type: 'opponents_may', effects: does, ...(m[1] === 'player' ? { everyone: true } : {}) },
+        /^no /.test(m[3]!) ? { type: 'if', cond, effects: [], else: effects } : { type: 'if', cond, effects },
+      ];
+    },
+  ],
+  // Xantcha, Sleeper Agent: "~'s controller loses 2 life and you draw a card."; Soul Ransom: "~'s controller sacrifices it, then draws two cards."
+  // (Whoever activated it is "you".)
+  [
+    /^(?:~|This Aura)'s controller (?:loses (\d+) life and you draw a card|sacrifices it, then draws (\w+) cards)\.$/,
+    (m) => {
+      const who: Ref = { ref: 'controller_of', of: { ref: 'self' } };
+      if (m[1]) return [{ type: 'lose_life', amount: Number(m[1]), who }, { type: 'draw', amount: 1, who: YOU }];
+      const n = num(m[2]!);
+      return n ? [{ type: 'sacrifice', what: { ref: 'self' }, byController: true }, { type: 'draw', amount: n, who }] : null;
     },
   ],
   // Zodiark, Vona's Hunger: "each player sacrifices half the creatures they control of their choice, rounded up."
@@ -1237,8 +1279,8 @@ export const ODD: Reader[] = [
     /^For each ([^,.]+), ([^.]+\.(?: If (?:you (?:win|lose) the flip|they do|they don't|you do|you don't|it's|that player)[^.]*\.)*)$/,
     (m, b) => {
       if (/^(?:player|opponent|card|other player|of )/.test(m[1]!)) return null;
-      const filter = filterOf(m[1]!, b);
-      return filter && !filter.zone ? forObjects(all(filter), cap(m[2]!), b) : null;
+      const filter = filterOf(m[1]!.replace(/^other /, ''), b);
+      return filter && !filter.zone ? forObjects(all({ ...filter, ...(/^other /.test(m[1]!) ? { other: true } : {}) }), cap(m[2]!), b) : null;
     },
   ],
   // "Look at the top three cards …. Put one of them into your hand and the rest … . If …, instead put two of them …": the last sentence, or

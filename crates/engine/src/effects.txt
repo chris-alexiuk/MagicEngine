@@ -49,6 +49,7 @@ discover
 double_counters
 double_mana
 draw
+draw_one
 each_deals
 emblem
 encode
@@ -116,6 +117,7 @@ must_block
 myriad
 name_and_dig
 name_sticker
+next_draw_instead
 next_spell
 ninjutsu
 note_mana

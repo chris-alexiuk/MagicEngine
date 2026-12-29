@@ -1,6 +1,7 @@
 import type { AbilityNode, ConditionNode, EffectNode, ObjectFilter } from '@mtg/schema';
 import type { GrammarEnv } from './binder.js';
 import { damageLine } from './damage.js';
+import { drawLine } from './draws.js';
 
 /**
  * Lines that say what other lines say, in other words: each is rewritten as one or more lines the grammar knows, or, where no
@@ -30,6 +31,8 @@ const cap = (s: string): string => s.replace(/^[a-z]/, (c) => c.toUpperCase());
 export const OTHER_WORDS: OtherWords[] = [
   // Damage that would be dealt, and what happens instead (damage.ts).
   [/^(?!\{|\d|[^"]*: ).*\bdamage\b.*$/s, (m, _name, env) => env && damageLine(m[0]!, env)],
+  // A draw, and what happens instead (draws.ts).
+  [/^(?:As long as [^,"]+, i|I)f (?:you|an opponent|a player) would draw a card.*$/s, (m, _name, env) => env && drawLine(m[0]!, env)],
   // Alexios: "… can't be sacrificed, and can't attack its owner."; Xantcha: "can't attack its owner or planeswalkers its owner controls."
   [/^~ can't be sacrificed\.$/, () => RULE(['cant_be_sacrificed'])],
   [/^(~|Equipped creature|Enchanted creature) can't attack its owner(?: or planeswalkers its owner controls)?\.$/, (m) => [{ kind: 'static', text: '', effect: { type: 'continuous', affected: { ref: m[1] === '~' ? 'self' : 'attached' }, combat: { cantAttackOwner: true } } } as unknown as AbilityNode]],
@@ -152,6 +155,18 @@ export const OTHER_WORDS: OtherWords[] = [
 
 /** The same for a text of effects: what it's rewritten as, tried when nothing reads it as it is. */
 export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) => string)])[] = [
+  // Canopy Gargantuan: "put a number of +1/+1 counters on each other creature you control equal to that creature's toughness."
+  [/\b([Pp])ut a number of (\S+ counters) on each (other creature you control|creature you control) equal to that creature's (power|toughness)\./g, (_m, p, what, who, stat) => `${p === 'P' ? 'F' : 'f'}or each ${who}, put a number of ${what} on it equal to its ${stat}.`],
+  // Scrying Sheets: "Look at the top card of your library. If that card is snow, …"
+  [/\bIf that card is snow, /g, "If it's a snow card, "],
+  // Besmirch
+  [/\bUntap and goad that creature\./g, 'Untap that creature. Goad that creature.'],
+  // Trystan, Callous Cultivator
+  [/, then (you may exile an? [^.]+?\. If you do, )/g, (_m, rest) => `. ${rest.replace(/^y/, 'Y')}`],
+  // Imoen, Mystic Trickster
+  [/\bDraw another card if (you've completed a dungeon)\./g, 'If $1, draw a card.'],
+  // Meathook Massacre II: "they may pay 3 life. If they don't, return that card under your control with …"
+  [/^[Tt]hey may pay (\d+ life)\. If they don't, return that card under your control( with [^.]+)?\./, 'Return that card to the battlefield under your control$2 unless that player pays $1.'],
   // Gonti, Lord of Luxury; Thief of Sanity: a list of steps, a sentence for each.
   [/([Ll]ook at the top [^.]+? cards? of [^.]+? library), exile one of them face down, (?:then|and) put the rest ([^.]+)\./g, '$1. Exile one of them face down. Put the rest $2.'],
   [/([Ll]ook at the top [^.]+? cards? of your library), exile one (?:of them )?face down, (?:then|and) put the rest ([^.]+)\./g, '$1. Exile one of them face down. Put the rest $2.'],

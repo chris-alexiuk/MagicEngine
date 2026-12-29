@@ -25,7 +25,7 @@ pub fn settle(g: &mut Game, ev: &mut Events, mut unchanged: bool) -> R {
             }
             return_exiled_until(g, ev)?;
             collect_triggers(g, ev);
-            if g.pending.is_some() || !g.started {
+            if g.pending.is_some() || !g.started || owed_draws(g, ev)? {
                 return Ok(());
             }
             // CR 614.12.
@@ -226,7 +226,17 @@ fn start_resolution(g: &mut Game, entry: &Arc<StackEntry>, targets: Vec<Vec<Targ
 fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer>) -> R<bool> {
     loop {
         let r = g.resolving.as_mut().unwrap();
-        let Some(e) = r.effects.get(r.index as usize).cloned() else { break };
+        let Some(e) = r.effects.get(r.index as usize).cloned() else {
+            // What it interrupted goes on, and what was drawn was drawn for that.
+            let Some(outer) = r.outer.take() else { break };
+            let (drew, ids) = (std::mem::take(&mut r.drew), std::mem::take(&mut r.drawn_ids));
+            let r = g.resolving.insert(outer);
+            for (p, n) in drew.iter() {
+                r.drew.add(p, *n);
+            }
+            r.drawn_ids.extend(ids);
+            continue;
+        };
         let entry = r.entry.clone();
         let mut fx = Doing {
             controller: e[k::asPlayer].word().unwrap_or(entry.controller),
@@ -263,6 +273,11 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
                 let i = r.index as usize;
                 r.effects.splice(i..=i, list);
             }
+            Done::Enter(inner) => {
+                r.index += 1;
+                let outer = g.resolving.take();
+                g.resolving = Some(Box::new(Resolution { outer, ..*inner }));
+            }
             _ => {
                 r.index += 1;
                 if g.over {
@@ -275,8 +290,12 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
     Ok(true)
 }
 pub fn continue_resolution(g: &mut Game, ev: &mut Events, answer: Option<ChoiceAnswer>) -> R {
-    let entry = g.resolving.as_ref().expect("something is resolving").entry.clone();
-    if !run_resolution(g, ev, answer)? {
+    let mut outermost = g.resolving.as_ref().expect("something is resolving");
+    while let Some(outer) = &outermost.outer {
+        outermost = outer;
+    }
+    let entry = outermost.entry.clone();
+    if !run_resolution(g, ev, answer)? || entry.kind == k::owed_draws {
         return Ok(());
     }
     if g.end_turn.is_some() {
@@ -1190,8 +1209,8 @@ fn permanents_done(g: &Game, f: &mut Found) {
             if !stays() {
                 f.to_graveyard.note(id);
             }
-        } else if face.subtypes.has(k::Equipment) && !stays() {
-            // CR 704.5n.
+        } else if !aura && !face.subtypes.has(k::Fortification) && !stays() {
+            // CR 704.5n, 704.5p.
             f.unattach.push(id);
         }
     }
