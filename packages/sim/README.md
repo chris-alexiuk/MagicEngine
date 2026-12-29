@@ -52,6 +52,11 @@ What to make of it:
   only by luck. Nothing in it is taken on trust: a combo that doesn't work wins nothing.
 - The three other players do nothing. They have 40 life and a library each.
 
+## How fast
+
+`pnpm speed` plays the same games every time and says how long each part took: bot games, a person's click in the app, an action on
+the server, a question to an outside agent. Compare two runs on one machine, one after the other.
+
 ## In code
 
 `playPod` plays one game between policies, `findLine` looks for a line, `serveEnvironment` lets another program start the games

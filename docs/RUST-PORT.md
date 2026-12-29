@@ -15,15 +15,46 @@ People playing, and models that take seconds to decide, didn't need it. Bots did
 
 ## What it gained
 
-On two cores of a cloud machine:
+On two cores of a cloud machine, as the port was finished:
 
 | | TypeScript | Rust |
 |---|---|---|
-| A game of four `computer` seats with cEDH decks | 2.1 s | 0.07 s |
+| A game between a mix of the built-in players, with cEDH decks | 2.1 s | 0.07 s |
 | Listing what a player may do | 0.43 ms | 0.04 ms |
 | Random games, an action checked | 0.7 to 1 ms | 0.03 to 0.06 ms |
 | Positions a second in the search for lines | 800 to 1,000 | 10,700 to 18,500 |
 | Every card of the pool played once | 22 minutes on four cores | under a minute on two |
+
+(This table said until 28 December 2026 that the first line was of four `computer` seats. It was measured with the mix, which is shorter. The machine was a faster one that day too: the same build took 0.09 to 0.1 s on the one the next table is from.)
+
+## Made faster since
+
+Measured on 28 December 2026, old and new turn about on one core of one machine:
+
+| | Before | After |
+|---|---|---|
+| A game of four `computer` seats with cEDH decks | 251 ms | 87 ms |
+| A game between a mix of the built-in players | 100 ms | 41 ms |
+| The app: a click carried out, up to the next decision | 3.5 ms | 0.5 ms |
+| The app: a computer opponent's move carried out | 3.3 ms | 0.6 ms |
+| The server: an action, and telling four screens of it | 6.6 ms | 1.5 ms |
+| An outside agent: everything around a question | 11.4 ms | 3.7 ms |
+| Every card of the pool played once, on two cores | 27 s | 20 s |
+
+"Before" had been made slower by a mistake: from `5e27bb6` on, the plainest answer to a choice was worked out at every choice, whether it was needed or not. Four `computer` seats took 191 ms before that commit.
+
+One change is of the player and not of the engine: `computer` had gone on repeating Ad Nauseam to below 0 life, for thousands of actions, in 10 of 80 games. It stops at 12 life now. That took some 20 ms off the first line.
+
+In the browser, with a processor slowed six times to stand for a slow phone: a click shows something after 0.13 to 0.34 s (0.49 to 0.70 s before), and a saved game is open after 6 to 7 s (8 to 13 s).
+
+What did most:
+
+- **Only what changed crosses over.** The state is some 80 KB as JSON, nearly all of it objects, and an action touches a few of them. An action is answered with what is another than before (`Changes` in `packages/engine/src/core.ts`), and a view with what is another than in the same seat's last one. The new state shares with the old one whatever is as it was, so neither may be changed by hand. Tests do that, and are sent all of it (`setStrict`). `changes.test.ts` holds the two against each other to the letter.
+- **What can't be paid for is dropped first.** The most mana a player could have is worked out once for a state; most of a hand costs more.
+- **Less is copied.** Objects are kept in blocks of 32 that copies of a game share.
+- **Characteristics are worked out where something could have changed them.** A permanent that nothing at work gives abilities, or takes them from, has those printed on it.
+
+`pnpm speed` plays the same games every time and times all of these. Run it before and after a change that could matter, on the same machine.
 
 ## How it was checked
 

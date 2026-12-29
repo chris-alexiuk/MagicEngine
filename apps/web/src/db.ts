@@ -38,14 +38,12 @@ async function fetchMeta(metaUrl: string): Promise<CardDBMeta> {
   }
 }
 
-async function decode(bytes: ArrayBuffer): Promise<string> {
+/** (Read by the browser itself: 46 MB of text need never be a string of the page's.) */
+async function decode(bytes: ArrayBuffer): Promise<CardDB> {
   const head = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength));
   // Some hosts transparently un-gzip .gz files; only decompress real gzip data.
-  if (head[0] === 0x1f && head[1] === 0x8b) {
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return new Response(stream).text();
-  }
-  return new TextDecoder().decode(bytes);
+  const zipped = head[0] === 0x1f && head[1] === 0x8b;
+  return (await new Response(zipped ? new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')) : bytes).json()) as CardDB;
 }
 
 export async function loadCardDB(base: string): Promise<LoadedDB> {
@@ -75,7 +73,7 @@ export async function loadCardDB(base: string): Promise<LoadedDB> {
     }
   }
 
-  const db = JSON.parse(await decode(bytes)) as CardDB;
+  const db = await decode(bytes);
   if (db.schema !== SCHEMA_VERSION) {
     throw new CardDBError(`Card data uses schema ${db.schema}, but this app expects ${SCHEMA_VERSION}. Rebuild the card DB.`);
   }
