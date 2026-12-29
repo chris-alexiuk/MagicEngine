@@ -1428,6 +1428,8 @@ pub struct CostLki {
     /// CR 607.2a: the cards this payment exiled, as the objects they are in exile — "the exiled card" in the same spell or ability's text (Necropolis
     /// activated twice: each time, the card that activation exiled).
     pub exiled_cards: OptVec<ObjectRef>,
+    /// CR 400.7j: the card this ability is of, as the object it became when it was discarded to pay for it (Kogla and Yidaro).
+    pub discarded_self: Option<ObjectRef>,
     /// The creature tapped for a station ability.
     pub tapped: OptVec<LkiStats>,
     /// Jeweled Amulet: the types of mana spent on it (only for an ability that asks).

@@ -325,8 +325,11 @@ pub fn add_counters(a: &mut Act, e: &Node) -> R<Done> {
         }
         return Ok(Done::Yes);
     }
-    for id in a.here(&e[k::what]) {
-        a.add_counters(id, counter, n);
+    // CR 122.1: a card in exile can have counters too (Ecstatic Beauty).
+    for id in a.objects(&e[k::what]) {
+        if a.on_board(id) || a.zone_of(id) == k::exile {
+            a.add_counters(id, counter, n);
+        }
     }
     Ok(Done::Yes)
 }

@@ -220,7 +220,11 @@ fn start_resolution(g: &mut Game, entry: &Arc<StackEntry>, targets: Vec<Vec<Targ
         g.turn_log.ability_resolutions.add(key, 1);
         ability_count = Some(g.turn_log.ability_resolutions.n(key));
     }
-    g.resolving = Some(Box::new(Resolution { entry: entry.clone(), effects, targets, lki, ability_count, ..d() }));
+    let mut resolution = Resolution { entry: entry.clone(), effects, targets, lki, ability_count, ..d() };
+    if let Some(x) = entry.cost_lki.as_ref().and_then(|l| l.discarded_self) {
+        resolution.found.set(x.id, x.zcc);
+    }
+    g.resolving = Some(Box::new(resolution));
 }
 /// CR 608.2c: one effect after another. False if a player is asked something first.
 fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer>) -> R<bool> {

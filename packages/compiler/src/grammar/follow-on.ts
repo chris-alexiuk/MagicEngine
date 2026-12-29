@@ -29,7 +29,7 @@ const pick = (from: Ref, x: object, then: EffectNode[]): EffectNode => ({ type: 
 /** What the last target prompt before this chose. */
 const lastTarget = (b: Binder): Ref | null => (b.targets.length ? { ref: 'target', index: b.targets.length - 1 } : null);
 /** "instant, sorcery, or battle card", "noncreature, nonland cards", "card": what cards are like, whoever's and wherever they are. */
-const cardsLike = (words: string, b: Binder): ObjectFilter | null => {
+export const cardsLike = (words: string, b: Binder): ObjectFilter | null => {
   if (/^cards?$/.test(words)) return {};
   const pf = parseFilter(`${words} in your graveyard`, b);
   if (!pf) return null;

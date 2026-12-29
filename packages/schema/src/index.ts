@@ -721,6 +721,8 @@ export type Ref =
   | { ref: 'sacrificed_this_way' }
   /** Starfall Invocation: "a creature card put into your graveyard this way" — what this resolution put into a graveyard. */
   | { ref: 'graveyard_this_way' }
+  /** Worlds Within Worlds: "all cards exiled this way" — still in exile. */
+  | { ref: 'exiled_this_way' }
   /** Tablet of Discovery: "mill a card. You may play that card this turn." — the card this resolution milled. */
   | { ref: 'milled_this_way' }
   /** "Look at the top six cards … from among them … the rest": the cards of a library this resolution looked at or revealed, where they still are. */
@@ -874,7 +876,7 @@ export type AmountExpr = (
   | { kind: 'discarded_this_way'; max?: true; filter?: ObjectFilter; /** Fanatic of the Harrowing: "If you discarded a card this way" — yours only. */ mine?: true }
   /** "for each creature destroyed this way", "the number of cards exiled this way": what this resolution moved (CR 608.2h). */
   // Combustible Gearhulk: `stat` — "the total mana value of those cards" rather than how many.
-  | { kind: 'moved_this_way'; how: 'destroyed' | 'exiled' | 'sacrificed' | 'milled' | 'graveyard' | 'returned' | 'discarded' | 'library' | /** Chrome Courier: "put … into your hand this way" — from anywhere but the battlefield. */ 'hand'; types?: string[]; notTypes?: string[]; subtypes?: string[]; other?: true; token?: boolean; stat?: 'mana_value' | 'power' | 'toughness'; yours?: true; /** Deadly Tempest: what that player controlled. */ controlledBy?: Ref }
+  | { kind: 'moved_this_way'; how: 'destroyed' | 'exiled' | 'sacrificed' | 'milled' | 'graveyard' | 'returned' | 'discarded' | 'library' | /** Chrome Courier: "put … into your hand this way" — from anywhere but the battlefield. */ 'hand' | /** Kynaios and Tiro of Meletis: "each opponent who didn't". */ 'battlefield'; /** What it is where it went: "a nonblack card", "returned to your hand". */ filter?: ObjectFilter; /** With `stat`: the greatest, not the total. */ max?: true; types?: string[]; notTypes?: string[]; subtypes?: string[]; other?: true; token?: boolean; stat?: 'mana_value' | 'power' | 'toughness'; yours?: true; /** Deadly Tempest: what that player controlled. */ controlledBy?: Ref }
   /** "You gain life equal to the damage dealt this way": what this resolution's damage effects dealt. */
   | { kind: 'damage_this_way' }
   /** CR 120.10: "the amount of excess damage dealt to that creature this way". */
@@ -1827,7 +1829,7 @@ export function manualModes(face: FaceDef): string[] {
   };
   walk(face.abilities);
   walk(face.keywords);
-  return [...modes, ...tokens, ...idle, ...byHand(face.abilities)];
+  return [...modes, ...tokens, ...idle, ...byHand(face.abilities), ...byHand(face.keywords)];
 }
 
 /**

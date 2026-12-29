@@ -1,6 +1,6 @@
 import { parseEffectText, readingByHand, readingModifiers } from './grammar/effects.js';
 import type { AbilityNode, AsEntersNode, CastOptionNode, ConditionNode, EffectNode, KeywordInstance, ObjectFilter, Ref, SpellAbility, StaticAbility } from '@mtg/schema';
-import { keywordSupported, shortName, stripReminder, SUBTYPES } from '@mtg/schema';
+import { byHand, keywordSupported, shortName, stripReminder, SUBTYPES } from '@mtg/schema';
 import { Binder, type GrammarEnv } from './grammar/binder.js';
 import { parseFilter } from './grammar/nouns.js';
 import { grantableStatic, putQuotesBack, setAsideQuotes } from './grammar/quoted.js';
@@ -994,7 +994,7 @@ export class ParserRegistry {
       const text = spells[0]!.text.replace(/\btarget\b/g, 'each').replace(/\bTarget\b/g, 'Each');
       const overloaded = this.parse(text, ctx);
       const spell = overloaded.abilities.find((a): a is SpellAbility => a.kind === 'spell');
-      if (!spell || overloaded.unparsed.length || overloaded.abilities.length !== 1 || spell.targets?.length) continue;
+      if (!spell || overloaded.unparsed.length || overloaded.abilities.length !== 1 || spell.targets?.length || byHand(spell).length) continue;
       kw.abilities = [{ kind: 'static', text: `Overload ${kw.cost}`, effect: { type: 'cast_option', id: 'overload', kind: 'alternative', cost: { mana: kw.cost }, spell } as CastOptionNode }];
       result.manualKeywords = result.manualKeywords.filter((l) => !/^Overload\b/.test(l));
     }
@@ -1005,7 +1005,7 @@ export class ParserRegistry {
       const without = this.parse(cleaved, ctx);
       // Lunar Rejection: "Return target creature to its owner's hand. / Draw a card." — one spell, its lines in order.
       const parts = without.abilities.filter((a): a is SpellAbility => a.kind === 'spell');
-      if (!parts.length || without.unparsed.length || parts.slice(1).some((p) => p.targets?.length || p.modes) || (parts.length > 1 && parts[0]!.modes)) continue;
+      if (!parts.length || without.unparsed.length || byHand(parts).length || parts.slice(1).some((p) => p.targets?.length || p.modes) || (parts.length > 1 && parts[0]!.modes)) continue;
       const spell: SpellAbility = parts.length === 1 ? parts[0]! : { ...parts[0]!, text: parts.map((p) => p.text).join('\n'), effects: parts.flatMap((p) => p.effects) };
       kw.abilities = [{ kind: 'static', text: `Cleave ${kw.cost}`, effect: { type: 'cast_option', id: 'cleave', kind: 'alternative', cost: { mana: kw.cost }, spell } as CastOptionNode }];
       result.manualKeywords = result.manualKeywords.filter((l) => !/^Cleave\b/.test(l));

@@ -82,11 +82,16 @@ describe('"if [something happened] this turn"', () => {
     for (const kind of ['died', 'left', 'returned_to_hand', 'put_into_graveyard', 'exiled', 'left_graveyard', 'sacrificed', 'created']) expect(HAPPENINGS).toContain(kind);
   });
 
-  it('"another", said after the sentence has dealt with a creature, is left to the player — not answered as "a"', () => {
-    // Chain Assassination: another than the one just destroyed. The spell destroys; the question is the player's.
+  it('"another", said after the sentence has dealt with a creature: not that one, and not answered as "a"', () => {
+    // Chain Assassination: another than the one just destroyed (if it went to a graveyard).
     const r = read('Destroy target creature. If another creature died this turn, draw a card.', 'Instant');
-    expect(r.grade).toBe('partial');
-    expect(r.abilities[0]!.effects).toMatchObject([{ type: 'destroy' }, { type: 'manual', text: 'If another creature died this turn, draw a card.' }]);
+    expect(r.grade).toBe('full');
+    expect(r.abilities[0]!.effects).toMatchObject([
+      { type: 'destroy' },
+      { type: 'if', cond: { op: 'ge', n: 1, amount: { kind: 'sum', parts: [{ kind: 'happened', what: 'died' }, { kind: 'moved_this_way', how: 'graveyard', times: -1 }] } }, effects: [{ type: 'draw' }] },
+    ]);
+    // Of anything else the player answers.
+    expect(read('Exile target creature. If another creature died this turn, draw a card.', 'Instant').grade).toBe('partial');
   });
 });
 

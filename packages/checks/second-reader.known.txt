@@ -475,6 +475,7 @@ Merciless Enforcers [ability 0] gain: says 0, was 2
 Midnight Snack [ability 0] none: lose
 Militant Angel [cast] none: tokens
 Mimic Vat [ability 0] tokens: says 1, was 0
+Mind Roots [cast] reanimate: says 0, was 1
 Mirkwood Elk [a round of turns] triggered 0, should 1
 Mirkwood Elk [it attacks alone] triggered 0, should 1
 Mirkwood Elk [it attacks and is blocked] triggered 0, should 1

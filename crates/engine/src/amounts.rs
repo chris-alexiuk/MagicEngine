@@ -192,6 +192,7 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         k::voted => res.map_or(vec![], |r| at_all(g, r.voted.iter().copied())),
         k::milled_this_way => in_zone_now(moved_this_way(cx, &node! { how: "milled" }), Some(k::graveyard)),
         k::sacrificed_this_way => in_zone_now(moved_this_way(cx, &node! { how: "sacrificed" }), None),
+        k::exiled_this_way => in_zone_now(moved_this_way(cx, &node! { how: "exiled" }), Some(k::exile)),
         k::graveyard_this_way => in_zone_now(moved_this_way(cx, &node! { how: "graveyard" }), Some(k::graveyard)),
         k::discarded_this_way => discarded_now(cx).filter_map(|m| g.get(m.id).filter(|o| o.zone == m.to)).collect(),
         k::countered_source => res.map_or(vec![], |r| on_board(&r.countered_sources)),
@@ -691,13 +692,22 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::distinct_names => len(uniq(fitting(false).iter().filter(|o| o.face_down.is_none()).map(|o| chars(g, o).name)).len()),
         k::moved_this_way => {
             let moved = moved_this_way(cx, e);
-            let there = || moved.iter().filter_map(|m| g.get(m.id));
-            match e[k::stat].a() {
-                k::mana_value => there().map(|o| mana_value_of(g, o)).sum(),
-                k::power => there().map(|o| max(0, power(g, o))).sum(),
-                k::toughness => there().map(|o| max(0, toughness(g, o))).sum(),
-                _ => len(moved.len()),
+            let stat = e[k::stat].a();
+            if !stat.some() {
+                return len(moved.len());
             }
+            // CR 608.2h: what left the battlefield, as it last was there; a card, as it is where it went.
+            let those = moved.iter().filter_map(|m| {
+                let o = g.get(m.id)?;
+                let was = if m.from == k::battlefield { as_it_last_was(g, ObjectRef::new(o.id, o.zcc - 1)) } else { None };
+                Some(was.unwrap_or(o))
+            });
+            let each = those.map(|o| match stat {
+                k::mana_value => mana_value_of(g, o),
+                k::power => max(0, power(g, o)),
+                _ => max(0, toughness(g, o)),
+            });
+            if e[k::max].t() { each.max().unwrap_or(0) } else { each.sum() }
         }
         k::life_this_turn => {
             let stat = e[k::stat].a();
@@ -754,7 +764,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             };
             max(0, blocking - e[k::beyond].n())
         }
-        k::entered_this_turn => entered_this_turn(g, you, f, None),
+        k::entered_this_turn => entered_this_turn(g, you, f, None, cx.fresh),
         k::card_types => {
             if e[k::discardedThisWay].t() {
                 return len(uniq(discarded_now(cx).flat_map(|m| m.types.iter().copied())).len());
@@ -950,6 +960,7 @@ pub fn moved_this_way(cx: &Cx, e: &Node) -> Vec<MovedWas> {
         ..d()
     });
     let by = e[k::controlledBy].opt().map(|r| ref_players(cx, r));
+    let like = e[k::filter].opt().map(|f| bind_filter(cx, f));
     let fits = |m: &MovedWas| {
         let right = match how {
             k::destroyed => m.effect == k::destroy && m.from == k::battlefield,
@@ -960,6 +971,7 @@ pub fn moved_this_way(cx: &Cx, e: &Node) -> Vec<MovedWas> {
             k::discarded => m.effect == k::discard && m.from == k::hand,
             k::library => m.to == k::library,
             k::hand => m.to == k::hand && m.from != k::battlefield,
+            k::battlefield => m.to == k::battlefield,
             _ => m.effect == k::mill && m.from == k::library,
         };
         right
@@ -970,6 +982,7 @@ pub fn moved_this_way(cx: &Cx, e: &Node) -> Vec<MovedWas> {
             && (e[k::types].none() || e[k::types].atoms().any(|t| m.types.contains(&t)))
             && !e[k::notTypes].atoms().any(|t| m.types.contains(&t))
             && (e[k::token].none() || e[k::token].t() == m.token)
+            && like.as_ref().is_none_or(|f| cx.g.get(m.id).is_some_and(|o| o.zone == m.to && matches_filter(cx.g, o, f, &cx.fx().anywhere(), None)))
     };
     from_cost.chain(cx.resolution.into_iter().flat_map(|r| r.moves.iter().cloned())).filter(fits).collect()
 }

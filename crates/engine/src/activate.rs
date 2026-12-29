@@ -367,6 +367,10 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
         lki.get_or_insert_default().mana_types = MANA.into_iter().filter(|m| s[*m] > 0).collect();
     }
     pay_other_costs(g, player, id, cost, ev, &costs)?;
+    // CR 400.7j.
+    if cost[k::other].nodes().any(|c| c.tag == k::discard_self) && g.o(id).zone == k::graveyard {
+        lki.get_or_insert_default().discarded_self = Some(ObjectRef::new(id, g.o(id).zcc));
+    }
     // CR 602.2.
     let entry = f!("a{}", g.next_id);
     g.next_id += 1;

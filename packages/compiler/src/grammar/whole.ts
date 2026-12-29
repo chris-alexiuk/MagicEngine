@@ -8,6 +8,7 @@ import { readSets } from './sets.js';
 import { DAMAGE } from './damage.js';
 import { DRAWS } from './draws.js';
 import { FOLLOW_ON } from './follow-on.js';
+import { THIS_WAY } from './this-way.js';
 import { ODD } from './odd.js';
 import { parseAmount } from './words.js';
 
@@ -714,7 +715,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
   }
 }
 
-const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || readSets.some(([re]) => re.test(t)) || [...ODD, ...DAMAGE, ...DRAWS, ...FOLLOW_ON].some(([re]) => re.test(t));
+const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || readSets.some(([re]) => re.test(t)) || [...ODD, ...DAMAGE, ...DRAWS, ...FOLLOW_ON, ...THIS_WAY].some(([re]) => re.test(t));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {
   return readBy(READERS, text, b);
@@ -722,7 +723,7 @@ export function readWhole(text: string, b: Binder): EffectNode[] | null {
 
 /** One sentence about cards the text has set apart (sets.ts). */
 export function readSet(text: string, b: Binder): EffectNode[] | null {
-  return readBy(readSets, text, b) ?? readBy(ODD, text, b) ?? readBy(DAMAGE, text, b) ?? readBy(DRAWS, text, b) ?? readBy(FOLLOW_ON, text, b);
+  return readBy(readSets, text, b) ?? readBy(ODD, text, b) ?? readBy(DAMAGE, text, b) ?? readBy(DRAWS, text, b) ?? readBy(FOLLOW_ON, text, b) ?? readBy(THIS_WAY, text, b);
 }
 
 function readBy(readers: readonly Reader[], text: string, b: Binder): EffectNode[] | null {

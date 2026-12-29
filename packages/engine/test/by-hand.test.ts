@@ -17,7 +17,7 @@ const CARDS = [
   makeCard({ name: 'Season', type_line: 'Enchantment', mana_cost: '{0}', oracle_text: "At the beginning of the end step, destroy all untapped creatures that didn't attack this turn, except for creatures that couldn't attack." }),
   makeCard({ name: 'Charm', type_line: 'Instant', mana_cost: '{0}', oracle_text: 'Choose one or both —\n• You gain 3 life.\n• Roll a d20 and subtract the number of cards in your hand.' }),
   makeCard({ name: 'Aimed Charm', type_line: 'Instant', mana_cost: '{0}', oracle_text: 'Choose one or both —\n• You gain 3 life.\n• Target creature phases out until its controller rolls a 20 on a d20.' }),
-  makeCard({ name: 'Rise', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: 'Target noncreature artifact you control becomes a 0/0 artifact creature. Put four +1/+1 counters on each artifact that became a creature this way.' }),
+  makeCard({ name: 'Rise', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: 'Target noncreature artifact you control becomes a 0/0 artifact creature. Put four +1/+1 counters on each artifact with a five-letter name that became a creature this way.' }),
   makeCard({ name: 'Relic', type_line: 'Artifact', mana_cost: '{0}', oracle_text: '' }),
   makeCard({ name: 'Bear', type_line: 'Creature — Bear', mana_cost: '{1}{G}', cmc: 2, power: '2', toughness: '2', oracle_text: '' }),
 ];
@@ -75,7 +75,7 @@ describe('one sentence by hand, the others carried out', () => {
     let g = main();
     const relic = give(g, 'alice', 'Relic', 'battlefield');
     g = cast(g, 'Rise', { targets: [[{ kind: 'object', object: relic }]] });
-    expect(g.pending).toMatchObject({ kind: 'manual_resolution', step: true, text: 'Put four +1/+1 counters on each artifact that became a creature this way.' });
+    expect(g.pending).toMatchObject({ kind: 'manual_resolution', step: true, text: 'Put four +1/+1 counters on each artifact with a five-letter name that became a creature this way.' });
     const size = (x: GameState, id: string) => [x.objects[id]!.zone, chars(x, x.objects[id]!).types.includes('Creature'), chars(x, x.objects[id]!).power, chars(x, x.objects[id]!).toughness];
     expect(size(g, relic)).toEqual(['battlefield', true, 0, 0]);
     g = act(g, { type: 'manual', player: 'alice', op: { kind: 'counters', object: relic, counter: '+1/+1', delta: 4 } });

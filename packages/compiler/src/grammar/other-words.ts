@@ -207,6 +207,10 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   // Pit of Offerings
   [/\bany of the exiled cards' colors\b/g, "any of the exiled card's colors"],
   // Wise Mothman's kind: "each of up to X target creatures"
+  // Bruce Banner: "If he's attacking, untap him and …"; Kes: "the number of time counters on her. Then if she has nine or more time counters on her, sacrifice
+  // her."
+  [/\bIf s?he's attacking, untap h(?:im|er)\b/g, "If it's attacking, untap it"],
+  [/\b(the number of \w+ counters on) her\. Then if she has (\w+ or more \w+ counters) on her, sacrifice her\./g, '$1 it. Then if it has $2 on it, sacrifice it.'],
 ];
 
 export function reworded(text: string): string {

@@ -253,7 +253,7 @@ Repo: https://github.com/chris-alexiuk/MagicEngine (private). Full design: docs/
    - Slice 289: Master Biomancer ("and as a Mutant"), Hooded Hydra and Bubble Smuggler ("As this creature is turned face up, put five +1/+1 counters on it").
    - Slice 290: optional reveal and behold costs (Silumgar's Scorn, Draconic Roar, the Exhales, ~9 cards).
    - Slice 291: two kicker costs (CR 702.33c: the Invasion Battlemages, Cetavolver, Vodalian Mindsinger, Stronghold Arena).
-   - Dec 29: the long tail, a sentence at a time (grammar/sets.ts, odd.ts, other-words.ts): 615 cards; mana by its maker, Paradigm, additional steps, champion, demonstrate, keyword costs that are something done; damage prevented, moved, multiplied or replaced as each card says it (grammar/damage.ts), a different number for each player, piles and villainous choices; something else instead of a draw (grammar/draws.ts, crates/engine/src/draws.rs), static abilities given to other permanents, offers any player may take, and sentences that go on about what came before (grammar/follow-on.ts).
+   - Dec 29: the long tail, a sentence at a time (grammar/sets.ts, odd.ts, other-words.ts): 669 cards; mana by its maker, Paradigm, additional steps, champion, demonstrate, keyword costs that are something done; damage prevented, moved, multiplied or replaced as each card says it (grammar/damage.ts), a different number for each player, piles and villainous choices; something else instead of a draw (grammar/draws.ts, crates/engine/src/draws.rs), static abilities given to other permanents, offers any player may take, and sentences that go on about what came before (grammar/follow-on.ts, this-way.ts).
    - Next (in progress): the highest-ranked cards that aren't full yet.
 
 ## Demo

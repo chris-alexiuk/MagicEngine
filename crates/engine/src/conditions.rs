@@ -402,7 +402,7 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             if c[k::min].none() && c[k::max].none() { n > 0 } else { cmp(n, c) }
         }
         k::controlled_it => controllers_of(cx, c[k::of].node(), false).contains(&you),
-        k::entered_this_turn => cmp(entered_this_turn(g, you, f, source), c),
+        k::entered_this_turn => cmp(entered_this_turn(g, you, f, source, cx.fresh), c),
         k::or => c[k::any].nodes().any(|x| eval_condition(x, cx)),
         k::and => c[k::all].nodes().all(|x| eval_condition(x, cx)),
         k::not => !eval_condition(c[k::cond].node(), cx),
@@ -634,10 +634,15 @@ fn is_condition(c: &Node, cx: &Cx) -> bool {
     let f = c[k::filter].node();
     let was = c[k::was].t();
     let o = ref_objects(cx, of).first().copied();
-    // CR 704.5d: a token that is gone is remembered by its size.
+    // CR 704.5d: a token that is gone is remembered by its size (and only a token goes).
     if let (None, true, k::trigger_object, Some(r)) = (o, was, of.tag, cx.trigger.and_then(|t| t.object)) {
         let ok = |v: i32, c: &Val| c.none() || compare(v, c[k::op].a(), c[k::n].n());
-        return g.lk(r.id).is_some_and(|l| f.fields.iter().all(|(x, _)| matches!(*x, k::power | k::toughness)) && ok(l.power, &f[k::power]) && ok(l.toughness, &f[k::toughness]));
+        return g.lk(r.id).is_some_and(|l| {
+            f.fields.iter().all(|(x, _)| matches!(*x, k::power | k::toughness | k::token))
+                && (f[k::token].none() || f[k::token].t())
+                && ok(l.power, &f[k::power])
+                && ok(l.toughness, &f[k::toughness])
+        });
     }
     // CR 400.7j: a target this put into a hand.
     if o.is_none() && c[k::toHand].t() && of.tag == k::target {
@@ -652,7 +657,8 @@ fn has_attached(c: &Node, cx: &Cx) -> bool {
     cx.source.is_some_and(|s| s.zone == k::battlefield && attached_here(cx.g, s).any(|a| face_of(cx.g, a).subtypes.has(c[k::subtype].a())))
 }
 /// How many permanents that fit entered under this player's control this turn, those that are gone among them.
-pub fn entered_this_turn(g: &Game, controller: Pid, f: &Node, source: Option<&GameObject>) -> i32 {
+/// `fresh`: what this resolution did, not noted yet (Emergent Sequence counts the land it found).
+pub fn entered_this_turn(g: &Game, controller: Pid, f: &Node, source: Option<&GameObject>, fresh: &[Arc<GameEvent>]) -> i32 {
     let fx = Fx::new(controller, source).anywhere();
     let fits = |id: Oid| {
         if let Some(o) = g.get(id) {
@@ -671,7 +677,13 @@ pub fn entered_this_turn(g: &Game, controller: Pid, f: &Node, source: Option<&Ga
             _ => false,
         })
     };
-    len(g.turn_log.entered.get(controller).into_iter().flatten().filter(|id| fits(**id)).count())
+    let now = fresh.iter().filter_map(|e| match &**e {
+        GameEvent::Moved(EvMoved { object, to: k::battlefield, .. }) | GameEvent::Created(EvCreated { object, .. }) => {
+            g.get(*object).filter(|o| o.controller == controller).map(|o| o.id)
+        }
+        _ => None,
+    });
+    len(g.turn_log.entered.get(controller).into_iter().flatten().copied().chain(now).filter(|id| fits(*id)).count())
 }
 
 /// The turn's notes, from what just happened: who was targeted, what entered, the names of spells cast.
