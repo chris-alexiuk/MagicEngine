@@ -24,6 +24,14 @@ pub struct ObjectRef {
     pub zcc: i32,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ManaMaker {
+    pub id: Oid,
+    pub zcc: i32,
+    pub types: Vec<Atom>,
+    pub subtypes: OptVec<Atom>,
+}
+
 // js: tag=kind
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum TargetRef {
@@ -88,6 +96,11 @@ pub struct RestrictedMana {
     pub haste: Option<ManaHaste>,
     /// Opal Palace: spent to cast your commander, it enters with a +1/+1 counter for each time it's been cast from the command zone.
     pub commander_counters: Flag,
+    /// "If that mana is spent on an instant or sorcery spell, that spell can't be countered.", "… that creature enters with an additional +1/+1
+    /// counter on it.": for spells that fit its `filter`.
+    pub rider: Option<Node>,
+    /// What made it, as it was ("mana from a Treasure", "mana produced by ~"): only in a game with a card that asks.
+    pub made: Option<ManaMaker>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -207,6 +220,8 @@ pub struct CastInfo {
     pub sacrificed: Option<i32>,
     pub controlled_at_cast: OptVec<Atom>,
     pub spent: OptMap<Atom, i32>,
+    /// What made each mana spent on it (only in a game with a card that asks).
+    pub mana_from: OptVec<ManaMaker>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1587,6 +1602,18 @@ pub struct Resolution {
     pub flips_lost: Option<i32>,
     /// CR 701.30d: "If you win" after "Clash with an opponent".
     pub clash_won: Option<bool>,
+    /// The cards of a library this resolution looked at or revealed ("from among them", "put the rest …").
+    pub looked_at: OptVec<ObjectRef>,
+    /// The spells it cast ("if you don't cast it", "each spell cast this way").
+    pub cast_spells: OptVec<ObjectRef>,
+    /// What was chosen as it resolved, by one player after another ("each permanent chosen this way", "all other …").
+    pub picked: OptVec<ObjectRef>,
+    /// What this resolution unattached an Equipment from ("tap that creature").
+    pub was_attached: Option<ObjectRef>,
+    /// The kind of counter chosen ("another counter of that kind").
+    pub counter_kind: Option<Atom>,
+    /// What each player said when each chose a word ("for each player who chose fame", "who voted for time").
+    pub said: OptMap<Atom, Vec<Atom>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1766,6 +1793,10 @@ pub struct MayPlay {
     pub first_turn: Option<i32>,
     pub until_end_step: Flag,
     pub free: Flag,
+    /// "Pay life equal to its mana value rather than pay its mana cost."
+    pub life: Flag,
+    /// "You may play one of those cards": the cards that go together; playing one is all of it.
+    pub one_of: Option<Atom>,
     pub cost: Option<Atom>,
     pub any_color: Option<Val>,
     pub exile_on_leave: Flag,
@@ -2393,6 +2424,9 @@ pub struct EnteredAs {
 pub struct TurnLog {
     /// Combat phases begun this turn (Genji Glove: "if it's the first combat phase of the turn").
     pub combat_phases: Option<i32>,
+    /// Upkeep and end steps begun this turn ("if it's the first end step of the turn").
+    pub upkeep_steps: Option<i32>,
+    pub end_steps: Option<i32>,
     /// Valiant Rescuer: the cycling abilities activated this turn, in order (who, which card, the stack entry).
     pub cycled: OptVec<Cycled>,
     /// Whispering Snitch: the players who've surveilled this turn.
@@ -2439,12 +2473,15 @@ pub struct ExtraPhaseBegin {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExtraPhase {
+    /// 'beginning': an additional beginning phase; 'upkeep', 'end': an additional step like the one just over; none of these: a combat phase.
+    pub phase: Option<Atom>,
     pub main: bool,
     pub begin: Option<ExtraPhaseBegin>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InExtra {
+    pub beginning: Flag,
     pub main: bool,
     pub then: Atom,
     pub main_now: Flag,

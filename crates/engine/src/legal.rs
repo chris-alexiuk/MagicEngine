@@ -305,6 +305,10 @@ impl<'a> Lister<'a> {
                 }
             };
             if cast_cost(g, &a, w, &CastChosen::default()).is_err() {
+                // "X can't be 0."
+                if n == 0 && way.cast_face.abilities.iter().any(|x| x.tag == k::static_ && x[k::effect].node().tag == k::x_range) {
+                    continue;
+                }
                 break;
             }
             most = n;

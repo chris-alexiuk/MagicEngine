@@ -184,6 +184,10 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
                 .collect()
         }
         k::created => at_all(g, created(cx).iter().copied()),
+        k::picked => res.map_or(vec![], |r| at_all(g, r.picked.iter().copied())),
+        k::looked_at => res.map_or(vec![], |r| at_all(g, r.looked_at.iter().copied())),
+        k::was_attached => at_all(g, res.and_then(|r| r.was_attached)),
+        k::cast_this_way => res.map_or(vec![], |r| at_all(g, r.cast_spells.iter().copied())),
         // CR 701.38.
         k::voted => res.map_or(vec![], |r| at_all(g, r.voted.iter().copied())),
         k::milled_this_way => in_zone_now(moved_this_way(cx, &node! { how: "milled" }), Some(k::graveyard)),
@@ -200,7 +204,9 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
             }
             let Some(s) = cx.source else { return vec![] };
             let by = Some(ObjectRef::new(s.id, battlefield_zcc(g, s)));
-            in_zone(g, k::exile, Atom::NONE).filter(|o| o.exiled_by == by).collect()
+            // CR 607.2a: … also what it exiled only "until ~ leaves the battlefield" (Ixalan's Binding).
+            let until = |o: &GameObject| g.exiled_until.iter().any(|x| Some(x.source) == by && x.object == ObjectRef::new(o.id, o.zcc));
+            in_zone(g, k::exile, Atom::NONE).filter(|o| o.exiled_by == by || until(o)).collect()
         }
         _ => vec![],
     }
@@ -254,6 +260,11 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
             let not = r[k::except].opt().map_or(vec![], |x| ref_players(cx, x));
             let of = r[k::opponentsOf].opt().map_or(cx.controller, |x| ref_players(cx, x).first().copied().unwrap_or(NOBODY));
             let mut all = apnap(g);
+            // "Starting with you, each player …": in turn order from there.
+            if r[k::from].is(k::you) {
+                let at = all.iter().position(|p| *p == cx.controller).unwrap_or(0);
+                all.rotate_left(at);
+            }
             all.retain(|p| {
                 let p = *p;
                 (r[k::who].is(k::each) || p != of)
@@ -265,6 +276,11 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
                     && (r[k::poisonAtLeast].none() || g.p(p).poison >= r[k::poisonAtLeast].n())
                     && r[k::controlsSome].opt().is_none_or(|f| controlled_count(cx, p, f) > 0)
             });
+            // "For each player who chose fame", "for each money vote": once for each time they said it.
+            if let Some(w) = r[k::said].word() {
+                let times = |p: &Pid| cx.resolution.and_then(|x| x.said.get(*p)).map_or(0, |l| l.iter().filter(|s| **s == w).count());
+                all = all.iter().flat_map(|p| vec![*p; times(p)]).collect();
+            }
             // CR 101.4.
             if let Some(m) = r[k::controlsMost].opt() {
                 let count = |p: Pid| controlled_count(cx, p, m[k::filter].node());
@@ -376,6 +392,8 @@ pub fn ref_recipients(cx: &Cx, r: &Node) -> Vec<DamageRecipient> {
 
 pub const AMOUNT_KINDS: &[&str] = &[
     "count",
+    "count_of",
+    "mana_from",
     "happened",
     "cards",
     "stat",
@@ -523,6 +541,22 @@ fn count(cx: &Cx, e: &Node) -> i32 {
     let first = |key: Atom| e[key].opt().map_or(Some(you), |r| ref_players(cx, r).first().copied());
     let others = || live_players(g).into_iter().filter(|p| *p != you);
     match e[k::kind].a() {
+        // "for each of those cards that are still exiled", "the total mana value of those cards", "each creature chosen this way".
+        k::count_of => {
+            let f = e[k::filter].opt().map(|f| bind_filter(cx, f));
+            let there = ref_objects(cx, e[k::of].node());
+            let fits = there.iter().filter(|o| f.as_ref().is_none_or(|f| matches_filter(g, o, f, &fx.anywhere(), None)));
+            match e[k::stat].word() {
+                None => len(fits.count()),
+                Some(k::mana_value) => fits.map(|o| mana_value_of(g, o)).sum(),
+                Some(k::toughness) => fits.map(|o| chars(g, o).toughness).sum(),
+                Some(_) => fits.map(|o| chars(g, o).power).sum(),
+            }
+        }
+        k::mana_from => {
+            let spell = e[k::of].opt().map_or(cx.source, |r| ref_as_last(cx, r));
+            spell.and_then(|o| o.cast.as_ref()).map_or(0, |x| mana_spent_from(x, f, cx.source))
+        }
         k::count => {
             let owners = f[k::controlledBy].opt().map(|r| ref_players(cx, r));
             if let Some(o) = cx.affected.filter(|_| !e[k::most].t() && owners.is_none() && f[k::otherThan].node().tag == k::affected) {
@@ -892,6 +926,7 @@ fn players_who(cx: &Cx, e: &Node) -> i32 {
             && (e[k::handAtMost].none() || hand(p) <= e[k::handAtMost].n())
             && (e[k::handAtLeast].none() || hand(p) >= e[k::handAtLeast].n())
             && (!e[k::handMoreThanYou].t() || hand(p) > hand(you))
+            && e[k::controlsSome].opt().is_none_or(|f| controlled_count(cx, p, f) > 0)
             && e[k::controlsMore].opt().is_none_or(|f| controlled_count(cx, p, f) > controlled_count(cx, you, f))
             && e[k::controlsFewer].opt().is_none_or(|f| controlled_count(cx, p, f) < controlled_count(cx, you, f))
             && (!e[k::combatDamaged].t() || combat_hits(g, false, cx.fresh).iter().any(|d| d.0 == p))
@@ -1016,6 +1051,11 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     if f.has(k::sharesCreatureTypeWith) {
         let o = ref_as_last(cx, f[k::sharesCreatureTypeWith].node());
         f = f.with(k::sharesCreatureTypes, o.map_or(vec![], |o| creature_types_of(chars(g, o)).into_owned()));
+    }
+    // "All other creatures", "each permanent not chosen this way".
+    if f[k::notPicked].t() {
+        let ids: Vec<Oid> = cx.resolution.map_or(vec![], |r| r.picked.iter().filter(|x| g.at(**x).is_some()).map(|x| x.id).collect());
+        f = f.without(&[k::notPicked]).with(k::notObject, ids);
     }
     if f.has(k::otherThan) {
         let ids: Vec<Oid> = ref_objects(cx, f[k::otherThan].node()).iter().map(|o| o.id).collect();

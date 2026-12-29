@@ -151,15 +151,15 @@ describe('the card language rule: no parameter for a single card', () => {
   const card = (name: string, effect: Record<string, unknown>) => ({ name, faces: [{ abilities: [{ kind: 'spell', text: 'x', effects: [effect] }], keywords: [] }] }) as never;
 
   it('tells the parameters one card alone uses from the ones there were', () => {
-    const pool = [card('A', { type: 'draw', amount: 1, onTuesdays: true }), card('B', { type: 'mill', amount: 2 }), card('C', { type: 'scry', amount: 1, secret: true })];
+    const pool = [card('A', { type: 'draw', amount: 1, onTuesdays: true }), card('B', { type: 'mill', amount: 2 }), card('C', { type: 'scry', amount: 1, abilitiesToo: true })];
     const found = oneCardParameters(pool);
     expect(found.names).toBe(3);
-    // `amount` is everyone's; `secret` is a debt already on the list; `onTuesdays` is new, and not allowed.
-    expect(found.loners).toEqual(['onTuesdays', 'secret']);
+    // `amount` is everyone's; `abilitiesToo` is a debt already on the list; `onTuesdays` is new, and not allowed.
+    expect(found.loners).toEqual(['abilitiesToo', 'onTuesdays']);
     expect(found.fresh).toEqual([{ name: 'onTuesdays', card: 'A' }]);
     // What is listed and isn't one card's alone here (unused, or shared by now) is to come off the list.
     expect(found.stale).toContain('allBut');
-    expect(found.stale).not.toContain('secret');
+    expect(found.stale).not.toContain('abilitiesToo');
   });
 
   it('the list only gets shorter', () => {

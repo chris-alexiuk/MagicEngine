@@ -9,7 +9,7 @@
 # Prints the lines left unread, then each compiled ability as JSON (source text dropped).
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 show() {
-  (cd "$ROOT/packages/compiler" && npx tsx ../engine/scripts/parse-line.ts "$1" "$2" "${3:-Test Card}" 2>/dev/null) | python3 -c "
+  (cd "$ROOT/packages/compiler" && npx tsx scripts/parse-line.ts "$1" "$2" "${3:-Test Card}" 2>/dev/null) | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
 def strip(o):

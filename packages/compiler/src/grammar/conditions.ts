@@ -109,7 +109,26 @@ export function parseCondition(text: string, b: Binder): ConditionNode | null {
   return null;
 }
 
+/** "a Treasure", "creatures", "an artifact source": what made the mana. */
+export function manaMaker(words: string, b: Binder): { types?: string[]; subtypes?: string[] } | null {
+  const pf = parseFilter(words.replace(/^an? /, '').replace(/ source$/, ''), b.clone());
+  if (!pf || pf.filter.zone) return null;
+  const { types, subtypes, ...more } = pf.filter;
+  return Object.keys(more).length ? null : { ...(types ? { types } : {}), ...(subtypes ? { subtypes } : {}) };
+}
+
 function parseOne(t: string, b: Binder): ConditionNode | null {
+  // Y'shtola Rhul: "if it's the first end step of the turn"; Paradox Haze-like.
+  const firstStep = /^it's the first (end|upkeep) step of the turn$/.exec(t);
+  if (firstStep) return { type: 'first_step', step: firstStep[1]! };
+  // "if mana from a Treasure was spent to cast it", "if three or more mana from creatures was spent to cast it".
+  const made = /^(?:(\w+) or more )?mana from (an? \w+|\w+s|an artifact source) was spent to cast (it|that spell|this spell|~)$/.exec(t);
+  if (made) {
+    const min = made[1] ? parseAmount(made[1]) : 1;
+    const from = manaMaker(made[2]!, b);
+    const of = /^(?:it|that spell)$/.test(made[3]!) && b.it ? b.it : { ref: 'self' as const };
+    if (from && typeof min === 'number') return { type: 'is', of, filter: { manaFrom: { ...from, ...(min > 1 ? { min } : {}) } } } as ConditionNode;
+  }
   // Dragon Whelp: "If this ability has been activated four or more times this turn".
   const activatedN = /^this ability has been activated (\w+) or more times this turn$/.exec(t);
   if (activatedN) {

@@ -41,7 +41,11 @@ pub fn flash_permission(g: &Game, player: Pid, card: &GameObject) -> bool {
     let any = Fx::new(player, None).anywhere();
     g.next_spell.iter().any(|n| n.flash && n.player == player && n.turn == g.turn && matches_filter(g, card, &n.filter, &any, None))
         || effects_on(g, player, k::flash).any(|e| e.filter.as_ref().is_none_or(|f| matches_filter(g, card, f, &any, None)))
-        || rules(g, player, k::flash).any(|(s, e)| fits(g, e, card, player, s))
+        || rules(g, player, k::flash).any(|(s, e)| {
+            // "The first creature spell you cast each turn can be cast as though it had flash."
+            let first = |s: &GameObject| !casts(g, false, &[]).iter().any(|c| c.player == player && cast_matches(g, c, e[k::filter].opt(), &Fx::new(player, Some(s)).anywhere()));
+            fits(g, e, card, player, s) && (!e[k::oncePerTurn].t() || first(s))
+        })
 }
 /// CR 609.4b.
 pub fn spend_any_color(g: &Game, player: Pid, spell: Option<&GameObject>, activated: Option<&GameObject>) -> AnyColor {

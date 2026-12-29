@@ -395,6 +395,7 @@ Iron Maiden [a round of turns] none: damage
 Item Shopkeep [it attacks alone] triggered 0, should 1
 Ivory Tower [a round of turns] none: gain
 Izzet Staticaster [ability 0] damage: says 1, was 3
+Jace's Mindseeker [cast] draw: says 0, was 1
 Jaws of Defeat [my colossus comes and goes] none: lose
 Jaws of Defeat [my creature] none: lose
 Jaws of Defeat [my spells in their turn] none: lose
@@ -467,6 +468,7 @@ Mendicant Core, Guidelight [my colossus comes and goes] triggered 0, should 1
 Merciless Enforcers [ability 0] gain: says 0, was 2
 Midnight Snack [ability 0] none: lose
 Militant Angel [cast] none: tokens
+Mimic Vat [ability 0] tokens: says 1, was 0
 Mirkwood Elk [a round of turns] triggered 0, should 1
 Mirkwood Elk [it attacks alone] triggered 0, should 1
 Mirkwood Elk [it attacks and is blocked] triggered 0, should 1

@@ -418,6 +418,16 @@ fn finish_resolution(g: &mut Game, entry: &Arc<StackEntry>, ev: &mut Events) {
 
 /// CR 500.8: additional phases come after the one that is ending.
 fn extra_phase_step(g: &mut Game, next: Option<Atom>) -> Option<Atom> {
+    // CR 500.9: additional steps come right after the one they are added to.
+    if matches!(g.step, k::upkeep | k::end) {
+        if let Some(i) = g.extra_phases.iter().position(|x| x.phase == Some(g.step)) {
+            g.extra_phases.remove(i);
+            return Some(g.step);
+        }
+    }
+    if g.step == k::draw && g.in_extra.as_ref().is_some_and(|x| x.beginning) {
+        return g.in_extra.take().map(|x| x.then);
+    }
     if !matches!(g.step, k::main1 | k::main2 | k::end_of_combat) {
         return next;
     }
@@ -427,8 +437,12 @@ fn extra_phase_step(g: &mut Game, next: Option<Atom>) -> Option<Atom> {
         return Some(k::main2);
     }
     let was = g.in_extra.as_ref().map(|x| x.then);
-    if !g.extra_phases.is_empty() {
-        let queued = g.extra_phases.remove(0);
+    if let Some(i) = g.extra_phases.iter().position(|x| !matches!(x.phase, Some(k::upkeep | k::end))) {
+        let queued = g.extra_phases.remove(i);
+        if queued.phase.is_some() {
+            g.in_extra = Some(InExtra { beginning: true, then: was.or(next).unwrap_or(k::end), ..d() });
+            return Some(k::untap);
+        }
         g.in_extra = Some(InExtra { main: queued.main, then: was.or(next).unwrap_or(k::end), ..d() });
         // CR 603.7.
         if let Some(b) = queued.begin {
@@ -699,6 +713,12 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
         }
         l.push(clock);
     }
+    let count = |n: &mut Option<i32>| *n = Some(n.or0() + 1);
+    match step {
+        k::upkeep => count(&mut g.turn_log.upkeep_steps),
+        k::end => count(&mut g.turn_log.end_steps),
+        _ => {}
+    }
     ev.push(EvStep { step });
     match step {
         k::untap => {
@@ -830,10 +850,12 @@ pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid
         let held_down = !o.untap_locks.is_empty();
         let locks: Vec<UntapLock> = if held_down { o.untap_locks.iter().filter(|l| lock_holds(g, l)).cloned().collect() } else { vec![] };
         let (exerted, skip) = (o.exerted, o.skip_untap.or0());
+        // CR 302.6: what came this turn wasn't there as the turn began, however many untap steps it has.
+        let again = g.in_extra.as_ref().is_some_and(|x| x.beginning);
         if o.sick || exerted || o.skip_untap.is_some() || held_down {
             // CR 302.6, 502.3, 701.43b.
             let o = g.om(id);
-            o.sick = false;
+            o.sick &= again;
             o.exerted = false;
             o.skip_untap = Some(skip - 1).filter(|n| *n > 0);
             if skip == 0 && !exerted {

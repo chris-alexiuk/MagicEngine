@@ -3,7 +3,8 @@ import type { AbilityNode, AsEntersNode, CastOptionNode, ConditionNode, EffectNo
 import { keywordSupported, shortName, stripReminder, SUBTYPES } from '@mtg/schema';
 import { Binder, type GrammarEnv } from './grammar/binder.js';
 import { parseFilter } from './grammar/nouns.js';
-import { setAsideQuotes } from './grammar/quoted.js';
+import { putQuotesBack, setAsideQuotes } from './grammar/quoted.js';
+import { OTHER_WORDS } from './grammar/other-words.js';
 import { parseCondition } from './grammar/conditions.js';
 import { parseCount } from './grammar/amounts.js';
 import { parseCost } from './grammar/lines.js';
@@ -1012,6 +1013,35 @@ export class ParserRegistry {
     for (const a of result.abilities) {
       if (a.kind === 'static' && a.effect.type === 'as_enters' && (a.effect as AsEntersNode).copyByHand && a.text && !result.unparsed.includes(a.text)) result.unparsed.push(a.text);
     }
+    return this.inOtherWords(result, ctx, env);
+  }
+
+  /** Lines nothing read, said in other words (grammar/other-words.ts): each keeps its own text. */
+  private inOtherWords(result: ParseResult, ctx: ParseContext, env: ParseContext): ParseResult {
+    const again = (lines: string[]): string[] =>
+      lines.filter((line) => {
+        if (line.includes('\n')) return true;
+        const quotes: string[] = [];
+        const masked = setAsideQuotes(stripReminder(line), quotes);
+        // ("Solved — " means something: CR 702.169a.)
+        const said = normaliseSelf(/^Solved — /.test(masked) ? masked : stripAbilityWord(masked), env).replace(/[‘’]/g, "'");
+        for (const [re, words] of OTHER_WORDS) {
+          const m = re.exec(said);
+          const made = m && words(m);
+          if (!made?.length) continue;
+          const read = made.map((one) => (typeof one === 'string' ? this.parse(putQuotesBack(one, quotes), ctx) : { abilities: [one], keywords: [], unparsed: [], manualKeywords: [] }));
+          if (read.some((r) => r.unparsed.length || r.manualKeywords.length || !(r.abilities.length || r.keywords.length))) continue;
+          // A static ability an instant or sorcery can't have is no reading of it.
+          for (const a of read.flatMap((r) => r.abilities)) result.abilities.push({ ...a, text: line });
+          result.keywords.push(...read.flatMap((r) => r.keywords));
+          // What was kept of it as an ability to do by hand goes.
+          result.abilities = result.abilities.filter((a) => !(a.kind === 'triggered' && a.manual && a.text === line) || read.some((r) => r.abilities.includes(a)));
+          return false;
+        }
+        return true;
+      });
+    if (result.unparsed.length) result.unparsed = again(result.unparsed);
+    if (result.manualKeywords.length) result.manualKeywords = again(result.manualKeywords);
     return result;
   }
 
@@ -1244,8 +1274,12 @@ function paysCost(cost: string): string | null {
   if (/^(\{[^}]+\})+$/.test(cost)) return `pays ${cost}`;
   const life = /^(?:((?:\{[^}]+\})+), )?[Pp]ay (\d+) life$/.exec(cost);
   if (life) return life[1] ? `pays ${life[1]} and ${life[2]} life` : `pays ${life[2]} life`;
-  const verb = /^(Discard|Sacrifice) (an? .+|one .+|two .+)$/.exec(cost);
-  if (verb && !/at random/.test(cost)) return `${verb[1]!.toLowerCase()}s ${verb[2]}`;
+  const verb = /^(Discard|Sacrifice) (an? .+|one .+|two .+|three .+)$/.exec(cost);
+  // "Ward—Discard a card or pay {2}."
+  if (verb) return `${verb[1]!.toLowerCase()}s ${verb[2]!.replace(/ or pay /, ' or pays ')}`;
+  // "Ward—Pay life equal to this creature's power.", "Ward—Get five poison counters.", "Ward—Blight 2.", "Ward—Collect evidence 4."
+  const other = /^(Pay|Get|Blight|Collect) (life equal to .+|\w+ poison counters|\d+|evidence \d+)$/.exec(cost);
+  if (other) return `${other[1]!.toLowerCase()}s ${other[2]}`;
   return null;
 }
 

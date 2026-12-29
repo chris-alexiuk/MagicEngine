@@ -59,7 +59,18 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
             _ => false,
         }
     }
+    /// "If mana from a Treasure was spent to cast it."
+    fn asks_what_made_it(v: &Val) -> bool {
+        match v {
+            Val::List(l) => l.iter().any(asks_what_made_it),
+            Val::Node(n) => n[k::kind].is(k::mana_from) || n.fields.iter().any(|(key, v)| *key == k::manaFrom || asks_what_made_it(v)),
+            _ => false,
+        }
+    }
     let mut out = Vec::new();
+    if asks_what_made_it(&def.raw[k::faces]) {
+        out.push(k::mana_from);
+    }
     for face in &def.faces {
         all_printed(face).iter().for_each(|a| kinds_of(a, &mut out));
         out.extend(face.keywords.iter().map(|x| f!("keyword:{}", x.tag)));

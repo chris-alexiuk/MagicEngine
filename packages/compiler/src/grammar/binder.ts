@@ -72,6 +72,15 @@ export class Binder {
   /** Tail Swipe: "Choose target creature you control and target creature you don't control. … those creatures fight each other." */
   fightPair: [Ref, Ref] | null = null;
 
+  /** The cards the text has just exiled, looked at, milled or revealed: "from among them", "those cards", "cards exiled this way". */
+  cards: Ref | null = null;
+  /** The one of them it went on to speak of: "that card", "the exiled card". */
+  card: Ref | null = null;
+  /** The card last spoken of was taken off a library, and isn't on the battlefield ("that creature" is something else). */
+  offLibrary = false;
+  /** The sentence before offered to cast something: "If you don't, …" is about that. */
+  offered = false;
+
   constructor(readonly env: GrammarEnv) {}
 
   clone(): Binder {
@@ -97,6 +106,10 @@ export class Binder {
     b.difference = this.difference;
     b.choseColor = this.choseColor;
     b.fightPair = this.fightPair;
+    b.cards = this.cards;
+    b.card = this.card;
+    b.offered = this.offered;
+    b.offLibrary = this.offLibrary;
     return b;
   }
 
@@ -122,6 +135,10 @@ export class Binder {
     this.difference = other.difference;
     this.choseColor = other.choseColor;
     this.fightPair = other.fightPair;
+    this.cards = other.cards;
+    this.card = other.card;
+    this.offered = other.offered;
+    this.offLibrary = other.offLibrary;
   }
 
   addTarget(spec: TargetSpec): Ref {

@@ -240,6 +240,9 @@ pub fn flashback_cost_of(g: &Game, o: &GameObject, face: &FaceDef) -> Option<Ato
 #[derive(Clone, Copy, Default, Debug)]
 pub struct During {
     pub free: bool,
+    /// "… by paying life equal to its mana value", "… an amount of {E} equal to its mana value rather than paying its mana cost" (CR 118.9).
+    pub life: bool,
+    pub energy: bool,
     pub suspended: bool,
     pub exile_on_leave: bool,
 }
@@ -309,6 +312,7 @@ pub struct CastWay {
     pub flashback: Option<Atom>,
     pub aftermath: bool,
     pub life_instead: bool,
+    pub permitted_by_effect: bool,
     pub free_from_exile: bool,
     pub airbent: Option<Atom>,
     pub x: i32,
@@ -460,7 +464,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     let from_exile = ((o.zone == k::exile || o.zone == k::library) && may_play_from(g, player, o, false)) || permitted;
     // CR 118.9, 107.3b.
     let plain = during.is_none() && alt.is_none();
-    let life_instead = plain && o.zone == k::library && top_life_only(g, player, o);
+    let life_instead = plain && from_exile && life_only(g, player, o);
     let free_from_exile = plain && from_exile && o.zone == k::exile && free_permission(g, player, o);
     // CR 701.65a.
     let airbent = if plain && !free_from_exile && from_exile && o.zone == k::exile { permission_cost(g, player, o) } else { None };
@@ -559,6 +563,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         flashback,
         aftermath,
         life_instead,
+        permitted_by_effect: from_exile,
         free_from_exile,
         airbent,
         x,
@@ -742,6 +747,16 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     }
     let mut cost = announced_cost(a, way);
     let x = if free { 0 } else { way.x };
+    // "X can't be 0.", "X can't be greater than the number of players in the game."
+    for r in statics(cast_face, k::x_range).filter(|r| !r[k::whenKicked].t() || way.kicked) {
+        if x < r[k::min].n_or(0) {
+            bail!("X can’t be {x}.");
+        }
+        let most = r[k::max].opt().map(|_| amount_of(&Cx { controller: player, ..Cx::of(g, o) }, &r[k::max]));
+        if most.is_some_and(|n| x > n) {
+            bail!("X can’t be greater than {}.", most.or0());
+        }
+    }
     let bendable = cast_waterbend(way, x);
     // CR 903.8.
     if way.from_command {
@@ -821,7 +836,10 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     let pay_life = |n: i32| (n > 0).then(|| node! { type_: k::pay_life, amount: n });
     let mut other = additional_costs(cast_face);
     other.extend(other_costs(&way.alt.iter().chain(&way.added).collect::<Vec<_>>()));
-    other.extend(pay_life(if way.life_instead { mana_value_of(g, o) } else { 0 }));
+    other.extend(pay_life(if way.life_instead || a.during.is_some_and(|x| x.life) { mana_value_of(g, o) } else { 0 }));
+    if a.during.is_some_and(|x| x.energy) {
+        other.push(node! { type_: k::pay_energy, amount: mana_value_of(g, o) });
+    }
     other.extend(pay_life(phyrexian_life));
     other.extend(graveyard_permission_costs(g, way.graveyard_key));
     other.extend(pay_life(target_life_tax(g, player, targets)));
@@ -949,9 +967,12 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let o = g.o(id);
     let turn = g.turn;
     let next_used: Vec<bool> = g.next_spell.iter().map(|n| n.player == player && n.turn == turn && next_fits(g, n, player, o)).collect();
-    let uncounterable =
-        restricted.iter().any(|r| r.spend.as_ref().is_some_and(|s| s[k::uncounterable].t())) || g.next_spell.iter().zip(&next_used).any(|(n, used)| *used && n.uncounterable);
     let fits = |r: &RestrictedMana, f: &Node| matches_filter(g, o, f, &Fx::new(player, r.source.and_then(|s| g.get(s.id))).anywhere(), None);
+    let riders: Vec<&Node> = restricted.iter().filter_map(|r| r.rider.as_ref().filter(|x| fits(r, x[k::filter].node()))).collect();
+    let uncounterable = restricted.iter().any(|r| r.spend.as_ref().is_some_and(|s| s[k::uncounterable].t()))
+        || riders.iter().any(|x| x[k::uncounterable].t())
+        || g.next_spell.iter().zip(&next_used).any(|(n, used)| *used && n.uncounterable);
+    let more_counters: i32 = riders.iter().map(|x| x[k::counters].n_or(0)).sum();
     let spent_triggers: Vec<PendingTrigger> = restricted
         .iter()
         .filter_map(|r| {
@@ -974,8 +995,11 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     if way.from_command {
         g.commander_casts.add(id, 1);
     }
-    let palace = if was_commander { restricted.iter().filter(|r| r.commander_counters).count() as i32 * g.commander_casts.n(id) } else { 0 };
+    let palace = if was_commander { restricted.iter().filter(|r| r.commander_counters).count() as i32 * g.commander_casts.n(id) } else { 0 } + more_counters;
     let cast_from = g.o(id).zone;
+    if way.permitted_by_effect {
+        one_was_played(g, player, id);
+    }
     // CR 601.2a.
     move_object(g, id, k::stack, ev, MoveOptions { controller: Some(player), face: Some(way.face_index as i32), face_down: way.face_down, ..d() })?;
     g.turn_log.graveyard_casts.extend(way.graveyard_key);
@@ -1056,6 +1080,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
         // CR 307.5.
         off_sorcery_timing: !(main && g.stack.is_empty()),
         controlled_at_cast,
+        mana_from: restricted.iter().filter_map(|r| r.made.clone()).collect(),
         mana_spent: Some(spent_now),
         ..d()
     };
@@ -1153,6 +1178,8 @@ pub struct CastNow {
     pub suspended: bool,
     pub exile_on_leave: bool,
     pub pay: bool,
+    pub life: bool,
+    pub energy: bool,
     pub targets: Option<Vec<Vec<Target>>>,
     pub modes: Option<Vec<i32>>,
     pub costs: Option<CostChoices>,
@@ -1174,7 +1201,7 @@ pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, 
         costs: how.costs.unwrap_or_default(),
         alt: how.alt,
         extras: pick.iter().map(|x| x[k::id].a()).collect(),
-        during: Some(During { free: how.alt.is_none() && !how.pay, suspended: how.suspended, exile_on_leave: how.exile_on_leave }),
+        during: Some(During { free: how.alt.is_none() && !how.pay, life: how.life, energy: how.energy, suspended: how.suspended, exile_on_leave: how.exile_on_leave }),
         ..d()
     };
     cast(g, &args, ev)

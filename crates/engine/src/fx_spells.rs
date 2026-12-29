@@ -86,7 +86,22 @@ pub fn ask_cast(a: &Act, object: Oid, text: Atom) -> R<Done> {
 }
 pub fn cast_now(a: &mut Act, id: Oid, x: AnsCastFree, how: CastNow) -> R {
     let how = CastNow { targets: activate::said(&x.targets), modes: activate::said(&x.modes), costs: x.costs, ..how };
-    cast_during_resolution(a.g, a.controller, id, how, a.ev)
+    cast_during_resolution(a.g, a.controller, id, how, a.ev)?;
+    let spell = refer(a.g.o(id));
+    if let Some(r) = a.res() {
+        r.cast_spells.push(spell);
+    }
+    Ok(())
+}
+/// "By paying life equal to its mana value", "… an amount of {E} …": what is paid instead of the mana cost, in words; None if it can't be.
+fn paid_with(a: &Act, e: &Node, id: Oid) -> Option<String> {
+    let n = mana_value_of(a.g, a.g.o(id));
+    let you = a.g.p(a.controller);
+    match e[k::pay].a() {
+        k::life => (you.life >= n && (n == 0 || player_rule(a.g, a.controller, k::life_cant_change) == 0)).then(|| format!("by paying {n} life")),
+        k::energy => (you.counters.n(k::energy) >= n).then(|| format!("by paying {n} energy")),
+        _ => Some("without paying its mana cost".into()),
+    }
 }
 /// CR 702.94a.
 pub fn miracle_cast(a: &mut Act) -> R<Done> {
@@ -498,9 +513,56 @@ fn copy_of_card(a: &mut Act, card: Oid) -> Oid {
     zone_list_mut(a.g, o.zone, you).push(id);
     id
 }
+/// CR 702.192a: the first time a spell of that name you control has resolved this game, a copy of it at the beginning of each of your precombat
+/// main phases; and exile it.
+pub fn paradigm(a: &mut Act, _e: &Node) -> R<Done> {
+    let Some(o) = a.src() else { return Ok(Done::Yes) };
+    let you = a.controller;
+    let name = f!("Paradigm: {}", name_of(a.g, o));
+    let (card, face) = (o.card, o.face);
+    if !a.g.zones.command.iter().any(|id| a.g.o(*id).emblem && a.g.o(*id).controller == you && name_of(a.g, a.g.o(*id)) == name) {
+        let none = Vec::<Atom>::new;
+        let text = a!("At the beginning of each of your precombat main phases, you may cast a copy of this spell without paying its mana cost.");
+        let copy = node! { type_: k::cast_copy_of, ofCard: card, face: face };
+        let ability = node! { kind: k::triggered, text: text, trigger: node! { type_: k::phase, step: k::main1, whose: k::you }, effects: vec![copy] };
+        let rule = node! {
+            name: name, manaCost: "", typeLine: "Emblem", supertypes: none(), types: none(), subtypes: none(), oracle: text, colors: none(),
+            keywords: none(), abilities: vec![ability], unparsed: none()
+        };
+        let object = create_emblem(a.g, &rule, you);
+        a.ev.push(EvEmblem { object, controller: you });
+    }
+    Ok(Done::Expand(vec![node! { type_: k::move_, what: node! { ref_: k::self_ }, to: k::exile }]))
+}
 /// CR 707.12.
 pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
+    // CR 702.192a: a copy of the paradigm spell, made in exile.
+    if e.has(k::ofCard) {
+        let id = match a.memo.get(k::copy) {
+            Some(v) => Oid::from(v.a()),
+            None => {
+                let (card, face) = (e[k::ofCard].a(), e[k::face].n_or(0));
+                let id = Oid(a.g.next_id as u32);
+                a.g.next_id += 1;
+                a.g.clock += 1;
+                let copy = GameObject { id, card, owner: you, controller: you, zone: k::exile, face: face as _, timestamp: a.g.clock, spell_copy: true, ..d() };
+                a.g.objects.set(id, Arc::new(copy));
+                note_fleeting(a.g, id);
+                zone_list_mut(a.g, k::exile, you).push(id);
+                a.memo.set(k::copy, id.into());
+                id
+            }
+        };
+        if a.g.get(id).is_none() {
+            return Ok(Done::Yes);
+        }
+        let Some(x) = cast_answer(a) else { return ask_cast(a, id, f!("Cast a copy of {} without paying its mana cost?", name_of(a.g, a.g.o(id)))) };
+        if x.cast {
+            cast_now(a, id, x, d())?;
+        }
+        return Ok(Done::Yes);
+    }
     let mut all = a.objects(&e[k::what]);
     all.retain(|id| castable_card(a.g, a.g.o(*id)));
     let offer = |a: &Act, id: Oid| ask_cast(a, id, f!("Copy {} and cast the copy without paying its mana cost?", name_of(a.g, a.g.o(id))));
@@ -551,23 +613,44 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
 }
 pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
-    let there = |z: Atom| matches!(z, k::exile | k::graveyard | k::hand);
+    let there = |z: Atom| matches!(z, k::exile | k::graveyard | k::hand | k::library | k::command);
+    let how = CastNow { exile_on_leave: e[k::exileOnLeave].t(), life: e[k::pay].is(k::life), energy: e[k::pay].is(k::energy), ..d() };
     if !a.memo.has(k::order) {
         let most = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
-        let mut candidates = a.objects(&e[k::what]);
+        let filter = e[k::filter].opt().map(|_| a.filter(&e[k::filter]));
+        let whole = a.objects(&e[k::what]);
+        let mut candidates = whole.clone();
         candidates.retain(|id| {
             let o = a.g.o(*id);
-            there(o.zone) && Some(*id) != a.source && castable_card(a.g, o) && most.is_none_or(|m| mana_value_of(a.g, o) <= m)
+            there(o.zone)
+                && Some(*id) != a.source
+                && castable_card(a.g, o)
+                && most.is_none_or(|m| mana_value_of(a.g, o) <= m)
+                && filter.as_ref().is_none_or(|f| a.is_such(*id, f))
+                && paid_with(a, e, *id).is_some()
         });
         if candidates.is_empty() {
             return Ok(Done::Yes);
         }
         let count = candidates.len() as i32;
         let max = if e.has(k::amount) { a.amount(&e[k::amount]).min(count) } else { count };
+        if max <= 0 {
+            return Ok(Done::Yes);
+        }
         let total = most.map(|_| a.total_mv(&e[k::totalMV], &candidates));
-        let Some(l) = a.picked() else {
-            let text = a!("Choose the spells to cast without paying their mana costs, in the order you cast them.");
-            return ask(AskChooseObjects { player: you, candidates, min: 0, max, total_mv: total, ordered: true, text, ..d() });
+        // (One card there is nothing to choose about: whether to cast it is asked next.)
+        let only = whole.len() == 1;
+        let l = if only { Some(candidates.clone()) } else { a.picked() };
+        let Some(l) = l else {
+            let what = if max == 1 { "a spell" } else { "the spells" };
+            let order = if max == 1 { "" } else { ", in the order you cast them" };
+            let text = match e[k::pay].a() {
+                k::life => f!("Choose {what} to cast by paying life equal to its mana value{order}."),
+                k::energy => f!("Choose {what} to cast by paying energy equal to its mana value{order}."),
+                _ => f!("Choose {what} to cast without paying {}{order}.", if max == 1 { "its mana cost" } else { "their mana costs" }),
+            };
+            let hidden = whole.iter().any(|id| matches!(a.zone_of(*id), k::library | k::hand));
+            return ask(AskChooseObjects { player: you, candidates, min: 0, max, total_mv: total, ordered: max > 1, text, seen: if hidden { whole } else { vec![] }, ..d() });
         };
         if l.len() as i32 > max || total.as_ref().is_some_and(|t| l.iter().map(|id| t.of.n(*id)).sum::<i32>() > t.max) {
             bail!("Choose up to {max}{}.", total.map_or(String::new(), |t| format!(" with total mana value {} or less", t.max)));
@@ -586,11 +669,12 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
             continue;
         }
         let Some(x) = answer.take() else {
+            let Some(paying) = paid_with(a, e, id) else { continue };
             a.memo.set(k::i, i.into());
-            return ask_cast(a, id, f!("Cast {} without paying its mana cost?", name_of(a.g, a.g.o(id))));
+            return ask_cast(a, id, f!("Cast {} {paying}?", name_of(a.g, a.g.o(id))));
         };
         if x.cast {
-            cast_now(a, id, x, CastNow { exile_on_leave: e[k::exileOnLeave].t(), ..d() })?;
+            cast_now(a, id, x, how.clone())?;
         }
     }
     Ok(Done::Yes)
@@ -654,9 +738,14 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
     let last_turn = match until {
         k::exiled => i32::MAX,
         k::next_turn => last_turn_of(a.g, you, true),
+        k::next_end_step => fx_cards::next_end_step_turn(a.g, you),
         _ => a.g.turn,
     };
     let who = e[k::who].opt();
+    let one_of = e[k::one].t().then(|| f!("{}:{}", a.g.turn, a.g.next_id));
+    if one_of.is_some() {
+        a.g.next_id += 1;
+    }
     for id in a.objects(&e[k::what]) {
         let zone = a.zone_of(id);
         if matches!(zone, k::stack | k::battlefield) || (until == k::exiled && zone != k::exile) || e[k::filter].opt().is_some_and(|f| !a.is_such(id, f)) {
@@ -678,6 +767,9 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
             any_color: e[k::anyColor].t().then(|| if e[k::anyColor].is(k::type_) { k::type_.into() } else { true.into() }),
             exile_on_leave: e[k::exileOnLeave].t(),
             free: e[k::free].t(),
+            life: e[k::life].t(),
+            one_of,
+            until_end_step: until == k::next_end_step,
             ..d()
         });
     }
@@ -796,11 +888,23 @@ pub fn madness_cast(a: &mut Act) -> R<Done> {
 pub fn cast_paid(a: &mut Act, e: &Node) -> R<Done> {
     let otherwise = || Ok(Done::Expand(e[k::else_].to_nodes()));
     let Some(id) = a.objects(&e[k::what]).first().copied().filter(|id| castable_card(a.g, a.g.o(*id))) else { return otherwise() };
-    let Some(x) = cast_answer(a) else { return ask_cast(a, id, f!("Cast {}, paying its costs?", name_of(a.g, a.g.o(id)))) };
+    let object = refer(a.g.o(id));
+    let player = a.controller;
+    // "… and mana of any type can be spent to cast that spell."
+    let turn = a.g.turn;
+    let any = |p: &MayPlay| p.object == object && p.player == player && p.last_turn == turn && p.any_color.is_some();
+    let Some(x) = cast_answer(a) else {
+        if e[k::anyColor].t() && !a.g.may_play.iter().any(any) {
+            a.g.may_play.push(MayPlay { object, player, mode: k::cast, last_turn: turn, any_color: Some(e[k::anyColor].clone()), ..d() });
+        }
+        return ask_cast(a, id, f!("Cast {}, paying its costs?", name_of(a.g, a.g.o(id))));
+    };
     if !x.cast {
+        a.g.may_play.retain(|p| !any(p));
         return otherwise();
     }
     cast_now(a, id, x, CastNow { pay: true, ..d() })?;
+    a.g.may_play.retain(|p| !any(p));
     Ok(if e.has(k::then) { Done::Expand(e[k::then].to_nodes()) } else { Done::Yes })
 }
 /// CR 702.60a.

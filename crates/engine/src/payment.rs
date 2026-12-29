@@ -29,6 +29,7 @@ pub const COST_TYPES: &[&str] = &[
     "exile_self_battlefield",
     "put_counters_self",
     "mill",
+    "unattach_self",
     "return_self",
     "remove_counters",
     "process",
@@ -61,7 +62,7 @@ fn in_hand_or(g: &Game, zone: Atom, player: Pid, source: &GameObject, f: &Val) -
     ids(in_zone(g, zone, player).filter(|o| o.id != source.id && f.as_ref().is_none_or(|f| matches_filter(g, o, f, &Fx::new(player, Some(source)), None))))
 }
 pub fn sacrifice_candidates(g: &Game, player: Pid, c: &Node, source: &GameObject) -> Vec<Oid> {
-    ids(mine(g, player).filter(|o| fits(g, o, &c[k::filter], player, Some(source))))
+    ids(mine(g, player).filter(|o| fits(g, o, &c[k::filter], player, Some(source)) && !has_rule(g, o, k::cant_be_sacrificed)))
 }
 /// CR 702.49a, 509.1h.
 pub fn unblocked_attackers(g: &Game, player: Pid) -> Vec<Oid> {
@@ -518,8 +519,9 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
             continue;
         }
         match c.tag {
-            k::sacrifice_self if !here => bail!("You can’t sacrifice {}.", name()),
+            k::sacrifice_self if !here || has_rule(g, o, k::cant_be_sacrificed) => bail!("You can’t sacrifice {}.", name()),
             // CR 701.43a.
+            k::unattach_self if !here || o.attached_to.is_none() => bail!("{} isn’t attached to anything.", name()),
             k::exert_self if !here => bail!("You can’t exert {}.", name()),
             k::exile_self_battlefield if !here => bail!("You can’t exile {}.", name()),
             k::return_self if !here => bail!("You can’t return {} to its owner's hand.", name()),
@@ -775,6 +777,7 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             }
             k::sacrifice_self => sacrifice(g, id, ev)?,
             // CR 701.43a.
+            k::unattach_self => unattach_now(g, id, ev),
             k::exert_self => {
                 let turn = g.turn;
                 let o = g.om(id);

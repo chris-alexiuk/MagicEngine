@@ -37,6 +37,13 @@ function oneQuality(word: string): ObjectFilter | null {
 
 /** Post-modifiers, peeled off the end of a phrase one at a time. */
 const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boolean][] = [
+  // Descendants' Path: "a creature card that shares a creature type with a creature you control"; Ringsight: "a card that shares a color
+  // with a legendary creature you control" — with any of those.
+  [/ that shares a (creature type|color) with an? ((?!legendary creature type)[^,.]*?(?:creature|permanent|planeswalker|spell)s?(?: you control)?)$/, (f, m, b) => {
+    const key = m[1] === 'color' ? 'sharesColorWithAny' : 'sharesTypeWithAny';
+    const like = parseFilter(m[2]!, b.clone());
+    return Boolean(!f[key] && like && !like.plural && !like.filter.zone && ((f[key] = like.filter), true));
+  }],
   // Obelisk of Undoing: "target permanent you both own and control".
   [/ you both own and control$/, (f) => !f.controller && !f.owner && ((f.controller = 'you'), (f.owner = 'you'), true)],
   // Kassandra, Eagle Bearer: "a creature you control with a legendary Equipment attached to it".
@@ -185,6 +192,14 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // Not Kamiz's "… It connives. Then choose another attacking creature with lesser power" — lesser than that one.
   [/ with lesser power$/, (f, _m, b) => (!b.it || b.it.ref === 'self') && !f.powerBelowSource && ((f.powerBelowSource = true), true)],
   [/ you own$/, (f) => !f.owner && ((f.owner = 'you'), true)],
+  // Gonti, Night Minister: "a spell they don't own" (CR 108.3).
+  [/ they don't own$/, (f) => !f.notOwned && !f.owner && ((f.notOwned = true), true)],
+  // Tecutlan: "a permanent spell using mana produced by ~".
+  [/ using mana produced by ~$/, (f) => !f.manaFrom && ((f.manaFrom = { isSource: true }), true)],
+  // Extraplanar Lens: "a land with the same name as the exiled card".
+  [/ with the same name as the exiled card$/, (f) => !f.sameNameAs && ((f.sameNameAs = { ref: 'exiled_with' }), true)],
+  // Witch-king of Angmar: "a creature … that dealt combat damage to you this turn".
+  [/ that dealt combat damage to you this turn$/, (f) => !f.combatDamagedYou && ((f.combatDamagedYou = true), true)],
   // Agent of Treachery: "permanents you don't own" (CR 108.3: the other players own them).
   [/ you don't own$/, (f) => !f.owner && ((f.owner = 'opponent'), true)],
   // Bedrock Tortoise: "Each creature you control with toughness greater than its power".
@@ -874,6 +889,8 @@ const ABILITY_KINDS: Record<string, ('activated' | 'triggered')[]> = {
   'activated or triggered ability': ['activated', 'triggered'],
   'activated ability': ['activated'],
   'triggered ability': ['triggered'],
+  // Spider-Sense.
+  'instant spell, sorcery spell, or triggered ability': ['triggered'],
 };
 
 /** "target activated ability", "target triggered ability or colorless spell", "up to one target activated or triggered ability". */
@@ -890,7 +907,7 @@ function parseTargeting(text: string, b: Binder): { you?: true; anyPlayer?: true
 
 function parseAbilityTarget(t: string, b: Binder): TargetSpec | null {
   const m =
-    /^(up to one )?target (activated or triggered ability|activated ability|triggered ability|activated ability, triggered ability, or (.+?) spell|triggered ability or (.+?) spell|instant spell, sorcery spell, activated ability, or triggered ability|spell, activated ability, or triggered ability|spell or ability)( you control| you don't control| an opponent controls)?(?: from (?:a|an) (.+?) source)?$/i.exec(
+    /^(up to one )?target (activated or triggered ability|activated ability|triggered ability|activated ability, triggered ability, or (.+?) spell|triggered ability or (.+?) spell|instant spell, sorcery spell, or triggered ability|instant spell, sorcery spell, activated ability, or triggered ability|spell, activated ability, or triggered ability|spell or ability)( you control| you don't control| an opponent controls)?(?: from (?:a|an) (.+?) source)?$/i.exec(
       t,
     );
   if (!m) return null;
@@ -1151,6 +1168,9 @@ function set(b: Binder, r: ParsedRef): ParsedRef {
 
 /** "that creature", "that card": not the source when the text named the source after another object (`Binder.other`). */
 function demonstrative(t: string, b: Binder): Ref | null {
+  // Spark of Creativity: "Choose target creature. Exile the top card of your library. … damage to that creature equal to the exiled
+  // card's mana value" — a card just taken off a library is no creature.
+  if (b.offLibrary && b.it && ['created', 'moved_onto'].includes(b.it.ref) && /^that (?:creature|permanent)\b/i.test(t)) return b.targets.length === 1 && b.targets[0]!.what === 'object' ? { ref: 'target', index: 0 } : null;
   return /^(?:that|those) /i.test(t) && b.it?.ref === 'self' && b.other ? b.other : b.it;
 }
 

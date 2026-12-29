@@ -31,6 +31,11 @@ export function setAsideQuotes(line: string, quotes: string[]): string {
   });
 }
 
+/** The line again with its quoted texts in it. */
+export function putQuotesBack(line: string, quotes: readonly string[]): string {
+  return line.replace(/QUOTED_(\d+)(\.?)/g, (_m, i: string, dot: string) => (dot && /\.['’]?$/.test(quotes[Number(i)]!) ? `"${quotes[Number(i)]}"` : `"${quotes[Number(i)]}"${dot}`));
+}
+
 /** Words inside the quotes that name the card granting the ability rather than the one that has it. */
 const SOURCE_WORDS = /\bthis (?:equipment|aura|vehicle|saga|class|case|room|siege|spell|card|enchantment)\b/i;
 

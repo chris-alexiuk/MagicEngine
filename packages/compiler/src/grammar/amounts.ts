@@ -257,6 +257,12 @@ export function parseForEach(text: string, b: Binder): AmountExpr | null {
   if (t === 'creature it devoured' || t === 'creature ~ devoured') return { kind: 'devoured' };
   // Heliod, the Radiant Dawn: "for each card your opponents have drawn this turn".
   if (t === 'card your opponents have drawn this turn') return { kind: 'drawn_this_turn', who: 'opponents' };
+  // Summon: Yojimbo: "the number of opponents who control a creature with power 4 or greater".
+  const controlling = /^opponent who controls an? (.+)$/.exec(t);
+  if (controlling) {
+    const pf = parseFilter(controlling[1]!, b.clone());
+    if (pf && !pf.plural && !pf.filter.zone && !pf.filter.controller) return { kind: 'players', who: 'opponents', controlsSome: pf.filter };
+  }
   if (t === 'opponent' || t === 'opponent you have') return { kind: 'players', who: 'opponents' };
   // Rampant Frogantua: "for each player who has lost the game".
   if (t === 'player who has lost the game') return { kind: 'players', who: 'each', lostGame: true };

@@ -166,6 +166,9 @@ fn other_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<S
             return Some(format!("{} can’t attack {} or their planeswalkers.", name(), player_name(g, p)));
         }
     }
+    if combat.iter().any(|r| r[k::cantAttackOwner].t()) && at_controller(g, target, o.owner, true) {
+        return Some(format!("{} can’t attack its owner or their planeswalkers.", name()));
+    }
     let defender = defender_of(g, target);
     let controls = |f: &Node| defender.is_some_and(|d| g.board().any(|x| x.controller == d && matches_filter(g, x, f, &Fx::new(d, Some(o)), None)));
     let what = |f: &Node| {
@@ -235,14 +238,21 @@ pub struct Limits {
     pub attack: usize,
     pub block: usize,
     pub attack_player: Vec<(Pid, usize)>,
+    /// "No more than one creature can attack ~ each combat."
+    pub attack_walker: Vec<(Oid, usize)>,
 }
 pub fn combat_limits(g: &Game) -> Limits {
-    let mut out = Limits { attack: usize::MAX, block: usize::MAX, attack_player: vec![] };
+    let mut out = Limits { attack: usize::MAX, block: usize::MAX, attack_player: vec![], attack_walker: vec![] };
     for (o, a) in statics_of(g, k::combat_limit).iter().filter(|(o, _)| o.zone == k::battlefield) {
         let e = a[k::effect].node();
+        if !static_condition_holds(g, e, o) {
+            continue;
+        }
         let n = e[k::amount].n_or(1).max(0) as usize;
         if e[k::what].is(k::block) {
             out.block = out.block.min(n);
+        } else if e[k::self_].t() {
+            out.attack_walker.push((o.id, n));
         } else if !e[k::you].t() {
             out.attack = out.attack.min(n);
         } else {
@@ -254,6 +264,9 @@ pub fn combat_limits(g: &Game) -> Limits {
     }
     out
 }
+fn at_walker(attacks: &[AttackDecl], id: Oid) -> usize {
+    attacks.iter().filter(|a| a.target == AttackTarget::Planeswalker { object: id }).count()
+}
 fn at_player(attacks: &[AttackDecl], p: Pid) -> usize {
     attacks.iter().filter(|a| a.target == AttackTarget::Player { player: p }).count()
 }
@@ -262,9 +275,11 @@ fn free_attacks(g: &Game, o: &GameObject, attacks: &[AttackDecl]) -> Vec<AttackT
     if !can_attack(g, o) {
         return vec![];
     }
-    let limits = combat_limits(g).attack_player;
+    let limits = combat_limits(g);
     let open = |t: &AttackTarget| match t {
-        AttackTarget::Player { player } => limits.iter().find(|x| x.0 == *player).is_none_or(|x| at_player(attacks, *player) < x.1),
+        AttackTarget::Player { player } => limits.attack_player.iter().find(|x| x.0 == *player).is_none_or(|x| at_player(attacks, *player) < x.1),
+        AttackTarget::Planeswalker { object } => limits.attack_walker.iter().find(|x| x.0 == *object).is_none_or(|x| at_walker(attacks, *object) < x.1),
+        #[allow(unreachable_patterns)]
         _ => true,
     };
     let mut out = attack_targets(g);
@@ -356,6 +371,11 @@ fn check_attack(g: &Game, attacks: &[AttackDecl], exert: &[Oid], enlist: &[Enlis
     for (p, n) in limits.attack_player {
         if at_player(attacks, p) > n {
             bail!("No more than {} can attack {} each combat.", creatures(n), player_name(g, p));
+        }
+    }
+    for (id, n) in limits.attack_walker {
+        if at_walker(attacks, id) > n {
+            bail!("No more than {} can attack {} each combat.", creatures(n), name_of(g, g.o(id)));
         }
     }
     if let Some(o) = unmet_attacker(g, attacks) {

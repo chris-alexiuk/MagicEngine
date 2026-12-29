@@ -21,6 +21,8 @@ cast_free
 cast_from_hand
 cast_paid
 chain_copy
+choose_among
+choose_counter
 choose_from_hand
 choose_number
 choose_object
@@ -70,6 +72,7 @@ fateseal
 fight
 fight_distinct
 flip_coin
+for_each
 forage
 gain_control
 gain_life
@@ -116,6 +119,7 @@ next_spell
 ninjutsu
 note_mana
 opponents_may
+paradigm
 phase_out
 phase_out_proliferated
 piles

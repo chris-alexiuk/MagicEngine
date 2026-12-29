@@ -106,13 +106,15 @@ function parseProgramText(text: string, b: Binder): Program | null {
     // CR 702.194b: "Choose one. If this spell was cast using teamwork, choose both instead."
     /^Choose (one|two)\. If ~ (was cast using teamwork), choose (both|any number|three) instead\.$/.exec(head!.trim()) ??
     // Pyrrhic Strike: "Choose one. If this spell's additional cost was paid, choose both instead."
-    /^Choose (one|two)\. If (~'s additional cost was paid), choose (both|any number|three) instead\.$/.exec(head!.trim());
+    /^Choose (one|two)\. If (~'s additional cost was paid), choose (both|any number|three) instead\.$/.exec(head!.trim()) ??
+    // Inscription of Abundance: "Choose one. If this spell was kicked, choose any number instead."
+    /^Choose (one|two)\. If (~ was kicked), choose (both|any number|three) instead\.$/.exec(head!.trim());
   if (bonus) {
     const cond = bonus[2] === 'was cast using teamwork' ? ({ type: 'paid', cost: 'teamwork' } as ConditionNode) : parseCondition(bonus[2]!, b);
     const inner = cond && parseProgram([`Choose ${bonus[1]} —`, ...bullets].join('\n'), b);
     if (!cond || !inner?.modes) return null;
     const max = bonus[3] === 'both' || bonus[3] === 'two' ? 2 : bonus[3] === 'three' ? 3 : inner.modes.options.length;
-    return { ...inner, modes: { ...inner.modes, bonus: { condition: cond, max, ...(/, you may choose /.test(head!) ? {} : { exact: true as const }) } } };
+    return { ...inner, modes: { ...inner.modes, bonus: { condition: cond, max, ...(/, you may choose /.test(head!) || bonus[3] === 'any number' ? {} : { exact: true as const }) } } };
   }
   // CR 706.3: a die roll and its results table ("1—9 | Draw a card.", "20 | …"), all one ability (CR 706.3b).
   const ROW = /^(\d+)(?:—(\d+)|(\+))? \| (.+)$/;
@@ -489,6 +491,8 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
     else if (item === '{Q}') cost.untap = true;
     else if (MANA_RUN.test(item)) mana += item;
     else if (/^[Ss]acrifice ~$/.test(item)) (cost.other ??= []).push({ type: 'sacrifice_self' });
+    // Sunforger: "{R}{W}, Unattach this Equipment" (CR 701.3d).
+    else if (/^[Uu]nattach ~$/.test(item) && /\bEquipment\b/.test(b?.env.typeLine ?? '')) (cost.other ??= []).push({ type: 'unattach_self' });
     // CR 701.43a: Arena of Glory: "{R}, {T}, Exert this land: Add {R}{R}."
     else if (/^[Ee]xert ~$/.test(item)) (cost.other ??= []).push({ type: 'exert_self' });
     else if (/^[Dd]iscard ~$/.test(item)) (cost.other ??= []).push({ type: 'discard_self' });
@@ -852,6 +856,16 @@ export const activatedRule: GrammarRule = {
         if (!pf || pf.filter.zone !== 'stack') return null;
         const { zone: _z, ...filter } = pf.filter;
         effect.spentHaste = { filter, ...(spentHaste[2] ? { eot: true as const } : {}) };
+        mana[2] = '';
+      }
+      // Boseiju, Who Shelters All: "If that mana is spent on an instant or sorcery spell, that spell can't be countered."; Biophagus: "If
+      // this mana is spent to cast a creature spell, that creature enters with an additional +1/+1 counter on it."
+      const rider = mana?.[2] ? /^(?:If|When) (?:any of )?(?:that|this) mana is spent (?:on|to cast) (?:a|an) (.+?) spell, (?:that (?:spell can't be countered)|that creature enters with an additional (\+1\/\+1) counter on it)\.$/.exec(mana[2]) : null;
+      if (mana && effect && rider) {
+        const pf = parseFilter(`${rider[1]} spell`, new Binder(env));
+        if (!pf || pf.filter.zone !== 'stack') return null;
+        const { zone: _z, ...filter } = pf.filter;
+        effect.spentRider = { filter, ...(rider[2] ? { counters: 1 } : { uncounterable: true as const }) };
         mana[2] = '';
       }
       // Opal Palace: "If you spend this mana to cast your commander, it enters with a number of additional +1/+1 counters on it

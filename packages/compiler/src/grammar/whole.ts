@@ -2,7 +2,10 @@ import type { AmountExpr, EffectNode, ObjectFilter, Ref } from '@mtg/schema';
 import { attempt, type Binder } from './binder.js';
 import { parseCount } from './amounts.js';
 import { parseFilter, parseObjectRef, parsePlayerRef } from './nouns.js';
-import { parseEffectText } from './effects.js';
+import { parseEffectText, splitSentences } from './effects.js';
+import { bindX } from './amounts.js';
+import { readSets } from './sets.js';
+import { ODD } from './odd.js';
 import { parseAmount } from './words.js';
 
 /**
@@ -11,21 +14,21 @@ import { parseAmount } from './words.js';
  * and what it says of the one before; a text here is read whole, its parts by the same readers as everywhere, and made of
  * the same effects.
  */
-type Reader = [RegExp, (m: RegExpExecArray, b: Binder) => EffectNode[] | null];
+export type Reader = [RegExp, (m: RegExpExecArray, b: Binder) => EffectNode[] | null];
 
-const YOU: Ref = { ref: 'you' };
-const MOVED: Ref = { ref: 'moved_onto' };
-const CREATED: Ref = { ref: 'created' };
-const CHOSEN: Ref = { ref: 'chosen_object' };
-const cap = (s: string) => s.replace(/^[a-z]/, (c) => c.toUpperCase());
-const manaValue = (of: Ref): AmountExpr => ({ kind: 'stat', stat: 'mana_value', of });
-const move = (what: Ref, to: string, more: object = {}): EffectNode => ({ type: 'move', what, to, ...more });
+export const YOU: Ref = { ref: 'you' };
+export const MOVED: Ref = { ref: 'moved_onto' };
+export const CREATED: Ref = { ref: 'created' };
+export const CHOSEN: Ref = { ref: 'chosen_object' };
+export const cap = (s: string) => s.replace(/^[a-z]/, (c) => c.toUpperCase());
+export const manaValue = (of: Ref): AmountExpr => ({ kind: 'stat', stat: 'mana_value', of });
+export const move = (what: Ref, to: string, more: object = {}): EffectNode => ({ type: 'move', what, to, ...more });
 
 /** The text before or after, read as effects (none: nothing). */
-const effectsOf = (text: string | undefined, b: Binder): EffectNode[] | null => (text?.trim() ? parseEffectText(cap(text.trim()), b) : []);
+export const effectsOf = (text: string | undefined, b: Binder): EffectNode[] | null => (text?.trim() ? parseEffectText(cap(text.trim()), b) : []);
 
 /** "a noncreature artifact card", "instant and sorcery cards": what the cards are like, wherever they are. */
-function cards(words: string, b: Binder): ObjectFilter | null {
+export function cards(words: string, b: Binder): ObjectFilter | null {
   const pf = parseFilter(`${words.replace(/\b(\w+) and (\w+) (cards|spells)$/, '$1 or $2 cards').replace(/ spells$/, ' cards')} in your graveyard`, b);
   if (!pf || pf.filter.controller) return null;
   const { zone: _z, owner: _o, ...filter } = pf.filter;
@@ -608,9 +611,106 @@ function leftInExile(text: string | undefined, b: Binder): EffectNode[] | null {
   return [{ type: 'delayed', step: 'end', effects: [move(MOVED, 'graveyard'), ...tokens] }, ...after];
 }
 
+/**
+ * A text of several sentences, some of which only `readWhole` can read: put together from its parts, each read by it or by
+ * the sentence loop (`plain`), in order. What a part says of the cards it exiled, looked at or milled is known to the next
+ * (`Binder.cards`); "it" is known across a part read whole only if that part says what it is.
+ */
+export function readInParts(text: string, b: Binder, plain: (text: string, b: Binder) => EffectNode[] | null): EffectNode[] | null {
+  const said = splitSentences(text);
+  if (!said || said.length < 2 || said.length > 12) return null;
+  const span = (i: number, j: number) => cap(`${said.slice(i, j).join('. ')}.`);
+  const known = new Map<string, boolean>();
+  const whole = (i: number, j: number) => {
+    const t = span(i, j);
+    const k = known.get(t) ?? wholeKnows(t);
+    known.set(t, k);
+    return k;
+  };
+  if (!said.some((_, i) => said.some((_, j) => j >= i && (i > 0 || j < said.length - 1) && whole(i, j + 1)))) return null;
+  // `some`: one of the parts so far is one that only a reader here knows (or the sentences would have been read as they are).
+  const from = (i: number, afterPlain: boolean, some: boolean, b: Binder): EffectNode[] | null => {
+    if (i === said.length) return some ? [] : null;
+    for (let j = said.length; j > i; j--) {
+      if (i === 0 && j === said.length) continue;
+      if (whole(i, j)) {
+        const c = b.clone();
+        const read = readSet(span(i, j), c) ?? readWhole(span(i, j), c);
+        if (read) {
+          if (c.it === b.it) c.it = null;
+          if (c.player === b.player && c.player?.ref !== 'trigger_player') c.player = null;
+          c.other = null;
+          noteCards(read, c);
+          const rest = from(j, false, true, c);
+          if (rest) {
+            b.adopt(c);
+            return [...read, ...rest];
+          }
+        }
+      }
+      if (afterPlain) continue;
+      const c = b.clone();
+      const read = plain(cap(i ? span(i, j).replace(/^Then,? /, '') : span(i, j)), c);
+      if (!read) continue;
+      noteCards(read, c);
+      const rest = from(j, true, some, c);
+      if (rest) {
+        b.adopt(c);
+        return [...read, ...rest];
+      }
+    }
+    return null;
+  };
+  const out = attempt(b, (b) => from(0, false, false, b));
+  // "Exile the top card of your library face down. You may look at and play that card this turn." (CR 406.3a)
+  for (const [i, e] of (out ?? []).entries()) {
+    if (!e.lookAt || e.type !== 'grant_play') continue;
+    delete e.lookAt;
+    const hid = out!.slice(0, i).findLast((x) => x.type === 'exile_top' && x.faceDown);
+    if (!hid) return null;
+    hid.lookAt = true;
+  }
+  return out && b.whereX && !b.xAllowed ? bindX(out, b.whereX) : out;
+}
+
+/** What "them", "those cards" and "that card" are after these effects. */
+export function noteCards(effects: EffectNode[], b: Binder): void {
+  b.offLibrary = ['exile_top', 'exile_until', 'mill', 'look_at_top'].includes(effects.at(-1)?.type ?? '');
+  b.offered = ['cast_among_free', 'play_free', 'cast_free'].includes(effects.at(-1)?.type ?? '');
+  for (const e of [...effects].reverse()) {
+    if (e.type === 'exile_top' || (e.type === 'move' && e.to === 'exile')) {
+      b.cards = MOVED;
+      b.card = MOVED;
+    } else if (e.type === 'exile_until') {
+      b.cards = e.reveal ? { ref: 'looked_at' } : MOVED;
+      b.card = CREATED;
+    } else if (e.type === 'mill') b.cards = b.card = { ref: 'milled_this_way' };
+    else if (e.type === 'look_at_top') b.cards = b.card = { ref: 'looked_at' };
+    else if (e.type === 'look_at_hand' && !e.random) {
+      b.cards = { ref: 'all', filter: { zone: 'hand', ownedBy: e.who as Ref } };
+      b.card = null;
+    } else if (e.type === 'search' && e.to === 'exile') b.cards = b.card = CREATED;
+    else if (e.type === 'choose_among') b.card = ['exile', 'battlefield'].includes(String((e.then as EffectNode[] | undefined)?.at(-1)?.to)) ? MOVED : CREATED;
+    else if (e.type === 'choose_object') b.card = CHOSEN;
+    else continue;
+    return;
+  }
+}
+
+const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || readSets.some(([re]) => re.test(t)) || ODD.some(([re]) => re.test(t));
+
 export function readWhole(text: string, b: Binder): EffectNode[] | null {
+  return readBy(READERS, text, b);
+}
+
+/** One sentence about cards the text has set apart (sets.ts). */
+export function readSet(text: string, b: Binder): EffectNode[] | null {
+  return readBy(readSets, text, b) ?? readBy(ODD, text, b);
+}
+
+function readBy(readers: readonly Reader[], text: string, b: Binder): EffectNode[] | null {
   const t = cap(text.trim());
-  for (const [re, read] of READERS) {
+  for (const [re, read] of readers) {
     const m = re.exec(t);
     const effects = m && attempt(b, (b) => read(m, b));
     if (effects) return effects;

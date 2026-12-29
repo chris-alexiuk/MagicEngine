@@ -118,9 +118,16 @@ fn fight_pair(a: &mut Act, x: Option<Oid>, y: Option<Oid>) -> R {
     let size = |id: Oid| power(a.g, a.g.o(id)).max(0);
     // CR 701.14c, 701.14d.
     for (from, to, n) in [(x, y, size(x)), (y, x, size(y))] {
-        let dealt = crate::deal_damage(a.g, from, DamageRecipient::Permanent { object: to }, n, false, a.ev, false)?;
         let source = a.g.o(from).clone();
+        let before = damage_before_excess(a.g, &source, a.g.o(to));
+        let dealt = crate::deal_damage(a.g, from, DamageRecipient::Permanent { object: to }, n, false, a.ev, false)?;
         lifelink(a, &source, dealt);
+        // CR 120.10: what the text asks about is the creature fought.
+        if to == y && dealt > before {
+            if let Some(r) = a.res() {
+                r.excess = Some(r.excess.or0() + dealt - before);
+            }
+        }
     }
     Ok(())
 }
@@ -257,8 +264,35 @@ pub fn remove_from_combat(a: &mut Act, e: &Node) -> R<Done> {
 // --- counters (CR 122) ----------------------------------------------------------------------------------------------------
 
 /// CR 122.6, 122.1a.
+/// "Choose a counter on target permanent or player": which kind; None: there is none.
+pub fn choose_counter(a: &mut Act, e: &Node) -> R<Done> {
+    let mut kinds: Vec<Atom> = a.objects(&e[k::on]).iter().flat_map(|id| kinds_on(a, *id)).collect();
+    for p in a.players(&e[k::on]) {
+        let ps = a.g.p(p);
+        kinds.extend(ps.counters.iter().filter(|(_, n)| **n > 0).map(|(c, _)| c));
+        if ps.poison > 0 {
+            kinds.push(k::poison);
+        }
+    }
+    let kinds = uniq(kinds);
+    let kind = match (&kinds[..], a.said()) {
+        ([], _) => None,
+        ([one], _) => Some(*one),
+        (l, Some(x)) if l.contains(&x) => Some(x),
+        (_, Some(_)) => bail!("Choose one of those counters."),
+        _ => return a.ask_option(a.controller, kinds, "Choose a kind of counter."),
+    };
+    if let Some(r) = a.res() {
+        r.counter_kind = kind;
+    }
+    Ok(Done::Yes)
+}
+/// The kind of counter meant: "of that kind" is the one chosen; None: none was.
+pub fn counter_meant(a: &Act, e: &Node) -> Option<Atom> {
+    if e[k::counter].is(k::chosen) { a.cx().resolution.and_then(|r| r.counter_kind) } else { Some(e[k::counter].a()) }
+}
 pub fn add_counters(a: &mut Act, e: &Node) -> R<Done> {
-    let counter = e[k::counter].a();
+    let Some(counter) = counter_meant(a, e) else { return Ok(Done::Yes) };
     if e[k::divided].t() {
         // CR 601.2d.
         for (t, n) in divided(a, e[k::what][k::index].n()) {
@@ -748,13 +782,12 @@ pub fn attach(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 702.151a.
 pub fn unattach(a: &mut Act, e: &Node) -> R<Done> {
     for id in a.here(&e[k::what]) {
-        let Some(from) = a.g.o(id).attached_to else { continue };
-        a.ev.push(EvUnattached { object: id, from: from.id, from_zcc: from.zcc });
-        a.g.clock += 1;
-        let timestamp = a.g.clock;
-        let o = a.g.om(id);
-        o.attached_to = None;
-        o.timestamp = timestamp;
+        // "Unattach an Equipment from a creature …, tap that creature."
+        let from = a.g.o(id).attached_to;
+        if let Some(r) = a.res() {
+            r.was_attached = from;
+        }
+        unattach_now(a.g, id, a.ev);
     }
     Ok(Done::Yes)
 }
@@ -989,6 +1022,25 @@ pub fn move_counters(a: &mut Act, e: &Node) -> R<Done> {
     let mut to = a.here(&e[k::to]);
     to.retain(|id| *id != from);
     let mut counter = e[k::counter].a();
+    // "Move any number of counters from … onto …": one after another, until the player has moved enough.
+    if e[k::amount].is(k::any) {
+        let Some(to) = to.first().copied() else { return Ok(Done::Yes) };
+        loop {
+            let kinds = kinds_on(a, from);
+            if kinds.is_empty() {
+                return Ok(Done::Yes);
+            }
+            match a.said() {
+                None => return a.ask_option(a.controller, kinds.into_iter().chain([k::done]).collect::<Vec<_>>(), "Move which counter? (Or done.)"),
+                Some(k::done) => return Ok(Done::Yes),
+                Some(c) if kinds.contains(&c) => {
+                    take(a, from, c, 1);
+                    a.add_counters(to, c, 1);
+                }
+                Some(_) => bail!("Choose a kind of counter it has."),
+            }
+        }
+    }
     if counter == k::all {
         let Some(to) = to.first().copied() else { return Ok(Done::Yes) };
         for counter in kinds_on(a, from) {
@@ -1044,7 +1096,7 @@ fn note_removed(a: &mut Act, n: i32) {
 }
 pub fn remove_counters(a: &mut Act, e: &Node) -> R<Done> {
     if e.has(k::counter) {
-        let counter = e[k::counter].a();
+        let Some(counter) = counter_meant(a, e) else { return Ok(Done::Yes) };
         for id in a.objects(&e[k::what]) {
             let have = a.g.o(id).counters.n(counter);
             // CR 702.32a.
@@ -1644,7 +1696,7 @@ pub fn sacrifice_choice(a: &mut Act, e: &Node) -> R<Done> {
     let mut couldnt = a.memo.get(k::couldnt).map_or(vec![], Val::to_atoms);
     let candidates_of = |a: &Act, p: Pid| -> Vec<Oid> {
         let fx = Fx { controller: p, ..a.cx().fx() };
-        let all = a.g.board().filter(|o| o.controller == p && matches_filter(a.g, o, &filter, &fx, None));
+        let all = a.g.board().filter(|o| o.controller == p && matches_filter(a.g, o, &filter, &fx, None) && !has_rule(a.g, o, k::cant_be_sacrificed));
         if !e.has(k::greatest) {
             return all.map(|o| o.id).collect();
         }

@@ -1329,6 +1329,9 @@ export interface Characteristics {
  * the attacks made are asked of the turn's history instead: history.ts.)
  */
 export interface TurnLog {
+  /** How many upkeep and end steps this turn has had: "if it's the first end step of the turn" (some turns have more). */
+  upkeepSteps?: number;
+  endSteps?: number;
   /** Combat phases begun this turn (Genji Glove: "if it's the first combat phase of the turn"). */
   combatPhases?: number;
   /** Valiant Rescuer: the cycling abilities activated this turn, in order (who, which card, the stack entry). */

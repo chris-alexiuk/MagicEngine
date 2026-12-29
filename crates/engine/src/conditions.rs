@@ -83,6 +83,8 @@ pub const CONDITION_TYPES: &[&str] = &[
     "most_common_color",
     "controlled_at_cast",
     "kicked_with",
+    "cast_this_way",
+    "first_step",
 ];
 
 /// Is the number as the condition wants it: at least `min`, at most `max`, `op` `n`?
@@ -160,6 +162,7 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         // CR 701.30d.
         k::won_clash => yes(res.is_some_and(|r| r.clash_won == Some(true))),
         // CR 705.2.
+        k::cast_this_way => yes(res.is_some_and(|r| r.cast_spells.iter().any(|s| c[k::filter].none() || g.at(*s).is_some_and(|o| matches_filter(g, o, f, &fx.anywhere(), None))))),
         k::won_flip => res.is_some_and(|r| r.flip_won == Some(!not)),
         // CR 602.5b.
         k::before_attackers => {
@@ -403,6 +406,7 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         k::or => c[k::any].nodes().any(|x| eval_condition(x, cx)),
         k::and => c[k::all].nodes().all(|x| eval_condition(x, cx)),
         k::not => !eval_condition(c[k::cond].node(), cx),
+        k::first_step => (if c[k::step].is(k::end) { g.turn_log.end_steps } else { g.turn_log.upkeep_steps }).or0() <= 1,
         k::first_combat => g.turn_log.combat_phases.or0() <= 1,
         k::controlled_at_cast => how_cast(cx, None).is_some_and(|h| c[k::subtypes].atoms().any(|t| h.controlled_at_cast.contains(&t))),
         k::most_common_color => {

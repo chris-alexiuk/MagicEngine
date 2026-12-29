@@ -347,6 +347,17 @@ impl Ask<'_> {
             k::castFromZone => !v.t() || (o.zone == k::stack && o.cast.as_ref().is_some_and(|x| v.is(x.from))),
             k::notCastFromHand => !v.t() || !o.cast.as_ref().is_some_and(|x| x.from == k::hand),
             k::ownerPlayer => v.is(o.owner),
+            // "a creature … that dealt combat damage to you this turn".
+            k::combatDamagedYou => !v.t() || combat_hits(g, false, &[]).iter().any(|(p, was)| *p == controller && was.id == o.id && was.zcc == Some(o.zcc)),
+            // "Equipment attached to a creature you control".
+            k::host => v.none() || o.attached_to.and_then(|h| self.g.get(h.id)).is_some_and(|h| matches_filter(self.g, h, v.node(), self.cx, None)),
+            // CR 108.3: "a spell they don't own".
+            k::notOwned => !v.t() || o.owner != o.controller,
+            // "mana from a Treasure was spent to cast it", "using mana produced by ~", "three or more mana from creatures".
+            k::manaFrom => v.none() || o.cast.as_ref().is_some_and(|x| mana_spent_from(x, v.node(), src) >= v[k::min].n_or(1)),
+            // "that shares a creature type with a creature you control", "… a color with a legendary creature you control".
+            k::sharesTypeWithAny => v.none() || self.like_any(v.node(), |x, y| creature_types_of(x).iter().any(|t| creature_types_of(y).contains(t))),
+            k::sharesColorWithAny => v.none() || self.like_any(v.node(), |x, y| x.colors.iter().any(|t| y.colors.has(*t))),
             // CR 715.
             k::hasAdventure => !v.t() || g.card(o.card).is_some_and(|d| d.layout == k::adventure),
             // CR 108.4a: a card off the battlefield has no controller: its owner is meant.
@@ -416,7 +427,7 @@ impl Ask<'_> {
                         },
                     )
             }
-            k::firstCastThisTurn => v.none() || self.first_cast(v[k::fromZone].word()),
+            k::firstCastThisTurn => v.none() || self.first_cast(v.node()),
             k::combatWithSource => v.none() || self.combat_with_source(v.a()),
             k::statIsChosenNumber => {
                 !v.t() || chosen_for(g, src).and_then(|x| x.number).is_some_and(|n| self.mv() == n || (c.types.has(k::Creature) && (c.power == n || c.toughness == n)))
@@ -501,7 +512,12 @@ impl Ask<'_> {
             k::sharesCreatureTypeWith => v.none() || f.has(k::sharesCreatureTypes) || (v.node().tag == k::self_ && source(&|s| shares_creature_type(c, chars(g, s)))),
             k::sharesCreatureTypes => v.none() || any(&c.subtypes) || creature_types_of(c).iter().any(|t| v.lists(*t)),
             k::sameName => v.none() || v.is(name_of(g, o)),
-            k::sameNameAs => v.none() || f.has(k::sameName),
+            // (What the source exiled is known wherever it's asked: a trigger, a rule about casting, a count.)
+            k::sameNameAs => {
+                v.none()
+                    || f.has(k::sameName)
+                    || v.node().tag == k::exiled_with && src.is_some_and(|s| ref_objects(&Cx::of(g, s), v.node()).iter().any(|x| name_of(g, x) == name_of(g, o)))
+            }
             k::radianceOf => {
                 let r = &f[k::radiance];
                 v.none() || (r.some() && (Oid::from(r[k::id].a()) == o.id || c.colors.iter().any(|x| r[k::colors].lists(*x))))
@@ -560,14 +576,25 @@ impl Ask<'_> {
         }
         true
     }
-    fn first_cast(&self, from: Option<Atom>) -> bool {
+    fn like_any(&self, f: &Node, alike: impl Fn(&Chars, &Chars) -> bool) -> bool {
+        let cx = Fx { any_zone: false, last_controller: None, look_back: false, mv: None, ..*self.cx };
+        self.g.board().any(|x| x.id != self.o.id && matches_filter(self.g, x, f, &cx, None) && alike(self.c, chars(self.g, x)))
+    }
+    fn first_cast(&self, how: &Node) -> bool {
+        let from = how[k::fromZone].word();
         let Ask { g, o, .. } = *self;
         let Some(cast) = o.cast.as_ref().filter(|x| o.zone == k::stack && !x.copy) else { return false };
         if from.is_some_and(|z| cast.from != z) {
             return false;
         }
+        // "The first spell you cast each turn that mana from a Treasure was spent to cast."
+        let paid = |x: &CastInfo| how[k::manaFrom].opt().is_none_or(|f| mana_spent_from(x, f, None) > 0);
+        if !paid(cast) {
+            return false;
+        }
+        let paid_so = |s: &CastSpell| how[k::manaFrom].none() || s.spell.and_then(|w| w.object.as_ref()?.cast.as_ref()).is_some_and(&paid);
         let all = casts(g, false, &[]);
-        let first = all.iter().find(|s| s.player == cast.by && from.is_none_or(|z| s.from == Some(z)));
+        let first = all.iter().find(|s| s.player == cast.by && from.is_none_or(|z| s.from == Some(z)) && paid_so(s));
         first.is_none_or(|s| s.id == o.id && s.zcc.is_none_or(|z| z == o.zcc))
     }
     /// CR 509.1g: "blocking or blocked by" the source, or what it is attached to.
@@ -598,6 +625,16 @@ impl Ask<'_> {
         }
         (!lost_abilities(g).contains(&o.id) && face_of(g, o).abilities.iter().any(|a| is(a) && gate_open(g, o, a))) || keyword_abilities(&c.keywords).any(is)
     }
+}
+
+/// How much of the mana spent on a spell was made by such a thing: of these types, or by the source itself.
+pub fn mana_spent_from(cast: &CastInfo, f: &Node, src: Option<&GameObject>) -> i32 {
+    let fits = |m: &&ManaMaker| {
+        (f[k::types].none() || f[k::types].atoms().any(|t| m.types.contains(&t)))
+            && (f[k::subtypes].none() || f[k::subtypes].atoms().any(|t| m.subtypes.contains(&t)))
+            && (!f[k::isSource].t() || src.is_some_and(|s| s.id == m.id))
+    };
+    cast.mana_from.iter().filter(fits).count() as i32
 }
 
 // --- "targets …" and "damage …" -----------------------------------------------------------------------------------

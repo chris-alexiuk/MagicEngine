@@ -11,7 +11,9 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
     let options = e[k::options].to_atoms();
     let mut next = a.memo.get(k::next).map_or(0, Val::n);
     if !a.memo.has(k::ballots) {
-        let live = live_players(a.g);
+        // "Each opponent chooses …" is the same thing, but no vote.
+        let said_by = e[k::who].opt().map(|_| a.players(&e[k::who]));
+        let live = said_by.clone().unwrap_or_else(|| live_players(a.g));
         let mut ballots = Vec::new();
         let mut p = you;
         for _ in 0..a.g.order.len() {
@@ -19,6 +21,10 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
                 let ballot = |optional: bool| node! { player: p, optional: optional };
                 // CR 701.38d.
                 ballots.push(ballot(false));
+                if said_by.is_some() {
+                    p = next_player(a.g, p);
+                    continue;
+                }
                 ballots.extend((0..player_rule(a.g, p, k::extra_vote)).map(|_| ballot(false)));
                 ballots.extend((0..player_rule(a.g, p, k::may_extra_vote)).map(|_| ballot(true)));
             }
@@ -39,6 +45,7 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
         if let Some(r) = a.res() {
             r.votes = votes;
             r.voted = vec![];
+            r.said = d();
         }
     }
     let ballots = a.memo[k::ballots].to_nodes();
@@ -71,6 +78,7 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
             if let Some(c) = vote {
                 if let Some(r) = a.res() {
                     r.votes.add(c, 1);
+                    r.said.at(b[k::player].a()).push(c);
                 }
                 let object = among.map(|_| Oid::from(c));
                 let choice = object.map_or(c, |id| name_of(a.g, a.g.o(id)));
@@ -89,7 +97,7 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
         if among.is_some() {
             return ask(AskChooseObjects { player, candidates, min: !optional as i32, max: 1, text: f!("Vote for one{extra}."), ..d() });
         }
-        let text = f!("Vote for {}{extra}.", options.iter().map(|o| o.s()).collect::<Vec<_>>().join(" or "));
+        let text = f!("{} {}{extra}.", if e.has(k::who) { "Choose" } else { "Vote for" }, options.iter().map(|o| o.s()).collect::<Vec<_>>().join(" or "));
         return a.ask_option(player, options.into_iter().chain(optional.then_some(none)).collect(), text);
     }
     for x in hidden {
@@ -200,6 +208,12 @@ pub fn prohibit_casting(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 pub fn repeat(a: &mut Act, e: &Node) -> R<Done> {
+    // "… If an Insect card was milled this way, [then] and repeat this process."
+    if e.has(k::while_) {
+        let again = e[k::then].to_nodes().into_iter().chain([e.clone()]).collect::<Vec<_>>();
+        let more = node! { type_: k::if_, cond: e[k::while_].clone(), effects: again };
+        return Ok(Done::Expand(e[k::effects].to_nodes().into_iter().chain([more]).collect()));
+    }
     let n = a.amount(&e[k::times]).max(0) as usize;
     Ok(if n > 0 { Done::Expand((0..n).flat_map(|_| e[k::effects].to_nodes()).collect()) } else { Done::Yes })
 }
@@ -586,7 +600,8 @@ pub fn get_counters(a: &mut Act, e: &Node) -> R<Done> {
     let n = a.amount(&e[k::amount]);
     let you = a.controller;
     for p in a.players(&e[k::who]) {
-        put_player_counters(a.g, you, p, e[k::counter].a(), n, a.ev);
+        let Some(counter) = fx_board::counter_meant(a, e) else { continue };
+        put_player_counters(a.g, you, p, counter, n, a.ev);
     }
     Ok(Done::Yes)
 }
@@ -642,7 +657,7 @@ pub fn become_monarch(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 500.8.
 pub fn extra_combat(a: &mut Act, e: &Node) -> R<Done> {
     let begin = e.has(k::begin).then(|| ExtraPhaseBegin { effects: e[k::begin].to_nodes(), controller: a.controller, source: a.me(), source_name: a.source_name() });
-    a.g.extra_phases.push(ExtraPhase { main: e[k::main].t(), begin });
+    a.g.extra_phases.push(ExtraPhase { phase: e[k::phase].word(), main: e[k::main].t(), begin });
     Ok(Done::Yes)
 }
 /// CR 702.174.
@@ -1038,6 +1053,10 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
     if let Some(l) = how {
         let stands = Stands { until: l.until, until_turn_of: l.until_turn_of, through_turn: l.through_turn };
         a.g.om(object).stands = Some(stands);
+        // "… to that player or a permanent that player controls": the rule's "chosen player".
+        if e.has(k::who) {
+            a.g.om(object).chosen = Some(Chosen { player: a.players(&e[k::who]).first().copied(), ..d() });
+        }
     }
     a.ev.push(EvEmblem { object, controller: you });
     Ok(Done::Yes)
@@ -1254,4 +1273,96 @@ pub fn may(a: &mut Act, e: &Node) -> R<Done> {
 pub fn if_(a: &mut Act, e: &Node) -> R<Done> {
     // CR 608.2c.
     Ok(Done::Expand(if a.holds(e[k::cond].node()) { e[k::effects].to_nodes() } else { e[k::else_].to_nodes() }))
+}
+/// "Choose … from among them": cards or permanents, and what is done with those chosen (`created`).
+pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
+    let chooser = if e.has(k::chooser) { a.players(&e[k::chooser]).first().copied() } else { Some(a.controller) };
+    let Some(player) = chooser.filter(|p| !a.g.players.get(*p).is_some_and(|x| x.lost)) else { return Ok(Done::Yes) };
+    let whole = a.objects(&e[k::from]);
+    // "You" in what is asked for is whoever chooses.
+    let filter = e[k::filter].opt().map(|_| a.filter(&e[k::filter]));
+    let each: Vec<Node> = e[k::each].nodes().map(|f| a.filter(&f.v())).collect();
+    let fx = Fx { controller: player, any_zone: true, ..a.cx().fx() };
+    let such = |g: &Game, id: Oid, f: &Node| matches_filter(g, g.o(id), f, &fx, None);
+    let mut candidates = whole.clone();
+    candidates.retain(|id| filter.as_ref().is_none_or(|f| such(a.g, *id, f)) && (each.is_empty() || each.iter().any(|f| such(a.g, *id, f))));
+    let count = candidates.len() as i32;
+    let all = if each.is_empty() { count } else { count.min(each.len() as i32) };
+    let max = if e.has(k::amount) { a.amount(&e[k::amount]).clamp(0, all) } else { all };
+    let min = if e[k::optional].t() || !e.has(k::amount) || !each.is_empty() { 0 } else { max };
+    let kinds: Map<Oid, Vec<i32>> =
+        if each.is_empty() { d() } else { candidates.iter().map(|id| (*id, (0..each.len()).filter(|i| such(a.g, *id, &each[*i])).map(|i| i as i32).collect())).collect() };
+    let by_power = |a: &Act, l: &[Oid]| TotalMv { max: a.amount(&e[k::totalPower]), of: l.iter().map(|id| (*id, power(a.g, a.g.o(*id)))).collect() };
+    let limit = if e.has(k::totalPower) { Some(by_power(a, &candidates)) } else { e.has(k::totalMV).then(|| a.total_mv(&e[k::totalMV], &candidates)) };
+    let within = limit.as_ref().map(|t| f!(" with total {} {} or less", if e.has(k::totalPower) { "power" } else { "mana value" }, t.max));
+    let mut chosen = if max == 0 {
+        vec![]
+    } else if e[k::random].t() {
+        shuffle(a.g, &mut candidates);
+        candidates.truncate(max as usize);
+        candidates
+    } else if min == count && each.is_empty() {
+        candidates
+    } else {
+        let Some(l) = a.picked() else {
+            let hidden = whole.iter().any(|id| matches!(a.zone_of(*id), k::library | k::hand));
+            let many = if min == max {
+                format!("{min}")
+            } else if min == 0 && max == count {
+                "any number".into()
+            } else {
+                format!("up to {max}")
+            };
+            let text = e[k::text].word().unwrap_or_else(|| if max == 1 { a!("Choose one.") } else { f!("Choose {many}{}.", within.unwrap_or_default()) });
+            return ask(AskChooseObjects {
+                player,
+                candidates,
+                min,
+                max,
+                text,
+                source_name: Some(a.source_name()),
+                seen: if hidden { whole } else { vec![] },
+                kinds,
+                total_mv: limit,
+                distinct_names: e[k::distinctNames].t(),
+                ..d()
+            });
+        };
+        if (l.len() as i32) < min || l.len() as i32 > max || !all_of(&l, &candidates) {
+            bail!("Choose among those.");
+        }
+        if !each.is_empty() && !each_assignable(&|id, i| kinds.get(id).is_some_and(|l| l.contains(&(i as i32))), each.len(), &l, &mut vec![]) {
+            bail!("Choose at most one of each kind.");
+        }
+        if limit.as_ref().is_some_and(|t| l.iter().map(|id| t.of.n(*id)).sum::<i32>() > t.max) {
+            bail!("Choose some{}.", within.unwrap_or_default());
+        }
+        if e[k::distinctNames].t() && uniq(l.iter().map(|id| name_of(a.g, a.g.o(*id)))).len() != l.len() {
+            bail!("Choose cards with different names.");
+        }
+        l
+    };
+    if e[k::reveal].t() && !chosen.is_empty() {
+        a.ev.push(EvRevealed { player, objects: chosen.clone(), ..d() });
+    }
+    chosen.retain(|id| a.g.get(*id).is_some());
+    let refs = a.refs(&chosen);
+    let none = refs.is_empty();
+    if let Some(r) = a.res() {
+        r.chosen_object = if let [one] = refs[..] { Some(one) } else { None };
+        if e[k::mark].t() {
+            r.picked.extend(refs.iter().copied());
+        }
+        r.created = refs;
+        // What is done with those chosen says what "the exiled card" is from here on: nothing, if none was.
+        if e.has(k::then) {
+            r.moved_onto = vec![];
+        }
+    }
+    Ok(Done::Expand(e[if none { k::else_ } else { k::then }].to_nodes()))
+}
+/// "For each opponent, …": the same effects for each of them in turn, who is "that player" in it; you remain "you".
+pub fn for_each(a: &mut Act, e: &Node) -> R<Done> {
+    let players = a.players(&e[k::players]);
+    Ok(Done::Expand(players.into_iter().flat_map(|p| e[k::effects].nodes().map(move |x| x.with(k::eachPlayer, p))).collect()))
 }

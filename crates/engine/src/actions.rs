@@ -366,6 +366,7 @@ fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) ->
     }
     g.pm(player).lands_played_this_turn += 1;
     g.turn_log.graveyard_casts.extend(key);
+    one_was_played(g, player, id);
     // CR 116.2a.
     move_object(g, id, k::battlefield, ev, MoveOptions { controller: Some(player), face: Some(index), ..d() })?;
     ev.push(EvLandPlayed { player, object: id, from: Some(from) });

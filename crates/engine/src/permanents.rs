@@ -136,7 +136,7 @@ pub fn remove_from_combat(g: &mut Game, id: Oid) {
 /// CR 701.21a, 702.110b.
 pub fn sacrifice(g: &mut Game, id: Oid, player: Pid, ev: &mut Events, exploited_by: Option<Oid>) -> R<bool> {
     let o = g.o(id);
-    if o.zone != k::battlefield || o.controller != player {
+    if o.zone != k::battlefield || o.controller != player || has_rule(g, o, k::cant_be_sacrificed) {
         return Ok(false);
     }
     ev.push(EvSacrificed { object: id, player, exploited_by });
@@ -148,10 +148,21 @@ pub fn sacrifice_together(g: &mut Game, those: &[(Oid, Pid)], exploited_by: Opti
     let moves = those
         .iter()
         .copied()
-        .filter(|(id, p)| g.get(*id).is_some_and(|o| o.zone == k::battlefield && o.controller == *p))
+        .filter(|(id, p)| g.get(*id).is_some_and(|o| o.zone == k::battlefield && o.controller == *p && !has_rule(g, o, k::cant_be_sacrificed)))
         .map(|(id, player)| PlannedMove { before: Some(Box::new(move |_, ev| ev.push(EvSacrificed { object: id, player, exploited_by }))), ..PlannedMove::new(id, k::graveyard) })
         .collect();
     move_together(g, moves, ev)
+}
+
+/// CR 701.3d.
+pub fn unattach_now(g: &mut Game, id: Oid, ev: &mut Events) {
+    let Some(from) = g.o(id).attached_to else { return };
+    ev.push(EvUnattached { object: id, from: from.id, from_zcc: from.zcc });
+    g.clock += 1;
+    let timestamp = g.clock;
+    let o = g.om(id);
+    o.attached_to = None;
+    o.timestamp = timestamp;
 }
 
 // --- attaching (CR 301.5, 303.4, 701.3) --------------------------------------------------------------------------

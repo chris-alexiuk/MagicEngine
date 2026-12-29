@@ -143,6 +143,8 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::cast_from_hand => fx_spells::cast_from_hand(a, e),
         k::cast_paid => fx_spells::cast_paid(a, e),
         k::chain_copy => fx_spells::chain_copy(a, e),
+        k::choose_among => fx_choice::choose_among(a, e),
+        k::choose_counter => fx_board::choose_counter(a, e),
         k::choose_from_hand => fx_cards::choose_from_hand(a, e),
         k::choose_number => fx_choice::choose_number(a, e),
         k::choose_object => fx_choice::choose_object(a, e),
@@ -192,6 +194,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::fight => fx_board::fight(a, e),
         k::fight_distinct => fx_board::fight_distinct(a, e),
         k::flip_coin => fx_choice::flip_coin(a, e),
+        k::for_each => fx_choice::for_each(a, e),
         k::forage => fx_cards::forage(a),
         k::gain_control => fx_board::gain_control(a, e),
         k::gain_life => gain_life(a, e),
@@ -238,6 +241,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::ninjutsu => fx_board::ninjutsu(a),
         k::note_mana => fx_choice::note_mana(a),
         k::opponents_may => fx_choice::opponents_may(a, e),
+        k::paradigm => fx_spells::paradigm(a, e),
         k::phase_out => fx_board::phase_out(a, e),
         k::phase_out_proliferated => fx_board::phase_out_proliferated(a),
         k::piles => fx_cards::piles(a, e),
@@ -453,12 +457,13 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
     // CR 106.6.
     let on_spent = e[k::abilities].nodes().find(|x| x.tag == k::triggered && x[k::trigger].node().tag == k::mana_spent).cloned();
     let haste = e[k::spentHaste].opt().map(|h| ManaHaste::read(&h.v()));
-    let named = on_spent.is_some() || haste.is_some() || speaks_of_chosen(&e[k::spend]);
+    let rider = e[k::spentRider].opt().cloned();
+    let named = on_spent.is_some() || haste.is_some() || rider.is_some() || speaks_of_chosen(&e[k::spend]);
     let source = a.src().filter(|_| named).map(|o| ObjectRef::new(o.id, o.zcc));
     to_pool(
         a,
         mana,
-        &RestrictedMana { spend: e[k::spend].opt().cloned(), keep: e[k::keep].word(), source, on_spent, haste, commander_counters: e[k::spentCommanderCounters].t(), ..d() },
+        &RestrictedMana { spend: e[k::spend].opt().cloned(), keep: e[k::keep].word(), source, on_spent, haste, rider, commander_counters: e[k::spentCommanderCounters].t(), ..d() },
     );
     Ok(Done::Yes)
 }
@@ -477,8 +482,15 @@ pub fn symbols(mana: &[Atom]) -> Atom {
 /// Into the pool; or, if anything is said about how it may be spent, kept apart (CR 106.6).
 fn to_pool(a: &mut Act, mana: Vec<Atom>, how: &RestrictedMana) {
     let player = a.controller;
+    let mut how = how.clone();
+    if in_game(a.g, k::mana_from) {
+        how.made = a.src().map(|o| {
+            let c = chars(a.g, o);
+            ManaMaker { id: o.id, zcc: o.zcc, types: c.types.to_vec(), subtypes: c.subtypes.to_vec() }
+        });
+    }
     let ps = a.g.pm(player);
-    let plain = how.spend.is_none() && how.keep.is_none() && how.on_spent.is_none() && how.haste.is_none() && !how.commander_counters;
+    let plain = how.made.is_none() && how.spend.is_none() && how.keep.is_none() && how.on_spent.is_none() && how.haste.is_none() && how.rider.is_none() && !how.commander_counters;
     for c in &mana {
         if plain {
             ps.pool[*c] += 1;

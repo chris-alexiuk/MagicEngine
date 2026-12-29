@@ -112,14 +112,18 @@ pub fn may_play_from(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool 
 }
 /// CR 607.2a: "you may cast spells from among cards exiled with this".
 fn exiled_with_permission(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool {
-    let Some(src) = o.exiled_by.and_then(|r| g.get(r.id)).filter(|s| s.zone == k::battlefield && s.controller == player) else { return false };
-    object_abilities(g, src).iter().any(|a| {
+    exiled_with_rule(g, player, o, land).is_some()
+}
+fn exiled_with_rule<'a>(g: &'a Game, player: Pid, o: &GameObject, land: bool) -> Option<Node> {
+    let src: &'a GameObject = o.exiled_by.and_then(|r| g.get(r.id)).filter(|s| s.zone == k::battlefield && s.controller == player)?;
+    let fits = |a: &Node| {
         let e = a[k::effect].node();
         if a.tag != k::static_ || e.tag != k::exile_play || !e[if land { k::lands } else { k::spells }].t() || !static_condition_holds(g, e, src) {
             return false;
         }
         matches_filter(g, o, &e[k::filter].node().with(k::zone, k::exile).with(k::exiledWithSource, true), &Fx::new(player, Some(src)).anywhere(), None)
-    })
+    };
+    object_abilities(g, src).iter().find(|a| fits(a)).map(|a| a[k::effect].node().clone())
 }
 fn castable_from_exile_itself(g: &Game, o: &GameObject) -> bool {
     g.card(o.card).is_some_and(|c| {
@@ -140,11 +144,11 @@ pub fn castable_for_its_costs(g: &Game, player: Pid, o: &GameObject) -> bool {
         k::library => return from_top(g, player, o, false) && !top_life_only(g, player, o),
         k::graveyard if graveyard_permission(g, player, o).is_some() => return true,
         k::exile if ((o.owner == player && o.face_down.is_none() && castable_from_exile_itself(g, o)) || exiled_with_permission(g, player, o, false)) => {
-            return true;
+            return !life_only(g, player, o);
         }
         _ => {}
     }
-    given(g, player, o).any(|p| !p.free && p.cost.is_none())
+    given(g, player, o).any(|p| !p.free && !p.life && p.cost.is_none())
 }
 /// CR 609.4b.
 pub fn any_color_permission(g: &Game, player: Pid, o: &GameObject) -> AnyColor {
@@ -187,6 +191,23 @@ fn from_top(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool {
             let fits = |f: &Node| matches_filter(g, o, f, &Fx::new(player, Some(src)).anywhere(), None);
             if land { e[k::lands].t() && e[k::landFilter].opt().is_none_or(fits) } else { e[k::spells].opt().is_some_and(fits) }
         })
+}
+/// "You may play one of those cards": once one of them is played, the others can't be.
+pub fn one_was_played(g: &mut Game, player: Pid, id: Oid) {
+    let Some(o) = g.get(id) else { return };
+    let Some(group) = given(g, player, o).find_map(|p| p.one_of) else { return };
+    g.may_play.retain(|p| p.one_of != Some(group));
+}
+/// Can it be cast from there only for life ("pay life equal to its mana value rather than pay its mana cost")?
+pub fn life_only(g: &Game, player: Pid, o: &GameObject) -> bool {
+    if o.zone == k::library {
+        return top_life_only(g, player, o);
+    }
+    let mut ways = given(g, player, o).peekable();
+    if ways.peek().is_some() {
+        return ways.all(|p| p.life);
+    }
+    o.zone == k::exile && !castable_from_exile_itself(g, o) && exiled_with_rule(g, player, o, false).is_some_and(|e| e[k::lifeCost].t())
 }
 /// CR 118.9: "by paying life equal to its mana value rather than paying its mana cost" is the only way to cast it.
 pub fn top_life_only(g: &Game, player: Pid, o: &GameObject) -> bool {

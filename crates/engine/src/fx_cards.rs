@@ -725,18 +725,49 @@ pub fn swap_graveyard(a: &mut Act, e: &Node) -> R<Done> {
 }
 pub fn exile_until(a: &mut Act, e: &Node) -> R<Done> {
     let players = a.players(&e[k::who]);
-    let mut hits = Vec::new();
+    let filter = a.filter(&e[k::filter]);
+    let reveal = e[k::reveal].t();
+    let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
+    let total = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
+    let (mut hits, mut all) = (Vec::new(), Vec::new());
     for p in apnap(a.g).into_iter().filter(|p| players.contains(p)) {
+        let (mut found, mut sum, mut seen) = (0, 0, Vec::new());
         for id in a.library(p) {
-            a.move_to(id, k::exile)?;
-            if a.is_such(id, e[k::filter].node()) {
-                hits.push(refer(a.g.o(id)));
+            if total.map_or(found >= n, |t| sum >= t) {
                 break;
             }
+            if !reveal {
+                a.move_to(id, k::exile)?;
+            }
+            let o = a.g.o(id);
+            seen.push(id);
+            all.push(refer(o));
+            sum += mana_value_of(a.g, o);
+            if total.is_none() && a.is_such(id, &filter) {
+                hits.push(refer(a.g.o(id)));
+                found += 1;
+            }
+        }
+        if reveal && !seen.is_empty() {
+            a.ev.push(EvRevealed { player: p, objects: seen, ..d() });
         }
     }
+    let from = a.source;
     if let Some(r) = a.res() {
         r.created = hits;
+        if reveal {
+            r.looked_at = all;
+        } else {
+            r.moved_onto = all.clone();
+        }
+    }
+    // CR 607.2a.
+    if !reveal && from.is_some_and(|id| a.on_board(id)) {
+        for o in e[k::filter].opt().map_or(vec![], |_| a.g.zones.exile.clone()) {
+            if a.cx().resolution.is_some_and(|r| r.moved_onto.iter().any(|x| x.id == o)) {
+                a.exiled_by_this(o);
+            }
+        }
     }
     Ok(Done::Yes)
 }
@@ -1217,7 +1248,15 @@ pub fn look_top(a: &mut Act, e: &Node) -> R<Done> {
     let Some(p) = a.players(&e[k::who]).first().copied().filter(|_| a.fx.answer.is_none()) else { return Ok(Done::Yes) };
     let n = a.amount(&e[k::amount]);
     let seen = first(&a.library(p), n);
-    if seen.is_empty() {
+    let refs = a.refs(&seen);
+    if let Some(r) = a.res() {
+        r.looked_at = refs;
+    }
+    if seen.is_empty() || e[k::quiet].t() {
+        return Ok(Done::Yes);
+    }
+    if e[k::reveal].t() {
+        a.ev.push(EvRevealed { player: p, objects: seen, ..d() });
         return Ok(Done::Yes);
     }
     ask(AskChooseObjects { player: a.controller, text: f!("Looking at the top of {}'s library.", a.g.p(p).name), seen, ..d() })
@@ -1401,7 +1440,7 @@ pub fn clash(a: &mut Act) -> R<Done> {
     Ok(Done::Yes)
 }
 /// The turn whose end step is "the next end step" for this.
-fn next_end_step_turn(g: &GameState, player: Pid) -> i32 {
+pub fn next_end_step_turn(g: &GameState, player: Pid) -> i32 {
     let before = g.active == player && !matches!(g.step, k::end | k::cleanup);
     if before { g.turn } else { last_turn_of(g, player, true) }
 }

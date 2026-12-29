@@ -1,3 +1,4 @@
+import { reworded } from './other-words.js';
 import type { AddManaEffect, AmountExpr, ConditionNode, EffectNode, FaceDef, ManaSpend, ObjectFilter, Ref, RuleFlag, TargetSpec } from '@mtg/schema';
 import { COUNTED_FIELDS, COUNTER_LASTING, DOABLE, LASTING_EFFECTS, STANDING_STATICS, SUBTYPES, type Duration } from '@mtg/schema';
 import { parseManaProduction } from '../rules/mana.js';
@@ -11,7 +12,7 @@ import { quotedLivePT, setAsideQuotes } from './quoted.js';
 import { ACTION_DEFINITIONS, RULES_ACTIONS } from '../action-definitions.js';
 import { GETS_DESIGNATION } from '../designations.js';
 import { addTokenText, parseTokenPhrase } from './tokens.js';
-import { readWhole } from './whole.js';
+import { readInParts, readSet, readWhole } from './whole.js';
 import { COLOR_WORDS, isCreatureType, parseAmount, parsePT, subtypeOf, TYPE_NOUNS } from './words.js';
 
 /**
@@ -42,6 +43,13 @@ const WHOLE_TEXTS: [RegExp, EffectNode[]][] = [
 ];
 
 export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
+  const read = parseAsWritten(text, b) ?? attempt(b, (b) => readSet(text, b)) ?? readInParts(text, b, parseAsWritten);
+  if (read) return read;
+  const again = reworded(text);
+  return again !== text ? parseEffectText(again, b) : null;
+}
+
+function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
   for (const [re, effects] of WHOLE_TEXTS) if (re.test(text.trim())) return structuredClone(effects);
   const whole = readWhole(text, b);
   if (whole) return whole;
@@ -104,9 +112,9 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
     const r = attempt(b, (b) => {
       const rest = allOrAll[4] ? ` ${allOrAll[4]}` : '';
       const before = b.clone();
-      const one = parseEffectText(`${allOrAll[1]} all ${allOrAll[2]}.${rest}`, b);
+      const one = parseAsWritten(`${allOrAll[1]} all ${allOrAll[2]}.${rest}`, b);
       const c = before.clone();
-      const two = one ? parseEffectText(`${allOrAll[1]} all ${allOrAll[3]}.${rest}`, c) : null;
+      const two = one ? parseAsWritten(`${allOrAll[1]} all ${allOrAll[3]}.${rest}`, c) : null;
       if (!one || !two || b.targets.length || c.targets.length) return null;
       return [{ type: 'choose_one', labels: [`all ${allOrAll[2]}`, `all ${allOrAll[3]}`], options: [one, two] } as EffectNode];
     });
@@ -120,7 +128,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   const meld = /^(?:(.+?\.) )?(?:If (?:you both own and control ~ and an? (creature|land|artifact) named (.+?)|~ and an? (creature) named (.+?) are attacking, and you both own and control them), )?[Ee]xile them, then meld them into (.+?)\.( It enters tapped and attacking\.)?$/.exec(text.trim());
   if (meld && !/\bmeld\b/.test(meld[1] ?? '') && Boolean(meld[4]) === Boolean(meld[7])) {
     const r = attempt(b, (b) => {
-      const before = meld[1] ? parseEffectText(meld[1], b) : [];
+      const before = meld[1] ? parseAsWritten(meld[1], b) : [];
       if (!before) return null;
       const short = (b.env.faceName || b.env.cardName).split(',')[0]!;
       const into = meld[6]!.replace(/~/g, short);
@@ -173,7 +181,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
     const r = attempt(b, (b) => {
       const it = b.it;
       b.it = { ref: 'chosen_object' };
-      const then = parseEffectText(capitalise(kinship[1]!), b);
+      const then = parseAsWritten(capitalise(kinship[1]!), b);
       b.it = it;
       return then && !b.targets.length ? [{ type: 'kinship', effects: then } as EffectNode] : null;
     });
@@ -184,14 +192,14 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   const mayRevealTop = /^(?:(.+?), then y|Y)ou may reveal the top card of your library\. If an? (.+?) card is revealed this way, ([^.]+)\.$/.exec(text.trim());
   if (mayRevealTop) {
     const r = attempt(b, (b) => {
-      const before = mayRevealTop[1] ? parseEffectText(`${mayRevealTop[1]}.`, b) : [];
+      const before = mayRevealTop[1] ? parseAsWritten(`${mayRevealTop[1]}.`, b) : [];
       const pf = before ? parseFilter(`${mayRevealTop[2]} card in your library`, b) : null;
       if (!before || !pf || pf.plural || pf.filter.controller) return null;
       delete pf.filter.zone;
       delete pf.filter.owner;
       const it = b.it;
       b.it = { ref: 'chosen_object' };
-      const then = parseEffectText(`${mayRevealTop[3]}.`, b);
+      const then = parseAsWritten(`${mayRevealTop[3]}.`, b);
       b.it = it;
       if (!then) return null;
       return [...before, { type: 'may_do', effects: [{ type: 'reveal_top_card' }], then: [{ type: 'if', cond: { type: 'is', of: { ref: 'chosen_object' }, filter: pf.filter }, effects: then }] } as EffectNode];
@@ -230,7 +238,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   const landTypeThat = /^Choose a basic land type\. (.+?) (becomes?) that type until end of turn\.$/.exec(text.trim());
   if (landTypeThat) {
     const r = attempt(b, (b) => {
-      const fx = parseEffectText(`${landTypeThat[1]} ${landTypeThat[2]} the basic land type of your choice until end of turn.`, b);
+      const fx = parseAsWritten(`${landTypeThat[1]} ${landTypeThat[2]} the basic land type of your choice until end of turn.`, b);
       return fx?.length === 2 && fx[0]!.type === 'choose_value' ? fx : null;
     });
     if (r) return r;
@@ -239,7 +247,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   const typeBut = /^Choose a creature type(?: other than (Wall))?\. (.+?) (becomes?) that type until end of turn\.$/.exec(text.trim());
   if (typeBut) {
     const r = attempt(b, (b) => {
-      const fx = parseEffectText(`${typeBut[2]} ${typeBut[3]} the creature type of your choice until end of turn.`, b);
+      const fx = parseAsWritten(`${typeBut[2]} ${typeBut[3]} the creature type of your choice until end of turn.`, b);
       if (fx?.length !== 2 || fx[0]!.type !== 'choose_value') return null;
       return [{ ...fx[0]!, ...(typeBut[1] ? { except: [typeBut[1]] } : {}) }, fx[1]!];
     });
@@ -250,7 +258,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   const searchAttach = /^(Search your library for an? [^.]+?), put it onto the battlefield, attach it to (a creature you control), then shuffle\.$/.exec(text.trim());
   if (searchAttach) {
     const r = attempt(b, (b) => {
-      const inner = parseEffectText(`${searchAttach[1]}, put it onto the battlefield, then shuffle.`, b);
+      const inner = parseAsWritten(`${searchAttach[1]}, put it onto the battlefield, then shuffle.`, b);
       const pf = parseFilter(searchAttach[2]!.replace(/^a /, ''), b);
       if (inner?.length !== 1 || inner[0]!.type !== 'search' || !pf || pf.plural) return null;
       return [...inner, { type: 'attach', what: { ref: 'created' }, choose: pf.filter } as EffectNode];
@@ -261,7 +269,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   // your hand and the rest on the bottom …" — the whole of it, if you choose to.
   const mayRevealUntil = /^You may (reveal cards from the top of your library until .+)$/s.exec(text.trim());
   if (mayRevealUntil) {
-    const inner = attempt(b, (b) => parseEffectText(capitalise(mayRevealUntil[1]!), b));
+    const inner = attempt(b, (b) => parseAsWritten(capitalise(mayRevealUntil[1]!), b));
     if (inner?.length === 1 && inner[0]!.type === 'reveal_until') return [{ type: 'may', effects: inner }];
   }
   // CR 702.60a: ripple N.
@@ -273,7 +281,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   const chooseNumber = /^Choose a number between (\d+) and (\d+)\. (.+)$/.exec(text.trim());
   if (chooseNumber && !/\bX\b/.test(chooseNumber[3]!)) {
     const rest = chooseNumber[3]!.replace(/\bthe chosen number\b/g, 'X').replace(/\bthat many\b/g, 'X');
-    const inner = rest !== chooseNumber[3] ? parseEffectText(rest, b) : null;
+    const inner = rest !== chooseNumber[3] ? parseAsWritten(rest, b) : null;
     return inner ? [{ type: 'choose_number', min: Number(chooseNumber[1]), max: Number(chooseNumber[2]), effects: inner }] : null;
   }
   // Iron Lad, Diverging Destiny: "Reveal the top card of your library. If it's an artifact card, draw a card." — the card stays.
@@ -286,7 +294,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
       delete pf.filter.owner;
       const it = b.it;
       b.it = { ref: 'chosen_object' };
-      const then = parseEffectText(`${capitalise(revealTop[2]!)}.`, b);
+      const then = parseAsWritten(`${capitalise(revealTop[2]!)}.`, b);
       b.it = it;
       return then ? [{ type: 'reveal_top_card' }, { type: 'if', cond: { type: 'is', of: { ref: 'chosen_object' }, filter: pf.filter }, effects: then }] : null;
     });
@@ -308,7 +316,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   // is 6 or more, ~ deals twice X damage divided as you choose among them instead." — the total is known as it's cast (CR 601.2d).
   const smash = /^(~ deals X damage divided as you choose among [^.]+)\. If X is (\d+) or more, ~ deals twice X damage divided as you choose among them instead\.$/.exec(text.trim());
   if (smash) {
-    const made = parseEffectText(`${smash[1]}.`, b);
+    const made = parseAsWritten(`${smash[1]}.`, b);
     const node = made?.length === 1 && made[0]!.type === 'deal_damage' && made[0]!.amount === 'X' && made[0]!.divided ? made[0]! : null;
     return node ? [{ ...node, amount: { kind: 'x', doubledAtLeast: Number(smash[2]) } }] : null;
   }
@@ -336,7 +344,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   // those tokens fights a different one of those creatures." (CR 701.14)
   const predation = /^(For each creature your opponents control, create an? [^.]+ creature token)\. Each of those tokens fights a different one of those creatures\.$/.exec(text.trim());
   if (predation) {
-    const made = parseEffectText(`${predation[1]}.`, b);
+    const made = parseAsWritten(`${predation[1]}.`, b);
     if (made?.length !== 1 || made[0]!.type !== 'create_token') return null;
     return [...made, { type: 'fight_distinct', a: { ref: 'created' }, b: { ref: 'all', filter: { types: ['Creature'], controller: 'opponent' } } }];
   }
@@ -721,12 +729,12 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   // cards onto the battlefield under your control."
   const breach = /^(.*?)For each player, choose (?:a|an) (.+?) card in that player's graveyard\. Put those cards onto the battlefield under your control\.(?: (.+))?$/.exec(text.trim());
   if (breach) {
-    const before = breach[1] ? parseEffectText(breach[1].trim(), b) : [];
+    const before = breach[1] ? parseAsWritten(breach[1].trim(), b) : [];
     const pf = before ? parseFilter(`${breach[2]} card in a graveyard`, b) : null;
     if (!before || !pf || pf.plural) return null;
     const { zone: _z, ...filter } = pf.filter;
     b.it = { ref: 'moved_onto' };
-    const after = breach[3] ? parseEffectText(breach[3].replace(/^Then (\w)/, (_m, c: string) => c.toUpperCase()), b) : [];
+    const after = breach[3] ? parseAsWritten(breach[3].replace(/^Then (\w)/, (_m, c: string) => c.toUpperCase()), b) : [];
     if (!after) return null;
     return [...before, { type: 'return_from_each_graveyard', filter }, ...after];
   }
@@ -755,7 +763,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   if (vast) {
     const n = parseAmount(vast[1]!);
     const each = eachOfPair(vast[2]!, `${vast[3]} card and/or ${vast[4]} ${vast[5]} card`, 'library', b);
-    const after = vast[6] ? parseEffectText(vast[6], b) : [];
+    const after = vast[6] ? parseAsWritten(vast[6], b) : [];
     if (typeof n !== 'number' || !each || !after) return null;
     return [{ type: 'players_do', players: { ref: 'players', who: 'each' }, effects: [{ type: 'dig', amount: n, take: 2, each, to: 'hand', optional: true, reveal: true, rest: 'bottom', order: 'random' }] }, ...after];
   }
@@ -777,7 +785,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   // return another permanent card from your graveyard to the battlefield." — not the one sacrificed.
   const witch = /^(Each player sacrifices a creature of their choice\. If you sacrificed a creature this way), you may return another (.+? card) from your graveyard to the battlefield\.$/.exec(text.trim());
   if (witch) {
-    const first = parseEffectText(`${witch[1]}, draw a card.`, b);
+    const first = parseAsWritten(`${witch[1]}, draw a card.`, b);
     const back = parseSentence(`You may return a ${witch[2]} from your graveyard to the battlefield`, b);
     const iff = first?.[1];
     const ret = back?.length === 1 && back[0]!.type === 'may' ? (back[0]!.effects as EffectNode[])[0] : undefined;
@@ -829,7 +837,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   // this spell was kicked, the creature you control deals twice that much damage instead."
   const twiceBite = /^([^.]+ deals damage equal to (?:its|~'s) power to [^.]+)\. If ([^,]+), (?:the creature you control|it|that creature) deals twice that much damage instead\.$/.exec(text.trim());
   if (twiceBite) {
-    const made = parseEffectText(`${twiceBite[1]}.`, b);
+    const made = parseAsWritten(`${twiceBite[1]}.`, b);
     const cond = made ? parseCondition(twiceBite[2]!, b) : null;
     if (!made || !cond || !made.every((e) => e.type === 'deal_damage' && (e.amount as { kind?: string }).kind === 'stat')) return null;
     const twice = made.map((e) => ({ ...e, amount: { ...(e.amount as object), times: 2 } }));
@@ -840,8 +848,8 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   const moreIf = /^(Look at the top [^.]+)\. Put one of those cards into your hand\. If ([^,]+), put two of those cards into your hand instead\. (Put the rest [^.]+\.)$/.exec(text.trim());
   if (moreIf) {
     const cond = parseCondition(moreIf[2]!, b);
-    const one = cond ? attempt(b, (b) => parseEffectText(`${moreIf[1]}. Put one of those cards into your hand. ${moreIf[3]}`, b)) : null;
-    const two = one ? attempt(b, (b) => parseEffectText(`${moreIf[1]}. Put two of those cards into your hand. ${moreIf[3]}`, b)) : null;
+    const one = cond ? attempt(b, (b) => parseAsWritten(`${moreIf[1]}. Put one of those cards into your hand. ${moreIf[3]}`, b)) : null;
+    const two = one ? attempt(b, (b) => parseAsWritten(`${moreIf[1]}. Put two of those cards into your hand. ${moreIf[3]}`, b)) : null;
     return cond && one && two ? [{ type: 'if', cond, effects: two, else: one }] : null;
   }
   // Hellkite Courser: "you may put a commander you own from the command zone onto the battlefield. It gains haste. Return it
@@ -861,7 +869,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   // that many basic land cards, put those cards onto the battlefield tapped, then shuffle." — one for each exiled.
   const settle = /^(Exile all [^.]+)\. (That player may search their library for) that many ([^.]+, then shuffle)\.$/.exec(text.trim());
   if (settle) {
-    const made = parseEffectText(`${settle[1]}. ${settle[2]} up to X ${settle[3]}.`, b);
+    const made = parseAsWritten(`${settle[1]}. ${settle[2]} up to X ${settle[3]}.`, b);
     if (!made || made.length !== 2 || made[0]!.type !== 'move' || made[0]!.to !== 'exile' || made[1]!.type !== 'may') return null;
     return bindX(made, { kind: 'moved_this_way', how: 'exiled' });
   }
@@ -880,7 +888,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   // Ad Nauseam: "… You may repeat this process any number of times."
   const repeatMay = /^(.+?) You may repeat this process any number of times\.$/.exec(text.trim());
   if (repeatMay) {
-    const inner = attempt(b, (b) => parseEffectText(repeatMay[1]!, b));
+    const inner = attempt(b, (b) => parseAsWritten(repeatMay[1]!, b));
     return inner && !b.targets.length ? [{ type: 'repeat_may', effects: inner }] : null;
   }
   // Demonic Consultation (CR 201.3: any card name may be chosen).
@@ -904,7 +912,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   // it's a land card. Otherwise, put it into your hand. Then shuffle."
   const landOrHand = /^Search your library for (.+?) and reveal it\. Put it onto the battlefield( tapped)? if it's a land card\. Otherwise, put it into your hand\. Then shuffle\.$/.exec(text.trim());
   if (landOrHand) {
-    const r = attempt(b, (b) => parseEffectText(`Search your library for ${landOrHand[1]}, reveal it, put it into your hand, then shuffle.`, b));
+    const r = attempt(b, (b) => parseAsWritten(`Search your library for ${landOrHand[1]}, reveal it, put it into your hand, then shuffle.`, b));
     const search = r?.length === 1 && r[0]!.type === 'search' && r[0]!.amount === 1 ? r[0]! : null;
     return search ? [{ ...search, landsTo: 'battlefield', ...(landOrHand[2] ? { landsTapped: true } : {}) }] : null;
   }
@@ -912,7 +920,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   const repeatN = /^Repeat the following process (\w+) times\. ([^.]+\.)$/.exec(text.trim());
   if (repeatN) {
     const times = parseAmount(repeatN[1]!);
-    const inner = times === null ? null : attempt(b, (b) => parseEffectText(repeatN[2]!, b));
+    const inner = times === null ? null : attempt(b, (b) => parseAsWritten(repeatN[2]!, b));
     return inner && times !== null ? [{ type: 'repeat', times, effects: inner }] : null;
   }
   return attempt(b, (b) => {
@@ -1226,7 +1234,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
         const capX = pay && pay[1]!.includes('{X}') ? xCap(rest, b) : null;
         if (capX === undefined) return null;
         const restText = `${rest.join('. ')}.`;
-        const inner = parseEffectText(capitalise(restText), rb);
+        const inner = parseAsWritten(capitalise(restText), rb);
         // "the exiled card" after "you may exile it" isn't something this ability can find; nor can its targets use counts
         // (Sandbender Scavengers: "with mana value less than or equal to this creature's power").
         if (!inner || rb.unsupported || (!pay && JSON.stringify(inner).includes('"exiled_with"'))) return null;
@@ -1472,8 +1480,8 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
       if (ifDone) {
         const otherwise = sentences[i + 1] ? /^Otherwise, (.+)$/.exec(sentences[i + 1]!) : null;
         const r = attempt(b, (b) => {
-          const then = parseEffectText(`${capitalise(ifDone[1]!)}.`, b);
-          const no = then && otherwise ? parseEffectText(`${capitalise(otherwise[1]!)}.`, b) : null;
+          const then = parseAsWritten(`${capitalise(ifDone[1]!)}.`, b);
+          const no = then && otherwise ? parseAsWritten(`${capitalise(otherwise[1]!)}.`, b) : null;
           return then && (!otherwise || no) ? { then, no } : null;
         });
         if (r) {
@@ -1655,13 +1663,13 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
         let both = 0;
         let rest: EffectNode[] | null = null;
         if (first && !repeat && /\bexile the top /.test(then[1]!) && /^(?:You may (?:play|cast) (?:that card|it|them|those cards)|Until )/.test(sentences[i + 2] ?? '')) {
-          rest = attempt(b, (b) => parseEffectText(`${capitalise(then[1]!)}. ${sentences[i + 2]}.`, b));
+          rest = attempt(b, (b) => parseAsWritten(`${capitalise(then[1]!)}. ${sentences[i + 2]}.`, b));
           if (rest) both = 1;
         }
         if (first && !rest) rest = parseSentence(capitalise(then[1]!.replace(/ and repeat this process$/, '')), b);
         // Astral Slide: "If you do, return that card to the battlefield … at the beginning of the next end step." — a delayed
         // trigger, made only if you did.
-        if (first && !rest && !repeat && / at the beginning of the next end step$/.test(then[1]!)) rest = attempt(b, (b) => parseEffectText(`${capitalise(then[1]!)}.`, b));
+        if (first && !rest && !repeat && / at the beginning of the next end step$/.test(then[1]!)) rest = attempt(b, (b) => parseAsWritten(`${capitalise(then[1]!)}.`, b));
         if (!first || !rest) return null;
         // Pippin's Bravery: "You may sacrifice a Food. If you do, target creature gets +4/+4 until end of turn. Otherwise,
         // that creature gets +2/+2 until end of turn." (CR 608.2c)
@@ -1887,7 +1895,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
           const { zone: _z, owner: _o, ...filter } = pf.filter;
           // Nissa's Revelation: "If it's a creature card, you draw cards equal to its power …" — the revealed card's.
           b.it = { ref: 'chosen_object' };
-          let then = parseSentence(capitalise(revealIf[2]!), b) ?? parseEffectText(`${capitalise(revealIf[2]!)}.`, b);
+          let then = parseSentence(capitalise(revealIf[2]!), b) ?? parseAsWritten(`${capitalise(revealIf[2]!)}.`, b);
           // "… you draw cards equal to its power and you gain life equal to its toughness" — the card may be drawn, so what
           // else counts it comes first (nothing else happens in between).
           if (then && then.length > 1 && then[0]!.type === 'draw' && JSON.stringify(then.slice(1)).includes('"chosen_object"') && then.slice(1).every((e) => e.type === 'gain_life' || e.type === 'lose_life')) then = [...then.slice(1), then[0]!];
@@ -2107,7 +2115,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
         if (/^(?:this (?:enchantment|artifact|creature|permanent|land)|~) (?:has|is) /.test(iff[1]!) && JSON.stringify((cond as { of?: Ref }).of) === '{"ref":"self"}') b.it = { ref: 'self' };
         // Taborax: "If that creature was a Cleric, you may draw a card. If you do, you lose 1 life." — both under the condition.
         if (/^you may /.test(iff[2]!) && /^If you do, /.test(sentences[i + 1] ?? '')) {
-          const both = attempt(b, (b) => parseEffectText(`${capitalise(iff[2]!)}. ${sentences[i + 1]}.`, b));
+          const both = attempt(b, (b) => parseAsWritten(`${capitalise(iff[2]!)}. ${sentences[i + 1]}.`, b));
           if (both) {
             out.push({ type: 'if', cond, effects: both });
             i++;
@@ -2120,9 +2128,9 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
         // takes two sentences, both under the condition.
         // Frenetic Sliver: "If you win the flip, exile this permanent and return it to the battlefield … at the beginning of
         // the next end step." — a sentence only the paragraph rules read (a delayed return).
-        if (!yes) yes = attempt(b, (b) => parseEffectText(`${capitalise(iff[2]!)}.`, b));
+        if (!yes) yes = attempt(b, (b) => parseAsWritten(`${capitalise(iff[2]!)}.`, b));
         if (!yes && sentences[i + 1] && !/^(?:Otherwise|If|Then) /.test(sentences[i + 1]!)) {
-          const both = attempt(b, (b) => parseEffectText(`${capitalise(iff[2]!)}. ${sentences[i + 1]}.`, b));
+          const both = attempt(b, (b) => parseAsWritten(`${capitalise(iff[2]!)}. ${sentences[i + 1]}.`, b));
           if (both) {
             out.push({ type: 'if', cond, effects: both });
             i++;
@@ -2357,7 +2365,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
       }
       // CR 701.48a: "Learn." — discard a card to draw a card; there are no Lesson cards outside the game here.
       if (s === 'Learn') {
-        const r = parseEffectText('You may discard a card. If you do, draw a card.', b);
+        const r = parseAsWritten('You may discard a card. If you do, draw a card.', b);
         if (!r) return null;
         out.push(...r);
         continue;
@@ -2454,7 +2462,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
       const yourNext = /^At the beginning of your next (upkeep|end step|main phase|precombat main phase), (.+)$/.exec(s) ?? (yourNextAfter ? [s, yourNextAfter[2]!, yourNextAfter[1]!] : null);
       if (yourNext) {
         const follow = !yourNextAfter && sentences[i + 1] && /^If you (?:do|don't), /.test(sentences[i + 1]!) ? sentences[i + 1]! : null;
-        const inner = parseEffectText(`${capitalise(yourNext[2]!)}.${follow ? ` ${follow}.` : ''}`, b);
+        const inner = parseAsWritten(`${capitalise(yourNext[2]!)}.${follow ? ` ${follow}.` : ''}`, b);
         if (!inner || delayedOnZone(inner)) return null;
         const step = yourNext[1] === 'upkeep' ? 'upkeep' : yourNext[1] === 'end step' ? 'end' : yourNext[1] === 'main phase' ? 'main' : 'main1';
         out.push({ type: 'delayed', step, whose: 'you', effects: inner });
@@ -2521,18 +2529,18 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
         // Spinal Embrace: "At the beginning of the next end step, sacrifice it. If you do, you gain life equal to its toughness."
         // — what follows the delayed action waits with it.
         if (/^If you do, /.test(sentences[i + 1] ?? '')) {
-          const both = attempt(b, (b) => parseEffectText(`${capitalise(what)}. ${sentences[i + 1]!}.`, b));
+          const both = attempt(b, (b) => parseAsWritten(`${capitalise(what)}. ${sentences[i + 1]!}.`, b));
           if (!both) return null;
           out.push({ type: 'delayed', step, effects: both });
           i++;
           continue;
         }
         // Berserk: "… destroy that creature if it attacked this turn" — a condition on the delayed effect.
-        const inner = parseSentence(capitalise(what), b) ?? (/ if [^,]+$/.test(what) ? attempt(b, (b) => parseEffectText(`${capitalise(what)}.`, b)) : null);
+        const inner = parseSentence(capitalise(what), b) ?? (/ if [^,]+$/.test(what) ? attempt(b, (b) => parseAsWritten(`${capitalise(what)}.`, b)) : null);
         if (!inner) return null;
         // Fickle Efreet: "flip a coin at end of combat. If you lose the flip, …" — the flip's outcome waits for it too.
         while (inner.some((n) => n.type === 'flip_coin') && /^If you (?:win|lose) the flip, /.test(sentences[i + 1] ?? '')) {
-          const then = parseEffectText(`${sentences[i + 1]!}.`, b);
+          const then = parseAsWritten(`${sentences[i + 1]!}.`, b);
           if (!then) return null;
           inner.push(...then);
           i++;
@@ -2540,7 +2548,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
         // Phelia: "… return that card to the battlefield under its owner's control. If it entered under your control, put a
         // +1/+1 counter on Phelia." — about what the delayed trigger returned.
         if (inner.some((n) => n.type === 'move' && n.to === 'battlefield') && /^If (?:it|that card) entered under your control, /.test(sentences[i + 1] ?? '')) {
-          const then = parseEffectText(`${sentences[i + 1]!}.`, b);
+          const then = parseAsWritten(`${sentences[i + 1]!}.`, b);
           if (!then) return null;
           inner.push(...then);
           i++;
@@ -2639,6 +2647,7 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
       out.push(...effects);
       previous = effects;
       lastSentence = effects;
+      if (effects.length) b.offLibrary = effects.at(-1)!.type === 'exile_top' || (b.offLibrary && b.it?.ref === 'created' && !['create_token', 'move'].includes(effects.at(-1)!.type));
       // Inspiring Call: "Draw a card for each creature you control with a +1/+1 counter on it. Those creatures gain
       // indestructible …"; Unbreakable Formation: "Creatures you control gain indestructible …. If …, put a +1/+1 counter
       // on each of those creatures" — the creatures this sentence counted or affected (nothing between changes which).
@@ -7568,7 +7577,7 @@ function parseDefinedAction(c: string, b: Binder): EffectNode[] | null {
       // The definition's own quoted abilities (a token's) are set aside like a line's.
       const inner = b.clone();
       (inner as { env: Binder['env'] }).env = { ...b.env, quotes };
-      const effects = parseEffectText(masked, inner);
+      const effects = parseAsWritten(masked, inner);
       if (effects) b.adopt(inner);
       return effects;
     });
@@ -7609,7 +7618,7 @@ function parseReminderAction(c: string, b: Binder): EffectNode[] | null {
       const masked = setAsideQuotes(text, quotes);
       const inner = b.clone();
       (inner as { env: Binder['env'] }).env = { ...b.env, quotes, reminder: undefined };
-      const effects = parseEffectText(masked, inner);
+      const effects = parseAsWritten(masked, inner);
       if (effects) b.adopt(inner);
       return effects;
     });
