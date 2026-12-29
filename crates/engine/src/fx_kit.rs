@@ -219,8 +219,25 @@ pub fn freeze_target_amounts(a: &Act, list: &[Node]) -> Vec<Node> {
 }
 /// CR 119.4: in words, for a question.
 pub fn describe_effects(list: &[Node]) -> String {
+    // "a creature", "another Goblin", "2 lands".
+    let some = |c: &Node, n: &Val, thing: (&str, &str)| {
+        let (one, more) = noun_of(c, thing);
+        match (n.num(), one.strip_prefix("other ")) {
+            (Some(1), Some(w)) => format!("another {w}"),
+            (Some(1), None) => format!("{} {one}", if one.starts_with(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U']) { "an" } else { "a" }),
+            (Some(n), _) => format!("{n} {more}"),
+            (None, _) => more,
+        }
+    };
+    let permanents = ("permanent", "permanents");
     let one = |e: &Node| match e.tag {
         k::lose_life if e[k::paid].t() && e[k::amount].is_num() => format!("pay {} life", e[k::amount].n()),
+        k::sacrifice_choice => format!("sacrifice {}", some(e, &e[k::amount], permanents)),
+        k::tap_choice => format!("tap {}", some(e, &e[k::amount], permanents)),
+        k::discard if !e[k::all].t() => format!("discard {}", some(&node! { type_: k::discard }, &e[k::amount], ("card", "cards"))),
+        k::sacrifice if e[k::what][k::ref_].is(k::self_) => "sacrifice it".into(),
+        // Champion.
+        k::choose_among if e[k::then].l().iter().any(|x| x[k::to].is(k::exile)) => format!("exile {}", some(e[k::from].node(), &e[k::amount], permanents)),
         k::manual => format!("by hand: “{}”", e[k::text].a()),
         w => w.s().replace('_', " "),
     };
@@ -289,6 +306,19 @@ pub fn feasible(a: &mut Act, e: &Node, chooser: Pid) -> bool {
         k::tap => a.here(&e[k::what]).iter().any(|id| !a.g.o(*id).tapped),
         k::choose_one if e[k::feasibleOnly].t() => e[k::options].l().iter().any(|o| o.to_nodes().iter().all(|x| feasible(a, x, chooser))),
         k::reveal_top_card => !zone_list(a.g, k::library, chooser).is_empty(),
+        k::repeat if !e.has(k::while_) => a.amount(&e[k::times]) <= 0 || e[k::effects].to_nodes().iter().all(|x| feasible(a, x, chooser)),
+        // "Put a +1/+1 counter on a creature an opponent controls."
+        k::add_counters if e.has(k::choose) && !e[k::optional].t() => {
+            let f = a.filter(&e[k::choose]);
+            !a.board(&f).is_empty()
+        }
+        // "Unless you exile another creature you control."
+        k::choose_among if !e[k::optional].t() && e.has(k::amount) => {
+            let f = e[k::filter].opt().map(|_| a.filter(&e[k::filter]));
+            let fx = Fx { controller: chooser, any_zone: true, ..a.cx().fx() };
+            let n = a.objects(&e[k::from]).into_iter().filter(|id| f.as_ref().is_none_or(|f| matches_filter(a.g, a.g.o(*id), f, &fx, None))).count() as i32;
+            n >= a.amount(&e[k::amount]).max(1)
+        }
         k::tap_choice if e.has(k::amount) => {
             let f = a.filter(&e[k::filter]);
             let can = |id: &&Oid| {

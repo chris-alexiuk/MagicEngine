@@ -678,7 +678,10 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
   b.offLibrary = ['exile_top', 'exile_until', 'mill', 'look_at_top'].includes(effects.at(-1)?.type ?? '');
   b.offered = ['cast_among_free', 'play_free', 'cast_free'].includes(effects.at(-1)?.type ?? '');
   for (const e of [...effects].reverse()) {
-    if (e.type === 'exile_top' || (e.type === 'move' && e.to === 'exile')) {
+    if (e.type === 'move' && e.to === 'exile' && (e.what as Ref | undefined)?.ref === 'created' && b.cards?.ref === 'looked_at') {
+      // "Reveal cards … until you reveal a nonland card. Exile that card. Put the rest …": the rest of those revealed.
+      b.card = MOVED;
+    } else if (e.type === 'exile_top' || (e.type === 'move' && e.to === 'exile')) {
       b.cards = MOVED;
       b.card = MOVED;
     } else if (e.type === 'exile_until') {

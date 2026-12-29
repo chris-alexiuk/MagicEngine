@@ -562,7 +562,8 @@ impl<'a> Lister<'a> {
         let way = activation_way(g, player, o.id, index, &c).ok()?;
         // What can't be paid for whatever it is aimed at needs no targets looked for.
         let mut bare = None;
-        if !ab.has(k::costReduction) {
+        let by_target = statics_of(g, k::ability_cost_reduction).iter().any(|(_, a)| a[k::effect][k::targets].t());
+        if !ab.has(k::costReduction) && !by_target {
             bare = Some(activation_cost(g, player, &way, &[], &c).ok()?.costs);
         }
         let aim = Aim::new(g, player, Some(o)).ability().at_x(x);
@@ -570,7 +571,7 @@ impl<'a> Lister<'a> {
         c.targets = choice.targets;
         c.modes = choice.modes;
         // CR 601.2f: where the cost depends on the target, the one with which it costs least.
-        if c.targets.as_ref().is_some_and(|t| t.len() == 1) && asks_of_target(&ab[k::costReduction]) {
+        if c.targets.as_ref().is_some_and(|t| t.len() == 1) && (by_target || asks_of_target(&ab[k::costReduction])) {
             let spec = flatten(std::slice::from_ref(ab), None, None, false).ok()?.specs.into_iter().next();
             let mut best: Option<(i32, Target)> = None;
             for t in spec.iter().flat_map(|s| target_candidates(&aim, s)) {

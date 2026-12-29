@@ -102,8 +102,8 @@ fn return_exiled_until(g: &mut Game, ev: &mut Events) -> R<bool> {
         let link = g.exiled_until.remove(i);
         let Some(o) = g.at(link.object).filter(|o| o.zone == k::exile) else { continue };
         let (id, owner) = (o.id, o.owner);
-        if link.return_to == Some(k::hand) {
-            move_object(g, id, k::hand, ev, d())?;
+        if let Some(to) = link.return_to {
+            move_object(g, id, to, ev, d())?;
         } else {
             move_object(g, id, k::battlefield, ev, MoveOptions { controller: Some(owner), ..d() })?;
         }

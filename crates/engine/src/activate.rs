@@ -79,7 +79,7 @@ pub fn apply_power_up(g: &Game, o: &GameObject, ability: &Node, mana: &mut ManaC
             }
         }
     }
-    ability_cost_reductions(g, o, ability, mana, player);
+    ability_cost_reductions(g, o, ability, mana, player, targets);
     if ability[k::payOnly].is(k::chosen) {
         match o.chosen.as_ref().and_then(|c| c.color) {
             None => mana.unsupported.push(k::chosen),

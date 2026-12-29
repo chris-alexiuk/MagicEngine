@@ -1027,9 +1027,14 @@ export class ParserRegistry {
         const said = normaliseSelf(/^Solved — /.test(masked) ? masked : stripAbilityWord(masked), env).replace(/[‘’]/g, "'");
         for (const [re, words] of OTHER_WORDS) {
           const m = re.exec(said);
-          const made = m && words(m);
+          const made = m && words(m, ctx.faceName);
           if (!made?.length) continue;
-          const read = made.map((one) => (typeof one === 'string' ? this.parse(putQuotesBack(one, quotes), ctx) : { abilities: [one], keywords: [], unparsed: [], manualKeywords: [] }));
+          const read = made.map((one): ParseResult => {
+            if (typeof one !== 'string' && !('line' in one)) return { abilities: [one], keywords: [], unparsed: [], manualKeywords: [] };
+            const r = this.parse(putQuotesBack(typeof one === 'string' ? one : one.line, quotes), ctx);
+            if (typeof one !== 'string') r.abilities.forEach(one.add);
+            return r;
+          });
           if (read.some((r) => r.unparsed.length || r.manualKeywords.length || !(r.abilities.length || r.keywords.length))) continue;
           // A static ability an instant or sorcery can't have is no reading of it.
           for (const a of read.flatMap((r) => r.abilities)) result.abilities.push({ ...a, text: line });
@@ -1286,11 +1291,20 @@ function paysCost(cost: string): string | null {
 function keywordText(template: string, kw: KeywordInstance): string | null {
   let ok = true;
   const out = template
+    // (After "you may sacrifice a creature for each age counter on it", "it" would be that creature.)
+    .replace(/If you don't, sacrifice it\.$/, "If you don't, sacrifice this permanent.")
     .replace(/pays \[cost\]/g, () => (kw.cost ? (paysCost(kw.cost) ?? ((ok = false), '')) : ((ok = false), '')))
     // "you may pay [cost] for each age counter" with "Pay 1 life" (cumulative upkeep).
     .replace(/\bpay \[cost\]/g, (m) => {
       const life = kw.cost ? /^[Pp]ay (\d+) life$/.exec(kw.cost) : null;
-      return life ? `pay ${life[1]} life` : m;
+      if (life) return `pay ${life[1]} life`;
+      // "Cumulative upkeep {U} or {B}": either, each time.
+      const either = kw.cost ? /^\{([WUBRG])\} or \{([WUBRG])\}$/.exec(kw.cost) : null;
+      if (either) return `pay {${either[1]}/${either[2]}}`;
+      // "Cumulative upkeep—Sacrifice a creature.", "Echo—Discard a card.", "Cumulative upkeep—An opponent gains 1 life."
+      const doing = kw.cost && (kw.id === 'cumulative_upkeep' || kw.id === 'echo') ? /^(?:(Sacrifice|Discard|Exile|Draw|Put|Add|Gain control|Have) .+|An opponent gains (\d+) life)$/.exec(kw.cost.replace(/\.$/, '')) : null;
+      if (doing) return doing[1] ? doing[0]!.replace(/^\w/, (c) => c.toLowerCase()) : `have an opponent gain ${doing[2]} life`;
+      return m;
     })
     .replace(/\[(cost|Cost)\]/g, () => kw.cost ?? ((ok = false), ''))
     .replace(/\[(type|Type)\]/g, (_m, t: string) => {
@@ -1371,10 +1385,11 @@ export function normaliseSelf(line: string, ctx: ParseContext): string {
     const asType = /^[A-Z][a-z]+$/.test(name) ? '(?<!\\b(?:other|attacking|blocking|each|an?|another|non-) )' : '';
     out = out.replace(new RegExp(`(?<![\\w'])(?<!\\b[A-Z][a-z]+ of )${asType}${escapeRegExp(name)}(?![\\w])(?!['’]s [A-Z][a-z]+(?![a-z]* (?:creature|card|token|permanent)s?\\b))`, 'g'), '~');
   }
+  // (A pair: "Whenever Aang and La attack, …")
   // "this creature", "this Aura", "this Equipment" (the subtype words are capitalised).
   out = out.replace(new RegExp(`\\b[Tt]his (?:${SELF_NOUNS})\\b`, 'gi'), '~');
   // Falcon and Redwing: a pair's name takes plural verbs ("Whenever ~ deal combat damage", "~ attack") — the same as "deals".
-  if (/ (?:and|&) /.test(ctx.faceName)) out = out.replace(/(^|[ ,(])~ (deal|attack|enter|die|block|leave|get|gain|have|become) /g, (_m, pre: string, verb: string) => `${pre}~ ${verb === 'have' ? 'has' : `${verb}s`} `).replace(/(~ (?:enters|attacks|blocks)) or (attack|block|die)\b/g, '$1 or $2s');
+  if (/ (?:and|&) /.test(ctx.faceName)) out = out.replace(/(^|[ ,(])~ (deal|attack|enter|die|block|leave|get|gain|have|become)(?=[ ,])/g, (_m, pre: string, verb: string) => `${pre}~ ${verb === 'have' ? 'has' : `${verb}s`}`).replace(/(~ (?:enters|attacks|blocks)) or (attack|block|die)\b/g, '$1 or $2s');
   // Blood for the Blood God!: "… Exile Blood for the Blood God!" — the name's "!" ended the sentence.
   if (/~$/.test(out) && [...names].some((n) => n.endsWith('!'))) out += '.';
   return held.length ? out.replace(/\u0003(\d+)\u0003/g, (_m, i: string) => held[Number(i)]!) : out;

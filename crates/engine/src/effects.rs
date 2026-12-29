@@ -242,6 +242,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::note_mana => fx_choice::note_mana(a),
         k::opponents_may => fx_choice::opponents_may(a, e),
         k::paradigm => fx_spells::paradigm(a, e),
+        k::double_mana => double_mana(a),
         k::phase_out => fx_board::phase_out(a, e),
         k::phase_out_proliferated => fx_board::phase_out_proliferated(a),
         k::piles => fx_cards::piles(a, e),
@@ -465,6 +466,16 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
         mana,
         &RestrictedMana { spend: e[k::spend].opt().cloned(), keep: e[k::keep].word(), source, on_spent, haste, rider, commander_counters: e[k::spentCommanderCounters].t(), ..d() },
     );
+    Ok(Done::Yes)
+}
+/// Doubling Cube: "Double the amount of each type of unspent mana you have." (as much again, with nothing said about how it is spent)
+fn double_mana(a: &mut Act) -> R<Done> {
+    let ps = a.g.p(a.controller);
+    let mut mana: Vec<Atom> = COLORS.into_iter().chain([k::C]).flat_map(|c| vec![c; ps.pool[c].max(0) as usize]).collect();
+    mana.extend(ps.restricted.iter().flat_map(|r| vec![r.color; r.amount.max(0) as usize]));
+    if !mana.is_empty() {
+        to_pool(a, mana, &d());
+    }
     Ok(Done::Yes)
 }
 /// Any word that begins with "chosen"?

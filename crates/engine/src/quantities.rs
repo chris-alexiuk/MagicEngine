@@ -181,7 +181,7 @@ pub fn apply_life_gain(g: &mut Game, player: Pid, n: i32, ev: &mut Events) -> i3
 }
 /// CR 122.1, 614.1a, 122.1f, 104.3d.
 pub fn put_player_counters(g: &mut Game, by: Pid, player: Pid, counter: Atom, n: i32, ev: &mut Events) {
-    if !g.players.has(player) || n <= 0 || (counter == k::poison && player_rule(g, player, k::no_poison) > 0) {
+    if !g.players.has(player) || n <= 0 || (counter == k::poison && player_rule(g, player, k::no_poison) > 0) || player_rule(g, player, k::no_counters) > 0 {
         return;
     }
     let delta = replace_quantity(g, k::counters, n, &Subject { player: Some(by), on_player: Some(player), counter: Some(counter), ..d() });

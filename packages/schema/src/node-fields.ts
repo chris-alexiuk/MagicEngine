@@ -13,7 +13,7 @@ import type { CardDef } from './index.js';
  * A new parameter that only one card uses is usually one of them in disguise.
  */
 export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  ability_cost_reduction: ['amount', 'byYou', 'filter', 'keyword', 'minOne'],
+  ability_cost_reduction: ['amount', 'byYou', 'filter', 'keyword', 'minOne', 'targets'],
   ability_resolutions: ['n'],
   activate: ['firstEachTurn', 'keyword', 'loyalty', 'other', 'self', 'subject', 'who'],
   activated_times: ['min'],
@@ -32,7 +32,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   as_enters: ['amount', 'choice', 'copyByHand', 'copyExcept', 'copyTapped', 'copyUntil', 'elseHaste', 'except', 'filter', 'opponent', 'options', 'tapped', 'thenCounters', 'unlessControl'],
   as_transforms: ['effects'],
   as_turned_face_up: ['amount', 'counter'],
-  attach: ['all', 'choose', 'chooseWhat', 'to', 'what'],
+  attach: ['all', 'choose', 'chooseWhat', 'optional', 'to', 'what'],
   attack_power: ['n'],
   attack_tax: ['alsoBlocks', 'banned', 'blocks', 'condition', 'cost', 'filter', 'planeswalkers', 'subject', 'x'],
   attacked_with: ['anyone', 'n', 'subtype', 'withSelf'],
@@ -136,6 +136,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   discarded_this_turn: ['who'],
   discover: ['n'],
   distinct_names: ['filter', 'min'],
+  double_mana: [],
   double_counters: ['counter', 'what', 'who'],
   draw: ['amount', 'exceptFirstInDrawStep', 'nth', 'upTo', 'while', 'who'],
   draw_replacement: ['condition', 'emptyWin', 'exceptFirst', 'steal'],

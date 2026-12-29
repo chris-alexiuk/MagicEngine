@@ -263,6 +263,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
     const who = m[1] === 'defending player' ? (b.named['defending player'] ?? null) : parsePlayerRef(m[1]!, b);
     return Boolean(who && ((f.zone = 'graveyard'), (f.ownedBy = who), true));
   }],
+  // Angel of Serenity: "up to three other target creatures from the battlefield and/or creature cards from graveyards".
+  [/(?: from the battlefield)? and\/or creature cards from graveyards$/, (f) => !f.zone && !f.anyOf && ((f.anyOf = [{ zone: 'battlefield', types: ['Creature'] }, { zone: 'graveyard', types: ['Creature'] }]), true)],
   // Kozilek's Command: "up to X target cards from graveyards".
   [/ (?:from|in) (?:all )?graveyards$/, (f) => !f.zone && ((f.zone = 'graveyard'), true)],
   // Runic Repetition: "target exiled card with flashback you own"; Rootcoil Creeper: "target card with flashback you own from

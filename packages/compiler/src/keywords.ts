@@ -103,6 +103,8 @@ function isCostArg(arg: string, emDash: boolean, strict: boolean): boolean {
   if (arg === '') return false;
   if (MANA_RUN.test(arg)) return true;
   if (strict) return false;
+  // "Cumulative upkeep {U} or {B}".
+  if (/^\{[WUBRG]\} or \{[WUBRG]\}$/.test(arg)) return true;
   return emDash || NUMBER_DASH_COST.test(arg) || AND_OR_COSTS.test(arg) || QUALIFIED_COST.test(arg);
 }
 

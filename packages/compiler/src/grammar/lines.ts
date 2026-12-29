@@ -102,7 +102,7 @@ function parseProgramText(text: string, b: Binder): Program | null {
   const [head, ...bullets] = text.split('\n');
   // "Choose one. If you control a commander as you cast this spell, you may choose both instead."
   const bonus =
-    /^Choose (one|two)\. If (.+?) as you cast ~, you may choose (both|any number|two|three) instead\.$/.exec(head!.trim()) ??
+    /^Choose (one|two)\. If (.+?)(?: as you cast ~)?, you may choose (both|any number|two|three) instead\.$/.exec(head!.trim()) ??
     // CR 702.194b: "Choose one. If this spell was cast using teamwork, choose both instead."
     /^Choose (one|two)\. If ~ (was cast using teamwork), choose (both|any number|three) instead\.$/.exec(head!.trim()) ??
     // Pyrrhic Strike: "Choose one. If this spell's additional cost was paid, choose both instead."
@@ -353,13 +353,14 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
   // "Tap an untapped creature you control", "tap two untapped creatures you control that each share a color with it"
   // Tyvar, the Pummeler: "Tap another untapped creature you control" — not this one.
   // Saradoc, Master of Buckland: "Tap two other untapped Halflings you control" — not this one.
-  const tap = /^[Tt]ap (a|an|another|one|two|three|four|five|six|seven|eight|nine|ten)( other)? untapped (.+?)( that each share a color with (?:it|~))?$/.exec(item)?.map((x, i, m) => (i === 2 ? m[3] : i === 3 ? m[4] : i === 4 ? m[2] : x));
+  const tap = /^[Tt]ap (a|an|another|one|two|three|four|five|six|seven|eight|nine|ten|X)( other)? untapped (.+?)( that each share a color with (?:it|~))?$/.exec(item)?.map((x, i, m) => (i === 2 ? m[3] : i === 3 ? m[4] : i === 4 ? m[2] : x));
   if (tap && b) {
     const amount = parseAmount(tap[1]!.replace(/^an(?:other)?$/, 'a'));
     const pf = parseFilter(tap[2]!, b);
     // Myr Turbine: "Tap five untapped Myr you control" — a word that's its own plural.
     const ownPlural = /^(?:Myr|Treefolk|Merfolk|Kithkin|Moonfolk|Samurai|Eldrazi) /.test(tap[2]!) || Boolean(pf?.invariant);
-    if (!pf || typeof amount !== 'number' || (pf.plural !== amount > 1 && !ownPlural) || pf.filter.controller !== 'you' || pf.filter.zone) return null;
+    // Secluded Starforge: "Tap X untapped artifacts you control" — as many as announced (CR 107.3a).
+    if (!pf || (amount !== 'X' && typeof amount !== 'number') || (pf.plural !== (amount === 'X' || amount > 1) && !ownPlural) || pf.filter.controller !== 'you' || pf.filter.zone) return null;
     if (tap[1] === 'another' || tap[4]) pf.filter.other = true;
     if (tap[3]) pf.filter.sharesColorWithSource = true;
     return { type: 'tap_creatures', amount, filter: pf.filter };
@@ -908,12 +909,12 @@ export const activatedRule: GrammarRule = {
     }
     // "Remove any number of … counters" is X only for mana abilities so far; "Sacrifice X Squirrels" is announced (CR 107.3a).
     // Sphinx of the Revelation: "Pay X {E}" — announced too.
-    if (cost.other?.some((c) => c.amount === 'X' && c.type !== 'sacrifice' && c.type !== 'pay_energy' && !c.xAnnounced)) return null;
+    if (cost.other?.some((c) => c.amount === 'X' && c.type !== 'sacrifice' && c.type !== 'pay_energy' && c.type !== 'tap_creatures' && !c.xAnnounced)) return null;
     const b = new Binder(env);
     b.it = { ref: 'self' };
     // "{X}, {T}: Tap target creature with power X or less."; "−X: Return target creature card with mana value X …".
     // Ruthless Technomancer: "Sacrifice X artifacts: Return target creature card with power X or less …" — X announced first.
-    b.xAllowed = /\{X\}/.test(cost.mana ?? '') || cost.loyaltyX === -1 || Boolean(cost.other?.some((c) => (c.filter as ObjectFilter | undefined)?.manaValue?.n === 'X' || ((c.type === 'sacrifice' || c.type === 'pay_energy' || c.xAnnounced) && c.amount === 'X')));
+    b.xAllowed = /\{X\}/.test(cost.mana ?? '') || cost.loyaltyX === -1 || Boolean(cost.other?.some((c) => (c.filter as ObjectFilter | undefined)?.manaValue?.n === 'X' || ((c.type === 'sacrifice' || c.type === 'pay_energy' || c.type === 'tap_creatures' || c.xAnnounced) && c.amount === 'X')));
     // Shadowheart: "Sacrifice another creature: Draw X cards, where X is that creature's power." — the one sacrificed
     // (its power as it was, CR 608.2h).
     const sacCost = cost.other?.find((c) => c.type === 'sacrifice' && c.amount === 1 && ((c.filter as ObjectFilter | undefined)?.types ?? []).includes('Creature'));
@@ -2588,6 +2589,8 @@ export const triggeredRule: GrammarRule = {
           doOnce = true;
         }
         effectText = effectText.replace(/^\w/, (c) => c.toUpperCase());
+        // Genesis Hydra: "When you cast this spell, reveal the top X cards …" — the X it was cast with (CR 107.3b).
+        if (trig.trigger.type === 'cast' && (trig.trigger as { self?: boolean }).self && /\{X\}/.test(env.manaCost ?? '')) b.xAllowed = true;
         const program = parseProgram(effectText, b);
         // A triggered ability doesn't work from the hand ("put ~ from your hand onto the battlefield" is unread).
         if (b.selfZone === 'hand' || b.selfZone === 'command') return null;
@@ -5649,6 +5652,13 @@ export const abilityCostReductionRule: GrammarRule = {
     // Which keyword's abilities: `keyword`, as on "Whenever you activate a cycling ability".
     const ofKeyword = /^(Equip|Cycling|Ninjutsu) abilities you activate cost \{(\d+)\} less to activate\.$/.exec(line) ?? /^(Equip) costs you pay cost \{(\d+)\} less\.$/.exec(line);
     if (ofKeyword) return { kind: 'static', text: original, effect: { type: 'ability_cost_reduction', byYou: true, keyword: ofKeyword[1]!.toLowerCase(), amount: Number(ofKeyword[2]) } } as StaticAbility;
+    // Fervent Champion: "Equip abilities you activate that target this creature cost {3} less to activate."; Bladehold War-Whip: "Equip
+    // abilities you activate of other Equipment cost {1} less to activate."
+    const equips = /^Equip abilities you activate (?:that target (~|enchanted creature)|of (other Equipment)) cost \{(\d+)\} less to activate\.$/.exec(line);
+    if (equips) {
+      const targets = equips[1] ? { targets: { objects: equips[1] === '~' ? { isSource: true } : { attachedToSource: true } } } : { filter: { subtypes: ['Equipment'], other: true } };
+      return { kind: 'static', text: original, effect: { type: 'ability_cost_reduction', byYou: true, keyword: 'equip', amount: Number(equips[3]), ...targets } } as StaticAbility;
+    }
     // Power Artifact: "Enchanted artifact's activated abilities cost {2} less to activate. This effect can't reduce …"
     const attached = /^(?:Enchanted|Equipped) (?:artifact|creature|permanent|land)'s activated abilities cost \{(\d+)\} less to activate\.( This effect can't reduce the mana in that cost to less than one mana\.)?$/.exec(line);
     if (attached) return { kind: 'static', text: original, effect: { type: 'ability_cost_reduction', filter: { sourceAttachedTo: true }, amount: Number(attached[1]), ...(attached[2] ? { minOne: true } : {}) } } as StaticAbility;

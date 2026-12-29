@@ -1194,7 +1194,8 @@ pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, 
     let args = CastArgs {
         player,
         id,
-        auto_tap: how.alt.is_some() || how.pay || pick.is_some_and(|x| x[k::cost][k::mana].t()),
+        // What is left to pay (an additional cost, the commander tax) is paid as it is for any other spell.
+        auto_tap: true,
         targets: how.targets,
         modes: how.modes,
         auto_costs: how.costs.is_none(),

@@ -47,6 +47,7 @@ dig
 discard
 discover
 double_counters
+double_mana
 draw
 each_deals
 emblem

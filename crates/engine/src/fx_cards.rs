@@ -592,12 +592,13 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
         } else if until == k::source_leaves {
             // CR 610.3a.
             let Some(source) = a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer) else { continue };
-            if zone != k::battlefield {
+            // Idol of Endurance, Angel of Sanctions' kind: cards from a graveyard go back there (CR 610.3).
+            if !matches!(zone, k::battlefield | k::graveyard) {
                 continue;
             }
             let then = move |g: &mut Game, _: Option<&Move>, _: &mut Events| -> R {
                 let object = refer(g.o(id));
-                g.exiled_until.push(ExiledUntil { source, object, ..d() });
+                g.exiled_until.push(ExiledUntil { source, object, return_to: (zone == k::graveyard).then_some(zone), ..d() });
                 Ok(())
             };
             plan.push(PlannedMove { then: Some(Box::new(then)), ..PlannedMove::new(id, k::exile) });

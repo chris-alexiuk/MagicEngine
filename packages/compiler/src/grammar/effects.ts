@@ -43,7 +43,12 @@ const WHOLE_TEXTS: [RegExp, EffectNode[]][] = [
 ];
 
 export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
-  const read = parseAsWritten(text, b) ?? attempt(b, (b) => readSet(text, b)) ?? readInParts(text, b, parseAsWritten);
+  // "Look at the top card of your library. You may cast it without paying its mana cost." — that card, never this one.
+  const written = attempt(b, (b) => {
+    const r = parseAsWritten(text, b);
+    return r?.some((e, i) => i > 0 && e.type === 'cast_free' && (e.what as Ref | undefined)?.ref === 'self' && ['look_at_top', 'exile_top', 'reveal_top_card'].includes(r[i - 1]!.type)) ? null : r;
+  });
+  const read = written ?? attempt(b, (b) => readSet(text, b)) ?? readInParts(text, b, parseAsWritten);
   if (read) return read;
   const again = reworded(text);
   return again !== text ? parseEffectText(again, b) : null;
@@ -1557,8 +1562,25 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         i++;
         continue;
       }
+      // CR 702.24b: "You may put a +1/+1 counter on a creature an opponent controls for each …", "you may have an opponent gain
+      // 1 life for each …": chosen anew each time (Sheltering Ancient, Wall of Shards).
+      const doEach = /^(?:Then )?[Yy]ou may (?:(put an? \S+ counter on an? .+?)|have an opponent (gain|create) (.+?)) for each (.+)$/.exec(s);
+      const dontDo = doEach && sentences[i + 1] ? /^If you don't, (.+)$/.exec(sentences[i + 1]!) : null;
+      if (dontDo) {
+        const r = attempt(b, (b) => {
+          const times = parseForEach(doEach![4]!, b);
+          const once = times && parseEffectText(doEach![1] ? `${capitalise(doEach![1])}.` : `An opponent ${doEach![2]}s ${doEach![3]}.`, b.clone());
+          const otherwise = once ? parseSentence(capitalise(dontDo[1]!), b) : null;
+          return otherwise ? [{ type: 'may_do', effects: [{ type: 'repeat', times, effects: once }], else: otherwise } as EffectNode] : null;
+        });
+        if (r) {
+          out.push(...r);
+          i++;
+          continue;
+        }
+      }
       // CR 702.24a (cumulative upkeep): "You may pay {1} for each age counter on it. If you don't, sacrifice it."
-      const payEach = /^(?:Then )?[Yy]ou may pay ((?:\{(?:\d+|[WUBRGC])\})+) for each (.+)$/.exec(s);
+      const payEach = /^(?:Then )?[Yy]ou may pay ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+) for each (.+)$/.exec(s);
       const dont = sentences[i + 1] ? /^If you don't, (.+)$/.exec(sentences[i + 1]!) : null;
       if (payEach && dont) {
         const times = parseForEach(payEach[2]!, b);
@@ -4041,7 +4063,7 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
   // Coral Atoll: "sacrifice it unless you return an untapped Island you control to its owner's hand"
   // Grip of Amnesia: "Counter target spell unless its controller exiles all cards from their graveyard."
   // Deep Spawn: "sacrifice this creature unless you mill two cards"; Junk Golem: "… unless you remove a +1/+1 counter from it".
-  const unlessDoes = /^(.+) unless (that player|they|he or she|its controller|that creature's controller|.+?) (discards?|sacrifices?|returns?|taps?|mills?(?= \w+ cards?$)|removes?(?= an? \S+ counter from (?:it|~)$)|exiles(?= all cards from their graveyard$)|exile(?= an? [a-z ]*card from your graveyard$)) (.+)$/.exec(s);
+  const unlessDoes = /^(.+) unless (that player|they|he or she|its controller|that creature's controller|.+?) (discards?|sacrifices?|returns?|taps?|mills?(?= \w+ cards?$)|removes?(?= an? \S+ counter from (?:it|~)$)|exiles(?= all cards from their graveyard$)|exile(?= an? [a-z ]*card from your graveyard$| another .+ you control$)) (.+)$/.exec(s);
   if (unlessDoes) {
     const r = attempt(b, (b) => {
       const third = (v: string) => (v.endsWith('s') ? v : `${v}s`);
@@ -4078,8 +4100,16 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
         const m = /^(\d+) life$/.exec(o);
         return m ? { effects: [{ type: 'lose_life', amount: Number(m[1]), who: payer, paid: true } as EffectNode] } : null;
       };
+      // CR 702.72a (champion): "sacrifice it unless you exile another creature you control".
+      const exileOne = (o: string) => {
+        const m = /^(?:an?|(another)) (.+? you control)$/.exec(o);
+        const pf = m && payer.ref === 'you' ? parseFilter(m[2]!, b.clone()) : null;
+        if (!pf || pf.plural || pf.filter.zone) return null;
+        const from = { ref: 'all', filter: { ...pf.filter, ...(m![1] ? { other: true as const } : {}) } };
+        return { effects: [{ type: 'choose_among', from, amount: 1, then: [{ type: 'move', what: { ref: 'created' }, to: 'exile' }] } as EffectNode] };
+      };
       const actions = parts.map(([v, o]) =>
-        /^pays?$/.test(v) ? payLife(o) : /^taps?$/.test(v) ? tapOne(o) : /^removes?$/.test(v) ? (payer.ref === 'you' ? attempt(b, (b) => { const e = parseSentence(`Remove ${o}`, b); return e?.length === 1 && e[0]!.type === 'remove_counters' ? { effects: e } : null; }) : null) : /^returns?$/.test(v) ? (payer.ref === 'you' ? attempt(b, (b) => { const e = parseSentence(`Return ${strip(o)}`, b); return e?.length === 1 && e[0]!.type === 'move_chosen' ? { effects: e } : null; }) : null) : attempt(b, (b) => parseClause(`${third(v)} ${strip(o)}`, b, payer)),
+        /^pays?$/.test(v) ? payLife(o) : /^taps?$/.test(v) ? tapOne(o) : /^removes?$/.test(v) ? (payer.ref === 'you' ? attempt(b, (b) => { const e = parseSentence(`Remove ${o}`, b); return e?.length === 1 && e[0]!.type === 'remove_counters' ? { effects: e } : null; }) : null) : /^exiles?$/.test(v) && exileOne(o) ? exileOne(o) : /^returns?$/.test(v) ? (payer.ref === 'you' ? attempt(b, (b) => { const e = parseSentence(`Return ${strip(o)}`, b); return e?.length === 1 && e[0]!.type === 'move_chosen' ? { effects: e } : null; }) : null) : attempt(b, (b) => parseClause(`${third(v)} ${strip(o)}`, b, payer)),
       );
       if (actions.some((a) => !a)) return null;
       if (otherThanIt && parts.some(([v], k) => /^sacrifices?$/.test(v) && (unlessDoes[4]!.startsWith('another ') || (alt && k === 1 && alt[3]!.startsWith('another '))))) {

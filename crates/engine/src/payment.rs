@@ -196,7 +196,7 @@ pub fn life_cost(g: &Game, player: Pid, source: &GameObject, c: &Node) -> i32 {
     amount_of(&Cx::new(g, player, Some(source)), &c[k::amount])
 }
 /// CR 601.2f: "equip abilities you activate cost {1} less".
-pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &mut ManaCost, player: Pid) {
+pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &mut ManaCost, player: Pid, targets: &[Vec<TargetRef>]) {
     if ability[k::cost][k::loyalty].some() {
         return;
     }
@@ -204,6 +204,13 @@ pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &
         let e = a[k::effect].node();
         let by_you = e[k::byYou].t();
         if if by_you { player != src.controller || ability.has(k::mana) } else { !matches_filter(g, o, e[k::filter].node(), &Fx::new(src.controller, Some(src)), None) } {
+            continue;
+        }
+        // "Equip abilities you activate of other Equipment", "… that target this creature".
+        if by_you && e[k::filter].opt().is_some_and(|f| !matches_filter(g, o, f, &Fx::new(src.controller, Some(src)).anywhere(), None)) {
+            continue;
+        }
+        if e[k::targets].opt().is_some_and(|t| !fits_targets(g, t, targets, src.controller, src)) {
             continue;
         }
         // CR 702.6a.
@@ -299,7 +306,7 @@ impl CostAsk {
         if self.min == self.max { l.take(self.max.max(0) as usize).copied().collect() } else { l.copied().collect() }
     }
 }
-fn noun_of(c: &Node, fallback: (&str, &str)) -> (String, String) {
+pub fn noun_of(c: &Node, fallback: (&str, &str)) -> (String, String) {
     let f = c[k::filter].node();
     let (subs, types) = (f[k::subtypes].l(), f[k::types].l());
     let one = if subs.len() == 1 && types.is_empty() {
@@ -430,7 +437,7 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
             k::tap_creatures => {
                 let (up, untap) = (c[k::upTo].t(), c[k::untap].t());
                 let refusal = format!(
-                    "Choose {}{n} {} creature(s) you control to {}.",
+                    "Choose {}{n} {} permanent(s) you control to {}.",
                     if up { "up to " } else { "" },
                     if untap { "tapped" } else { "untapped" },
                     if untap { "untap" } else { "tap" }
@@ -958,7 +965,7 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
     check_other_costs(g, player, o, cost, &costs)?;
     let mana = cost[k::mana].word().map(|m| {
         let mut m = ManaCost::parse(m);
-        ability_cost_reductions(g, o, ability, &mut m, player);
+        ability_cost_reductions(g, o, ability, &mut m, player, &[]);
         m
     });
     // CR 605.3a.
