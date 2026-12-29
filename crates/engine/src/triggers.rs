@@ -1044,6 +1044,7 @@ fn quiet(e: &GameEvent) -> bool {
             | Initiative(_)
             | Crime(_)
             | Transformed(_)
+            | Flipped(_)
             | Unlocked(_)
             | DieRolled(_)
             | LandPlayed(_)

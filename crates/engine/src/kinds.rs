@@ -72,6 +72,14 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
             _ => false,
         }
     }
+    /// "If that creature was dealt excess damage this turn."
+    fn asks_excess(v: &Val) -> bool {
+        match v {
+            Val::List(l) => l.iter().any(asks_excess),
+            Val::Node(n) => (n.tag == k::damaged && n[k::excess].t()) || n.fields.iter().any(|(_, v)| asks_excess(v)),
+            _ => false,
+        }
+    }
     /// Does any ability of it, or one it gives, trigger on that?
     fn hears(v: &Val) -> bool {
         match v {
@@ -83,6 +91,9 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     let mut out = Vec::new();
     if hears(&def.raw[k::faces]) {
         out.push(HEARD);
+    }
+    if asks_excess(&def.raw[k::faces]) {
+        out.push(a!("when:excess"));
     }
     if asks_what_made_it(&def.raw[k::faces]) {
         out.push(k::mana_from);

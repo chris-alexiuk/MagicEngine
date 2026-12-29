@@ -81,6 +81,7 @@ function weight(e: GameEvent): number {
     case 'player_counters':
       return 340;
     case 'transformed':
+    case 'flipped':
     case 'turned_face_up':
       return 460;
     case 'drew':

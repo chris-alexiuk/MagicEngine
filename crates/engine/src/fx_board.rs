@@ -828,6 +828,25 @@ pub fn transform(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 
+/// CR 710.4: a one-way street, and nothing else about it changes (710.1c).
+pub fn flip(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        let o = a.g.o(id);
+        let is = o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face });
+        if o.flipped || o.face_down.is_some() || !a.g.card(is.card).is_some_and(|c| c.layout == k::flip) {
+            continue;
+        }
+        let o = a.g.om(id);
+        o.flipped = true;
+        match &mut o.copy_of {
+            Some(c) => c.face = 1,
+            None => o.face = 1,
+        }
+        a.ev.push(EvFlipped { object: id });
+    }
+    Ok(Done::Yes)
+}
+
 // --- tokens (CR 111) ----------------------------------------------------------------------------------------------------------
 
 pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {

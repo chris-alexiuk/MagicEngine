@@ -261,8 +261,14 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             k::ability => entry.source.map(|s| s.zcc),
             _ => fx.source.and_then(|id| ability_source(g, id)).map(|o| o.zcc),
         };
+        let before = ev.list.len();
         let done = run_effect(g, &e, &mut fx, ev)?;
         let r = g.resolving.as_mut().unwrap();
+        for e in &ev.list[before.min(ev.list.len())..] {
+            if let GameEvent::Revealed(x) = &**e {
+                r.revealed.extend(x.objects.iter().copied());
+            }
+        }
         match done {
             Done::Ask(p) => {
                 r.memo = fx.memo;

@@ -598,7 +598,7 @@ fn stacks(x: &Node) -> bool {
     x[k::abilities].nodes().any(|a| a.tag == k::triggered)
 }
 /// Its characteristics as far as layer 5 (CR 613.1a–e), and which effects have started to apply.
-fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>>, mut c: Chars) -> (Chars, Vec<usize>) {
+fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>>, c: &mut Chars) -> Vec<usize> {
     if o.became_aura && !c.subtypes.has(k::Aura) {
         c.subtypes = c.subtypes.plus([k::Aura]);
     }
@@ -610,7 +610,7 @@ fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>
     while i < ordered.len() {
         let at = ordered[i];
         let e = &fx.all[at];
-        if !e.applies(g, o, &c) {
+        if !e.applies(g, o, c) {
             i += 1;
             continue;
         }
@@ -646,7 +646,7 @@ fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>
         }
     }
     for (_, e) in fx.of(&fx.names, near) {
-        if e.applies(g, o, &c) {
+        if e.applies(g, o, c) {
             c.name = e.name.unwrap();
         }
     }
@@ -655,7 +655,7 @@ fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>
         c.name = stickered_name(c.name, &o.stickers);
     }
     for (i, e) in fx.of(&fx.subtypes, near) {
-        if !(started.contains(&i) || e.applies(g, o, &c)) {
+        if !(started.contains(&i) || e.applies(g, o, c)) {
             continue;
         }
         started.push(i);
@@ -678,7 +678,7 @@ fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>
     }
     // CR 613.1e, layer 5.
     for (i, e) in fx.of(&fx.colors, near) {
-        if !(started.contains(&i) || e.applies(g, o, &c)) {
+        if !(started.contains(&i) || e.applies(g, o, c)) {
             continue;
         }
         started.push(i);
@@ -688,7 +688,7 @@ fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>
             c.colors = COLORS.iter().copied().filter(|x| c.colors.has(*x) || e.add_colors.contains(x)).collect();
         }
     }
-    (c, started)
+    started
 }
 /// CR 613.1: types, names and colors are settled before abilities and sizes. While something is counted by those, that far is enough.
 pub(crate) fn settled_types<'a>(g: &'a Game, o: &'a GameObject) -> &'a Chars {
@@ -704,7 +704,9 @@ pub(crate) fn settled_types<'a>(g: &'a Game, o: &'a GameObject) -> &'a Chars {
         return c;
     }
     let fx = effects_now(g);
-    let c = g.keep(first_layers(g, o, fx, &fx.near(o.id), face_of(g, o).printed()).0);
+    let mut c = face_of(g, o).printed();
+    first_layers(g, o, fx, &fx.near(o.id), &mut c);
+    let c = g.keep(c);
     g.memo.with(|m| {
         if m.checking.is_empty() && m.spells.is_empty() {
             if m.typed.len() <= i {
@@ -755,7 +757,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         return Err(c);
     };
     let near = fx.near(o.id);
-    let (mut c, mut started) = first_layers(g, o, fx, &near, c);
+    let mut started = first_layers(g, o, fx, &near, &mut c);
     // CR 122.1b: keyword counters, each as old as it is (CR 613.7); CR 701.60c: a suspected creature has menace and can't block.
     let stamp = |x: Atom| o.counter_stamps.get(x).copied().unwrap_or(i32::MIN);
     let mut counters: Vec<Atom> = o.counters.iter().filter(|(x, n)| **n > 0 && is_keyword_counter(*x)).map(|(x, _)| x).collect();

@@ -80,6 +80,8 @@ export class Binder {
   offLibrary = false;
   /** The sentence before offered to cast something: "If you don't, …" is about that. */
   offered = false;
+  /** Sentences of this text have been read already: what comes now isn't all of it ("repeat this process"). */
+  begun = false;
 
   constructor(readonly env: GrammarEnv) {}
 
@@ -109,6 +111,7 @@ export class Binder {
     b.cards = this.cards;
     b.card = this.card;
     b.offered = this.offered;
+    b.begun = this.begun;
     b.offLibrary = this.offLibrary;
     return b;
   }
@@ -127,6 +130,7 @@ export class Binder {
     this.damaged = other.damaged;
     this.dealtDamage = other.dealtDamage;
     this.votes = other.votes;
+    this.begun = other.begun;
     this.unsupported = other.unsupported;
     this.xAllowed = other.xAllowed;
     this.whereX = other.whereX;

@@ -366,6 +366,7 @@ function playMain(s: Scene, viewer: PlayerId | null) {
         break;
       }
       case 'transformed':
+      case 'flipped':
       case 'turned_face_up': {
         const at = now.get(e.object);
         if (!at) break;

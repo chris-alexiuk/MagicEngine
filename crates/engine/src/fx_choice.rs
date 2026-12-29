@@ -228,6 +228,31 @@ pub fn prohibit_casting(a: &mut Act, e: &Node) -> R<Done> {
     });
     Ok(Done::Yes)
 }
+/// "…, repeat this process" (CR 608.2c): `effects` are the process; `repeat_process` among them begins it again, and `done` ends it.
+pub fn process_again(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(r) = a.g.resolving.as_mut() else { return Ok(Done::Yes) };
+    let begin = |r: &mut Resolution| {
+        r.round = Some(r.moves.len() as i32);
+        r.rounds = Some(r.rounds.or0() + 1);
+        r.revealed = d();
+        r.flip_won = None;
+        r.clash_won = None;
+        r.lki_this_way = None;
+        r.discarded = d();
+    };
+    if e.tag == k::process_steps {
+        if e[k::done].t() {
+            (r.process, r.round, r.rounds) = (None, None, None);
+            return Ok(Done::Yes);
+        }
+        r.process = Some(e.clone());
+        begin(r);
+        return Ok(Done::Expand(e[k::effects].to_nodes().into_iter().chain([node! { type_: k::process_steps, done: true, effects: Vec::<Val>::new() }]).collect()));
+    }
+    let Some(steps) = r.process.clone().filter(|_| !e[k::once].t() || r.rounds.or0() <= 1) else { return Ok(Done::Yes) };
+    begin(r);
+    Ok(Done::Expand(steps[k::effects].to_nodes()))
+}
 pub fn repeat(a: &mut Act, e: &Node) -> R<Done> {
     // "… If an Insect card was milled this way, [then] and repeat this process."
     if e.has(k::while_) {

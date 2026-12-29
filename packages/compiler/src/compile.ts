@@ -136,7 +136,9 @@ export function compileCard(card: ScryfallCard, id: string, registry: ParserRegi
 function compileFace(card: ScryfallCard, face: ScryfallFace, index: number, registry: ParserRegistry): FaceDef {
   const typeLine = face.type_line ?? card.type_line ?? '';
   const oracle = face.oracle_text ?? '';
-  const manaCost = face.mana_cost ?? '';
+  // CR 710.1c: the bottom half of a flip card has the card's mana cost and color.
+  const half = card.layout === 'flip' && index > 0 ? card.card_faces?.[0] : undefined;
+  const manaCost = half?.mana_cost ?? face.mana_cost ?? '';
   const parsed = registry.parse(oracle, { cardName: card.name, faceName: face.name, typeLine, manaCost });
 
   const out: FaceDef = {
@@ -146,8 +148,8 @@ function compileFace(card: ScryfallCard, face: ScryfallFace, index: number, regi
     ...parseTypeLine(typeLine),
     oracle,
     // Faces may omit colors (split/adventure halves); card-level colors cover color indicators on single faces.
-    colors: face.colors
-      ? toColors(face.colors)
+    colors: (half ?? face).colors
+      ? toColors((half ?? face).colors!)
       : face === card && card.colors
         ? toColors(card.colors)
         : colorsOfCost(manaCost),

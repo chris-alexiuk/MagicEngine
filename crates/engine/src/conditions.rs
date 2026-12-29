@@ -408,10 +408,52 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             if c[k::min].none() && c[k::max].none() { n > 0 } else { cmp(n, c) }
         }
         k::controlled_it => controllers_of(cx, c[k::of].node(), false).contains(&you),
-        k::entered_this_turn => cmp(entered_this_turn(g, you, f, source, cx.fresh), c),
+        k::entered_this_turn => {
+            let bound = f.has(k::otherThan).then(|| bind_filter(cx, f));
+            let f = bound.as_ref().unwrap_or(f);
+            let last = || g.last_turn_log.as_ref().map_or(0, |log| entered_in(g, log, you, f, source, &[]));
+            cmp(if c[k::lastTurn].t() { last() } else { entered_this_turn(g, you, f, source, cx.fresh) }, c)
+        }
         k::or => c[k::any].nodes().any(|x| eval_condition(x, cx)),
         k::and => c[k::all].nodes().all(|x| eval_condition(x, cx)),
         k::not => !eval_condition(c[k::cond].node(), cx),
+        // CR 109.5: the same question, asked of another player.
+        k::as_player => {
+            let ask = |p: &Pid| eval_condition(c[k::cond].node(), &Cx { controller: *p, ..*cx });
+            let who = ref_players(cx, c[k::who].node());
+            if c[k::all].t() { !who.is_empty() && who.iter().all(ask) } else { who.iter().any(ask) }
+        }
+        k::damaged => damaged(c, cx),
+        // CR 400.7: where the permanent came from, as a card or as the spell it was.
+        k::came_from => ref_objects(cx, c[k::of].node()).into_iter().chain(as_left(cx, c[k::of].node())).any(|o| {
+            let zone = c[k::zone].a();
+            let zcc = battlefield_zcc(g, o);
+            let moved = |e: &GameEvent| matches!(e, GameEvent::Moved(m) if m.object == o.id && m.to == k::battlefield && m.from == zone);
+            let entered = g.history.iter().map(|h| &h.e).chain(cx.fresh).any(|e| moved(e)) && zcc == o.zcc;
+            let cast = o.cast.as_ref().is_some_and(|x| !x.copy && x.from == zone && (c[k::by].none() || x.by == you));
+            (entered || cast) && (!c[k::own].t() || o.owner == you)
+        }),
+        // What this resolution revealed.
+        k::revealed => {
+            let l = res.map_or(&[][..], |r| &r.revealed[..]);
+            let n = uniq(l.iter().copied()).into_iter().filter_map(|id| g.get(id)).filter(|o| matches_filter(g, o, f, &fx.anywhere(), None)).count();
+            if c[k::max].some() || c[k::min].some() { cmp(len(n), c) } else { n > 0 }
+        }
+        // "If two cards that share a color were milled this way", "if two or more of those cards have the same name".
+        k::alike => {
+            let l: Vec<&GameObject> = ref_objects(cx, c[k::of].node()).into_iter().filter(|o| c[k::filter].none() || matches_filter(g, o, f, &fx.anywhere(), None)).collect();
+            let same =
+                |a: &GameObject, b: &GameObject| if c[k::by].is(k::name) { name_of(g, a) == name_of(g, b) } else { chars(g, a).colors.iter().any(|x| chars(g, b).colors.has(*x)) };
+            l.iter().enumerate().any(|(i, a)| l[i + 1..].iter().any(|b| same(a, b)))
+        }
+        // CR 404.2: a graveyard is in order.
+        k::cards_above => source.is_some_and(|s| {
+            let pile = zone_list(g, k::graveyard, s.owner);
+            let Some(at) = pile.iter().position(|id| *id == s.id).filter(|_| s.zone == k::graveyard) else { return false };
+            let mut above = pile[at + 1..].iter().map(|id| g.o(*id));
+            let fits = |o: &&GameObject| matches_filter(g, o, f, &fx.anywhere(), None);
+            if c[k::next].t() { above.next().is_some_and(|o| fits(&o)) } else { len(above.filter(fits).count()) >= c[k::min].n_or(1) }
+        }),
         k::first_step => (if c[k::step].is(k::end) { g.turn_log.end_steps } else { g.turn_log.upkeep_steps }).or0() <= 1,
         k::first_combat => g.turn_log.combat_phases.or0() <= 1,
         k::controlled_at_cast => how_cast(cx, None).is_some_and(|h| c[k::subtypes].atoms().any(|t| h.controlled_at_cast.contains(&t))),
@@ -654,8 +696,42 @@ fn is_condition(c: &Node, cx: &Cx) -> bool {
         let card = target_refs(cx, of[k::index].n()).next().and_then(|r| g.get(r.id)).filter(|x| x.zone == k::hand);
         return card.is_some_and(|x| cx.resolution.is_some_and(|r| r.moves.iter().any(|m| m.id == x.id && m.to == k::hand)) && matches_filter(g, x, f, &cx.fx().anywhere(), None));
     }
+    // CR 608.2h: a target as it was before this moved it.
+    let moved = || {
+        let r = target_refs(cx, of[k::index].n()).next().filter(|_| was && of.tag == k::target)?;
+        ability_source(g, r.id).filter(|x| x.zone != k::battlefield && g.lk_at(r.id, r.zcc).is_some())
+    };
+    let o = o.or_else(moved);
     // CR 608.2h.
     o.or_else(|| as_left(cx, of)).is_some_and(|it| matches_filter(g, it, f, &Fx { any_zone: it.zone != k::battlefield, look_back: was, ..cx.fx() }, None))
+}
+/// "If 4 or more damage was dealt to it this turn", "if it dealt damage to an opponent": what was dealt, by what and to whom.
+fn damaged(c: &Node, cx: &Cx) -> bool {
+    let g = cx.g;
+    let fx = cx.fx().anywhere();
+    let these = |r: &Node| -> Vec<(Oid, i32)> { ref_objects(cx, r).into_iter().chain(as_left(cx, r)).map(|o| (o.id, battlefield_zcc(g, o))).collect() };
+    // Whom: a player, or a permanent.
+    let to_player = c[k::to].opt().filter(|r| matches!(r.tag, k::you | k::players | k::trigger_player | k::each_player | k::controller_of | k::owner_of));
+    let players = to_player.map(|r| ref_players(cx, r));
+    let (by, to) = (c[k::by].opt().map(&these), c[k::to].opt().filter(|_| to_player.is_none()).map(&these));
+    // CR 608.2h: what it was, if it is gone.
+    let fits = |id: Oid, f: &Node| ability_source(g, id).is_some_and(|o| matches_filter(g, o, f, &Fx { look_back: o.zone != k::battlefield, ..fx }, None));
+    // CR 400.7: one that came back isn't what was hurt.
+    let hurt = |id: Oid| g.get(id).is_none_or(|o| o.zone != k::battlefield || o.damaged_turn == Some(g.turn));
+    let dealt = damage_dealt(g, false, cx.fresh);
+    let hits: Vec<&Dealt> = dealt
+        .iter()
+        .filter(|d| d.amount > 0 && (!c[k::combat].t() || d.combat))
+        .filter(|d| by.as_ref().is_none_or(|l| l.iter().any(|x| x.0 == d.source && d.zcc.is_none_or(|z| z == x.1))))
+        .filter(|d| match d.to {
+            DamageRecipient::Player { player } => to.is_none() && c[k::toFilter].none() && players.as_ref().is_none_or(|l| l.contains(&player)),
+            DamageRecipient::Permanent { object } => {
+                players.is_none() && hurt(object) && to.as_ref().is_none_or(|l| l.iter().any(|x| x.0 == object)) && c[k::toFilter].opt().is_none_or(|f| fits(object, f))
+            }
+        })
+        .collect();
+    let much = |d: &&&Dealt| if c[k::excess].t() { d.excess } else { d.amount };
+    hits.iter().map(|d| much(&d)).sum::<i32>() >= c[k::min].n_or(1)
 }
 /// CR 301.5, 303.4.
 fn has_attached(c: &Node, cx: &Cx) -> bool {
@@ -664,13 +740,16 @@ fn has_attached(c: &Node, cx: &Cx) -> bool {
 /// How many permanents that fit entered under this player's control this turn, those that are gone among them.
 /// `fresh`: what this resolution did, not noted yet (Emergent Sequence counts the land it found).
 pub fn entered_this_turn(g: &Game, controller: Pid, f: &Node, source: Option<&GameObject>, fresh: &[Arc<GameEvent>]) -> i32 {
+    entered_in(g, &g.turn_log, controller, f, source, fresh)
+}
+fn entered_in(g: &Game, log: &TurnLog, controller: Pid, f: &Node, source: Option<&GameObject>, fresh: &[Arc<GameEvent>]) -> i32 {
     let fx = Fx::new(controller, source).anywhere();
     let fits = |id: Oid| {
         if let Some(o) = g.get(id) {
             return matches_filter(g, o, f, &fx, None);
         }
         // CR 704.5d: a token that is gone is remembered by its types.
-        let Some(was) = g.turn_log.entered_as.get(id) else { return false };
+        let Some(was) = log.entered_as.get(id) else { return false };
         let any = |v: &Val, l: &Vec<Atom>| v.atoms().any(|t| l.contains(&t));
         f.fields.iter().all(|(x, v)| match *x {
             k::other => !v.t() || source.is_none_or(|s| s.id != id),
@@ -688,7 +767,7 @@ pub fn entered_this_turn(g: &Game, controller: Pid, f: &Node, source: Option<&Ga
         }
         _ => None,
     });
-    len(g.turn_log.entered.get(controller).into_iter().flatten().copied().chain(now).filter(|id| fits(*id)).count())
+    len(log.entered.get(controller).into_iter().flatten().copied().chain(now).filter(|id| fits(*id)).count())
 }
 
 /// The turn's notes, from what just happened: who was targeted, what entered, the names of spells cast.

@@ -144,6 +144,8 @@ pub struct FaceIndex {
     pub live: OnceLock<Vec<(i32, Node)>>,
     /// Has it abilities that trigger from a graveyard, and from the command zone?
     pub yard_triggers: bool,
+    /// It has an ability to activate from exile.
+    pub exile_abilities: bool,
     pub command_triggers: bool,
     pub exile_triggers: bool,
     /// Has it a static ability that changes card types, and does any speak of abilities that can't be activated?
@@ -237,6 +239,7 @@ impl FaceDef {
             })
         });
         ix.stops_abilities = ix.all.iter().any(stops_abilities);
+        ix.exile_abilities = ix.all.iter().any(|a| a.tag == k::activated && a[k::zone].is(k::exile));
         ix.yard_triggers = from(k::graveyard);
         ix.command_triggers = from(k::command);
         ix.exile_triggers = from(k::exile);

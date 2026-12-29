@@ -43,7 +43,7 @@ describe('one sentence left to the player', () => {
     for (const text of [
       'Create a white Aura enchantment token named Mask attached to another target permanent. The token has enchant permanent and umbra armor.',
       'Add seven {R}. This mana can\'t be spent to cast creature spells.',
-      'Target opponent loses 5 life unless that player discards two cards or sacrifices a creature or planeswalker of their choice. Repeat this process once.',
+      'Target opponent discards a card. Repeat this process if the sum of the digits of that card\'s mana value is odd.',
     ]) {
       const r = read(text);
       expect([text, r.steps, r.grade]).toEqual([text, [], 'manual']);

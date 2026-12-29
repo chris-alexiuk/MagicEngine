@@ -113,7 +113,7 @@ pub struct ActivationWay {
 pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &ActivationChoices) -> R<ActivationWay> {
     let Some(o) = g.get(id) else { bail!("no such object {id}") };
     // CR 602.2.
-    let yours = if o.zone == k::battlefield { o.controller == player } else { matches!(o.zone, k::hand | k::graveyard | k::command) && o.owner == player };
+    let yours = if o.zone == k::battlefield { o.controller == player } else { matches!(o.zone, k::hand | k::graveyard | k::command | k::exile) && o.owner == player };
     let all = activated_abilities(g, o);
     let ability = all.get(index);
     if !yours && !(o.zone == k::battlefield && ability.is_some_and(|a| a[k::anyPlayer].t())) {

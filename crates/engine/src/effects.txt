@@ -73,6 +73,7 @@ extra_turn
 fateseal
 fight
 fight_distinct
+flip
 flip_coin
 for_each
 forage
@@ -87,6 +88,7 @@ grant_graveyard_cast
 grant_play
 grant_rebound
 harness
+haunt
 hideaway
 if
 increase_speed
@@ -124,7 +126,6 @@ ninjutsu
 note_mana
 opponents_may
 paradigm
-haunt
 phase_out
 phase_out_proliferated
 piles
@@ -138,6 +139,7 @@ populate
 prevent
 prevent_chosen_source
 process
+process_steps
 prohibit_casting
 proliferate
 put_counters
@@ -152,6 +154,7 @@ remove_from_combat
 reorder_top
 repeat
 repeat_may
+repeat_process
 retarget
 return_chosen
 return_from_each_graveyard

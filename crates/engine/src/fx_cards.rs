@@ -553,7 +553,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             }
             let controller = if e[k::under].is(k::you) { you } else { o.owner };
             // CR 712.14a.
-            let two = a.g.card(o.card).is_some_and(|c| c.faces.len() > 1 && matches!(c.layout, k::transform | k::modal_dfc | k::meld));
+            let two = a.g.card(o.card).is_some_and(|c| c.faces.len() > 1 && matches!(c.layout, k::transform | k::modal_dfc | k::meld | k::flip));
             if e[k::transformed].t() && !two {
                 continue;
             }
@@ -575,9 +575,14 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 ..d()
             };
             let attacking = e[k::attacking].t();
+            // CR 710.4: "to the battlefield flipped".
+            let flipped = opts.face == Some(1) && a.g.card(o.card).is_some_and(|c| c.layout == k::flip);
             let then = move |g: &mut Game, _: Option<&Move>, ev: &mut Events| -> R {
                 if g.o(id).zone != k::battlefield {
                     return Ok(());
+                }
+                if flipped {
+                    g.om(id).flipped = true;
                 }
                 onto.borrow_mut().push(refer(g.o(id)));
                 enchant_as_enters(g, id, attach_to, attach_to_player, ev);

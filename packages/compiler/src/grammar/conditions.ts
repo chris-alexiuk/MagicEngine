@@ -1,3 +1,4 @@
+import { conditionFromParts } from './condition-words.js';
 import { dieCondition } from './dice.js';
 import type { AmountExpr, ConditionNode, ObjectFilter, Ref } from '@mtg/schema';
 import { attempt, type Binder } from './binder.js';
@@ -112,7 +113,7 @@ export function parseCondition(text: string, b: Binder): ConditionNode | null {
   const is = not && parseOne(`${not[1]} is ${not[2]}`, b);
   if (is?.type === 'is') return { type: 'not', cond: is };
   if (t === 'there are no cards in your library') return parseOne('your library has no cards in it', b);
-  return null;
+  return conditionFromParts(t, b, parseCondition);
 }
 
 /** "a Treasure", "creatures", "an artifact source": what made the mana. */
@@ -629,7 +630,9 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
     };
     const pf = parseFilter(noun, b) ?? (bare !== noun ? (parseFilter(bare, b) ?? (/^non[a-z]+$/.test(bare) ? parseFilter(`${bare} permanent`, b) : null)) : null) ?? either();
     if (pf && !pf.plural && !pf.filter.zone && !pf.filter.controller) {
-      const cond: ConditionNode = { type: 'is', of: b.it, filter: pf.filter };
+      // CR 110.4a: "a permanent card" is one that could be put onto the battlefield.
+      const filter = Object.keys(pf.filter).length || noun !== 'permanent card' ? pf.filter : { types: ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Land', 'Planeswalker'] };
+      const cond: ConditionNode = { type: 'is', of: b.it, filter };
       return itsA[1] ? { type: 'not', cond } : cond;
     }
   }
@@ -1498,7 +1501,19 @@ export function conditionSubject(c: ConditionNode): Ref | null {
       return c.any ? null : { ref: 'self' };
     case 'is':
     case 'counters':
+    case 'came_from':
       return c.of as Ref;
+    // Thirsting Axe: "if equipped creature didn't deal combat damage to a creature this turn, sacrifice it".
+    case 'damaged':
+      return (c.by ?? c.to ?? null) as Ref | null;
+    case 'happened':
+      return (c.on ?? null) as Ref | null;
+    case 'cards_above':
+      return { ref: 'self' };
+    case 'not':
+      return conditionSubject(c.cond as ConditionNode);
+    case 'or':
+      return conditionSubject((c.any as ConditionNode[])[0]!);
     default:
       return null;
   }

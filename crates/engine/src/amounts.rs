@@ -608,6 +608,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::stat => stat_of(cx, e[k::of].node(), e[k::stat].a()),
         k::mana_spent => match (how_cast(cx, e[k::of].opt()), cx.trigger.and_then(|t| t.mana_spent)) {
             (None, Some(n)) if e[k::of].node().tag == k::trigger_object => n,
+            // Unravel: "Counter target spell. If the amount of mana spent to cast that spell …" — it was cast this turn.
+            (None, _) if e[k::of].node().tag == k::target => {
+                let r = target_refs(cx, index_of(e[k::of].node())).next();
+                casts(g, false, cx.fresh).iter().find(|s| r.is_some_and(|r| s.id == r.id && s.zcc == Some(r.zcc))).map_or(0, |s| s.spent)
+            }
             (how, _) => how.map_or(0, |h| h.mana_spent.or0()),
         },
         k::convoked => how_cast(cx, e[k::of].opt()).map_or(0, |h| len(h.convoked.len())),
@@ -1013,7 +1018,8 @@ pub fn moved_this_way(cx: &Cx, e: &Node) -> Vec<MovedWas> {
             && (e[k::token].none() || e[k::token].t() == m.token)
             && like.as_ref().is_none_or(|f| cx.g.get(m.id).is_some_and(|o| o.zone == m.to && matches_filter(cx.g, o, f, &cx.fx().anywhere(), None)))
     };
-    from_cost.chain(cx.resolution.into_iter().flat_map(|r| r.moves.iter().cloned())).filter(fits).collect()
+    // (While a process is repeated, "this way" is this time round.)
+    from_cost.chain(cx.resolution.into_iter().flat_map(|r| r.moves[(r.round.or0() as usize).min(r.moves.len())..].iter().cloned())).filter(fits).collect()
 }
 
 /// Read what a filter refers to ("other than that creature", "with power X or less") into what it means here.

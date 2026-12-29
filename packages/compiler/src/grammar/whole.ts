@@ -18,6 +18,7 @@ import { DICE } from './dice.js';
 import { COUNTERS } from './counters.js';
 import { BECOMES } from './becomes.js';
 import { ODD } from './odd.js';
+import { REPEATS } from './repeats.js';
 import { parseAmount } from './words.js';
 
 /**
@@ -689,6 +690,7 @@ function readSaid(text: string, b: Binder, plain: (text: string, b: Binder) => E
       if (!read) continue;
       noteCards(read, c);
       if (under(j, read, b, c)) continue;
+      c.begun = true;
       const rest = from(j, true, some, c);
       if (rest) {
         b.adopt(c);
@@ -738,7 +740,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
 }
 
 /** The readers by subject, in the order they are tried. */
-const tables = (): Reader[][] => [readSets, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES];
+const tables = (): Reader[][] => [readSets, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES];
 const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {

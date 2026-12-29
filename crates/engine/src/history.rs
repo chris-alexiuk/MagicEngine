@@ -167,6 +167,12 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
                     list.push(with(e, as_it_is(g, o, chars(g, o), x.by.unwrap_or(o.controller))));
                 }
             }
+            // CR 509.1g.
+            GameEvent::BlocksDeclared(x) => {
+                for o in uniq(x.blocks.iter().flat_map(|b| [b.blocker, b.attacker])).into_iter().filter_map(|id| g.get(id)) {
+                    list.push(with(e, as_it_is(g, o, chars(g, o), o.controller)));
+                }
+            }
             GameEvent::Did(_) | GameEvent::Life(_) | GameEvent::Crime(_) | GameEvent::Searched(_) | GameEvent::AbilityActivated(_) => list.push(plain(e)),
             _ => {}
         }
@@ -422,6 +428,7 @@ pub struct Dealt<'a> {
     pub to: DamageRecipient,
     pub amount: i32,
     pub combat: bool,
+    pub excess: i32,
     pub was: Option<&'a Was>,
 }
 pub fn damage_dealt<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<Dealt<'a>> {
@@ -430,7 +437,7 @@ pub fn damage_dealt<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>]) 
         .filter_map(|h| {
             let GameEvent::Damage(e) = &*h.e else { return None };
             let was = h.was.as_deref();
-            Some(Dealt { source: e.source, zcc: e.source_zcc.or_else(|| was?.zcc), to: e.to, amount: e.amount, combat: e.combat, was })
+            Some(Dealt { source: e.source, zcc: e.source_zcc.or_else(|| was?.zcc), to: e.to, amount: e.amount, combat: e.combat, excess: e.excess.or0(), was })
         })
         .collect()
 }
@@ -468,6 +475,14 @@ pub fn attacks_made<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>]) 
 /// CR 400.7.
 pub fn attacks_by<'a>(g: &'a Game, o: ObjectRef, fresh: &[Arc<GameEvent>]) -> Vec<Attack<'a>> {
     attacks_made(g, false, fresh).into_iter().filter(|a| a.attacker == o.id && a.was.and_then(|w| w.zcc) == Some(o.zcc)).collect()
+}
+/// CR 509.1g–h, 400.7: did this very object block this turn, or (`blocked`) was it blocked?
+pub fn in_blocks(g: &Game, o: &GameObject, blocked: bool) -> bool {
+    let zcc = battlefield_zcc(g, o);
+    happenings(g, false, &[], |e| matches!(e, GameEvent::BlocksDeclared(_))).iter().any(|h| {
+        let GameEvent::BlocksDeclared(b) = &*h.e else { return false };
+        h.was.as_ref().is_some_and(|w| w.id == o.id && w.zcc == Some(zcc)) && b.blocks.iter().any(|x| o.id == if blocked { x.attacker } else { x.blocker })
+    })
 }
 /// Each attacker once.
 pub fn attackers(list: Vec<Attack>) -> Vec<Attack> {

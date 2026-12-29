@@ -201,7 +201,8 @@ impl<'a> Lister<'a> {
         }
         // CR 702.29a, 113.6m, 702.49d.
         let command = g.zones.command.iter().filter(|c| g.get(**c).is_some_and(|o| o.owner == player && !o.emblem));
-        for id in hand.iter().chain(yard).chain(command) {
+        let exiled = g.zones.exile.iter().filter(|c| g.get(**c).is_some_and(|o| o.owner == player && o.face_down.is_none() && face0(o).index().exile_abilities));
+        for id in hand.iter().chain(yard).chain(command).chain(exiled) {
             let o = g.o(*id);
             let all = activated_abilities(g, o);
             if !all.is_empty() && !activation_prohibited(g, player, o, false) {

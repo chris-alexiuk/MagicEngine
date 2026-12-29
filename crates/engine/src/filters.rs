@@ -346,7 +346,19 @@ impl Ask<'_> {
             k::damagedBySource => !v.t() || source(&|s| damage_dealt(g, false, &[]).iter().any(|d| d.to == DamageRecipient::Permanent { object: o.id } && d.source == s.id)),
             // CR 400.7: by this very object.
             k::dealtDamageToYou => !v.t() || self.dealt().any(|d| d.to == DamageRecipient::Player { player: cx.controller } && (!v.is(k::combat) || d.combat)),
-            k::attackedThisTurn => !v.t() || !attacks_by(g, ObjectRef::new(o.id, o.zcc), &[]).is_empty(),
+            k::attackedThisTurn if v.is(k::combat) => g.combat.as_ref().is_some_and(|c| c.declared.contains(&ObjectRef::new(o.id, battlefield_zcc(g, o)))),
+            k::attackedThisTurn => !v.t() || !attacks_by(g, ObjectRef::new(o.id, battlefield_zcc(g, o)), &[]).is_empty(),
+            // CR 509.1g–h.
+            k::blockedThisTurn | k::gotBlockedThisTurn if v.is(k::combat) => {
+                let (blocks, zcc) = (key == k::blockedThisTurn, battlefield_zcc(g, o));
+                g.combat
+                    .as_ref()
+                    .is_some_and(|c| if blocks { c.blockers.get(o.id).is_some_and(|b| b.zcc == zcc) } else { c.attackers.get(o.id).is_some_and(|a| a.zcc == zcc && a.blocked) })
+            }
+            k::blockedThisTurn => !v.t() || in_blocks(g, o, false),
+            k::gotBlockedThisTurn => !v.t() || in_blocks(g, o, true),
+            // CR 702.62b.
+            k::suspended => !v.t() || (o.zone == k::exile && o.counters.n(k::time) > 0 && (o.suspended || c.has_keyword(k::suspend))),
             k::notCopy => !v.t() || !o.spell_copy,
             // (As it's paid for, a spell is still where it's cast from: CR 106.6.)
             k::castFromZone => !v.t() || if o.zone == k::stack { o.cast.as_ref().is_some_and(|x| v.is(x.from)) } else { cx.any_zone && v.is(o.zone) },

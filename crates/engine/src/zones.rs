@@ -215,7 +215,9 @@ pub fn copiable(o: &GameObject) -> CardFace {
     if o.face_down.is_some() && (o.zone == k::battlefield || o.zone == k::stack) {
         return CardFace { card: face_down_key(o), face: 0 };
     }
-    o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face })
+    let is = o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face });
+    // CR 707.2, 110.5: that it is flipped isn't copied.
+    if o.flipped { CardFace { face: 0, ..is } } else { is }
 }
 
 // --- names and mana values ------------------------------------------------------------------------------------

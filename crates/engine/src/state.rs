@@ -397,6 +397,8 @@ pub struct GameObject {
     pub became_aura: Flag,
     /// CR 702.102: a fused split spell — both halves cast together (on the stack only).
     pub fused: Flag,
+    /// CR 710: flipped, and so what its bottom half says.
+    pub flipped: Flag,
     /// CR 718.3b: cast prototyped — it has the inset mana cost, power and toughness (and that cost's colors).
     pub prototyped: Flag,
     /// CR 701.43a: exerted — it won't untap during its controller's next untap step.
@@ -1605,6 +1607,12 @@ pub struct Resolution {
     pub drew: OptMap<Atom, i32>,
     /// The cards drawn as this resolved (Soldevi Sage: "then discard one of them").
     pub drawn_ids: OptVec<Oid>,
+    /// "Repeat this process": the instructions repeated, which of `moves` are from this time round, and how often it has begun.
+    pub process: Option<Node>,
+    pub round: Option<i32>,
+    pub rounds: Option<i32>,
+    /// The cards it revealed ("if a creature card is revealed this way").
+    pub revealed: OptVec<Oid>,
     /// "the color of your choice", "the creature type of your choice" — chosen as this resolves.
     pub chosen: Option<ChosenThisWay>,
     /// Patriarch's Bidding: the creature types each player chose as this resolved ("of a type chosen this way").
@@ -2153,6 +2161,11 @@ pub struct EvBecameTarget {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvFlipped {
+    pub object: Oid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EvTransformed {
     pub object: Oid,
     pub face: i32,
@@ -2471,6 +2484,7 @@ pub enum GameEvent {
     Regenerated(EvRegenerated),
     BecameTarget(EvBecameTarget),
     Transformed(EvTransformed),
+    Flipped(EvFlipped),
     Scried(EvScried),
     Foraged(EvForaged),
     Surveilled(EvSurveilled),

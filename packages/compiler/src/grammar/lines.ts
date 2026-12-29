@@ -600,7 +600,12 @@ const noChoices = (e: EffectNode): boolean =>
       // Temple of Cyclical Time: "Remove a time counter from this land." — one named kind (no choice of kind).
       (e.type === 'remove_counters' && e.counter !== undefined && !e.upTo && !e.ifCant);
 
-const andIf = (a: ActivatedAbility, c: ConditionNode) => (a.activateIf = a.activateIf ? { type: 'and', all: [a.activateIf, c] } : c);
+const andIf = (a: ActivatedAbility, c: ConditionNode) => {
+  a.activateIf = a.activateIf ? { type: 'and', all: [a.activateIf, c] } : c;
+  // Greater Gargadon: "Activate only if this card is suspended" — from exile (CR 113.6m).
+  if (c.type === 'is' && (c.filter as ObjectFilter).suspended && (c.of as Ref).ref === 'self') a.zone = 'exile';
+  return a.activateIf;
+};
 /** The steps a moment comes before ("before blockers are declared"), or a stretch of the turn is. */
 const BEFORE: Record<string, string> = { combat: 'beginning_of_combat', 'attackers are declared': 'declare_attackers', 'blockers are declared': 'declare_blockers', 'the combat damage step': 'combat_damage', 'the end of combat step': 'end_of_combat' };
 /** What "Activate only …" says after those words (CR 602.5b): each part of it, all of them holding. False: one of them isn't known. */
@@ -2626,6 +2631,8 @@ export const triggeredRule: GrammarRule = {
           // "Whenever another creature enters, if ~ has a counter on it, … onto that creature": the event's object
           // stays "that creature" after a condition about ~.
           if (trig.it?.ref === 'trigger_object') b.it = trig.it;
+          // Deep-Sea Kraken: "if this card is suspended, remove a time counter from it".
+          if (condition?.type === 'is' && (condition.filter as ObjectFilter).suspended) b.it = { ref: 'self' };
           // Adaptive Training Post: "Whenever you cast an instant or sorcery spell, if this artifact has fewer than three charge
           // counters on it, put a charge counter on it." — a spell can't have counters, so "it" is this permanent.
           if (trig.trigger.type === 'cast' && /^~ has .+ counters? on it$/.test(iff[1]!)) b.it = { ref: 'self' };

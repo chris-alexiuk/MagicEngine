@@ -207,6 +207,9 @@ export function narrate(before: GameState, after: GameState, events: GameEvent[]
       case 'transformed':
         push('info', `${name(e.object)} transforms.`);
         break;
+      case 'flipped':
+        push('info', `${name(e.object)} flips.`);
+        break;
       case 'turned_face_up':
         push('play', `${name(e.object)} is turned face up.`);
         break;

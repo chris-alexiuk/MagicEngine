@@ -354,6 +354,7 @@ Greasefang, Okiba Boss [it blocks a flyer] triggered 0, should 1
 Greasefang, Okiba Boss [it blocks] triggered 0, should 1
 Greasefang, Okiba Boss [my spells in their turn] triggered 0, should 1
 Grindclock [ability 1] none: mill
+Grindstone [ability 0] mill: says 2, was 4
 Groffskithur [it attacks and is blocked] triggered 0, should 1
 Gryffwing Cavalry [it attacks alone] triggered 0, should 1
 Guilty Conscience [it attacks and is blocked] none: damage
@@ -435,6 +436,7 @@ Khabál Ghoul [my spells in their turn] none: +1/+1
 Kick in the Door [cast] search: says 0, was 1; shuffle: says 0, was 1
 Kithkin Spellduster [ability 0] reanimate: says 0, was 1
 Knollspine Invocation [ability 0] none: damage
+Lavaball Trap [cast] dies: says 2, was 21
 Leonardo, Cutting Edge [it attacks and is blocked] +1/+1: says 1, was 0
 Leonardo, Cutting Edge [it blocks] +1/+1: says 1, was 0
 Lightning Reaver [it blocks a flyer] none: damage

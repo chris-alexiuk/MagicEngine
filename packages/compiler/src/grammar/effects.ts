@@ -6084,7 +6084,9 @@ const VERBS: Record<string, VerbHandler> = {
     if (copy) {
       const amount = parseAmount(copy[1] === 'an' ? 'a' : copy[1]!);
       if (amount === null || amount === undefined) return null;
-      const of = parseObjectRef(copy[3]!, b);
+      // Mythos of Illuna, Tempt with Reflections: once a token was made of it, "that creature" is still the target.
+      const again = b.it?.ref === 'created' && !b.offLibrary && b.targets.length === 1 && b.targets[0]!.what === 'object' && /^that (?!card$|token$)\w+$/.test(copy[3]!);
+      const of = again ? { ref: { ref: 'target' as const, index: 0 }, plural: false, targeted: false } : parseObjectRef(copy[3]!, b);
       if (!of || of.plural) return null;
       const except = copy[4] ? parseCopyExcept(copy[4], b) : undefined;
       if (except === null) return null;
@@ -6285,6 +6287,12 @@ const VERBS: Record<string, VerbHandler> = {
     const onto = /^(.+?) onto the battlefield( tapped)?( transformed)?( under (?:your|its owner's|their owners'|their owner's) control)?(?: with (?:a|an|one|two|three) (?:additional )?\S+ counters?(?: on it)?)?$/.exec(args);
     // Grim Return: "Choose target creature card in a graveyard …. Put that card onto the battlefield under your control." — a
     // target card in a graveyard.
+    // Primal Surge: "Exile the top card of your library. If it's a permanent card, you may put it onto the battlefield."
+    const justExiled = /^(?:it|that card) onto the battlefield( tapped)?(?: under your control)?$/.exec(args);
+    if (justExiled && imperative && b.it?.ref === 'created' && b.offLibrary && b.cards?.ref === 'moved_onto') {
+      b.it = { ref: 'moved_onto' };
+      return [{ type: 'move', what: { ref: 'created' }, to: 'battlefield', under: 'you', ...(justExiled[1] ? { tapped: true } : {}) }];
+    }
     const itCardTarget = b.it?.ref === 'target' && b.targets[b.it.index]?.filter?.zone === 'graveyard';
     if (onto && ((!/ from your hand/.test(onto[1]!) && / from (?:a|your|an opponent's|target player's|that player's|defending player's|all) graveyards?$|^target .+ card$|^target .+ card in (?:a|your|an opponent's) graveyard$|^target .+ card exiled with (?:~|this \w+)$/.test(onto[1]!)) || onto[1] === '~ from your hand' || (/^(?:it|that card)(?: from (?:a|its owner's|their owner's) graveyard)?$/.test(onto[1]!) && (b.it?.ref === 'trigger_object' || b.it?.ref === 'chosen_object' || itCardTarget)) || (onto[1] === 'them' && Boolean(b.named['them'])) || (onto[1] === 'it' && b.it?.ref === 'self' && b.selfZone === 'graveyard'))) {
       // Narcomoeba: "When this card is put into your graveyard from your library, you may put it onto the battlefield."
@@ -6486,6 +6494,8 @@ const VERBS: Record<string, VerbHandler> = {
     return [{ type: 'move', what: what.ref, to: 'exile', ...(until ? { until: /monarch$/.test(until[0]) ? 'opponent_monarch' : 'source_leaves' } : {}) }];
   },
   return(args, who, b, imperative) {
+    // CR 710: Homura, "return it to the battlefield flipped".
+    args = args.replace(/ to the battlefield flipped$/, ' to the battlefield transformed');
     // Scrap Trawler: "return to your hand target artifact card in your graveyard with lesser mana value".
     const handFirst = /^to (your|its owner's) hand (.+)$/.exec(args);
     if (handFirst) return VERBS.return!(`${handFirst[2]} to ${handFirst[1]} hand`, who, b, imperative);
@@ -7220,6 +7230,8 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
   // Aven Interrupter: "Exile target spell. It becomes plotted." (CR 702.170: cast on a later turn without paying its mana cost.)
   if (/^(?:it|that card) becomes plotted$/i.test(c) && b.it && b.it.ref !== 'self') return [{ type: 'plot', what: b.it }];
   // CR 701.27a: transforming turns a double-faced permanent over.
+  // CR 710.4: Budoka Gardener, "flip this creature".
+  if (/^flip (?:~|him|her)$/i.test(c) || (/^flip it$/i.test(c) && (!b.it || b.it.ref === 'self'))) return [{ type: 'flip', what: { ref: 'self' } }];
   const transform = /^transform (~|it|him|her)$/i.exec(c);
   if (transform && (transform[1] !== 'it' || b.it?.ref === 'self')) return [{ type: 'transform', what: { ref: 'self' } }];
   // Waxing Moon: "Transform up to one target Werewolf you control." (CR 701.27c: one that isn't double-faced doesn't.)

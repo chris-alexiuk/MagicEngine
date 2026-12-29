@@ -835,17 +835,6 @@ export const ODD: Reader[] = [
       return rest && [...rest, { type: 'phase_out', what: all({ controller: 'you' }) }];
     },
   ],
-  // Grist: "… then mill a card. If an Insect card was milled this way, put a loyalty counter on ~ and repeat this process."
-  [
-    /^(.+\.) If (an? .+? card) was milled this way, (.+?) and repeat this process\.$/s,
-    (m, b) => {
-      const once = effectsOf(m[1], b);
-      const filter = once && cards(m[2]!.replace(/^an? /, ''), b);
-      const then = filter && effectsOf(`${m[3]}.`, b);
-      if (!then || b.targets.length) return null;
-      return [{ type: 'repeat', times: 999, while: { type: 'amount', amount: { kind: 'count_of', of: { ref: 'milled_this_way' }, filter }, op: 'ge', n: 1 }, effects: once!, then }];
-    },
-  ],
   // Reckless Handling: "… then discard a card at random. If an artifact card was discarded this way, ~ deals 2 damage to each opponent."
   [
     /^If an? (.+? card) was discarded this way, ([^.]+)\.$/,

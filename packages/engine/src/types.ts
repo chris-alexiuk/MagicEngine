@@ -1103,6 +1103,7 @@ export type GameEvent =
   /** `first`: the first time this turn that player targeted it (set as the turn log records it). */
   | { type: 'became_target'; object: ObjectId; spell?: ObjectId; entry?: string; controller: PlayerId; first?: true }
   | { type: 'transformed'; object: ObjectId; face: number }
+  | { type: 'flipped'; object: ObjectId }
   | { type: 'scried'; player: PlayerId; top: number; bottom: number }
   /** CR 701.61a */
   | { type: 'foraged'; player: PlayerId }
