@@ -206,3 +206,17 @@ describe('layers 4 and 5: “becomes a creature” (CR 613.1d–e)', () => {
     expect(chars(g, g.objects[pit]!)).toMatchObject({ types: ['Land'], colors: [] });
   });
 });
+
+describe('a condition about what the layers decide', () => {
+  it('holds whoever asks about it first (CR 611.3a): with a spell on the stack too', () => {
+    const boar = makeCard({ name: 'Mountain Boar', type_line: 'Creature — Boar', mana_cost: '{1}{G}', oracle_text: 'Mountain Boar gets +1/+1 as long as you control a Mountain.', power: '2', toughness: '2' });
+    const free = makeCard({ name: 'Free Elf', type_line: 'Creature — Elf', mana_cost: '{0}', oracle_text: 'When Free Elf enters, you gain 1 life.', power: '1', toughness: '1' });
+    const hill = makeCard({ name: 'Mountain', type_line: 'Basic Land — Mountain', mana_cost: '', oracle_text: '({T}: Add {R}.)' });
+    const g = toStep(start({ extra: [boar, free, hill] }), 'main1', 'alice');
+    const b = give(g, 'alice', 'Mountain Boar', 'battlefield');
+    give(g, 'alice', 'Mountain', 'battlefield');
+    const s = act(g, { type: 'cast', player: 'alice', object: give(g, 'alice', 'Free Elf', 'hand') });
+    expect(s.stack).toHaveLength(1);
+    expect(power(s, s.objects[b]!)).toBe(3);
+  });
+});

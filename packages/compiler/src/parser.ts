@@ -7,7 +7,7 @@ import { putQuotesBack, setAsideQuotes } from './grammar/quoted.js';
 import { OTHER_WORDS } from './grammar/other-words.js';
 import { parseCondition } from './grammar/conditions.js';
 import { parseCount } from './grammar/amounts.js';
-import { parseCost } from './grammar/lines.js';
+import { envOf, parseCost } from './grammar/lines.js';
 import { settleOther } from './grammar/other.js';
 import { capitalise, subtypeOf, TYPE_NOUNS } from './grammar/words.js';
 import { KEYWORD_DEFINITIONS, RULES_KEYWORDS, type KeywordDefinition } from './keyword-definitions.js';
@@ -1027,7 +1027,7 @@ export class ParserRegistry {
         const said = normaliseSelf(/^Solved — /.test(masked) ? masked : stripAbilityWord(masked), env).replace(/[‘’]/g, "'");
         for (const [re, words] of OTHER_WORDS) {
           const m = re.exec(said);
-          const made = m && words(m, ctx.faceName);
+          const made = m && words(m, ctx.faceName, envOf(env));
           if (!made?.length) continue;
           const read = made.map((one): ParseResult => {
             if (typeof one !== 'string' && !('line' in one)) return { abilities: [one], keywords: [], unparsed: [], manualKeywords: [] };

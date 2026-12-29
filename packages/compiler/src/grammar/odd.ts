@@ -1,6 +1,6 @@
 import type { AmountExpr, ConditionNode, EffectNode, ObjectFilter, Ref } from '@mtg/schema';
 import type { Binder } from './binder.js';
-import { parseCount } from './amounts.js';
+import { parseCount, parseForEach } from './amounts.js';
 import { parseCondition } from './conditions.js';
 import { parseFilter, parseObjectRef, parsePlayerRef } from './nouns.js';
 import { COLOR_WORDS, parseAmount } from './words.js';
@@ -31,6 +31,43 @@ const forEach = (players: Ref, text: string, b: Binder, more: object = {}): Effe
   if (!effects || c.targets.length !== b.targets.length) return null;
   return [{ type: 'for_each', players, effects, ...more }];
 };
+
+/** The same for each object of a kind, one after the other: "it" and "that creature" are that one. */
+const forObjects = (what: Ref, text: string, b: Binder): EffectNode[] | null => {
+  const c = b.clone();
+  c.it = { ref: 'affected' };
+  // "return it to its owner's hand unless that player pays {3}", "its controller may … . If that player does, …"
+  const whose = /\bowner\b/.test(text) ? 'owner_of' : /\bcontroller\b/.test(text) ? 'controller_of' : null;
+  c.player = whose && ({ ref: whose, of: { ref: 'affected' } } as Ref);
+  const effects = effectsOf(text, c);
+  if (!effects?.length || c.targets.length !== b.targets.length) return null;
+  // (What happens later would no longer know which one it was about.)
+  const later = (x: unknown): boolean => Boolean(x && typeof x === 'object') && (Array.isArray(x) ? x.some(later) : (['delayed', 'delayed_leave', 'turn_trigger', 'standing_rule', 'reflexive'].includes(String((x as EffectNode).type)) && JSON.stringify(x).includes('"affected"')) || Object.values(x as object).some(later));
+  return later(effects) ? null : [{ type: 'for_each', objects: what, effects }];
+};
+/** One of these, chosen as it resolves; each reads with the same targets. */
+const oneOf = (texts: string[], labels: string[], b: Binder, more: object = {}): EffectNode[] | null => {
+  const reads = texts.map((t) => {
+    const c = b.clone();
+    const effects = effectsOf(t, c);
+    return effects?.length ? { effects, targets: c.targets } : null;
+  });
+  const first = reads[0];
+  if (!first || reads.some((r) => !r || JSON.stringify(r.targets) !== JSON.stringify(first.targets))) return null;
+  b.targets = first.targets;
+  return [{ type: 'choose_one', labels, options: reads.map((r) => r!.effects), ...more }];
+};
+/** "a +1/+1, first strike, or trample counter", "a +1/+1 counter or two charge counters", "a counter from among flying and reach". */
+const counterKinds = (words: string): { n: number; kind: string }[] | null => {
+  const among = /^(?:an? )?counter from among (.+)$/.exec(words);
+  const shared = /^an? (.+) counter$/.exec(words);
+  const split = (s: string) => s.split(/, (?:and |or )?| (?:and|or) /);
+  if (among) return split(among[1]!).map((kind) => ({ n: 1, kind }));
+  if (shared && !/ counters? /.test(shared[1]!)) return split(shared[1]!).map((kind) => ({ n: 1, kind: kind.replace(/^an? /, '') }));
+  const each = words.split(/,? or /).map((w) => /^(an?|one|two|three|four) (\S+(?: strike)?) counters?$/.exec(w));
+  return each.some((m) => !m) ? null : each.map((m) => ({ n: /^an?$/.test(m![1]!) ? 1 : num(m![1]!)!, kind: m![2]! }));
+};
+const sentence = (s: string): string => cap(s.endsWith('.') ? s : `${s}.`);
 
 export const ODD: Reader[] = [
   // Sphinx of the Second Sun: "there is an additional beginning phase after this phase."; Y'shtola Rhul: "there is an additional end
@@ -104,6 +141,366 @@ export const ODD: Reader[] = [
       if (!host || !to) return null;
       const effect: EffectNode = { type: 'attach', what, to: to.ref };
       return [/^You/.test(m[1]!) ? { type: 'may', effects: [effect] } : effect];
+    },
+  ],
+  // Inspirit: "put your choice of a +1/+1 counter or two charge counters on up to one other target artifact."
+  [
+    /^Put your choice of (.+?) on (~|it|that \w+|(?:up to one )?(?:other |another )?target [^.]+)\.$/,
+    (m, b) => {
+      const kinds = counterKinds(m[1]!);
+      return kinds && oneOf(kinds.map((k) => `Put ${k.n === 1 ? 'a' : k.n} ${k.kind} counter${k.n === 1 ? '' : 's'} on ${m[2]}.`), kinds.map((k) => (k.n === 1 ? `${/^[aeiou]/.test(k.kind) ? 'an' : 'a'} ${k.kind} counter` : `${k.n} ${k.kind} counters`)), b);
+    },
+  ],
+  // Walking Sponge: "Target creature loses your choice of flying, first strike, or trample until end of turn."
+  [
+    /^(.+?) (gains?|loses?) your choice of ([a-z ,]+?) until end of turn\.$/,
+    (m, b) => {
+      const kinds = m[3]!.split(/, (?:or )?| or /);
+      return oneOf(kinds.map((k) => `${m[1]} ${m[2]} ${k} until end of turn.`), kinds, b);
+    },
+  ],
+  // CR 701.55a: "each opponent faces a villainous choice — That player discards a card, or you draw a card."
+  [
+    /^(?:Then e|E)ach opponent faces a villainous choice — (.+)\.$/,
+    (m, b) => {
+      for (const x of m[1]!.matchAll(/, or /g)) {
+        const [one, two] = [m[1]!.slice(0, x.index), m[1]!.slice(x.index! + 5)];
+        const read = (t: string) => {
+          const c = b.clone();
+          c.player = EACH;
+          c.it = null;
+          c.named = { ...c.named, 'that player': EACH, 'that opponent': EACH };
+          const effects = effectsOf(sentence(t.replace(/^They /, 'That player ').replace(/^they /, 'that player ')), c);
+          return effects?.length && c.targets.length === b.targets.length ? effects : null;
+        };
+        const options = [read(one), read(two)];
+        if (options.every(Boolean)) return [{ type: 'for_each', players: each('opponents'), effects: [{ type: 'choose_one', chooser: EACH, labels: [cap(one), cap(two)], options: options as EffectNode[][] }] }];
+      }
+      return null;
+    },
+  ],
+  [
+    /^(Target opponent|That player|Defending player) faces a villainous choice — (.+)\.$/,
+    (m, b) => {
+      const who = parsePlayerRef(m[1]!.toLowerCase(), b);
+      if (!who) return null;
+      for (const x of m[2]!.matchAll(/, or /g)) {
+        const [one, two] = [m[2]!.slice(0, x.index), m[2]!.slice(x.index! + 5)];
+        const read = (t: string) => {
+          const c = b.clone();
+          c.player = who;
+          c.named = { ...c.named, 'that player': who, 'that opponent': who };
+          const effects = effectsOf(sentence(t.replace(/^They /, 'That player ').replace(/^they /, 'that player ')), c);
+          return effects?.length && c.targets.length === b.targets.length ? effects : null;
+        };
+        const options = [read(one), read(two)];
+        if (options.every(Boolean)) return [{ type: 'choose_one', chooser: who, labels: [cap(one), cap(two)], options: options as EffectNode[][] }];
+      }
+      return null;
+    },
+  ],
+  // Liliana of the Veil: "Separate all permanents target player controls into two piles. That player sacrifices all permanents in the pile
+  // of their choice."; Do or Die: "Destroy all creatures in the pile of that player's choice. They can't be regenerated."
+  [
+    /^Separate all (\w+) (target (?:player|opponent)|that player) controls into two piles\. (?:(?:That player|They) (sacrifices?|exiles?) all \1 in the pile of their choice|Destroy all \1 in the pile of that player's choice)\.( They can't be regenerated\.)?$/,
+    (m, b) => {
+      const who = parsePlayerRef(m[2]!, b);
+      const filter = who && filterOf(m[1]!, b);
+      if (!filter) return null;
+      const theirs = { ...filter, controlledBy: who };
+      const act = (what: Ref): EffectNode[] =>
+        !m[3] ? [{ type: 'destroy', what, ...(m[4] ? { noRegen: true } : {}) }] : /^sac/.test(m[3]) ? [{ type: 'sacrifice', what, byController: true }] : [move(what, 'exile')];
+      return [
+        choose(all(theirs), { optional: true, mark: true, text: 'Choose the first pile.' }),
+        { type: 'choose_one', chooser: who, piles: all(theirs), options: [act({ ref: 'picked' }), act(all({ ...theirs, notPicked: true }))] },
+      ];
+    },
+  ],
+  // The Warring Triad: "Target player adds one mana of any color."
+  [
+    /^(Target player|That player) adds (.+)\.$/,
+    (m, b) => {
+      const who = parsePlayerRef(m[1]!.toLowerCase(), b);
+      const made = who && effectsOf(`Add ${m[2]}.`, b);
+      return made?.every((e) => e.type === 'add_mana') ? [{ type: 'players_do', players: who, effects: made }] : null;
+    },
+  ],
+  // Deadbridge Chant: "choose a card at random in your graveyard. If it's a creature card, put it onto the battlefield. Otherwise, put it
+  // into your hand."
+  [
+    /^Choose a card at random in your graveyard\. If it's an? (.+? card), put it onto the battlefield\. Otherwise, put it into your hand\.$/,
+    (m, b) => {
+      const filter = cards(m[1]!, b);
+      return filter && [choose(all({ zone: 'graveyard', owner: 'you' }), { amount: 1, random: true, then: [{ type: 'if', cond: { type: 'is', of: CREATED, filter } as ConditionNode, effects: [move(CREATED, 'battlefield', { under: 'you' })], else: [move(CREATED, 'hand')] }] })];
+    },
+  ],
+  // The top card, and what becomes of it. Descendants' Path: "Reveal the top card of your library. If it's a creature card that shares a
+  // creature type with a creature you control, you may cast it without paying its mana cost. If you don't cast it, put it on the bottom of
+  // your library."; Rashmi: "You may cast it without paying its mana cost if it's a spell with lesser mana value. If you don't cast it, put it
+  // into your hand."; Powerbalance: "… if the two spells have the same mana value."
+  [
+    /^(You may r|R)eveal the top card of your library\.(?: If you do, y| Y| If it's (an? .+?), y)ou may cast (?:it|that card) without paying its mana cost(?: if (it's a spell with lesser mana value|the two spells have the same mana value))?\.(?: If you don't cast it, put it (on the bottom of your library|into your hand)\.)?$/,
+    (m, b) => {
+      const c = b.clone();
+      const filter: ObjectFilter | null = m[2] ? cards(m[2].replace(/^an? /, ''), c) : {};
+      if (!filter || Boolean(m[2]) === Boolean(m[3])) return null;
+      if (m[3] && b.it?.ref !== 'trigger_object') return null;
+      if (m[3]) filter.manaValue = { op: /lesser/.test(m[3]) ? 'lt' : 'eq', n: manaValue({ ref: 'trigger_object' }) } as never;
+      const seen: Ref = { ref: 'looked_at' };
+      const effects: EffectNode[] = [
+        { type: 'look_at_top', amount: 1, who: YOU, reveal: true },
+        { type: 'cast_among_free', what: seen, filter, amount: 1 },
+        ...(m[4] ? [m[4] === 'into your hand' ? move(seen, 'hand') : move(seen, 'library', { position: 'bottom' })] : []),
+      ];
+      return /^You may/.test(m[1]!) ? [{ type: 'may', effects }] : effects;
+    },
+  ],
+  // Gathering Stone: "look at the top card of your library. If it's a card of the chosen type, you may reveal it and put it into your hand.
+  // If you don't put the card into your hand, you may put it into your graveyard."
+  [
+    /^Look at the top card of your library\. If it's an? (.+?), you may reveal it and put it into your hand\. If you don't put (?:the|that) card into your hand, you may put it (into your graveyard|on the bottom of your library)\.$/,
+    (m, b) => {
+      const filter = cards(m[1]!, b);
+      const seen: Ref = { ref: 'looked_at' };
+      const other: EffectNode[] = [{ type: 'may', effects: [m[2] === 'into your graveyard' ? move(seen, 'graveyard') : move(seen, 'library', { position: 'bottom' })] }];
+      return filter && [{ type: 'look_at_top', amount: 1, who: YOU, quiet: true }, { type: 'if', cond: { type: 'is', of: seen, filter } as ConditionNode, effects: [{ type: 'may_do', effects: [move(seen, 'hand')], else: other }], else: other }];
+    },
+  ],
+  // Realms Uncharted: "Search your library for up to four land cards with different names and reveal them. An opponent chooses two of those
+  // cards. Put the chosen cards into your graveyard and the rest into your hand. Then shuffle."
+  [
+    /^(Search your library for up to \w+ .+?) and reveal them\. An opponent chooses (\w+) of those cards\. Put the chosen cards (into your \w+) and the rest (into your \w+)(?:, then shuffle|\. Then shuffle)\.$/,
+    (m, b) => {
+      const found = effectsOf(`${m[1]}, reveal them, put them into your hand, then shuffle.`, b);
+      const n = num(m[2]!);
+      if (found?.length !== 1 || found[0]!.type !== 'search' || !n) return null;
+      return [{ type: 'choose_opponent' }, { ...found[0]!, to: 'hand', divide: { chooser: { ref: 'chosen_opponent' }, count: n, chosenTo: m[3]!.slice(10), restTo: m[4]!.slice(10) } }];
+    },
+  ],
+  // Turnabout: "Choose artifact, creature, or land. Tap all untapped permanents of the chosen type target player controls, or untap all
+  // tapped permanents of that type that player controls."
+  [
+    /^Choose artifact, creature, or land\. Tap all untapped permanents of the chosen type target player controls, or untap all tapped permanents of that type that player controls\.$/,
+    (_m, b) => {
+      const who = parsePlayerRef('target player', b);
+      const theirs = (t: string) => all({ types: [t], controlledBy: who } as ObjectFilter);
+      const kinds = ['Artifact', 'Creature', 'Land'];
+      return [{ type: 'choose_one', labels: [...kinds.map((t) => `Tap all ${t.toLowerCase()}s`), ...kinds.map((t) => `Untap all ${t.toLowerCase()}s`)], options: [...kinds.map((t) => [{ type: 'tap', what: theirs(t) }]), ...kinds.map((t) => [{ type: 'untap', what: theirs(t) }])] }];
+    },
+  ],
+  // Zodiark, Vona's Hunger: "each player sacrifices half the creatures they control of their choice, rounded up."
+  [
+    /^(Each player|Each opponent|Target player|Target opponent) sacrifices half the (.+?) they control(?: of their choice)?, rounded (up|down)\.$/,
+    (m, b) => {
+      const filter = filterOf(m[2]!, b);
+      const one = parsePlayerRef(m[1]!.toLowerCase(), b);
+      if (!filter || !one) return null;
+      const whose = /^Each/.test(m[1]!) ? EACH : one;
+      return [{ type: 'sacrifice_choice', who: one, filter, amount: { kind: 'count', filter: { ...filter, controlledBy: whose }, half: m[3] } as never }];
+    },
+  ],
+  // Another Round: "Exile any number of creatures you control, then return them to the battlefield under their owner's control. Then repeat
+  // this process X more times."
+  [
+    /^Exile any number of (.+? you control), then return them to the battlefield under their owner's control\.( Then repeat this process X more times\.)?$/,
+    (m, b) => {
+      const filter = filterOf(m[1]!, b);
+      if (!filter) return null;
+      const once: EffectNode[] = [choose(all(filter), { optional: true, then: [move(CREATED, 'exile'), move(MOVED, 'battlefield')] })];
+      return m[2] ? [...once, { type: 'repeat', times: 'X', effects: once }] : once;
+    },
+  ],
+  // The Legend of Yangchen: "Starting with you, each player chooses up to one permanent with mana value 3 or greater from among permanents
+  // your opponents control. Exile those permanents."
+  [
+    /^Starting with you, each player chooses (up to one|an?) (.+?) from among (?:the )?permanents your opponents control\. (Destroy|Exile) those permanents\.$/,
+    (m, b) => {
+      const filter = filterOf(m[2]!, b);
+      if (!filter || filter.controller) return null;
+      const those: Ref = { ref: 'picked' };
+      return [{ type: 'for_each', players: each('each', { from: 'you' }), effects: [choose(all({ ...filter, controller: 'opponent' }), { amount: 1, ...(m[1] === 'up to one' ? { optional: true } : {}), chooser: EACH, mark: true })] }, m[3] === 'Destroy' ? { type: 'destroy', what: those } : move(those, 'exile')];
+    },
+  ],
+  // Ghost Vacuum: "Put each creature card exiled with this artifact onto the battlefield under your control with a flying counter on it."
+  [
+    /^Put (?:each|all) (.+? cards?) exiled with ~ onto the battlefield under your control(?: with an? (\w+) counter on (?:it|them))?\.$/,
+    (m, b) => {
+      const filter = cards(m[1]!, b);
+      return filter && [move(all({ ...filter, zone: 'exile', exiledWithSource: true }), 'battlefield', { under: 'you', ...(m[2] ? { counters: { [m[2]]: 1 } } : {}) })];
+    },
+  ],
+  // Rottenmouth Viper: "Then for each blight counter on it, each opponent loses 4 life unless that player …"
+  [
+    /^(?:Then f|F)or each (.+? counter on (?:it|~)), ([^.]+)\.$/,
+    (m, b) => {
+      const times = parseForEach(m[1]!, b);
+      const effects = times && effectsOf(sentence(m[2]!), b);
+      return effects?.length && !b.targets.length ? [{ type: 'repeat', times, effects }] : null;
+    },
+  ],
+  // Light-Paws: "search your library for an Aura card with mana value less than or equal to that Aura …, put that card onto the battlefield
+  // attached to ~, then shuffle."
+  [
+    /^(You may s|S)earch your library(?: and\/or graveyard)? for (an? .+?), put (?:that card|it) onto the battlefield attached to (~|that creature|a creature you control), then shuffle\.$/,
+    (m, b) => {
+      const what = m[2]!.replace(/(less than or equal to that \w+)(?='| |$)(?!'s)/, "$1's mana value");
+      const to = m[3] === 'a creature you control' ? null : object(m[3]!, b);
+      if (/ and\/or graveyard/.test(m[0]!) || !to) return null;
+      const found = effectsOf(`Search your library for ${what}, reveal it, put it into your hand, then shuffle.`, b);
+      if (found?.length !== 1 || found[0]!.type !== 'search') return null;
+      const effect: EffectNode = { ...found[0]!, to: 'library', then: [move(CREATED, 'battlefield', { under: 'you', attachTo: to.ref })] };
+      return [/^You/.test(m[1]!) ? { type: 'may', effects: [effect] } : effect];
+    },
+  ],
+  // Redoubled Stormsinger: "for each creature token you control that entered this turn, create a tapped and attacking token that's a copy of
+  // that token."; Doppelgang: "For each of X target permanents, create X tokens that are copies of that permanent."
+  [
+    /^For each (of (?:X|\w+) target [^,]+|[^,.]+), create (an?|X|\w+) (tapped and attacking )?tokens? (?:that's a copy|that are copies) of (?:that \w+|it)(, except [^.]+)?\.$/,
+    (m, b) => {
+      const targets = /^of (.+)$/.exec(m[1]!);
+      const what = targets ? object(targets[1]!, b)?.ref : filterOf(m[1]!, b);
+      if (!what) return null;
+      const from: Ref = targets ? (what as Ref) : all(what as ObjectFilter);
+      const amount = /^an?$/.test(m[2]!) ? 1 : m[2] === 'X' ? 'X' : num(m[2]!);
+      const like = m[4] ? effectsOf(`Create a token that's a copy of ~${m[4]}.`, b) : [];
+      if (amount === null || !like || (m[4] && (like.length !== 1 || like[0]!.type !== 'create_token'))) return null;
+      return [{ type: 'create_token', amount, copyOf: from, copyEach: true, who: YOU, ...(m[3] ? { tapped: true, attacking: true } : {}), ...(like[0]?.except ? { except: like[0].except } : {}) }];
+    },
+  ],
+  // Nuclear Fallout: "Each creature gets twice -X/-X until end of turn."
+  [
+    /^Each (\w+) gets twice -X\/-X until end of turn\.$/,
+    (m, b) => {
+      const filter = filterOf(m[1]!, b);
+      const n = { kind: 'x', times: -2 };
+      return filter && [{ type: 'modify', what: all(filter), until: 'eot', power: n, toughness: n }];
+    },
+  ],
+  // Stargaze: "Look at twice X cards from the top of your library. Put X cards from among them into your hand and the rest into your
+  // graveyard."
+  [
+    /^Look at twice X cards from the top of your library\. Put X cards from among them into your hand and the rest into your graveyard\.$/,
+    () => [{ type: 'dig', amount: { kind: 'x', times: 2 } as never, take: 'X' as never, to: 'hand', rest: 'graveyard' }],
+  ],
+  // Assault Suit: "you may have that player gain control of equipped creature until end of turn. If you do, untap it."
+  [
+    /^You may have that player gain control of (equipped creature|~) until end of turn\. If you do, (.+)$/s,
+    (m, b) => {
+      const what: Ref = m[1] === '~' ? { ref: 'self' } : { ref: 'attached' };
+      const c = b.clone();
+      c.it = what;
+      const then = b.player && effectsOf(m[2], c);
+      return then && [{ type: 'may_do', effects: [{ type: 'gain_control', what, to: b.player, until: 'eot' }], then } as EffectNode];
+    },
+  ],
+  // Shuri: "Target artifact you control becomes a copy of a second target artifact you control until end of turn, except it isn't legendary."
+  [
+    /^(Target .+?) becomes a copy of (?:a second|another) (target .+?) until end of turn(, except .+)?\.$/,
+    (m, b) => {
+      const what = object(m[1]!.toLowerCase(), b);
+      const made = what && effectsOf(`Create a token that's a copy of ${m[2]}${m[3] ?? ''}.`, b);
+      const other = made?.length === 1 && made[0]!.type === 'create_token' ? made[0]! : null;
+      if (!other?.copyOf || b.targets.length !== 2) return null;
+      delete (b.targets[1]!.filter as ObjectFilter).other;
+      return [{ type: 'become_copy', what: what!.ref, of: other.copyOf, until: 'eot', ...(other.except ? { except: other.except } : {}) } as EffectNode];
+    },
+  ],
+  // Mirror March: "For each flip you won, create a token that's a copy of that creature."
+  [
+    /^For each flip you (won|lost), ([^.]+)\.$/,
+    (m, b) => {
+      const effects = effectsOf(sentence(m[2]!), b);
+      const times = { kind: 'flips_won', ...(m[1] === 'lost' ? { lost: true } : {}) } as never;
+      if (effects?.length === 1 && effects[0]!.type === 'create_token' && effects[0]!.amount === 1) return [{ ...effects[0]!, amount: times }];
+      return effects?.length ? [{ type: 'repeat', times, effects }] : null;
+    },
+  ],
+  // Neheb: "you may discard any number of cards. If you do, draw that many cards and add that much {R}."
+  [
+    /^You may discard any number of cards\. If you do, draw that many cards(?: and add that much \{([WUBRGC])\})?\.$/,
+    (m) => {
+      const n = { kind: 'discarded_this_way' } as never;
+      return [{ type: 'discard', anyNumber: true, amount: 0, who: YOU }, { type: 'draw', amount: n, who: YOU }, ...(m[1] ? [{ type: 'add_mana', options: [[m[1]]], times: n } as EffectNode] : [])];
+    },
+  ],
+  // Vivien: "For as long as it remains exiled, you may cast it if it's a creature spell."
+  [
+    /^You may (?:look at that card and you may )?cast it for as long as it remains exiled if it's an? (\w+) spell\.$/,
+    (m, b) => {
+      const filter = cards(`${m[1]} card`, b);
+      return filter && b.card ? [{ type: 'grant_play', what: b.card, mode: 'cast', until: 'exiled', filter }] : null;
+    },
+  ],
+  // Scavenger's Talent: "you may sacrifice three other nonland permanents. If you do, …"
+  [
+    /^You may sacrifice (\w+) other (.+?)\. If you do, (.+)$/s,
+    (m, b) => {
+      const amount = num(m[1]!);
+      const filter = amount && filterOf(m[2]!, b);
+      const then = filter && effectsOf(m[3], b);
+      return then ? [{ type: 'may_do', effects: [{ type: 'sacrifice_choice', who: YOU, filter: { ...filter, other: true }, amount }], then }] : null;
+    },
+  ],
+  // Elder Brain: "exile all cards from that player's hand. That player draws that many cards."
+  [
+    /^Exile all cards from (that player's|target player's|your) hand\.(?: (?:That player|You) draws? that many cards\.)?$/,
+    (m, b) => {
+      const who = m[1] === 'your' ? YOU : parsePlayerRef(m[1]!.replace(/'s$/, ''), b);
+      if (!who) return null;
+      const out = move(all({ zone: 'hand', ownedBy: who }), 'exile');
+      return /draws? that many/.test(m[0]!) ? [out, { type: 'draw', amount: { kind: 'moved_this_way', how: 'exiled' } as never, who }] : [out];
+    },
+  ],
+  // Aang's Journey: "Search your library for a basic land card. If this spell was kicked, instead search your library for a basic land card
+  // and a Shrine card. Reveal those cards, put them into your hand, then shuffle."
+  [
+    /^Search your library for (an? .+? card)\. If this spell was kicked, instead search your library for \1 and (an? .+? card)\. Reveal those cards, put them into your hand, then shuffle\.$/,
+    (m, b) => {
+      const one = effectsOf(`Search your library for ${m[1]}, reveal it, put it into your hand, then shuffle.`, b);
+      const two = cards(m[2]!.replace(/^an? /, ''), b);
+      if (one?.length !== 1 || one[0]!.type !== 'search' || !two) return null;
+      const { filter } = one[0]! as { filter?: ObjectFilter };
+      return [{ type: 'if', cond: { type: 'kicked' } as ConditionNode, effects: [{ ...one[0]!, filter: undefined, filters: [filter, { ...two, zone: 'library', owner: 'you' }], amount: 2 } as never], else: one }];
+    },
+  ],
+  // Teferi, Temporal Pilgrim: "Target opponent chooses a permanent they control and returns it to its owner's hand. Then they shuffle each
+  // nonland permanent they control into its owner's library."
+  [
+    /^(Target opponent|That player|Target player) chooses (an? .+?) they control and returns it to its owner's hand\. Then they shuffle each (.+?) they control into its owner's library\.$/,
+    (m, b) => {
+      const who = parsePlayerRef(m[1]!.toLowerCase(), b);
+      const [one, rest] = [filterOf(m[2]!.replace(/^an? /, ''), b), filterOf(m[3]!, b)];
+      return who && one && rest ? [choose(all({ ...one, controlledBy: who }), { amount: 1, chooser: who, then: [move(CREATED, 'hand')] }), move(all({ ...rest, controlledBy: who }), 'library', { position: 'shuffle' })] : null;
+    },
+  ],
+  // Dalkovan Encampment: "Whenever you attack this turn, create two … . Sacrifice them at the beginning of the next end step."
+  [
+    /^(Whenever [^.,"]+?) this turn, ([^.]+\. .+)$/s,
+    (m, b) => {
+      const read = b.env.parseAbilities?.(`${m[1]}, ${m[2]}`, b.env.faceName, b.env.typeLine);
+      const [ability] = read?.abilities ?? [];
+      if (!ability || read!.abilities.length !== 1 || read!.unparsed.length || read!.keywords.length || ability.kind !== 'triggered' || ability.manual || ability.targets?.length) return null;
+      return [{ type: 'turn_trigger', until: 'eot', ability: ability as never }];
+    },
+  ],
+  // Canopy Gargantuan: "put a number of +1/+1 counters on each other creature you control equal to that creature's toughness."
+  [
+    /^Put a number of (\S+) counters on each (.+?) equal to (?:its|that creature's) (power|toughness|mana value)\.$/,
+    (m, b) => {
+      const filter = filterOf(m[2]!, b);
+      const it: Ref = { ref: 'affected' };
+      return filter && [{ type: 'for_each', objects: all(filter), effects: [{ type: 'add_counters', what: it, counter: m[1]!, amount: { kind: 'stat', stat: m[3] === 'mana value' ? 'mana_value' : m[3], of: it } as never }] }];
+    },
+  ],
+  // Phyresis Outbreak: "each creature your opponents control gets -1/-1 until end of turn for each poison counter its controller has."
+  [
+    /^(?:Then e|E)ach (.+?) gets ([+-]\d+)\/([+-]\d+) until end of turn for each (\w+) counter its controller has\.$/,
+    (m, b) => {
+      const filter = filterOf(m[1]!, b);
+      const it: Ref = { ref: 'affected' };
+      if (!filter || m[4] !== 'poison') return null;
+      const n = (times: string) => ({ kind: 'counters', of: { ref: 'controller_of', of: it }, counter: m[4], times: Number(times) });
+      return [{ type: 'for_each', objects: all(filter), effects: [{ type: 'modify', what: it, until: 'eot', power: n(m[2]!) as never, toughness: n(m[3]!) as never }] }];
     },
   ],
   // Professor Onyx: "Each opponent may discard a card. If they don't, they lose 3 life. Repeat this process six more times."
@@ -809,6 +1206,73 @@ export const ODD: Reader[] = [
       return who && b.it ? [{ type: m[1] === 'lose' ? 'lose_life' : 'gain_life', amount: manaValue(b.it), who }] : null;
     },
   ],
+  // "If that artifact is an Equipment, attach it to ~."; "If that enchantment is an Aura, you may attach it to the token."
+  [
+    /^If (?:that|the) (artifact|enchantment|permanent|creature|card|token|land|Equipment|Aura) is an? ([^,.]+), (.+)$/s,
+    (m, b) => {
+      // (After "create a 2/2 Cat creature token", "that enchantment" is what came before it.)
+      const it = b.it?.ref === 'created' && !/^(?:token|card|creature)$/.test(m[1]!) ? b.other : b.it;
+      const filter = it && !['self', 'created'].includes(it.ref) ? (filterOf(m[2]!, b) ?? cards(m[2]!, b)) : null;
+      const c = b.clone();
+      c.it = it;
+      const effects = filter && effectsOf(m[3], c);
+      if (!effects?.length) return null;
+      b.targets = c.targets;
+      return [{ type: 'if', cond: { type: 'is', of: it!, filter } as ConditionNode, effects }];
+    },
+  ],
+  [
+    /^(You may a|A)ttach it to (the token|that token|~|that creature|a creature you control)\.$/,
+    (m, b) => {
+      if (!b.it || b.it.ref === 'self') return null;
+      const what = b.it;
+      const wrap = (e: EffectNode): EffectNode[] => [/^You/.test(m[1]!) ? { type: 'may', effects: [e] } : e];
+      if (m[2] === 'a creature you control') return [{ type: 'attach', what, choose: { types: ['Creature'], controller: 'you' }, ...(/^You/.test(m[1]!) ? { optional: true } : {}) } as EffectNode];
+      const to: Ref | undefined = / token$/.test(m[2]!) ? CREATED : object(m[2]!, b)?.ref;
+      return to ? wrap({ type: 'attach', what, to } as EffectNode) : null;
+    },
+  ],
+  // "For each creature you control, …": one after the other, with what a flip of its own says.
+  [
+    /^For each ([^,.]+), ([^.]+\.(?: If (?:you (?:win|lose) the flip|they do|they don't|you do|you don't|it's|that player)[^.]*\.)*)$/,
+    (m, b) => {
+      if (/^(?:player|opponent|card|other player|of )/.test(m[1]!)) return null;
+      const filter = filterOf(m[1]!, b);
+      return filter && !filter.zone ? forObjects(all(filter), cap(m[2]!), b) : null;
+    },
+  ],
+  // "Look at the top three cards …. Put one of them into your hand and the rest … . If …, instead put two of them …": the last sentence, or
+  // this in place of it. What it depends on is so or not before any of it happens.
+  [
+    /^((?:(?:Look at|Reveal|Search|Choose) [^.]+\. )*)([^.]+\.) If ([^,.]+(?:, [^,.]+)*?), (?:instead ([^.]+)|([^.]+) instead)\.$/,
+    (m, b) => {
+      const cond = parseCondition(m[3]!, b);
+      if (!cond || / instead\b/.test(m[2]!)) return null;
+      const read = (last: string) => {
+        const c = b.clone();
+        const effects = effectsOf(`${m[1]}${last}`, c);
+        return effects?.length ? { effects, targets: c.targets } : null;
+      };
+      const [usual, other] = [read(m[2]!), read(sentence(m[4] ?? m[5]!))];
+      if (!usual || !other || JSON.stringify(usual.targets) !== JSON.stringify(other.targets)) return null;
+      b.targets = usual.targets;
+      return [{ type: 'if', cond, effects: other.effects, else: usual.effects }];
+    },
+  ],
+  // Any other sentence after a condition.
+  [
+    /^(?:Then i|I)f ([^.]+)\.$/,
+    (m, b) => {
+      if (/\b(?:would|instead)\b/.test(m[1]!)) return null;
+      for (const x of m[1]!.matchAll(/, /g)) {
+        const c = b.clone();
+        const cond = parseCondition(m[1]!.slice(0, x.index), c);
+        const effects = cond && effectsOf(sentence(m[1]!.slice(x.index! + 2)), c);
+        if (!effects?.length) continue;
+        b.targets = c.targets;
+        return [{ type: 'if', cond, effects }];
+      }
+      return null;
+    },
+  ],
 ];
-
-export { parseCount };

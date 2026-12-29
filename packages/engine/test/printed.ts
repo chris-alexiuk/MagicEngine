@@ -41,7 +41,7 @@ export const lands = (g: GameState, player: PlayerId, n: number, name = 'Forest'
 /** Its activated ability that says this, as it is offered. */
 export const use = (g: GameState, player: PlayerId, object: string, says: RegExp, more: object = {}): GameState => {
   const o = g.objects[object]!;
-  const all = g.cards[o.card]!.faces[o.face ?? 0]!.abilities.filter((a) => a.kind === 'activated');
+  const all = g.cards[o.card]!.faces[o.face ?? 0]!.abilities.filter((a) => a.kind === 'activated' && !a.mana);
   const found = legalActions(g, player).find((a) => a.type === 'activate' && a.object === object && says.test(all[a.ability ?? 0]?.text ?? ''));
   if (!found) throw new Error(`not offered: ${says}`);
   return act(g, { ...found, ...more } as Action);

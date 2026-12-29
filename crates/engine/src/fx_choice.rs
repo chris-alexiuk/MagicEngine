@@ -146,10 +146,28 @@ pub fn choose_number(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Expand(bind_x(&e[k::effects].to_nodes(), said.s().parse().unwrap())))
 }
 pub fn choose_one(a: &mut Act, e: &Node) -> R<Done> {
-    let you = a.controller;
+    // CR 701.55a: a villainous choice is the opponent's, whoever does what's chosen.
+    let you = if e.has(k::chooser) {
+        match a.players(&e[k::chooser]).first() {
+            Some(p) => *p,
+            None => return Ok(Done::Yes),
+        }
+    } else {
+        a.controller
+    };
     let only = e[k::feasibleOnly].t();
+    // Two piles: what was picked, and the rest of theirs (CR 700.3).
+    let names =
+        |a: &Act, l: Vec<Oid>| if l.is_empty() { "an empty pile".to_string() } else { l.iter().map(|id| name_of(a.g, a.g.o(*id)).to_string()).collect::<Vec<_>>().join(", ") };
+    let labels: Vec<Atom> = if e[k::piles].t() {
+        let picked = a.objects(&node! { ref_: k::picked }.v());
+        let rest: Vec<Oid> = a.objects(&e[k::piles]).into_iter().filter(|id| !picked.contains(id)).collect();
+        vec![f!("First pile: {}", names(a, picked)), f!("Second pile: {}", names(a, rest))]
+    } else {
+        e[k::labels].atoms().collect()
+    };
     let mut offered: Vec<(Atom, Vec<Node>)> = Vec::new();
-    for (o, label) in e[k::options].l().iter().zip(e[k::labels].atoms()) {
+    for (o, label) in e[k::options].l().iter().zip(labels) {
         let effects = o.to_nodes();
         if !only || effects.iter().all(|x| feasible(a, x, you)) {
             offered.push((label, effects));
@@ -1159,34 +1177,69 @@ fn shield(a: &mut Act, s: PreventionShield) {
     let turn = a.g.turn;
     a.g.prevention.push(PreventionShield { id, turn, ..s });
 }
-/// CR 615.1a, 615.7.
+/// CR 614.9, 615.1a, 615.7: a shield, and what it does to the damage: prevents it, or deals it to something else, or more of it.
 pub fn prevent(a: &mut Act, e: &Node) -> R<Done> {
+    shields(a, e, None)
+}
+fn shields(a: &mut Act, e: &Node, from: Option<TargetRef>) -> R<Done> {
     let you = a.controller;
-    let amount: Val = if e[k::amount].is(k::all) { k::all.into() } else { a.amount(&e[k::amount]).into() };
+    let amount: Val = if !e.has(k::amount) || e[k::amount].is(k::all) { k::all.into() } else { a.amount(&e[k::amount]).into() };
     let every = |v: &Val| v[k::ref_].is(k::all);
     let filtered = amount.is(k::all) && (every(&e[k::by]) || every(&e[k::to]));
+    let of = |g: &Game, r: DamageRecipient| match r {
+        DamageRecipient::Player { player } => TargetRef::Player { player },
+        DamageRecipient::Permanent { object } => TargetRef::Object { id: object, zcc: g.o(object).zcc },
+    };
     // Those meant, as they are now; everything that fits a filter stays a filter.
     let lock = |v: &Val| -> Vec<Option<TargetRef>> {
         if !v.t() || (filtered && every(v)) {
             return vec![None];
         }
-        let of = |r: DamageRecipient| match r {
-            DamageRecipient::Player { player } => TargetRef::Player { player },
-            DamageRecipient::Permanent { object } => TargetRef::Object { id: object, zcc: a.g.o(object).zcc },
-        };
-        ref_recipients(&a.cx(), v.node()).into_iter().map(|r| Some(of(r))).collect()
+        ref_recipients(&a.cx(), v.node()).into_iter().map(|r| Some(of(a.g, r))).collect()
     };
     let filter = |v: &Val| if filtered && every(v) { v[k::filter].opt().cloned() } else { None };
-    let (tos, bys) = (lock(&e[k::to]), lock(&e[k::by]));
-    let base = PreventionShield {
+    // A spell as the source ("damage target sorcery spell would deal").
+    let sources = |v: &Val| -> Vec<Option<TargetRef>> {
+        if !v.t() || (filtered && every(v)) {
+            return vec![None];
+        }
+        a.objects(v).into_iter().map(|id| Some(TargetRef::Object { id, zcc: a.g.o(id).zcc })).collect()
+    };
+    // CR 614.9.
+    let redirect = if e[k::redirect].opt().is_some() {
+        match lock(&e[k::redirect]).first() {
+            Some(Some(r)) => Some(*r),
+            _ => return Ok(Done::Yes),
+        }
+    } else {
+        None
+    };
+    let mut base = PreventionShield {
         amount,
-        controller: filtered.then_some(you),
+        controller: Some(you),
         by_filter: filter(&e[k::by]),
-        to_filter: filter(&e[k::to]),
         combat: e[k::combat].t(),
+        once: e[k::once].t(),
         until_turn_of: e[k::until].is(k::your_next_turn).then_some(you),
+        redirect_to: e[k::redirect].word(),
+        redirect,
+        times: e[k::times].num(),
+        half: e[k::half].t(),
+        all_but: e[k::allBut].num(),
         then: follow_up(a, e),
         ..d()
+    };
+    let bys = from.map_or_else(|| sources(&e[k::by]), |b| vec![Some(b)]);
+    // "to you and/or permanents you control": one shield for all of them.
+    let tos = if e[k::to].is_list() {
+        let l = e[k::to].to_nodes();
+        base.either = true;
+        base.to_filter = l.iter().find(|r| r.tag == k::all).and_then(|r| r[k::filter].opt().cloned());
+        let named = l.iter().find(|r| r.tag != k::all).cloned().map(Val::from);
+        named.map_or_else(|| vec![None], |r| lock(&r))
+    } else {
+        base.to_filter = filter(&e[k::to]);
+        lock(&e[k::to])
     };
     for to in &tos {
         for by in &bys {
@@ -1209,12 +1262,7 @@ pub fn prevent_chosen_source(a: &mut Act, e: &Node) -> R<Done> {
         bail!("Choose one of those sources.");
     }
     let by = refer(a.g.o(l[0]));
-    let then = follow_up(a, e);
-    shield(
-        a,
-        PreventionShield { amount: k::all.into(), once: true, to: Some(TargetRef::Player { player: you }), by: Some(TargetRef::Object { id: by.id, zcc: by.zcc }), then, ..d() },
-    );
-    Ok(Done::Yes)
+    shields(a, e, Some(TargetRef::Object { id: by.id, zcc: by.zcc }))
 }
 /// CR 101.4, 207.2c.
 pub fn tempting_offer(a: &mut Act, e: &Node) -> R<Done> {
@@ -1363,6 +1411,21 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// "For each opponent, …": the same effects for each of them in turn, who is "that player" in it; you remain "you".
 pub fn for_each(a: &mut Act, e: &Node) -> R<Done> {
+    // "For each creature you control, …": it by it, as they were when the effect began.
+    if e.has(k::objects) {
+        let those: Vec<Val> = a.objects(&e[k::objects]).into_iter().map(|id| Val::from(vec![Val::from(id), Val::from(a.g.o(id).zcc)])).collect();
+        // The tokens made for all of them are "those tokens".
+        let one = e[k::effects].l().len() == 1 && e[k::effects].l()[0].node().tag == k::create_token;
+        if let Some(r) = a.res().filter(|_| one) {
+            r.created = d();
+        }
+        return Ok(Done::Expand(
+            those
+                .into_iter()
+                .flat_map(|r| e[k::effects].nodes().map(move |x| if one { x.with(k::gather, true) } else { x.clone() }.with(k::eachObject, r.clone())).collect::<Vec<_>>())
+                .collect(),
+        ));
+    }
     let players = a.players(&e[k::players]);
     Ok(Done::Expand(players.into_iter().flat_map(|p| e[k::effects].nodes().map(move |x| x.with(k::eachPlayer, p))).collect()))
 }

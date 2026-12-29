@@ -5,6 +5,7 @@ import { parseFilter, parseObjectRef, parsePlayerRef } from './nouns.js';
 import { parseEffectText, splitSentences } from './effects.js';
 import { bindX } from './amounts.js';
 import { readSets } from './sets.js';
+import { DAMAGE } from './damage.js';
 import { ODD } from './odd.js';
 import { parseAmount } from './words.js';
 
@@ -616,6 +617,16 @@ function leftInExile(text: string | undefined, b: Binder): EffectNode[] | null {
  * the sentence loop (`plain`), in order. What a part says of the cards it exiled, looked at or milled is known to the next
  * (`Binder.cards`); "it" is known across a part read whole only if that part says what it is.
  */
+/** "Destroy target creature. If it's a Spirit, …": whether it was one as it was destroyed (CR 608.2h) — asked of a card in a graveyard, that is no answer. */
+function asksOfWhatIsGone(effects: EffectNode[]): boolean {
+  const gone = new Set<string>();
+  for (const e of effects) {
+    const cond = e.type === 'if' ? (e.cond as { type?: string; of?: Ref } | undefined) : undefined;
+    if (cond?.type === 'is' && gone.has(JSON.stringify(cond.of))) return true;
+    if (['destroy', 'sacrifice'].includes(e.type) && e.what) gone.add(JSON.stringify(e.what));
+  }
+  return false;
+}
 export function readInParts(text: string, b: Binder, plain: (text: string, b: Binder) => EffectNode[] | null): EffectNode[] | null {
   const said = splitSentences(text);
   if (!said || said.length < 2 || said.length > 12) return null;
@@ -670,6 +681,7 @@ export function readInParts(text: string, b: Binder, plain: (text: string, b: Bi
     if (!hid) return null;
     hid.lookAt = true;
   }
+  if (out && asksOfWhatIsGone(out)) return null;
   return out && b.whereX && !b.xAllowed ? bindX(out, b.whereX) : out;
 }
 
@@ -700,7 +712,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
   }
 }
 
-const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || readSets.some(([re]) => re.test(t)) || ODD.some(([re]) => re.test(t));
+const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || readSets.some(([re]) => re.test(t)) || [...ODD, ...DAMAGE].some(([re]) => re.test(t));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {
   return readBy(READERS, text, b);
@@ -708,7 +720,7 @@ export function readWhole(text: string, b: Binder): EffectNode[] | null {
 
 /** One sentence about cards the text has set apart (sets.ts). */
 export function readSet(text: string, b: Binder): EffectNode[] | null {
-  return readBy(readSets, text, b) ?? readBy(ODD, text, b);
+  return readBy(readSets, text, b) ?? readBy(ODD, text, b) ?? readBy(DAMAGE, text, b);
 }
 
 function readBy(readers: readonly Reader[], text: string, b: Binder): EffectNode[] | null {

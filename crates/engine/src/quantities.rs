@@ -41,6 +41,10 @@ pub fn changed_by(e: &Node, n: i32) -> i32 {
         k::double => n * 2,
         k::triple => n * 3,
         k::half => n.div_euclid(2),
+        k::minus => (n - e[k::n].n()).max(0),
+        // Divine Presence: "that source deals 3 damage … instead"; Ojer Axonil: "damage equal to its power instead" of less.
+        k::set => e[k::n].n(),
+        k::raise => n.max(e[k::n].n()),
         _ => n,
     }
 }
@@ -55,7 +59,11 @@ pub fn amount_effects(g: &Game, event: Atom, s: &Subject) -> Vec<AmountEffect> {
     let of = |(src, a): &(&GameObject, &Node)| {
         let e = a[k::effect].node();
         let fits = e[k::event].is(event) && !matches!(e[k::op].a(), k::extra | k::swap) && applies(g, e, src, s) && static_condition_holds(g, e, src);
-        fits.then(|| AmountEffect { key: ability_key(g, "", src, a), label: a[k::text].a(), node: e.clone() })
+        fits.then(|| {
+            // "that much damage plus X, where X is …"
+            let node = if e[k::n].is_num() || !e.has(k::n) { e.clone() } else { e.with(k::n, static_amount(g, &e[k::n], src, None)) };
+            AmountEffect { key: ability_key(g, "", src, a), label: a[k::text].a(), node }
+        })
     };
     statics_of(g, k::replace_quantity).iter().filter_map(of).collect()
 }

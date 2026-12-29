@@ -5606,7 +5606,7 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
     const COLORS: Record<string, string> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
     const k = nextSource[1];
     const filter = !k ? {} : COLORS[k] ? { colors: [COLORS[k]] } : { types: [k[0]!.toUpperCase() + k.slice(1)] };
-    return [{ type: 'prevent_chosen_source', filter }];
+    return [{ type: 'prevent_chosen_source', filter, amount: 'all', once: true, to: { ref: 'you' } }];
   }
   // Mistrise Village: "The next spell you cast this turn can't be countered."; "The next instant or sorcery spell you cast
   // this turn costs {2} less to cast", "… costs {X} less to cast, where X is the number of Wizards you control".

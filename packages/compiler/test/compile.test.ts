@@ -158,7 +158,7 @@ describe('the card language rule: no parameter for a single card', () => {
     expect(found.loners).toEqual(['abilitiesToo', 'onTuesdays']);
     expect(found.fresh).toEqual([{ name: 'onTuesdays', card: 'A' }]);
     // What is listed and isn't one card's alone here (unused, or shared by now) is to come off the list.
-    expect(found.stale).toContain('allBut');
+    expect(found.stale).toContain('allOne');
     expect(found.stale).not.toContain('abilitiesToo');
   });
 

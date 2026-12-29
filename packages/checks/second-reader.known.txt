@@ -34,6 +34,7 @@ Asmira, Holy Avenger [my spells in their turn] none: +1/+1
 Atreus, Impulsive Son [ability 0] none: draw
 Aura Finesse [cast] pump: says 0, was 2
 Avenging Huntbonder [it attacks alone] triggered 0, should 1
+Awe Strike [cast] none: gain
 Back to Nature [cast] dies: says 5, was 3
 Bazaar Krovod [it attacks alone] triggered 0, should 1
 Bituminous Blast [cast] draw: says 0, was 1
@@ -52,6 +53,7 @@ Bramble Familiar // Fetch Quest [cast face 1] reanimate: says 0, was 1
 Burst of Energy [cast] untap: says 0, was 1
 Calamitous Cave-In [cast] none: damage
 Caller of the Claw [cast] none: tokens
+Candles' Glow [cast] none: gain
 Captain N'ghathrod [it blocks a flyer] triggered 0, should 1
 Captain N'ghathrod [it blocks] triggered 0, should 1
 Captain N'ghathrod [my spells in their turn] triggered 0, should 1
@@ -100,11 +102,13 @@ Chandra's Revolution [cast] tap: says 1, was 0
 Chandra, Bold Pyromancer [ability 2] damage: says 10, was 130
 Chandra, Flame's Fury [ability 2] damage: says 10, was 110
 Chandra, Pyrogenius [ability 2] damage: says 6, was 66
+Chant of Vitu-Ghazi [cast] none: gain
 Chasm Skulker [it attacks and is blocked] none: tokens
 Chasm Skulker [it blocks] none: tokens
 Chasm Skulker [it is destroyed] none: tokens
 Chasm Skulker [it is stung] none: tokens
 Children of Korlis [ability 0] none: gain
+Cho-Arrim Alchemist [ability 0] none: gain
 Clammy Prowler [it attacks alone] triggered 0, should 1
 Cleanfall [cast] dies: says 5, was 3
 Clock of Omens [ability 0] untap: says 0, was 1
@@ -356,6 +360,7 @@ Gul Dukat, Colonial Prefect [a round of turns] none: gain, lose
 Gul Dukat, Colonial Prefect [it blocks a flyer] none: gain, lose
 Gul Dukat, Colonial Prefect [it blocks] none: gain, lose
 Gul Dukat, Colonial Prefect [my spells in their turn] none: gain, lose
+Hallow [cast] none: gain
 Hearthhull, the Worldseed [I sacrifice others] triggered 0, should 1
 Heidegger, Shinra Executive [a round of turns] none: tokens
 Heidegger, Shinra Executive [it blocks a flyer] none: tokens
@@ -390,6 +395,7 @@ Infernal Genesis [it blocks a flyer] none: tokens
 Infernal Genesis [it blocks] none: tokens
 Infernal Genesis [my spells in their turn] none: tokens
 Infuse [cast] untap: says 0, was 1
+Intervention Pact [cast] none: gain
 Into the Maw of Hell [cast] dies: says 1, was 2
 Iron Maiden [a round of turns] none: damage
 Item Shopkeep [it attacks alone] triggered 0, should 1
@@ -620,6 +626,7 @@ Revered Unicorn [it blocks] none: gain
 Revered Unicorn [it is destroyed] none: gain
 Revered Unicorn [it is exiled] none: gain
 Revered Unicorn [it is returned] none: gain
+Reverse Damage [cast] none: gain
 Rhystic Shield [cast] tap: says 0, was 2
 Ribtruss Roaster [a round of turns] none: tokens
 Ribtruss Roaster [it blocks a flyer] none: tokens

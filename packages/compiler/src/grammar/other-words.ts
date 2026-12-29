@@ -1,11 +1,13 @@
 import type { AbilityNode, ConditionNode, EffectNode, ObjectFilter } from '@mtg/schema';
+import type { GrammarEnv } from './binder.js';
+import { damageLine } from './damage.js';
 
 /**
  * Lines that say what other lines say, in other words: each is rewritten as one or more lines the grammar knows, or, where no
  * line says it, as what it means. Only a line nothing else reads gets here (`ParserRegistry.parse`), and only if every line it
  * is rewritten as is read whole. "~" is the card.
  */
-export type OtherWords = readonly [RegExp, (m: RegExpExecArray, name: string) => (string | AbilityNode | Said)[] | null];
+export type OtherWords = readonly [RegExp, (m: RegExpExecArray, name: string, env: GrammarEnv | null) => (string | AbilityNode | Said)[] | null];
 /** A line, and what is to be added to what it's read as. */
 export interface Said {
   line: string;
@@ -21,9 +23,13 @@ const COND = '(?:As long as|If|During)';
 /** "Solved — ", "Level up"-like words before a line stay before each of the lines it becomes. */
 const LEAD = `((?:Solved — |${COND} [^,"]+, )?)`;
 const RULE = (rules: string[], combat?: object): AbilityNode[] => [{ kind: 'static', text: '', effect: { type: 'continuous', affected: { ref: 'self' }, ...(rules.length ? { rules } : {}), ...(combat ? { combat } : {}) } } as unknown as AbilityNode];
+/** What happens in a trigger ("you cast a spell from exile": cast), so that two of them can be told apart. */
+const verbOf = (s: string): string | undefined => /\b(enters?|dies|die|leaves?|attacks?|blocks?|casts?|draws?|deals?|becomes?|gains?|loses?|sacrifices?|discards?|creates?|taps?|untaps?|mills?|scry|surveil|cycles?|put|exiles?|wins?|rolls?)\b/.exec(s)?.[1]?.replace(/s$/, '');
 const cap = (s: string): string => s.replace(/^[a-z]/, (c) => c.toUpperCase());
 
 export const OTHER_WORDS: OtherWords[] = [
+  // Damage that would be dealt, and what happens instead (damage.ts).
+  [/^(?!\{|\d|[^"]*: ).*\bdamage\b.*$/s, (m, _name, env) => env && damageLine(m[0]!, env)],
   // Alexios: "… can't be sacrificed, and can't attack its owner."; Xantcha: "can't attack its owner or planeswalkers its owner controls."
   [/^~ can't be sacrificed\.$/, () => RULE(['cant_be_sacrificed'])],
   [/^(~|Equipped creature|Enchanted creature) can't attack its owner(?: or planeswalkers its owner controls)?\.$/, (m) => [{ kind: 'static', text: '', effect: { type: 'continuous', affected: { ref: m[1] === '~' ? 'self' : 'attached' }, combat: { cantAttackOwner: true } } } as unknown as AbilityNode]],
@@ -36,7 +42,7 @@ export const OTHER_WORDS: OtherWords[] = [
     },
   ],
   // Case of the Locked Hothouse, Glarb: "You may look at the top card of your library any time, and you may play lands and …"
-  [new RegExp(`^${LEAD}[Yy]ou may look at the top card of your library any time, and you may (.+)\\.$`), (m) => [`${m[1]}${m[1] ? 'you' : 'You'} may look at the top card of your library any time.`, `${m[1]}${m[1] ? 'you' : 'You'} may ${m[2]}.`]],
+  [new RegExp(`^${LEAD}[Yy]ou may look at the top card of your library any time, and you may (.+)\\.$`), (m) => ['look at the top card of your library any time', m[2]!].map((what) => `${m[1]}${/, $/.test(m[1]!) ? 'you' : 'You'} may ${what}.`)],
   // Rain of Riches: "The first spell you cast each turn that mana from a Treasure was spent to cast has cascade."
   [
     /^The first spell you cast each turn that mana from an? (\w+) was spent to cast has (cascade)\.$/,
@@ -75,6 +81,23 @@ export const OTHER_WORDS: OtherWords[] = [
   // of any color to activate those abilities."
   [/^(~ has all activated abilities of .+?\.) You may spend mana as though it were mana of any color to activate those abilities\.$/, (m) => [m[1]!, "You may spend mana as though it were mana of any color to pay the activation costs of ~'s abilities."]],
   // Mycosynth Lattice: "All cards that aren't on the battlefield, spells, and permanents are colorless." — whatever zone they're in.
+  // Wrenn and Realmbreaker's emblem: "You may play lands and cast permanent spells from your graveyard."
+  [/^You may (?:(play lands) and )?cast ((?:[a-z]+ )?)spells from your graveyard\.$/, (m) => {
+    const kind = m[2]!.trim();
+    const filter: ObjectFilter | null = !kind ? {} : kind === 'permanent' ? { notTypes: ['Instant', 'Sorcery'] } : ['artifact', 'creature', 'enchantment', 'instant', 'sorcery'].includes(kind) ? { types: [cap(kind)] } : null;
+    return filter && [{ kind: 'static', text: '', effect: { type: 'graveyard_cast', filter, ...(m[1] ? { lands: true } : {}) } } as unknown as AbilityNode];
+  }],
+  // Strong Back: "Aura spells you cast that target enchanted creature cost {3} less to cast."
+  [/^(?:(\w+) )?[Ss]pells you cast that target enchanted (?:creature|permanent|player) cost \{(\d+)\} less to cast\.$/, (m) => {
+    const player = / enchanted player /.test(m[0]!);
+    return player ? null : [{ kind: 'static', text: '', effect: { type: 'cost_modifier', who: 'you', change: 'less', ...(m[1] ? { filter: { subtypes: [m[1]] } } : {}), targets: { objects: { attachedToSource: true } }, amount: Number(m[2]) } } as unknown as AbilityNode];
+  }],
+  // Two things a trigger is about, each a trigger by itself: "Whenever you cast a spell from exile or a land you control enters from
+  // exile, …" (Faldorn), "Whenever you or a permanent you control becomes the target of …" (Unsettled Mariner).
+  [/^(Whenever|When) (you) or (an? [^,]+?) (becomes the target of [^,]+), (.+)$/s, (m) => (/\bonly once\b/.test(m[5]!) ? null : [`${m[1]} you become${m[4]!.slice(7)}, ${m[5]}`, `${m[1]} ${m[3]} ${m[4]}, ${m[5]}`])],
+  [/^(Whenever|When) ([^,]+?) or ((?:an?|another|you|one or more) [^,]+), (.+)$/s, (m) => (/\bonly once\b|\bthis ability\b/.test(m[4]!) || verbOf(m[2]!) === verbOf(m[3]!) ? null : [`${m[1]} ${m[2]}, ${m[4]}`, `${m[1]} ${m[3]}, ${m[4]}`])],
+  // Athreos: "Whenever a creature with a coin counter on it dies or is put into exile, …"
+  [/^(Whenever|When) (.+?) dies or is put into exile(?: from the battlefield)?, (.+)$/s, (m) => [{ line: `${m[1]} ${m[2]} dies, ${m[3]}`, add: (a) => { if (a.kind === 'triggered' && a.trigger.type === 'dies') a.trigger = { ...a.trigger, type: 'leaves', toZones: ['graveyard', 'exile'] } as never; } }]],
   // Paradigm (CR 702.192a) is an ability of the spell as it resolves.
   [/^Paradigm$/, () => [{ kind: 'spell', text: '', effects: [{ type: 'paradigm' }] as EffectNode[] } as unknown as AbilityNode]],
   // Deathtouch-like riders on mana: "{T}, Pay 2 life: Add {C}. If that mana is spent on an instant or sorcery spell, that spell can't be
@@ -148,8 +171,27 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   // put the rest on the bottom of your library in a random order."
   [/^Shuffle your library, then reveal (cards from the top of|the top)( card)?(?: of)? it\b/, (_m, a) => (/^cards/.test(a) ? 'Shuffle your library. Reveal cards from the top of your library' : 'Shuffle your library. Reveal the top card of your library')],
   [/\b(Exile that card|Put that card into your hand) and put the rest ([^.]+)\./g, '$1. Put the rest $2.'],
-  // Nuclear Fallout: "gets twice -X/-X"
-  // Bonny Pall: ", then you may put a land card …" is read above.
+  // Aerial Extortionist: "For as long as that card remains exiled, its owner may cast it."
+  [/\bFor as long as (?:that card|it|those cards|they) remains? exiled, ([^.]+? may (?:cast|play)) (it|that card|them|those cards)([^.]*)\./g, (_m, who, what, tail) => `${who.replace(/^[a-z]/, (c) => c.toUpperCase())} ${what} for as long as ${/^(?:it|that)/.test(what) ? 'it remains' : 'they remain'} exiled${tail}.`],
+  // Witch-king of Angmar: "each opponent sacrifices a creature of their choice that dealt combat damage to you this turn."
+  [/\b(sacrifices? an? [a-z ]+?) of their choice (that|with) /g, '$1 $2 '],
+  // Repulsive Mutation: "… unless its controller pays mana equal to the greatest power among creatures you control."
+  [/\bpays mana equal to ([^.]+)\./g, 'pays {X}, where X is $1.'],
+  // Mana Sculpt: "add an amount of {C} equal to … at the beginning of your next main phase"
+  [/\b([Aa])dd (an amount of \{[WUBRGC]\} equal to [^.]+?) at the beginning of your next main phase\./g, (_m, a, what) => `${a === 'A' ? 'At' : 'at'} the beginning of your next main phase, add ${what}.`],
+  // Meathook Massacre II: "return that card under your control with a finality counter on it."
+  [/\b([Rr]eturn (?:that card|it)) under your control\b/g, '$1 to the battlefield under your control'],
+  // Armored Skyhunter: "Put the rest of those cards on the bottom …"
+  [/\bPut the rest of those cards\b/g, 'Put the rest'],
+  // Bonny Pall: "draw a card, then you may put a land card from your hand or graveyard onto the battlefield."
+  [/, then (you may put an? [^.]+? from your [^.]+ onto the battlefield[^.]*\.)/g, (_m, rest) => `. ${rest.replace(/^y/, 'Y')}`],
+  // One Ring to Rule Them All: "The Ring tempts you, then each player mills cards equal to your Ring-bearer's power."
+  [/\bThe Ring tempts you, then (\w)/g, (_m, c) => `The Ring tempts you. ${c.toUpperCase()}`],
+  // Elder Brain: "exile all cards from that player's hand, then they draw that many cards."
+  [/, then (?:they|that player) (draws?) that many cards\./g, '. That player draws that many cards.'],
+  // Pit of Offerings
+  [/\bany of the exiled cards' colors\b/g, "any of the exiled card's colors"],
+  // Wise Mothman's kind: "each of up to X target creatures"
 ];
 
 export function reworded(text: string): string {

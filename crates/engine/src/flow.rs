@@ -238,6 +238,7 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             memo: std::mem::take(&mut r.memo),
             resolving: true,
             each_player: e[k::eachPlayer].word(),
+            each_object: e[k::eachObject].is_list().then(|| ObjectRef::new(Oid::from(e[k::eachObject].l()[0].a()), e[k::eachObject].l()[1].n())),
             ..d()
         };
         fx.source_zcc = match entry.kind {
@@ -254,9 +255,9 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             }
             Done::Expand(list) => {
                 let mut list = list;
-                for key in [k::asPlayer, k::eachPlayer] {
-                    if let Some(p) = e[key].word().filter(|p| p.some()) {
-                        list.iter_mut().filter(|x| !x[key].t()).for_each(|x| *x = x.with(key, p));
+                for key in [k::asPlayer, k::eachPlayer, k::eachObject] {
+                    if e[key].t() {
+                        list.iter_mut().filter(|x| !x[key].t()).for_each(|x| *x = x.with(key, e[key].clone()));
                     }
                 }
                 let i = r.index as usize;

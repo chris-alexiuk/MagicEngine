@@ -869,7 +869,7 @@ fn counters_on(cx: &Cx, e: &Node) -> i32 {
     let of = e[k::of].node();
     let kind = e[k::counter].word();
     let player = if of.tag == k::target { cx.targets.get(index_of(of) as usize).and_then(|l| l.first()) } else { None };
-    if of.tag == k::players || of.tag == k::trigger_player {
+    if matches!(of.tag, k::players | k::trigger_player | k::controller_of | k::owner_of | k::each_player) {
         return ref_players(cx, of).iter().map(|p| g.p(*p)).map(|ps| kind.map_or(0, |c| if c == k::poison { ps.poison } else { ps.counters.n(c) })).sum();
     }
     let whose = match player {

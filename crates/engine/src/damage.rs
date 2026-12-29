@@ -47,6 +47,8 @@ fn follow_up(g: &mut Game, then: &FollowUp, amount: i32, source: Oid, to: Damage
     let trigger = TriggerInfo {
         amount: Some(amount),
         object: Some(ObjectRef::new(object.id, object.zcc)),
+        // "The source's controller", when the object is what it would have been dealt to.
+        targeted: g.get(source).map(|o| ObjectRef::new(o.id, o.zcc)),
         player: if let DamageRecipient::Player { player } = to { Some(player) } else { None },
         ..d()
     };
@@ -68,6 +70,14 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
         if !static_condition_holds(g, e, holder) || !fits_damage(g, e[k::damage].opt(), holder, &about) {
             continue;
         }
+        // Harsh Judgment: "it deals that damage to its controller instead."
+        if e[k::to].is(k::source_controller) {
+            let to = DamageRecipient::Player { player: source.controller };
+            if to != h.to {
+                out.push(Replacement::new(ability_key(g, "redirect:", holder, x), says(g, holder, x[k::text].a()), move |h: &Damage| Damage { to, ..h.clone() }));
+            }
+            continue;
+        }
         let Some(t) = (if e[k::to].is(k::self_) { Some(*holder) } else { holder.attached_to.and_then(|r| g.at(r)) }) else { continue };
         if t.zone != k::battlefield {
             continue;
@@ -80,7 +90,105 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
     }
     // CR 614.1a: changed.
     for e in amount_effects(g, k::damage, &Subject { source: Some(source), to: Some(h.to), combat, ..d() }) {
+        if e.node[k::atLeast].num().is_some_and(|n| h.amount < n) {
+            continue;
+        }
         out.push(Replacement::new(f!("amount:{}", e.key), e.label.s(), move |h: &Damage| Damage { amount: changed_by(&e.node, h.amount), ..h.clone() }));
+    }
+    // CR 614.9, 615.6: what effects of this turn do to it.
+    for p in &g.prevention {
+        let prevents = p.redirect.is_none() && p.redirect_to.is_none() && p.times.is_none();
+        if (unpreventable && prevents) || !shielded(g, p, &about, there) {
+            continue;
+        }
+        let (id, once, all, most) = (p.id, p.once, p.amount.is(k::all), p.amount.n());
+        let uses = move |used: i32| {
+            Also::new(Atom::NONE, When::Now, move |g, _, _| {
+                let Some(i) = g.prevention.iter().position(|x| x.id == id) else { return Ok(()) };
+                let s = &mut g.prevention[i];
+                if s.once {
+                    s.amount = 0.into();
+                } else if !s.amount.is(k::all) {
+                    s.amount = (s.amount.n() - used).into();
+                }
+                if !s.amount.is(k::all) && s.amount.n() <= 0 {
+                    g.prevention.remove(i);
+                }
+                Ok(())
+            })
+        };
+        let spent = move |used: i32| {
+            if once {
+                1
+            } else if all {
+                0
+            } else {
+                used
+            }
+        };
+        let key = f!("shield:{id}");
+        if !prevents {
+            let to = match (p.redirect, p.redirect_to) {
+                (Some(TargetRef::Player { player }), _) if g.players.get(player).is_some_and(|x| !x.lost) => DamageRecipient::Player { player },
+                (Some(TargetRef::Object { id, zcc }), _) if g.at(ObjectRef::new(id, zcc)).is_some_and(|o| can_be_dealt(g, o)) => DamageRecipient::Permanent { object: id },
+                (_, Some(k::controller)) => DamageRecipient::Player { player: source.controller },
+                (_, Some(_)) if can_be_dealt(g, source) => DamageRecipient::Permanent { object: source.id },
+                (None, None) => h.to,
+                // CR 614.9: it can't be dealt there, so nothing happens to it.
+                _ => continue,
+            };
+            let times = p.times.unwrap_or(1);
+            if to == h.to && times == 1 {
+                continue;
+            }
+            out.push(Replacement::new(key, "An effect this turn: that damage is dealt otherwise", move |h: &Damage| {
+                let used = if once || all { h.amount } else { most.min(h.amount) };
+                let mut also = h.also.clone();
+                also.push(uses(used));
+                let spent = h.spent + spent(used);
+                if used == h.amount {
+                    return Damage { to, amount: h.amount * times, spent, also };
+                }
+                // "The next 1 damage": that much of it goes elsewhere, the rest where it was going.
+                also.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| deal_damage(g, id, to, used, combat, ev, unpreventable).map(|_| ())));
+                Damage { amount: h.amount - used, spent, also, ..h.clone() }
+            }));
+            continue;
+        }
+        let (then, half, all_but) = (p.then.clone(), p.half, p.all_but);
+        out.push(Replacement::new(key, "An effect this turn: prevent that damage", move |h: &Damage| {
+            // CR 615.7.
+            let used = if half {
+                h.amount.div_euclid(2)
+            } else if let Some(n) = all_but {
+                (h.amount - n).max(0)
+            } else if once || all {
+                h.amount
+            } else {
+                most.min(h.amount)
+            };
+            let mut more = vec![uses(used)];
+            if let Some(then) = then.clone().filter(|_| used > 0) {
+                let to = h.to;
+                more.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| follow_up(g, &then, used, id, to, ev)));
+            }
+            Damage { spent: h.spent + spent(used), ..less(from, h, h.amount - used, &more) }
+        }));
+    }
+    // Phytohydra: "If damage would be dealt to this creature, put that many +1/+1 counters on it instead." — not prevented.
+    for (holder, x) in statics_of(g, k::prevent_damage).iter().filter(|(_, x)| x[k::effect][k::instead].t()) {
+        let e = x[k::effect].node();
+        if !static_condition_holds(g, e, holder) || !fits_damage(g, e[k::damage].opt(), holder, &about) {
+            continue;
+        }
+        let then =
+            FollowUp { effects: e[k::then].to_nodes(), controller: holder.controller, source: Some(ObjectRef::new(holder.id, holder.zcc)), about: Some(k::recipient), ..d() };
+        out.push(Replacement::new(ability_key(g, "instead:", holder, x), says(g, holder, x[k::text].a()), move |h: &Damage| {
+            let (then, amount, to) = (then.clone(), h.amount, h.to);
+            let mut also = h.also.clone();
+            also.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| follow_up(g, &then, amount, id, to, ev)));
+            Damage { amount: 0, also, ..h.clone() }
+        }));
     }
     let mut protection = None;
     if !unpreventable {
@@ -94,7 +202,7 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
                 }
             }
         }
-        for (holder, x) in statics_of(g, k::prevent_damage) {
+        for (holder, x) in statics_of(g, k::prevent_damage).iter().filter(|(_, x)| !x[k::effect][k::instead].t()) {
             let e = x[k::effect].node();
             let whom = match h.to {
                 DamageRecipient::Player { player } => player,
@@ -116,9 +224,11 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
                     out.push(Replacement::new(key, label, move |h: &Damage| if h.amount > cap { less(from, h, cap, &[]) } else { h.clone() }));
                 }
             } else if e[k::half].t() {
-                out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, h.amount.div_euclid(2), &[])));
-            } else if let Some(n) = e[k::amount].num().filter(|n| *n != 0) {
+                let up = !e[k::half].is(k::down);
+                out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, if up { h.amount.div_euclid(2) } else { h.amount - h.amount.div_euclid(2) }, &[])));
+            } else if e.has(k::amount) {
                 // CR 615.7.
+                let n = static_amount(g, &e[k::amount], holder, None).max(0);
                 out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, (h.amount - n).max(0), &[])));
             } else if !e.has(k::then) {
                 out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, 0, &[])));
@@ -144,62 +254,6 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
                     less(from, h, 0, &[Also::new(Atom::NONE, When::Late, run)])
                 }));
             }
-        }
-        // CR 615.6: shields.
-        for p in &g.prevention {
-            let all = p.amount.is(k::all);
-            if (p.turn != g.turn && p.until_turn_of.is_none()) || (p.combat && !combat) || !(all || p.amount.n() > 0) {
-                continue;
-            }
-            let hit = match (&p.to, h.to) {
-                (None, _) => true,
-                (Some(TargetRef::Player { player }), DamageRecipient::Player { player: q }) => *player == q,
-                (Some(TargetRef::Object { id, zcc }), DamageRecipient::Permanent { object }) => *id == object && g.at(ObjectRef::new(*id, *zcc)).is_some(),
-                _ => false,
-            };
-            let by = p.by.as_ref().is_none_or(|b| *b == TargetRef::Object { id: source.id, zcc: source.zcc });
-            let fx = Fx::new(p.controller.unwrap_or(source.controller), None).anywhere();
-            if !hit
-                || !by
-                || p.by_filter.as_ref().is_some_and(|f| !matches_filter(g, source, f, &fx, None))
-                || p.to_filter.as_ref().is_some_and(|f| !there.is_some_and(|t| matches_filter(g, t, f, &fx, None)))
-            {
-                continue;
-            }
-            let (id, once, most, then) = (p.id, p.once, p.amount.n(), p.then.clone());
-            out.push(Replacement::new(f!("shield:{id}"), "An effect this turn: prevent that damage", move |h: &Damage| {
-                // CR 615.7.
-                let used = if once || all { h.amount } else { most.min(h.amount) };
-                let mut more = vec![Also::new(Atom::NONE, When::Now, move |g, _, _| {
-                    let Some(i) = g.prevention.iter().position(|x| x.id == id) else { return Ok(()) };
-                    let s = &mut g.prevention[i];
-                    if s.once {
-                        s.amount = 0.into();
-                    } else if !s.amount.is(k::all) {
-                        s.amount = (s.amount.n() - used).into();
-                    }
-                    if !s.amount.is(k::all) && s.amount.n() <= 0 {
-                        g.prevention.remove(i);
-                    }
-                    Ok(())
-                })];
-                if let Some(then) = then.clone().filter(|_| used > 0) {
-                    let to = h.to;
-                    more.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| follow_up(g, &then, used, id, to, ev)));
-                }
-                let left = less(from, h, h.amount - used, &more);
-                Damage {
-                    spent: h.spent
-                        + if once {
-                            1
-                        } else if all {
-                            0
-                        } else {
-                            used
-                        },
-                    ..left
-                }
-            }));
         }
         // CR 702.16e.
         protection = match h.to {
@@ -229,6 +283,27 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
         }));
     }
     out
+}
+/// CR 120.1: what damage can be dealt to.
+fn can_be_dealt(g: &Game, o: &GameObject) -> bool {
+    o.zone == k::battlefield && [k::Creature, k::Planeswalker, k::Battle].iter().any(|w| has_type(g, o, *w))
+}
+/// Is this damage what the shield is about?
+fn shielded(g: &Game, p: &PreventionShield, d: &DamageAbout, there: Option<&GameObject>) -> bool {
+    let source = d.source;
+    if (p.turn != g.turn && p.until_turn_of.is_none()) || (p.combat && !d.combat) || !(p.amount.is(k::all) || p.amount.n() > 0) {
+        return false;
+    }
+    let fx = Fx::new(p.controller.unwrap_or(source.controller), None).anywhere();
+    let named = |t: &TargetRef| match (t, d.to) {
+        (TargetRef::Player { player }, DamageRecipient::Player { player: q }) => *player == q,
+        (TargetRef::Object { id, zcc }, DamageRecipient::Permanent { object }) => *id == object && g.at(ObjectRef::new(*id, *zcc)).is_some(),
+        _ => false,
+    };
+    let to = p.to.as_ref().map(named);
+    let like = p.to_filter.as_ref().map(|f| there.is_some_and(|t| matches_filter(g, t, f, &fx, None)));
+    let hit = if p.either { to == Some(true) || like == Some(true) } else { to != Some(false) && like != Some(false) };
+    hit && p.by.as_ref().is_none_or(|b| *b == TargetRef::Object { id: source.id, zcc: source.zcc }) && p.by_filter.as_ref().is_none_or(|f| matches_filter(g, source, f, &fx, None))
 }
 fn asks_of_event(v: &Val) -> bool {
     match v {

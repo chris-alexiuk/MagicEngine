@@ -885,7 +885,7 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
     let created = a.refs(&created);
     if let Some(r) = a.res() {
         r.token_adds = adds;
-        r.created = created;
+        r.created = if e[k::gather].t() { r.created.iter().copied().chain(created.iter().copied()).collect() } else { created };
     }
     Ok(Done::Yes)
 }
@@ -1688,9 +1688,11 @@ fn exile_these(a: &mut Act, those: Vec<Oid>) -> R {
 }
 /// CR 701.21a: "Each player sacrifices a creature of their choice."
 pub fn sacrifice_choice(a: &mut Act, e: &Node) -> R<Done> {
-    let n = a.amount(&e[k::amount]);
     let filter = a.filter(&e[k::filter]);
     let players = a.players(&e[k::who]);
+    // "Each player sacrifices half the creatures they control": a number for each of them, and all of it at once.
+    let ns = a.per_player(&e[k::amount], &players);
+    let n_of = |p: Pid| players.iter().position(|x| *x == p).map_or(0, |i| ns[i]);
     let mut done = a.memo.get(k::done).map_or(vec![], Val::to_atoms);
     let mut picks: Vec<(Oid, Pid)> = a.memo.get(k::picks).map_or(vec![], |v| v.l().iter().map(|x| (Oid::read(&x.l()[0]), x.l()[1].a())).collect());
     let mut couldnt = a.memo.get(k::couldnt).map_or(vec![], Val::to_atoms);
@@ -1736,14 +1738,15 @@ pub fn sacrifice_choice(a: &mut Act, e: &Node) -> R<Done> {
     if let Some(ChoiceAnswer::Sacrifice(x)) = a.fx.answer.take() {
         let p = a.memo.get(k::asking).map_or(d(), Val::a);
         let candidates = candidates_of(a, p);
-        let need = n.min(candidates.len() as i32);
+        let need = n_of(p).min(candidates.len() as i32);
         if x.objects.len() as i32 != need || !all_of(&x.objects, &candidates) {
             bail!("Choose {need} permanent(s) to sacrifice.");
         }
         picks.extend(x.objects.into_iter().map(|id| (id, p)));
         done.push(p);
     }
-    for p in players {
+    for p in players.iter().copied() {
+        let n = n_of(p);
         if done.contains(&p) {
             continue;
         }

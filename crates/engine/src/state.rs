@@ -1684,6 +1684,18 @@ pub struct PreventionShield {
     pub to_filter: Option<Node>,
     /// Who "you" is for those filters.
     pub controller: Option<Pid>,
+    /// "to you and/or permanents you control": to `to` or to what fits `to_filter`, not both.
+    pub either: Flag,
+    /// CR 614.9: "that damage is dealt to … instead" — not prevention.
+    pub redirect: Option<TargetRef>,
+    /// "… to that source's controller instead" (`controller`), "that creature deals that damage to itself instead" (`itself`).
+    pub redirect_to: Option<Atom>,
+    /// "it deals double that damage instead" — not prevention either.
+    pub times: Option<i32>,
+    /// Dark Sphere: "prevent half that damage, rounded down".
+    pub half: Flag,
+    /// Forcefield: "prevent all but 1 of that damage".
+    pub all_but: Option<i32>,
     /// Morningtide's Light: "Until your next turn, prevent all damage …" — it lasts until that player's next turn begins.
     pub until_turn_of: Option<Pid>,
     /// CR 615.5: "For each 1 damage prevented this way, …" (Inkshield), "If damage is prevented this way, ~ deals that much damage to that source's

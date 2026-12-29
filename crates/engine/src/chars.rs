@@ -224,6 +224,11 @@ impl Effects {
 /// CR 613.8: conditions and amounts of static abilities, each asked once.
 pub fn static_condition_holds(g: &Game, e: &Node, source: &GameObject) -> bool {
     let Some(cond) = e[k::condition].opt() else { return true };
+    // A continuous effect's condition is asked as all of them are gathered. Asked first, it would be in the middle of itself then ("as long as you
+    // control a Mountain": what is a Mountain takes all of them), and they would be kept without it.
+    if e.tag == k::continuous && g.memo.with(|m| m.effects.is_none() && !m.gathering && !m.busy()) {
+        effects_now(g);
+    }
     let key = (e.addr(), source.id, source.zcc);
     let kept = g.memo.with(|m| match m.conditions.get(&key) {
         Some((_, v)) => Some(*v),
@@ -465,7 +470,9 @@ fn effects_now(g: &Game) -> &Effects {
         m.amounts.clear();
         m.likes.clear();
     });
+    let outer = g.memo.with(|m| std::mem::replace(&mut m.gathering, true));
     let mut all = static_effects(g);
+    g.memo.with(|m| m.gathering = outer);
     all.extend(g.effects.iter().map(resolved_effect));
     all.sort_by_key(|e| e.timestamp);
     let mut out = Effects {

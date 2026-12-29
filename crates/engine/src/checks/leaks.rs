@@ -60,6 +60,8 @@ fn card_of(g: &Game, id: Oid) -> String {
 pub fn leak(g: &Game, viewer: Pid, known: &mut Set<Oid>, dice: &mut Tester) -> Option<String> {
     let view = view_for(g, Some(viewer));
     known.extend(view.s.objects.values().map(|o| o.id));
+    // (Phased out as it was made: everybody saw it come.)
+    known.extend(g.phased_out.iter().copied());
     let text = view.json();
     let theirs = view_for(&otherwise_hidden(g, &view, dice), Some(viewer)).json();
     if theirs != text {

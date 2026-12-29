@@ -1130,6 +1130,14 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   }
   // Heroic Return: "if a creature is attacking you".
   if (t === 'a creature is attacking you') return { type: 'attacking_you', min: 1 };
+  // Sanwell: "As long as an artifact creature you control is attacking".
+  const attackingOne = /^an? (.+? you control) is attacking$/.exec(t);
+  if (attackingOne) {
+    const pf = parseFilter(attackingOne[1]!, b);
+    return pf && !pf.plural && !pf.filter.zone ? { type: 'count', filter: { ...pf.filter, combat: 'attacking' }, min: 1 } : null;
+  }
+  // Spirit of Resistance: "As long as you control a permanent of each color".
+  if (t === 'you control a permanent of each color') return { type: 'amount', amount: { kind: 'colors_among', filter: { controller: 'you' } }, op: 'ge', n: 5 };
   // Lyse Hext: "you've cast two or more noncreature spells this turn"
   // The Howling Abomination: "you've cast three or more spells this turn" — any spells.
   const castN = /^you(?:'ve)? cast (two|three|four|five) or more (?:(.+?) )?spells this turn$/.exec(t);

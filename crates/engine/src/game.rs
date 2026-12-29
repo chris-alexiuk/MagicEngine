@@ -170,6 +170,8 @@ pub(crate) struct Kept {
     pub lost: Option<&'static chars::Lost>,
     pub touched: Option<&'static chars::Touched>,
     pub effects: Option<&'static chars::Effects>,
+    /// The effects at work are being gathered.
+    pub gathering: bool,
     pub settled: Option<bool>,
     pub spell_grants: Option<&'static [&'static chars::Active]>,
     pub flags: [Option<bool>; 8],

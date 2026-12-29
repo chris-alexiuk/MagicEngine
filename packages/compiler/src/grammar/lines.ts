@@ -50,7 +50,7 @@ import { COLOR_WORDS, isSubtype, NUMBER_WORDS, parseAmount, parsePT, subtypeOf, 
 import { DESIGNATION_RULE } from '../designations.js';
 
 /** The grammar rules need the keyword registry; the parser passes it in the context. */
-function envOf(ctx: Parameters<GrammarRule['parse']>[2]): GrammarEnv | null {
+export function envOf(ctx: Parameters<GrammarRule['parse']>[2]): GrammarEnv | null {
   return ctx.keywords ? (ctx as GrammarEnv) : null;
 }
 

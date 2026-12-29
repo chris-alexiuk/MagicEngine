@@ -22,6 +22,8 @@ pub struct Doing {
     /// Part of what `Game::resolving` says is resolving.
     pub resolving: bool,
     pub each_player: Option<Pid>,
+    /// The one of them `for_each` is at.
+    pub each_object: Option<ObjectRef>,
 }
 impl Doing {
     pub fn new(controller: Pid, source: Option<Oid>) -> Doing {
@@ -39,7 +41,7 @@ impl Doing {
             x: self.x,
             trigger: self.trigger.as_ref(),
             resolution: if self.resolving { g.resolving.as_deref() } else { None },
-            affected: None,
+            affected: self.each_object.and_then(|r| g.at(r)),
             each_player: self.each_player,
         }
     }

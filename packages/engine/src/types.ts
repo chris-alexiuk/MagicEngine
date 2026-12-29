@@ -594,6 +594,18 @@ export interface PreventionShield {
   toFilter?: ObjectFilter;
   /** Who "you" is for those filters. */
   controller?: PlayerId;
+  /** "to you and/or permanents you control": to `to` or to what fits `toFilter`, not both. */
+  either?: true;
+  /** CR 614.9: "that damage is dealt to … instead". */
+  redirect?: TargetRef;
+  /** "… to that source's controller instead", "that creature deals that damage to itself instead". */
+  redirectTo?: 'controller' | 'itself';
+  /** "it deals double that damage instead". */
+  times?: number;
+  /** Dark Sphere: "prevent half that damage, rounded down". */
+  half?: true;
+  /** Forcefield: "prevent all but 1 of that damage". */
+  allBut?: number;
   /** Morningtide's Light: "Until your next turn, prevent all damage …" — it lasts until that player's next turn begins. */
   untilTurnOf?: PlayerId;
   /**

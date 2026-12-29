@@ -1082,9 +1082,11 @@ export interface StaticPreventionNode extends EffectNode {
   /** "during your turn" (CR 611.3a: checked continuously). */
   condition?: ConditionNode;
   /** Gisela: "prevent half that damage, rounded up" — not all of it. */
-  half?: 'up';
-  /** Orbs of Warding: "prevent 1 of that damage" — that much of it. */
-  amount?: number;
+  half?: 'up' | 'down';
+  /** Orbs of Warding: "prevent 1 of that damage"; Shield of the Avatar: "prevent X of that damage" — that much of it. */
+  amount?: number | AmountExpr;
+  /** Phytohydra: "put that many +1/+1 counters on it instead" — `then` in place of the damage, which isn't prevented (CR 614.1a). */
+  instead?: true;
   /** Callous Giant: "If a source would deal 3 or less damage to this creature" — only that small an amount. */
   atMost?: number;
   /** Temple Altisaur: "prevent all but 1 of that damage" — that much is still dealt. */
@@ -1481,7 +1483,8 @@ export interface RedirectDamageNode extends EffectNode {
   /** The damage that is dealt elsewhere: "to you", "to you and other permanents you control", "to you by unblocked creatures". */
   damage: DamageFilter;
   /** Where it goes: the source, what it's attached to, or the controller of what it's attached to. */
-  to: 'self' | 'attached' | 'attached_controller';
+  /** `source_controller`: "it deals that damage to its controller instead" (Harsh Judgment). */
+  to: 'self' | 'attached' | 'attached_controller' | 'source_controller';
   condition?: ConditionNode;
 }
 
@@ -1538,8 +1541,11 @@ export interface QuantityReplacementNode extends EffectNode {
   /** 'extra' (tokens): "those tokens plus an additional Food token are created instead" (Peregrin Took, Xorn); 'half':
    * "half that many …, rounded down" (Vorinclex, Monstrous Raider). */
   /** 'swap' (tokens): Divine Visitation — "that many 4/4 white Angel creature tokens … are created instead" (`extra.token`). */
-  op: 'double' | 'triple' | 'plus' | 'extra' | 'half' | 'swap';
-  n?: number;
+  op: 'double' | 'triple' | 'plus' | 'minus' | 'extra' | 'half' | 'swap' | 'set' | 'raise';
+  /** Divine Presence: "would deal 4 or more damage" — only an amount that large. */
+  atLeast?: number;
+  /** `plus`, `minus`, `set`, `raise`: by or to how much. */
+  n?: number | AmountExpr;
   /** op 'extra': the token made as well — one, or as many as the event made ("plus that many 1/1 Squirrels"). */
   extra?: { token: FaceDef; thatMany?: true };
   /** tokens: only when tokens of these subtypes / types are created ("If you would create one or more Treasure tokens"). */
