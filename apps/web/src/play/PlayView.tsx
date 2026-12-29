@@ -7,7 +7,7 @@ import { Rose } from '../components/Rose';
 import { Identity } from '../deck/bits';
 import { validateDeck, type Deck } from '../deck/model';
 import { narrate, type LogLine } from '@mtg/host';
-import { isReady, readyDecks, shortName, type ReadyDeck } from './ready';
+import { isReady, readyDecks, shortName, withWholeNames, type ReadyDeck } from './ready';
 import { cardsFor, clearSavedGame, dummySeat, loadSavedGame, modeOf, replay, saveGame, seatFromDeck, type GameSetup, type Mode } from './session';
 import { DeckOptions } from './DeckOptions';
 import { nextLogId, startLive, Table, type Live } from './Table';
@@ -107,7 +107,7 @@ export function PlayView({ db, decks, lookup, onEditDeck, toolsEl, playtest, res
         }}
       />
     );
-  if (!live) return <Setup table={table} onSeat={(t) => (setTicket(t), go(`#/play/${t.code}`))} onClearTable={() => go('#/play')} decks={decks} lookup={lookup} onStart={start} saved={saved} onResume={resume} notice={notice} onEditDeck={onEditDeck} dummyLand={dummyLand} />;
+  if (!live) return <Setup cards={db.cards} table={table} onSeat={(t) => (setTicket(t), go(`#/play/${t.code}`))} onClearTable={() => go('#/play')} decks={decks} lookup={lookup} onStart={start} saved={saved} onResume={resume} notice={notice} onEditDeck={onEditDeck} dummyLand={dummyLand} />;
   return <Table live={live} setLive={setLive} onLeave={() => setLive(null)} toolsEl={toolsEl} />;
 }
 
@@ -115,7 +115,7 @@ export function PlayView({ db, decks, lookup, onEditDeck, toolsEl, playtest, res
 // Setup
 // ---------------------------------------------------------------------------
 
-function Setup({ table, onSeat, onClearTable, decks, lookup, onStart, saved, onResume, notice, onEditDeck, dummyLand }: { table: string | null; onSeat: (t: Ticket) => void; onClearTable: () => void; decks: Deck[]; lookup: (n: string) => CardDef | undefined; onStart: (s: GameSetup) => void; saved: ReturnType<typeof loadSavedGame>; onResume: () => void; notice: string | null; onEditDeck: (id: string) => void; dummyLand: string }) {
+function Setup({ cards, table, onSeat, onClearTable, decks, lookup, onStart, saved, onResume, notice, onEditDeck, dummyLand }: { cards: readonly CardDef[]; table: string | null; onSeat: (t: Ticket) => void; onClearTable: () => void; decks: Deck[]; lookup: (n: string) => CardDef | undefined; onStart: (s: GameSetup) => void; saved: ReturnType<typeof loadSavedGame>; onResume: () => void; notice: string | null; onEditDeck: (id: string) => void; dummyLand: string }) {
   const [mode, setMode] = useState<Mode>(() => {
     if (table) return 'online';
     try {
@@ -129,11 +129,11 @@ function Setup({ table, onSeat, onClearTable, decks, lookup, onStart, saved, onR
   const [ready, setReady] = useState<ReadyDeck[]>([]);
   useEffect(() => {
     let on = true;
-    readyDecks().then((d) => on && setReady(d), () => undefined);
+    readyDecks().then((d) => on && setReady(withWholeNames(d, cards)), () => undefined);
     return () => {
       on = false;
     };
-  }, []);
+  }, [cards]);
   const all: Deck[] = useMemo(() => [...decks, ...ready], [decks, ready]);
   const [count, setCount] = useState(2);
   const [foes, setFoes] = useState(() => {

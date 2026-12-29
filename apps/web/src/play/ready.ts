@@ -1,3 +1,4 @@
+import type { CardDef } from '@mtg/schema';
 import type { Deck } from '../deck/model';
 
 /**
@@ -33,6 +34,13 @@ export function readyDecks(): Promise<ReadyDeck[]> {
     ...from((b as unknown as { default: Pool }).default, 'tournament'),
   ]);
   return loading;
+}
+
+/** Their cards by the names they are known by here: the lists say "Ral, Monsoon Mage" for a card with two faces. */
+export function withWholeNames(decks: readonly ReadyDeck[], cards: readonly CardDef[]): ReadyDeck[] {
+  const names = new Set(cards.map((c) => c.name));
+  const whole = (n: string): string => (names.has(n) ? n : (cards.find((c) => c.faces[0]?.name === n)?.name ?? n));
+  return decks.map((d) => ({ ...d, commanders: d.commanders.map(whole), main: d.main.map((c) => ({ ...c, name: whole(c.name) })) }));
 }
 
 export const isReady = (d: Deck): d is ReadyDeck => d.id.startsWith('ready:');
