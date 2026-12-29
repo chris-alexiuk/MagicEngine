@@ -239,19 +239,43 @@ pub fn repeat(a: &mut Act, e: &Node) -> R<Done> {
 pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
     let player = a.controller;
     let sides = e[k::sides].n();
-    let mut rolls: Vec<i32> = (0..e[k::count].n_or(1)).map(|_| 1 + a.g.random_below(sides as usize) as i32).collect();
-    if e[k::ignoreLower].t() {
-        rolls = rolls.into_iter().max().into_iter().collect();
-    }
-    // CR 706.1.
-    if !e[k::random].t() {
-        for r in &rolls {
-            a.ev.push(EvDieRolled { player, sides, result: *r });
+    let mut rolls = a.memo.get(k::rolls).map_or(vec![], |v| v.l().iter().map(Val::n).collect::<Vec<i32>>());
+    if !a.memo.has(k::rolls) {
+        // CR 706.6: a roll that is ignored never happened.
+        let ignored = if e[k::random].t() { 0 } else { player_rule(a.g, player, k::extra_die) };
+        let n = if e.has(k::count) { a.amount(&e[k::count]) } else { 1 };
+        rolls = (0..if n > 0 { n + ignored } else { 0 }).map(|_| 1 + a.g.random_below(sides as usize) as i32).collect();
+        for _ in 0..ignored.min(rolls.len() as i32) + e[k::ignoreLower].t() as i32 {
+            let low = rolls.iter().enumerate().min_by_key(|x| x.1).map(|x| x.0).unwrap();
+            rolls.remove(low);
         }
+        // CR 706.2.
+        let plus = if e.has(k::plus) { a.amount(&e[k::plus]) } else { 0 };
+        rolls.iter_mut().for_each(|r| *r += plus);
+        // CR 706.1.
+        if !e[k::random].t() {
+            for r in &rolls {
+                a.ev.push(EvDieRolled { player, sides, result: *r, natural: *r - plus });
+            }
+        }
+        a.memo.set(k::rolls, rolls.iter().map(|r| Val::from(*r)).collect::<Vec<_>>().into());
     }
-    let result: i32 = rolls.iter().sum();
+    let mut result: i32 = rolls.iter().sum();
+    let mut other = 0;
+    // "Roll two d8 and choose one result."
+    if e[k::choose].t() && rolls.len() == 2 && rolls[0] == rolls[1] {
+        (result, other) = (rolls[0], rolls[0]);
+    } else if e[k::choose].t() && rolls.len() == 2 {
+        let Some(said) = a.said() else {
+            return a.ask_option(player, rolls.iter().map(|r| f!("{r}")).collect(), a!("Choose one of the results."));
+        };
+        result = rolls.iter().copied().find(|r| f!("{r}") == said).unwrap_or(rolls[0]);
+        other = rolls[0] + rolls[1] - result;
+    }
     if let Some(r) = a.res() {
         r.die_result = Some(result);
+        r.die_other = Some(other);
+        r.die_results = rolls;
     }
     let row = e[k::table].nodes().find(|r| (r[k::min].n()..=r[k::max].n()).contains(&result));
     Ok(row.map_or(Done::Yes, |r| Done::Expand(r[k::effects].to_nodes())))
@@ -1062,9 +1086,36 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
     let you = a.controller;
     let name = if stands { a.source_name() } else { f!("{} emblem", a.source_name()) };
     let none = Vec::<Atom>::new;
+    // "… cards exiled with this", "… from that player's graveyard": what the words mean here, not to the rule.
+    let bound = |a: &Act, v: &Val| {
+        let Some(f) = v.opt() else { return v.clone() };
+        let with = a.source.map(|id| ObjectRef::new(id, a.src().map_or(a.source_zcc.or0(), |s| battlefield_zcc(a.g, s))));
+        let f = a.filter(&f.clone().v());
+        match with.filter(|_| f[k::exiledWithSource].t()) {
+            Some(r) => f.without(&[k::exiledWithSource]).with(k::exiledBy, node! { id: r.id, zcc: r.zcc }).v(),
+            None => f.v(),
+        }
+    };
+    let abilities: Vec<Node> = e[k::abilities]
+        .nodes()
+        .map(|x| match x[k::effect].opt().filter(|p| stands && p.tag == k::play_pass) {
+            Some(p) => {
+                let p = [k::lands, k::spells].iter().fold(p.clone(), |p, key| {
+                    if p.has(*key) {
+                        let v = bound(a, &p[*key]);
+                        p.with(*key, v)
+                    } else {
+                        p
+                    }
+                });
+                x.clone().with(k::effect, p)
+            }
+            None => x.clone(),
+        })
+        .collect();
     let face = node! {
         name: name, manaCost: "", typeLine: "Emblem", supertypes: none(), types: none(), subtypes: none(), oracle: e[k::text].a(), colors: none(),
-        keywords: none(), abilities: e[k::abilities].clone(), unparsed: none()
+        keywords: none(), abilities: abilities, unparsed: none()
     };
     let how = stands.then(|| lasting(e, a.g, you, a.src(), k::eot));
     let object = create_emblem(a.g, &face, you);
@@ -1308,15 +1359,19 @@ pub fn may(a: &mut Act, e: &Node) -> R<Done> {
     };
     // CR 603.2h.
     if yes && e[k::doOnce].t() {
-        let text = a.cx().resolution.filter(|r| r.entry.kind == k::ability).and_then(|r| r.entry.text);
-        if let Some((text, me)) = text.zip(a.src().map(refer)) {
-            let turn = a.g.turn;
-            if let Some(o) = a.g.om_if(me.id) {
-                o.done_once.set(f!("{}:{text}", me.zcc), turn);
-            }
-        }
+        done_once(a);
     }
     Ok(Done::Expand(if yes { effects } else { vec![] }))
+}
+/// CR 603.2h: "Do this only once each turn": the action has been taken.
+pub fn done_once(a: &mut Act) {
+    let text = a.cx().resolution.filter(|r| r.entry.kind == k::ability).and_then(|r| r.entry.text);
+    if let Some((text, me)) = text.zip(a.src().map(refer)) {
+        let turn = a.g.turn;
+        if let Some(o) = a.g.om_if(me.id) {
+            o.done_once.set(f!("{}:{text}", me.zcc), turn);
+        }
+    }
 }
 pub fn if_(a: &mut Act, e: &Node) -> R<Done> {
     // CR 608.2c.

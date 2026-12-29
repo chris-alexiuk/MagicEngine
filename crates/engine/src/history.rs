@@ -161,6 +161,12 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
                 Some(o) => with(e, Was { id: o.id, zcc: Some(o.zcc), controller: x.player, owner: Some(o.owner), token: o.token, ..d() }),
                 None => plain(e),
             }),
+            // CR 122.6: `controller` is who put them there.
+            GameEvent::Counters(x) if x.delta > 0 => {
+                if let Some(o) = g.get(x.object).filter(|o| o.zone == k::battlefield) {
+                    list.push(with(e, as_it_is(g, o, chars(g, o), x.by.unwrap_or(o.controller))));
+                }
+            }
             GameEvent::Life(_) | GameEvent::Crime(_) | GameEvent::Searched(_) | GameEvent::AbilityActivated(_) => list.push(plain(e)),
             _ => {}
         }
@@ -227,6 +233,7 @@ pub fn happened<'a>(g: &'a Game, kind: Atom, last_turn: bool, fresh: &[Arc<GameE
     let found = match kind {
         k::sacrificed => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Sacrificed(_))),
         k::created => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Created(_))),
+        k::counters_put => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Counters(_))),
         _ => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Moved(_))),
     };
     let fits = |h: &Happening| {
@@ -269,10 +276,20 @@ pub fn was_matches(was: &Was, filter: Option<&Node>, you: Pid, card: bool) -> bo
         _ => false,
     })
 }
-/// How often it happened: `asked` has `what`, `filter`, `card`, `lastTurn`.
-pub fn count_happened(g: &Game, asked: &Node, you: Pid, fresh: &[Arc<GameEvent>]) -> i32 {
+/// How often it happened: `asked` has `what`, `filter`, `card`, `lastTurn`, `counter`; `on`: to this object.
+pub fn count_happened(g: &Game, asked: &Node, you: Pid, on: Option<ObjectRef>, fresh: &[Arc<GameEvent>]) -> i32 {
     let card = asked[k::card].t();
-    happened(g, asked[k::what].a(), asked[k::lastTurn].t(), fresh).iter().filter(|h| was_matches(h.was, asked[k::filter].opt(), you, card)).count() as i32
+    let counter = asked[k::counter].word();
+    let fits = |h: &&Gone| {
+        was_matches(h.was, asked[k::filter].opt(), you, card)
+            && on.is_none_or(|r| r.id == h.was.id && Some(r.zcc) == h.was.zcc)
+            && counter.is_none_or(|k| matches!(&**h.e, GameEvent::Counters(x) if x.counter == k))
+    };
+    happened(g, asked[k::what].a(), asked[k::lastTurn].t(), fresh).iter().filter(fits).count() as i32
+}
+/// The object the question is about, where it names one.
+pub fn asked_about(cx: &Cx, asked: &Node) -> Option<ObjectRef> {
+    asked[k::on].opt().map(|r| ref_objects(cx, r).first().map_or(ObjectRef::new(Oid::new(""), -1), |o| ObjectRef::new(o.id, o.zcc)))
 }
 pub fn put_into_graveyard(g: &Game, last_turn: bool) -> Vec<Gone<'_>> {
     happened(g, k::put_into_graveyard, last_turn, &[]).into_iter().filter(|h| h.was.owner.is_some()).collect()

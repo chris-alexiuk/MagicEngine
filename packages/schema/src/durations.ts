@@ -44,7 +44,7 @@ export const LASTING_EFFECTS: Readonly<Record<string, readonly Duration[]>> = {
  * `parseStanding`), and the engine keeps it beside the emblems until its time is up (effect `standing_rule`).
  */
 export const STANDING_STATICS: readonly string[] = [
-  'cost_modifier', 'cast_prohibition', 'player_rule', 'graveyard_cast', 'exile_instead', 'uncounterable', 'replace_quantity', 'top_permission', 'unpreventable', 'grant_escape', 'grant_retrace',
+  'cost_modifier', 'cast_prohibition', 'player_rule', 'graveyard_cast', 'exile_instead', 'uncounterable', 'replace_quantity', 'top_permission', 'unpreventable', 'grant_escape', 'grant_retrace', 'enter_counters_others',
 ];
 
 /** The kinds of effect that can last "for as long as it has a [kind] counter on it" (`whileCounter` on the node). */
@@ -114,5 +114,5 @@ export const DOABLE: readonly string[] = ['discard', 'exchange_control', 'mill',
  */
 export const CONDITIONAL_STATICS: readonly string[] = [
   'continuous', 'enters_with_counters', 'cast_option', 'cost_modifier', 'cast_restriction', 'prevent_damage', 'player_rule', 'top_permission', 'attack_tax',
-  'cast_prohibition', 'exile_play', 'replace_quantity', 'redirect_damage', 'draw_replacement', 'grant_retrace', 'spell_cost_floor',
+  'cast_prohibition', 'exile_play', 'replace_quantity', 'redirect_damage', 'draw_replacement', 'grant_retrace', 'spell_cost_floor', 'enter_counters_others',
 ];

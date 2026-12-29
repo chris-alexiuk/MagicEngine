@@ -385,7 +385,7 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
     if e.has(k::colors) {
         x.colors = Some(e[k::colors].atoms().filter_map(|c| if c == k::chosen { chosen.and_then(|c| c.color) } else { Some(c) }).collect());
     }
-    x.add_colors = e[k::addColors].to_atoms();
+    x.add_colors = e[k::addColors].atoms().filter_map(|c| if c == k::chosen { chosen.and_then(|c| c.color) } else { Some(c) }).collect();
     x.lose_abilities = e[k::loseAbilities].t();
     x.lose_keywords = e[k::loseKeywords].to_atoms();
     x.cant_have = e[k::cantHave].to_atoms();
@@ -971,31 +971,39 @@ fn subtypes_of_type(t: Atom) -> Option<Atom> {
 
 // --- types that hold off the battlefield too (CR 604.1) ----------------------------------------------------------
 
-#[derive(Default)]
+/// What a card or spell is, too, while it isn't on the battlefield.
 pub struct Elsewhere {
-    creature_types: Vec<Pid>,
-    artifacts: Vec<Pid>,
+    /// Whose cards and spells (nobody: everyone's).
+    who: Option<Pid>,
+    /// Which: `creature`, `land`, `nonland_permanent`, `all`.
+    kind: Atom,
+    what: Active,
 }
-fn elsewhere(g: &Game) -> &Elsewhere {
-    static NOWHERE: Elsewhere = Elsewhere { creature_types: vec![], artifacts: vec![] };
+impl Elsewhere {
+    fn covers(&self, o: &GameObject, types: &Words) -> bool {
+        let whose = if o.zone == k::stack { o.controller } else { o.owner };
+        self.who.is_none_or(|p| p == whose)
+            && match self.kind {
+                k::creature => types.has(k::Creature),
+                k::land => types.has(k::Land),
+                k::nonland_permanent => !types.has(k::Land) && types.iter().any(|t| matches!(*t, k::Creature | k::Enchantment | k::Planeswalker | k::Battle | k::Artifact)),
+                _ => true,
+            }
+    }
+}
+fn elsewhere(g: &Game) -> &[Elsewhere] {
     if !in_game(g, a!("continuous:elsewhere")) {
-        return &NOWHERE;
+        return &[];
     }
-    if let Some(e) = g.memo.with(|m| m.elsewhere) {
-        return e;
+    if let Some(l) = g.memo.with(|m| m.elsewhere) {
+        return l;
     }
-    let mut out = Elsewhere::default();
+    let mut out = Vec::new();
     for src in g.board() {
         for a in printed_statics(face_of(g, src), k::continuous) {
-            let add = &a[k::effect][k::addTypes];
-            if !add[k::elsewhere].t() {
-                continue;
-            }
-            if add[k::allCreatureTypes].t() {
-                out.creature_types.push(src.controller);
-            }
-            if add[k::types].lists(k::Artifact) {
-                out.artifacts.push(src.controller);
+            let e = a[k::effect].node();
+            if let Some(kind) = e[k::elsewhere].word() {
+                out.push(Elsewhere { who: (kind != k::all).then_some(src.controller), kind, what: static_effect(e, src) });
             }
         }
     }
@@ -1004,18 +1012,24 @@ fn elsewhere(g: &Game) -> &Elsewhere {
     g.memo.with(|m| m.elsewhere = Some(unsafe { forever(kept) }));
     kept
 }
-fn whose(o: &GameObject) -> Pid {
-    if o.zone == k::stack { o.controller } else { o.owner }
-}
-fn artifact_elsewhere(g: &Game, o: &GameObject, types: &Words) -> bool {
-    !types.has(k::Land) && types.iter().any(|t| matches!(*t, k::Creature | k::Enchantment | k::Planeswalker | k::Battle)) && elsewhere(g).artifacts.contains(&whose(o))
-}
 fn more_types_elsewhere(g: &Game, o: &GameObject, c: &mut Chars) {
-    if !c.types.has(k::Artifact) && artifact_elsewhere(g, o, &c.types) {
-        c.types = c.types.plus([k::Artifact]);
-    }
-    if c.types.has(k::Creature) && elsewhere(g).creature_types.contains(&whose(o)) {
-        c.subtypes = c.subtypes.plus(creature_types().iter().copied());
+    for x in elsewhere(g) {
+        if !x.covers(o, &c.types) {
+            continue;
+        }
+        let e = &x.what;
+        if let Some(t) = &e.types {
+            c.types = c.types.plus(t.types.iter().copied());
+            c.subtypes = c.subtypes.plus(t.subtypes.iter().copied());
+        }
+        if let Some(t) = &e.creature_types {
+            c.subtypes = c.subtypes.without(is_creature_type).plus(t.iter().copied());
+        }
+        if let Some(l) = &e.colors {
+            c.colors = l.as_slice().into();
+        } else if !e.add_colors.is_empty() {
+            c.colors = COLORS.iter().copied().filter(|x| c.colors.has(*x) || e.add_colors.contains(x)).collect();
+        }
     }
 }
 
@@ -1420,7 +1434,7 @@ pub fn types_settled(g: &Game) -> bool {
 pub fn has_type(g: &Game, o: &GameObject, t: Atom) -> bool {
     if o.zone != k::battlefield || types_settled(g) {
         let types = &face_of(g, o).types;
-        return types.has(t) || (o.zone != k::battlefield && t == k::Artifact && artifact_elsewhere(g, o, types));
+        return types.has(t) || (o.zone != k::battlefield && elsewhere(g).iter().any(|x| x.what.types.as_ref().is_some_and(|y| y.types.contains(&t)) && x.covers(o, types)));
     }
     chars(g, o).types.has(t)
 }
@@ -1532,6 +1546,7 @@ pub fn lki_stats(g: &Game, o: &GameObject) -> LkiStats {
         power: c.power,
         toughness: c.toughness,
         mana_value: mana_value_of(g, o),
+        copy: Some(copiable(o)),
         types: c.types.to_vec(),
         subtypes: c.subtypes.to_vec(),
         supertypes: c.supertypes.to_vec(),

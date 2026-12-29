@@ -29,7 +29,7 @@ import { CORE_RULES } from './rules/index.js';
  */
 
 /** Static abilities that work from whatever permanent has them (each is asked for among all those at work). */
-const HELD = new Set(['continuous', 'player_rule', 'cost_modifier', 'prevent_damage', 'combat_limit', 'draw_replacement', 'replace_quantity', 'trigger_extra', 'attack_tax', 'enter_counters_others', 'cast_prohibition', 'graveyard_cast', 'top_permission']);
+const HELD = new Set(['continuous', 'player_rule', 'cost_modifier', 'prevent_damage', 'combat_limit', 'draw_replacement', 'replace_quantity', 'trigger_extra', 'attack_tax', 'enter_counters_others', 'cast_prohibition', 'graveyard_cast', 'top_permission', 'play_pass']);
 
 export interface ParseContext {
   /** Full card name and face name; both are used to spot self-references. */
@@ -730,7 +730,7 @@ export class ParserRegistry {
         if (tail) block[block.length - 1] += tail;
       }
       // CR 706.3b: a die roll and its results table are one ability.
-      if (/\b[Rr]oll (?:a|two) d\d+(?: and ignore the lower roll)?\.$/.test(line)) {
+      if (/\b[Rr]oll (?:a|two) d\d+(?: and ignore the lower roll| and add [^.]+)?\.$/.test(line)) {
         while (i + 1 < lines.length && /^\d+(?:—\d+|\+)? \| /.test(lines[i + 1]!)) block.push(lines[++i]!);
       }
 
@@ -1076,7 +1076,7 @@ export class ParserRegistry {
         }
         for (const [re, words] of OTHER_WORDS) {
           const m = re.exec(said);
-          const made = m && words(m, ctx.faceName, envOf(env));
+          const made = m && words(m, ctx.faceName, envOf(quotes.length ? { ...env, quotes } : env));
           if (!made?.length) continue;
           const read = made.map((one): ParseResult => {
             if (typeof one !== 'string' && !('line' in one)) return { abilities: [one], keywords: [], unparsed: [], manualKeywords: [] };
@@ -1089,7 +1089,9 @@ export class ParserRegistry {
           for (const a of read.flatMap((r) => r.abilities)) result.abilities.push({ ...a, text: line });
           result.keywords.push(...read.flatMap((r) => r.keywords));
           // What was kept of it as an ability to do by hand goes.
-          result.abilities = result.abilities.filter((a) => !(a.kind === 'triggered' && a.manual && a.text === line) || read.some((r) => r.abilities.includes(a)));
+          // … as does what could be read of how it enters as a copy.
+          const half = (a: AbilityNode): boolean => (a.kind === 'triggered' ? Boolean(a.manual) : a.kind === 'static' && Boolean((a.effect as { copyByHand?: string[] }).copyByHand));
+          result.abilities = result.abilities.filter((a) => !(a.text === line && half(a)) || read.some((r) => r.abilities.includes(a)));
           return false;
         }
         return true;

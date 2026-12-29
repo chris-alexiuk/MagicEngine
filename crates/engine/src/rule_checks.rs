@@ -250,7 +250,9 @@ pub fn check_invariants(g: &Game) -> Option<String> {
     // CR 712.4a: the other card of a melded permanent is part of that permanent, on no list of its own.
     for o in g.objects.values() {
         let Some(into) = o.melded_into else { continue };
-        let whole = g.get(into).filter(|a| a.zone == k::battlefield && a.melded.as_ref().is_some_and(|m| m.partner == o.id));
+        let whole = g.get(into).filter(|a| {
+            a.zone == k::battlefield && (a.melded.as_ref().is_some_and(|m| m.partner == o.id) || a.merged.as_ref().is_some_and(|m| m.parts.iter().any(|p| p.object == o.id)))
+        });
         if whole.is_none() || o.zone != k::battlefield {
             return Some(format!("{} is melded into {into}, which isn't melded with it", o.id));
         }

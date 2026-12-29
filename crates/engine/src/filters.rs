@@ -110,6 +110,7 @@ pub fn as_it_last_was(g: &Game, r: ObjectRef) -> Option<&GameObject> {
         attached_to: lk.attached_to,
         chosen: lk.chosen.clone(),
         cast: lk.cast.clone(),
+        mutated: lk.mutated,
         last: Some(Arc::new(last)),
         ..base.clone()
     }))
@@ -373,7 +374,7 @@ impl Ask<'_> {
                     GameEvent::Moved(m) if m.object == o.id => Some(m.from),
                     _ => None,
                 });
-                o.zone == k::graveyard && from.is_some_and(|z| v.is(k::anywhere) || v.is(z))
+                o.zone == k::graveyard && from.is_some_and(|z| v.is(k::anywhere) || v.is(z) || (v.is(k::not_battlefield) && z != k::battlefield))
             }
             // CR 701.60.
             k::suspected => (o.zone == k::battlefield && o.suspected.is_some()) == v.t(),
@@ -395,6 +396,8 @@ impl Ask<'_> {
                 _ => true,
             },
             k::other => !v.t() || !source(&|s| s.id == o.id),
+            // CR 702.140a.
+            k::sameOwner => source(&|s| s.owner == o.owner),
             k::tapped => v.none() || then.map_or(o.tapped, |t| t.tapped) == v.t(),
             // CR 903.3.
             k::commander => v.none() || o.commander == v.t(),
@@ -454,6 +457,7 @@ impl Ask<'_> {
             k::xInCost => v.none() || face_of(g, o).mana_cost.s().contains("{X}") == v.t(),
             k::manaAbility => v.none() || self.has_mana_ability() == v.t(),
             // CR 607.2a.
+            k::exiledBy => o.zone == k::exile && o.exiled_by.is_some_and(|r| r.id == v[k::id].a().into() && r.zcc == v[k::zcc].n()),
             k::exiledWithSource => !v.t() || (o.zone == k::exile && source(&|s| o.exiled_by == Some(ObjectRef::new(s.id, battlefield_zcc(g, s))))),
             k::sharesCardTypeWithExiled => {
                 !v.t()
@@ -652,7 +656,13 @@ pub fn fits_target(g: &Game, spec: &Node, target: &TargetRef, controller: Pid, h
     }
 }
 pub fn fits_targets(g: &Game, spec: &Node, targets: &[Vec<TargetRef>], controller: Pid, holder: &GameObject) -> bool {
-    targets.iter().flatten().any(|t| fits_target(g, spec, t, controller, holder))
+    let mut all = targets.iter().flatten();
+    // "… that targets only a single creature you control": it is all the spell targets.
+    if spec[k::only].t() {
+        let Some(first) = all.next() else { return false };
+        return all.all(|t| t == first) && fits_target(g, spec, first, controller, holder);
+    }
+    all.any(|t| fits_target(g, spec, t, controller, holder))
 }
 pub struct DamageAbout<'a> {
     pub source: &'a GameObject,

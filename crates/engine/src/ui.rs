@@ -48,7 +48,7 @@ fn read<'a>(g: &'a Game, a: &Action) -> R<Option<Reading<'a>>> {
                 Reading { source, ability: false, kicks: way.kicks, permanent: None, programs: vec![], way: None, all_modes: way.all_modes, x: a.x.or0(), player: a.player };
             // (Face down it's a creature spell with no text: nothing to choose.)
             if is_permanent_card(&way.cast_face) {
-                r.permanent = Some(aura_target_spec(&way.cast_face).into_iter().collect());
+                r.permanent = Some(way.permanent_target().into_iter().collect());
                 r.all_modes = false;
             } else {
                 r.programs = spell_programs(&way.cast_face).unwrap_or_default();

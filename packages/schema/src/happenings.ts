@@ -12,8 +12,9 @@
  *   left_graveyard     a card that left a graveyard
  *   sacrificed         a permanent sacrificed
  *   created            a token created
+ *   counters_put       counters put on a permanent (CR 122.6)
  */
-export const HAPPENINGS = ['died', 'left', 'returned_to_hand', 'put_into_graveyard', 'exiled', 'left_graveyard', 'sacrificed', 'created'] as const;
+export const HAPPENINGS = ['died', 'left', 'returned_to_hand', 'put_into_graveyard', 'exiled', 'left_graveyard', 'sacrificed', 'created', 'counters_put'] as const;
 export type HappeningKind = (typeof HAPPENINGS)[number];
 
 /**

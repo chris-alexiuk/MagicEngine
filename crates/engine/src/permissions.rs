@@ -3,28 +3,123 @@
 use crate::*;
 
 /// Does the permission hold now?
-pub fn permission_live(g: &GameState, p: &MayPlay) -> bool {
-    p.last_turn >= g.turn && p.first_turn.or0() <= g.turn && !(p.until_end_step && p.last_turn == g.turn && matches!(g.step, k::end | k::cleanup))
+pub fn permission_live(g: &Game, p: &MayPlay) -> bool {
+    p.last_turn >= g.turn && p.first_turn.or0() <= g.turn && !(p.until_end_step && p.last_turn == g.turn && matches!(g.step, k::end | k::cleanup)) && still_held(g, p)
+}
+/// CR 611.2b: "for as long as you control ~".
+fn still_held(g: &Game, p: &MayPlay) -> bool {
+    let source = || p.by.and_then(|r| g.get(r.id).filter(|o| o.zcc == r.zcc && o.zone == k::battlefield));
+    match p.held {
+        k::controlled => source().is_some_and(|o| o.controller == p.player),
+        k::here => source().is_some(),
+        _ => true,
+    }
+}
+/// Permissions that have ended for good, though what gave them may come back.
+pub fn end_permissions(g: &mut Game) {
+    if g.may_play.iter().any(|p| !still_held(g, p)) {
+        let keep: Vec<bool> = g.may_play.iter().map(|p| still_held(g, p)).collect();
+        let mut keep = keep.into_iter();
+        g.may_play.retain(|_| keep.next().unwrap());
+    }
+}
+/// "You may play it if you control a Kavu": what it asks for as the card is played.
+fn asked_for(g: &Game, p: &MayPlay) -> bool {
+    p.pass.as_ref().and_then(|n| n[k::condition].opt()).is_none_or(|c| eval_condition(c, &Cx::new(g, p.player, p.by.and_then(|r| g.get(r.id)))))
 }
 /// The permissions a player has for this very card.
 fn given<'a>(g: &'a Game, player: Pid, o: &'a GameObject) -> impl Iterator<Item = &'a MayPlay> {
-    g.may_play.iter().filter(move |p| p.player == player && p.object.id == o.id && p.object.zcc == o.zcc && permission_live(g, p))
+    g.may_play.iter().filter(move |p| p.player == player && p.object.id == o.id && p.object.zcc == o.zcc && permission_live(g, p) && asked_for(g, p))
 }
 fn effect_permission(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool {
     given(g, player, o).any(|p| !land || p.mode == k::play)
 }
+fn own_passes<'a>(g: &'a Game, o: &GameObject) -> &'a [Node] {
+    g.card(o.card).map_or(&[], |c| printed_statics(&c.faces[0], k::play_pass))
+}
+/// The standing permissions (`play_pass`) that reach this card where it is, with the key each goes by for "once a turn".
+fn passes<'a>(g: &'a Game, player: Pid, o: &'a GameObject, land: bool) -> impl Iterator<Item = (Atom, &'a Node)> {
+    let statics = statics_of(g, k::play_pass);
+    // CR 113.6: "you may cast this card from your graveyard" works there.
+    let its_own = if o.zone == k::battlefield { &[] } else { own_passes(g, o) };
+    let all: Vec<(&GameObject, &Node)> = statics.iter().map(|(s, a)| (*s, *a)).chain(its_own.iter().filter(|a| a[k::effect][k::own].t()).map(|a| (o, a))).collect();
+    let nth = |i: usize| all[..i].iter().filter(|(s, _)| s.id == all[i].0.id).count();
+    let l: Vec<(usize, &GameObject, &Node)> = all.iter().enumerate().map(|(i, (s, a))| (nth(i), *s, *a)).collect();
+    l.into_iter().filter_map(move |(nth, src, a)| {
+        let e = a[k::effect].node();
+        let what = &e[if land { k::lands } else { k::spells }];
+        let whose = if e[k::who].is(k::active) { g.active == player } else { src.controller == player };
+        if !whose || !what.t() || (e.has(k::zones) && !e[k::zones].atoms().any(|z| z == o.zone)) || !static_condition_holds(g, e, src) {
+            return None;
+        }
+        // CR 401.5: of a library, the top card.
+        let there = match o.zone {
+            k::library => on_top(g, player, o),
+            k::graveyard => o.owner == player || e[k::owner].is(k::any),
+            _ => true,
+        };
+        let key = f!("{}:{}:pass{nth}", src.id, src.zcc);
+        let spent = e[k::once].some() && ((e[k::once].is(k::yours) && g.active != player) || g.turn_log.graveyard_casts.contains(&key));
+        let fits = |f: &Node| matches_filter(g, o, f, &Fx::new(player, Some(src)).anywhere(), None);
+        (there && !spent && what.opt().is_none_or(fits)).then_some((key, e))
+    })
+}
+/// The one a card would be played by: one that asks for nothing more first.
+pub fn play_pass(g: &Game, player: Pid, o: &GameObject, land: bool) -> Option<(Atom, Node)> {
+    let mut l: Vec<_> = passes(g, player, o, land).filter(|(_, e)| e.has(k::zones)).collect();
+    l.sort_by_key(|(_, e)| (!e[k::free].t(), e.has(k::cost) || e.has(k::alt), e[k::life].t()));
+    l.first().map(|(key, e)| (*key, (*e).clone()))
+}
+/// A `play_pass` as another way to pay for a card that can be cast from where it is: from a hand, or from anywhere (no `zones`).
+pub fn pay_pass(g: &Game, player: Pid, o: &GameObject) -> Option<(Atom, Node)> {
+    let l = passes(g, player, o, false);
+    // (From a library or a graveyard, only if it may be cast from there otherwise too: this permission is how it is cast there.)
+    let as_well = || (o.zone == k::library && by_top_rule(g, player, o, false)) || effect_permission(g, player, o, false);
+    l.filter(|(_, e)| !e.has(k::zones) || o.zone == k::hand || ((e[k::free].t() || e[k::life].t()) && as_well()))
+        .min_by_key(|(_, e)| (!e[k::free].t(), e[k::life].t()))
+        .map(|(key, e)| (key, e.clone()))
+}
+/// "If that spell would be put into a graveyard, exile it instead": of any such spell, or only of a kind.
+pub fn exiles_it(g: &Game, player: Pid, o: &GameObject, v: &Val) -> bool {
+    v.opt().map_or(v.t(), |f| matches_filter(g, o, f, &Fx::new(player, None).anywhere(), None))
+}
+/// What goes with the effect that lets this card be cast ("… if you cast it this way, …"); nothing if another lets it be cast without.
+pub fn given_pass(g: &Game, player: Pid, o: &GameObject) -> Option<Node> {
+    if given(g, player, o).any(|p| p.pass.is_none()) { None } else { given(g, player, o).find_map(|p| p.pass.clone()) }
+}
+pub fn given_by(g: &Game, player: Pid, o: &GameObject) -> Option<ObjectRef> {
+    given(g, player, o).find(|p| p.pass.is_some()).and_then(|p| p.by)
+}
+/// The spell cast, or the land played, by a permission: what triggers then, and what the permission does to it.
+pub fn played_by(g: &mut Game, player: Pid, it: ObjectRef, pass: &Node, source: Option<ObjectRef>) {
+    let spell = g.o(it.id).zone == k::stack;
+    let source_name = source.and_then(|s| g.get(s.id)).or(g.get(it.id)).map_or(Atom::NONE, |s| name_of(g, s));
+    for ability in [&pass[k::whenPlayed], if spell { &pass[k::whenCast] } else { &Val::Undef }].into_iter().filter_map(Val::opt) {
+        let mut t = PendingTrigger { controller: player, source: source.unwrap_or(it), source_name, ability: ability.clone(), ..d() };
+        t.info.object = Some(it);
+        g.trigger(t);
+    }
+    if pass.has(k::rider) {
+        let program = Some(CompiledProgram { effects: pass[k::rider].to_nodes(), ..d() });
+        g.owed_riders.push(StackEntry { kind: k::owed_draws, object: Some(it.id), controller: player, source, program, ..d() });
+    }
+}
 /// Which permission lets this card be cast from the graveyard; one that costs nothing more first.
 pub fn graveyard_permission(g: &Game, player: Pid, o: &GameObject) -> Option<Atom> {
-    if o.zone != k::graveyard || o.owner != player {
+    if o.zone != k::graveyard {
         return None;
     }
-    graveyard_pass(g, player, o, false).or_else(|| graveyard_pass(g, player, o, true))
+    let old = |with_cost: bool| if o.owner == player { graveyard_pass(g, player, o, with_cost) } else { None };
+    old(false).or_else(|| old(true)).or_else(|| play_pass(g, player, o, false).map(|p| p.0))
 }
 /// The source a permission's key names, if it is still there.
 fn key_source(g: &Game, key: Option<Atom>) -> Option<&GameObject> {
     let mut parts = key?.s().split(':');
     let (id, zcc) = (parts.next()?, parts.next()?);
     g.get(Oid::new(id)).filter(|o| o.zcc.to_string() == zcc)
+}
+pub fn pass_source(g: &Game, key: Atom) -> Option<ObjectRef> {
+    key_source(g, Some(key)).map(|s| ObjectRef::new(s.id, s.zcc))
 }
 pub fn graveyard_permission_costs(g: &Game, key: Option<Atom>) -> Vec<Node> {
     let Some(src) = key_source(g, key) else { return vec![] };
@@ -68,8 +163,11 @@ fn graveyard_pass(g: &Game, player: Pid, o: &GameObject, with_cost: bool) -> Opt
         .map(|x| x.key)
 }
 pub fn graveyard_land_permission(g: &Game, player: Pid, o: &GameObject) -> Option<Atom> {
-    if o.zone != k::graveyard || o.owner != player || !face_of(g, o).types.has(k::Land) {
+    if !face_of(g, o).types.has(k::Land) {
         return None;
+    }
+    if o.zone != k::graveyard || o.owner != player {
+        return play_pass(g, player, o, true).map(|p| p.0);
     }
     for (src, a) in statics_of(g, k::graveyard_cast) {
         let e = a[k::effect].node();
@@ -85,16 +183,23 @@ pub fn graveyard_land_permission(g: &Game, player: Pid, o: &GameObject) -> Optio
             return Some(key);
         }
     }
-    None
+    play_pass(g, player, o, true).map(|p| p.0)
 }
 /// The permission a cast from here would use up.
 pub fn graveyard_permission_used(g: &Game, player: Pid, o: &GameObject) -> Option<Atom> {
+    let by_pass = || play_pass(g, player, o, false).map(|p| p.0);
     if o.zone == k::exile {
-        let by = o.exiled_by?;
-        if effect_permission(g, player, o, false) || castable_from_exile_itself(g, o) || !exiled_with_permission(g, player, o, false) {
+        if effect_permission(g, player, o, false) || castable_from_exile_itself(g, o) {
             return None;
         }
+        if !exiled_with_permission(g, player, o, false) {
+            return by_pass();
+        }
+        let by = o.exiled_by?;
         return Some(f!("{}:{}", by.id, g.o(by.id).zcc));
+    }
+    if o.zone == k::library {
+        return if effect_permission(g, player, o, false) || by_top_rule(g, player, o, false) { None } else { by_pass() };
     }
     if o.zone == k::graveyard && !effect_permission(g, player, o, false) { graveyard_permission(g, player, o) } else { None }
 }
@@ -103,7 +208,13 @@ pub fn may_play_from(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool 
     match o.zone {
         k::library => return from_top(g, player, o, land),
         k::graveyard if !land && graveyard_permission(g, player, o).is_some() => return true,
-        k::exile if ((!land && o.owner == player && o.face_down.is_none() && castable_from_exile_itself(g, o)) || exiled_with_permission(g, player, o, land)) => {
+        // (Lands in your own graveyard: `graveyard_land_permission`.)
+        k::graveyard if land && o.owner != player && play_pass(g, player, o, true).is_some() => return true,
+        k::exile
+            if ((!land && o.owner == player && o.face_down.is_none() && castable_from_exile_itself(g, o))
+                || exiled_with_permission(g, player, o, land)
+                || play_pass(g, player, o, land).is_some()) =>
+        {
             return true;
         }
         _ => {}
@@ -149,10 +260,12 @@ pub fn castable_for_its_costs(g: &Game, player: Pid, o: &GameObject) -> bool {
         _ => {}
     }
     given(g, player, o).any(|p| !p.free && !p.life && p.cost.is_none())
+        || (o.zone == k::exile && given(g, player, o).next().is_none() && play_pass(g, player, o, false).is_some_and(|(_, e)| !e[k::free].t() && !e[k::life].t()))
 }
 /// CR 609.4b.
 pub fn any_color_permission(g: &Game, player: Pid, o: &GameObject) -> AnyColor {
-    let how: Vec<&Val> = given(g, player, o).filter_map(|p| p.any_color.as_ref()).filter(|v| v.t()).collect();
+    let pass = if matches!(o.zone, k::graveyard | k::exile | k::library) { graveyard_permission_used(g, player, o).and_then(|_| play_pass(g, player, o, false)) } else { None };
+    let how: Vec<&Val> = given(g, player, o).filter_map(|p| p.any_color.as_ref()).chain(pass.iter().map(|(_, e)| &e[k::anyColor])).filter(|v| v.t()).collect();
     if how.iter().any(|v| v.is(k::type_)) {
         AnyColor::Type
     } else if how.is_empty() {
@@ -186,6 +299,9 @@ fn top_permissions<'a>(g: &'a Game, player: Pid) -> impl Iterator<Item = (&'a Ga
     statics_of(g, k::top_permission).iter().map(|(s, a)| (*s, a[k::effect].node())).filter(move |(s, e)| s.controller == player && static_condition_holds(g, e, s))
 }
 fn from_top(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool {
+    by_top_rule(g, player, o, land) || play_pass(g, player, o, land).is_some()
+}
+fn by_top_rule(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool {
     on_top(g, player, o)
         && top_permissions(g, player).any(|(src, e)| {
             let fits = |f: &Node| matches_filter(g, o, f, &Fx::new(player, Some(src)).anywhere(), None);
@@ -232,7 +348,15 @@ pub fn playable_from_exile(g: &Game, player: Pid) -> Vec<Oid> {
 pub fn playable_from_graveyard(g: &Game, player: Pid) -> Vec<Oid> {
     let statics = g.graveyard_grants.iter().any(|p| p.player == player && p.turn == g.turn) || statics_of(g, k::graveyard_cast).iter().any(|(s, _)| s.controller == player);
     let by_rule = in_zone(g, k::graveyard, player).filter(|o| statics && graveyard_permission(g, player, o).is_some()).map(|o| o.id);
-    uniq(g.may_play.iter().filter(|p| p.player == player).map(|p| p.object.id).chain(by_rule))
+    let pass = !statics_of(g, k::play_pass).is_empty();
+    let by_pass = g
+        .order
+        .iter()
+        .flat_map(|p| in_zone(g, k::graveyard, *p))
+        .filter(|o| pass || !own_passes(g, o).is_empty())
+        .filter(|o| play_pass(g, player, o, false).is_some() || (o.owner != player && play_pass(g, player, o, true).is_some()))
+        .map(|o| o.id);
+    uniq(g.may_play.iter().filter(|p| p.player == player).map(|p| p.object.id).chain(by_rule).chain(by_pass))
         .into_iter()
         .filter(|id| g.get(*id).is_some_and(|o| o.zone == k::graveyard && (may_play_from(g, player, o, false) || may_play_from(g, player, o, true))))
         .collect()

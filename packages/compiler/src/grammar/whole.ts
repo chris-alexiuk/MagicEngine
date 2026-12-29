@@ -9,6 +9,11 @@ import { DAMAGE } from './damage.js';
 import { DRAWS } from './draws.js';
 import { FOLLOW_ON } from './follow-on.js';
 import { THIS_WAY } from './this-way.js';
+import { PASSES } from './passes.js';
+import { COPYING } from './copying.js';
+import { DICE } from './dice.js';
+import { COUNTERS } from './counters.js';
+import { BECOMES } from './becomes.js';
 import { ODD } from './odd.js';
 import { parseAmount } from './words.js';
 
@@ -631,13 +636,22 @@ function asksOfWhatIsGone(effects: EffectNode[]): boolean {
   return false;
 }
 export function readInParts(text: string, b: Binder, plain: (text: string, b: Binder) => EffectNode[] | null): EffectNode[] | null {
+  const read = readSaid(text, b, plain);
+  if (read) return read;
+  // "Surveil 2, then choose an instant or sorcery card in your graveyard. You may cast it this turn.": two sentences in one, unless
+  // the first says "may" or "if", which the second is under.
+  const two = text.replace(/(^|\. )((?:(?!\b(?:may|if|unless|when|whenever|until|for each|each|choose)\b)[^."])+?), then (?=(?:you may cast|choose|exile|cast|copy) )/i, '$1$2. Then ');
+  return two === text ? null : readSaid(two, b, plain);
+}
+function readSaid(text: string, b: Binder, plain: (text: string, b: Binder) => EffectNode[] | null): EffectNode[] | null {
   const said = splitSentences(text);
   if (!said || said.length < 2 || said.length > 12) return null;
   const span = (i: number, j: number) => cap(`${said.slice(i, j).join('. ')}.`);
+  const after = (i: number, j: number) => cap(span(i, j).replace(/^Then,? /, ''));
   const known = new Map<string, boolean>();
   const whole = (i: number, j: number) => {
     const t = span(i, j);
-    const k = known.get(t) ?? wholeKnows(t);
+    const k = known.get(t) ?? (wholeKnows(t) || (i > 0 && wholeKnows(after(i, j))));
     known.set(t, k);
     return k;
   };
@@ -649,7 +663,7 @@ export function readInParts(text: string, b: Binder, plain: (text: string, b: Bi
       if (i === 0 && j === said.length) continue;
       if (whole(i, j)) {
         const c = b.clone();
-        const read = readSet(span(i, j), c) ?? readWhole(span(i, j), c);
+        const read = readSet(span(i, j), c) ?? readWhole(span(i, j), c) ?? readSet(after(i, j), c);
         if (read) {
           if (c.it === b.it) c.it = null;
           if (c.player === b.player && c.player?.ref !== 'trigger_player') c.player = null;
@@ -691,7 +705,7 @@ export function readInParts(text: string, b: Binder, plain: (text: string, b: Bi
 /** What "them", "those cards" and "that card" are after these effects. */
 export function noteCards(effects: EffectNode[], b: Binder): void {
   b.offLibrary = ['exile_top', 'exile_until', 'mill', 'look_at_top'].includes(effects.at(-1)?.type ?? '');
-  b.offered = ['cast_among_free', 'play_free', 'cast_free'].includes(effects.at(-1)?.type ?? '');
+  b.offered = ['cast_among_free', 'play_free', 'cast_free', 'cast_from_hand'].includes(effects.at(-1)?.type ?? '');
   for (const e of [...effects].reverse()) {
     if (e.type === 'move' && e.to === 'exile' && (e.what as Ref | undefined)?.ref === 'created' && b.cards?.ref === 'looked_at') {
       // "Reveal cards … until you reveal a nonland card. Exile that card. Put the rest …": the rest of those revealed.
@@ -715,7 +729,9 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
   }
 }
 
-const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || readSets.some(([re]) => re.test(t)) || [...ODD, ...DAMAGE, ...DRAWS, ...FOLLOW_ON, ...THIS_WAY].some(([re]) => re.test(t));
+/** The readers by subject, in the order they are tried. */
+const tables = (): Reader[][] => [readSets, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES];
+const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {
   return readBy(READERS, text, b);
@@ -723,7 +739,11 @@ export function readWhole(text: string, b: Binder): EffectNode[] | null {
 
 /** One sentence about cards the text has set apart (sets.ts). */
 export function readSet(text: string, b: Binder): EffectNode[] | null {
-  return readBy(readSets, text, b) ?? readBy(ODD, text, b) ?? readBy(DAMAGE, text, b) ?? readBy(DRAWS, text, b) ?? readBy(FOLLOW_ON, text, b) ?? readBy(THIS_WAY, text, b);
+  for (const table of tables()) {
+    const read = readBy(table, text, b);
+    if (read) return read;
+  }
+  return null;
 }
 
 function readBy(readers: readonly Reader[], text: string, b: Binder): EffectNode[] | null {

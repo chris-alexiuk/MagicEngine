@@ -237,6 +237,7 @@ Dovescape [tokens] none: tokens
 Draining Whelk [cast] counter: says 1, was 0
 Draining Whelk [cast] none: +1/+1
 Dream Salvage [cast] none: draw
+Dune Chanter [ability 0] none: gain
 Dungeoneer's Pack [ability 0] search: says 0, was 1; shuffle: says 0, was 1
 Dusk Urchins [it is destroyed] none: draw
 Duty Beyond Death [cast] +1/+1: says 10, was 9
@@ -564,6 +565,7 @@ Phyrexian Etchings [it blocks] none: draw
 Phyrexian Etchings [it is destroyed] none: lose
 Phyrexian Etchings [my spells in their turn] none: draw
 Phyrexian Pegasus [it attacks alone] triggered 0, should 1
+Porcuparrot [ability 0] none: damage
 Pride of the Road [a round of turns] triggered 0, should 1
 Pride of the Road [it attacks alone] triggered 0, should 1
 Pride of the Road [it attacks and is blocked] triggered 0, should 1
@@ -670,6 +672,7 @@ Smuggler's Share [my spells in their turn] none: draw, tokens
 Snapping Sailback [it attacks and is blocked] +1/+1: says 1, was 0
 Snapping Sailback [it blocks] +1/+1: says 1, was 0
 Sokka's Haiku [cast] untap: says 0, was 1
+Sorin, Vengeful Bloodlord [ability 0] gain: says 0, was 1
 Soulcatcher [it blocks a flyer] +1/+1: says 1, was 0
 Soulcatcher [it blocks] +1/+1: says 1, was 0
 Soulcatcher [it is destroyed] +1/+1: says 1, was 0

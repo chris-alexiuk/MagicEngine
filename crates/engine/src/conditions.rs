@@ -37,7 +37,6 @@ pub const CONDITION_TYPES: &[&str] = &[
     "has_designation",
     "compare_stats",
     "won_flip",
-    "before_attackers",
     "step",
     "prepared",
     "won_clash",
@@ -164,13 +163,14 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         // CR 705.2.
         k::cast_this_way => yes(res.is_some_and(|r| r.cast_spells.iter().any(|s| c[k::filter].none() || g.at(*s).is_some_and(|o| matches_filter(g, o, f, &fx.anywhere(), None))))),
         k::won_flip => res.is_some_and(|r| r.flip_won == Some(!not)),
-        // CR 602.5b.
-        k::before_attackers => {
-            g.active == you && matches!(g.step, k::untap | k::upkeep | k::draw | k::main1 | k::beginning_of_combat) && !g.combat.as_ref().is_some_and(|x| x.attackers_declared)
-        }
         k::step => {
             if c[k::yours].t() && g.active != you {
                 return false;
+            }
+            if let Some(step) = c[k::before].word() {
+                // CR 602.5b, 508.1: attackers are declared as that step begins.
+                let at = |s: Atom| STEPS.iter().position(|x| *x == s);
+                return at(g.step) < at(step);
             }
             if c[k::combat].t() {
                 return matches!(g.step, k::beginning_of_combat | k::declare_attackers | k::declare_blockers | k::combat_damage | k::end_of_combat);
@@ -398,7 +398,7 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         k::total_power => cmp(my_creatures().map(|o| if c[k::stat].is(k::toughness) { toughness(g, o) } else { power(g, o) }.max(0)).sum(), c),
         k::happened => {
             let Some(p) = player(k::of) else { return false };
-            let n = count_happened(g, c, p, cx.fresh);
+            let n = count_happened(g, c, p, asked_about(cx, c), cx.fresh);
             if c[k::min].none() && c[k::max].none() { n > 0 } else { cmp(n, c) }
         }
         k::controlled_it => controllers_of(cx, c[k::of].node(), false).contains(&you),
@@ -575,7 +575,6 @@ fn this_turn(c: &Node, cx: &Cx) -> bool {
         }
         k::opponent_noncombat_damaged => dealt().iter().any(|x| to_other(x.to, you) && !x.combat && x.amount > 0),
         k::you_attacked => attacks_made(g, last, fresh).iter().any(|a| a.by == you),
-        k::you_put_plus_counters => log.plus_counters_by.contains(&you),
         k::plus_counters_on_yours => log.plus_counters_on.contains(&you),
         k::anyone_attacked => !attacks_made(g, last, fresh).is_empty(),
         k::you_gained_life => life_changed(g, 1, last, fresh).contains(&you),
@@ -709,13 +708,13 @@ pub fn log_turn_events(g: &mut Game, events: &mut Events) {
             }
             GameEvent::Counters(x) if x.delta > 0 => {
                 let Some(o) = g.get(x.object) else { continue };
-                let (key, id, plus, by) = (f!("{}:{}", o.id, o.zcc), o.id, x.counter == a!("+1/+1") && o.zone == k::battlefield, x.by.unwrap_or(o.controller));
+                let (key, id, plus) = (f!("{}:{}", o.id, o.zcc), o.id, x.counter == a!("+1/+1") && o.zone == k::battlefield);
                 if !g.turn_log.first_counters.has(key) {
                     let first = e.clone();
                     g.turn_log.first_counters.set(key, first);
                 }
                 if plus {
-                    note_plus_counters(g, id, Some(by));
+                    note_plus_counters(g, id);
                 }
             }
             GameEvent::Cast(x) => {
@@ -728,12 +727,8 @@ pub fn log_turn_events(g: &mut Game, events: &mut Events) {
         }
     }
 }
-/// Who had +1/+1 counters put on a permanent of theirs this turn, and who put them on a creature.
-pub fn note_plus_counters(g: &mut Game, id: Oid, by: Option<Pid>) {
-    let o = g.o(id);
-    let (whose, creature) = (o.controller, is_creature(g, o));
+/// Who had +1/+1 counters put on a permanent of theirs this turn.
+pub fn note_plus_counters(g: &mut Game, id: Oid) {
+    let whose = g.o(id).controller;
     g.turn_log.plus_counters_on.note(whose);
-    if let Some(by) = by.filter(|_| creature) {
-        g.turn_log.plus_counters_by.note(by);
-    }
 }

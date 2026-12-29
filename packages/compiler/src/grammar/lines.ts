@@ -1,3 +1,6 @@
+import { cards } from './whole.js';
+import { dieTrigger } from './dice.js';
+import { copyTrigger } from './copying.js';
 import type {
   AmountExpr,
   AttackTaxNode,
@@ -129,7 +132,10 @@ function parseProgramText(text: string, b: Binder): Program | null {
     for (const row of bullets) {
       Object.assign(b, { it, other, player, named });
       const m = ROW.exec(row)!;
-      const effects = parseEffectText(m[4]!, b);
+      // Swarming Goblins: "20 | Create three of those tokens." — the first row's; Treasure Chest: "1 | Trapped! — You lose 3 life."
+      const those = /^Create (two|three|four|five) of those tokens\.$/.exec(m[4]!);
+      const made = those && table[0]?.effects.length === 1 && table[0].effects[0]!.type === 'create_token' ? table[0].effects[0]! : null;
+      const effects = made ? [{ ...made, amount: parseAmount(those![1]!)! }] : parseEffectText(m[4]!.replace(/^[A-Z][a-z]+! — /, ''), b);
       if (!effects) return null;
       table.push({ min: Number(m[1]), max: m[3] ? 999 : Number(m[2] ?? m[1]), effects });
     }
@@ -575,11 +581,11 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
 }
 
 /** Effects that never stop for a player's choice (for the extra effects of mana abilities). */
-const NO_CHOICE = new Set(['gain_life', 'lose_life', 'deal_damage', 'draw', 'mill', 'add_counters', 'tap', 'untap', 'create_token', 'add_mana', 'skip_untap']);
+const NO_CHOICE = new Set(['gain_life', 'lose_life', 'deal_damage', 'draw', 'mill', 'add_counters', 'tap', 'untap', 'create_token', 'add_mana', 'skip_untap', 'roll_die']);
 const noChoices = (e: EffectNode): boolean =>
   e.type === 'if'
     ? [...((e.effects as EffectNode[]) ?? []), ...((e.else as EffectNode[]) ?? [])].every(noChoices)
-    : NO_CHOICE.has(e.type) ||
+    : (NO_CHOICE.has(e.type) && !e.choose && !e.table) ||
       (e.type === 'sacrifice' && (e.what as Ref | undefined)?.ref === 'self') ||
       // Barbed Sextant: "Draw a card at the beginning of the next turn's upkeep." — set up now, done later (CR 603.7).
       (e.type === 'delayed' && !(e as { targets?: unknown }).targets) ||
@@ -587,9 +593,35 @@ const noChoices = (e: EffectNode): boolean =>
       (e.type === 'remove_counters' && e.counter !== undefined && !e.upTo && !e.ifCant);
 
 const andIf = (a: ActivatedAbility, c: ConditionNode) => (a.activateIf = a.activateIf ? { type: 'and', all: [a.activateIf, c] } : c);
+/** The steps a moment comes before ("before blockers are declared"), or a stretch of the turn is. */
+const BEFORE: Record<string, string> = { combat: 'beginning_of_combat', 'attackers are declared': 'declare_attackers', 'blockers are declared': 'declare_blockers', 'the combat damage step': 'combat_damage', 'the end of combat step': 'end_of_combat' };
+/** What "Activate only …" says after those words (CR 602.5b): each part of it, all of them holding. False: one of them isn't known. */
+function limitsOf(words: string, a: ActivatedAbility, env: GrammarEnv): boolean {
+  for (const part of words.split(/,? and only |, (?=(?:before|after) )/)) {
+    const when = /^(?:during )?(your|an opponent's|any|the) (upkeep|draw|end|declare attackers|declare blockers|combat damage|end of combat|beginning of combat)(?: step)?$/.exec(part);
+    const turn = /^during (your|an opponent's) turn$/.exec(part);
+    const before = /^before (.+)$/.exec(part);
+    const after = part === 'during combat after blockers are declared';
+    if (part === 'as a sorcery' || part === 'as an instant') a.timing = part === 'as a sorcery' ? 'sorcery' : 'instant';
+    else if (part === 'once each turn') a.oncePerTurn = true;
+    else if (part === 'once') a.oncePerGame = true;
+    else if (part === 'during combat') andIf(a, { type: 'step', combat: true });
+    else if (after) andIf(a, { type: 'and', all: [{ type: 'step', combat: true }, { type: 'not', cond: { type: 'step', before: 'declare_blockers' } }] } as ConditionNode);
+    else if (turn) andIf(a, { type: 'your_turn', value: turn[1] === 'your' });
+    else if (when) {
+      andIf(a, { type: 'step', step: when[2]!.replace(/ /g, '_'), ...(when[1] === 'your' ? { yours: true } : {}) } as ConditionNode);
+      if (when[1] === "an opponent's") andIf(a, { type: 'your_turn', value: false });
+    } else if (before && BEFORE[before[1]!]) andIf(a, { type: 'step', before: BEFORE[before[1]!] } as ConditionNode);
+    else {
+      const cond = /^if /.test(part) ? parseCondition(part.slice(3).replace(/^there are at least (\w+) /, 'there are $1 or more '), new Binder(env)) : null;
+      if (!cond) return false;
+      andIf(a, cond);
+    }
+  }
+  return true;
+}
 const ACTIVATION_LIMITS: [RegExp, (a: ActivatedAbility) => void][] = [
   // CR 602.5b: timing restrictions on activating.
-  [/ Activate only during your turn, before attackers are declared\.$/, (a) => andIf(a, { type: 'before_attackers' })],
   // Vivi Ornitier: "Activate only during your turn and only once each turn."
   [/ Activate only during your turn and only once each turn\.$/, (a) => (andIf(a, { type: 'your_turn', value: true }), (a.oncePerTurn = true))],
   [/ Activate only during your turn\.$/, (a) => andIf(a, { type: 'your_turn', value: true })],
@@ -744,6 +776,13 @@ export const activatedRule: GrammarRule = {
         andIf(node, cond);
         if (onlyIf[2] || sorceryFirst) node.timing = 'sorcery';
         effectText = effectText.slice(0, onlyIf.index);
+        changed = true;
+      }
+      // Several at once: "Activate only during your upkeep and only if you control a Swamp.", "… during combat after blockers are declared."
+      const only = / Activate only ([^."]+)\.$/.exec(effectText);
+      if (only) {
+        if (!limitsOf(only[1]!, node, env)) return null;
+        effectText = effectText.slice(0, only.index);
         changed = true;
       }
     }
@@ -1365,6 +1404,8 @@ function parseTrigger(word: string, text: string, b: Binder): ParsedTrigger | nu
   }
   // Valgavoth, Harrower of Souls: "Whenever an opponent loses life for the first time during each of their turns"; The Master
   // of Lake-town: "Whenever a player loses life".
+  // Emet-Selch: "Whenever one or more opponents lose life" — once for all of them at a time.
+  if (t === 'one or more opponents lose life') return { trigger: { type: 'lose_life', who: 'opponent', batch: true }, it: { ref: 'self' }, player: null };
   const loses = /^(an opponent|you|a player) loses? life( for the first time each turn| for the first time during each of their turns| during their turn)?$/.exec(t);
   if (loses) {
     b.eventAmount = true;
@@ -2299,14 +2340,15 @@ function parseTrigger(word: string, text: string, b: Binder): ParsedTrigger | nu
   // Multani's Presence: "Whenever a spell you've cast is countered" (CR 701.6a).
   if (/^a spell you(?:'ve cast| control) is countered$/.test(t)) return { trigger: { type: 'spell_countered' }, it: { ref: 'trigger_object' }, player: null };
   // CR 701.44: "Whenever a creature you control explores" — once for each explore; "that creature" is the explorer.
-  const explores = /^(a creature you control|another creature you control|~) explores$/.exec(t);
+  // CR 702.140d: "Whenever this creature mutates", in the same words.
+  const explores = /^(a creature you control|another creature you control|~) (explores|mutates)$/.exec(t);
   if (explores) {
-    if (explores[1] === '~') return { trigger: { type: 'explores', subject: { ref: 'self' } }, it: { ref: 'self' }, player: null };
+    if (explores[1] === '~') return { trigger: { type: explores[2] as 'explores', subject: { ref: 'self' } }, it: { ref: 'self' }, player: null };
     const pf = parseFilter(explores[1]!.replace(/^another /, 'a '), b);
     if (!pf || pf.plural) return null;
     if (/^another /.test(explores[1]!)) pf.filter.other = true;
     b.named['that creature'] = { ref: 'trigger_object' };
-    return { trigger: { type: 'explores', subject: { ref: 'all', filter: pf.filter } }, it: { ref: 'trigger_object' }, player: null };
+    return { trigger: { type: explores[2] as 'explores', subject: { ref: 'all', filter: pf.filter } }, it: { ref: 'trigger_object' }, player: null };
   }
   // Azorius Aethermage: "Whenever a permanent is returned to your hand"; Warped Devotion: "… to a player's hand, that player
   // discards a card" — from the battlefield to its owner's hand (CR 400.3).
@@ -2344,7 +2386,9 @@ function parseTrigger(word: string, text: string, b: Binder): ParsedTrigger | nu
     return { trigger: { type: 'dies', subject: { ref: 'all', filter: pf.filter }, batch: true }, it: { ref: 'self' }, player: null };
   }
   // CR 706: "Whenever you roll one or more dice", "Whenever you roll a die"
-  if (t === 'you roll one or more dice' || t === 'you roll a die') return { trigger: { type: 'die_rolled', who: 'you' }, it: null, player: { ref: 'trigger_player' } };
+  const die = dieTrigger(t);
+  if (die) return die as never;
+  if (t === 'you roll one or more dice' || t === 'you roll a die') return { trigger: { type: 'die_rolled', who: 'you', ...(t === 'you roll a die' ? {} : { batch: true as const }) }, it: null, player: { ref: 'trigger_player' } };
   // CR 709.5h–i: "When you unlock this door", "Whenever you fully unlock a Room", "When you fully unlock ~"
   if (t === 'you unlock this door' || t === 'you unlock ~') return { trigger: { type: 'unlock_door' }, it: { ref: 'self' }, player: null };
   if (t === 'you fully unlock a Room') return { trigger: { type: 'fully_unlocked' }, it: { ref: 'trigger_object' }, player: null };
@@ -2377,6 +2421,8 @@ function parseTrigger(word: string, text: string, b: Binder): ParsedTrigger | nu
   // Custodi Lich: "Whenever you become the monarch"; Garland: "Whenever an opponent becomes the monarch" (CR 725.1).
   if (t === 'you become the monarch') return { trigger: { type: 'became_monarch', who: 'you' }, it: { ref: 'self' }, player: { ref: 'you' } };
   if (t === 'an opponent becomes the monarch') return { trigger: { type: 'became_monarch', who: 'opponent' }, it: { ref: 'self' }, player: { ref: 'trigger_player' } };
+  const copied = copyTrigger(t, b);
+  if (copied) return copied;
   // Heroic: "Whenever you cast a spell that targets ~" (CR 601.2c: the targets are chosen as it's cast).
   const heroic = /^you cast a spell that targets ~$/.exec(t);
   if (heroic) return { trigger: { type: 'cast', who: 'you', filter: {}, targets: { objects: { isSource: true } } }, it: { ref: 'self' }, player: { ref: 'you' } };
@@ -2390,7 +2436,8 @@ function parseTrigger(word: string, text: string, b: Binder): ParsedTrigger | nu
     return {
       trigger: { type: 'cast', who, filter: {}, nth, ...when },
       it: { ref: 'trigger_object' },
-      player: { ref: 'trigger_player' },
+      // "during each opponent's turn, look at the top card of that player's library": whose turn it is.
+      player: who === 'you' && 'while' in when ? { ref: 'turn_player' } : { ref: 'trigger_player' },
     };
   }
   // Arcbound Tracker: "Whenever you cast a spell other than your first spell each turn" — the second and later.
@@ -2419,11 +2466,11 @@ function parseTrigger(word: string, text: string, b: Binder): ParsedTrigger | nu
     const extra: Record<string, unknown> = {};
     // Where it was cast from, and when.
     // Ghostly Pilferer: "Whenever an opponent casts a spell from anywhere other than their hand"
-    const from = / from (anywhere other than (?:your|their) hand|your hand|their hand|exile|your graveyard|their graveyard|a graveyard)$/.exec(what);
+    const from = / from (anywhere other than (?:your|their) hand|your hand|their hand|exile|your graveyard|their graveyard|a graveyard|your library)$/.exec(what);
     if (from) {
       what = what.slice(0, from.index);
       if (/^anywhere other than/.test(from[1]!)) extra.notFrom = 'hand';
-      else extra.from = /hand$/.test(from[1]!) ? 'hand' : from[1] === 'exile' ? 'exile' : 'graveyard';
+      else extra.from = /hand$/.test(from[1]!) ? 'hand' : from[1] === 'exile' ? 'exile' : from[1] === 'your library' ? 'library' : 'graveyard';
     }
     // "Whenever you cast a kicked spell"
     if (/^kicked /.test(what)) {
@@ -2564,7 +2611,8 @@ export const triggeredRule: GrammarRule = {
           eminence = true;
           effectText = iff[2]!;
         } else if (iff) {
-          condition = parseCondition(iff[1]!, b);
+          // Otherworldly Escort: "When this creature dies, if it's not a Spirit, …" — as it last existed (CR 603.10a).
+          condition = parseCondition(trig.trigger.type === 'dies' ? iff[1]!.replace(/^it(?:'s not| isn't) an? (?=[A-Z])/, "it wasn't a ") : iff[1]!, b);
           // "Whenever another creature enters, if ~ has a counter on it, … onto that creature": the event's object
           // stays "that creature" after a condition about ~.
           if (trig.it?.ref === 'trigger_object') b.it = trig.it;
@@ -2592,7 +2640,7 @@ export const triggeredRule: GrammarRule = {
         // CR 603.2h: "you may draw that many cards. Do this only once each turn." — it triggers only if you haven't taken
         // that action this turn (here, after an optional action).
         let doOnce = false;
-        if (/^you may [^.]+\. Do this only once each turn\.$/.test(effectText)) {
+        if (/\byou may .+\. Do this only once each turn\.$/is.test(effectText)) {
           effectText = effectText.replace(/ Do this only once each turn\.$/, '');
           doOnce = true;
         }
@@ -2603,9 +2651,9 @@ export const triggeredRule: GrammarRule = {
         // A triggered ability doesn't work from the hand ("put ~ from your hand onto the battlefield" is unread).
         if (b.selfZone === 'hand' || b.selfZone === 'command') return null;
         if (program && doOnce) {
-          const first = program.effects?.[0];
-          if (program.effects?.length !== 1 || first?.type !== 'may') return null;
-          first.doOnce = true;
+          const offers = (program.effects ?? []).filter((e) => e.type === 'may' || e.type === 'cast_among_free');
+          if (offers.length !== 1 || (offers[0]!.type === 'may' && program.effects?.length !== 1)) return null;
+          offers[0]!.doOnce = true;
         }
         if (eminence && b.selfZone) return null;
         return program ? { trig, program, oncePerTurn, doOnce, condition, zone: eminence ? ('command' as const) : (b.selfZone as 'graveyard' | null) } : null;
@@ -3520,7 +3568,7 @@ function parseContinuous(body: string, b: Binder): ContinuousEffectNode | null {
       : null;
   }
   // Subject, then a predicate.
-  const m = /^(.+?) (gets? .+|ha(?:s|ve) .+|can't .+|can block only .+|can block (?:an additional(?: \w+)?|\w+ additional|any number of) creatures?(?: each combat)?|can block creatures with shadow as though it had shadow|must be blocked if able|can attack as though (?:it|they) didn't have defender|attacks? each combat if able|(?:attacks? or )?blocks? each combat if able|attack or block each combat if able|doesn't untap during .+|don't untap during .+|loses? all abilities.*|loses? (?!all abilities)[a-z ,]+(?: and can't have(?: or gain)? [a-z ,]+)?|(?:is|are) (?:an? )?(?:(?:white|blue|black|red|green|colorless)(?: and | ))*(?:[A-Z][\w’'-]* )*(?:(?:artifact|enchantment) )*creature with base power and toughness \d+\/\d+.*|is an? (?:(?:white|blue|black|red|green|colorless) )?(?:[A-Z][\w’'-]* )+with base power and toughness \d+\/\d+.*|is an? (?:colorless )?(?:(?:Plains|Island|Swamp|Mountain|Forest) )?land(?: with .+| and .+)?|(?:is|are) (?:white|blue|black|red|green|colorless|the chosen color)|is an artifact creature|is an? \d+\/\d+ (?:[A-Z][\w’'-]* )*artifact creature(?: with [a-z ,]+)?|is an? (?:(?:white|blue|black|red|green) )?[A-Z][\w’'-]*(?: [A-Z][\w’'-]*)*|(?:is|are) goaded|(?:is|are) all colors|(?:is|are) (?:legendary|snow)(?:,? (?:and )?(?:gets?|ha(?:s|ve)) .+)?|(?:is|are) (?:every|all) creature types?|is an? (?:Plains|Island|Swamp|Mountain|Forest)|are (?:Plains|Islands|Swamps|Mountains|Forests)|(?:is|are) .+ in addition to (?:its|their) other (?:colors and )?(?:land |creature )?types.*|isn't a creature|aren't creatures|assigns combat damage equal to its toughness rather than its power|(?:is|are) (?:an? )?\d+\/\d+ (?:(?:white|blue|black|red|green) )?(?:[A-Z][\w-]* )*creatures? (?:that's|that (?:is|are)) still (?:an? )?lands?)$/.exec(body);
+  const m = /^(.+?) (gets? .+|ha(?:s|ve) .+|can't .+|can block only .+|can block (?:an additional(?: \w+)?|\w+ additional|any number of) creatures?(?: each combat)?|can block creatures with shadow as though it had shadow|must be blocked if able|can attack as though (?:it|they) didn't have defender|attacks? each combat if able|(?:attacks? or )?blocks? each combat if able|attack or block each combat if able|doesn't untap during .+|don't untap during .+|loses? all abilities.*|loses? (?!all abilities)[a-z ,]+(?: and can't have(?: or gain)? [a-z ,]+)?|(?:is|are) (?:an? )?(?:(?:white|blue|black|red|green|colorless)(?: and | ))*(?:[A-Z][\w’'-]* )*(?:(?:artifact|enchantment) )*creature with base power and toughness \d+\/\d+.*|is an? (?:(?:white|blue|black|red|green|colorless) )?(?:[A-Z][\w’'-]* )+with base power and toughness \d+\/\d+.*|is an? (?:colorless )?(?:(?:Plains|Island|Swamp|Mountain|Forest) )?land(?: with .+| and .+)?|(?:is|are) (?:white|blue|black|red|green|colorless|the chosen color)|is an artifact creature|is an? \d+\/\d+ (?:[A-Z][\w’'-]* )*artifact creature(?: with [a-z ,]+)?|is an? (?:(?:white|blue|black|red|green) )?[A-Z][\w’'-]*(?: [A-Z][\w’'-]*)*|(?:is|are) goaded|(?:is|are) all colors|(?:is|are) (?:legendary|snow)(?:,? (?:and )?(?:gets?|ha(?:s|ve)) .+)?|(?:is|are) (?:every|all) creature types?|is an? (?:Plains|Island|Swamp|Mountain|Forest)|are (?:Plains|Islands|Swamps|Mountains|Forests)|(?:is|are) the chosen color in addition to (?:its|their) other colors|(?:is|are) .+ in addition to (?:its|their) other (?:colors and )?(?:land |creature )?types.*|isn't a creature|aren't creatures|assigns combat damage equal to its toughness rather than its power|(?:is|are) (?:an? )?\d+\/\d+ (?:(?:white|blue|black|red|green) )?(?:[A-Z][\w-]* )*creatures? (?:that's|that (?:is|are)) still (?:an? )?lands?)$/.exec(body);
   if (!m) return null;
   const subject = parseObjectRef(m[1]!, b, 'static');
   if (!subject) return null;
@@ -3577,6 +3625,11 @@ function parseContinuous(body: string, b: Binder): ContinuousEffectNode | null {
       effect.addTypes = { types: [], subtypes: [], allCreatureTypes: true };
       continue;
     }
+    // Painter's Servant: "are the chosen color in addition to their other colors".
+    if (/^(?:is|are) the chosen color in addition to (?:its|their) other colors$/.test(part) && !effect.addColors) {
+      effect.addColors = ['chosen' as Color];
+      continue;
+    }
     if (also && !effect.addTypes && (also[1] === 'the chosen type' || also[1] === 'the chosen creature type')) {
       effect.addTypes = { types: [], subtypes: [], chosenType: true };
       continue;
@@ -3594,7 +3647,7 @@ function parseContinuous(body: string, b: Binder): ContinuousEffectNode | null {
         const t = TYPE_NOUNS[w.toLowerCase()];
         // "are Forest lands in addition to their other types" — the plural with a plural subject.
         if (t && (t.toLowerCase() === w.toLowerCase() || (/s$/.test(w) && t.toLowerCase() === w.toLowerCase().slice(0, -1)))) types.push(t);
-        else if (subtypeOf(w) === w || subtypeOf(w.replace(/s$/, '')) === w.replace(/s$/, '')) subtypes.push(subtypeOf(w) === w ? w : w.replace(/s$/, ''));
+        else if (subtypeOf(w)) subtypes.push(subtypeOf(w)!);
         else return null;
       }
       if (also[2] && !colors.length) return null;
@@ -4689,11 +4742,33 @@ function goesInstead(words: string, b: Binder): Pick<ExileInsteadNode, 'to' | 'p
   if (words === 'exile it instead' || words === 'exile that card instead') return {};
   const library = /^put it on (top|the bottom) of its owner's library instead$/.exec(words);
   if (library) return { to: 'library', position: library[1] === 'top' ? 'top' : 'bottom' };
+  // Necromancer's Magemark: "return it to its owner's hand instead".
+  if (words === "return it to its owner's hand instead") return { to: 'hand' };
+  // Darigaaz Reincarnated: "instead exile it with three egg counters on it"; Draugr Necromancer: "exile that card with an ice counter on
+  // it instead"; Ravenloft Adventurer: "instead exile it and put a hit counter on it".
+  const with_ = /^(?:instead )?exile (?:it|that card) with (an?|two|three|four|five) (\S+) counters? on it(?: instead)?$/.exec(words) ?? /^instead exile (?:it|that card) and put (an?|two|three|four|five) (\S+) counters? on it$/.exec(words);
+  if (with_) return { counters: { [with_[2]!]: (/^an?$/.test(with_[1]!) ? 1 : parseAmount(with_[1]!)) as AmountExpr } };
+  // Nemata: "exile it instead. When you do, create a 1/1 green Saproling creature token." (CR 603.12)
+  const reflexive = /^(.+)\. When you do, (.+)$/s.exec(words);
+  if (reflexive) {
+    const goes = goesInstead(reflexive[1]!, b);
+    const c = new Binder(b.env);
+    c.it = { ref: 'trigger_object' };
+    const program = goes && !goes.then ? parseProgram(`${reflexive[2]!.replace(/^\w/, (x) => x.toUpperCase())}.`, c) : null;
+    return program && { ...goes, then: [{ type: 'reflexive', abilities: [{ kind: 'triggered', text: `When you do, ${reflexive[2]}.`, trigger: { type: 'reflexive' }, ...program }] } as unknown as EffectNode] };
+  }
+  const back = /^exile it instead\. (Return it to the battlefield [^.]+ at the beginning of the next end step)$/.exec(words);
+  if (back) {
+    const c = new Binder(b.env);
+    c.it = { ref: 'trigger_object' };
+    const then = parseEffectText(`${back[1]}.`, c);
+    return then && !c.targets.length ? { then } : null;
+  }
   const exile = /^instead exile (?:it|that card)(?: with an? (\S+) counter on it)?(?: and (.+))?$/.exec(words);
   if (!exile || (!exile[1] && !exile[2])) return null;
   const then = exile[2] ? andThen(exile[2], b) : undefined;
   if (then === null) return null;
-  return { ...(exile[1] ? { counters: { [exile[1]]: 1 } } : {}), ...(then ? { then } : {}) };
+  return { ...(exile[1] ? { counters: { [exile[1]]: 1 as unknown as AmountExpr } } : {}), ...(then ? { then } : {}) };
 }
 
 /** CR 614.1a: "If a creature an opponent controls would die, exile it instead.", Rest in Peace. */
@@ -4708,7 +4783,8 @@ export const exileInsteadRule: GrammarRule = {
     // its owner's library instead."; Gravebane Zombie: "… on top of its owner's library instead."
     // Kalitas, Traitor of Ghet: "If a nontoken creature an opponent controls would die, instead exile that card and create a 2/2
     // black Zombie creature token."; The Darkness Crystal: "… instead exile it and you gain 2 life."
-    const dies = /^If (~|(?:a|an|another) .+?) would die, (.+)\.$/.exec(line);
+    // Ugin's Nexus: "would be put into a graveyard from the battlefield"; Samurai of the Pale Curtain: "If a permanent would be put into a graveyard".
+    const dies = /^If (~|(?:a|an|another) .+?) would (?:die|be put into a graveyard from the battlefield), (.+)\.$/s.exec(line) ?? /^If (a permanent) would be put into a graveyard, (.+)\.$/.exec(line);
     if (dies) {
       const goes = goesInstead(dies[2]!, b);
       if (!goes) return null;
@@ -4720,10 +4796,15 @@ export const exileInsteadRule: GrammarRule = {
     }
     // Rest in Peace: "If a card or token would be put into a graveyard from anywhere, exile it instead."; Dauthi Voidwalker:
     // "If a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it."
-    const gy = /^If a (card|card or token|nontoken creature) would be put into (your|a|an opponent's) graveyard from anywhere, (.+)\.$/.exec(line);
+    const gy = /^If an? (card|card or token|nontoken creature|[a-z ]+ card|card you didn't control) would be put into (your|a|an opponent's) graveyard from anywhere, (.+)\.$/.exec(line);
     if (gy) {
       const goes = goesInstead(gy[3]!, b);
       if (!goes) return null;
+      // Dryad Militant: "an instant or sorcery card"; Valgavoth: "a card you didn't control".
+      if (!/^(?:card|card or token|nontoken creature)$/.test(gy[1]!)) {
+        const kind = gy[1] === "card you didn't control" ? ({ controller: 'not_you' } as ObjectFilter) : cards(gy[1]!, b);
+        return kind && make({ owner: gy[2] === 'your' ? 'you' : gy[2] === 'a' ? 'each' : 'opponents', filter: kind, ...goes });
+      }
       const owner = gy[2] === 'your' ? 'you' : gy[2] === 'a' ? 'each' : 'opponents';
       return make({ owner, ...(gy[1] === 'nontoken creature' ? { filter: { types: ['Creature'], token: false } } : {}), ...goes });
     }
@@ -4751,10 +4832,10 @@ export const everyCreatureTypeRule: GrammarRule = {
     // Encroaching Mycosynth: "Nonland permanents you control are artifacts in addition to their other types. The same is true
     // for permanent spells you control and nonland permanent cards you own that aren't on the battlefield."
     if (line === "Nonland permanents you control are artifacts in addition to their other types. The same is true for permanent spells you control and nonland permanent cards you own that aren't on the battlefield.") {
-      return { kind: 'static', text: original, effect: { type: 'continuous', affected: { ref: 'all', filter: { notTypes: ['Land'], controller: 'you' } }, addTypes: { types: ['Artifact'], subtypes: [], elsewhere: true } } } as StaticAbility;
+      return { kind: 'static', text: original, effect: { type: 'continuous', affected: { ref: 'all', filter: { notTypes: ['Land'], controller: 'you' } }, addTypes: { types: ['Artifact'], subtypes: [] }, elsewhere: 'nonland_permanent' } } as StaticAbility;
     }
     if (line !== "Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield.") return null;
-    return { kind: 'static', text: original, effect: { type: 'continuous', affected: { ref: 'all', filter: { types: ['Creature'], controller: 'you' } }, addTypes: { types: [], subtypes: [], allCreatureTypes: true, elsewhere: true } } } as StaticAbility;
+    return { kind: 'static', text: original, effect: { type: 'continuous', affected: { ref: 'all', filter: { types: ['Creature'], controller: 'you' } }, addTypes: { types: [], subtypes: [], allCreatureTypes: true }, elsewhere: 'creature' } } as StaticAbility;
   },
 };
 

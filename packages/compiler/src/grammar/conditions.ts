@@ -1,3 +1,4 @@
+import { dieCondition } from './dice.js';
 import type { AmountExpr, ConditionNode, ObjectFilter, Ref } from '@mtg/schema';
 import { attempt, type Binder } from './binder.js';
 import { parseFilter, parseObjectRef, parsePlayerRef, type ParsedFilter } from './nouns.js';
@@ -321,6 +322,8 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
     }
   }
   // Ringwraiths: "If that creature is legendary, its controller loses 3 life." — the target, now.
+  const not = /^(?:that creature|that permanent|it|the token) (?:isn't|is not) legendary$/.test(t) && b.it ? parseCondition('it is legendary', b) : null;
+  if (not) return { type: 'not', cond: not } as ConditionNode;
   if (/^(?:that creature|it) is legendary$/.test(t)) {
     const of = b.named['that creature'] ?? (b.it && b.it.ref !== 'self' ? b.it : null);
     if (of) return { type: 'is', of, filter: { supertypes: ['Legendary'] } };
@@ -334,7 +337,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   if (/^(?:it|that card|that permanent) entered (?:the battlefield )?under your control$/.test(t) && b.it && b.it.ref !== 'self') return { type: 'is', of: b.it, filter: { zone: 'battlefield', controller: 'you' } };
   // Valakut Exploration: "if there are cards exiled with this enchantment" (CR 607.2a).
   // Ugin's Labyrinth: "If a card is exiled with this land".
-  if (/^there (?:are|is) (?:one or more )?cards? exiled with ~$|^(?:a card is|one or more cards are) exiled with ~$/.test(t)) return { type: 'amount', amount: { kind: 'cards', zone: 'exile', who: 'each', filter: { exiledWithSource: true } }, op: 'ge', n: 1 };
+  if (/^there (?:are|is) (?:one or more )?cards? exiled with ~$|^(?:a card is|one or more cards are) exiled with ~$/.test(b.it?.ref === 'self' ? t.replace(/ it$/, ' ~') : t)) return { type: 'amount', amount: { kind: 'cards', zone: 'exile', who: 'each', filter: { exiledWithSource: true } }, op: 'ge', n: 1 };
   // Bonehoard Dracosaur: "If you exiled a land card this way", "If you exiled a nonland card this way".
   const youMoved = /^you (exiled|milled|sacrificed|destroyed) (?:a|an|one or more) (.+?) this way$/.exec(t);
   if (youMoved) {
@@ -864,6 +867,8 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   // CR 701.38: "if sickness gets more votes", "if psychosis gets more votes or the vote is tied"
   const votes = /^(.+?) gets more votes( or the vote is tied)?$/.exec(t);
   if (votes && b.votes.includes(votes[1]!)) return { type: 'votes', option: votes[1]!, ...(votes[2] ? { orTied: true } : {}) };
+  const rolled = dieCondition(t, b);
+  if (rolled) return rolled;
   // CR 706.2: "If the result is 4 or less" — the die rolled by this resolution.
   const result = /^the result is (\d+)(?: or (less|greater|more))?$/.exec(t);
   if (result) return { type: 'amount', amount: { kind: 'die_result' }, op: result[2] === 'less' ? 'le' : result[2] ? 'ge' : 'eq', n: Number(result[1]) } as ConditionNode;
@@ -1398,8 +1403,6 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
     const n = parseAmount(lastTurn[1]!);
     return typeof n === 'number' ? { type: 'spells_last_turn', perPlayerMin: n } : null;
   }
-  // Sigardian Paladin: "As long as you've put one or more +1/+1 counters on a creature this turn".
-  if (t === "you've put one or more +1/+1 counters on a creature this turn") return { type: 'this_turn', event: 'you_put_plus_counters' };
   // Fairgrounds Trumpeter: "if a +1/+1 counter was put on a permanent under your control this turn".
   if (t === 'a +1/+1 counter was put on a permanent under your control this turn') return { type: 'this_turn', event: 'plus_counters_on_yours' };
   // Charging Cinderhorn: "if no creatures attacked this turn" — no player attacked with any.
@@ -1420,8 +1423,8 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   const counters = /^it had no (\S+) counters on it$/.exec(t);
   if (counters && b.it) return { type: 'counters', of: b.it, counter: counters[1]!, max: 0 };
   // Blowfly Infestation: "Whenever a creature dies, if it had a -1/-1 counter on it" — as it last existed.
-  const hadOne = /^it had (?:an?|one or more) (\S+) counters? on it$/.exec(t);
-  if (hadOne && b.it) return { type: 'counters', of: b.it, counter: hadOne[1]!, min: 1 };
+  const hadOne = /^it had (?:an?|one or more|(two|three|four|five) or more) (\S+) counters? on it$/.exec(t);
+  if (hadOne && b.it) return { type: 'counters', of: b.it, counter: hadOne[2]!, min: hadOne[1] ? (parseAmount(hadOne[1]) as number) : 1 };
   // The Ozolith: "if it had counters on it" (as it last existed), "if ~ has counters on it".
   // Nikara, Lair Scavenger: "if it had one or more counters on it".
   // Leader's Talent: "if it had a counter on it".

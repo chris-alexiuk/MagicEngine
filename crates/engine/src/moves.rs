@@ -64,6 +64,9 @@ fn exile_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Atom)
         let position = Position::of(&e[k::position]);
         return Replacement::new(key, label, move |m: &Move| m.elsewhere(k::library, position, &[]));
     }
+    if e[k::to].is(k::hand) {
+        return Replacement::new(key, label, move |m: &Move| m.elsewhere(k::hand, Position::None, &[]));
+    }
     let you = source.controller;
     let mut also = Vec::new();
     for (counter, n) in &e[k::counters].node().fields {
@@ -173,8 +176,35 @@ fn move_rules(g: &Game, h: &Move) -> Vec<Replacement<Move>> {
             out.push(Replacement::new(me("own_shuffle"), says(g, o, own[k::text].a()), move |m: &Move| m.elsewhere(k::library, Position::None, std::slice::from_ref(&shuffle))));
         }
     }
+    // CR 903.9c.
+    if let Some(part) = commander_part(o).filter(|_| (h.to == k::hand || h.to == k::library) && h.from == k::battlefield) {
+        let name = name_of(g, g.o(part));
+        let to = h.to;
+        let may = May {
+            ask: format!("{name} would be put into its owner's {to}. Put it into the command zone instead?"),
+            no: format!("Let it go to its owner's {to}"),
+            by: Some(o.owner),
+        };
+        let there = Also::new(
+            k::command,
+            When::Late,
+            move |g, _, ev| if g.get(part).is_some_and(|p| p.zone == to) { move_object(g, part, k::command, ev, d()).map(|_| ()) } else { Ok(()) },
+        );
+        let key = f!("commander:{}:{}:{to}", o.id, o.zcc);
+        out.push(Replacement {
+            may: Some(may),
+            ..Replacement::new(key, "Put it into the command zone instead", move |m: &Move| m.elsewhere(m.to, m.position, std::slice::from_ref(&there)))
+        });
+    }
     // CR 903.9b, 614.5, 903.9a.
-    if o.commander && !o.token && (h.to == k::hand || h.to == k::library) && h.from != h.to && h.from != k::command && !g.players.get(o.owner).is_some_and(|p| p.lost) {
+    if o.merged.is_none()
+        && o.commander
+        && !o.token
+        && (h.to == k::hand || h.to == k::library)
+        && h.from != h.to
+        && h.from != k::command
+        && !g.players.get(o.owner).is_some_and(|p| p.lost)
+    {
         let name = name_as_seen(g, h);
         let may = May {
             ask: format!("{name} would be put into its owner's {0}. Put it into the command zone instead?", h.to),
@@ -318,7 +348,7 @@ fn settle_move(g: &Game, id: Oid, to: Atom, mut opts: MoveOptions) -> R<Option<S
     opts.position = mv.position;
     Ok(Some(SettledMove { from, opts, mv, hosts, meld }))
 }
-fn remove_from_current_zone(g: &mut Game, id: Oid) {
+pub fn remove_from_current_zone(g: &mut Game, id: Oid) {
     let o = g.o(id);
     let (zone, owner) = (o.zone, o.owner);
     if zone == k::stack {
@@ -387,6 +417,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
         face_down: o.face_down,
         chosen: o.chosen.clone(),
         cast: o.cast.clone(),
+        mutated: o.mutated,
     }
 }
 /// `Number(printed)` if it is a whole number.
@@ -429,8 +460,10 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     let clock = g.clock;
     let was = g.o(id).clone();
     let zcc = was.zcc + 1;
+    let was_merged = was.merged.clone();
+    let own = was_merged.as_ref().and_then(|m| m.parts.iter().find(|p| p.object == id));
     // CR 903.9a.
-    if was.commander && !was.token && (to == k::graveyard || to == k::exile) {
+    if own.map_or(was.commander && !was.token, |p| p.commander && !p.token) && (to == k::graveyard || to == k::exile) {
         g.commander_returns.push(ObjectRef::new(id, zcc));
     }
     // CR 400.7a.
@@ -528,7 +561,10 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     });
     if let Some(m) = meld {
         g.om(id).card = m.own;
-        release_meld_partner(g, id, m.partner, to, opts.position, controller_before, ev);
+        release_part(g, id, m.partner, to, opts.position, controller_before, ev);
+    }
+    if let Some(m) = was_merged {
+        come_apart(g, id, m, to, opts.position, controller_before, ev);
     }
     // CR 714.3a.
     if arrives {
@@ -542,7 +578,7 @@ fn arrive(g: &mut Game, id: Oid, face_before: i32, opts: &MoveOptions, hosts: Op
     let o = g.om(id);
     // CR 110.2.
     o.base_controller = Some(o.controller);
-    o.tapped |= opts.tapped;
+    o.tapped |= opts.tapped || o.cast.as_ref().is_some_and(|c| c.enter_tapped);
     let you = o.controller;
     // CR 122.6.
     for (counter, n) in &opts.counters {
@@ -598,7 +634,7 @@ fn arrive(g: &mut Game, id: Oid, face_before: i32, opts: &MoveOptions, hosts: Op
     }
     // CR 122.6.
     if g.o(id).counters.n(a!("+1/+1")) > 0 {
-        note_plus_counters(g, id, Some(you));
+        note_plus_counters(g, id);
     }
     on_enter_battlefield(g, id, ev, Which::All)?;
     if let Some(h) = hosts.filter(|_| g.o(id).zone == k::battlefield) {
@@ -645,7 +681,7 @@ fn hosts_for_entering_aura(g: &Game, o: &GameObject, controller: Pid, face_index
     Some(Hosts { hosts: pool.iter().filter_map(|id| g.get(*id)).filter(fits).map(|t| ObjectRef::new(t.id, t.zcc)).collect(), players: vec![] })
 }
 /// CR 712.21: the second card of a melded permanent goes where the first went.
-fn release_meld_partner(g: &mut Game, id: Oid, partner: Oid, to: Atom, position: Position, controller: Pid, ev: &mut Events) {
+pub fn release_part(g: &mut Game, id: Oid, partner: Oid, to: Atom, position: Position, controller: Pid, ev: &mut Events) {
     let Some(b) = g.get(partner).filter(|b| b.melded_into == Some(id) && to != k::stack && to != k::battlefield).cloned() else { return };
     g.clock += 1;
     let clock = g.clock;
@@ -954,7 +990,7 @@ fn rules_of_others(g: &Game, o: &GameObject) -> Vec<Replacement<Enter>> {
     let others = |tag: Atom| {
         statics_of(g, tag).iter().filter(move |(s, a)| {
             let e = a[k::effect].node();
-            s.zone == k::battlefield
+            (s.zone == k::battlefield || s.emblem)
                 && s.id != o.id
                 && !g.alongside.contains(&s.id)
                 && (tag != k::enter_untapped_others || s.controller == o.controller)
@@ -972,7 +1008,7 @@ fn rules_of_others(g: &Game, o: &GameObject) -> Vec<Replacement<Enter>> {
         let mut n = e[k::amount].n_or(1);
         if let Some(x) = e[k::amount].opt() {
             let counted = if e[k::notEntering].t() && x[k::kind].is(k::count) { x.with(k::filter, x[k::filter].node().with(k::notObject, o.id)) } else { x.clone() };
-            n = amount_of(&Cx::of(g, s), &counted.v()).max(0);
+            n = amount_of(&Cx { affected: Some(o), ..Cx::of(g, s) }, &counted.v()).max(0);
         }
         // CR 614.1c.
         let subtypes = e[k::asSubtypes].to_atoms();

@@ -1,3 +1,4 @@
+import { dieAmount, eachResult } from './dice.js';
 import type { Amount, AmountExpr, Color, EffectNode, ObjectFilter, Ref } from '@mtg/schema';
 import type { Binder } from './binder.js';
 import { parseFilter, parseObjectRef, parsePlayerRef } from './nouns.js';
@@ -136,6 +137,8 @@ export function movedThisWay(text: string, b: Binder): AmountExpr | null {
 export function parseForEach(text: string, b: Binder): AmountExpr | null {
   // Toil to Renown: "for each tapped artifact, creature, and land you control" — each permanent that's any of them, once.
   const t = text.trim().replace(/^((?:tapped |untapped )?(?:artifact|creature|enchantment|land|planeswalker)), (artifact|creature|enchantment|land|planeswalker),? and (artifact|creature|enchantment|land|planeswalker)(?= you control$)/, '$1, $2, or $3');
+  const result = eachResult(t);
+  if (result) return result;
   // Multani: "for each land you control and each land card in your graveyard" — the two counts added.
   const added = /^(.+?) and each (.+)$/.exec(t);
   if (added) {
@@ -395,6 +398,11 @@ export function parseCount(text: string, b: Binder): AmountExpr | null {
   // Dovescape: "where X is the spell's mana value" — the spell a cast trigger is about.
   // Realm Seekers: "the total number of cards in all players' hands" — the same as "the number of".
   const t = (b.named['that spell'] ? text.trim().replace(/^the spell's /, "that spell's ") : text.trim()).replace(/^the total number of (?=(?:[a-z]+ (?:and|or) [a-z]+ |[a-z]+ )?cards )/, 'the number of ');
+  // CR 702.140d.
+  if (/^the number of times (?:~|this creature|it) has mutated$/.test(t)) return { kind: 'mutations', of: { ref: 'self' } };
+  // Felisa: "the number of counters it had on it" — as it last existed (CR 603.10a).
+  const hadOnIt = /^the number of (?:(\S+) )?counters (?:it had|that were) on it$/.exec(t);
+  if (hadOnIt && b.it) return { kind: 'counters', of: b.it, ...(hadOnIt[1] ? { counter: hadOnIt[1] } : {}) } as AmountExpr;
   // CR 702.179a: The Speed Demon: "where X is your speed".
   if (t === 'your speed') return { kind: 'speed' };
   // Cryptborn Horror: "the total life lost by your opponents this turn".
@@ -730,6 +738,8 @@ export function parseCount(text: string, b: Binder): AmountExpr | null {
   }
   // CR 706.2: "equal to the result", "where X is the result"
   if (t === 'the result') return { kind: 'die_result' };
+  const die = dieAmount(t);
+  if (die) return die;
   // Windfall: "the greatest number of cards a player discarded this way"; "the number of cards discarded this way"
   if (t === 'the greatest number of cards a player discarded this way') return { kind: 'discarded_this_way', max: true };
   if (t === 'the number of cards discarded this way') return { kind: 'discarded_this_way' };

@@ -870,8 +870,12 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
     let mut created = Vec::new();
     // CR 508.4.
     let at = if e.has(k::attackingPlayer) { a.players(&e[k::attackingPlayer]).first().map(|p| AttackTarget::Player { player: *p }) } else { None };
-    let attacking = e[k::attacking].t().then_some(Attacking { with: a.source, at });
-    for copy in &copies {
+    let mut attacking = vec![e[k::attacking].t().then_some(Attacking { with: a.source, at })];
+    // "For each opponent, create a tapped token that's a copy of … attacking that opponent."
+    if e[k::attackingEach].t() {
+        attacking = a.yours_alive().into_iter().map(|p| Some(Attacking { with: a.source, at: Some(AttackTarget::Player { player: p }) })).collect();
+    }
+    for (copy, attacking) in copies.iter().flat_map(|c| attacking.iter().map(move |at| (c, *at))) {
         for p in &players {
             let mut opts = TokenOptions { tapped: e[k::tapped].t(), attach_to, attacking, ..d() };
             let event = Some(adds.at(*p));
@@ -1482,12 +1486,13 @@ pub fn become_copy(a: &mut Act, e: &Node) -> R<Done> {
         }
     }
     let to = with_exceptions(a.g, of, Some(&except));
+    // CR 611.2b.
+    if never_starts(e, a.controller, a.src(), a.source_zcc) {
+        return Ok(Done::Yes);
+    }
+    let how = e.has(k::until).then(|| ContinuousEffect { source: a.me(), controller: a.controller, ..lasting(e, a.g, a.controller, a.src(), k::eot) });
     for id in a.here(&e[k::what]) {
-        let o = a.g.om(id);
-        if e[k::until].is(k::eot) {
-            o.copy_revert.push(o.copy_of);
-        }
-        o.copy_of = Some(to);
+        become_copy_of(a.g, id, to, how.clone());
     }
     Ok(Done::Yes)
 }
@@ -1864,7 +1869,7 @@ pub fn keep_choose(a: &mut Act, e: &Node) -> R<Done> {
         destroy_together(a.g, &those, a.ev, false, &[])?;
         return Ok(Done::Yes);
     }
-    for (counter, n) in fx_cards::counters_of(&e[k::keptCounters]) {
+    for (counter, n) in fx_cards::counters_of(a, &e[k::keptCounters]) {
         for p in &players {
             for id in kept[*p].clone() {
                 if a.on_board(id) {

@@ -12,7 +12,7 @@ const CARDS = [
   card('Imposter Mech', 'Artifact — Vehicle', "You may have this Vehicle enter as a copy of a creature an opponent controls, except it's a Vehicle artifact with crew 3 and it loses all other card types.\nCrew 3", { mana_cost: '{1}{U}', power: '3', toughness: '1' }),
   card('Auton Soldier', 'Artifact Creature — Shapeshifter', "You may have this creature enter as a copy of any creature on the battlefield, except it isn't legendary, is an artifact in addition to its other types, and has myriad.", { mana_cost: '{3}{U}', cmc: 4, power: '0', toughness: '0' }),
   card('Evil Twin', 'Creature — Shapeshifter', 'You may have this creature enter as a copy of any creature on the battlefield, except it has "{U}{B}, {T}: Destroy target creature with the same name as this creature."', { mana_cost: '{2}{U}{B}', cmc: 4, power: '0', toughness: '0' }),
-  card('Wall of Stolen Identity', 'Creature — Shapeshifter Wall', "You may have this creature enter as a copy of any creature on the battlefield, except it's a Wall in addition to its other types and has defender. When you do, tap the copied creature and it doesn't untap during its controller's untap step for as long as you control this creature.", { mana_cost: '{2}{U}{U}', cmc: 4, power: '0', toughness: '0' }),
+  card('Juggling Wall', 'Creature — Shapeshifter Wall', "You may have this creature enter as a copy of any creature on the battlefield, except it's a Wall in addition to its other types and has defender. When you do, juggle the copied creature.", { mana_cost: '{2}{U}{U}', cmc: 4, power: '0', toughness: '0' }),
   card('Vizier of Many Faces', 'Creature — Human Cleric', "You may have this creature enter as a copy of any creature on the battlefield, except if this creature was embalmed, the token has no mana cost, it's white, and it's a Zombie in addition to its other types.\nEmbalm {3}{U}{U} ({3}{U}{U}, Exile this card from your graveyard: Create a token that's a copy of it. Activate only as a sorcery.)", { mana_cost: '{2}{U}{U}', cmc: 4, power: '0', toughness: '0' }),
   card('Bear', 'Creature — Bear', '', { mana_cost: '{1}{G}', power: '2', toughness: '2' }),
   card('Ogre', 'Creature — Ogre', '', { mana_cost: '{2}{R}', cmc: 3, power: '3', toughness: '3' }),
@@ -153,14 +153,14 @@ describe('a clone with an exception the engine can’t run', () => {
     expect(faceOf(g, g.objects[bear]!).unparsed).toEqual([]);
   });
 
-  it('Wall of Stolen Identity: the parts that can be read are applied (a Wall with defender); the rest is a line by hand', () => {
+  it('Juggling Wall: the parts that can be read are applied (a Wall with defender); the rest is a line by hand', () => {
     let g = toStep(start({ extra: CARDS }), 'main1', 'alice');
     const ogre = give(g, 'bob', 'Ogre', 'battlefield');
-    const r = enterAs(g, 'Wall of Stolen Identity', ogre);
+    const r = enterAs(g, 'Juggling Wall', ogre);
     g = r.g;
     const wall = g.objects[r.id]!;
     expect([nameOf(g, wall), chars(g, wall).power, chars(g, wall).subtypes, hasKeyword(g, wall, 'defender')]).toEqual(['Ogre', 3, ['Ogre', 'Wall'], true]);
-    expect(faceOf(g, wall).unparsed).toEqual(["When you do, tap the copied creature and it doesn't untap during its controller's untap step for as long as you control this creature."]);
+    expect(faceOf(g, wall).unparsed).toEqual(["When you do, juggle the copied creature."]);
   });
 
   it('Vizier of Many Faces, cast: a plain copy — nothing of "if this creature was embalmed, …" is applied', () => {

@@ -60,10 +60,10 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // (A power compared with this creature's own stays powerBelowSource, below.)
   // Buster Sword: "with mana value less than or equal to that damage" — how much the trigger event was.
   // Birthing Pod: "a creature card with mana value equal to 1 plus the sacrificed creature's mana value" (CR 608.2h).
-  [/ with (mana value|power|toughness) (less than or equal to|less than|greater than or equal to|greater than|equal to) (the number of .+|(?:~|this creature)'s (?:power|toughness)|the amount of mana spent to cast (?:~|this creature)|that damage|\w+ plus the sacrificed (?:creature|artifact|permanent)'s mana value|your devotion to \w+(?: and \w+)?)$/, (f, m, b) => {
+  [/ with (mana value|power|toughness) (less than or equal to|less than|greater than or equal to|greater than|equal to) (the number of .+|(?:~|this creature)'s (?:power|toughness)|the amount of mana spent to cast (?:~|this creature)|that damage|\w+ plus the sacrificed (?:creature|artifact|permanent)'s mana value|your devotion to \w+(?: and \w+)?|(?:that|the|the other) result)$/, (f, m, b) => {
     const key = m[1] === 'mana value' ? 'manaValue' : (m[1] as 'power' | 'toughness');
     // Grim Servant: "with mana value less than or equal to your devotion to black".
-    if (key !== 'manaValue' && !/^the number of /.test(m[3]!)) return false;
+    if (key !== 'manaValue' && !/^the number of | result$/.test(m[3]!)) return false;
     if (/ plus the sacrificed /.test(m[3]!) && m[2] !== 'equal to') return false;
     // "… in your library" is the card's zone: peeled first.
     // Ensnaring Bridge: "with power greater than the number of cards in your hand" — a count, not the card's zone.
@@ -392,6 +392,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   [/ with (?:an )?(even|odd) mana values?$/, (f, m) => !f.manaValueParity && ((f.manaValueParity = m[1] as 'even' | 'odd'), true)],
   // Brought Back: "permanent cards in your graveyard that were put there from the battlefield this turn"; Captain
   // N'ghathrod: "… that was put there from their library this turn".
+  // Abyssal Harvester: "a graveyard that was put there this turn"
+  [/ that (?:was|were) put there this turn$/, (f) => !f.putThereThisTurn && ((f.putThereThisTurn = 'anywhere'), true)],
   [/ that (?:was|were) put there from (the battlefield|their library|your library|anywhere) this turn$/, (f, m) => !f.putThereThisTurn && ((f.putThereThisTurn = m[1] === 'the battlefield' ? 'battlefield' : m[1] === 'anywhere' ? 'anywhere' : 'library'), true)],
   // Chord of Calling, Green Sun's Zenith: "a creature card with mana value X or less"
   [/ with mana value X or less$/, (f) => compare(f, 'mana value', 'X', 'le')],
@@ -1226,6 +1228,8 @@ export function parsePlayerRef(text: string, b: Binder): Ref | null {
   }
   // Heartwood Storyteller: "Whenever a player casts a noncreature spell, each of that player's opponents may draw a card."
   const thatPlayer = b.named['that player'] ?? (b.player?.ref === 'trigger_player' ? b.player : null);
+  // Bounty Board: "each of its controller's opponents draws a card".
+  if (t === "each of its controller's opponents" && b.it) return { ref: 'players', who: 'opponents', opponentsOf: { ref: 'controller_of', of: b.it } };
   if ((t === "each of that player's opponents" || t === "that player's opponents") && thatPlayer) return { ref: 'players', who: 'opponents', opponentsOf: thatPlayer };
   // Kediss: "… deals combat damage to an opponent, it deals that much damage to each other opponent."
   if (t === 'each other opponent' && b.player?.ref === 'trigger_player') return { ref: 'players', who: 'opponents', except: b.player };

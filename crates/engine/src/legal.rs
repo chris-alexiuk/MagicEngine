@@ -367,7 +367,7 @@ impl<'a> Lister<'a> {
         if !way.need_flash_target && !face.abilities.iter().any(counts) && !target_cost_modifiers_in_play(g) {
             return vec![];
         }
-        let aura = if is_permanent_card(face) { aura_target_spec(face) } else { None };
+        let aura = if is_permanent_card(face) { way.permanent_target() } else { None };
         let specs = match aura {
             Some(s) => vec![s],
             None => match flatten(&spell_programs(face).unwrap_or_default(), way.modes.as_deref(), Some(&|c| way.holds(g, c)), way.all_modes) {
@@ -440,7 +440,7 @@ impl<'a> Lister<'a> {
         let face = &way.cast_face;
         let aim = Aim::new(g, self.player, g.get(way.id)).at_x(x);
         if is_permanent_card(face) {
-            return match aura_target_spec(face) {
+            return match way.permanent_target() {
                 None => vec![d()],
                 Some(aura) => default_targets(&aim, &[aura]).map(|t| Chosen_ { targets: Some(t), modes: None }).into_iter().collect(),
             };

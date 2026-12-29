@@ -148,3 +148,31 @@ pub fn copy_ability(g: &mut Game, entry: &StackEntry, controller: Pid, ev: &mut 
     ev.push(EvCopied { object: Oid::from(id), of: entry.id.unwrap_or_default().into(), controller });
     id
 }
+
+/// CR 707.2, 611.2a: it becomes a copy of this, for good or for as long as the effect lasts.
+pub fn become_copy_of(g: &mut Game, id: Oid, to: CardFace, how: Option<ContinuousEffect>) {
+    let ends = g.o(id).copy_base.is_some();
+    match how.or_else(|| ends.then(|| ContinuousEffect { until: k::game, controller: g.o(id).controller, source: ObjectRef::new(id, g.o(id).zcc), ..d() })) {
+        Some(e) => {
+            let o = g.om(id);
+            o.copy_base.get_or_insert(o.copy_of);
+            o.copy_of = Some(to);
+            let objects = vec![ObjectRef::new(id, g.o(id).zcc)];
+            add_effect(g, ContinuousEffect { objects, copy: Some(to), ..e });
+        }
+        None => g.om(id).copy_of = Some(to),
+    }
+}
+/// The copies whose effects have ended are what they were before, or what a later effect still makes them.
+pub fn apply_copies(g: &mut Game) {
+    let those: Vec<Oid> = g.zones.battlefield.iter().chain(&g.phased_out).copied().filter(|id| g.o(*id).copy_base.is_some()).collect();
+    for id in those {
+        let me = ObjectRef::new(id, g.o(id).zcc);
+        let now = g.effects.iter().filter(|e| e.objects.contains(&me)).filter_map(|e| Some((e.timestamp, e.copy?))).max_by_key(|x| x.0).map(|x| x.1);
+        let o = g.om(id);
+        match now {
+            Some(to) => o.copy_of = Some(to),
+            None => o.copy_of = o.copy_base.take().flatten(),
+        }
+    }
+}

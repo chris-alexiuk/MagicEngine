@@ -82,6 +82,11 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
             g.as_enters.remove(0);
             continue;
         };
+        // "If you attacked this turn, you may have this creature enter as a copy …"
+        if !static_condition_holds(g, node, o) {
+            g.as_enters.remove(0);
+            continue;
+        }
         let you = o.controller;
         let name = name_of(g, o);
         let choice = node[k::choice].a();
@@ -439,12 +444,12 @@ fn enter_as_copy(g: &mut Game, id: Oid, of: Oid, node: &Node, ev: &mut Events) -
     }
     let base = copiable(original);
     let copy = with_exceptions(g, base, settled.as_ref());
-    let o = g.om(id);
-    o.copy_of = Some(copy);
-    o.tapped |= node[k::copyTapped].t();
     if node[k::copyUntil].is(k::eot) {
-        o.copy_revert.push(None);
+        become_copy_of(g, id, copy, Some(ContinuousEffect { until: k::eot, controller: g.o(id).controller, source: ObjectRef::new(id, g.o(id).zcc), ..d() }));
+    } else {
+        become_copy_of(g, id, copy, None);
     }
+    g.om(id).tapped |= node[k::copyTapped].t();
     ev.push(EvBecameCopy { object: id, of });
     // CR 306.5b.
     let face = face_of(g, g.o(id));
@@ -465,6 +470,14 @@ fn enter_as_copy(g: &mut Game, id: Oid, of: Oid, node: &Node, ev: &mut Events) -
         }
         let n = if w[k::amount].is(k::X) { o.x.or0() } else { w[k::amount].n() };
         put_counters(g, id, you, w[k::counter].a(), n, None);
+    }
+    // CR 603.12: "When you do, exile that card.", "… tap the copied creature".
+    if let Some(then) = node[k::copyThen].opt() {
+        let (controller, zcc) = (g.o(id).controller, g.o(id).zcc);
+        let source_name = name_of(g, g.o(id));
+        let mut t = PendingTrigger { controller, source: ObjectRef::new(id, zcc), source_name, ability: then.clone(), ..d() };
+        t.info.object = Some(ObjectRef::new(of, g.o(of).zcc));
+        g.trigger(t);
     }
     Ok(())
 }

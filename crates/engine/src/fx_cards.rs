@@ -466,8 +466,8 @@ pub fn shuffle_owners(a: &mut Act, owners: Vec<Pid>) {
         a.shuffle(p);
     }
 }
-pub fn counters_of(v: &Val) -> Vec<(Atom, i32)> {
-    v.fields().iter().map(|(c, n)| (*c, n.n())).collect()
+pub fn counters_of(a: &Act, v: &Val) -> Vec<(Atom, i32)> {
+    v.fields().iter().map(|(c, n)| (*c, a.amount(n))).filter(|x| x.1 > 0).collect()
 }
 pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
     let to = e[k::to].a();
@@ -477,7 +477,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
     if to == k::library && position == k::choice {
         return move_by_choice(a, e);
     }
-    let what = a.objects(&e[k::what]);
+    let what = found_after(a, e[k::what].node());
     // CR 701.24a.
     if to == k::library && position == k::shuffle {
         let mut owners = Vec::new();
@@ -532,7 +532,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
     // CR 608.2c.
     let mut plan: Vec<PlannedMove> = Vec::new();
     let attach_to = if e.has(k::attachTo) { a.objects(&e[k::attachTo]).first().copied().filter(|id| a.on_board(*id)) } else { None };
-    let counters = counters_of(&e[k::counters]);
+    let counters = counters_of(a, &e[k::counters]);
     let until = e[k::until].a();
     for id in what {
         let o = a.g.o(id);
@@ -1888,7 +1888,7 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
         if e[k::landsTo].is(k::battlefield) && has_type(a.g, a.g.o(id), k::Land) {
             a.onto_board(id, MoveOptions { controller: Some(player), tapped: e[k::landsTapped].t(), ..d() })?;
         } else if to == k::battlefield {
-            a.onto_board(id, MoveOptions { controller: Some(player), tapped: e[k::tapped].t(), counters: counters_of(&e[k::counters]), ..d() })?;
+            a.onto_board(id, MoveOptions { controller: Some(player), tapped: e[k::tapped].t(), counters: counters_of(a, &e[k::counters]), ..d() })?;
         } else {
             a.move_to(id, to)?;
         }
@@ -2171,7 +2171,7 @@ pub fn return_chosen(a: &mut Act, e: &Node) -> R<Done> {
         if matches!(to, k::hand | k::exile) {
             a.move_to(*id, to)?;
         } else {
-            a.onto_board(*id, MoveOptions { controller: Some(you), tapped: e[k::tapped].t(), counters: counters_of(&e[k::counters]), ..d() })?;
+            a.onto_board(*id, MoveOptions { controller: Some(you), tapped: e[k::tapped].t(), counters: counters_of(a, &e[k::counters]), ..d() })?;
         }
     }
     let moved = a.refs(&chosen);

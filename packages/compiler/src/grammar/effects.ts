@@ -3209,6 +3209,15 @@ function asPrinted(s: string, printed: string | undefined): string | null {
  * [condition]".
  */
 function parseSentence(s: string, b: Binder): EffectNode[] | null {
+  const read = parseSentenceOrModified(s, b);
+  // Ghostway: "Exile each creature you control. Return those cards …" — the cards they became (CR 400.7), not the creatures you
+  // control by then.
+  const it = b.it?.ref === 'all' ? JSON.stringify(b.it) : null;
+  if (it && read?.some((e) => e.type === 'move' && e.to === 'exile' && JSON.stringify(e.what) === it)) b.it = { ref: 'moved_onto' };
+  return read;
+}
+
+function parseSentenceOrModified(s: string, b: Binder): EffectNode[] | null {
   if (!modifiers) return parseSentenceAsWritten(s, b);
   const before = b.clone();
   const read = parseSentenceAsWritten(s, b);
@@ -6541,7 +6550,7 @@ const VERBS: Record<string, VerbHandler> = {
     }
     // Ojer Taq: "return it to the battlefield tapped and transformed under its owner's control"
     // Alesha, Who Smiles at Death: "… to the battlefield tapped and attacking" (CR 508.4).
-    const field = /^(.+?) to the battlefield( tapped)?(?: and)?( attacking)?(?: and)?( transformed)?( under (?:your|its owner's|his owner's|her owner's|their owners'|their owner's) control)?(?: with (a|an|one|two|three) (?:additional )?(\S+) counters?(?: and (a|an|one|two|three) (\S+) counters?)?(?: on (?:it|him|her))?)?$/.exec(args);
+    const field = /^(.+?) to the battlefield( tapped)?(?: and)?( attacking)?(?: and)?( transformed)?( under (?:your|its owner's|his owner's|her owner's|their owners'|their owner's) control)?(?: with (a|an|one|two|three|four|five|six) (?:additional )?(\S+) counters?(?: and (a|an|one|two|three) (\S+) counters?)?(?: on (?:it|him|her))?)?$/.exec(args);
     // (Attacking only as "tapped and attacking", and not with "transformed" too.)
     if (field && (!field[3] || (field[2] && !field[4]))) {
       const what = parseObjectRef(field[1]!, b);
@@ -7505,7 +7514,7 @@ function parseBecomes(c: string, b: Binder): EffectNode[] | null {
 }
 
 /** After "create …": "it", "the token", "those tokens" mean what was just created. */
-function createdTokens(b: Binder): void {
+export function createdTokens(b: Binder): void {
   b.it = { ref: 'created' };
   for (const n of ['the token', 'that token', 'the tokens', 'those tokens', 'the copy', 'the token copy']) b.named[n] = { ref: 'created' };
 }

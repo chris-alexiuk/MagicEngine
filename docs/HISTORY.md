@@ -254,6 +254,7 @@ Repo: https://github.com/chris-alexiuk/MagicEngine (private). Full design: docs/
    - Slice 290: optional reveal and behold costs (Silumgar's Scorn, Draconic Roar, the Exhales, ~9 cards).
    - Slice 291: two kicker costs (CR 702.33c: the Invasion Battlemages, Cetavolver, Vodalian Mindsinger, Stronghold Arena).
    - Dec 29: the long tail, a sentence at a time (grammar/sets.ts, odd.ts, other-words.ts): 669 cards; mana by its maker, Paradigm, additional steps, champion, demonstrate, keyword costs that are something done; damage prevented, moved, multiplied or replaced as each card says it (grammar/damage.ts), a different number for each player, piles and villainous choices; something else instead of a draw (grammar/draws.ts, crates/engine/src/draws.rs), static abilities given to other permanents, offers any player may take, and sentences that go on about what came before (grammar/follow-on.ts, this-way.ts).
+   - Dec 29, by clusters: 287 more cards. Cards played from anywhere by one permission (`play_pass`, grammar/passes.ts), copies (copying.ts), dice with their natural results (dice.ts), counters that are counted or put on by someone (counters.ts), "is also a …" for permanents and cards elsewhere (becomes.ts), what happens instead of dying, limits on activating read part by part, and mutate: merged permanents and how they come apart (crates/engine/src/merge.rs, CR 730).
    - Next (in progress): the highest-ranked cards that aren't full yet.
 
 ## Demo

@@ -83,6 +83,13 @@ function happening(clause: string, b: Binder): Asked | null {
 export function happenedCondition(text: string, b: Binder): ConditionNode | null {
   const turn = /^(.+) (this|last) turn$/.exec(text.trim());
   if (!turn) return null;
+  // Lasting Tarfire: "you put a counter on a creature this turn"; Wakka: "a counter was put on Wakka this turn".
+  const put = /^(you)(?:'ve| have)? put (?:an?|one or more) (?:(\S+) )?counters? on (.+)$/.exec(turn[1]!) ?? /^()(?:an?|one or more) (?:(\S+) )?counters? (?:was|were) put on (.+)$/.exec(turn[1]!);
+  if (put) {
+    const self = put[3] === '~';
+    const asked = self ? { what: 'counters_put' as const, ...(put[1] ? { filter: { controller: 'you' as const } } : {}), on: { ref: 'self' } as Ref } : about('counters_put', put[3]!.replace(/^(?:an?|another) /, ''), b, { ...(put[1] ? { controller: 'you' as const } : {}), cards: 'never' });
+    return asked && !/^another /.test(put[3]!) ? ({ type: 'happened', ...asked, ...(put[2] ? { counter: put[2] } : {}), min: 1, ...(turn[2] === 'last' ? { lastTurn: true } : {}) } as ConditionNode) : null;
+  }
   // "you've sacrificed a Food" is "a Food you've sacrificed"; "you created a token", "a token you created".
   const did = /^(you(?:'ve| have)?) (sacrificed|created) (.+)$/.exec(turn[1]!);
   const said = did ? `${did[3]} ${did[1]} ${did[2]}` : turn[1]!;

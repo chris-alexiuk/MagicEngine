@@ -2,6 +2,11 @@ import type { AbilityNode, ConditionNode, EffectNode, ObjectFilter } from '@mtg/
 import type { GrammarEnv } from './binder.js';
 import { damageLine } from './damage.js';
 import { drawLine } from './draws.js';
+import { passLine } from './passes.js';
+import { copyLine } from './copying.js';
+import { diceLine } from './dice.js';
+import { elsewhereLine } from './becomes.js';
+import { countersLine, thatManyLine } from './counters.js';
 
 /**
  * Lines that say what other lines say, in other words: each is rewritten as one or more lines the grammar knows, or, where no
@@ -31,6 +36,18 @@ const cap = (s: string): string => s.replace(/^[a-z]/, (c) => c.toUpperCase());
 export const OTHER_WORDS: OtherWords[] = [
   // Damage that would be dealt, and what happens instead (damage.ts).
   [/^(?!\{|\d|[^"]*: ).*\bdamage\b.*$/s, (m, _name, env) => env && damageLine(m[0]!, env)],
+  [/^If you would roll one or more dice, instead roll that many dice plus one and ignore the lowest roll\.$/, () => diceLine()],
+  // Permanents that enter with more counters (counters.ts).
+  [/^[^"]+ enters? with (?:an|two|three) additional \S+ counters? on (?:it|them).*\.$/s, (m, _name, env) => env && countersLine(m[0]!, env)],
+  [/^(?:At|When|Whenever) [^"]+, if [^"]+ that (?:many|much|number of) [^"]+$/, (m) => thatManyLine(m[0]!)],
+  // Mazemind Tome: "When there are four or more page counters on this artifact, exile it."
+  [/^When there are (\w+ or more|no) (\S+) counters on ~, (.+)$/s, (m) => [`When ~ has ${m[1]} ${m[2]} counters on it, ${m[3]}`]],
+  // What cards and spells are, too, off the battlefield (becomes.ts).
+  [/^.+ that aren't on the battlefield\b.*$/s, (m, _name, env) => elsewhereLine(m[0]!, env)],
+  // Entering as a copy (copying.ts).
+  [/^(?:If [^,"]+, )?[Yy]ou may have ~ enter.* as a copy of .+$/s, (m, _name, env) => env && copyLine(m[0]!, env)],
+  // Leave to play cards from elsewhere (passes.ts).
+  [/^(?:[^".:{]*, )?[Yy]ou may (?:play|cast) .+$/s, (m, _name, env) => env && passLine(m[0]!, env)],
   // A draw, and what happens instead (draws.ts).
   [/^(?:As long as [^,"]+, i|I)f (?:you|an opponent|a player) would draw a card.*$/s, (m, _name, env) => env && drawLine(m[0]!, env)],
   // Alexios: "… can't be sacrificed, and can't attack its owner."; Xantcha: "can't attack its owner or planeswalkers its owner controls."
@@ -155,8 +172,22 @@ export const OTHER_WORDS: OtherWords[] = [
 
 /** The same for a text of effects: what it's rewritten as, tried when nothing reads it as it is. */
 export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) => string)])[] = [
+  // Fang, Roku's Companion: "When Fang dies, if he wasn't a Spirit, …"
+  [/, if (?:he|she) wasn't an? ([A-Z][a-z]+), /g, ", if it wasn't a $1, "],
+  // Incremental Growth: "Put a +1/+1 counter on target creature, two +1/+1 counters on another target creature, and three +1/+1 counters on a
+  // third target creature."
+  [/\bPut an? (\S+) counter on (target creature), (two) \1 counters on another \2, and (three) \1 counters on a third \2\./g, 'Put a $1 counter on $2. Put $3 $1 counters on another $2. Put $4 $1 counters on another $2.'],
+  [/\b(deals \d+ damage to target creature, \d+ damage to another target creature, and \d+ damage to) a third target creature\./g, '$1 another target creature.'],
+  // Stalwart Successor: the same as "for the first time each turn".
+  [/(?<=[Ww]henever one or more counters are put on [^,"]+), if it's the first time counters have been put on that creature this turn, /g, ' for the first time each turn, '],
+  // Combine Guildmage: "This turn, each creature you control enters with an additional +1/+1 counter on it."
+  [/\bThis turn, (?=each .+? enters with )/g, 'Until end of turn, '],
   // Canopy Gargantuan: "put a number of +1/+1 counters on each other creature you control equal to that creature's toughness."
   [/\b([Pp])ut a number of (\S+ counters) on each (other creature you control|creature you control) equal to that creature's (power|toughness)\./g, (_m, p, what, who, stat) => `${p === 'P' ? 'F' : 'f'}or each ${who}, put a number of ${what} on it equal to its ${stat}.`],
+  // Mr. House: "create a … token. If you rolled 6 or higher, instead create that token and a Treasure token."
+  [/\. If ([^,.]+), instead create that token and (an? [^.]+? tokens?)\./g, (_m, when, more) => `. If ${when}, create ${more}.`],
+  // Flamehold Grappler: "copy the next spell you cast this turn when you cast it. You may choose new targets for the copy."
+  [/\b([Cc])opy the next ((?:[a-z]+ (?:or [a-z]+ )?)?spell(?: with [^.]+?)?) you cast this turn when you cast it\./g, (_m, c, what) => `${c === 'C' ? 'W' : 'w'}hen you next cast ${/^[aeiou]/.test(what!) ? 'an' : 'a'} ${what} this turn, copy it.`],
   // Scrying Sheets: "Look at the top card of your library. If that card is snow, …"
   [/\bIf that card is snow, /g, "If it's a snow card, "],
   // Besmirch

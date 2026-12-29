@@ -802,6 +802,16 @@ export const ODD: Reader[] = [
       return [{ type: 'standing_rule', until: 'eot', text: cap(m[0]!), abilities: own ? [rule, instead] : [rule] }];
     },
   ],
+  // Cosmic Intervention: "If a permanent you control would be put into a graveyard from the battlefield this turn, exile it instead. Return
+  // it to the battlefield under its owner's control at the beginning of the next end step."
+  [
+    /^(If [^.]+? would (?:die|be put into a graveyard from the battlefield)) this turn, (exile it instead\. Return it to the battlefield [^.]+ at the beginning of the next end step\.)$/,
+    (m, b) => {
+      const read = b.env.parseAbilities?.(`${m[1]}, ${m[2]}`, b.env.cardName, 'Enchantment');
+      if (!read || read.unparsed.length || read.keywords.length || read.abilities.length !== 1) return null;
+      return [{ type: 'standing_rule', until: 'eot', text: m[0]!, abilities: read.abilities }];
+    },
+  ],
   // Gwenom: "until end of turn, you may look at the top card of your library any time and you may play cards from the top of your library.
   // If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost."
   [
@@ -934,7 +944,7 @@ export const ODD: Reader[] = [
   ],
   // "put those counters on target permanent you control." after "if it had counters on it".
   [
-    /^Put (?:those counters|its counters) on (target [^.]+|~)\.$/,
+    /^Put (?:those counters|its counters) on ((?:up to one )?target [^.]+|~)\.$/,
     (m, b) => {
       const to = object(m[1]!, b);
       return to && b.it?.ref !== 'self' ? [{ type: 'put_lki_counters', to: to.ref }] : null;

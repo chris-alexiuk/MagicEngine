@@ -114,6 +114,7 @@ move
 move_chosen
 move_counters
 must_block
+mutate
 myriad
 name_and_dig
 name_sticker

@@ -241,8 +241,8 @@ export interface GameObject {
   last?: Characteristics;
   /** CR 707.2: the card (and face) whose copiable values this permanent has, if it's a copy. */
   copyOf?: { card: string; face: number };
-  /** CR 611.2a: what it was a copy of before an "until end of turn" copy effect (restored at cleanup). */
-  copyRevert?: ({ card: string; face: number } | null)[];
+  /** CR 611.2a: what it is a copy of apart from the copy effects that end, while there are any. */
+  copyBase?: { card: string; face: number } | null;
   /** CR 303.4: the player an Aura with "enchant player" is attached to. */
   attachedToPlayer?: PlayerId;
   /** CR 701.19a: regeneration shields until end of turn. */
@@ -336,6 +336,12 @@ export interface GameObject {
    */
   melded?: { own: string; partner: ObjectId };
   meldedInto?: ObjectId;
+  /** CR 730.2: a merged permanent's components, topmost first — itself among them; the others are off every zone list, as a melded one's partner is. */
+  merged?: { parts: { object: ObjectId; is: { card: string; face: number }; token?: true; commander?: true }[] };
+  /** How often it has mutated (CR 702.140d). */
+  mutated?: number;
+  /** CR 730.3c: what else the merged permanent it was became as it left the battlefield. */
+  leftWith?: { id: ObjectId; zcc: number }[];
 }
 
 /** A reference that goes stale when the object changes zones. */
@@ -1070,6 +1076,8 @@ export type GameEvent =
   | { type: 'coin_flip'; player: PlayerId; won: boolean }
   /** CR 701.43: a creature was exerted as it attacked. */
   | { type: 'exerted'; object: ObjectId; player: PlayerId }
+  /** CR 702.140d: a mutating creature spell merged with this creature. */
+  | { type: 'mutated'; object: ObjectId; player: PlayerId }
   /** CR 701.30: a player clashed (and whether they won). */
   | { type: 'clashed'; player: PlayerId; won: boolean }
   | { type: 'goaded'; object: ObjectId; by: PlayerId }
@@ -1136,7 +1144,7 @@ export type GameEvent =
   /** CR 701.38: a player voted. */
   | { type: 'voted'; player: PlayerId; choice: string; object?: ObjectId }
   /** CR 706: a player rolled a die (its result after modifiers). */
-  | { type: 'die_rolled'; player: PlayerId; sides: number; result: number }
+  | { type: 'die_rolled'; player: PlayerId; sides: number; result: number; /** Before anything was added (CR 706.2). */ natural: number }
   /** CR 701.59: a player collected evidence. */
   | { type: 'evidence_collected'; player: PlayerId }
   /** CR 709.5h–i: a Room half was unlocked (`full`: now both are). */
@@ -1370,8 +1378,6 @@ export interface TurnLog {
   firstCounters?: Record<string, GameEvent>;
   /** Fairgrounds Trumpeter: controllers of permanents +1/+1 counters were put on this turn. */
   plusCountersOn?: PlayerId[];
-  /** Sigardian Paladin: players who put +1/+1 counters on a creature this turn. */
-  plusCountersBy?: PlayerId[];
   /** Lurrus: the "once during each of your turns" graveyard permissions used this turn (source id:zcc). */
   graveyardCasts?: string[];
   /** Darksteel Monolith: the once-each-turn free-cast permissions used this turn (source id:zcc). */

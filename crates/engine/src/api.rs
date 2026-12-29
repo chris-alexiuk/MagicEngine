@@ -207,7 +207,7 @@ fn history(g: &Game, what: Atom, o: &Val) -> Answer {
     };
     match what.s() {
         "happened" => gone(happened(g, o[a!("kind")].a(), last, &[])),
-        "count" => out(&count_happened(g, o[a!("asked")].node(), player, &[])),
+        "count" => out(&count_happened(g, o[a!("asked")].node(), player, None, &[])),
         "put_into_graveyard" => gone(put_into_graveyard(g, last)),
         "descended" => out(&descended(g, player, last)),
         "tokens_created" => out(&tokens_created(g, player, last)),

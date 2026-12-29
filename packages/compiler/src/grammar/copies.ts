@@ -135,7 +135,7 @@ export function parseCopyExcept(text: string, b: Binder): CopyExcept | null {
       .replace(/^(?:his|her|their) name\b/, 'its name')
       .replace(/^it is\b|^it's\b|^he's\b|^she's\b/, "it's")
       .replace(/^it's not\b/, "it isn't")
-      .replace(/\btheir other\b/g, 'its other');
+      .replace(/\b(?:their|his|her) other\b/g, 'its other');
     if (plural) p = p.replace(/^it's (\d+\/\d+) /, "it's a $1 ").replace(/\b(creature|artifact|enchantment)s\b/g, '$1');
     if (/^it's legendary$/.test(p)) {
       out.supertypes = ['Legendary'];

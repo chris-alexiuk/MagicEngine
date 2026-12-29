@@ -376,7 +376,8 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
                 }
                 // CR 903.10a.
                 if commander {
-                    g.commander_damage.at(player).add(id, amount);
+                    let it = g.get(id).and_then(commander_part).unwrap_or(id);
+                    g.commander_damage.at(player).add(it, amount);
                 }
             }
         }

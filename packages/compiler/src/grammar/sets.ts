@@ -159,10 +159,11 @@ export const readSets: Reader[] = [
   [
     /^(?:If you (?:don't|didn't)(?: cast (?:it|that card|a card|a spell)(?: this way)?)?|Otherwise), (.+\.)$/s,
     (m, b) => {
-      if (!b.card || !b.offered) return null;
+      if (!b.offered) return null;
       const put = /^put (?:it|that card) (into your hand|on the bottom of your library|into your graveyard)\.$/.exec(m[1]!);
       const to = put && { 'into your hand': 'hand', 'on the bottom of your library': 'library', 'into your graveyard': 'graveyard' }[put[1]!]!;
-      const effects = to ? [move(b.card, to, to === 'library' ? { position: 'bottom' } : {})] : effectsOf(m[1], b);
+      if (to && !b.card) return null;
+      const effects = to ? [move(b.card!, to, to === 'library' ? { position: 'bottom' } : {})] : effectsOf(m[1], b);
       return effects && [{ type: 'if', cond: NOT_CAST, effects }];
     },
   ],

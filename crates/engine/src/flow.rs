@@ -101,11 +101,13 @@ fn return_exiled_until(g: &mut Game, ev: &mut Events) -> R<bool> {
         }
         let link = g.exiled_until.remove(i);
         let Some(o) = g.at(link.object).filter(|o| o.zone == k::exile) else { continue };
-        let (id, owner) = (o.id, o.owner);
-        if let Some(to) = link.return_to {
-            move_object(g, id, to, ev, d())?;
-        } else {
-            move_object(g, id, k::battlefield, ev, MoveOptions { controller: Some(owner), ..d() })?;
+        for id in with_the_rest(g, vec![o.id]) {
+            let owner = g.o(id).owner;
+            if let Some(to) = link.return_to {
+                move_object(g, id, to, ev, d())?;
+            } else {
+                move_object(g, id, k::battlefield, ev, MoveOptions { controller: Some(owner), ..d() })?;
+            }
         }
         changed = true;
     }
@@ -326,7 +328,17 @@ fn resolve_permanent_spell(g: &mut Game, entry: &Arc<StackEntry>, id: Oid, ev: &
     let plain = MoveOptions { x: None, ..under(0) };
     if entry.program.as_ref().is_some_and(|p| !p.specs.is_empty()) {
         // CR 608.3b.
-        let target = recheck_targets(g, entry).and_then(|t| t.first()?.first().cloned());
+        let targets = recheck_targets(g, entry);
+        let target = targets.as_ref().and_then(|t| t.first()?.first().cloned());
+        // CR 702.140b–c.
+        if g.o(id).cast.as_ref().is_some_and(|c| c.paid.contains(&k::mutate)) {
+            if target.is_some() {
+                let resolving = Resolution { entry: entry.clone(), effects: vec![node! { type_: k::mutate }], targets: targets.unwrap_or_default(), ..d() };
+                g.resolving = Some(Box::new(resolving));
+                return continue_resolution(g, ev, None);
+            }
+            return enter_as_it_is(g, entry, id, ev);
+        }
         let host = match target {
             Some(TargetRef::Player { player }) => {
                 // CR 303.4.
@@ -357,7 +369,12 @@ fn resolve_permanent_spell(g: &mut Game, entry: &Arc<StackEntry>, id: Oid, ev: &
         // CR 702.103e.
         g.om(id).bestowed = false;
     }
-    // CR 608.3a, 702.190b.
+    enter_as_it_is(g, entry, id, ev)
+}
+/// CR 608.3a: a permanent spell with nothing more to it.
+fn enter_as_it_is(g: &mut Game, entry: &Arc<StackEntry>, id: Oid, ev: &mut Events) -> R {
+    let under = |x: i32| MoveOptions { controller: Some(entry.controller), x: Some(x), ..d() };
+    // CR 702.190b.
     let sneaked = g.o(id).cast.as_ref().is_some_and(|c| c.paid.contains(&k::sneak));
     let at = entry.cost_lki.as_ref().and_then(|l| l.attack_target).filter(|_| sneaked);
     move_object(g, id, k::battlefield, ev, MoveOptions { tapped: at.is_some(), ..under(entry.x) })?;
@@ -556,6 +573,7 @@ pub fn end_step(g: &mut Game, ev: &mut Events) -> R {
     // CR 511.3.
     if step == k::end_of_combat && g.effects.iter().any(|e| e.end_of_combat) {
         g.effects.retain(|e| !e.end_of_combat);
+        apply_copies(g);
     }
     if step == k::cleanup {
         // CR 514.3a.
@@ -702,6 +720,7 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
     g.players.values_mut().for_each(|p| p.lands_played_this_turn = 0);
     prune_permissions(g);
     g.effects.retain(|e| e.until_turn_of != Some(player));
+    apply_copies(g);
     end_standing(g, |s| s.until_turn_of == Some(player));
     g.prevention.retain(|p| p.until_turn_of != Some(player));
     g.turn_triggers.retain(|t| t.until_turn_of != Some(player));
@@ -946,7 +965,7 @@ fn turn_effects_end(g: &mut Game, ev: &mut Events) -> R {
     for id in all {
         let Some(o) = g.get(id) else { continue };
         let heals = o.damage != 0 && !has_rule(g, o, k::damage_not_removed);
-        if !heals && o.regen_shields.is_none() && o.copy_revert.is_empty() {
+        if !heals && o.regen_shields.is_none() {
             continue;
         }
         let o = g.om(id);
@@ -954,10 +973,6 @@ fn turn_effects_end(g: &mut Game, ev: &mut Events) -> R {
             o.damage = 0;
         }
         o.regen_shields = None;
-        if let Some(before) = o.copy_revert.first().copied() {
-            o.copy_of = before;
-            o.copy_revert.clear();
-        }
     }
     let turn = g.turn;
     let s = &mut g.s;
@@ -1390,6 +1405,7 @@ pub fn cleanup_goes_on(g: &mut Game, ev: &mut Events) -> R {
 
 /// CR 613.1b, 110.2, 613.7, 800.4a.
 pub fn apply_control_effects(g: &mut Game, ev: &mut Events) -> R {
+    apply_copies(g);
     // (When it was made, the object, who it goes to.)
     let mut changes: Vec<(i32, ObjectRef, Pid)> = Vec::new();
     for (s, a) in statics_of(g, k::continuous) {

@@ -336,7 +336,11 @@ fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) ->
     let from = o.zone;
     let by_permission = matches!(from, k::exile | k::library | k::graveyard) && may_play_from(g, player, o, true);
     let from_graveyard = from == k::graveyard && o.owner == player && rule_allows(g, player, k::lands_from_graveyard, o);
-    let key = if by_permission || from_graveyard { None } else { graveyard_land_permission(g, player, o) };
+    let key = if from_graveyard || g.may_play.iter().any(|p| p.player == player && p.object.id == id && p.mode == k::play && permission_live(g, p)) {
+        None
+    } else {
+        graveyard_land_permission(g, player, o)
+    };
     if !by_permission && !from_graveyard && key.is_none() && (from != k::hand || o.owner != player) {
         bail!("You can only play lands from your hand.");
     }
@@ -364,11 +368,22 @@ fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) ->
     if g.p(player).lands_played_this_turn >= lands_allowed(g, player) {
         bail!("You’ve already played a land this turn.");
     }
+    let pass = match key {
+        Some(key) => play_pass(g, player, o, true).filter(|p| p.0 == key).map(|p| (p.1, pass_source(g, key))),
+        None => given_pass(g, player, o).map(|p| (p, given_by(g, player, o))),
+    };
     g.pm(player).lands_played_this_turn += 1;
     g.turn_log.graveyard_casts.extend(key);
     one_was_played(g, player, id);
-    // CR 116.2a.
-    move_object(g, id, k::battlefield, ev, MoveOptions { controller: Some(player), face: Some(index), ..d() })?;
+    // CR 116.2a. ("If you do, it enters tapped.")
+    let how: Vec<Node> = pass.iter().flat_map(|p| p.0[k::rider].to_nodes()).filter(|e| e.tag == k::spell_enter_counters).collect();
+    let tapped = how.iter().any(|e| e[k::tapped].t());
+    let counters = how.iter().filter(|e| e.has(k::counter)).map(|e| (e[k::counter].a(), e[k::amount].n_or(1))).collect();
+    move_object(g, id, k::battlefield, ev, MoveOptions { controller: Some(player), face: Some(index), tapped, counters, ..d() })?;
+    if let Some((pass, source)) = pass {
+        let it = ObjectRef::new(id, g.o(id).zcc);
+        played_by(g, player, it, &pass, source);
+    }
     ev.push(EvLandPlayed { player, object: id, from: Some(from) });
     // CR 116.3.
     give_priority(g, player);

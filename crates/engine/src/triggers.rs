@@ -353,6 +353,10 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 k::any => false,
                 _ => x.player == you,
             };
+            // "Whenever one or more opponents lose life": once for all who do at a time.
+            if !wrong && t[k::batch].t() {
+                return if c.first_of(|y| matches!(y, GameEvent::Life(y) if y.delta < 0 && y.player != you)).is_some() { one(d()) } else { none() };
+            }
             if wrong || (t[k::firstEachTurn].t() && !x.first_loss) { none() } else { one(TriggerInfo { amount: Some(-x.delta), ..of_player(x.player) }) }
         }
         (k::gain_life, GameEvent::Life(x)) if x.delta > 0 => {
@@ -466,7 +470,18 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         (k::unattached, GameEvent::Unattached(x)) if x.object == c.source.id => one(TriggerInfo { object: Some(ObjectRef::new(x.from, x.from_zcc)), ..d() }),
         // CR 705, 706.
         (k::coin_flipped, GameEvent::CoinFlip(x)) if (t[k::anyone].t() || x.player == you) && (!t.has(k::won) || t[k::won].t() == x.won) => one(of_player(x.player)),
-        (k::die_rolled, GameEvent::DieRolled(x)) if !(t[k::who].is(k::you) && x.player != you) => one(of_player(x.player)),
+        (k::die_rolled, GameEvent::DieRolled(x)) if !(t[k::who].is(k::you) && x.player != you) => {
+            // "Whenever you roll one or more dice": once for the roll, with its total.
+            if t[k::batch].t() {
+                let Some(l) = c.first_of(|y| matches!(y, GameEvent::DieRolled(y) if y.player == x.player)) else { return none() };
+                let all: Vec<i32> = l.iter().filter_map(|y| if let GameEvent::DieRolled(y) = &***y { Some(y.result) } else { None }).collect();
+                return one(TriggerInfo { die_result: Some(all.iter().sum()), die_results: all, ..of_player(x.player) });
+            }
+            let n = &t[k::natural];
+            let natural = !n.t() || x.natural == n.num().unwrap_or(x.sides);
+            let fits = natural && t[k::min].num().is_none_or(|n| x.result >= n) && t[k::max].num().is_none_or(|n| x.result <= n);
+            if fits { one(TriggerInfo { die_result: Some(x.result), ..of_player(x.player) }) } else { none() }
+        }
         // CR 709.5h, 709.5i.
         (k::unlock_door, GameEvent::Unlocked(x)) if x.object == c.source.id && t[k::door].num() == Some(x.half) => one(about(c.source)),
         (k::fully_unlocked, GameEvent::Unlocked(x)) if x.full && x.player == you && !(t[k::self_].t() && x.object != c.source.id) => {
@@ -543,6 +558,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         (k::exerted, GameEvent::Exerted(x)) => {
             g.get(x.object).filter(|o| c.subject(subject, o, d())).map(|o| TriggerInfo { player: Some(x.player), ..about(o) }).into_iter().collect()
         }
+        // CR 702.140d.
+        (k::mutates, GameEvent::Mutated(x)) => g.get(x.object).filter(|o| c.subject(subject, o, d())).map(about).into_iter().collect(),
         // CR 701.44.
         (k::explores, GameEvent::Explored(x)) => g.get(x.object).filter(|o| c.subject(subject, o, ANYWHERE)).map(about).into_iter().collect(),
         // CR 701.34.
@@ -595,6 +612,11 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         }
         // CR 707.10.
         (k::cast, GameEvent::Copied(x)) if t[k::orCopy].t() && x.controller == you => {
+            let copy = g.get(x.object).filter(|o| o.zone == k::stack && matches_filter(g, o, &on_stack(&t[k::filter]), &c.fx(), None));
+            copy.map(|o| TriggerInfo { player: Some(you), ..about(o) }).into_iter().collect()
+        }
+        // "Whenever you copy a spell" (CR 707.10).
+        (k::copies, GameEvent::Copied(x)) if x.controller == you => {
             let copy = g.get(x.object).filter(|o| o.zone == k::stack && matches_filter(g, o, &on_stack(&t[k::filter]), &c.fx(), None));
             copy.map(|o| TriggerInfo { player: Some(you), ..about(o) }).into_iter().collect()
         }
@@ -829,7 +851,12 @@ fn casts_it(c: &Check, t: &Node, x: &EvCast) -> Vec<TriggerInfo> {
     {
         return none;
     }
-    vec![TriggerInfo { player: Some(x.player), mana_spent: x.mana_spent, mv: Some(mana_value_of(g, spell)), x: entry.map(|e| e.x).filter(|n| *n != 0), ..about(spell) }]
+    // "… that targets only a single creature": which.
+    let targeted = entry.filter(|_| t[k::targets][k::only].t()).and_then(|e| e.targets.iter().flatten().next()).and_then(|t| match t {
+        TargetRef::Object { id, zcc } => Some(ObjectRef::new(*id, *zcc)),
+        _ => None,
+    });
+    vec![TriggerInfo { targeted, player: Some(x.player), mana_spent: x.mana_spent, mv: Some(mana_value_of(g, spell)), x: entry.map(|e| e.x).filter(|n| *n != 0), ..about(spell) }]
 }
 
 // --- collecting (CR 603.2, 603.3) -----------------------------------------------------------------------------------
@@ -857,6 +884,7 @@ fn quiet(e: &GameEvent) -> bool {
             | Tapped(_)
             | AbilityActivated(_)
             | Exerted(_)
+            | Mutated(_)
             | Clashed(_)
             | Sacrificed(_)
             | BlockersDone

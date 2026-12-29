@@ -118,6 +118,12 @@ pub fn ref_copiables(cx: &Cx, r: &Node, card: bool) -> Vec<(CardFace, Pid)> {
         k::target => target_refs(cx, index_of(r)).filter_map(|t| copiable_then(g, t).or_else(|| g.get(t.id).filter(|o| found_now(cx, o)).map(one))).collect(),
         k::attached => attached_ref(cx).and_then(|r| copiable_then(g, r)).into_iter().collect(),
         k::created => created(cx).iter().filter_map(|r| copiable_then(g, *r)).collect(),
+        // "a copy of the sacrificed creature" — as it was sacrificed, to pay for this or by it.
+        k::sacrificed => {
+            let r = cx.resolution;
+            let lki = [r.and_then(|r| r.entry.cost_lki.as_ref()), r.and_then(|r| r.lki_this_way.as_ref())];
+            lki.into_iter().flatten().map(|l| &l.sacrificed).find(|l| !l.is_empty()).into_iter().flat_map(|l| l.iter()).filter_map(|x| Some((x.copy?, cx.controller))).collect()
+        }
         _ => now(),
     }
 }
@@ -188,6 +194,12 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         k::looked_at => res.map_or(vec![], |r| at_all(g, r.looked_at.iter().copied())),
         k::was_attached => at_all(g, res.and_then(|r| r.was_attached)),
         k::cast_this_way => res.map_or(vec![], |r| at_all(g, r.cast_spells.iter().copied())),
+        // "each creature card exiled this way": those of them that are like this.
+        k::among => {
+            let filter = bind_filter(cx, r[k::filter].node());
+            ref_objects(cx, r[k::of].node()).into_iter().filter(|o| matches_filter(g, o, &filter, &cx.fx().anywhere(), None)).collect()
+        }
+        k::spell_copies => res.map_or(vec![], |r| at_all(g, r.copies.iter().copied())),
         // CR 701.38.
         k::voted => res.map_or(vec![], |r| at_all(g, r.voted.iter().copied())),
         k::milled_this_way => in_zone_now(moved_this_way(cx, &node! { how: "milled" }), Some(k::graveyard)),
@@ -311,6 +323,7 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
         k::chosen_player => live(cx.source.and_then(|s| s.chosen.as_ref().and_then(|c| c.player).or_else(|| g.lk(s.id)?.chosen.as_ref()?.player))),
         k::chosen_opponent => live(cx.resolution.and_then(|r| r.chosen_opponent)),
         k::active_player => live(g.combat.as_ref().map(|_| g.active)),
+        k::turn_player => live(Some(g.active)),
         // CR 303.4.
         k::enchanted_player => live(cx.source.and_then(|s| s.attached_to_player.or_else(|| g.lk(s.id)?.enchanted_player))),
         k::player_or_controller => {
@@ -457,6 +470,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "devoured",
     "accepted_this_way",
     "highest_chosen",
+    "mutations",
     "sticker_vowels",
 ];
 
@@ -611,6 +625,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             if e[k::most].t() { lives.into_iter().max().unwrap_or(0).max(0) } else { lives.first().copied().unwrap_or(0) }
         }
         k::counters => counters_on(cx, e),
+        // CR 702.140d.
+        k::mutations => ref_as_last(cx, e[k::of].node()).map_or(0, |o| o.mutated),
         k::players => players_who(cx, e),
         k::devotion => devotion(cx, &e[k::colors]),
         // CR 305.6: basic land types among lands.
@@ -648,7 +664,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             len(cast.iter().filter(fits).count())
         }
         k::attackers_this_turn => len(attackers(attacks_made(g, false, cx.fresh)).iter().filter(|a| !e[k::mine].t() || a.by == you).count()),
-        k::happened => first(k::of).map_or(0, |p| count_happened(g, e, p, cx.fresh)),
+        k::happened => first(k::of).map_or(0, |p| count_happened(g, e, p, asked_about(cx, e), cx.fresh)),
         k::distinct_mana_values => {
             let zone = f[k::zone].word().unwrap_or(k::battlefield);
             if zone == k::stack || zone == k::command {
@@ -752,6 +768,18 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         // CR 701.38.
         k::votes => res.map_or(0, |r| r.votes.n(e[k::option].a())),
         // CR 706.2.
+        k::die_result if e[k::other].t() => res.and_then(|r| r.die_other).or0(),
+        k::die_result if e.has(k::each) => {
+            let rolled = res.map(|r| &r.die_results).filter(|l| !l.is_empty()).or_else(|| Some(&cx.trigger?.die_results));
+            let l: Vec<i32> = rolled.map_or(vec![], |l| l.to_vec());
+            (match e[k::each].a() {
+                k::even => l.iter().filter(|r| *r % 2 == 0).count(),
+                k::odd => l.iter().filter(|r| *r % 2 != 0).count(),
+                k::different => uniq(l).len(),
+                k::highest => l.into_iter().max().unwrap_or(0).max(0) as usize,
+                _ => l.iter().filter(|r| **r == e[k::each].n()).count(),
+            }) as i32
+        }
         k::die_result => res.and_then(|r| r.die_result).or_else(|| cx.trigger?.die_result).or0(),
         // CR 702.23a.
         k::blockers => {

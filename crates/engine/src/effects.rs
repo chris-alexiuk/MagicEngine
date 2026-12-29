@@ -232,6 +232,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::may_do => fx_choice::may_do(a, e),
         k::may_pay => fx_choice::may_pay(a, e),
         k::meld => fx_board::meld(a, e),
+        k::mutate => merge::mutate(a, e),
         k::mill => fx_cards::mill(a, e),
         k::miracle_cast => fx_spells::miracle_cast(a),
         k::modify => fx_board::modify(a, e),

@@ -57,8 +57,9 @@ pub fn counter(a: &mut Act, e: &Node) -> R<Done> {
             _ => a.move_to(id, if e[k::exile].t() { k::exile } else { k::graveyard })?,
         }
         if a.zone_of(id) == k::exile {
+            let counters = fx_cards::counters_of(a, &e[k::counters]);
             let o = a.g.om(id);
-            for (c, n) in fx_cards::counters_of(&e[k::counters]) {
+            for (c, n) in counters {
                 o.counters.add(c, n);
             }
             // CR 702.62b.
@@ -100,6 +101,7 @@ fn paid_with(a: &Act, e: &Node, id: Oid) -> Option<String> {
     match e[k::pay].a() {
         k::life => (you.life >= n && (n == 0 || player_rule(a.g, a.controller, k::life_cant_change) == 0)).then(|| format!("by paying {n} life")),
         k::energy => (you.counters.n(k::energy) >= n).then(|| format!("by paying {n} energy")),
+        k::costs => Some("paying its costs".into()),
         _ => Some("without paying its mana cost".into()),
     }
 }
@@ -272,7 +274,12 @@ fn new_targets_for_extra(g: &Game, player: Pid) -> bool {
 }
 /// CR 707.10.
 pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
-    let you = a.controller;
+    // "Each other player copies that spell": each of them, for themselves.
+    if e.has(k::who) {
+        let each = a.players(&e[k::who]);
+        return Ok(Done::Expand(each.into_iter().map(|p| e.without(&[k::who]).with(k::asPlayer, p)).collect()));
+    }
+    let you = e[k::asPlayer].word().unwrap_or(a.controller);
     let mut index = a.memo.get(k::index).map_or(0, Val::n) as usize;
     if !a.memo.has(k::made) {
         let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
@@ -286,7 +293,24 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
             those.extend(gone.map(|(x, o)| (x.clone(), Some((**o).clone()))));
         }
         let (mut made, mut extra) = (Vec::new(), Vec::new());
-        for (entry, orig) in those {
+        // CR 707.10d, 707.10e: a copy for each that it could target, or one for the object said.
+        let aimed = e.has(k::aim) || e.has(k::eachOther);
+        let mut those: Vec<_> = those.into_iter().map(|(entry, orig)| (entry, orig, None)).collect();
+        if aimed {
+            let at: Vec<Oid> = if e.has(k::aim) { a.objects(&e[k::aim]) } else { a.objects(&node! { ref_: k::all, filter: e[k::eachOther].clone() }.v()) };
+            let all = std::mem::take(&mut those);
+            for (entry, orig, _) in all {
+                let already = |id: Oid| e.has(k::eachOther) && entry.targets.iter().flatten().any(|t| matches!(t, TargetRef::Object { id: x, .. } if *x == id));
+                let Some(program) = entry.program.clone().filter(|_| entry.targets.iter().any(|l| !l.is_empty())) else { continue };
+                for id in at.iter().copied().filter(|id| !already(*id)) {
+                    let every: Vec<Vec<Target>> = entry.targets.iter().map(|l| l.iter().map(|_| Target::Object { object: id }).collect()).collect();
+                    if let Ok(t) = choose_targets(&Aim { x: Some(entry.x), ..aim_of(a.g, you, &entry) }, &program.specs, Some(&every)) {
+                        those.push((entry.clone(), orig.clone(), Some(t)));
+                    }
+                }
+            }
+        }
+        for (entry, orig, to) in those {
             // CR 614.1a.
             let spell = entry.kind == k::spell;
             let times = if spell && n > 0 { replace_quantity(a.g, k::copies, n, &Subject::of(you)) } else { n };
@@ -303,6 +327,9 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
                     }
                     _ => copy_ability(a.g, &entry, you, a.ev).into(),
                 };
+                if let (Some(t), Some(at)) = (&to, entry_of(a.g, id)) {
+                    Arc::make_mut(&mut a.g.stack[at]).targets = t.clone();
+                }
                 made.push(id);
                 if i >= n {
                     extra.push(id);
@@ -345,6 +372,10 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
             let ability = is_ability(&entry);
             return ask(AskCopyTargets { player: you, object: id, ability, source_name: a.source_name(), text: what_it_is(a.g, &entry), prompts, current, ..d() });
         }
+    }
+    let copies: Vec<ObjectRef> = made.iter().filter_map(|id| a.g.get(*id)).map(refer).collect();
+    if let Some(r) = a.res() {
+        r.copies = copies;
     }
     for id in made {
         if let Some(at) = entry_of(a.g, id) {
@@ -565,12 +596,16 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
     }
     let mut all = a.objects(&e[k::what]);
     all.retain(|id| castable_card(a.g, a.g.o(*id)));
-    let offer = |a: &Act, id: Oid| ask_cast(a, id, f!("Copy {} and cast the copy without paying its mana cost?", name_of(a.g, a.g.o(id))));
+    // "You may cast the copy", "… by paying {3} rather than paying its mana cost".
+    let paid = e[k::pay].is(k::costs);
+    let how = || CastNow { pay: paid, pass: e[k::pass].opt().cloned(), exile_on_leave: false, ..d() };
+    let offer =
+        |a: &Act, id: Oid| ask_cast(a, id, f!("Copy {} and cast the copy{}?", name_of(a.g, a.g.o(id)), if paid { ", paying for it" } else { " without paying its mana cost" }));
     // CR 608.2g.
     if all.len() > 1 || a.memo.has(k::order) {
         if !a.memo.has(k::order) {
             let Some(l) = a.picked() else {
-                let max = all.len() as i32;
+                let max = if e.has(k::amount) { a.amount(&e[k::amount]).min(all.len() as i32) } else { all.len() as i32 };
                 return ask(AskChooseObjects {
                     player: you,
                     candidates: all,
@@ -581,7 +616,7 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
                     ..d()
                 });
             };
-            if !all_of(&l, &all) {
+            if !all_of(&l, &all) || (e.has(k::amount) && l.len() as i32 > a.amount(&e[k::amount])) {
                 bail!("Choose among those cards.");
             }
             a.memo.set(k::order, listed(&l));
@@ -598,7 +633,7 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
             };
             if x.cast {
                 let id = copy_of_card(a, order[i]);
-                cast_now(a, id, x, d())?;
+                cast_now(a, id, x, how())?;
             }
         }
         return Ok(Done::Yes);
@@ -607,14 +642,21 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
     let Some(x) = cast_answer(a) else { return offer(a, card) };
     if x.cast {
         let id = copy_of_card(a, card);
-        cast_now(a, id, x, d())?;
+        cast_now(a, id, x, how())?;
     }
     Ok(Done::Yes)
 }
 pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let there = |z: Atom| matches!(z, k::exile | k::graveyard | k::hand | k::library | k::command);
-    let how = CastNow { exile_on_leave: e[k::exileOnLeave].t(), life: e[k::pay].is(k::life), energy: e[k::pay].is(k::energy), ..d() };
+    let how = |a: &Act, id: Oid| CastNow {
+        exile_on_leave: exiles_it(a.g, you, a.g.o(id), &e[k::exileOnLeave]),
+        life: e[k::pay].is(k::life),
+        energy: e[k::pay].is(k::energy),
+        pay: e[k::pay].is(k::costs),
+        pass: e[k::pass].opt().cloned(),
+        ..d()
+    };
     if !a.memo.has(k::order) {
         let most = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
         let filter = e[k::filter].opt().map(|_| a.filter(&e[k::filter]));
@@ -647,6 +689,7 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
             let text = match e[k::pay].a() {
                 k::life => f!("Choose {what} to cast by paying life equal to its mana value{order}."),
                 k::energy => f!("Choose {what} to cast by paying energy equal to its mana value{order}."),
+                k::costs => f!("Choose {what} to cast, paying {}{order}.", if max == 1 { "its costs" } else { "their costs" }),
                 _ => f!("Choose {what} to cast without paying {}{order}.", if max == 1 { "its mana cost" } else { "their mana costs" }),
             };
             let hidden = whole.iter().any(|id| matches!(a.zone_of(*id), k::library | k::hand));
@@ -671,11 +714,18 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
         let Some(x) = answer.take() else {
             let Some(paying) = paid_with(a, e, id) else { continue };
             a.memo.set(k::i, i.into());
-            return ask_cast(a, id, f!("Cast {} {paying}?", name_of(a.g, a.g.o(id))));
+            any_mana_for(a, id, &e[k::pass][k::anyColor]);
+            return ask_cast(a, id, f!("Cast {}{} {paying}?", name_of(a.g, a.g.o(id)), if e[k::pay].is(k::costs) { "," } else { "" }));
         };
+        let object = refer(a.g.o(id));
         if x.cast {
-            cast_now(a, id, x, how.clone())?;
+            let how = how(a, id);
+            cast_now(a, id, x, how)?;
+            if e[k::doOnce].t() {
+                fx_choice::done_once(a);
+            }
         }
+        any_mana_over(a, object);
     }
     Ok(Done::Yes)
 }
@@ -739,8 +789,14 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
         k::exiled => i32::MAX,
         k::next_turn => last_turn_of(a.g, you, true),
         k::next_end_step => fx_cards::next_end_step_turn(a.g, you),
+        k::controlled | k::here | k::another => i32::MAX,
         _ => a.g.turn,
     };
+    let held = if matches!(until, k::controlled | k::here | k::another) { until } else { Atom::NONE };
+    let by = a.source.map(|id| ObjectRef::new(id, a.source_zcc.or0()));
+    if held == k::another {
+        a.g.may_play.retain(|p| p.held != k::another || p.by != by);
+    }
     let who = e[k::who].opt();
     let one_of = e[k::one].t().then(|| f!("{}:{}", a.g.turn, a.g.next_id));
     if one_of.is_some() {
@@ -758,6 +814,7 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
         };
         let Some(player) = player else { continue };
         let object = refer(a.g.o(id));
+        let exile_on_leave = exiles_it(a.g, you, a.g.o(id), &e[k::exileOnLeave]);
         a.g.may_play.push(MayPlay {
             object,
             player,
@@ -765,11 +822,14 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
             mode: if e[k::mode].is(k::play) { k::play } else { k::cast },
             last_turn,
             any_color: e[k::anyColor].t().then(|| if e[k::anyColor].is(k::type_) { k::type_.into() } else { true.into() }),
-            exile_on_leave: e[k::exileOnLeave].t(),
+            exile_on_leave,
             free: e[k::free].t(),
             life: e[k::life].t(),
             one_of,
             until_end_step: until == k::next_end_step,
+            pass: e[k::pass].opt().cloned(),
+            by,
+            held,
             ..d()
         });
     }
@@ -818,7 +878,10 @@ pub fn spell_enter_counters(a: &mut Act, e: &Node) -> R<Done> {
     for id in a.objects(&e[k::what]) {
         if a.zone_of(id) == k::stack {
             if let Some(c) = a.g.om(id).cast.as_mut() {
-                c.enter_counters.add(e[k::counter].a(), n);
+                c.enter_tapped |= e[k::tapped].t();
+                if e.has(k::counter) {
+                    c.enter_counters.add(e[k::counter].a(), n);
+                }
             }
         }
     }
@@ -889,23 +952,27 @@ pub fn cast_paid(a: &mut Act, e: &Node) -> R<Done> {
     let otherwise = || Ok(Done::Expand(e[k::else_].to_nodes()));
     let Some(id) = a.objects(&e[k::what]).first().copied().filter(|id| castable_card(a.g, a.g.o(*id))) else { return otherwise() };
     let object = refer(a.g.o(id));
-    let player = a.controller;
-    // "… and mana of any type can be spent to cast that spell."
-    let turn = a.g.turn;
-    let any = |p: &MayPlay| p.object == object && p.player == player && p.last_turn == turn && p.any_color.is_some();
     let Some(x) = cast_answer(a) else {
-        if e[k::anyColor].t() && !a.g.may_play.iter().any(any) {
-            a.g.may_play.push(MayPlay { object, player, mode: k::cast, last_turn: turn, any_color: Some(e[k::anyColor].clone()), ..d() });
-        }
+        any_mana_for(a, id, &e[k::anyColor]);
         return ask_cast(a, id, f!("Cast {}, paying its costs?", name_of(a.g, a.g.o(id))));
     };
     if !x.cast {
-        a.g.may_play.retain(|p| !any(p));
+        any_mana_over(a, object);
         return otherwise();
     }
     cast_now(a, id, x, CastNow { pay: true, ..d() })?;
-    a.g.may_play.retain(|p| !any(p));
+    any_mana_over(a, object);
     Ok(if e.has(k::then) { Done::Expand(e[k::then].to_nodes()) } else { Done::Yes })
+}
+/// "… and mana of any type can be spent to cast that spell": while it is asked about and cast.
+fn any_mana_for(a: &mut Act, id: Oid, how: &Val) {
+    let (object, player, turn) = (refer(a.g.o(id)), a.controller, a.g.turn);
+    if how.t() && !a.g.may_play.iter().any(|p| p.object == object && p.held == k::resolving) {
+        a.g.may_play.push(MayPlay { object, player, mode: k::cast, last_turn: turn, any_color: Some(how.clone()), held: k::resolving, ..d() });
+    }
+}
+fn any_mana_over(a: &mut Act, object: ObjectRef) {
+    a.g.may_play.retain(|p| p.held != k::resolving || p.object != object);
 }
 /// CR 702.60a.
 pub fn ripple(a: &mut Act, e: &Node) -> R<Done> {

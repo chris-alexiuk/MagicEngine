@@ -214,6 +214,8 @@ pub struct CastInfo {
     pub mana_spent: Option<i32>,
     pub haste_until: Option<i32>,
     pub enter_counters: OptMap<Atom, i32>,
+    /// "If you do, it enters tapped."
+    pub enter_tapped: Flag,
     pub phyrexian_life: Option<i32>,
     pub off_sorcery_timing: Flag,
     pub convoked: OptVec<ObjectRef>,
@@ -247,6 +249,20 @@ pub struct Chosen {
     pub land_type: Option<Atom>,
     pub number: Option<i32>,
     pub noted: Option<Atom>,
+}
+
+/// The components of a merged permanent, topmost first; one of them is the object itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Merged {
+    pub parts: Vec<MergedPart>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MergedPart {
+    pub object: Oid,
+    pub is: CardFace,
+    pub token: Flag,
+    pub commander: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -333,8 +349,8 @@ pub struct GameObject {
     pub last: Option<Arc<Chars>>,
     /// CR 707.2: the card (and face) whose copiable values this permanent has, if it's a copy.
     pub copy_of: Option<CardFace>,
-    /// CR 611.2a: what it was a copy of before an "until end of turn" copy effect (restored at cleanup).
-    pub copy_revert: OptVec<Nullable<CardFace>>,
+    /// CR 611.2a: what it is a copy of apart from the copy effects that end (`ContinuousEffect.copy`), while there are any.
+    pub copy_base: Option<Nullable<CardFace>>,
     /// CR 303.4: the player an Aura with "enchant player" is attached to.
     pub attached_to_player: Option<Pid>,
     /// CR 701.19a: regeneration shields until end of turn.
@@ -420,6 +436,11 @@ pub struct GameObject {
     /// leaves the battlefield (CR 712.21).
     pub melded: Option<Melded>,
     pub melded_into: Option<Oid>,
+    /// CR 730.2: a merged permanent, and how often it has mutated.
+    pub merged: Option<Merged>,
+    pub mutated: i32,
+    /// CR 730.3c: what else the merged permanent it was became as it left the battlefield.
+    pub left_with: OptVec<ObjectRef>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1347,6 +1368,8 @@ pub struct ContinuousEffect {
     /// CR 611.2c: an effect that changes no characteristics or control ("Creatures without flying can't block this turn", Magmatic Chasm) applies to whatever
     /// matches this as it goes — creatures that enter later included. `objects` is empty.
     pub filter: Option<Node>,
+    /// CR 707.2, 613.2a (layer 1): the objects are copies of this; the latest such effect is what they are (`apply_copies`).
+    pub copy: Option<CardFace>,
     pub power: Option<i32>,
     pub toughness: Option<i32>,
     pub keywords: OptVec<Node>,
@@ -1410,6 +1433,8 @@ pub struct LkiStats {
     pub power: i32,
     pub toughness: i32,
     pub mana_value: i32,
+    /// CR 608.2h: what a copy of it would be.
+    pub copy: Option<CardFace>,
     pub types: OptVec<Atom>,
     pub subtypes: OptVec<Atom>,
     pub supertypes: OptVec<Atom>,
@@ -1473,6 +1498,9 @@ pub struct TriggerInfo {
     pub moved_onto: OptVec<ObjectRef>,
     /// CR 603.12: what the resolution that created a reflexive ability rolled, and what it sacrificed (as it last existed).
     pub die_result: Option<i32>,
+    /// The result not chosen; and each of them.
+    pub die_other: Option<i32>,
+    pub die_results: OptVec<i32>,
     pub lki_this_way: Option<CostLki>,
 }
 
@@ -1553,6 +1581,9 @@ pub struct Resolution {
     pub chosen_opponent: Option<Pid>,
     /// CR 706.2: the result of the latest die roll this resolution made ("equal to the result").
     pub die_result: Option<i32>,
+    /// The result not chosen; and each of them.
+    pub die_other: Option<i32>,
+    pub die_results: OptVec<i32>,
     /// CR 608.2h: what this resolution sacrificed, as it last existed ("the sacrificed creature's power").
     pub lki_this_way: Option<CostLki>,
     /// CR 701.38: the votes cast as this resolves, by option (or by object id, for a vote for objects).
@@ -1612,6 +1643,8 @@ pub struct Resolution {
     pub looked_at: OptVec<ObjectRef>,
     /// The spells it cast ("if you don't cast it", "each spell cast this way").
     pub cast_spells: OptVec<ObjectRef>,
+    /// The copies of spells it made last.
+    pub copies: OptVec<ObjectRef>,
     /// What was chosen as it resolved, by one player after another ("each permanent chosen this way", "all other …").
     pub picked: OptVec<ObjectRef>,
     /// What this resolution unattached an Equipment from ("tap that creature").
@@ -1799,6 +1832,7 @@ pub struct LastKnown {
     pub face_down: Option<Atom>,
     pub chosen: Option<Chosen>,
     pub cast: Option<CastInfo>,
+    pub mutated: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1829,6 +1863,12 @@ pub struct MayPlay {
     pub exile_on_leave: Flag,
     pub face: Option<i32>,
     pub more: Option<i32>,
+    /// What goes with casting it this way (`cost`, `rider`, `whenCast`, `flash`): the same words as a `play_pass`.
+    pub pass: Option<Node>,
+    /// What gave it, and how long that holds: "for as long as you control ~" (`controlled`), "for as long as ~ remains on the battlefield"
+    /// (`here`), "until you exile another card with ~" (`another`).
+    pub by: Option<ObjectRef>,
+    pub held: Atom,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2021,6 +2061,13 @@ pub struct EvSpeed {
 pub struct EvCoinFlip {
     pub player: Pid,
     pub won: bool,
+}
+
+/// CR 702.140d.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvMutated {
+    pub object: Oid,
+    pub player: Pid,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2267,6 +2314,8 @@ pub struct EvDieRolled {
     pub player: Pid,
     pub sides: i32,
     pub result: i32,
+    /// Before anything was added (CR 706.2).
+    pub natural: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2377,6 +2426,7 @@ pub enum GameEvent {
     Speed(EvSpeed),
     CoinFlip(EvCoinFlip),
     Exerted(EvExerted),
+    Mutated(EvMutated),
     Clashed(EvClashed),
     Goaded(EvGoaded),
     Stickered(EvStickered),
@@ -2478,8 +2528,6 @@ pub struct TurnLog {
     pub first_counters: OptMap<Atom, Arc<GameEvent>>,
     /// Fairgrounds Trumpeter: controllers of permanents +1/+1 counters were put on this turn.
     pub plus_counters_on: OptVec<Pid>,
-    /// Sigardian Paladin: players who put +1/+1 counters on a creature this turn.
-    pub plus_counters_by: OptVec<Pid>,
     /// Lurrus: the "once during each of your turns" graveyard permissions used this turn (source id:zcc).
     pub graveyard_casts: OptVec<Atom>,
     /// Darksteel Monolith: the once-each-turn free-cast permissions used this turn (source id:zcc).
@@ -2661,6 +2709,8 @@ pub struct GameState {
     pub draw_step: OptVec<Pid>,
     /// Draws that nothing is resolving for, by player: they come before anybody gets priority (draws.rs).
     pub owed_draws: OptVec<Pid>,
+    /// What a permission does to the spell cast by it ("that creature enters with a finality counter on it"), before anybody gets priority.
+    pub owed_riders: OptVec<StackEntry>,
     /// "The next time you would draw a card this turn, … instead."
     pub next_draw: OptVec<NextDraw>,
     pub player_effects: OptVec<PlayerEffect>,

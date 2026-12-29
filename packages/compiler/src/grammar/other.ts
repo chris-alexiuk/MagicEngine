@@ -26,7 +26,7 @@ export function settleOther(node: AbilityNode, typeLine: string): AbilityNode | 
   if (!JSON.stringify(node).includes('"other":true')) return node;
   const mine = parseTypeLine(typeLine);
   // (A Vehicle, a Spacecraft, and whatever attacks or blocks — Restless Prairie — is a creature when it matters.)
-  if (mine.types.includes('Creature') || mine.subtypes.some((t) => t === 'Vehicle' || t === 'Spacecraft')) return node;
+  if (mine.types.includes('Creature') || mine.subtypes.some((t) => t === 'Vehicle' || t === 'Spacecraft')) return otherTokens(node);
   if (node.kind === 'triggered' && /^\{"type":"(?:attacks|blocks)","subject":\{"ref":"self"\}/.test(JSON.stringify(node.trigger))) return node;
   /** Could the source itself be meant by this filter, so that "other" means other than it? */
   const canBe = (f: ObjectFilter): boolean => {
@@ -110,4 +110,17 @@ export function settleOther(node: AbilityNode, typeLine: string): AbilityNode | 
   // (Targets that have to be different are told apart as they are chosen: CR 115.3. `other` stays on them.)
   if (done.condition) done.condition = walk(done.condition, event);
   return open ? null : (done as unknown as AbilityNode);
+}
+
+/** Abyssal Harvester: "Create a token that's a copy of it, … . Then exile all other Nightmare tokens you control." — than the one just made. */
+function otherTokens(node: AbilityNode): AbilityNode {
+  const { effects } = node as unknown as { effects?: EffectNode[] };
+  if (!Array.isArray(effects)) return node;
+  const settled = effects.map((e, i): EffectNode => {
+    const what = e.what as (Ref & { filter?: ObjectFilter }) | undefined;
+    if (e.type !== 'move' || effects[i - 1]?.type !== 'create_token' || what?.ref !== 'all' || !what.filter?.other || !what.filter.token) return e;
+    const { other: _o, ...filter } = what.filter;
+    return { ...e, what: { ref: 'all', filter: { ...filter, otherThan: { ref: 'created' } } } } as EffectNode;
+  });
+  return { ...node, effects: settled } as unknown as AbilityNode;
 }

@@ -454,9 +454,9 @@ describe('copy effects (CR 707)', () => {
     expect(twin.abilities[0]).toMatchObject({ effect: { type: 'as_enters', choice: 'copy', filter: { types: ['Creature'] }, copyByHand: ['{U}{B}, {T}: Destroy target creature with the same name as this creature.'] } });
     expect((twin.abilities[0] as { effect: { copyExcept?: unknown } }).effect.copyExcept).toBeUndefined();
     expect(twin.unparsed).toHaveLength(1);
-    // Wall of Stolen Identity: what can be read is applied; the sentence after the exception is left by hand.
-    const wall = parse("You may have this creature enter as a copy of any creature on the battlefield, except it's a Wall in addition to its other types and has defender. When you do, tap the copied creature and it doesn't untap during its controller's untap step for as long as you control this creature.", 'Creature — Shapeshifter Wall', 'Wall of Stolen Identity');
-    expect(wall.abilities[0]).toMatchObject({ effect: { copyExcept: { addSubtypes: ['Wall'], keywords: [{ id: 'defender' }] }, copyByHand: ["When you do, tap the copied creature and it doesn't untap during its controller's untap step for as long as you control this creature."] } });
+    // Juggling Wall: what can be read is applied; the sentence after the exception is left by hand.
+    const wall = parse("You may have this creature enter as a copy of any creature on the battlefield, except it's a Wall in addition to its other types and has defender. When you do, juggle the copied creature.", 'Creature — Shapeshifter Wall', 'Juggling Wall');
+    expect(wall.abilities[0]).toMatchObject({ effect: { copyExcept: { addSubtypes: ['Wall'], keywords: [{ id: 'defender' }] }, copyByHand: ["When you do, juggle the copied creature."] } });
     expect(wall.unparsed).toHaveLength(1);
     // Vizier of Many Faces: an unread part that isn't a quoted ability might govern the others ("if this creature was
     // embalmed, …"), so none of them is applied.

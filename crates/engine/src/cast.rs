@@ -114,6 +114,8 @@ pub fn cast_options(face: &FaceDef) -> &[Node] {
                 k::madness => option!(k::madness, alternative, cost, zone: k::exile),
                 // CR 702.103a.
                 k::bestow => option!(k::bestow, alternative, cost),
+                // CR 702.140a.
+                k::mutate => option!(k::mutate, alternative, cost),
                 // CR 702.94a.
                 k::miracle => option!(k::miracle, alternative, cost, duringResolution: true),
                 // CR 702.119a.
@@ -140,7 +142,8 @@ pub fn cast_options(face: &FaceDef) -> &[Node] {
 }
 /// Can anything in this game give a card another cost it can be cast for? (Its own apart.)
 pub fn options_given(g: &Game) -> bool {
-    [k::grant_escape, k::grant_retrace, k::spell_keyword, a!("rule:free_from_hand"), a!("rule:free_cast")].iter().any(|x| in_game(g, *x)) || !g.player_effects.is_empty()
+    [k::grant_escape, k::grant_retrace, k::spell_keyword, k::play_pass, a!("rule:free_from_hand"), a!("rule:free_cast")].iter().any(|x| in_game(g, *x))
+        || !g.player_effects.is_empty()
 }
 /// All the other costs it can be cast for, those other cards give it among them.
 pub fn cast_options_for(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<Node> {
@@ -191,6 +194,9 @@ pub fn cast_options_for(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -
         base.push(option!(k::free, alternative, Node::default()));
     } else if once_free_cast_key(g, player, o).is_some() {
         base.push(option!(k::free_once, alternative, Node::default()));
+    }
+    if pay_pass(g, player, o).is_some() {
+        base.push(option!(k::pass, alternative, Node::default()));
     }
     base
 }
@@ -251,6 +257,7 @@ pub struct During {
 pub struct CastArgs {
     pub player: Pid,
     pub id: Oid,
+    pub pass: Option<Node>,
     pub face: usize,
     pub x: i32,
     pub auto_tap: bool,
@@ -308,6 +315,9 @@ pub struct CastWay {
     pub modes: Option<Vec<i32>>,
     pub from_command: bool,
     pub graveyard_key: Option<Atom>,
+    /// What the permission it is cast by says besides: `play_pass`, or the same words of an effect; and what gave that.
+    pub pass: Option<Node>,
+    pub pass_by: Option<ObjectRef>,
     pub free_once_key: Option<Atom>,
     pub flashback: Option<Atom>,
     pub aftermath: bool,
@@ -337,7 +347,7 @@ impl CastWay {
             _ => eval_condition(c, &Cx { x: self.x, ..Cx::new(g, self.player, g.get(self.id)) }),
         }
     }
-    fn alt_is(&self, id: Atom) -> bool {
+    pub fn alt_is(&self, id: Atom) -> bool {
         self.alt.as_ref().is_some_and(|a| a[k::id].is(id))
     }
     fn alt_has(&self, key: Atom) -> bool {
@@ -456,16 +466,32 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         && own
         && ((is_alt(k::foretell) && o.foretold.is_some_and(|t| t < g.turn)) || (is_alt(k::plot) && o.plotted.is_some_and(|t| t < g.turn) && main_phase_now(g, player)));
     let permitted = o.zone == k::graveyard && !escape && may_play_from(g, player, o, false);
-    let graveyard_key = if permitted || (o.zone == k::exile && during.is_none() && !from_exile_alt) { graveyard_permission_used(g, player, o) } else { None };
+    let elsewhere = matches!(o.zone, k::exile | k::library) && during.is_none() && !from_exile_alt;
+    let paying = if is_alt(k::pass) { pay_pass(g, player, o) } else { None };
+    let graveyard_key = if during.is_none() && (permitted || elsewhere) { graveyard_permission_used(g, player, o) } else { None };
+    let pass = match graveyard_key {
+        _ if during.is_some() => a.pass.clone(),
+        _ if paying.is_some() => paying.as_ref().map(|p| p.1.clone()),
+        Some(key) => play_pass(g, player, o, false).filter(|p| p.0 == key).map(|p| p.1),
+        None if permitted || elsewhere => given_pass(g, player, o),
+        None => None,
+    };
+    // "… using its sneak ability".
+    let using = pass.as_ref().and_then(|p| p[k::alt].word());
+    if let Some(w) = using.filter(|w| !is_alt(*w)) {
+        bail!("{name} can be cast from there only for its {w} cost.");
+    }
     let free_once_key = if is_alt(k::free_once) { once_free_cast_key(g, player, o) } else { None };
-    let flashback = if o.zone == k::graveyard && own && !escape && !permitted { flashback_cost_of(g, o, face) } else { None };
+    let graveyard_key = paying.as_ref().map(|p| p.0).or(graveyard_key);
+    let flashback = if o.zone == k::graveyard && own && !escape && !permitted && during.is_none() { flashback_cost_of(g, o, face) } else { None };
     // CR 702.127a.
     let aftermath = face.keywords.iter().any(|x| x.tag == k::aftermath);
     let from_exile = ((o.zone == k::exile || o.zone == k::library) && may_play_from(g, player, o, false)) || permitted;
     // CR 118.9, 107.3b.
     let plain = during.is_none() && alt.is_none();
-    let life_instead = plain && from_exile && life_only(g, player, o);
-    let free_from_exile = plain && from_exile && o.zone == k::exile && free_permission(g, player, o);
+    let by_life = pass.as_ref().is_some_and(|p| p[k::life].t());
+    let life_instead = (plain && from_exile && (life_only(g, player, o) || by_life)) || (paying.is_some() && by_life);
+    let free_from_exile = plain && from_exile && ((o.zone == k::exile && free_permission(g, player, o)) || pass.as_ref().is_some_and(|p| p[k::free].t()));
     // CR 701.65a.
     let airbent = if plain && !free_from_exile && from_exile && o.zone == k::exile { permission_cost(g, player, o) } else { None };
     if life_instead || free_from_exile || airbent.is_some() {
@@ -482,7 +508,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
             k::exile if !from_exile_alt && !(during.is_some() && o.zone == k::exile) => bail!("That cost is for casting {name} from exile."),
             k::graveyard if !escape => bail!("That cost is for casting {name} from your graveyard."),
             // CR 702.185a.
-            k::hand if o.zone != k::hand || !own => bail!("That cost is for casting {name} from your hand."),
+            k::hand if (o.zone != k::hand && !using.is_some_and(is_alt)) || !own => bail!("That cost is for casting {name} from your hand."),
             _ => {}
         }
         // CR 118.9a.
@@ -525,6 +551,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         && (cast_face.types.has(k::Instant)
             || cast_face.keywords.iter().any(|x| x.tag == k::flash)
             || flash_permission(g, player, o)
+            || pass.as_ref().is_some_and(|p| p[k::flash].t())
             || is_alt(k::sneak)
             || added.iter().any(|a| a[k::flash].t()));
     // CR 601.3, 101.2.
@@ -559,6 +586,12 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         modes,
         from_command,
         graveyard_key,
+        pass_by: match graveyard_key {
+            _ if during.is_some() => g.resolving.as_ref().and_then(|r| r.entry.source),
+            Some(key) => pass_source(g, key),
+            None => given_by(g, player, o),
+        },
+        pass,
         free_once_key,
         flashback,
         aftermath,
@@ -582,7 +615,7 @@ fn spell_program(g: &Game, way: &CastWay) -> R<Option<CompiledProgram>> {
         if modal {
             bail!("{} isn’t modal.", face.name);
         }
-        return Ok(aura_target_spec(face).map(|s| CompiledProgram { specs: vec![s], ..d() }));
+        return Ok(way.permanent_target().map(|s| CompiledProgram { specs: vec![s], ..d() }));
     }
     let Some(programs) = spell_programs(face) else {
         if modal {
@@ -633,6 +666,9 @@ fn announced_cost(a: &CastArgs, way: &CastWay) -> ManaCost {
     let alt_mana = |alt: &Node| alt[k::cost][k::mana].a();
     let text = if a.during.is_some_and(|x| x.free) || way.alt_is(k::plot) || way.life_instead || way.free_from_exile {
         Atom::NONE
+    } else if let Some(instead) = way.pass.as_ref().and_then(|p| p[k::cost][k::mana].word()) {
+        // "… by paying {U} rather than paying its mana cost."
+        instead
     } else if let Some(f) = way.flashback {
         f
     } else if let Some(alt) = &way.alt {
@@ -653,8 +689,12 @@ fn other_costs(options: &[&Node]) -> Vec<Node> {
 pub fn printed_cost_parts(g: &Game, way: &CastWay) -> Vec<Node> {
     let mut out = additional_costs(&way.cast_face);
     out.extend(other_costs(&way.alt.iter().chain(&way.added).collect::<Vec<_>>()));
-    out.extend(graveyard_permission_costs(g, way.graveyard_key));
+    out.extend(way_costs(g, way));
     out
+}
+/// What the permission it is cast by asks for besides.
+fn way_costs(g: &Game, way: &CastWay) -> Vec<Node> {
+    way.pass.as_ref().map_or_else(|| graveyard_permission_costs(g, way.graveyard_key), |p| p[k::cost][k::other].to_nodes())
 }
 pub fn cast_cost_parts(g: &Game, way: &CastWay, x: i32) -> Vec<Node> {
     printed_cost_parts(g, way).iter().map(|c| at_x(c, x)).collect()
@@ -763,6 +803,9 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
         cost.generic += 2 * g.commander_casts.n(way.id);
     }
     cost.generic += permission_tax(g, player, o);
+    if let Some(p) = &way.pass {
+        cost.generic = (cost.generic + p[k::generic].n_or(0)).max(0);
+    }
     let mut kicked_with = Vec::new();
     if way.kicked {
         // CR 702.33a, 601.2f, 702.33c.
@@ -841,7 +884,7 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
         other.push(node! { type_: k::pay_energy, amount: mana_value_of(g, o) });
     }
     other.extend(pay_life(phyrexian_life));
-    other.extend(graveyard_permission_costs(g, way.graveyard_key));
+    other.extend(way_costs(g, way));
     other.extend(pay_life(target_life_tax(g, player, targets)));
     let mut other: Vec<Node> = other.iter().map(|c| at_x(c, x)).collect();
     // CR 601.2b: "sacrifice all …".
@@ -1024,7 +1067,11 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     // CR 702.34a, 702.127a, 702.133a; CR 614.1a.
     if way.flashback.is_some() || way.aftermath || way.alt_has(k::exileOnLeave) {
         g.om(id).exile_on_leave = Some(true.into());
-    } else if during.is_some_and(|x| x.exile_on_leave) || way.permitted_exile || graveyard_permission_exiles(g, way.graveyard_key) {
+    } else if during.is_some_and(|x| x.exile_on_leave)
+        || way.permitted_exile
+        || way.pass.as_ref().is_some_and(|p| exiles_it(g, player, g.o(id), &p[k::exileOnLeave]))
+        || graveyard_permission_exiles(g, way.graveyard_key)
+    {
         g.om(id).exile_on_leave = Some(k::graveyard.into());
     }
     let mut paid: Vec<Atom> = way.alt.iter().map(|a| a[k::id].a()).chain(way.extras.iter().copied()).collect();
@@ -1089,6 +1136,9 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     for mut t in spent_triggers {
         t.info.object = Some(me);
         g.trigger(t);
+    }
+    if let Some(p) = &way.pass {
+        played_by(g, player, me, p, way.pass_by);
     }
     // CR 702.174b, 702.174j.
     if let (Some(p), Some(gift)) = (&mut program, statics(&way.cast_face, k::gift_spell).next().filter(|_| costed.gift_to.is_some())) {
@@ -1183,6 +1233,8 @@ pub struct CastNow {
     pub targets: Option<Vec<Vec<Target>>>,
     pub modes: Option<Vec<i32>>,
     pub costs: Option<CostChoices>,
+    /// What goes with it, in the words of a `play_pass`.
+    pub pass: Option<Node>,
 }
 /// CR 608.2g.
 pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, ev: &mut Events) -> R {
@@ -1202,6 +1254,7 @@ pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, 
         costs: how.costs.unwrap_or_default(),
         alt: how.alt,
         extras: pick.iter().map(|x| x[k::id].a()).collect(),
+        pass: how.pass,
         during: Some(During { free: how.alt.is_none() && !how.pay, life: how.life, energy: how.energy, suspended: how.suspended, exile_on_leave: how.exile_on_leave }),
         ..d()
     };

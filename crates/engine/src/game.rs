@@ -175,7 +175,7 @@ pub(crate) struct Kept {
     pub settled: Option<bool>,
     pub spell_grants: Option<&'static [&'static chars::Active]>,
     pub flags: [Option<bool>; 8],
-    pub elsewhere: Option<&'static chars::Elsewhere>,
+    pub elsewhere: Option<&'static Vec<chars::Elsewhere>>,
     pub conditions: Table<(usize, Oid, i32), (Node, bool)>,
     pub amounts: Table<(usize, Oid, i32, Oid, i32), (Node, i32)>,
     pub likes: Vec<(Node, Node, Oid, Pid, i32)>,

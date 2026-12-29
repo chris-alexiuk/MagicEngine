@@ -42,7 +42,7 @@ fn kinds_of(a: &Node, out: &mut Vec<Atom>) {
     when(e.has(k::alsoPlayer), ALSO_PLAYER);
     when(e.has(k::alsoPlayer), f!("rule:{}", e[k::alsoPlayer].a()));
     when(e[k::fromGraveyard].t(), a!("continuous:graveyard"));
-    when(add[k::elsewhere].t(), a!("continuous:elsewhere"));
+    when(e[k::elsewhere].t(), a!("continuous:elsewhere"));
     when(add[k::chosenType].t() || add[k::subtypes].atoms().any(|s| BASIC_TYPES.contains(&s)), a!("continuous:land types"));
     when(e[k::loseAbilities].t() || e.has(k::landTypes), a!("continuous:loses"));
     when(e[k::rules].lists(k::cant_activate), a!("continuous:cant_activate"));
