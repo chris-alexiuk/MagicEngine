@@ -109,6 +109,13 @@ struct Turn<'a> {
     seat: Pid,
     menu: &'a [Action],
     tries: i32,
+    library: &'a dyn Fn() -> Vec<Atom>,
+}
+/// What is left in a player's library, sorted: what is there is no secret to whoever built the deck, but where it is.
+fn left_in_library(g: &Game, p: Pid) -> Vec<Atom> {
+    let mut l: Vec<Atom> = zone_list(g, k::library, p).iter().map(|id| g.o(*id).card).collect();
+    l.sort_by_key(|c| c.s());
+    l
 }
 /// What a turn at the table comes to: an action the player chose, or, when not even the plainest answers will do, what a seat
 /// that does nothing would do.
@@ -127,6 +134,12 @@ impl Turn<'_> {
     /// Asks until there is an action the rules take, or takes the plainest. An error: not even that will do.
     fn decided(self, policy: &mut dyn Policy, tally: &mut SeatResult, act: &mut dyn FnMut(Does) -> Result<(), String>) -> Result<(), String> {
         tally.decisions += 1;
+        if let Some(a) = policy.planned(&Spot { g: self.seen, seat: self.seat, acting: self.acting, library: self.library }) {
+            if act(Does::This(a)).is_ok() {
+                return Ok(());
+            }
+            policy.forget();
+        }
         let mut problem: Option<String> = None;
         for attempt in 0.. {
             let by_default = attempt >= self.tries;
@@ -172,16 +185,16 @@ pub fn move_of(g: &Game, policy: &mut dyn Policy, everywhere: bool) -> Result<Op
     let mut tally = SeatResult { seat, ..d() };
     let pass = Action::Pass(ActPass { player: acting });
     let stops: &[Atom] = if g.active == acting { &[k::main1, k::declare_blockers, k::main2, k::end] } else { &[k::declare_blockers, k::end] };
-    if !pending && !everywhere && g.stack.is_empty() && !stops.contains(&g.step) {
+    if !pending && !everywhere && !policy.busy() && g.stack.is_empty() && !stops.contains(&g.step) {
         return Ok(Some((pass, tally)));
     }
     let legal = if pending { vec![] } else { legal_but_mana(g, acting) };
-    if !pending && !legal.iter().any(meaningful) {
+    if !pending && !policy.busy() && !legal.iter().any(meaningful) {
         return Ok(Some((pass, tally)));
     }
     let seen = Game::new(state_from_view(view_for(g, Some(seat))));
     let menu = if pending { vec![] } else { priority_menu(&seen, acting, &legal) };
-    let turn = Turn { seen: &seen, acting, seat, menu: &menu, tries: PodOptions::default().tries };
+    let turn = Turn { seen: &seen, acting, seat, menu: &menu, tries: PodOptions::default().tries, library: &|| left_in_library(g, seat) };
     let mut taken = None;
     turn.decided(policy, &mut tally, &mut |does| {
         let a = match does {
@@ -213,13 +226,14 @@ pub fn play_pod(new: &NewGame, policies: &mut [Box<dyn Policy>], plays: &[usize]
         let seat = decides_for(&m.now, acting);
         let pending = m.now.pending.is_some();
         let legal = if pending { vec![] } else { legal_but_mana(&m.now, acting) };
-        if !pending && !opts.ask_always && !legal.iter().any(meaningful) {
+        if !pending && !opts.ask_always && !policies[plays[at(seat)]].busy() && !legal.iter().any(meaningful) {
             m.act(Action::Pass(ActPass { player: acting })).map_err(|e| format!("passing was refused: {e}"))?;
             continue;
         }
         let seen = Game::new(state_from_view(view_for(&m.now, Some(seat))));
         let menu = if pending { vec![] } else { priority_menu(&seen, acting, &legal) };
-        let at_table = Turn { seen: &seen, acting, seat, menu: &menu, tries: opts.tries };
+        let library = if policies[plays[at(seat)]].plans() { left_in_library(&m.now, seat) } else { vec![] };
+        let at_table = Turn { seen: &seen, acting, seat, menu: &menu, tries: opts.tries, library: &|| library.clone() };
         let mut act = |does| {
             let a = match does {
                 Does::This(a) => a,

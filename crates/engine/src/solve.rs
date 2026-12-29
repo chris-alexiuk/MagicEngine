@@ -17,9 +17,9 @@ use std::sync::LazyLock;
 pub const HERO: Pid = a!("you");
 
 /// Which of the hero's turns it is, or the last there was: a turn more, right after another, is part of the same one.
-pub fn round_of(g: &Game) -> i32 {
-    let others = g.order.iter().filter(|p| **p != HERO).map(|p| g.p(*p).turns_begun.or0()).max().unwrap_or(0);
-    if g.active == HERO { others + 1 } else { others }
+pub fn round_of(g: &Game, me: Pid) -> i32 {
+    let others = g.order.iter().filter(|p| **p != me).map(|p| g.p(*p).turns_begun.or0()).max().unwrap_or(0);
+    if g.active == me { others + 1 } else { others }
 }
 /// Milliseconds from some beginning. (There is no clock in the browser's build: there it is always 0, and a search is kept short
 /// by its number of positions.)
@@ -46,6 +46,8 @@ pub struct Taste {
 pub const PLAIN_TASTE: Taste = Taste { near: 1.0, now: 1.0, later: 1.0, hand: 1.0, board: 1.0, graveyard: 1.0 };
 
 pub struct SolveOptions<'a> {
+    /// Whose win.
+    pub me: Pid,
     /// The last of the hero's turns looked at.
     pub turns: i32,
     /// Positions kept at each step; half as many endings of a turn are where the next one starts.
@@ -56,6 +58,8 @@ pub struct SolveOptions<'a> {
     /// Sets of cards that win together.
     pub combos: &'a [Vec<Atom>],
     pub taste: Taste,
+    /// The cards of a combo are together: only they, what wins with them, and what pays for them are looked at.
+    pub only: bool,
 }
 pub struct Solved {
     /// The actions of the win, or of the most promising game there was without one.
@@ -107,12 +111,15 @@ struct Search<'a> {
     best: Option<Position>,
     /// Questions answered since the last thing to do was looked at.
     said: i32,
+    /// Going round something: what it comes to is looked at when that is done.
+    looping: bool,
 }
 fn best_first(l: &mut [Position]) {
     l.sort_by(|a, b| b.value.total_cmp(&a.value));
 }
 pub fn solve(root: &Game, opts: &SolveOptions) -> Solved {
-    let mut s = Search { judge: Judge::new(root, opts), opts, positions: 0, win: None, best: None, said: 0 };
+    let me = opts.me;
+    let mut s = Search { judge: Judge::new(root, opts), opts, positions: 0, win: None, best: None, said: 0, looping: false };
     let first = s.position(Rc::new(root.clone()), None, None, root.turn);
     let mut front = vec![first];
     while !front.is_empty() && s.win.is_none() {
@@ -136,7 +143,7 @@ pub fn solve(root: &Game, opts: &SolveOptions) -> Solved {
                 // Any of these could be how the turn ends. (On the last turn too where another follows, or where that wins: nobody
                 // draws from an empty library for long.)
                 let g = &n.g;
-                let goes_on = round_of(g) < opts.turns || another_turn(g) || g.order.iter().any(|p| *p != HERO && zone_list(g, k::library, *p).is_empty());
+                let goes_on = round_of(g, me) < opts.turns || another_turn(g, me) || g.order.iter().any(|p| *p != me && zone_list(g, k::library, *p).is_empty());
                 if g.pending.is_none() && goes_on {
                     over.push((s.judge.value(g, true), n.clone()));
                 }
@@ -145,7 +152,7 @@ pub fn solve(root: &Game, opts: &SolveOptions) -> Solved {
             ends.extend(gone);
             best_first(&mut here);
             // With a hand like that the thing is to get on with it.
-            let width = if here.first().is_some_and(|n| flood(&n.g)) { opts.width.div_ceil(3) } else { opts.width };
+            let width = if here.first().is_some_and(|n| flood(&n.g, me)) { opts.width.div_ceil(3) } else { opts.width };
             layer = varied(here, width);
             if s.late() {
                 break;
@@ -162,12 +169,12 @@ pub fn solve(root: &Game, opts: &SolveOptions) -> Solved {
                 break;
             }
             if let Some(e) = e {
-                if ended.insert(key(&e.g, 0)) {
+                if ended.insert(key(&e.g, me, 0)) {
                     ends.push(e);
                 }
             }
         }
-        ends.retain(|n| round_of(&n.g) <= opts.turns);
+        ends.retain(|n| round_of(&n.g, me) <= opts.turns);
         best_first(&mut ends);
         ends.truncate(opts.width.div_ceil(2).max(4));
         front = ends;
@@ -189,10 +196,14 @@ impl Search<'_> {
         self.positions >= self.opts.limit || clock() > self.opts.until
     }
     fn position(&mut self, g: Rc<Game>, log: Chain<Action>, steps: Chain<LoopStep>, turn: i32) -> Position {
-        self.positions += 1;
-        let value = if !g.over {
+        // Half way round a loop, or with something still to be said, it is only on its way.
+        let on_its_way = !g.over && (self.looping || g.pending.is_some());
+        self.positions += !on_its_way as usize;
+        let value = if on_its_way {
+            0.0
+        } else if !g.over {
             self.judge.value(&g, false)
-        } else if g.winner == Some(HERO) {
+        } else if g.winner == Some(self.judge.me) {
             f64::INFINITY
         } else {
             f64::NEG_INFINITY
@@ -201,7 +212,7 @@ impl Search<'_> {
         if value == f64::INFINITY && self.win.is_none() {
             self.win = Some(n.clone());
         }
-        if value != f64::NEG_INFINITY && self.best.as_ref().is_none_or(|b| value > b.value) {
+        if value != f64::NEG_INFINITY && !on_its_way && self.best.as_ref().is_none_or(|b| value > b.value) {
             self.best = Some(n.clone());
         }
         n
@@ -227,15 +238,15 @@ impl Search<'_> {
             }
             if let Some(p) = g.pending.as_ref() {
                 let player = p.player();
-                if player == HERO {
+                if player == self.judge.me {
                     break;
                 }
                 let answers = plain_answers(&g, p);
                 if !answers.into_iter().any(|answer| act(&mut g, Action::Choose(ActChoose { player, answer }), false)) {
                     return None;
                 }
-            } else if !g.stack.is_empty() && g.priority == Some(HERO) && !self.judge.may_respond(&g) {
-                if !act(&mut g, Action::Pass(ActPass { player: HERO }), true) {
+            } else if !g.stack.is_empty() && g.priority == Some(self.judge.me) && !self.judge.may_respond(&g) {
+                if !act(&mut g, Action::Pass(ActPass { player: self.judge.me }), true) {
                     return None;
                 }
             } else {
@@ -252,7 +263,7 @@ impl Search<'_> {
                 break;
             }
             let a = match n.g.pending.as_ref() {
-                None => Action::Pass(ActPass { player: HERO }),
+                None => Action::Pass(ActPass { player: self.judge.me }),
                 Some(p) => Action::Choose(ActChoose { player: p.player(), answer: plain_answers(&n.g, p).into_iter().next()? }),
             };
             n = self.after(&n, &a)?;
@@ -263,7 +274,11 @@ impl Search<'_> {
     fn next(&mut self, from: &Position, seen: &mut Seen, keep: &mut Vec<Position>) {
         self.said = 0;
         // Round it goes: what was done twice in a row can be done many times.
-        if let Some(n) = self.round_and_round(from) {
+        self.looping = true;
+        let round = self.round_and_round(from);
+        self.looping = false;
+        if let Some(n) = round {
+            let n = if n.g.over { n } else { self.position(n.g, n.log, None, n.turn) };
             self.take(Some(n), from.id, seen, keep);
         }
         if self.win.is_some() {
@@ -273,7 +288,7 @@ impl Search<'_> {
         if g.pending.is_some() {
             return self.answered(from, from.id, seen, keep);
         }
-        let menu = priority_menu(g, HERO, &legal_actions(g, HERO));
+        let menu = priority_menu(g, self.judge.me, &legal_actions(g, self.judge.me));
         for item in self.judge.worth_doing(g, menu) {
             self.said = 0;
             let menu = [item];
@@ -290,7 +305,7 @@ impl Search<'_> {
         let Some(mut n) = n.filter(|n| n.value != f64::NEG_INFINITY) else { return };
         // (Asked the same thing again is another question: the second copy of a storm.)
         let asked = n.g.pending.as_ref().map_or(0, |_| 1 + answers(&n.log));
-        if !seen.insert(key(&n.g, asked)) {
+        if !seen.insert(key(&n.g, self.judge.me, asked)) {
             return;
         }
         if asked > 0 {
@@ -313,7 +328,7 @@ impl Search<'_> {
         // A card is always taken while there are cards to spare; the last ones, only by who wins without a library.
         if let PendingChoice::May(p) = asked {
             if DRAW.is_match(p.text.s()) {
-                let spare = zone_list(g, k::library, HERO).len() > 12;
+                let spare = zone_list(g, k::library, self.judge.me).len() > 12;
                 if spare || !self.judge.empties {
                     all.retain(|a| matches!(a, Action::Choose(ActChoose { answer: ChoiceAnswer::May(x), .. }) if x.yes == spare));
                 }
@@ -321,7 +336,7 @@ impl Search<'_> {
         }
         // The same question again (each copy of a storm): the same answer again. But a yes is still a yes the tenth time, and a
         // loop that has made enough creatures has to be got out of.
-        let last = last_said(&from.log, kind);
+        let last = last_said(&from.log, self.judge.me, kind);
         let out = last.is_some() && kind == k::copy_targets && self.judge.enough(g);
         if let Some(last) = last.filter(|_| kind != k::may && !out) {
             let words = |a: &ChoiceAnswer| cards_for_ids(g, &json(a));
@@ -380,7 +395,7 @@ impl Search<'_> {
             }
             let mut at = 0;
             let mut stopped: Option<Question> = None;
-            let got = decide(g, HERO, menu, &mut |q| {
+            let got = decide(g, self.judge.me, menu, &mut |q| {
                 at += 1;
                 if let Some(r) = given.get(at - 1) {
                     return Ok(r.clone());
@@ -404,11 +419,11 @@ fn answers(log: &Chain<Action>) -> u32 {
     chain(log).take_while(|a| matches!(a, Action::Choose(_) | Action::Pass(_))).filter(|a| matches!(a, Action::Choose(_))).count() as u32
 }
 /// The hero's answer to a question of this kind, if that was the last thing the hero did but for passing and naming targets.
-fn last_said(log: &Chain<Action>, kind: Atom) -> Option<&ChoiceAnswer> {
+fn last_said(log: &Chain<Action>, me: Pid, kind: Atom) -> Option<&ChoiceAnswer> {
     for a in chain(log) {
         match a {
             Action::Pass(_) => {}
-            Action::Choose(c) if c.player == HERO => {
+            Action::Choose(c) if c.player == me => {
                 if c.answer.tag() == kind {
                     return Some(&c.answer);
                 }
@@ -516,21 +531,21 @@ fn pips(cost: Atom) -> impl Iterator<Item = usize> {
     cost.s().chars().filter_map(|c| "WUBRG".find(c))
 }
 /// Whether another turn of the hero's follows this one.
-fn another_turn(g: &Game) -> bool {
-    g.active == HERO && g.extra_turns.iter().any(|t| t.player == HERO)
+fn another_turn(g: &Game, me: Pid) -> bool {
+    g.active == me && g.extra_turns.iter().any(|t| t.player == me)
 }
 /// Whether the hero has a hand so full that looking at everything would take the rest of the day.
-fn flood(g: &Game) -> bool {
-    zone_list(g, k::hand, HERO).len() > 15
+fn flood(g: &Game, me: Pid) -> bool {
+    zone_list(g, k::hand, me).len() > 15
 }
-fn card_of(g: &Game, id: Oid) -> &CardDef {
+pub(crate) fn card_of(g: &Game, id: Oid) -> &CardDef {
     g.card(g.o(id).card).unwrap()
 }
 
 /// Two positions with the same key come to the same. `asked`: how often the hero has just been asked something.
-fn key(g: &Game, asked: u32) -> Box<[u32]> {
+pub(crate) fn key(g: &Game, player: Pid, asked: u32) -> Box<[u32]> {
     const NEXT: u32 = u32::MAX;
-    let me = g.p(HERO);
+    let me = g.p(player);
     let mut out: Vec<u32> = Vec::with_capacity(256);
     let text = |s: &str| {
         let mut h = std::hash::DefaultHasher::new();
@@ -554,7 +569,7 @@ fn key(g: &Game, asked: u32) -> Box<[u32]> {
     let mut board: Vec<Vec<u32>> = g
         .board()
         .map(|o| {
-            let marks = o.tapped as u32 | (o.sick as u32) << 1 | ((o.controller != HERO) as u32) << 2 | (o.attached_to.is_some() as u32) << 3;
+            let marks = o.tapped as u32 | (o.sick as u32) << 1 | ((o.controller != player) as u32) << 2 | (o.attached_to.is_some() as u32) << 3;
             let mut one = vec![o.card.0, marks, o.copy_of.as_ref().map_or(0, |c| c.card.0)];
             one.extend(o.counters.iter().flat_map(|(c, n)| [c.0, *n as u32]));
             one
@@ -565,14 +580,14 @@ fn key(g: &Game, asked: u32) -> Box<[u32]> {
         out.extend(one);
         out.push(NEXT);
     }
-    let exiled: Vec<Oid> = g.zones.exile.iter().copied().filter(|id| g.o(*id).owner == HERO).collect();
-    for ids in [zone_list(g, k::hand, HERO), zone_list(g, k::graveyard, HERO), &exiled] {
+    let exiled: Vec<Oid> = g.zones.exile.iter().copied().filter(|id| g.o(*id).owner == player).collect();
+    for ids in [zone_list(g, k::hand, player), zone_list(g, k::graveyard, player), &exiled] {
         let at = out.len();
         out.extend(ids.iter().map(|id| g.o(*id).card.0));
         out[at..].sort();
         out.push(NEXT);
     }
-    let library = zone_list(g, k::library, HERO);
+    let library = zone_list(g, k::library, player);
     out.push(library.len() as u32);
     out.extend(library.iter().take(4).chain(library.iter().rev().take(4)).map(|id| g.o(*id).card.0));
     out.push(NEXT);
@@ -584,7 +599,7 @@ fn key(g: &Game, asked: u32) -> Box<[u32]> {
     // Whatever lasts for the turn and isn't on a permanent.
     let noted = parse(&json(&g.turn_log)).unwrap().fields().len();
     out.extend([g.effects.len(), g.turn_triggers.len(), g.delayed.len(), casts(g, false, &[]).len(), noted].map(|n| n as u32));
-    for p in g.order.iter().filter(|p| **p != HERO) {
+    for p in g.order.iter().filter(|p| **p != player) {
         out.extend([g.p(*p).life as u32, zone_list(g, k::library, *p).len() as u32, g.p(*p).lost as u32]);
     }
     out.into()
@@ -601,20 +616,22 @@ impl Mana {
         colors.into_iter().for_each(|c| self.of[c] += n);
     }
 }
-struct Combo {
-    names: Vec<Atom>,
-    defs: Vec<Arc<CardDef>>,
+pub(crate) struct Together {
+    pub names: Vec<Atom>,
+    pub defs: Vec<Arc<CardDef>>,
     /// A piece that does what it is there for as it enters is no use on the battlefield already.
-    spent: Vec<bool>,
+    pub spent: Vec<bool>,
     /// What it makes is creatures, which win by attacking: it has to come before combat.
     attacks: bool,
 }
 /// What it takes to judge a position: which cards matter, and how close they are.
-struct Judge {
+pub(crate) struct Judge {
+    me: Pid,
     turns: i32,
     taste: Taste,
-    combos: Vec<Combo>,
-    pieces: Vec<Atom>,
+    only: bool,
+    pub combos: Vec<Together>,
+    pub pieces: Vec<Atom>,
     /// Whether how many spells are cast matters by itself.
     storm: bool,
     /// Whether the deck has something that wins without a library.
@@ -627,18 +644,21 @@ struct Judge {
     worth: RefCell<Table<Atom, f64>>,
 }
 impl Judge {
-    fn new(root: &Game, opts: &SolveOptions) -> Judge {
+    pub fn new(root: &Game, opts: &SolveOptions) -> Judge {
+        let me = opts.me;
         let mut own: Map<Atom, Arc<CardDef>> = d();
-        for o in root.objects.values().filter(|o| o.owner == HERO) {
-            let c = root.cards.get(o.card).unwrap();
-            own.set(c.name, c.clone());
+        for o in root.objects.values().filter(|o| o.owner == me) {
+            // (One of its own it may not look at, exiled face down, is nothing it could go by.)
+            if let Some(c) = root.cards.get(o.card) {
+                own.set(c.name, c.clone());
+            }
         }
         let oracle = |n: Atom| own[n].faces[0].oracle.s();
-        let combos: Vec<Combo> = opts
+        let combos: Vec<Together> = opts
             .combos
             .iter()
             .filter(|c| c.iter().all(|n| own.has(*n)))
-            .map(|names| Combo {
+            .map(|names| Together {
                 names: names.clone(),
                 defs: names.iter().map(|n| own[*n].clone()).collect(),
                 // (Unless something there makes copies of it.)
@@ -646,7 +666,7 @@ impl Judge {
                 attacks: names.iter().any(|n| COPIES.is_match(oracle(*n))),
             })
             .collect();
-        let leads = |o: &&Arc<GameObject>| o.owner == HERO && o.commander && ON_CAST.is_match(root.card(o.card).unwrap().faces[0].oracle.s());
+        let leads = |o: &&Arc<GameObject>| o.owner == me && o.commander && ON_CAST.is_match(root.card(o.card).unwrap().faces[0].oracle.s());
         let mut tutors: Map<Atom, Vec<Atom>> = d();
         for c in own.values() {
             let text = c.faces.iter().map(|f| f.oracle.s()).collect::<Vec<_>>().join("\n");
@@ -656,8 +676,10 @@ impl Judge {
             tutors.set(c.name, kinds.into_iter().filter(|t| what.contains(&t.s().to_lowercase())).collect());
         }
         Judge {
+            me,
             turns: opts.turns,
             taste: opts.taste,
+            only: opts.only,
             pieces: uniq(combos.iter().flat_map(|c| c.names.clone())),
             storm: root.objects.values().any(|o| leads(&o)),
             empties: EMPTY_WINS.iter().any(|n| own.has(*n)),
@@ -667,17 +689,20 @@ impl Judge {
             worth: d(),
         }
     }
-    fn finds(&self, tutor: Atom, c: &CardDef) -> bool {
+    pub fn is_tutor(&self, name: Atom) -> bool {
+        self.tutors.has(name)
+    }
+    pub fn finds(&self, tutor: Atom, c: &CardDef) -> bool {
         self.tutors.get(tutor).is_some_and(|kinds| kinds.is_empty() || c.faces.iter().any(|f| f.types.iter().any(|t| kinds.contains(t))))
     }
     /// What a card is worth to have, in this state: one of a combo more, the more of the rest of it is at hand.
-    fn worths<'a>(&'a self, g: &'a Game) -> impl Fn(Oid) -> f64 + 'a {
-        let ids = zone_list(g, k::hand, HERO).iter().chain(&g.zones.battlefield).chain(&g.zones.command);
-        let held: Vec<Atom> = ids.filter(|id| g.o(**id).owner == HERO).map(|id| card_of(g, *id).name).filter(|n| self.pieces.contains(n)).collect();
+    pub fn worths<'a>(&'a self, g: &'a Game) -> impl Fn(Oid) -> f64 + 'a {
+        let ids = zone_list(g, k::hand, self.me).iter().chain(&g.zones.battlefield).chain(&g.zones.command);
+        let held: Vec<Atom> = ids.filter(|id| g.o(**id).owner == self.me).map(|id| card_of(g, *id).name).filter(|n| self.pieces.contains(n)).collect();
         move |id| {
             let Some(c) = g.get(id).and_then(|o| g.card(o.card)) else { return 0.0 };
             if self.pieces.contains(&c.name) {
-                let with = |x: &Combo| 20.0 + (10 * x.names.iter().filter(|n| **n != c.name && held.contains(n)).count()) as f64 / x.names.len() as f64;
+                let with = |x: &Together| 20.0 + (10 * x.names.iter().filter(|n| **n != c.name && held.contains(n)).count()) as f64 / x.names.len() as f64;
                 return self.combos.iter().filter(|x| x.names.contains(&c.name)).map(with).fold(0.0, f64::max);
             }
             *self.worth.borrow_mut().entry(c.name).or_insert_with(|| self.plain_worth(c))
@@ -702,7 +727,7 @@ impl Judge {
     }
     /// How promising a position is; `ending`: if the turn ends here, and what mana there is goes unused.
     fn value(&self, g: &Game, ending: bool) -> f64 {
-        let me = g.p(HERO);
+        let me = g.p(self.me);
         if me.lost {
             return f64::NEG_INFINITY;
         }
@@ -711,7 +736,7 @@ impl Judge {
         let mut tutors: Vec<&CardDef> = Vec::new();
         let mut see = |id: Oid, zone: Atom| {
             let o = g.o(id);
-            if o.owner != HERO && o.controller != HERO {
+            if o.owner != self.me && o.controller != self.me {
                 return;
             }
             let c = g.card(o.card).unwrap();
@@ -725,15 +750,15 @@ impl Judge {
         let zones = &g.zones;
         zones.battlefield.iter().for_each(|id| see(*id, k::battlefield));
         g.stack.iter().filter(|e| e.kind == k::spell).for_each(|e| see(e.object.unwrap(), k::stack));
-        zone_list(g, k::hand, HERO).iter().for_each(|id| see(*id, k::hand));
+        zone_list(g, k::hand, self.me).iter().for_each(|id| see(*id, k::hand));
         zones.command.iter().for_each(|id| see(*id, k::command));
-        zone_list(g, k::graveyard, HERO).iter().for_each(|id| see(*id, k::graveyard));
+        zone_list(g, k::graveyard, self.me).iter().for_each(|id| see(*id, k::graveyard));
         let at = |n: Atom| place.iter().find(|x| x.0 == n).map(|x| x.1);
 
         // The cards the turns to come will bring: the shuffle is known, so they are as good as found, only later.
-        let own = round_of(g);
+        let own = round_of(g, self.me);
         let left = self.turns - own;
-        let library = zone_list(g, k::library, HERO);
+        let library = zone_list(g, k::library, self.me);
         let coming: Vec<Atom> = library.iter().take(left.max(0) as usize).map(|id| card_of(g, *id).name).collect();
         let breach = at(a!("Underworld Breach")) == Some(k::battlefield) && !ending;
         // A library that is all but gone wins with one of these, and loses without.
@@ -749,9 +774,9 @@ impl Judge {
             -60.0
         };
         let (now, later) = self.mana(g);
-        let playing = g.active == HERO && !ending;
+        let playing = g.active == self.me && !ending;
         let ready = if playing { now.all } else { 0 };
-        let graveyard = zone_list(g, k::graveyard, HERO).len() as f64;
+        let graveyard = zone_list(g, k::graveyard, self.me).len() as f64;
 
         // The combo that is nearest: a card for each piece that is missing, a step for one a tutor could find, and the mana it all
         // takes.
@@ -795,7 +820,7 @@ impl Judge {
         }
 
         let mut foes = 0.0;
-        for p in g.order.iter().filter(|p| **p != HERO) {
+        for p in g.order.iter().filter(|p| **p != self.me) {
             let f = g.p(*p);
             foes += if f.lost { 60.0 } else { (40 - f.life.min(40)) as f64 + 0.6 * (100.0 - zone_list(g, k::library, *p).len() as f64) + (4 * f.poison) as f64 };
         }
@@ -805,7 +830,7 @@ impl Judge {
             let (power, life) = self.attack(g);
             strike = 0.4 * power.min(life) as f64 + if power >= life { 60.0 - g.stack.len() as f64 } else { 0.0 };
         }
-        let mine = g.board().filter(|o| o.controller == HERO);
+        let mine = g.board().filter(|o| o.controller == self.me);
         let board = mine.clone().count() as f64;
         let tokens = 0.5 * mine.filter(|o| o.token).count() as f64;
         let w = &self.taste;
@@ -814,38 +839,38 @@ impl Judge {
             + strike
             + foes
             + tokens
-            + if another_turn(g) { 40.0 } else { 0.0 }
+            + if another_turn(g, self.me) { 40.0 } else { 0.0 }
             + 0.05 * me.life.min(40) as f64
             + w.now * 1.5 * ready.min(20) as f64
             + 0.05 * ready.min(200) as f64
             + w.later * 3.0 * later.all.min(10) as f64
-            + w.hand * 2.5 * zone_list(g, k::hand, HERO).len() as f64
+            + w.hand * 2.5 * zone_list(g, k::hand, self.me).len() as f64
             + w.board * board
             + if breach { w.graveyard * 1.5 * graveyard + 2.0 * casts(g, false, &[]).len() as f64 } else { 0.1 * graveyard }
     }
     /// The damage the hero's creatures could still do this turn, and the life the others have left.
     fn attack(&self, g: &Game) -> (i32, i32) {
-        let life = g.order.iter().filter(|p| **p != HERO && !g.p(**p).lost).map(|p| g.p(*p).life).sum();
-        if g.active != HERO || !before_combat(g) {
+        let life = g.order.iter().filter(|p| **p != self.me && !g.p(**p).lost).map(|p| g.p(*p).life).sum();
+        if g.active != self.me || !before_combat(g) {
             return (0, life);
         }
-        let can = |o: &&GameObject| o.controller == HERO && !o.tapped && has_type(g, o, k::Creature) && (!o.sick || has_keyword(g, o, k::haste));
+        let can = |o: &&GameObject| o.controller == self.me && !o.tapped && has_type(g, o, k::Creature) && (!o.sick || has_keyword(g, o, k::haste));
         (g.board().filter(can).map(|o| chars(g, o).power.max(0)).sum(), life)
     }
     /// Whether there are creatures enough: an attack now would do for everybody, or there are so many that more change nothing.
     fn enough(&self, g: &Game) -> bool {
         let (power, life) = self.attack(g);
-        let tokens = || g.board().filter(|o| o.token && o.controller == HERO).count();
-        power >= life || tokens() >= if g.active == HERO && g.step == k::main1 { 80 } else { 20 }
+        let tokens = || g.board().filter(|o| o.token && o.controller == self.me).count();
+        power >= life || tokens() >= if g.active == self.me && g.step == k::main1 { 80 } else { 20 }
     }
     /// Mana that could be made now, and in a turn to come: how much, and how much of it could be of each color.
     fn mana(&self, g: &Game) -> (Mana, Mana) {
-        let me = g.p(HERO);
+        let me = g.p(self.me);
         let (mut now, mut later) = (Mana::default(), Mana::default());
         let color = |c: Atom| COLORS.iter().position(|x| *x == c);
         me.pool.iter().filter(|x| x.1 != 0).for_each(|(c, n)| now.add(n, color(c)));
         me.restricted.iter().for_each(|r| now.add(r.amount, color(r.color)));
-        for o in g.board().filter(|o| o.controller == HERO) {
+        for o in g.board().filter(|o| o.controller == self.me) {
             let (mut most, mut once) = (0, 0);
             let mut colors = [false; 5];
             for (i, ab) in mana_abilities(g, o).iter().enumerate() {
@@ -856,7 +881,7 @@ impl Judge {
                 let combination = made[k::combination].opt();
                 let options = || made[k::options].l().iter().map(|m| m.l());
                 let (amount, open) = if made[k::times].t() || combination.is_some() || ab[k::oncePerTurn].t() {
-                    mana_made(g, HERO, o.id, i)
+                    mana_made(g, self.me, o.id, i)
                 } else {
                     (made[k::anyColor].num().unwrap_or_else(|| options().map(|m| m.len() as i32).max().unwrap_or(0)), true)
                 };
@@ -898,32 +923,32 @@ impl Judge {
     /// Whether there may be something to do before what is on the stack resolves: a Lion's Eye Diamond, a flash card of a combo.
     fn may_respond(&self, g: &Game) -> bool {
         let top = g.stack.last().unwrap();
-        if top.controller != HERO {
+        if top.controller != self.me {
             return false;
         }
         let spell = top.kind == k::spell;
         let of = if spell { card_of(g, top.object.unwrap()).name } else { top.source_name.unwrap_or_default() };
-        if !flood(g) && of != LED && g.board().any(|o| o.controller == HERO && !o.tapped && g.card(o.card).unwrap().name == LED) {
+        if !flood(g, self.me) && of != LED && g.board().any(|o| o.controller == self.me && !o.tapped && g.card(o.card).unwrap().name == LED) {
             return true;
         }
         // A counterspell is a spell too, if only there is something to counter.
-        if spell && self.storm && flood(g) {
+        if spell && self.storm && flood(g, self.me) {
             return true;
         }
         let quick = |c: &CardDef| c.faces.iter().any(|f| f.types.has(k::Instant) || f.keywords.iter().any(|w| w[k::id].is(k::flash)));
         self.combos
             .iter()
             .filter(|c| c.names.contains(&of))
-            .any(|c| zone_list(g, k::hand, HERO).iter().map(|id| card_of(g, *id)).any(|x| x.name != of && c.names.contains(&x.name) && quick(x)))
+            .any(|c| zone_list(g, k::hand, self.me).iter().map(|id| card_of(g, *id)).any(|x| x.name != of && c.names.contains(&x.name) && quick(x)))
     }
     /// What is worth looking at of everything that could be done.
     fn worth_doing(&self, g: &Game, menu: Vec<Action>) -> Vec<Action> {
-        let ready = |o: &GameObject| o.controller == HERO && !o.tapped && has_type(g, o, k::Creature) && (!o.sick || has_keyword(g, o, k::haste));
+        let ready = |o: &GameObject| o.controller == self.me && !o.tapped && has_type(g, o, k::Creature) && (!o.sick || has_keyword(g, o, k::haste));
         let attack = g.step == k::main1 && g.board().any(ready);
         let worth = self.worths(g);
         let name = |id: Oid| card_of(g, id).name;
         let counters = |a: &ActCast| COUNTER.is_match(card_of(g, a.object).faces[a.face.or0() as usize].oracle.s());
-        let flooded = flood(g);
+        let flooded = flood(g, self.me);
         let worth_it = |a: &Action| {
             // A turn is ended as a whole (`end_turn`); here passing is letting something resolve, or going to attack.
             if matches!(a, Action::Pass(_)) {
@@ -944,7 +969,7 @@ impl Judge {
                 _ => true,
             }
         };
-        let mut list: Vec<Action> = menu.into_iter().filter(worth_it).collect();
+        let mut list: Vec<Action> = menu.into_iter().filter(worth_it).filter(|a| !self.only || self.to_the_point(g, a)).collect();
         if flooded && list.len() > 14 {
             // More than there is time to look at: the cards of a combo, and what costs least.
             list.sort_by_cached_key(|a| {
@@ -957,6 +982,22 @@ impl Judge {
             list.truncate(14);
         }
         list
+    }
+    /// Whether something is part of a combo, wins with it, pays for it or finds it.
+    fn to_the_point(&self, g: &Game, a: &Action) -> bool {
+        let part = |id: Oid| {
+            let c = card_of(g, id);
+            self.pieces.contains(&c.name) || EMPTY_WINS.contains(&c.name)
+        };
+        match a {
+            Action::Cast(a) => {
+                let c = card_of(g, a.object);
+                let text = c.faces[a.face.or0() as usize].oracle.s();
+                part(a.object) || self.is_tutor(c.name) || text.contains("Add ") || (c.cmc == 0 && c.faces[0].types.has(k::Artifact))
+            }
+            Action::Activate(x) => part(x.object) || g.o(x.object).commander || type_is(g, Some(x.object), k::Land),
+            _ => true,
+        }
     }
     /// Mana worth making before it's needed: from what paying wouldn't use by itself, or what untaps itself for less than it makes.
     fn floats(&self, g: &Game, a: &ActActivateMana) -> bool {
@@ -978,10 +1019,10 @@ impl Judge {
         if choice.s().chars().count() > 1 {
             return true;
         }
-        let ids = || zone_list(g, k::hand, HERO).iter().chain(zone_list(g, k::graveyard, HERO)).chain(&g.zones.command);
+        let ids = || zone_list(g, k::hand, self.me).iter().chain(zone_list(g, k::graveyard, self.me)).chain(&g.zones.command);
         let wants = |pieces: bool| {
             let mut out = [false; 5];
-            for c in ids().filter(|id| g.o(**id).owner == HERO).map(|id| card_of(g, *id)).filter(|c| !pieces || self.pieces.contains(&c.name)) {
+            for c in ids().filter(|id| g.o(**id).owner == self.me).map(|id| card_of(g, *id)).filter(|c| !pieces || self.pieces.contains(&c.name)) {
                 pips(c.faces[0].mana_cost).for_each(|p| out[p] = true);
             }
             out
@@ -1017,7 +1058,9 @@ impl Judge {
         }
         if q.kind == k::choose_option && n > 8 {
             // Naming a card: one that isn't in the library (Demonic Consultation), or the best one there.
-            let library: Set<Atom> = zone_list(g, k::library, HERO).iter().map(|id| card_of(g, *id).name).collect();
+            // (A card with two faces goes by either of their names.)
+            let names = |id: &Oid| card_of(g, *id).faces.iter().map(|f| f.name).chain([card_of(g, *id).name]).collect::<Vec<Atom>>();
+            let library: Set<Atom> = zone_list(g, k::library, self.me).iter().flat_map(names).collect();
             let word = |i: &usize| if let Pick::Word(w) = &q.options[*i] { *w } else { d() };
             let gone = (0..n).find(|i| !library.contains(&word(i)));
             let there = (0..n).find(|i| self.pieces.contains(&word(i)) && library.contains(&word(i))).unwrap_or(0);
@@ -1071,7 +1114,7 @@ impl Judge {
     }
     /// Everybody attacks: as many at each opponent as it takes, whoever has the least life first.
     fn attacks(&self, g: &Game, q: &Question, ids: &[Option<Oid>]) -> Vec<Reply> {
-        let mut foes: Vec<(Pid, i32)> = g.order.iter().filter(|p| **p != HERO && !g.p(**p).lost).map(|p| (*p, g.p(*p).life)).collect();
+        let mut foes: Vec<(Pid, i32)> = g.order.iter().filter(|p| **p != self.me && !g.p(**p).lost).map(|p| (*p, g.p(*p).life)).collect();
         foes.sort_by_key(|f| f.1);
         let mut strength: Vec<(Oid, i32)> = uniq(ids.iter().flatten().copied()).into_iter().map(|id| (id, chars(g, g.o(id)).power)).collect();
         strength.sort_by_key(|x| -x.1);
@@ -1119,7 +1162,7 @@ pub struct Line {
 pub fn find_line(new: &NewGame, seed: &str, opts: &LineOptions) -> Result<Line, String> {
     let (mut root, _) = create_game(new).map_err(|e| e.to_string())?;
     // The seven cards dealt are kept: another hand is another seed.
-    settle_others(&mut root);
+    settle_others(&mut root, HERO);
     if !opts.hand.is_empty() {
         deal_instead(&mut root, &opts.hand)?;
     }
@@ -1134,7 +1177,7 @@ pub fn find_line(new: &NewGame, seed: &str, opts: &LineOptions) -> Result<Line, 
     let mut look = 0;
     while turns >= 1 && clock() < until && out.positions < opts.limit {
         let width = (opts.width as f64 * 2f64.powf(look as f64 / 4.0) + 0.5).floor() as usize;
-        let found = solve(&out.root, &SolveOptions { turns, width, until, limit: opts.limit - out.positions, combos: &opts.combos, taste });
+        let found = solve(&out.root, &SolveOptions { me: HERO, turns, width, until, limit: opts.limit - out.positions, combos: &opts.combos, taste, only: false });
         let mut other = || 2f64.powf(2.4 * dice.roll() - 1.2);
         taste = Taste { near: other(), now: other(), later: other(), hand: other(), board: other(), graveyard: other() };
         out.positions += found.positions;
@@ -1144,7 +1187,7 @@ pub fn find_line(new: &NewGame, seed: &str, opts: &LineOptions) -> Result<Line, 
             for a in &found.log {
                 g = apply(&g, a).map_err(|e| format!("a line that was found doesn't replay: {e}"))?.0;
             }
-            let turn = round_of(&g);
+            let turn = round_of(&g, HERO);
             (out.turn, out.log) = (Some(turn), found.log);
             turns = if opts.any { 0 } else { turn - 1 };
         } else if !any && out.turn.is_none() {
@@ -1155,11 +1198,11 @@ pub fn find_line(new: &NewGame, seed: &str, opts: &LineOptions) -> Result<Line, 
     Ok(out)
 }
 /// Everyone but the hero does nothing until the hero has something to decide.
-fn settle_others(g: &mut Game) {
+pub(crate) fn settle_others(g: &mut Game, me: Pid) {
     while !g.over {
         let Some(p) = acting(g) else { return };
         let mulligan = matches!(g.pending.as_ref(), Some(PendingChoice::Mulligan(_)));
-        if p == HERO && !mulligan {
+        if p == me && !mulligan {
             return;
         }
         let tries: Vec<Action> = match g.pending.as_ref() {

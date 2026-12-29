@@ -20,6 +20,7 @@ pub mod chars;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod checks;
 pub mod combat;
+pub mod combo;
 pub mod conditions;
 pub mod copies;
 pub mod costs;
@@ -74,6 +75,7 @@ pub use cards::*;
 pub use cast::*;
 pub use chars::*;
 pub use combat::*;
+pub use combo::*;
 pub use conditions::*;
 pub use copies::*;
 pub use costs::*;

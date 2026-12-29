@@ -16,15 +16,40 @@ pub struct Asked<'a> {
     /// Why its last answer to this question didn't do.
     pub problem: Option<&'a str>,
 }
+/// Where a player that thinks ahead is, before it is asked anything.
+pub struct Spot<'a> {
+    /// The game as this seat sees it.
+    pub g: &'a Game,
+    pub seat: Pid,
+    /// Who it decides for: itself, but for a turn it controls.
+    pub acting: Pid,
+    /// The cards left in its library, by what they are and not where: it knows its deck, and what it has seen of it.
+    pub library: &'a dyn Fn() -> Vec<Atom>,
+}
 pub trait Policy: Send {
     fn answer(&mut self, a: &Asked) -> Reply;
+    /// Whether it thinks ahead at all.
+    fn plans(&self) -> bool {
+        false
+    }
+    /// The whole of what it does, if it has planned that; else it is asked question by question.
+    fn planned(&mut self, _: &Spot) -> Option<Action> {
+        None
+    }
+    /// What it had planned was refused.
+    fn forget(&mut self) {}
+    /// It is in the middle of something, and wants to be asked also where there is nothing much to do.
+    fn busy(&self) -> bool {
+        false
+    }
 }
-/// "random", "develop", "computer" or "idle".
+/// "random", "develop", "computer", "combo" or "idle".
 pub fn built_in(play: &str, seed: &str) -> Option<Box<dyn Policy>> {
     Some(match play {
         "random" => Box::new(Random(Dice::new(seed))),
         "develop" => Box::new(Develop { rnd: Dice::new(seed), activated: vec![], turn: -1 }),
         "computer" => Box::new(Computer::new(seed)),
+        "combo" => Box::new(Combo::new(seed)),
         "idle" => Box::new(Idle),
         _ => return None,
     })
@@ -55,7 +80,7 @@ impl Dice {
         t ^= t.wrapping_add((t ^ shr(t, 7)).wrapping_mul(t | 61));
         (t ^ shr(t, 14)) as u32 as f64 / 4294967296.0
     }
-    fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         (self.roll() * n as f64).floor() as usize
     }
     fn shuffled(&mut self, n: usize) -> Vec<i32> {
@@ -71,7 +96,7 @@ impl Dice {
     }
 }
 /// The options that score best, best first; of equals the earlier.
-fn best(q: &Question, n: i32, mut score: impl FnMut(&Pick, usize) -> f64) -> Reply {
+pub(crate) fn best(q: &Question, n: i32, mut score: impl FnMut(&Pick, usize) -> f64) -> Reply {
     let mut l: Vec<(i32, f64)> = q.options.iter().enumerate().map(|(i, c)| (i as i32, score(c, i))).collect();
     sort_down(&mut l, |x| x.1);
     l.into_iter().take(n.max(0) as usize).map(|x| x.0).collect()
@@ -82,16 +107,16 @@ fn sort_down<T>(l: &mut [T], by: impl Fn(&T) -> f64) {
 fn yes_no(yes: bool) -> Reply {
     vec![yes as i32]
 }
-fn word_at(q: &Question, w: Atom) -> Reply {
+pub(crate) fn word_at(q: &Question, w: Atom) -> Reply {
     vec![q.options.iter().position(|c| *c == Pick::Word(w)).map_or(-1, |i| i as i32)]
 }
 
 // --- what they see -------------------------------------------------------------------------------------------------------------
 
-fn mana_value(g: &Game, id: Option<Oid>) -> f64 {
+pub(crate) fn mana_value(g: &Game, id: Option<Oid>) -> f64 {
     id.and_then(|id| g.get(id)).and_then(|o| g.card(o.card)).map_or(0., |c| c.cmc as f64)
 }
-fn makes_mana(f: Option<&FaceDef>) -> bool {
+pub(crate) fn makes_mana(f: Option<&FaceDef>) -> bool {
     f.is_some_and(|f| f.abilities.iter().any(|a| a.tag == k::activated && a.has(k::mana)) && !f.types.has(k::Land))
 }
 fn attackable(a: &Pick) -> Option<(Oid, Pid)> {
@@ -314,7 +339,7 @@ patterns! {
     ADDS = r"(?i)(?-u:\b)add \{";
     SEARCH_DRAW_CREATE = r"(?i)search|draw|create";
     FINDS_LAND_KIND = r"(?i)search your library for [^.]*(?:land|forest|basic)";
-    FINDS_LAND = r"(?i)search your library for [^.]*land";
+    FINDS_LAND = r"(?i)search your library for [^.]*(?:land|plains|swamp|mountain|forest)";
     TAPPED = r"(?i)enters? (?:the battlefield )?tapped";
     EQUIPS = r"(?i)^equip|^\s*attach";
     EQUIP = r"(?i)equip";
@@ -368,6 +393,10 @@ struct Says {
     mana_price: bool,
     good_for_player: bool,
     unblockable: bool,
+}
+/// Whether a card draws, by what it says.
+pub(crate) fn text_draws(text: Atom) -> bool {
+    says(text).draw_start
 }
 /// The first of these not followed by that.
 fn not_before(re: &Regex, text: &str, not: &[&str]) -> Option<usize> {
@@ -467,7 +496,7 @@ fn face_now<'a>(g: &'a Game, o: &GameObject) -> Option<&'a FaceDef> {
     let c = g.card(o.card)?;
     c.faces.get(o.face as usize).or(c.faces.first()).map(|f| &**f)
 }
-fn type_is(g: &Game, id: Option<Oid>, t: Atom) -> bool {
+pub(crate) fn type_is(g: &Game, id: Option<Oid>, t: Atom) -> bool {
     let Some(o) = id.and_then(|id| g.get(id)) else { return false };
     if o.zone == k::battlefield { chars(g, o).types.has(t) } else { face_now(g, o).is_some_and(|f| f.types.has(t)) }
 }
@@ -502,7 +531,7 @@ fn creatures_of(g: &Game, p: Pid) -> Vec<&GameObject> {
 fn foes_of(g: &Game, me: Pid) -> Vec<Pid> {
     g.order.iter().copied().filter(|p| *p != me && !g.p(*p).lost).collect()
 }
-fn lands_of(g: &Game, me: Pid) -> f64 {
+pub(crate) fn lands_of(g: &Game, me: Pid) -> f64 {
     g.board().filter(|o| o.controller == me && has_type(g, o, k::Land)).count() as f64
 }
 /// Could this creature block that one, as far as evasion goes?
@@ -929,18 +958,35 @@ impl Computer {
 impl Policy for Computer {
     fn answer(&mut self, a: &Asked) -> Reply {
         let (q, g, me) = (a.question, a.g, a.seat);
-        if let Some(last) = self.last.as_ref().filter(|_| a.problem.is_some()) {
-            self.refused.push(bare(last));
-        }
+        self.told(a);
         let reply = self.reply(q, g, me, a.menu);
-        if q.kind == k::act {
-            self.last = a.menu.get(reply[0] as usize).cloned();
-        }
+        self.did(a, &reply);
         reply
     }
 }
 impl Computer {
+    fn told(&mut self, a: &Asked) {
+        if let Some(last) = self.last.as_ref().filter(|_| a.problem.is_some()) {
+            self.refused.push(bare(last));
+        }
+    }
+    fn did(&mut self, a: &Asked, reply: &Reply) {
+        if a.question.kind == k::act {
+            self.last = a.menu.get(reply[0] as usize).cloned();
+        }
+    }
+    /// The same player, asked by one that knows more.
+    pub(crate) fn asked_by(&mut self, a: &Asked, by: &dyn Fn(&Action, f64) -> f64) -> Reply {
+        self.told(a);
+        let reply = self.reply_by(a.question, a.g, a.seat, a.menu, by);
+        self.did(a, &reply);
+        reply
+    }
     fn reply(&mut self, q: &Question, g: &Game, me: Pid, menu: &[Action]) -> Reply {
+        self.reply_by(q, g, me, menu, &|_, w| w)
+    }
+    /// `by`: what an action is worth to somebody who knows more than this player does, given what it is worth to this one.
+    fn reply_by(&mut self, q: &Question, g: &Game, me: Pid, menu: &[Action], by: &dyn Fn(&Action, f64) -> f64) -> Reply {
         if g.turn != self.turn {
             self.turn = g.turn;
             self.acts = 0;
@@ -965,7 +1011,7 @@ impl Computer {
                 }
                 let (mut at, mut most) = (0, 0.);
                 for (i, a) in menu.iter().enumerate() {
-                    let w = self.worth(g, me, a);
+                    let w = by(a, self.worth(g, me, a));
                     if w > most {
                         (at, most) = (i, w);
                     }
