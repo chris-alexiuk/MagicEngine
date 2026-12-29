@@ -21,7 +21,7 @@ pub fn least_mana(face: &FaceDef) -> Option<i32> {
         return None;
     }
     let cost = ManaCost::parse(face.mana_cost);
-    cost.unsupported.is_empty().then(|| cost.generic + cost.specific.total() + cost.hybrid.len() as i32)
+    cost.unsupported.is_empty().then(|| cost.generic + cost.specific.total() + cost.snow + cost.hybrid.len() as i32)
 }
 struct Change {
     n: i32,

@@ -148,6 +148,7 @@ fn mana_cost(v: &Val) -> ManaCost {
         specific: Pool::read(&v[k::specific]),
         hybrid: Js::read(&v[k::hybrid]),
         x: v[k::x].n(),
+        snow: v[k::snow].n(),
         unsupported: Js::read(&v[k::unsupported]),
         phyrexian: Js::read(&v[k::phyrexian]),
     }
@@ -166,7 +167,8 @@ fn new_game<'a>(o: &Val, cards: &'a Arc<Cards>) -> NewGame<'a> {
 fn mana_cost_node(c: &ManaCost) -> Node {
     let groups = |l: &[Vec<Atom>]| l.iter().map(|x| Val::from(x.clone())).collect::<Vec<Val>>();
     let specific = c.specific.iter().filter(|x| x.1 != 0).fold(Node::default(), |n, (color, k)| n.with(color, k));
-    node! { generic: c.generic, specific: specific, hybrid: groups(&c.hybrid), x: c.x, unsupported: c.unsupported.clone(), phyrexian: groups(&c.phyrexian) }
+    let node = node! { generic: c.generic, specific: specific, hybrid: groups(&c.hybrid), x: c.x, unsupported: c.unsupported.clone(), phyrexian: groups(&c.phyrexian) };
+    if c.snow > 0 { node.with(k::snow, c.snow) } else { node }
 }
 fn spec_list(v: &Val) -> Vec<Node> {
     v.nodes().cloned().collect()

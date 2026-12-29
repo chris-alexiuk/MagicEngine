@@ -125,7 +125,7 @@ impl<'a> Lister<'a> {
             let face = face0(o);
             for kind in [k::foretell, k::plot, k::suspend] {
                 let Some(cost) = exile_action_cost(face, kind).filter(|_| exile_action_timing(g, player, face, kind)) else { continue };
-                if self.pays(&exile_action_mana(g, player, cost, kind), Purpose::Other) {
+                if self.pays(&exile_action_mana(g, player, cost, kind), if kind == k::foretell { Purpose::Foretell } else { Purpose::Other }) {
                     let object = o.id;
                     self.out.push(match kind {
                         k::foretell => Action::Foretell(ActForetell { player, object, auto_tap: YES }),

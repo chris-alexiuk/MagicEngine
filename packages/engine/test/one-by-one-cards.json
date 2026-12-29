@@ -3638,5 +3638,560 @@
 "power": "2",
 "toughness": "2",
 "cmc": 3
+},
+{
+"name": "Bitterheart Witch",
+"type_line": "Creature — Human Shaman",
+"mana_cost": "{4}{B}",
+"oracle_text": "Deathtouch\nWhen this creature dies, you may search your library for a Curse card, put it onto the battlefield attached to target player, then shuffle.",
+"power": "1",
+"toughness": "2",
+"cmc": 5
+},
+{
+"name": "Conflux",
+"type_line": "Sorcery",
+"mana_cost": "{3}{W}{U}{B}{R}{G}",
+"oracle_text": "Search your library for a white card, a blue card, a black card, a red card, and a green card. Reveal those cards, put them into your hand, then shuffle.",
+"cmc": 8
+},
+{
+"name": "Curse of Bloodletting",
+"type_line": "Enchantment — Aura Curse",
+"mana_cost": "{3}{R}{R}",
+"oracle_text": "Enchant player\nIf a source would deal damage to enchanted player, it deals double that damage to that player instead.",
+"cmc": 5
+},
+{
+"name": "Dermotaxi",
+"type_line": "Artifact — Vehicle",
+"mana_cost": "{2}",
+"oracle_text": "Imprint — As this Vehicle enters, exile a creature card from a graveyard.\nTap two untapped creatures you control: Until end of turn, this Vehicle becomes a copy of the exiled card, except it's a Vehicle artifact in addition to its other types.",
+"power": "0",
+"toughness": "0",
+"cmc": 2
+},
+{
+"name": "Dragon's Disciple",
+"type_line": "Creature — Human Monk",
+"mana_cost": "{1}{W}",
+"oracle_text": "As this creature enters, you may reveal a Dragon card from your hand. If you do or if you control a Dragon, this creature enters with a +1/+1 counter on it.\nDragons you control have ward {1}. (Whenever a Dragon you control becomes the target of a spell or ability an opponent controls, counter it unless that player pays {1}.)",
+"power": "1",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Elfhame Druid",
+"type_line": "Creature — Elf Druid",
+"mana_cost": "{1}{G}",
+"oracle_text": "{T}: Add {G}.\n{T}: Add {G}{G}. Spend this mana only to cast kicked spells.",
+"power": "0",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Embermouth Sentinel",
+"type_line": "Artifact Creature — Chimera",
+"mana_cost": "{2}",
+"oracle_text": "When this creature enters, you may search your library for a basic land card, reveal it, then shuffle and put that card on top. If you control a Dragon, put that card onto the battlefield tapped instead.",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Freya Crescent",
+"type_line": "Legendary Creature — Rat Knight",
+"mana_cost": "{R}",
+"oracle_text": "Jump — During your turn, Freya Crescent has flying.\n{T}: Add {R}. Spend this mana only to cast an Equipment spell or activate an equip ability.",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Frostpyre Arcanist",
+"type_line": "Creature — Giant Wizard",
+"mana_cost": "{4}{U}",
+"oracle_text": "This spell costs {1} less to cast if you control a Giant or a Wizard.\nWhen this creature enters, search your library for an instant or sorcery card with the same name as a card in your graveyard, reveal it, put it into your hand, then shuffle.",
+"power": "2",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Galloping Lizrog",
+"type_line": "Creature — Frog Lizard",
+"mana_cost": "{3}{G}{U}",
+"oracle_text": "Trample\nWhen this creature enters, you may remove any number of +1/+1 counters from among creatures you control. If you do, put twice that many +1/+1 counters on this creature.",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Geistflame Reservoir",
+"type_line": "Artifact",
+"mana_cost": "{2}{R}",
+"oracle_text": "Whenever you cast an instant or sorcery spell, put a charge counter on this artifact.\n{1}{R}, {T}, Remove any number of charge counters from this artifact: It deals that much damage to any target.\n{1}{R}, {T}: Exile the top card of your library. You may play that card this turn.",
+"cmc": 3
+},
+{
+"name": "Guidelight Pathmaker",
+"type_line": "Artifact — Vehicle",
+"mana_cost": "{4}{W}{U}",
+"oracle_text": "Vigilance\nWhen this Vehicle enters, you may search your library for an artifact card and reveal it. Put it onto the battlefield if its mana value is 2 or less. Otherwise, put it into your hand. If you search your library this way, shuffle.\nCrew 2",
+"power": "6",
+"toughness": "5",
+"cmc": 6
+},
+{
+"name": "Interdimensional Web Watch",
+"type_line": "Artifact",
+"mana_cost": "{4}",
+"oracle_text": "When this artifact enters, exile the top two cards of your library. Until the end of your next turn, you may play those cards.\n{T}: Add two mana in any combination of colors. Spend this mana only to cast spells from exile.",
+"cmc": 4
+},
+{
+"name": "Intrepid Adversary",
+"type_line": "Creature — Human Scout",
+"mana_cost": "{1}{W}",
+"oracle_text": "Lifelink\nWhen this creature enters, you may pay {1}{W} any number of times. When you pay this cost one or more times, put that many valor counters on this creature.\nCreatures you control get +1/+1 for each valor counter on this creature.",
+"power": "3",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Karfell Harbinger",
+"type_line": "Creature — Zombie Wizard",
+"mana_cost": "{1}{U}",
+"oracle_text": "{T}: Add {U}. Spend this mana only to foretell a card from your hand or cast an instant or sorcery spell.",
+"power": "1",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Landslide",
+"type_line": "Sorcery",
+"mana_cost": "{R}",
+"oracle_text": "Sacrifice any number of Mountains. Landslide deals that much damage to target player or planeswalker.",
+"cmc": 1
+},
+{
+"name": "Living Lore",
+"type_line": "Creature — Avatar",
+"mana_cost": "{3}{U}",
+"oracle_text": "As this creature enters, exile an instant or sorcery card from your graveyard.\nLiving Lore's power and toughness are each equal to the exiled card's mana value.\nWhenever this creature deals combat damage, you may sacrifice it. If you do, you may cast the exiled card without paying its mana cost.",
+"power": "*",
+"toughness": "*",
+"cmc": 4
+},
+{
+"name": "Lord of the Forsaken",
+"type_line": "Creature — Demon",
+"mana_cost": "{4}{B}{B}",
+"oracle_text": "Flying, trample\n{B}, Sacrifice another creature: Target player mills three cards.\nPay 1 life: Add {C}. Spend this mana only to cast a spell from your graveyard.",
+"power": "6",
+"toughness": "6",
+"cmc": 6
+},
+{
+"name": "Loyal Inventor",
+"type_line": "Creature — Human Artificer",
+"mana_cost": "{2}{U}",
+"oracle_text": "Vigilance\nWhen this creature enters, you may search your library for an artifact card, reveal it, then shuffle. Put that card into your hand if you control an Assassin. Otherwise, put that card on top of your library.",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Madame Null, Power Broker",
+"type_line": "Legendary Creature — Demon Advisor",
+"mana_cost": "{2}{B}",
+"oracle_text": "Deathtouch\nWhenever another creature you control enters, you may pay life equal to its power. If you do, put that many +1/+1 counters on it.",
+"power": "1",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Muraganda Petroglyphs",
+"type_line": "Enchantment",
+"mana_cost": "{3}{G}",
+"oracle_text": "Creatures with no abilities get +2/+2.",
+"cmc": 4
+},
+{
+"name": "Neheb, Dreadhorde Champion",
+"type_line": "Legendary Creature — Zombie Minotaur Warrior",
+"mana_cost": "{2}{R}{R}",
+"oracle_text": "Trample\nWhenever Neheb deals combat damage to a player or planeswalker, you may discard any number of cards. If you do, draw that many cards and add that much {R}. Until end of turn, you don't lose this mana as steps and phases end.",
+"power": "5",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Neverwinter Hydra",
+"type_line": "Creature — Hydra",
+"mana_cost": "{X}{X}{G}{G}",
+"oracle_text": "As this creature enters, roll X d6. It enters with a number of +1/+1 counters on it equal to the total of those results.\nTrample\nWard {4} (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {4}.)",
+"power": "0",
+"toughness": "0",
+"cmc": 2
+},
+{
+"name": "Overlaid Terrain",
+"type_line": "Enchantment",
+"mana_cost": "{2}{G}{G}",
+"oracle_text": "As this enchantment enters, sacrifice all lands you control.\nLands you control have \"{T}: Add two mana of any one color.\"",
+"cmc": 4
+},
+{
+"name": "Phylactery Lich",
+"type_line": "Creature — Zombie",
+"mana_cost": "{B}{B}{B}",
+"oracle_text": "Indestructible\nAs this creature enters, put a phylactery counter on an artifact you control.\nWhen you control no permanents with phylactery counters on them, sacrifice this creature.",
+"power": "5",
+"toughness": "5",
+"cmc": 3
+},
+{
+"name": "Pyre of Heroes",
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "{2}, {T}, Sacrifice a creature: Search your library for a creature card that shares a creature type with the sacrificed creature and has mana value equal to 1 plus that creature's mana value. Put that card onto the battlefield, then shuffle. Activate only as a sorcery.",
+"cmc": 2
+},
+{
+"name": "Rasputin, the Oneiromancer",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{1}{W}{U}",
+"oracle_text": "When Rasputin enters, put a dream counter on it for each opponent you have. Each opponent creates a 1/1 red Goblin creature token.\n{T}, Remove one or more dream counters from Rasputin: Add that much {C}.\n{T}, Remove a dream counter from Rasputin: Create a 2/2 white Knight creature token with protection from red.",
+"power": "4",
+"toughness": "1",
+"cmc": 3
+},
+{
+"name": "Ravenous Rotbelly",
+"type_line": "Creature — Zombie Horror",
+"mana_cost": "{4}{B}",
+"oracle_text": "When this creature enters, you may sacrifice up to three Zombies. When you sacrifice one or more Zombies this way, each opponent sacrifices that many creatures of their choice.",
+"power": "4",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Rescuer Sphinx",
+"type_line": "Creature — Sphinx",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "Flying\nAs this creature enters, you may return a nonland permanent you control to its owner's hand. If you do, this creature enters with a +1/+1 counter on it.",
+"power": "3",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Rosheen Meanderer",
+"type_line": "Legendary Creature — Giant Shaman",
+"mana_cost": "{3}{R/G}",
+"oracle_text": "{T}: Add {C}{C}{C}{C}. Spend this mana only on costs that contain {X}.",
+"power": "4",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Seasoned Cryomancer",
+"type_line": "Creature — Human Wizard",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "When this creature enters, draw two cards, then discard two cards. When you discard one or more nonland cards this way, tap up to that many target creatures and put a stun counter on each of them.\n{3}{U}{U}, Exile this card from your graveyard: Draw two cards.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Secret Salvage",
+"type_line": "Sorcery",
+"mana_cost": "{3}{B}{B}",
+"oracle_text": "Exile target nonland card from your graveyard. Search your library for any number of cards with the same name as that card, reveal them, put them into your hand, then shuffle.",
+"cmc": 5
+},
+{
+"name": "Sovereigns of Lost Alara",
+"type_line": "Creature — Spirit",
+"mana_cost": "{4}{W}{U}",
+"oracle_text": "Exalted (Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.)\nWhenever a creature you control attacks alone, you may search your library for an Aura card that could enchant that creature, put it onto the battlefield attached to that creature, then shuffle.",
+"power": "4",
+"toughness": "5",
+"cmc": 6
+},
+{
+"name": "Spectral Adversary",
+"type_line": "Creature — Spirit",
+"mana_cost": "{1}{U}",
+"oracle_text": "Flash\nFlying\nWhen this creature enters, you may pay {1}{U} any number of times. When you pay this cost one or more times, put that many +1/+1 counters on this creature, then up to that many other target artifacts, creatures, and/or enchantments phase out.",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Swashbuckler Extraordinaire",
+"type_line": "Creature — Dragon Rogue Warrior",
+"mana_cost": "{2}{R}",
+"oracle_text": "When this creature enters, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")\nWhenever you attack, you may sacrifice one or more Treasures. When you do, up to that many target creatures gain double strike until end of turn.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Territorial Aetherkite",
+"type_line": "Creature — Cat Dragon",
+"mana_cost": "{4}{R}{R}",
+"oracle_text": "Flying, haste\nWhen this creature enters, you get {E}{E} (two energy counters). Then you may pay one or more {E}. When you do, this creature deals that much damage to each other creature.",
+"power": "6",
+"toughness": "5",
+"cmc": 6
+},
+{
+"name": "Urborg Lhurgoyf",
+"type_line": "Creature — Lhurgoyf",
+"mana_cost": "{1}{G}",
+"oracle_text": "Kicker {U} and/or {B} (You may pay an additional {U} and/or {B} as you cast this spell.)\nAs this creature enters, mill three cards for each time it was kicked.\nUrborg Lhurgoyf's power is equal to the number of creature cards in your graveyard and its toughness is equal to that number plus 1.",
+"power": "*",
+"toughness": "1+*",
+"cmc": 2
+},
+{
+"name": "Wild Pair",
+"type_line": "Enchantment",
+"mana_cost": "{4}{G}{G}",
+"oracle_text": "Whenever a creature enters, if you cast it from your hand, you may search your library for a creature card with the same total power and toughness, put it onto the battlefield, then shuffle.",
+"cmc": 6
+},
+{
+"name": "Answered Prayers",
+"type_line": "Enchantment",
+"mana_cost": "{1}{W}{W}",
+"oracle_text": "Whenever a creature you control enters, you gain 1 life. If this enchantment isn't a creature, it becomes a 3/3 Angel creature with flying in addition to its other types until end of turn.",
+"cmc": 3
+},
+{
+"name": "Awakening of Vitu-Ghazi",
+"type_line": "Instant",
+"mana_cost": "{3}{G}{G}",
+"oracle_text": "Put nine +1/+1 counters on target land you control. It becomes a legendary 0/0 Elemental creature with haste named Vitu-Ghazi. It's still a land.",
+"cmc": 5
+},
+{
+"name": "Bello, Bard of the Brambles",
+"type_line": "Legendary Creature — Raccoon Bard",
+"mana_cost": "{1}{R}{G}",
+"oracle_text": "During your turn, each non-Equipment artifact and non-Aura enchantment you control with mana value 4 or greater is a 4/4 Elemental creature in addition to its other types and has indestructible, haste, and \"Whenever this creature deals combat damage to a player, draw a card.\"",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Curse of Conformity",
+"type_line": "Enchantment — Aura Curse",
+"mana_cost": "{4}{W}",
+"oracle_text": "Enchant player\nNonlegendary creatures enchanted player controls have base power and toughness 3/3 and lose all creature types.",
+"cmc": 5
+},
+{
+"name": "Deep Freeze",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{2}{U}",
+"oracle_text": "Enchant creature\nEnchanted creature has base power and toughness 0/4, has defender, loses all other abilities, and is a blue Wall in addition to its other colors and types.",
+"cmc": 3
+},
+{
+"name": "Donatello, Mutant Mechanic",
+"type_line": "Legendary Creature — Mutant Ninja Turtle",
+"mana_cost": "{3}{U}",
+"oracle_text": "{T}: Put three +1/+1 counters on target artifact you control. If it isn't a creature, it becomes a 0/0 Robot creature in addition to its other types. Activate only as a sorcery.\nWhenever an artifact you control is put into a graveyard from the battlefield, if it had counters on it, put those counters on up to one target artifact or creature you control.",
+"power": "3",
+"toughness": "5",
+"cmc": 4
+},
+{
+"name": "Embiggen",
+"type_line": "Instant",
+"mana_cost": "{G}",
+"oracle_text": "Until end of turn, target non-Brushwagg creature gets +1/+1 for each supertype, card type, and subtype it has.",
+"cmc": 1
+},
+{
+"name": "Evolved Sleeper",
+"type_line": "Creature — Human",
+"mana_cost": "{B}",
+"oracle_text": "{B}: This creature becomes a Human Cleric with base power and toughness 2/2.\n{1}{B}: If this creature is a Cleric, put a deathtouch counter on it and it becomes a Phyrexian Human Cleric with base power and toughness 3/3.\n{1}{B}{B}: If this creature is a Phyrexian, put a +1/+1 counter on it, then you draw a card and you lose 1 life.",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Faceless Haven",
+"type_line": "Snow Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add {C}.\n{S}{S}{S}: This land becomes a 4/3 creature with vigilance and all creature types until end of turn. It's still a land. ({S} can be paid with one mana from a snow source.)",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Figure of Destiny",
+"type_line": "Creature — Kithkin",
+"mana_cost": "{R/W}",
+"oracle_text": "{R/W}: This creature becomes a Kithkin Spirit with base power and toughness 2/2.\n{R/W}{R/W}{R/W}: If this creature is a Spirit, it becomes a Kithkin Spirit Warrior with base power and toughness 4/4.\n{R/W}{R/W}{R/W}{R/W}{R/W}{R/W}: If this creature is a Warrior, it becomes a Kithkin Spirit Warrior Avatar with base power and toughness 8/8, flying, and first strike.",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Master of Winds",
+"type_line": "Creature — Sphinx Wizard",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "Flying\nWhen this creature enters, draw two cards, then discard a card.\nWhenever you cast an instant, sorcery, or Wizard spell, you may have this creature's base power and toughness become 4/1 or 1/4 until end of turn.",
+"power": "1",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Mercurial Transformation",
+"type_line": "Sorcery — Lesson",
+"mana_cost": "{1}{U}",
+"oracle_text": "Until end of turn, target nonland permanent loses all abilities and becomes your choice of a blue Frog creature with base power and toughness 1/1 or a blue Octopus creature with base power and toughness 4/4.",
+"cmc": 2
+},
+{
+"name": "Puca's Eye",
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "When this artifact enters, draw a card, then choose a color. This artifact becomes the chosen color.\n{3}, {T}: Draw a card. Activate only if there are five colors among permanents you control.",
+"cmc": 2
+},
+{
+"name": "Shade's Breath",
+"type_line": "Instant",
+"mana_cost": "{1}{B}",
+"oracle_text": "Until end of turn, each creature you control becomes a black Shade and gains \"{B}: This creature gets +1/+1 until end of turn.\"",
+"cmc": 2
+},
+{
+"name": "Sparkshaper Visionary",
+"type_line": "Creature — Human Wizard",
+"mana_cost": "{2}{U}",
+"oracle_text": "At the beginning of combat on your turn, choose any number of target planeswalkers you control. Until end of turn, they become 3/3 blue Bird creatures with flying, hexproof, and \"Whenever this creature deals combat damage to a player, scry 1.\" (They're no longer planeswalkers. Loyalty abilities can still be activated.)",
+"power": "0",
+"toughness": "5",
+"cmc": 3
+},
+{
+"name": "Sylvan Awakening",
+"type_line": "Sorcery",
+"mana_cost": "{2}{G}",
+"oracle_text": "Until your next turn, all lands you control become 2/2 Elemental creatures with reach, indestructible, and haste. They're still lands.",
+"cmc": 3
+},
+{
+"name": "Ultima, Origin of Oblivion",
+"type_line": "Legendary Creature — God",
+"mana_cost": "{5}",
+"oracle_text": "Flying\nWhenever Ultima attacks, put a blight counter on target land. For as long as that land has a blight counter on it, it loses all land types and abilities and has \"{T}: Add {C}.\"\nWhenever you tap a land for {C}, add an additional {C}.",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Zur, Eternal Schemer",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{W}{U}{B}",
+"oracle_text": "Flying\nEnchantment creatures you control have deathtouch, lifelink, and hexproof.\n{1}{W}: Target non-Aura enchantment you control becomes a creature in addition to its other types and has base power and base toughness each equal to its mana value.",
+"power": "1",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Arcum's Astrolabe",
+"type_line": "Snow Artifact",
+"mana_cost": "{S}",
+"oracle_text": "({S} can be paid with one mana from a snow source.)\nWhen this artifact enters, draw a card.\n{1}, {T}: Add one mana of any color.",
+"cmc": 1
+},
+{
+"name": "Ascendant Spirit",
+"type_line": "Snow Creature — Spirit",
+"mana_cost": "{U}",
+"oracle_text": "{S}{S}: This creature becomes a Spirit Warrior with base power and toughness 2/3.\n{S}{S}{S}: If this creature is a Warrior, put a flying counter on it and it becomes a Spirit Warrior Angel with base power and toughness 4/4.\n{S}{S}{S}{S}: If this creature is an Angel, put two +1/+1 counters on it and it gains \"Whenever this creature deals combat damage to a player, draw a card.\"",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Berg Strider",
+"type_line": "Snow Creature — Giant Wizard",
+"mana_cost": "{4}{U}",
+"oracle_text": "When this creature enters, tap target artifact or creature an opponent controls. If {S} was spent to cast this spell, that permanent doesn't untap during its controller's next untap step. ({S} is mana from a snow source.)",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Graven Lore",
+"type_line": "Snow Instant",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "Scry X, where X is the amount of {S} spent to cast this spell, then draw three cards. ({S} is mana from a snow source.)",
+"cmc": 5
+},
+{
+"name": "Icehide Golem",
+"type_line": "Snow Artifact Creature — Golem",
+"mana_cost": "{S}",
+"oracle_text": "({S} can be paid with one mana from a snow source.)",
+"power": "2",
+"toughness": "2",
+"cmc": 1
+},
+{
+"name": "Icehide Troll",
+"type_line": "Snow Creature — Troll Warrior",
+"mana_cost": "{2}{G}",
+"oracle_text": "{S}{S}: This creature gets +2/+0 and gains indestructible until end of turn. Tap it. (Damage and effects that say \"destroy\" don't destroy it. {S} can be paid with one mana from a snow source.)",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Snow-Covered Forest",
+"type_line": "Basic Snow Land — Forest",
+"mana_cost": "",
+"oracle_text": "({T}: Add {G}.)",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Snow-Covered Island",
+"type_line": "Basic Snow Land — Island",
+"mana_cost": "",
+"oracle_text": "({T}: Add {U}.)",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Tundra Fumarole",
+"type_line": "Snow Sorcery",
+"mana_cost": "{1}{R}{R}",
+"oracle_text": "Tundra Fumarole deals 4 damage to target creature or planeswalker. Add {C} for each {S} spent to cast this spell. Until end of turn, you don't lose this mana as steps and phases end. ({S} is mana from a snow source.)",
+"cmc": 3
+},
+{
+"name": "Nissa, Steward of Elements",
+"type_line": "Legendary Planeswalker — Nissa",
+"mana_cost": "{X}{G}{U}",
+"oracle_text": "+2: Scry 2.\n0: Look at the top card of your library. If it's a land card or a creature card with mana value less than or equal to the number of loyalty counters on Nissa, you may put that card onto the battlefield.\n−6: Untap up to two target lands you control. They become 5/5 Elemental creatures with flying and haste until end of turn. They're still lands.",
+"loyalty": "X",
+"cmc": 2
+},
+{
+"name": "Rampant Rejuvenator",
+"type_line": "Creature — Plant Hydra",
+"mana_cost": "{3}{G}",
+"oracle_text": "This creature enters with two +1/+1 counters on it.\nWhen this creature dies, search your library for up to X basic land cards, where X is this creature's power, put them onto the battlefield, then shuffle.",
+"power": "0",
+"toughness": "0",
+"cmc": 4
 }
 ]

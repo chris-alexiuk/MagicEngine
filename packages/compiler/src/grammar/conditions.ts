@@ -107,6 +107,11 @@ export function parseCondition(text: string, b: Binder): ConditionNode | null {
     const any = either.map((p) => parseOne(p, b));
     if (any.every(Boolean)) return { type: 'or', any: any as ConditionNode[] };
   }
+  // "it isn't a creature", "this enchantment isn't a creature"
+  const not = /^(.+?) (?:isn't|aren't) (an? .+)$/.exec(t);
+  const is = not && parseOne(`${not[1]} is ${not[2]}`, b);
+  if (is?.type === 'is') return { type: 'not', cond: is };
+  if (t === 'there are no cards in your library') return parseOne('your library has no cards in it', b);
   return null;
 }
 
@@ -130,6 +135,8 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
     const of = /^(?:it|that spell)$/.test(made[3]!) && b.it ? b.it : { ref: 'self' as const };
     if (from && typeof min === 'number') return { type: 'is', of, filter: { manaFrom: { ...from, ...(min > 1 ? { min } : {}) } } } as ConditionNode;
   }
+  // CR 107.4h: Berg Strider, "If {S} was spent to cast this spell".
+  if (/^\{S\} was spent to cast (?:it|~|this spell)$/.test(t)) return { type: 'is', of: { ref: 'self' }, filter: { manaFrom: { snow: true } } } as ConditionNode;
   // Dragon Whelp: "If this ability has been activated four or more times this turn".
   const activatedN = /^this ability has been activated (\w+) or more times this turn$/.exec(t);
   if (activatedN) {

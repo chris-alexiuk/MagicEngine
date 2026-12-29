@@ -38,6 +38,7 @@ pub fn additional_costs(face: &FaceDef) -> Vec<Node> {
 pub fn add_cost(into: &mut ManaCost, extra: &ManaCost) {
     into.generic += extra.generic;
     into.x += extra.x;
+    into.snow += extra.snow;
     into.hybrid.extend(extra.hybrid.iter().cloned());
     into.unsupported.extend(&extra.unsupported);
     into.phyrexian.extend(extra.phyrexian.iter().cloned());
@@ -332,6 +333,17 @@ pub struct CastWay {
     pub all_modes: bool,
 }
 impl CastWay {
+    /// CR 106.6: what the mana for it is spent on.
+    fn purpose(&self) -> Purpose {
+        let cost = self.alt.as_ref().and_then(|a| a[k::cost].word()).unwrap_or(self.cast_face.mana_cost);
+        let marks = [
+            (k::x, cost.s().contains("{X}")),
+            (k::kicked, self.kicked || self.extras.contains(&k::kicker)),
+            (k::face_down, self.face_down.is_some()),
+            (k::disturb, self.alt_is(k::disturb)),
+        ];
+        Purpose::Spell(self.id, Paying::of(&marks))
+    }
     /// Is this so of the spell as it is being cast? (CR 601.2b: "if it was kicked", before it is on the stack.)
     pub fn holds(&self, g: &Game, c: &Node) -> bool {
         match c.tag {
@@ -734,7 +746,7 @@ fn with_discounts(
     let kinds: Vec<_> =
         [(k::sacrifice, CostList::Sacrifice, per(k::perSacrificed)), (k::exile_cards, CostList::Exile, per(k::perExiled))].into_iter().filter(|x| x.2 > 0).collect();
     let payable =
-        |less: i32| plan_mana_only(g, player, &ManaCost { generic: (cost.generic - less).max(0), ..cost.clone() }, x, &choices.crew, Purpose::Spell(o.id), whether).is_some();
+        |less: i32| plan_mana_only(g, player, &ManaCost { generic: (cost.generic - less).max(0), ..cost.clone() }, x, &choices.crew, Purpose::Spell(o.id, d()), whether).is_some();
     if kinds.is_empty() || payable(0) {
         return choices;
     }
@@ -872,7 +884,7 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     if !cost.unsupported.is_empty() {
         bail!("Paying {} isn’t supported yet. Use manual moves for this card.", cost.unsupported.iter().map(|s| format!("{{{s}}}")).collect::<String>());
     }
-    let purpose = Purpose::Spell(way.id);
+    let purpose = way.purpose();
     // CR 107.4f.
     let phyrexian_life = settle_phyrexian(g, player, &mut cost, costs.phyrexian.as_ref(), x, a.auto_tap, &costs.crew, purpose)?;
     // CR 601.2f, 107.3a.
@@ -1006,7 +1018,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     }
     run_payment(g, player, &costed.payment, ev)?;
     // CR 601.2h.
-    let Some((spent, restricted)) = pay_mana(g, player, &costed.cost, x, Purpose::Spell(id)) else { bail!("Not enough mana to cast {}.", way.face.name) };
+    let Some((spent, restricted)) = pay_mana(g, player, &costed.cost, x, way.purpose()) else { bail!("Not enough mana to cast {}.", way.face.name) };
     let o = g.o(id);
     let turn = g.turn;
     let next_used: Vec<bool> = g.next_spell.iter().map(|n| n.player == player && n.turn == turn && next_fits(g, n, player, o)).collect();

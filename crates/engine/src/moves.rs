@@ -619,7 +619,9 @@ fn arrive(g: &mut Game, id: Oid, face_before: i32, opts: &MoveOptions, hosts: Op
         Some(c) if !c.copy && face.keywords.iter().any(|x| x.tag == k::compleated) => 2 * c.phyrexian_life.or0(),
         _ => 0,
     };
-    let loyalty = whole(face.loyalty).map(|n| (n - compleated).max(0));
+    // CR 107.3m: Nissa, Steward of Elements, whose printed loyalty is the X chosen for her.
+    let chosen = face.loyalty.filter(|l| *l == k::X).map(|_| o.x.or0());
+    let loyalty = whole(face.loyalty).map(|n| (n - compleated).max(0)).or(chosen);
     // CR 310.4b.
     let defense = whole(face.defense);
     if burns {

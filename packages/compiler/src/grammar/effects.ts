@@ -4,6 +4,7 @@ import { COUNTED_FIELDS, COUNTER_LASTING, DOABLE, LASTING_EFFECTS, STANDING_STAT
 import { parseManaProduction } from '../rules/mana.js';
 import { attempt, bindTargetsX, type Binder } from './binder.js';
 import { bindX, parseCount, parseForEach, scaleBy } from './amounts.js';
+import { manaSpend } from './mana-spend.js';
 import { parseCombatRule } from './combat.js';
 import { ofCard, parseCopyExcept } from './copies.js';
 import { parseCondition } from './conditions.js';
@@ -2070,6 +2071,8 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
       const listCond = listed ? parseCondition(listed[1]!, b.clone()) : null;
       const iff = listed && listCond ? listed : /^If ([^,]+), (.+)$/.exec(s);
       const cond = iff && !/^If you do\b/.test(s) ? parseCondition(iff[1]!, b) : null;
+      // "If this enchantment isn't a creature, it becomes a 3/3 Angel creature": the enchantment, not what made this trigger.
+      if (cond && b.it && b.it.ref !== 'self' && /^~ (?:is|isn't) an? /.test(iff![1]!) && /^it (?:becomes?|gains?|gets?) /.test(iff![2]!)) b.it = { ref: 'self' };
       // "If this spell was kicked, that creature gets -5/-5 until end of turn instead." — the earlier
       // sentence's effect, replaced when the condition holds.
       const instead = iff && cond && (/ instead$/.test(iff[2]!) || /^search your library for .+ instead of one$/.test(iff[2]!)) && !/would/.test(iff[2]!) ? iff[2]!.replace(/ instead$/, '') : null;
@@ -3323,7 +3326,7 @@ const DURATION_WORDS: [RegExp, (m: RegExpExecArray) => Said][] = [
 ];
 
 /** The duration the words name ("until your next turn", "for as long as …"), if they name one. */
-function durationSaid(words: string): Said | null {
+export function durationSaid(words: string): Said | null {
   for (const [re, said] of DURATION_WORDS) {
     const m = re.exec(words);
     if (m) return said(m);
@@ -6619,7 +6622,8 @@ const VERBS: Record<string, VerbHandler> = {
     // CR 701.23: "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
     // "Target player may search their library for a card named …, reveal it, put it into their hand, then shuffle."
     const theirs = !imperative && /^their library /.test(args);
-    if (!imperative && !theirs) return null;
+    // A name doesn't run on into the next sentence.
+    if ((!imperative && !theirs) || /\. [A-Z]/.test(args)) return null;
     if (theirs) {
       args = args.replace(/^their library /, 'your library ').replace(/ into their hand/, ' into your hand').replace(/ into their graveyard/, ' into your graveyard');
       // Field of Ruin: "Each player searches their library for a basic land card, puts it onto the battlefield, then shuffles."
@@ -7977,7 +7981,9 @@ function parseRestriction(c: string, b: Binder): EffectNode[] | null {
 }
 
 /** CR 106.6: "to cast creature spells", "to cast artifact spells or activate abilities of artifacts", "to activate abilities". */
-export function parseManaSpend(text: string, b: Binder): ManaSpend | null {
+/** Read as a whole here, or purpose by purpose (mana-spend.ts). */
+export const parseManaSpend = (text: string, b: Binder): ManaSpend | null => wholeSpend(text, b) ?? manaSpend(text, b);
+function wholeSpend(text: string, b: Binder): ManaSpend | null {
   if (text === 'to activate abilities') return { abilities: {} };
   // Cavern of Souls, Delighted Halfling: "to cast a creature spell of the chosen type, and that spell can't be countered"
   const rider = /^(.+), and that spell can't be countered$/.exec(text);

@@ -432,8 +432,15 @@ fn resolved_effect(e: &Arc<ContinuousEffect>) -> Active {
         x.set = Some(a!("7b"));
     }
     if let Some(t) = &e.types {
-        x.types = Some(TypeChange { types: t.clone(), subtypes: e.subtypes.clone().unwrap_or_default(), supertypes: vec![], retain: e.retain_types == Some(true), lose: None });
+        x.types = Some(TypeChange {
+            types: t.clone(),
+            subtypes: e.subtypes.clone().unwrap_or_default(),
+            supertypes: e.supertypes.to_vec(),
+            retain: e.retain_types == Some(true),
+            lose: None,
+        });
     }
+    x.name = e.set_name;
     x.colors = e.colors.clone();
     x.add_colors = e.add_colors.clone();
     x.creature_types = e.creature_types.clone();
@@ -590,52 +597,15 @@ pub fn keyword(id: Atom) -> Node {
 fn stacks(x: &Node) -> bool {
     x[k::abilities].nodes().any(|a| a.tag == k::triggered)
 }
-/// `Ok` if it is just what its face says.
-fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
-    let face = face_of(g, o);
-    let ix = face.index();
-    let on_board = o.zone == k::battlefield;
-    if !on_board && o.zone != k::stack {
-        if let Some(away) = ix.away.as_ref().filter(|_| away_as_printed(g, o)) {
-            return Ok(away);
-        }
-    }
-    let fx = on_board.then(|| effects_now(g));
-    if let (Some(fx), Some(plain)) = (fx, &ix.plain) {
-        if fx.honed.is_empty()
-            && !fx.names_it(o.id)
-            && unmarked(o)
-            && !(o.attached_to.is_some() && in_game(g, a!("keyword:reconfigure")))
-            && !fx.of(&fx.wide, &None).any(|(_, e)| e.applies(g, o, plain))
-        {
-            return Ok(plain);
-        }
-    }
-    let mut c = face.printed();
-    if let Some(cast) = &o.cast {
-        // CR 702.62a: a creature cast this way has haste.
-        let haste = (cast.suspended && o.controller == cast.by) || (cast.haste_until.is_some_and(|t| g.turn <= t) && on_board);
-        if haste && !c.has_keyword(k::haste) {
-            c.keywords.push(keyword(k::haste));
-        }
-    }
-    if o.zone == k::stack {
-        return Err(on_stack(g, o, face, c));
-    }
-    let Some(fx) = fx else {
-        apply_own_cda(g, o, &mut c);
-        more_types_elsewhere(g, o, &mut c);
-        with_counters(&mut c, o);
-        return Err(c);
-    };
+/// Its characteristics as far as layer 5 (CR 613.1a–e), and which effects have started to apply.
+fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>>, mut c: Chars) -> (Chars, Vec<usize>) {
     if o.became_aura && !c.subtypes.has(k::Aura) {
         c.subtypes = c.subtypes.plus([k::Aura]);
     }
     // CR 613.6: an effect that started to apply goes on applying in later layers.
     let mut started: Vec<usize> = Vec::new();
     // CR 613.1d, layer 4; CR 613.8: after each that applies, the rest are asked again.
-    let near = fx.near(o.id);
-    let mut ordered: Vec<usize> = fx.of(&fx.types, &near).map(|x| x.0).collect();
+    let mut ordered: Vec<usize> = fx.of(&fx.types, near).map(|x| x.0).collect();
     let mut i = 0;
     while i < ordered.len() {
         let at = ordered[i];
@@ -675,7 +645,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
             c.has_pt = true;
         }
     }
-    for (_, e) in fx.of(&fx.names, &near) {
+    for (_, e) in fx.of(&fx.names, near) {
         if e.applies(g, o, &c) {
             c.name = e.name.unwrap();
         }
@@ -684,7 +654,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     if !o.stickers.is_empty() {
         c.name = stickered_name(c.name, &o.stickers);
     }
-    for (i, e) in fx.of(&fx.subtypes, &near) {
+    for (i, e) in fx.of(&fx.subtypes, near) {
         if !(started.contains(&i) || e.applies(g, o, &c)) {
             continue;
         }
@@ -707,7 +677,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         c.supertypes = c.supertypes.plus([k::Legendary]);
     }
     // CR 613.1e, layer 5.
-    for (i, e) in fx.of(&fx.colors, &near) {
+    for (i, e) in fx.of(&fx.colors, near) {
         if !(started.contains(&i) || e.applies(g, o, &c)) {
             continue;
         }
@@ -718,6 +688,74 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
             c.colors = COLORS.iter().copied().filter(|x| c.colors.has(*x) || e.add_colors.contains(x)).collect();
         }
     }
+    (c, started)
+}
+/// CR 613.1: types, names and colors are settled before abilities and sizes. While something is counted by those, that far is enough.
+pub(crate) fn settled_types<'a>(g: &'a Game, o: &'a GameObject) -> &'a Chars {
+    let i = o.id.0 as usize;
+    if in_game(g, a!("keyword:changeling")) {
+        // CR 702.73a: given to it, that is of every type too, but the engine keeps it with the abilities.
+        let given = effects_now(g).all.iter().any(|e| e.keywords.iter().any(|x| x.tag == k::changeling));
+        if given {
+            return chars(g, o);
+        }
+    }
+    if let Some(c) = g.memo.with(|m| m.typed.get(i).copied().flatten()) {
+        return c;
+    }
+    let fx = effects_now(g);
+    let c = g.keep(first_layers(g, o, fx, &fx.near(o.id), face_of(g, o).printed()).0);
+    g.memo.with(|m| {
+        if m.checking.is_empty() && m.spells.is_empty() {
+            if m.typed.len() <= i {
+                m.typed.resize(i + 1, None);
+            }
+            // SAFETY: in the arena.
+            m.typed[i] = Some(unsafe { forever(c) });
+        }
+    });
+    c
+}
+/// `Ok` if it is just what its face says.
+fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
+    let face = face_of(g, o);
+    let ix = face.index();
+    let on_board = o.zone == k::battlefield;
+    if !on_board && o.zone != k::stack {
+        if let Some(away) = ix.away.as_ref().filter(|_| away_as_printed(g, o)) {
+            return Ok(away);
+        }
+    }
+    let fx = on_board.then(|| effects_now(g));
+    if let (Some(fx), Some(plain)) = (fx, &ix.plain) {
+        if fx.honed.is_empty()
+            && !fx.names_it(o.id)
+            && unmarked(o)
+            && !(o.attached_to.is_some() && in_game(g, a!("keyword:reconfigure")))
+            && !fx.of(&fx.wide, &None).any(|(_, e)| e.applies(g, o, plain))
+        {
+            return Ok(plain);
+        }
+    }
+    let mut c = face.printed();
+    if let Some(cast) = &o.cast {
+        // CR 702.62a: a creature cast this way has haste.
+        let haste = (cast.suspended && o.controller == cast.by) || (cast.haste_until.is_some_and(|t| g.turn <= t) && on_board);
+        if haste && !c.has_keyword(k::haste) {
+            c.keywords.push(keyword(k::haste));
+        }
+    }
+    if o.zone == k::stack {
+        return Err(on_stack(g, o, face, c));
+    }
+    let Some(fx) = fx else {
+        apply_own_cda(g, o, &mut c);
+        more_types_elsewhere(g, o, &mut c);
+        with_counters(&mut c, o);
+        return Err(c);
+    };
+    let near = fx.near(o.id);
+    let (mut c, mut started) = first_layers(g, o, fx, &near, c);
     // CR 122.1b: keyword counters, each as old as it is (CR 613.7); CR 701.60c: a suspected creature has menace and can't block.
     let stamp = |x: Atom| o.counter_stamps.get(x).copied().unwrap_or(i32::MIN);
     let mut counters: Vec<Atom> = o.counters.iter().filter(|(x, n)| **n > 0 && is_keyword_counter(*x)).map(|(x, _)| x).collect();

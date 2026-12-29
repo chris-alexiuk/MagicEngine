@@ -66,6 +66,8 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     fn asks_what_made_it(v: &Val) -> bool {
         match v {
             Val::List(l) => l.iter().any(asks_what_made_it),
+            // {S}: only snow mana pays that.
+            Val::Str(s) => s.s().contains("{S}"),
             Val::Node(n) => n[k::kind].is(k::mana_from) || n.fields.iter().any(|(key, v)| *key == k::manaFrom || asks_what_made_it(v)),
             _ => false,
         }

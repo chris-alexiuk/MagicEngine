@@ -30,6 +30,7 @@ pub struct ManaMaker {
     pub zcc: i32,
     pub types: Vec<Atom>,
     pub subtypes: OptVec<Atom>,
+    pub snow: Flag,
 }
 
 // js: tag=kind
@@ -1385,6 +1386,10 @@ pub struct ContinuousEffect {
     pub types: Option<Vec<Atom>>,
     pub subtypes: Option<Vec<Atom>>,
     pub retain_types: Option<bool>,
+    /// "becomes a legendary …": added to its own.
+    pub supertypes: OptVec<Atom>,
+    /// Layer 3: "… creature named Vitu-Ghazi".
+    pub set_name: Option<Atom>,
     /// Layer 5: the colors it becomes.
     pub colors: Option<Vec<Atom>>,
     /// Layer 5: "in addition to its other colors" — colors it gets as well.
@@ -1886,6 +1891,8 @@ pub struct EnteringNow {
     pub object: Oid,
     pub zcc: i32,
     pub node: Node,
+    /// What it says to do is being done.
+    pub doing: Flag,
     pub opponent: Option<Pid>,
     pub hosts: OptVec<ObjectRef>,
     pub players: OptVec<Pid>,

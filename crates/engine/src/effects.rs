@@ -79,7 +79,12 @@ impl Act<'_> {
     pub fn cx(&self) -> Cx<'_> {
         self.fx.cx(self.g, self.ev)
     }
+    /// CR 107.1b: what comes out below zero is zero for an effect.
     pub fn amount(&self, a: &Val) -> i32 {
+        self.signed(a).max(0)
+    }
+    /// CR 107.1b: but not for power, toughness and life totals, nor where it is only compared or added to something.
+    pub fn signed(&self, a: &Val) -> i32 {
         amount_of(&self.cx(), a)
     }
     pub fn holds(&self, c: &Node) -> bool {
@@ -365,7 +370,7 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
     }
     let mut choice = a.choice.clone();
     if let Some(c) = e[k::combination].opt() {
-        let n = a.amount(&c[k::amount]).max(0) as usize;
+        let n = a.amount(&c[k::amount]) as usize;
         if n == 0 {
             return Ok(Done::Yes);
         }
@@ -397,7 +402,7 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
     let options = e[k::options].l();
     // "Add X mana in any combination of {U} and/or {R}."
     if e.has(k::times) && options.len() == 2 && options.iter().all(|o| o.l().len() == 1) && choice.is_none() && !e[k::allOne].t() {
-        let n = a.amount(&e[k::times]).max(0) as usize;
+        let n = a.amount(&e[k::times]) as usize;
         if n == 0 {
             return Ok(Done::Yes);
         }
@@ -505,7 +510,7 @@ fn to_pool(a: &mut Act, mana: Vec<Atom>, how: &RestrictedMana) {
     if in_game(a.g, k::mana_from) {
         how.made = a.src().map(|o| {
             let c = chars(a.g, o);
-            ManaMaker { id: o.id, zcc: o.zcc, types: c.types.to_vec(), subtypes: c.subtypes.to_vec() }
+            ManaMaker { id: o.id, zcc: o.zcc, types: c.types.to_vec(), subtypes: c.subtypes.to_vec(), snow: c.supertypes.has(k::Snow) }
         });
     }
     let ps = a.g.pm(player);

@@ -186,6 +186,8 @@ pub fn bind_x(list: &[Node], x: i32) -> Vec<Node> {
                     };
                     return (half * n[k::times].n_or(1) + n[k::plus].n()).into();
                 }
+                // "up to that many target creatures"
+                let n = &if n[k::countX].t() { n.without(&[k::countX]).with(k::count, x) } else { n.clone() };
                 Node::new(n.fields.iter().map(|(key, v)| (*key, if *key == k::text { v.clone() } else { fix(v, *key, x) })).collect()).into()
             }
             v => v.clone(),
@@ -208,7 +210,7 @@ pub fn freeze_target_amounts(a: &Act, list: &[Node]) -> Vec<Node> {
             Val::Node(n) => {
                 let amount = n[k::kind].word().is_some_and(|w| !matches!(w, k::spell | k::activated | k::triggered | k::static_));
                 if amount && asks_target(v) {
-                    return a.amount(v).into();
+                    return a.signed(v).into();
                 }
                 Node::new(n.fields.iter().map(|(key, v)| (*key, fix(a, v))).collect()).into()
             }

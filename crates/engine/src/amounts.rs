@@ -808,7 +808,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::event => cx.trigger.map_or(0, |t| if e[k::stat].is(k::power) { t.power.or0() } else { t.amount.or0() }),
         // CR 400.7.
         k::attacks_this_turn => ref_objects(cx, e[k::of].node()).first().map_or(0, |o| len(attacks_by(g, ObjectRef::new(o.id, o.zcc), cx.fresh).len())),
-        k::counters_removed => res.map_or(0, |r| r.counters_removed.or_else(|| r.entry.cost_lki.as_ref()?.counters_removed).or0()),
+        // (A mana ability doesn't resolve like this: what it cost is its X.)
+        k::counters_removed => res.map_or(cx.x, |r| r.counters_removed.or_else(|| r.entry.cost_lki.as_ref()?.counters_removed).or0()),
         // CR 702.179a.
         k::speed => g.players.get(you).map_or(0, |p| p.speed.or0()),
         k::flips_won => res.map_or(0, |r| if e[k::lost].t() { r.flips_lost.or0() } else { r.flips_won.or0() }),
@@ -1025,7 +1026,7 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
         }
     }
     // CR 608.2h.
-    for key in [k::power, k::toughness, k::manaValue] {
+    for key in [k::power, k::toughness, k::manaValue, k::totalPT] {
         let n = &f[key][k::n];
         if matches!(n, Val::Node(_)) || n.is(k::X) {
             let to = f[key].node().with(k::n, amount_of(cx, n));
@@ -1080,14 +1081,28 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
         let o = first(&f[k::radianceOf]);
         f = f.with(k::radiance, o.map_or_else(|| node! { id: "", colors: Vec::<Atom>::new() }, |o| node! { id: o.id, colors: &chars(g, o).colors }));
     }
-    const NO_NAME: Atom = a!("(no name)");
+    // CR 201.2: the name it has, or last had; with several of them, the names of all.
+    let names = |r: &Val| -> Val {
+        let those: Vec<Atom> = match ref_objects(cx, r.node())[..] {
+            [] => ref_as_last(cx, r.node()).or_else(|| as_it_last_was(g, *ref_refs(cx, r.node()).first()?)).map(|o| name_of(g, o)).into_iter().collect(),
+            [o] => vec![name_of(g, o)],
+            ref l => uniq(l.iter().map(|o| name_of(g, o))),
+        };
+        match those[..] {
+            [] => a!("(no name)").into(),
+            [n] => n.into(),
+            _ => those.into(),
+        }
+    };
     if f.has(k::sameNameAs) {
-        let n = first(&f[k::sameNameAs]).map_or(NO_NAME, |o| name_of(g, o));
-        f = f.with(k::sameName, n);
+        f = f.with(k::sameName, names(&f[k::sameNameAs]));
     }
     if f.has(k::differentNameAs) {
-        let n = first(&f[k::differentNameAs]).map_or(NO_NAME, |o| name_of(g, o));
-        f = f.with(k::differentName, n);
+        f = f.with(k::differentName, names(&f[k::differentNameAs]));
+    }
+    if f.has(k::couldEnchant) {
+        let o = first(&f[k::couldEnchant]).map_or(d(), |o| o.id);
+        f = f.without(&[k::couldEnchant]).with(k::attachableTo, o);
     }
     if f.has(k::sharesCreatureTypeWith) {
         let o = ref_as_last(cx, f[k::sharesCreatureTypeWith].node());

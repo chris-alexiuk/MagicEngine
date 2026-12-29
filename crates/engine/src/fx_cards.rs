@@ -213,7 +213,7 @@ pub fn discard(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Yes);
     }
     // CR 101.4.
-    if let Some(f) = e[k::filter].opt() {
+    if let Some(f) = e[k::filter].opt().or(e[k::anyNumber].t().then(Node::empty)) {
         let drawn = if f[k::drawnThisWay].t() { Some(a.cx().resolution.map_or(vec![], |r| r.drawn_ids.clone())) } else { None };
         let f = f.without(&[k::drawnThisWay]);
         let any = e[k::anyNumber].t();
@@ -532,6 +532,8 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
     // CR 608.2c.
     let mut plan: Vec<PlannedMove> = Vec::new();
     let attach_to = if e.has(k::attachTo) { a.objects(&e[k::attachTo]).first().copied().filter(|id| a.on_board(*id)) } else { None };
+    // Bitterheart Witch: "a Curse card, put it onto the battlefield attached to target player".
+    let attach_to_player = if e.has(k::attachTo) && attach_to.is_none() { a.players(&e[k::attachTo]).first().copied() } else { None };
     let counters = counters_of(a, &e[k::counters]);
     let until = e[k::until].a();
     for id in what {
@@ -541,7 +543,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             let position = match &e[k::position] {
                 Val::Str(k::bottom) => Position::Bottom,
                 n if n.is_num() => Position::At(n.n()),
-                _ if e.has(k::beneath) => Position::At(a.amount(&e[k::beneath]).max(0) + 1),
+                _ if e.has(k::beneath) => Position::At(a.amount(&e[k::beneath]) + 1),
                 _ => Position::Top,
             };
             plan.push(PlannedMove { opts: MoveOptions { position, ..d() }, ..PlannedMove::new(id, to) });
@@ -557,7 +559,11 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             }
             // CR 303.4f, 301.5c.
             let face = face_of(a.g, o);
-            if e.has(k::attachTo) && face.subtypes.has(k::Aura) && !attach_to.is_some_and(|h| can_attach(a.g, o, a.g.o(h))) {
+            if e.has(k::attachTo)
+                && face.subtypes.has(k::Aura)
+                && !attach_to.is_some_and(|h| can_attach(a.g, o, a.g.o(h)))
+                && !attach_to_player.is_some_and(|p| can_enchant_player(a.g, o, p))
+            {
                 continue;
             }
             let opts = MoveOptions {
@@ -565,7 +571,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 counters: if e[k::countersIfCreature].t() && !face.types.has(k::Creature) { vec![] } else { counters.clone() },
                 face: e[k::transformed].t().then_some(1),
                 tapped: e[k::tapped].t(),
-                attached: attach_to.is_some(),
+                attached: attach_to.is_some() || attach_to_player.is_some(),
                 ..d()
             };
             let attacking = e[k::attacking].t();
@@ -574,9 +580,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                     return Ok(());
                 }
                 onto.borrow_mut().push(refer(g.o(id)));
-                if let Some(h) = attach_to {
-                    attach(g, id, h, ev);
-                }
+                enchant_as_enters(g, id, attach_to, attach_to_player, ev);
                 // CR 508.4.
                 if attacking {
                     enter_attacking(g, id, Attacking { with: mine, at: None });
@@ -1675,6 +1679,9 @@ fn describe_search(e: &Node, count: i32) -> Atom {
         1 => format!("{}a card", if e[k::upTo].t() { "up to " } else { "" }),
         n => format!("{}{n} cards", if e[k::upTo].t() { "up to " } else { "" }),
     };
+    if e.has(k::then) {
+        return f!("Search your library for {many}.");
+    }
     f!("Search your library for {many} and put {} {to}.", if count == 1 { "it" } else { "them" })
 }
 /// CR 701.23a.
@@ -1892,6 +1899,11 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
         let rest = zone_list_mut(a.g, k::library, owner);
         rest.retain(|id| !chosen.contains(id));
         shuffled(a);
+        // "… then shuffle. Put that card into your hand if you control an Assassin."
+        let created = a.refs(&chosen);
+        if let Some(r) = a.res() {
+            r.created = created;
+        }
         zone_list_mut(a.g, k::library, owner).splice(..0, chosen);
         return Ok(Done::Yes);
     }
@@ -2181,6 +2193,7 @@ pub fn return_chosen(a: &mut Act, e: &Node) -> R<Done> {
     for id in &chosen {
         if matches!(to, k::hand | k::exile) {
             a.move_to(*id, to)?;
+            a.exiled_by_this(*id);
         } else {
             a.onto_board(*id, MoveOptions { controller: Some(you), tapped: e[k::tapped].t(), counters: counters_of(a, &e[k::counters]), ..d() })?;
         }

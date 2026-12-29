@@ -972,13 +972,17 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
     }
     let costs = if auto { picked.unwrap_or_default() } else { costs.clone() };
     check_other_costs(g, player, o, cost, &costs)?;
+    // Rasputin, the Oneiromancer: "Remove one or more dream counters".
+    if ability[k::xMin].num().is_some_and(|n| costs.counters.or0() < n) {
+        bail!("Remove at least {}.", ability[k::xMin].n());
+    }
     let mana = cost[k::mana].word().map(|m| {
         let mut m = ManaCost::parse(m);
         ability_cost_reductions(g, o, ability, &mut m, player, &[]);
         m
     });
     // CR 605.3a.
-    let purpose = Purpose::Ability(id);
+    let purpose = Purpose::Ability(id, d());
     let mut payment = Vec::new();
     if let Some(m) = &mana {
         if tap_for_cost {
@@ -1044,7 +1048,7 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
     });
     run_payment(g, player, &way.payment, ev)?;
     if let Some(m) = &way.mana {
-        if pay_mana(g, player, m, 0, Purpose::Ability(id)).is_none() {
+        if pay_mana(g, player, m, 0, Purpose::Ability(id, d())).is_none() {
             bail!("Not enough mana in your pool to activate that.");
         }
     }
@@ -1352,15 +1356,16 @@ pub fn pay_during_resolution(g: &mut Game, player: Pid, mana: Atom, ev: &mut Eve
     if !cost.unsupported.is_empty() {
         bail!("Paying {mana} isn’t supported yet.");
     }
+    let purpose = if cost.x > 0 { Purpose::OtherX } else { Purpose::Other };
     // CR 107.4f.
-    let life = if cost.phyrexian.is_empty() { 0 } else { settle_phyrexian(g, player, &mut cost, None, x, true, &[], Purpose::Other)? };
+    let life = if cost.phyrexian.is_empty() { 0 } else { settle_phyrexian(g, player, &mut cost, None, x, true, &[], purpose)? };
     if life > 0 && g.p(player).life < life {
         bail!("You can’t pay {mana}.");
     }
-    if pay_from_pool(&spendable_pool(g, player, Purpose::Other), &cost, x).is_none() {
-        auto_tap(g, player, &cost, x, ev, &[], Purpose::Other)?;
+    if pay_from_pool(&spendable_pool(g, player, purpose), &cost, x).is_none() {
+        auto_tap(g, player, &cost, x, ev, &[], purpose)?;
     }
-    if pay_mana(g, player, &cost, x, Purpose::Other).is_none() {
+    if pay_mana(g, player, &cost, x, purpose).is_none() {
         bail!("You can’t pay {mana}.");
     }
     if life > 0 {

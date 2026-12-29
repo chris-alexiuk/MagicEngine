@@ -137,7 +137,10 @@ pub fn skip_next(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 pub fn choose_number(a: &mut Act, e: &Node) -> R<Done> {
-    let (min, max) = (e[k::min].n(), e[k::max].n());
+    let (min, max) = (e[k::min].n(), a.amount(&e[k::max]));
+    if max <= min {
+        return Ok(Done::Expand(bind_x(&e[k::effects].to_nodes(), min)));
+    }
     let options: Vec<Atom> = (min..=max).map(|i| f!("{i}")).collect();
     let Some(said) = a.said() else { return a.ask_option(a.controller, options, f!("Choose a number between {min} and {max}.")) };
     if !options.contains(&said) {
@@ -232,7 +235,7 @@ pub fn repeat(a: &mut Act, e: &Node) -> R<Done> {
         let more = node! { type_: k::if_, cond: e[k::while_].clone(), effects: again };
         return Ok(Done::Expand(e[k::effects].to_nodes().into_iter().chain([more]).collect()));
     }
-    let n = a.amount(&e[k::times]).max(0) as usize;
+    let n = a.amount(&e[k::times]) as usize;
     Ok(if n > 0 { Done::Expand((0..n).flat_map(|_| e[k::effects].to_nodes()).collect()) } else { Done::Yes })
 }
 /// CR 706, 706.3a, 706.4, 706.6.
@@ -250,7 +253,7 @@ pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
             rolls.remove(low);
         }
         // CR 706.2.
-        let plus = if e.has(k::plus) { a.amount(&e[k::plus]) } else { 0 };
+        let plus = if e.has(k::plus) { a.signed(&e[k::plus]) } else { 0 };
         rolls.iter_mut().for_each(|r| *r += plus);
         // CR 706.1.
         if !e[k::random].t() {
@@ -290,7 +293,16 @@ pub fn reflexive(a: &mut Act, e: &Node) -> R<Done> {
             info.created = r.created.clone();
         }
     }
-    let t = PendingTrigger { controller: a.controller, source: a.me(), source_name: a.source_name(), ability: e[k::abilities].l()[0].node().clone(), info, ..d() };
+    let mut ability = e[k::abilities].l()[0].node().clone();
+    // CR 603.12: "When you sacrifice one or more creatures this way, … that many …"
+    if e.has(k::amount) {
+        let n = a.amount(&e[k::amount]);
+        if n < 1 {
+            return Ok(Done::Yes);
+        }
+        ability = bind_x(&[ability], n).remove(0);
+    }
+    let t = PendingTrigger { controller: a.controller, source: a.me(), source_name: a.source_name(), ability, info, ..d() };
     a.g.trigger(t);
     Ok(Done::Yes)
 }
@@ -303,7 +315,7 @@ pub fn next_spell(a: &mut Act, e: &Node) -> R<Done> {
         filter: e[k::filter].node().clone(),
         source: a.me(),
         uncounterable: e[k::uncounterable].t(),
-        reduce: e.has(k::reduce).then(|| a.amount(&e[k::reduce]).max(0)),
+        reduce: e.has(k::reduce).then(|| a.amount(&e[k::reduce])),
         keyword: e[k::keyword].word(),
         flash: e[k::flash].t(),
     };
@@ -496,7 +508,7 @@ pub fn extra_land(a: &mut Act, e: &Node) -> R<Done> {
 pub fn flip_coin(a: &mut Act, e: &Node) -> R<Done> {
     let player = if e.has(k::who) { a.players(&e[k::who]).first().copied() } else { Some(a.controller) };
     let Some(player) = player else { return Ok(Done::Yes) };
-    let times = if e.has(k::times) { a.amount(&e[k::times]).max(0) } else { 1 };
+    let times = if e.has(k::times) { a.amount(&e[k::times]) } else { 1 };
     let mut flipped = 0;
     for _ in 0..200 {
         if flipped >= times {
@@ -758,10 +770,18 @@ fn ask_pay(a: &Act, player: Pid, cost: Atom, text: Atom, x: Option<AskPayX>) -> 
 pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
     let answer = pays(a);
     // CR 702.24a.
-    let n = if e.has(k::times) { a.memo.get(k::times).and_then(Val::num).unwrap_or_else(|| a.amount(&e[k::times])) } else { 1 };
+    // Intrepid Adversary: "you may pay {1}{W} any number of times", up to `maxX`.
+    let often = e[k::times].is(k::X);
+    let n = if often {
+        1
+    } else if e.has(k::times) {
+        a.memo.get(k::times).and_then(Val::num).unwrap_or_else(|| a.amount(&e[k::times]))
+    } else {
+        1
+    };
     a.memo.set(k::times, n.into());
     let n = n.max(0);
-    let x_is = e.has(k::xIs).then(|| a.memo.get(k::xIs).and_then(Val::num).unwrap_or_else(|| a.amount(&e[k::xIs]).max(0)));
+    let x_is = e.has(k::xIs).then(|| a.memo.get(k::xIs).and_then(Val::num).unwrap_or_else(|| a.amount(&e[k::xIs])));
     if let Some(x) = x_is {
         a.memo.set(k::xIs, x.into());
     }
@@ -788,13 +808,13 @@ pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Expand(or_else));
     }
     // CR 107.1c.
-    let has_x = cost.contains("{X}") || chosen_life || energy_x;
+    let has_x = cost.contains("{X}") || chosen_life || energy_x || often;
     let max_x = if chosen_life {
         Some(a.g.p(payer).life)
     } else if energy_x {
         Some(a.g.p(payer).counters.n(k::energy))
     } else if has_x && e.has(k::maxX) {
-        Some(a.amount(&e[k::maxX]).max(0))
+        Some(a.amount(&e[k::maxX]))
     } else {
         None
     };
@@ -803,6 +823,7 @@ pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
         let mana = match color {
             Some(c) => format!("any amount of {{{c}}}"),
             None if energy_x => "any amount of {E}".into(),
+            None if often => format!("{cost} any number of times"),
             None => cost.clone(),
         };
         let lost = if chosen_life {
@@ -820,7 +841,7 @@ pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
     if !answer.pay {
         return Ok(Done::Expand(or_else));
     }
-    let x = if has_x { answer.x.or0() } else { 0 };
+    let x = if has_x { answer.x.unwrap_or(often as i32) } else { 0 };
     if chosen_life {
         life = x;
     }
@@ -836,6 +857,7 @@ pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
     if !cost.is_empty() {
         let (mana, x) = match color {
             Some(c) => (cost.replacen("{X}", &format!("{{{c}}}").repeat(x as usize), 1), 0),
+            None if often => (cost.repeat(x as usize), 0),
             None => (cost, x),
         };
         pay_during_resolution(a.g, payer, Atom::new(&mana), a.ev, x)?;
@@ -871,9 +893,9 @@ pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
     // CR 118.12a.
     let Some(payer) = a.players(&e[k::payer]).first().copied() else { return Ok(Done::Expand(effects)) };
     let cost = if e.has(k::costX) {
-        f!("{{{}}}", a.amount(&e[k::costX]).max(0))
+        f!("{{{}}}", a.amount(&e[k::costX]))
     } else if e.has(k::costEnergy) {
-        Atom::new(&"{E}".repeat(a.amount(&e[k::costEnergy]).max(0) as usize))
+        Atom::new(&"{E}".repeat(a.amount(&e[k::costEnergy]) as usize))
     } else {
         e[k::cost].a()
     };
@@ -1396,7 +1418,7 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
     let min = if e[k::optional].t() || !e.has(k::amount) || !each.is_empty() { 0 } else { max };
     let kinds: Map<Oid, Vec<i32>> =
         if each.is_empty() { d() } else { candidates.iter().map(|id| (*id, (0..each.len()).filter(|i| such(a.g, *id, &each[*i])).map(|i| i as i32).collect())).collect() };
-    let by_power = |a: &Act, l: &[Oid]| TotalMv { max: a.amount(&e[k::totalPower]), of: l.iter().map(|id| (*id, power(a.g, a.g.o(*id)))).collect() };
+    let by_power = |a: &Act, l: &[Oid]| TotalMv { max: a.signed(&e[k::totalPower]), of: l.iter().map(|id| (*id, power(a.g, a.g.o(*id)))).collect() };
     let limit = if e.has(k::totalPower) { Some(by_power(a, &candidates)) } else { e.has(k::totalMV).then(|| a.total_mv(&e[k::totalMV], &candidates)) };
     let within = limit.as_ref().map(|t| f!(" with total {} {} or less", if e.has(k::totalPower) { "power" } else { "mana value" }, t.max));
     let mut chosen = if max == 0 {

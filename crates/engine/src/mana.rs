@@ -80,6 +80,8 @@ pub struct ManaCost {
     /// CR 107.4e: one of these; `2` for two generic.
     pub hybrid: Vec<Vec<Atom>>,
     pub x: i32,
+    /// CR 107.4h: {S}, one mana of any type from a snow source.
+    pub snow: i32,
     pub unsupported: Vec<Atom>,
     /// CR 107.4f: one of these, or 2 life.
     pub phyrexian: Vec<Vec<Atom>>,
@@ -109,6 +111,8 @@ impl ManaCost {
                 out.generic += sym.parse().unwrap_or(0); // CR 107.4b.
             } else if sym == "X" {
                 out.x += 1;
+            } else if sym == "S" {
+                out.snow += 1;
             } else if parts.len() == 1 && color_at(parts[0]).is_some() {
                 out.specific[parts[0]] += 1;
             } else if parts.len() == 2 && color(parts[1]) && (color_at(parts[0]).is_some() || parts[0] == a!("2")) {
@@ -141,12 +145,13 @@ impl ManaCost {
     }
     /// Everything but generic mana.
     pub fn others(&self) -> i32 {
-        self.specific.total() + (self.hybrid.len() + self.phyrexian.len()) as i32
+        self.specific.total() + self.snow + (self.hybrid.len() + self.phyrexian.len()) as i32
     }
 }
 /// CR 118.3: what is left of the pool once the cost is paid from it; none if it can't be.
+/// (With {S} in the cost it takes `take_snow`: which of the mana is from a snow source, the pool alone doesn't tell.)
 pub fn pay_from_pool(pool: &Pool, cost: &ManaCost, x: i32) -> Option<Pool> {
-    if !cost.unsupported.is_empty() {
+    if !cost.unsupported.is_empty() || cost.snow > 0 {
         return None;
     }
     let made;
@@ -184,7 +189,7 @@ pub fn pay_from_pool(pool: &Pool, cost: &ManaCost, x: i32) -> Option<Pool> {
 }
 /// What the pool lacks: colored mana one by one, and how much generic.
 pub fn shortfall(pool: &Pool, cost: &ManaCost, x: i32) -> Option<(Vec<Atom>, i32)> {
-    if !cost.unsupported.is_empty() {
+    if !cost.unsupported.is_empty() || cost.snow > 0 {
         return None;
     }
     let cost = cost.mana_only(&[]);
@@ -208,13 +213,28 @@ pub fn shortfall(pool: &Pool, cost: &ManaCost, x: i32) -> Option<(Vec<Atom>, i32
 
 // --- spending (CR 106.6) ---------------------------------------------------------------------------------
 
+/// What else there is to it: "costs that contain {X}", "kicked spells", "equip abilities" (`marked` in what the mana can be spent on).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Paying(u8);
+impl Paying {
+    const WORDS: [Atom; 6] = [k::x, k::kicked, k::equip, k::power_up, k::face_down, k::disturb];
+    pub fn of(marks: &[(Atom, bool)]) -> Paying {
+        Paying(marks.iter().filter(|m| m.1).map(|m| 1 << Self::WORDS.iter().position(|w| *w == m.0).unwrap()).sum())
+    }
+    fn is_any(self, wanted: &Val) -> bool {
+        self.0 != 0 && wanted.atoms().any(|w| Self::WORDS.iter().position(|x| *x == w).is_some_and(|i| self.0 & (1 << i) != 0))
+    }
+}
 /// What mana is being spent on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Purpose {
-    Spell(Oid),
-    Ability(Oid),
+    Spell(Oid, Paying),
+    Ability(Oid, Paying),
     Unlock,
     FaceUp,
+    Foretell,
+    /// Something else, with {X} in its cost.
+    OtherX,
     Other,
 }
 /// May mana with this restriction pay for that?
@@ -222,10 +242,12 @@ pub fn can_spend(g: &Game, player: Pid, spend: Option<&Node>, purpose: Purpose, 
     let Some(s) = spend else { return true };
     let ok = |id: Oid, f: &Val| f.opt().is_some_and(|f| g.get(id).is_some_and(|o| matches_filter(g, o, f, &Fx::new(player, source).anywhere(), None)));
     match purpose {
-        Purpose::Spell(id) => ok(id, &s[k::spells]),
-        Purpose::Ability(id) => ok(id, &s[k::abilities]),
+        Purpose::Spell(id, how) => ok(id, &s[k::spells]) || how.is_any(&s[k::marked]),
+        Purpose::Ability(id, how) => ok(id, &s[k::abilities]) || how.is_any(&s[k::marked]),
         Purpose::Unlock => s[k::special].lists(k::unlock),
         Purpose::FaceUp => s[k::special].lists(k::face_up),
+        Purpose::Foretell => s[k::special].lists(k::foretell) || s[k::other].t(),
+        Purpose::OtherX => s[k::other].t() || s[k::marked].lists(k::x),
         Purpose::Other => s[k::other].t(),
     }
 }
@@ -250,11 +272,11 @@ pub enum AnyColor {
 }
 /// CR 609.4b, 601.2a.
 pub fn as_though_any_color(g: &Game, player: Pid, purpose: Purpose) -> AnyColor {
-    let spell = if let Purpose::Spell(id) = purpose { g.get(id) } else { None };
+    let spell = if let Purpose::Spell(id, _) = purpose { g.get(id) } else { None };
     if let Some(p) = spell.map(|o| any_color_permission(g, player, o)).filter(|p| *p != AnyColor::No) {
         return p;
     }
-    spend_any_color(g, player, spell, if let Purpose::Ability(id) = purpose { g.get(id) } else { None })
+    spend_any_color(g, player, spell, if let Purpose::Ability(id, _) = purpose { g.get(id) } else { None })
 }
 pub fn any_color_cost(cost: &ManaCost, how: &AnyColor) -> ManaCost {
     // CR 107.4f.
@@ -283,9 +305,49 @@ pub fn any_color_cost(cost: &ManaCost, how: &AnyColor) -> ManaCost {
     }
     cost
 }
+/// The mana in the pool that a snow source made and that can be spent on this.
+pub fn snow_pool(g: &Game, player: Pid, purpose: Purpose) -> Pool {
+    let mut out = Pool::default();
+    let made = g.p(player).restricted.iter().filter(|r| r.made.as_ref().is_some_and(|m| m.snow));
+    for r in made.filter(|r| can_spend(g, player, r.spend.as_ref(), purpose, made_by(g, r))) {
+        out[r.color] += r.amount;
+    }
+    out
+}
+/// CR 107.4h: the colors of the mana to pay {S} with, so that the rest of the cost can be paid too.
+pub fn take_snow(pool: &Pool, snow: &Pool, cost: &ManaCost, x: i32) -> Option<Vec<Atom>> {
+    fn go(pool: &mut Pool, snow: &mut Pool, cost: &ManaCost, x: i32, n: i32, from: usize, out: &mut Vec<Atom>) -> bool {
+        if n == 0 {
+            return pay_from_pool(pool, cost, x).is_some();
+        }
+        for i in from..MANA.len() {
+            let c = MANA[i];
+            if snow[c] <= 0 {
+                continue;
+            }
+            pool[c] -= 1;
+            snow[c] -= 1;
+            out.push(c);
+            if go(pool, snow, cost, x, n - 1, i, out) {
+                return true;
+            }
+            out.pop();
+            pool[c] += 1;
+            snow[c] += 1;
+        }
+        false
+    }
+    let rest = ManaCost { snow: 0, ..cost.clone() };
+    let mut out = Vec::new();
+    go(&mut pool.clone(), &mut snow.clone(), &rest, x, cost.snow, 0, &mut out).then_some(out)
+}
 pub fn can_pay_mana(g: &Game, player: Pid, cost: &ManaCost, x: i32, purpose: Purpose) -> bool {
     let how = as_though_any_color(g, player, purpose);
-    pay_from_pool(&spendable_pool(g, player, purpose), &if how == AnyColor::No { cost.clone() } else { any_color_cost(cost, &how) }, x).is_some()
+    let cost = if how == AnyColor::No { cost.clone() } else { any_color_cost(cost, &how) };
+    if cost.snow > 0 {
+        return take_snow(&spendable_pool(g, player, purpose), &snow_pool(g, player, purpose), &cost, x).is_some();
+    }
+    pay_from_pool(&spendable_pool(g, player, purpose), &cost, x).is_some()
 }
 /// Pay it from the pool: restricted mana first. What was spent, and the restricted mana among it.
 pub fn pay_mana(g: &mut Game, player: Pid, cost: &ManaCost, x: i32, purpose: Purpose) -> Option<(Pool, Vec<RestrictedMana>)> {
@@ -297,6 +359,25 @@ pub fn pay_mana(g: &mut Game, player: Pid, cost: &ManaCost, x: i32, purpose: Pur
         made = any_color_cost(cost, &how);
         &made
     };
+    if cost.snow > 0 {
+        let taken = take_snow(&spendable_pool(g, player, purpose), &snow_pool(g, player, purpose), cost, x)?;
+        let rest = ManaCost { snow: 0, ..cost.clone() };
+        let mut first = Vec::new();
+        for c in &taken {
+            let ps = g.p(player);
+            let fits =
+                |r: &RestrictedMana| r.color == *c && r.amount > 0 && r.made.as_ref().is_some_and(|m| m.snow) && can_spend(g, player, r.spend.as_ref(), purpose, made_by(g, r));
+            let i = ps.restricted.iter().position(fits)?;
+            let r = &mut g.pm(player).restricted[i];
+            r.amount -= 1;
+            first.push(RestrictedMana { amount: 1, ..r.clone() });
+        }
+        g.pm(player).restricted.retain(|r| r.amount > 0);
+        let (mut spent, mut restricted) = pay_mana(g, player, &rest, x, purpose)?;
+        taken.iter().for_each(|c| spent[*c] += 1);
+        restricted.extend(first);
+        return Some((spent, restricted));
+    }
     let ps = g.p(player);
     let usable: Vec<usize> = (0..ps.restricted.len())
         .filter(|i| ps.restricted[*i].amount > 0 && can_spend(g, player, ps.restricted[*i].spend.as_ref(), purpose, made_by(g, &ps.restricted[*i])))

@@ -95,6 +95,8 @@ pub(crate) struct Ask {
     /// CR 106.6: which restricted mana may be spent, and whether the spell itself matters.
     can: Vec<bool>,
     spell: Option<Oid>,
+    /// A source of mana whose own ability it is: used last.
+    own: Option<Oid>,
     what: What,
 }
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -332,7 +334,7 @@ pub fn with_player_phyrexian(g: &Game, player: Pid, cost: &ManaCost, purpose: Pu
         out.specific[color] -= n;
         out.phyrexian.extend((0..n).map(|_| vec![color]));
     };
-    if let Purpose::Spell(id) = purpose {
+    if let Purpose::Spell(id, _) = purpose {
         for (src, a) in statics_of(g, k::phyrexian_grant) {
             let e = a[k::effect].node();
             if src.zone == k::battlefield
@@ -401,6 +403,9 @@ pub fn plan_mana_only(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &
     if whether && cost.unsupported.is_empty() && out_of_reach(g, player, cost, x, purpose) {
         return None;
     }
+    if cost.snow > 0 {
+        return plan_snow(g, player, cost, x, exclude, purpose, whether);
+    }
     let mut out: Vec<Oid> = uniq(exclude.iter().copied()).into_iter().filter(|id| g.get(*id).is_some_and(|o| !mana_abilities(g, o).is_empty())).collect();
     out.sort();
     let ask = asking(g, player, out, purpose, What::Plan(cost.clone(), x, whether));
@@ -410,6 +415,63 @@ pub fn plan_mana_only(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &
     let plan = plan_for(g, player, cost, x, &ask.exclude, purpose, whether);
     g.keep_plan(ask, plan.clone());
     plan
+}
+/// CR 107.4h: snow sources for each {S}, those the rest of the cost has the least use for, and the rest of it from everything else.
+fn plan_snow(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, whether: bool) -> Option<Vec<PlannedActivation>> {
+    let rest = ManaCost { snow: 0, ..cost.clone() };
+    let useful = |c: Atom| rest.specific[c] > 0 || rest.hybrid.iter().any(|h| h.contains(&c));
+    let has = snow_pool(g, player, purpose);
+    let mut sources = mana_sources(g, player, exclude, purpose, true).list;
+    sources.retain(|s| chars(g, g.o(s.object)).supertypes.has(k::Snow) && s.modes.iter().any(|m| !m.mana.is_empty()));
+    sources
+        .sort_by_key(|s| (s.dear(), matches!(purpose, Purpose::Ability(id, _) if id == s.object), MANA.into_iter().filter(|c| useful(*c) && s.makes(*c)).count(), s.flexibility()));
+    let mut order = MANA;
+    order.sort_by_key(|c| useful(*c));
+    let mut left = 200;
+    for floating in (0..=has.total().min(cost.snow)).rev() {
+        // What is in the pool already pays first.
+        let made;
+        let game = if floating == 0 {
+            g
+        } else {
+            let mut sim = g.clone();
+            let mut n = floating;
+            for c in order {
+                for r in sim.pm(player).restricted.iter_mut().filter(|r| r.color == c && r.made.as_ref().is_some_and(|m| m.snow)) {
+                    let take = r.amount.min(n);
+                    r.amount -= take;
+                    n -= take;
+                }
+            }
+            made = sim;
+            &made
+        };
+        let need = (cost.snow - floating) as usize;
+        if need > sources.len() {
+            continue;
+        }
+        let mut pick: Vec<usize> = (0..need).collect();
+        loop {
+            let used: Vec<Oid> = pick.iter().map(|i| sources[*i].object).collect();
+            let without: Vec<Oid> = exclude.iter().chain(&used).copied().collect();
+            if let Some(mut plan) = plan_mana_only(game, player, &rest, x, &without, purpose, whether) {
+                for i in &pick {
+                    let s = &sources[*i];
+                    let mode = s.modes.iter().filter(|m| !m.mana.is_empty()).min_by_key(|m| (m.dear, m.mana.len(), m.mana.iter().any(|c| useful(*c)))).unwrap();
+                    plan.push(PlannedActivation { object: s.object, ability: mode.ability, choice: mode.choice.clone(), bonus: mode.bonus.clone(), costs: None });
+                }
+                return Some(plan);
+            }
+            left -= 1;
+            // The next set of them.
+            let Some(i) = (0..need).rev().find(|i| pick[*i] < sources.len() - need + i).filter(|_| left > 0) else { break };
+            pick[i] += 1;
+            for j in i + 1..need {
+                pick[j] = pick[j - 1] + 1;
+            }
+        }
+    }
+    None
 }
 /// CR 106.6: the restrictions on mana the player has or could make, and whether any ability shows cards from hand.
 type Spends = (Vec<(Option<Node>, Option<Oid>)>, bool);
@@ -441,8 +503,12 @@ fn asking(g: &Game, player: Pid, exclude: Vec<Oid>, purpose: Purpose, what: What
         (limits, reveals)
     });
     let can = limits.iter().map(|(s, o)| can_spend(g, player, s.as_ref(), purpose, o.and_then(|id| g.get(id)))).collect();
-    let spell = if let Purpose::Spell(id) = purpose { reveals.then_some(id) } else { None };
-    Ask { player, exclude, can, spell, what }
+    let spell = if let Purpose::Spell(id, _) = purpose { reveals.then_some(id) } else { None };
+    let own = match (purpose, &what) {
+        (Purpose::Ability(id, _), What::Plan(_, _, false)) => g.get(id).filter(|o| o.zone == k::battlefield && !mana_abilities(g, o).is_empty()).map(|o| o.id),
+        _ => None,
+    };
+    Ask { player, exclude, can, spell, own, what }
 }
 fn plan_for(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, whether: bool) -> Option<Vec<PlannedActivation>> {
     let (quick, skipped) = plan_quick(g, player, cost, x, exclude, purpose, false);
@@ -566,6 +632,8 @@ fn plan_quick(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], p
         plan.push((PlannedActivation { object: sources[i].object, ability: m.ability, choice: m.choice.clone(), bonus: m.bonus.clone(), costs: None }, m.dear));
         life += m.life;
     };
+    // A land that becomes a creature had better not tap itself for that.
+    let own = |s: &Source| matches!(purpose, Purpose::Ability(id, _) if id == s.object);
     let mut surplus = 0;
     let mut counts: Vec<(Atom, i32)> = Vec::new();
     for c in &specific {
@@ -579,7 +647,8 @@ fn plan_quick(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], p
     colors.sort_by_key(|c| sources.iter().filter(|s| s.makes(*c)).count());
     for color in colors {
         while counts.iter().any(|x| x.0 == color && x.1 > 0) {
-            let best = (0..sources.len()).filter(|i| !used[*i] && sources[*i].makes(color)).min_by_key(|i| (sources[*i].dear_for(color), sources[*i].flexibility()));
+            let best =
+                (0..sources.len()).filter(|i| !used[*i] && sources[*i].makes(color)).min_by_key(|i| (sources[*i].dear_for(color), own(&sources[*i]), sources[*i].flexibility()));
             let Some(i) = best else { return (None, skipped) };
             let mode = sources[i].modes.iter().filter(|m| m.mana.contains(&color)).min_by_key(|m| (m.dear, Reverse(m.count(color)))).unwrap();
             take(i, mode, &mut used);
@@ -593,7 +662,7 @@ fn plan_quick(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], p
     }
     let mut generic = generic - surplus;
     let mut rest: Vec<usize> = (0..sources.len()).filter(|i| !used[*i]).collect();
-    rest.sort_by_key(|i| (sources[*i].dear(), sources[*i].most(), sources[*i].flexibility()));
+    rest.sort_by_key(|i| (sources[*i].dear(), own(&sources[*i]), sources[*i].most(), sources[*i].flexibility()));
     // Which colors the player has use for: those of the cards in hand and of commanders.
     let mut liked: Option<Pool> = None;
     let mut like = |m: &Mode| {
@@ -662,7 +731,7 @@ fn tries(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, done: &[(Oid,
             let show = other.iter().find(|c| c.tag == k::reveal_from_hand && c[k::amount].is(k::any));
             let shows = show.map(|c| {
                 let mut l = reveal_cost_candidates(g, player, o, c);
-                l.retain(|x| purpose != Purpose::Spell(*x));
+                l.retain(|x| !matches!(purpose, Purpose::Spell(id, _) if id == *x));
                 l
             });
             let plain = |c: &&Node| c.tag == k::sacrifice_self || pays_life(c) || (show.is_some_and(|s| s.is(c)) && shows.as_ref().is_some_and(|l| !l.is_empty()));
@@ -765,7 +834,7 @@ fn plan_by_trying(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid
         let undo = t.only_for_bonus.then(|| (sim.clone(), ev.len(), plan.len(), need.0.len() as i32 + need.1));
         if let Some(m) = t.mana {
             let without = [exclude, &[t.object]].concat();
-            let Some(pay) = plan_quick(&sim, player, &ManaCost::parse(m), 0, &without, Purpose::Ability(t.object), false).0 else { continue };
+            let Some(pay) = plan_quick(&sim, player, &ManaCost::parse(m), 0, &without, Purpose::Ability(t.object, d()), false).0 else { continue };
             if !pay.into_iter().all(|s| run(&mut sim, player, s, &mut ev, &mut plan)) {
                 continue;
             }

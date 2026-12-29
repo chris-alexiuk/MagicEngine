@@ -188,7 +188,9 @@ export interface ManaCost {
   hybrid: string[][];
   /** Number of {X} symbols. */
   x: number;
-  /** Symbols nothing here can pay (snow…). */
+  /** CR 107.4h: {S} symbols, each paid with one mana from a snow source. */
+  snow?: number;
+  /** Symbols nothing here can pay. */
   unsupported: string[];
   /** CR 107.4f: Phyrexian symbols — each paid with one mana of (one of) its color(s) or with 2 life. */
   phyrexian: ManaColor[][];

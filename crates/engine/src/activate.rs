@@ -52,6 +52,10 @@ fn note_loyalty_activation(g: &mut Game, id: Oid) {
     o.loyalty_activated_turn = Some(turn);
 }
 /// CR 702.6a.
+/// CR 106.6: what the mana for it is spent on.
+fn paying(a: &Node) -> Paying {
+    Paying::of(&[(k::x, a[k::cost][k::mana].a().s().contains("{X}")), (k::equip, is_equip_ability(a)), (k::power_up, a[k::powerUp].t())])
+}
 pub fn is_equip_ability(a: &Node) -> bool {
     let text = a[k::text].a().s();
     text.strip_prefix("Equip").is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_')) && a[k::effects].nodes().any(|e| e.tag == k::attach)
@@ -252,7 +256,7 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
     if !mana.unsupported.is_empty() {
         bail!("Paying {} isn’t supported yet.", mana.unsupported.iter().map(|s| format!("{{{s}}}")).collect::<String>());
     }
-    let purpose = Purpose::Ability(id);
+    let purpose = Purpose::Ability(id, paying(&way.ability));
     // CR 601.2g: what pays another part of the cost makes no mana for it.
     let goes = cost[k::other].nodes().any(|c| matches!(c.tag, k::sacrifice_self | k::return_self | k::exile_self_battlefield));
     let mut busy: Vec<Oid> = Vec::new();
@@ -329,7 +333,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     run_payment(g, player, &costed.payment, ev)?;
     let mut spent = None;
     if costed.pays_mana {
-        match pay_mana(g, player, &costed.mana, c.x, Purpose::Ability(id)) {
+        match pay_mana(g, player, &costed.mana, c.x, Purpose::Ability(id, paying(ability))) {
             Some((s, _)) => spent = Some(s),
             None => bail!("Not enough mana to activate that."),
         }

@@ -1,11 +1,14 @@
 import type { AbilityNode, ConditionNode, EffectNode, ObjectFilter } from '@mtg/schema';
-import type { GrammarEnv } from './binder.js';
+import { Binder, type GrammarEnv } from './binder.js';
+import { parseEffectText } from './effects.js';
 import { damageLine } from './damage.js';
 import { drawLine } from './draws.js';
 import { passLine } from './passes.js';
 import { copyLine } from './copying.js';
 import { diceLine } from './dice.js';
 import { elsewhereLine } from './becomes.js';
+import { isMadeInto } from './changes.js';
+import { countersAsX } from './that-many.js';
 import { countersLine, thatManyLine } from './counters.js';
 
 /**
@@ -33,6 +36,21 @@ const RULE = (rules: string[], combat?: object): AbilityNode[] => [{ kind: 'stat
 const verbOf = (s: string): string | undefined => /\b(enters?|dies|die|leaves?|attacks?|blocks?|casts?|draws?|deals?|becomes?|gains?|loses?|sacrifices?|discards?|creates?|taps?|untaps?|mills?|scry|surveil|cycles?|put|exiles?|wins?|rolls?)\b/.exec(s)?.[1]?.replace(/s$/, '');
 const cap = (s: string): string => s.replace(/^[a-z]/, (c) => c.toUpperCase());
 
+/** What is done as ~ enters, before it has (CR 614.12); "it enters with counters" is putting them on it then (CR 122.6). */
+function asItEnters(text: string, env: GrammarEnv): AbilityNode[] | null {
+  const said = text
+    .replace(/(?<!\w)(?:[Ii]t|[Hh]e|[Ss]he|[Tt]hey|[Tt]his (?:creature|artifact|enchantment|land)|~) enters? with (an?|\w+|a number of|(?:twice )?that many) (\S+) counters? on (?:it|him|her|them)((?: (?:equal to|for each|, where) [^.]+)?)/g, 'put $1 $2 counters on ~$3')
+    .replace(/(^|\. )put /g, '$1Put ')
+    .replace(/Put (.+? on ~) if (a card discarded this way has flying)\./, 'If $2, put $1.');
+  if (/\b(?:enters?|becomes? a copy|chosen?|choose)\b/.test(said)) return null;
+  const b = new Binder(env);
+  b.it = { ref: 'self' };
+  b.xAllowed = /\{X\}/.test(env.manaCost ?? '');
+  const effects = parseEffectText(cap(said), b);
+  if (!effects?.length || b.targets.length || b.unsupported) return null;
+  return [{ kind: 'static', text: '', effect: { type: 'as_enters', choice: 'do', effects } } as unknown as AbilityNode];
+}
+
 export const OTHER_WORDS: OtherWords[] = [
   // Damage that would be dealt, and what happens instead (damage.ts).
   [/^(?!\{|\d|[^"]*: ).*\bdamage\b.*$/s, (m, _name, env) => env && damageLine(m[0]!, env)],
@@ -40,6 +58,12 @@ export const OTHER_WORDS: OtherWords[] = [
   // Permanents that enter with more counters (counters.ts).
   [/^[^"]+ enters? with (?:an|two|three) additional \S+ counters? on (?:it|them).*\.$/s, (m, _name, env) => env && countersLine(m[0]!, env)],
   [/^(?:At|When|Whenever) [^"]+, if [^"]+ that (?:many|much|number of) [^"]+$/, (m) => thatManyLine(m[0]!)],
+  // Geistflame Reservoir: "Remove any number of charge counters from this artifact: It deals that much damage to any target."
+  [/^([^":]*?)[Rr]emove (any number of|one or more) (\S+) counters from ~: ([^"]+)$/s, (m) => countersAsX(m[1]!, m[2]!, m[3]!, m[4]!)],
+  // CR 613: what something is made into, part by part (changes.ts).
+  [/^(?:(?:Enchanted|Equipped) |~ |Each |All |During your turn, |As long as |[A-Z][^"]+? (?:you|your opponents|enchanted player) controls? ).+$/s, (m, _name, env) => env && isMadeInto(m[0]!, env)],
+  // CR 614.12: "As ~ enters, [do something]. It enters with …"
+  [/^As ~ enters, ([^"]+)$/s, (m, name, env) => env && asItEnters(m[1]!, env)],
   // Mazemind Tome: "When there are four or more page counters on this artifact, exile it."
   [/^When there are (\w+ or more|no) (\S+) counters on ~, (.+)$/s, (m) => [`When ~ has ${m[1]} ${m[2]} counters on it, ${m[3]}`]],
   // Haunt (CR 702.55c): from the battlefield, and then from exile. Bartered Cow: from the battlefield, or from the hand.

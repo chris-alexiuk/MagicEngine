@@ -26,7 +26,20 @@ impl Words {
     }
     /// These and those, each once.
     pub fn plus(&self, more: impl IntoIterator<Item = Atom>) -> Words {
-        uniq(self.iter().copied().chain(more)).into()
+        let mut out: Vec<Atom> = self.0.to_vec();
+        let more: Vec<Atom> = more.into_iter().collect();
+        if out.len() + more.len() < 64 {
+            more.into_iter().for_each(|x| {
+                if !out.contains(&x) {
+                    out.push(x)
+                }
+            });
+        } else {
+            // Every creature type there is.
+            let mut seen: Set<Atom> = out.iter().copied().collect();
+            out.extend(more.into_iter().filter(|x| seen.insert(*x)));
+        }
+        out.into()
     }
     pub fn without(&self, gone: impl Fn(Atom) -> bool) -> Words {
         self.iter().copied().filter(|w| !gone(*w)).collect()

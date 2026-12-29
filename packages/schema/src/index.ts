@@ -534,7 +534,11 @@ export interface ObjectFilter {
   /** Edgewall Innkeeper: "a creature spell that has an Adventure" (CR 715). */
   hasAdventure?: true;
   /** Cut Down: "with total power and toughness 5 or less". */
-  totalPT?: { op: 'le' | 'ge'; n: number };
+  totalPT?: { op: 'le' | 'ge' | 'eq'; n: number | AmountExpr };
+  /** Muraganda Petroglyphs: "creatures with no abilities" (CR 113). */
+  noAbilities?: true;
+  /** Sovereigns of Lost Alara: "an Aura card that could enchant that creature" (CR 303.4). */
+  couldEnchant?: Ref;
   /** "creatures that aren't of the chosen type" (Kindred Dominance). */
   notChosenType?: true;
   /** "Aura attached to it": attached to the source (self) or to what the source is attached to (attached). */
@@ -586,7 +590,7 @@ export interface ObjectFilter {
   /** "a creature … that dealt combat damage to you this turn". */
   combatDamagedYou?: true;
   /** "if mana from a Treasure was spent to cast it": enough of the mana spent on it was made by such a thing. */
-  manaFrom?: { types?: string[]; subtypes?: string[]; isSource?: true; min?: number };
+  manaFrom?: { types?: string[]; subtypes?: string[]; isSource?: true; snow?: true; min?: number };
   /** "Equipment attached to a creature you control": attached to such a thing. */
   host?: ObjectFilter;
   /** Braids, Arisen Nightmare: "a permanent … that shares a card type with" what was sacrificed earlier this resolution. */
@@ -853,7 +857,7 @@ export type AmountExpr = (
   /** "for each nonland card revealed this way", "their total power": how many of those (or the total of a stat of them). */
   | { kind: 'count_of'; of: Ref; filter?: ObjectFilter; stat?: 'power' | 'toughness' | 'mana_value' }
   /** "the amount of mana from Treasures that was spent to cast it". */
-  | { kind: 'mana_from'; of: Ref; filter: { types?: string[]; subtypes?: string[]; isSource?: true } }
+  | { kind: 'mana_from'; of: Ref; filter: { types?: string[]; subtypes?: string[]; isSource?: true; /** "the amount of {S} spent to cast this spell" */ snow?: true } }
   /** Faeburrow Elder: "for each color among permanents you control". */
   | { kind: 'colors_among'; filter: ObjectFilter }
   /** Valiant Changeling: "for each creature type among creatures you control" (CR 205.3m; changeling: all of them). */
@@ -1048,7 +1052,9 @@ export interface ManaSpend {
   /** Activating abilities of sources that match ("or activate abilities of artifacts"); {} for any. */
   abilities?: ObjectFilter;
   /** Special actions it can pay for: "unlock doors" (CR 709.5e), "turn a permanent face up" (CR 702.37e). */
-  special?: ('unlock' | 'face_up')[];
+  special?: ('unlock' | 'face_up' | 'foretell')[];
+  /** Rosheen Meanderer: "costs that contain {X}"; Elfhame Druid: "kicked spells"; "equip abilities", "power-up abilities", "a disturb cost", "face-down spells". */
+  marked?: ('x' | 'kicked' | 'equip' | 'power_up' | 'face_down' | 'disturb')[];
   /** Cavern of Souls: "…, and that spell can't be countered." */
   uncounterable?: true;
   /** Powerstone: "This mana can't be spent to cast a nonartifact spell." — costs that are neither spells nor abilities too. */
@@ -1372,6 +1378,7 @@ export interface AsEntersNode extends EffectNode {
   /** player: "As ~ enters, choose a player" (`opponent`: "choose an opponent"). */
   /** discard_or_leave: Mox Diamond's "If ~ would enter, you may discard a land card instead. … If you don't, put it into its owner's graveyard." */
   /** sacrifice_or_leave: Lake of the Dead's "If this land would enter, sacrifice a Swamp instead. …" (`amount` of `filter`). */
+  /** do: "As this creature enters, mill three cards for each time it was kicked." — `effects`, done before anything sees it enter (CR 614.12). */
   /** word: the Sieges' "As this enchantment enters, choose Khans or Dragons." (`options`; abilities gated by `chosen_word`). */
   /** land_type: Multiversal Passage's "choose a basic land type" (`chosen.landType`; "is the chosen type" adds it). */
   /** number: Talion's "choose a number between 1 and 10" (`options`; `chosen.number`). */

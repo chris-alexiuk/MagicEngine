@@ -654,6 +654,7 @@ Sanguinary Priest [I sacrifice others] gain: says 0, was 1
 Sanguinary Priest [I sacrifice] gain: says 0, was 1
 Sanguinary Priest [my colossus comes and goes] gain: says 0, was 1
 Sanguinary Priest [my creature dies] gain: says 0, was 1
+Search for Glory [cast] none: gain
 Seize the Soul [cast] tokens: says 2, was 1; exile: says 0, was 1
 Selfless Cathar [ability 0] pump: says 22, was 20
 Shatter the Oath [cast] they lose: says 0, was 2; dies: says 1, was 2
@@ -835,6 +836,7 @@ Unmoored Ego [cast] none: draw
 Urabrask's Anointer [cast] none: damage
 Urdnan, Dromoka Warrior [it attacks alone] triggered 0, should 1
 Vampiric Dragon [it blocks] +1/+1: says 1, was 0
+Vengeful Regrowth [cast] none: tokens
 Venom, Eddie Brock [it blocks] +1/+1: says 1, was 0
 Venus, Torn Between Worlds [it attacks and is blocked] none: +1/+1
 Venus, Torn Between Worlds [it blocks] none: +1/+1

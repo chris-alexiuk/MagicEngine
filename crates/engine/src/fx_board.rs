@@ -38,7 +38,7 @@ pub fn deal_damage(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Yes);
     }
     // CR 107.1b.
-    let all = a.amount(&e[k::amount]).max(0);
+    let all = a.amount(&e[k::amount]);
     let index = e[k::to][k::index].n();
     let mut dealt = 0;
     if e[k::divided].t() {
@@ -196,7 +196,7 @@ pub fn tap_choice(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let mut candidates = a.board(&f);
     candidates.retain(|id| a.g.o(*id).controller == you && !a.g.o(*id).tapped);
-    let exactly = e.has(k::amount).then(|| a.amount(&e[k::amount]).max(0));
+    let exactly = e.has(k::amount).then(|| a.amount(&e[k::amount]));
     let count = candidates.len() as i32;
     if exactly.is_some_and(|n| count < n) {
         return Ok(Done::Yes);
@@ -575,7 +575,7 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
     }
     let words = |key: Atom, is: Atom, then: &[Atom]| e[key].is_list().then(|| e[key].atoms().flat_map(|w| if w == is { then.to_vec() } else { vec![w] }).collect::<Vec<Atom>>());
     let some = |x: Option<Atom>| x.into_iter().collect::<Vec<_>>();
-    let count = |key: Atom| e.has(key).then(|| a.amount(&e[key]));
+    let count = |key: Atom| e.has(key).then(|| a.signed(&e[key]));
     let types = if e[k::allCreatureTypes].t() { Some(vec![]) } else { e[k::types].is_list().then(|| e[k::types].to_atoms()) };
     let set_power = count(k::setPower);
     let combat_color = chosen.color.or(a.src().and_then(|s| s.chosen.as_ref()).and_then(|c| c.color));
@@ -593,7 +593,9 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
         subtypes: types.as_ref().map(|_| if e[k::allCreatureTypes].t() { creature_types().to_vec() } else { e[k::subtypes].to_atoms() }),
         retain_types: types.as_ref().map(|_| e[k::allCreatureTypes].t() || e[k::retainTypes].t()),
         types,
-        colors: words(k::colors, k::chosen, &some(chosen.color)).map(|l| l.into_iter().flat_map(|w| if w == k::chosen_colors { chosen.colors.clone() } else { vec![w] }).collect()),
+        supertypes: e[k::supertypes].to_atoms(),
+        set_name: e[k::setName].word(),
+        colors: words(k::colors, k::chosen, &some(combat_color)).map(|l| l.into_iter().flat_map(|w| if w == k::chosen_colors { chosen.colors.clone() } else { vec![w] }).collect()),
         add_colors: e[k::addColors].to_atoms(),
         creature_types: words(k::creatureTypes, k::chosen, &some(chosen.creature_type)),
         land_types: words(k::landTypes, k::chosen, &some(chosen.land_type)),
@@ -836,7 +838,7 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
         if !e.has(k::size) {
             return t.clone();
         }
-        let size = f!("{}", a.amount(&e[k::size]).max(0));
+        let size = f!("{}", a.amount(&e[k::size]));
         let sized = |t: Node, key: Atom| if t[key].is(k::X) { t.with(key, size) } else { t };
         sized(sized(t.clone(), k::power), k::toughness)
     });
@@ -960,7 +962,7 @@ fn token_for_each(a: &mut Act, e: &Node, face: &Node, n: i32) -> R<Done> {
 }
 /// CR 701.53a, 701.53b.
 pub fn incubate(a: &mut Act, e: &Node) -> R<Done> {
-    let n = a.amount(&e[k::amount]).max(0);
+    let n = a.amount(&e[k::amount]);
     let key = a!("token:Incubator:incubate");
     made_card(a.g, key, || {
         let none = Vec::<Atom>::new;
@@ -1139,7 +1141,7 @@ pub fn remove_counters(a: &mut Act, e: &Node) -> R<Done> {
     let mut answer = a.said();
     for i in a.memo.get(k::index).map_or(0, Val::n) as usize..objects.len() {
         let id = objects[i];
-        let mut n = left.take().unwrap_or_else(|| a.amount(&e[k::amount]).max(0));
+        let mut n = left.take().unwrap_or_else(|| a.amount(&e[k::amount]));
         if let Some(c) = answer.take().filter(|_| asked == Some(id)) {
             if c == k::Done {
                 continue;
@@ -1593,7 +1595,7 @@ pub fn connive(a: &mut Act, e: &Node) -> R<Done> {
     let mut n = a.memo.get(k::n).map_or(1, Val::n);
     if !a.memo.has(k::queue) {
         // CR 701.50d, 701.50e.
-        n = if e.has(k::amount) { a.amount(&e[k::amount]).max(0) } else { 1 };
+        n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
         if n == 0 {
             return Ok(Done::Yes);
         }
@@ -1752,8 +1754,12 @@ pub fn sacrifice_choice(a: &mut Act, e: &Node) -> R<Done> {
             if candidates.is_empty() {
                 return Ok(Done::Yes);
             }
-            let max = candidates.len() as i32;
-            return ask(AskChooseObjects { player: p, candidates, min: 0, max, text: a!("Choose any number of permanents to sacrifice."), ..d() });
+            // "up to three Zombies"; 99 is any number.
+            let n = n_of(p);
+            let all = candidates.len() as i32;
+            let max = if n < 99 { all.min(n) } else { all };
+            let text = if max < all { f!("Choose up to {max} permanents to sacrifice.") } else { a!("Choose any number of permanents to sacrifice.") };
+            return ask(AskChooseObjects { player: p, candidates, min: 0, max, text, ..d() });
         };
         if !all_of(&l, &candidates) {
             bail!("Choose among those permanents.");

@@ -166,6 +166,8 @@ pub struct Memo {
 pub(crate) struct Kept {
     /// Characteristics by object number.
     pub chars: Vec<Option<&'static Chars>>,
+    /// The same, as far as types, names and colors (chars::settled_types).
+    pub typed: Vec<Option<&'static Chars>>,
     pub board: Option<&'static chars::Board>,
     pub lost: Option<&'static chars::Lost>,
     pub touched: Option<&'static chars::Touched>,
@@ -208,6 +210,7 @@ impl Memo {
 impl Kept {
     fn clear(&mut self) {
         self.chars.fill(None);
+        self.typed.fill(None);
         self.board = None;
         self.lost = None;
         self.touched = None;

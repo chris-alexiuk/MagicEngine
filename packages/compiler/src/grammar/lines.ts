@@ -273,7 +273,14 @@ function addsMana(v: unknown): boolean {
 }
 
 /** Whether a program has a target count that is "X" (TargetSpec.countX). */
-const hasCountX = (program: object): boolean => JSON.stringify(program).includes('"countX":true');
+const hasCountX = (x: unknown): boolean => {
+  if (!x || typeof x !== 'object') return false;
+  if (Array.isArray(x)) return x.some(hasCountX);
+  const e = x as { type?: string; amount?: unknown; cost?: unknown; countX?: boolean };
+  // "When you do, … up to that many target creatures", "you may pay {X}. When you do, …": that number is known by then (CR 603.12).
+  if ((e.type === 'reflexive' && e.amount !== undefined) || (e.type === 'may_pay' && String(e.cost).includes('{X}'))) return false;
+  return e.countX === true || Object.values(x).some(hasCountX);
+};
 
 /**
  * Whether an effect uses an X nothing defines (CR 107.3): "draw X cards" with no "where X is …". A spell or an

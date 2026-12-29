@@ -41,7 +41,7 @@ fn never_entered(g: &mut Game, id: Oid, ev: &mut Events) -> R {
     Ok(())
 }
 /// CR 303.4f, 704.5m.
-fn enchant_as_enters(g: &mut Game, id: Oid, host: Option<Oid>, player: Option<Pid>, ev: &mut Events) {
+pub fn enchant_as_enters(g: &mut Game, id: Oid, host: Option<Oid>, player: Option<Pid>, ev: &mut Events) {
     if let Some(h) = host.filter(|h| g.get(*h).is_some()) {
         attach(g, id, h, ev);
     } else if let Some(p) = player {
@@ -90,6 +90,19 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
         let you = o.controller;
         let name = name_of(g, o);
         let choice = node[k::choice].a();
+        // "As this creature enters, mill three cards for each time it was kicked.": done as anything else is, before it has entered for others to see.
+        if choice == k::do_ {
+            if next.doing {
+                g.as_enters.remove(0);
+                continue;
+            }
+            let entry = StackEntry { kind: k::as_enters, controller: you, source: Some(ObjectRef::new(id, next.zcc)), source_name: Some(name), x: o.x.or0(), ..d() };
+            let effects = node[k::effects].to_nodes();
+            g.as_enters[0].doing = true;
+            g.resolving = Some(Box::new(Resolution { entry: Arc::new(entry), effects, ..d() }));
+            continue_resolution(g, ev, None)?;
+            continue;
+        }
         let fits = |x: &GameObject, f: &Val| matches_filter(g, x, f.node(), &Fx::new(you, Some(o)), None);
         let others = |f: &Val, mine: bool| -> Vec<Oid> { g.board().filter(|x| x.id != id && (!mine || x.controller == you) && fits(x, f)).map(|x| x.id).collect() };
         let in_hand = || -> Vec<Oid> { in_zone(g, k::hand, you).filter(|x| fits(x, &node[k::filter])).map(|x| x.id).collect() };

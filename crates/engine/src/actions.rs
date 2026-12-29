@@ -256,7 +256,8 @@ fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, auto: boo
     }
     let time = face.keywords.iter().find(|x| x.tag == k::suspend).map_or(0, |x| x[k::n].n());
     let cost = exile_action_mana(g, player, text, kind);
-    if !pay(g, player, &cost, auto, Purpose::Other, ev)? {
+    let purpose = if kind == k::foretell { Purpose::Foretell } else { Purpose::Other };
+    if !pay(g, player, &cost, auto, purpose, ev)? {
         bail!("Not enough mana to pay {text}.");
     }
     move_object(g, id, k::exile, ev, d())?;
@@ -488,7 +489,7 @@ fn activate_manual(g: &mut Game, a: &ActActivateManual, ev: &mut Events) -> R {
         if tap && !can_activate_tap_abilities(g, o) {
             bail!("{name} hasn’t been under your control since your turn began.");
         }
-        if !mana.is_empty() && !pay(g, player, &ManaCost::parse(Atom::new(&mana)), a.auto_tap == Some(true), Purpose::Ability(id), ev)? {
+        if !mana.is_empty() && !pay(g, player, &ManaCost::parse(Atom::new(&mana)), a.auto_tap == Some(true), Purpose::Ability(id, d()), ev)? {
             bail!("Not enough mana to activate that.");
         }
         if tap {

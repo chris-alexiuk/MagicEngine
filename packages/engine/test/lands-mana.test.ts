@@ -130,8 +130,10 @@ describe('paying mana costs', () => {
     expect(payFromPool(pool({ R: 4 }), parseManaCost('{X}{R}'), 3)).toEqual(emptyPool());
   });
 
-  it('flags symbols that need player decisions not supported yet', () => {
-    expect(parseManaCost('{S}').unsupported).toEqual(['S']);
+  it('CR 107.4h: {S} is a cost of its own; a symbol the engine does not know is flagged', () => {
+    const cost = parseManaCost('{1}{S}{S}');
+    expect([cost.generic, cost.snow, cost.unsupported]).toEqual([1, 2, []]);
+    expect(parseManaCost('{D}').unsupported).toEqual(['D']);
   });
 
   it('CR 107.4f: Phyrexian symbols, one color or two', () => {

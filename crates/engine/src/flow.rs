@@ -301,7 +301,7 @@ pub fn continue_resolution(g: &mut Game, ev: &mut Events, answer: Option<ChoiceA
         outermost = outer;
     }
     let entry = outermost.entry.clone();
-    if !run_resolution(g, ev, answer)? || entry.kind == k::owed_draws {
+    if !run_resolution(g, ev, answer)? || matches!(entry.kind, k::owed_draws | k::as_enters) {
         return Ok(());
     }
     if g.end_turn.is_some() {

@@ -198,15 +198,17 @@ pub(crate) fn counted_once(g: &Game, node: &Node, f: &Node, source: Option<Oid>,
     g.memo.with(|m| m.likes.push((node.clone(), f.clone(), s, by, n)));
     Some(n)
 }
-/// While an effect's amount is counted, types nothing changes are as printed: its own characteristics needn't be known.
-fn types_as_printed<'a>(g: &'a Game, o: &'a GameObject, f: &Node) -> Option<&'a Chars> {
-    if o.zone != k::battlefield || o.last.is_some() || !types_unlayered(g) {
+/// While an effect's amount is counted by types, all else about the objects needn't be known (and may depend on that amount).
+fn by_types<'a>(g: &'a Game, o: &'a GameObject, f: &Node) -> Option<&'a Chars> {
+    if o.zone != k::battlefield || o.last.is_some() || !only_types(f) || !g.get(o.id).is_some_and(|x| std::ptr::eq(x, o)) {
         return None;
     }
-    if o.became_aura || o.ring_bearer.is_some() || in_game(g, a!("keyword:changeling")) || (o.attached_to.is_some() && in_game(g, a!("keyword:reconfigure"))) || !only_types(f) {
-        return None;
-    }
-    face_of(g, o).index().plain.as_ref()
+    let settled = types_unlayered(g)
+        && !o.became_aura
+        && o.ring_bearer.is_none()
+        && !in_game(g, a!("keyword:changeling"))
+        && !(o.attached_to.is_some() && in_game(g, a!("keyword:reconfigure")));
+    settled.then(|| face_of(g, o).index().plain.as_ref()).flatten().or_else(|| Some(settled_types(g, o)))
 }
 
 /// Does the object fit the filter? `known`: its characteristics so far, when asked in the middle of the layers.
@@ -255,7 +257,7 @@ pub fn matches_filter(g: &Game, o: &GameObject, f: &Node, cx: &Fx, known: Option
             looked = as_last_known(chars(g, o), then);
             &looked
         }
-        (None, None) => match if counting(g) { types_as_printed(g, o, f) } else { None } {
+        (None, None) => match if counting(g) { by_types(g, o, f) } else { None } {
             Some(c) => c,
             None => chars(g, o),
         },
@@ -346,8 +348,9 @@ impl Ask<'_> {
             k::dealtDamageToYou => !v.t() || self.dealt().any(|d| d.to == DamageRecipient::Player { player: cx.controller } && (!v.is(k::combat) || d.combat)),
             k::attackedThisTurn => !v.t() || !attacks_by(g, ObjectRef::new(o.id, o.zcc), &[]).is_empty(),
             k::notCopy => !v.t() || !o.spell_copy,
-            k::castFromZone => !v.t() || (o.zone == k::stack && o.cast.as_ref().is_some_and(|x| v.is(x.from))),
-            k::notCastFromHand => !v.t() || !o.cast.as_ref().is_some_and(|x| x.from == k::hand),
+            // (As it's paid for, a spell is still where it's cast from: CR 106.6.)
+            k::castFromZone => !v.t() || if o.zone == k::stack { o.cast.as_ref().is_some_and(|x| v.is(x.from)) } else { cx.any_zone && v.is(o.zone) },
+            k::notCastFromHand => !v.t() || if o.zone == k::stack || !cx.any_zone { !o.cast.as_ref().is_some_and(|x| x.from == k::hand) } else { o.zone != k::hand },
             k::ownerPlayer => v.is(o.owner),
             // "a creature … that dealt combat damage to you this turn".
             k::combatDamagedYou => !v.t() || combat_hits(g, false, &[]).iter().any(|(p, was)| *p == controller && was.id == o.id && was.zcc == Some(o.zcc)),
@@ -456,7 +459,19 @@ impl Ask<'_> {
             k::powerEqualsToughness => !v.t() || c.toughness == c.power,
             // CR 208.4b.
             k::basePower => c.base_power.unwrap_or(c.power) == v.n(),
-            k::totalPT => v.none() || if v[k::op].is(k::le) { c.power + c.toughness <= v[k::n].n() } else { c.power + c.toughness >= v[k::n].n() },
+            k::totalPT => {
+                let (total, n) = (c.power + c.toughness, v[k::n].n());
+                v.none()
+                    || match v[k::op].a() {
+                        k::le => total <= n,
+                        k::eq => total == n,
+                        _ => total >= n,
+                    }
+            }
+            // Muraganda Petroglyphs, Fang-Druid Summoner
+            k::noAbilities => !v.t() || self.no_abilities(),
+            // Sovereigns of Lost Alara: "an Aura card that could enchant that creature" (`couldEnchant`, bound).
+            k::attachableTo => v.none() || g.get(Oid::from(v.a())).is_some_and(|t| can_attach(g, o, t)),
             // CR 708.2.
             k::faceDown => v.none() || then.map_or(o.face_down, |t| t.face_down).is_some() == v.t(),
             // CR 107.3.
@@ -521,7 +536,7 @@ impl Ask<'_> {
             k::enchantedByYou => !v.t() || self.auras().any(|a| a.controller == cx.controller),
             k::sharesCreatureTypeWith => v.none() || f.has(k::sharesCreatureTypes) || (v.node().tag == k::self_ && source(&|s| shares_creature_type(c, chars(g, s)))),
             k::sharesCreatureTypes => v.none() || any(&c.subtypes) || creature_types_of(c).iter().any(|t| v.lists(*t)),
-            k::sameName => v.none() || v.is(name_of(g, o)),
+            k::sameName => v.none() || v.is(name_of(g, o)) || v.lists(name_of(g, o)),
             // (What the source exiled is known wherever it's asked: a trigger, a rule about casting, a count.)
             k::sameNameAs => {
                 v.none()
@@ -532,7 +547,7 @@ impl Ask<'_> {
                 let r = &f[k::radiance];
                 v.none() || (r.some() && (Oid::from(r[k::id].a()) == o.id || c.colors.iter().any(|x| r[k::colors].lists(*x))))
             }
-            k::differentName => v.none() || !v.is(name_of(g, o)),
+            k::differentName => v.none() || !(v.is(name_of(g, o)) || v.lists(name_of(g, o))),
             k::otherThan => {
                 v.none() || f.has(k::notObject) || {
                     match v.node().tag {
@@ -585,6 +600,14 @@ impl Ask<'_> {
             return matches!(at, Some(AttackTarget::Player { player }) if f[k::attackingPlayer].is(player));
         }
         true
+    }
+    fn no_abilities(&self) -> bool {
+        let Ask { g, o, c, .. } = *self;
+        let face = face_of(g, o);
+        let lost = o.zone == k::battlefield && lost_abilities(g).contains(&o.id);
+        // CR 305.6: a basic land type is an ability.
+        let printed = || !face.unparsed.is_empty() || BASIC_TYPES.iter().any(|t| c.subtypes.has(*t));
+        c.keywords.is_empty() && object_abilities(g, o).is_empty() && (lost || !printed())
     }
     fn like_any(&self, f: &Node, alike: impl Fn(&Chars, &Chars) -> bool) -> bool {
         let cx = Fx { any_zone: false, last_controller: None, look_back: false, mv: None, ..*self.cx };
@@ -642,6 +665,7 @@ pub fn mana_spent_from(cast: &CastInfo, f: &Node, src: Option<&GameObject>) -> i
     let fits = |m: &&ManaMaker| {
         (f[k::types].none() || f[k::types].atoms().any(|t| m.types.contains(&t)))
             && (f[k::subtypes].none() || f[k::subtypes].atoms().any(|t| m.subtypes.contains(&t)))
+            && (!f[k::snow].t() || m.snow)
             && (!f[k::isSource].t() || src.is_some_and(|s| s.id == m.id))
     };
     cast.mana_from.iter().filter(fits).count() as i32

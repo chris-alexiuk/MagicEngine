@@ -298,6 +298,8 @@ export function parseForEach(text: string, b: Binder): AmountExpr | null {
   if (t === 'opponent you attacked with a creature this combat') return { kind: 'opponents_attacked' };
   // Rose, Cutthroat Raider: "for each opponent you attacked" — this turn.
   if (t === 'opponent you attacked' || t === 'opponent you attacked this turn') return { kind: 'opponents_attacked', thisTurn: true };
+  // CR 107.4h: "for each {S} spent to cast this spell".
+  if (/^\{S\} spent to cast (?:it|~|this spell)$/.test(t)) return { kind: 'mana_from', of: { ref: 'self' }, filter: { snow: true } };
   // CR 702.44a / converge: "for each color of mana spent to cast it"
   if (/^color of mana spent to cast (?:it|~|this spell)$/.test(t)) return { kind: 'colors_spent' };
   // Verazol, the Split Current: "for each mana spent to cast it".
@@ -643,6 +645,7 @@ export function parseCount(text: string, b: Binder): AmountExpr | null {
   const votes = /^the number of (.+) votes$/.exec(t);
   if (votes && b.votes.includes(votes[1]!)) return { kind: 'votes', option: votes[1]! };
   if (/^the number of colors of mana spent to cast (?:it|~|this spell)$/.test(t)) return { kind: 'colors_spent' };
+  if (/^the amount of \{S\} spent to cast (?:it|~|this spell)$/.test(t)) return { kind: 'mana_from', of: { ref: 'self' }, filter: { snow: true } };
   if (t === 'the number of creatures in your party') return { kind: 'party' };
   if (t === 'the number of basic land types among lands you control') return { kind: 'domain' };
   if (t === 'the number of card types among cards in your graveyard') return { kind: 'card_types' };

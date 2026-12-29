@@ -1078,7 +1078,7 @@ fn about_host(t: &Node) -> bool {
 /// CR 603.6d: what something enters as is chosen first; what happens as it enters waits for that.
 fn copy_choice_pending(g: &Game) -> bool {
     g.as_enters.iter().any(|e| {
-        matches!(e.node[k::choice].a(), k::copy | k::exchange_text | k::read_ahead | k::discard_or_leave | k::sacrifice_or_leave | k::tribute | k::counter_kind)
+        matches!(e.node[k::choice].a(), k::copy | k::exchange_text | k::read_ahead | k::discard_or_leave | k::sacrifice_or_leave | k::tribute | k::counter_kind | k::do_)
             && g.at(ObjectRef::new(e.object, e.zcc)).is_some_and(|o| o.zone == k::battlefield)
     })
 }

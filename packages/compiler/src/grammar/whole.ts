@@ -9,6 +9,9 @@ import { DAMAGE } from './damage.js';
 import { DRAWS } from './draws.js';
 import { FOLLOW_ON } from './follow-on.js';
 import { THIS_WAY } from './this-way.js';
+import { THAT_MANY } from './that-many.js';
+import { SEARCHES } from './searches.js';
+import { CHANGES } from './changes.js';
 import { PASSES } from './passes.js';
 import { COPYING } from './copying.js';
 import { DICE } from './dice.js';
@@ -657,6 +660,9 @@ function readSaid(text: string, b: Binder, plain: (text: string, b: Binder) => E
   };
   if (!said.some((_, i) => said.some((_, j) => j >= i && (i > 0 || j < said.length - 1) && whole(i, j + 1)))) return null;
   // `some`: one of the parts so far is one that only a reader here knows (or the sentences would have been read as they are).
+  // "If this spell was kicked, untap all Forests …. They become 3/3 green creatures.": what is said of something only the "if" spoke of is under it too.
+  const under = (i: number, read: EffectNode[], before: Binder, c: Binder): boolean =>
+    i < said.length && /^(?:It|They|He|She|That|Those)\b/.test(said[i]!) && read.at(-1)?.type === 'if' && !read.at(-1)!.else && JSON.stringify(c.it) !== JSON.stringify(before.it);
   const from = (i: number, afterPlain: boolean, some: boolean, b: Binder): EffectNode[] | null => {
     if (i === said.length) return some ? [] : null;
     for (let j = said.length; j > i; j--) {
@@ -669,6 +675,7 @@ function readSaid(text: string, b: Binder, plain: (text: string, b: Binder) => E
           if (c.player === b.player && c.player?.ref !== 'trigger_player') c.player = null;
           c.other = null;
           noteCards(read, c);
+          if (under(j, read, b, c)) continue;
           const rest = from(j, false, true, c);
           if (rest) {
             b.adopt(c);
@@ -681,6 +688,7 @@ function readSaid(text: string, b: Binder, plain: (text: string, b: Binder) => E
       const read = plain(cap(i ? span(i, j).replace(/^Then,? /, '') : span(i, j)), c);
       if (!read) continue;
       noteCards(read, c);
+      if (under(j, read, b, c)) continue;
       const rest = from(j, true, some, c);
       if (rest) {
         b.adopt(c);
@@ -721,7 +729,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
     else if (e.type === 'look_at_hand' && !e.random) {
       b.cards = { ref: 'all', filter: { zone: 'hand', ownedBy: e.who as Ref } };
       b.card = null;
-    } else if (e.type === 'search' && e.to === 'exile') b.cards = b.card = CREATED;
+    } else if (e.type === 'search' && ['exile', 'battlefield'].includes(String(e.to))) b.cards = b.card = CREATED;
     else if (e.type === 'choose_among') b.card = ['exile', 'battlefield'].includes(String((e.then as EffectNode[] | undefined)?.at(-1)?.to)) ? MOVED : CREATED;
     else if (e.type === 'choose_object') b.card = CHOSEN;
     else continue;
@@ -730,7 +738,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
 }
 
 /** The readers by subject, in the order they are tried. */
-const tables = (): Reader[][] => [readSets, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES];
+const tables = (): Reader[][] => [readSets, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES];
 const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {

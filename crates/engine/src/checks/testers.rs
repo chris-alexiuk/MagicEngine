@@ -130,8 +130,11 @@ impl Tester {
     // --- targets ---------------------------------------------------------------------------------------------------------
 
     fn sample(&mut self, g: &Game, all: &[Target], count: i32, up_to: bool, min: i32, same_owner: bool) -> Vec<Target> {
-        // "from a single graveyard": one owner's cards.
-        let owner = if same_owner && !all.is_empty() { self.one(all).and_then(|t| owner_of(g, &t)) } else { None };
+        // "from a single graveyard": one owner's cards, somebody's who has enough of them.
+        let least = if up_to { min } else { count }.max(1) as usize;
+        let enough = |t: &Target| all.iter().filter(|u| owner_of(g, u) == owner_of(g, t)).count() >= least;
+        let from: Vec<Target> = if same_owner { all.iter().filter(|t| enough(t)).copied().collect() } else { vec![] };
+        let owner = if from.is_empty() { None } else { self.one(&from).and_then(|t| owner_of(g, &t)) };
         let candidates: Vec<Target> = all.iter().filter(|t| owner.is_none() || owner_of(g, t) == owner).copied().collect();
         let most = (count.max(0) as usize).min(candidates.len());
         let n = if up_to { most.min(self.how_many(min.max(0) as usize, most, 2)) } else { count.max(0) as usize };

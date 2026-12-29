@@ -433,6 +433,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   [/ without ([a-z ,]+)$/, (f, m, b) => keywordList(f, 'notKeywords', m[1]!, b)],
   // Shalai: "each creature you control that doesn't have hexproof"
   [/ that (?:doesn't|don't) have ([a-z ,]+)$/, (f, m, b) => keywordList(f, 'notKeywords', m[1]!, b)],
+  // Muraganda Petroglyphs, Ruxa
+  [/ with no abilities$/, (f) => !f.noAbilities && (f.noAbilities = true)],
   [/ with ([a-z ,]+(?:and\/or [a-z ]+)?)$/, (f, m, b) => keywordList(f, 'keywords', m[1]!, b)],
   // Slitherwisp: "another spell that has flash".
   [/ that (?:has|have) ([a-z]+)$/, (f, m, b) => keywordList(f, 'keywords', m[1]!, b)],
