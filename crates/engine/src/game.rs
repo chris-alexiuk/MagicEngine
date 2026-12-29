@@ -28,7 +28,29 @@ pub type R<T = ()> = Result<T, Stop>;
 /// `bail!("no such object {id}")`: this can't be done.
 #[macro_export]
 macro_rules! bail {
-    ($($t:tt)*) => { return Err($crate::Stop::No(format!($($t)*))) };
+    ($($t:tt)*) => { return Err($crate::Stop::No($crate::said_if_heard(|| format!($($t)*)))) };
+}
+thread_local! {
+    static UNHEARD: Cell<u32> = const { Cell::new(0) };
+}
+/// While this is there, reasons why something can't be done stay empty: what is tried only to see whether it can be done is
+/// refused far more often than not, and putting each refusal into words would take longer than finding it.
+pub struct Unheard(());
+impl Unheard {
+    pub fn begin() -> Unheard {
+        UNHEARD.set(UNHEARD.get() + 1);
+        Unheard(())
+    }
+}
+impl Drop for Unheard {
+    fn drop(&mut self) {
+        UNHEARD.set(UNHEARD.get() - 1);
+    }
+}
+/// A reason in words, if anybody hears it.
+#[inline]
+pub fn said_if_heard(say: impl FnOnce() -> String) -> String {
+    if UNHEARD.get() > 0 { String::new() } else { say() }
 }
 
 #[derive(Default)]
@@ -94,6 +116,14 @@ impl Game {
     pub fn pm(&mut self, id: Pid) -> &mut PlayerState {
         &mut self.players[id]
     }
+    /// Who has priority, and who has passed: no characteristic, condition or cost asks about either, so what has been worked out
+    /// about the game stays true as it goes round the table.
+    pub(crate) fn set_priority(&mut self, p: Pid) {
+        self.s.priority = Some(p);
+    }
+    pub(crate) fn note_passed(&mut self, p: Pid) {
+        self.s.passed.note(p);
+    }
     /// What is on the battlefield, in order.
     pub fn board(&self) -> impl DoubleEndedIterator<Item = &GameObject> + Clone {
         self.s.zones.battlefield.iter().map(|id| self.o(*id))
@@ -138,6 +168,7 @@ pub(crate) struct Kept {
     pub chars: Vec<Option<&'static Chars>>,
     pub board: Option<&'static chars::Board>,
     pub lost: Option<&'static chars::Lost>,
+    pub touched: Option<&'static chars::Touched>,
     pub effects: Option<&'static chars::Effects>,
     pub settled: Option<bool>,
     pub spell_grants: Option<&'static [&'static chars::Active]>,
@@ -177,6 +208,7 @@ impl Kept {
         self.chars.fill(None);
         self.board = None;
         self.lost = None;
+        self.touched = None;
         self.effects = None;
         self.settled = None;
         self.spell_grants = None;

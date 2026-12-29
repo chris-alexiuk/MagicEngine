@@ -2632,7 +2632,7 @@ pub struct GameState {
     /// Events whose triggers wait for a copy choice (CR 707.5).
     pub held_events: OptVec<Arc<GameEvent>>,
     /// What happened this turn, and how many spells each player cast last turn.
-    pub turn_log: TurnLog,
+    pub turn_log: Shared<TurnLog>,
     /// Approach of the Second Sun: the names of the spells each player has cast this game (CR 601.2i), in order.
     pub cast_names: OptMap<Atom, Vec<Atom>>,
     /// CR 726.1: the player who has the initiative.
@@ -2646,10 +2646,10 @@ pub struct GameState {
     /// The phases being added now: whether a main phase follows this combat, and the step the turn goes back to.
     pub in_extra: Option<InExtra>,
     /// The previous turn's log ("if you lost life last turn").
-    pub last_turn_log: Option<TurnLog>,
+    pub last_turn_log: Option<Shared<TurnLog>>,
     /// What happened this turn and the turn before: each event a question can be about, with what it was about (history.ts).
-    pub history: OptVec<Arc<Happening>>,
-    pub last_history: OptVec<Arc<Happening>>,
+    pub history: OptLong<Arc<Happening>>,
+    pub last_history: OptLong<Arc<Happening>>,
     pub winner: Nullable<Pid>,
     pub over: bool,
     pub rng: Rng,

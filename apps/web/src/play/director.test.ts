@@ -55,6 +55,22 @@ describe('what the table shows between two decisions', () => {
     expect(framesOf([step(1, [stopped], { attackers: { o1: {} } })], [1], 'full')[0]!.phase).toBe('lead');
   });
 
+  it('the longer others have been at it, the quicker it is told', () => {
+    const some = [step(1, [cast]), step(2, [turn]), step(3, [cast])];
+    const held = (shown: number) => framesOf(some, [1, 2, 3], 'full', false, shown).reduce((n, f) => n + f.ms, 0);
+    expect(held(5000)).toBeLessThan(held(0) * 0.7);
+    expect(held(20_000)).toBeLessThan(held(5000) * 0.7);
+    expect(framesOf(some, [1, 2, 3], 'full', false, 20_000).every((f) => f.pace < 0.5)).toBe(true);
+  });
+
+  it('a turn’s plain draw hardly holds the table up', () => {
+    const drew = [{ type: 'drew', player: 'p2', object: 'o9' }, { type: 'moved', object: 'o9', from: 'library', to: 'hand' }] as unknown as GameEvent[];
+    const [draw] = framesOf([step(1, drew), step(2, [cast])], [1, 2], 'full');
+    const [three] = framesOf([step(1, [...drew, ...drew, ...drew]), step(2, [cast])], [1, 2], 'full');
+    expect(draw!.ms).toBeLessThan(150);
+    expect(three!.ms).toBeGreaterThan(300);
+  });
+
   it('however much happens, it is told in a few seconds; faster if asked; and not at all when animation is off', () => {
     const long = Array.from({ length: 60 }, (_, i) => step(i + 1, [cast]));
     const ends = long.map((_, i) => i);

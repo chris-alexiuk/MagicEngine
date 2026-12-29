@@ -1,4 +1,4 @@
-import type { Keep, PlayerView } from '@mtg/engine';
+import type { PlayerView } from '@mtg/engine';
 
 /**
  * What changed between two views of a game, for sending: most of a view is the same after an action as before it. Card
@@ -17,7 +17,7 @@ export interface ViewPatch {
   cards?: PlayerView['cards'];
 }
 
-/** Whether two values would be written the same. (Most are compared to find that nothing changed, so it is done without writing them.) */
+/** Whether two values would be written the same. (A view shares with the one before it what is as it was: that is seen at a glance.) */
 function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
@@ -73,29 +73,4 @@ export function patchView(from: PlayerView | null, patch: ViewPatch, known: Reco
   const next = { ...(from ?? {}), ...(patch.set ?? {}), objects, cards: known } as PlayerView;
   for (const k of patch.unset ?? []) delete (next as unknown as Record<string, unknown>)[k];
   return next;
-}
-
-/**
- * The parts of a game, for views of it made one after another: a part that is as it was is the very one it was, for every
- * seat, so that what hasn't changed is seen at a glance (diffView).
- */
-export class Copies {
-  private step = -1;
-  private readonly held = new Map<string, { part: object; step: number }>();
-
-  /** For a view of the game after so many actions. */
-  at(step: number): Keep {
-    this.step = step;
-    return this.keep;
-  }
-
-  private readonly keep: Keep = (name, part) => {
-    const h = this.held.get(name);
-    if (h && (h.step === this.step || same(h.part, part))) {
-      h.step = this.step;
-      return h.part as typeof part;
-    }
-    this.held.set(name, { part, step: this.step });
-    return part;
-  };
 }

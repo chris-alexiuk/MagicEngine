@@ -85,8 +85,22 @@ pub struct ManaCost {
     pub phyrexian: Vec<Vec<Atom>>,
 }
 impl ManaCost {
-    /// CR 107.4.
+    /// CR 107.4. (Each text is read once.)
     pub fn parse(cost: Atom) -> ManaCost {
+        thread_local! {
+            static READ: std::cell::RefCell<Table<Atom, ManaCost>> = std::cell::RefCell::new(d());
+        }
+        if !cost.some() {
+            return ManaCost::default();
+        }
+        READ.with_borrow_mut(|known| {
+            if known.len() > 20_000 {
+                known.clear();
+            }
+            known.entry(cost).or_insert_with(|| ManaCost::read(cost)).clone()
+        })
+    }
+    fn read(cost: Atom) -> ManaCost {
         let mut out = ManaCost::default();
         for sym in cost_symbols(cost.s()) {
             let parts: Vec<Atom> = sym.split('/').map(Atom::new).collect();

@@ -168,11 +168,17 @@ impl<K: fmt::Debug, V: fmt::Debug> fmt::Debug for Map<K, V> {
 }
 
 /// Things by object id: a place for every number, and the few with odd ids after them.
+///
+/// The places are kept in blocks, and a copy shares its blocks with the original until one of them changes: a game has some
+/// hundreds of objects, and an action touches a few.
 #[derive(Clone, Debug)]
 pub struct Dense<V> {
-    by: Vec<Option<V>>,
+    by: Vec<Option<Arc<Block<V>>>>,
     odd: Vec<(Oid, V)>,
 }
+/// How many are in a block.
+pub const BLOCK: usize = 32;
+pub type Block<V> = [Option<V>; BLOCK];
 /// The same things, however much room is kept behind them.
 impl<V: PartialEq> PartialEq for Dense<V> {
     fn eq(&self, other: &Dense<V>) -> bool {
@@ -184,16 +190,56 @@ impl<V> Default for Dense<V> {
         Dense { by: Vec::new(), odd: Vec::new() }
     }
 }
+fn no_block<V>() -> Arc<Block<V>> {
+    Arc::new(std::array::from_fn(|_| None))
+}
 impl<V> Dense<V> {
     #[inline]
     pub fn get(&self, id: Oid) -> Option<&V> {
-        if id.odd() { self.odd.iter().find(|(x, _)| *x == id).map(|(_, v)| v) } else { self.by.get(id.0 as usize)?.as_ref() }
-    }
-    pub fn get_mut(&mut self, id: Oid) -> Option<&mut V> {
-        if id.odd() { self.odd.iter_mut().find(|(x, _)| *x == id).map(|(_, v)| v) } else { self.by.get_mut(id.0 as usize)?.as_mut() }
+        let i = id.0 as usize;
+        match self.by.get(i / BLOCK) {
+            Some(Some(b)) => b[i % BLOCK].as_ref(),
+            _ if id.odd() => self.odd.iter().find(|(x, _)| *x == id).map(|(_, v)| v),
+            _ => None,
+        }
     }
     pub fn has(&self, id: Oid) -> bool {
         self.get(id).is_some()
+    }
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (Oid, &V)> {
+        let blocks = self.by.iter().enumerate().filter_map(|(n, b)| Some((n * BLOCK, b.as_ref()?)));
+        blocks.flat_map(|(from, b)| b.iter().enumerate().filter_map(move |(i, v)| Some((Oid((from + i) as u32), v.as_ref()?)))).chain(self.odd.iter().map(|(x, v)| (*x, v)))
+    }
+    pub fn values(&self) -> impl DoubleEndedIterator<Item = &V> {
+        self.iter().map(|(_, v)| v)
+    }
+    /// Room for numbers up to this.
+    pub fn reserve(&mut self, n: usize) {
+        self.by.reserve((n / BLOCK + 1).saturating_sub(self.by.len()));
+    }
+    pub fn is_empty(&self) -> bool {
+        self.iter().next().is_none()
+    }
+    /// A whole block of them, the ones from this number on. (Nothing may be there yet.)
+    pub fn set_block(&mut self, from: usize, b: Arc<Block<V>>) {
+        debug_assert!(from.is_multiple_of(BLOCK));
+        let n = from / BLOCK;
+        if n >= self.by.len() {
+            self.by.resize_with(n + 1, || None);
+        }
+        self.by[n] = Some(b);
+    }
+}
+impl<V: Clone> Dense<V> {
+    pub fn get_mut(&mut self, id: Oid) -> Option<&mut V> {
+        if id.odd() {
+            return self.odd.iter_mut().find(|(x, _)| *x == id).map(|(_, v)| v);
+        }
+        let i = id.0 as usize;
+        let b = self.by.get_mut(i / BLOCK)?.as_mut()?;
+        // (Asking for what isn't there is no reason to copy a block.)
+        b[i % BLOCK].as_ref()?;
+        Arc::make_mut(b)[i % BLOCK].as_mut()
     }
     pub fn set(&mut self, id: Oid, v: V) {
         if id.odd() {
@@ -204,36 +250,98 @@ impl<V> Dense<V> {
             return;
         }
         let i = id.0 as usize;
-        if i >= self.by.len() {
-            self.by.resize_with(i + 1, || None);
+        if i / BLOCK >= self.by.len() {
+            self.by.resize_with(i / BLOCK + 1, || None);
         }
-        self.by[i] = Some(v);
+        Arc::make_mut(self.by[i / BLOCK].get_or_insert_with(no_block))[i % BLOCK] = Some(v);
     }
     pub fn remove(&mut self, id: Oid) -> Option<V> {
         if id.odd() {
             let i = self.odd.iter().position(|(x, _)| *x == id)?;
             return Some(self.odd.remove(i).1);
         }
-        self.by.get_mut(id.0 as usize)?.take()
-    }
-    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (Oid, &V)> {
-        self.by.iter().enumerate().filter_map(|(i, v)| Some((Oid(i as u32), v.as_ref()?))).chain(self.odd.iter().map(|(x, v)| (*x, v)))
-    }
-    pub fn values(&self) -> impl DoubleEndedIterator<Item = &V> {
-        self.iter().map(|(_, v)| v)
-    }
-    /// Room for numbers up to this.
-    pub fn reserve(&mut self, n: usize) {
-        self.by.reserve(n.saturating_sub(self.by.len()));
-    }
-    pub fn is_empty(&self) -> bool {
-        self.odd.is_empty() && self.by.iter().all(Option::is_none)
-    }
-    /// One more than the highest number in use.
-    pub fn span(&self) -> usize {
-        self.by.len()
+        let i = id.0 as usize;
+        let b = self.by.get_mut(i / BLOCK)?.as_mut()?;
+        b[i % BLOCK].as_ref()?;
+        Arc::make_mut(b)[i % BLOCK].take()
     }
 }
+
+impl<T: PartialEq> Dense<Arc<T>> {
+    /// What is new or another than it was, and the numbers of those that are gone.
+    pub fn changes<'a>(&'a self, was: &'a Self) -> (Vec<(Oid, &'a Arc<T>)>, Vec<Oid>) {
+        let (mut new, mut gone) = (Vec::new(), Vec::new());
+        let mut look = |id: Oid, now: Option<&'a Arc<T>>, was: Option<&Arc<T>>| match (now, was) {
+            (Some(a), Some(b)) if Arc::ptr_eq(a, b) || a == b => {}
+            (Some(a), _) => new.push((id, a)),
+            (None, Some(_)) => gone.push(id),
+            (None, None) => {}
+        };
+        for n in 0..self.by.len().max(was.by.len()) {
+            let [a, b] = [&self.by, &was.by].map(|l| l.get(n).and_then(Option::as_ref));
+            if a.zip(b).is_some_and(|(a, b)| Arc::ptr_eq(a, b)) {
+                continue;
+            }
+            for i in 0..BLOCK {
+                look(Oid((n * BLOCK + i) as u32), a.and_then(|a| a[i].as_ref()), b.and_then(|b| b[i].as_ref()));
+            }
+        }
+        for (id, v) in &self.odd {
+            look(*id, Some(v), was.get(*id));
+        }
+        for (id, v) in &was.odd {
+            if self.get(*id).is_none() {
+                look(*id, None, Some(v));
+            }
+        }
+        (new, gone)
+    }
+}
+
+/// Something large that seldom changes: a copy is the same one until either of them is changed.
+#[derive(Debug, Default)]
+pub struct Shared<T>(Arc<T>);
+impl<T: PartialEq> PartialEq for Shared<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Shared(self.0.clone())
+    }
+}
+impl<T> From<T> for Shared<T> {
+    fn from(x: T) -> Self {
+        Shared(Arc::new(x))
+    }
+}
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+    #[inline]
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+impl<T: Clone> std::ops::DerefMut for Shared<T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut T {
+        Arc::make_mut(&mut self.0)
+    }
+}
+impl<T: Js> Js for Shared<T> {
+    fn read(v: &Val) -> Self {
+        T::read(v).into()
+    }
+    fn write(&self, w: &mut Writer) {
+        T::write(self, w);
+    }
+    fn absent(&self) -> bool {
+        T::absent(self)
+    }
+}
+/// `x?: T[]`: left out when it is empty; a long list.
+pub type OptLong<T> = Shared<Vec<T>>;
 pub type Objects = Dense<Arc<GameObject>>;
 
 // --- mana ---------------------------------------------------------------------------------------
@@ -437,7 +545,7 @@ impl<K: Key, V: Js> Js for Map<K, V> {
         self.0.is_empty()
     }
 }
-impl<V: Js> Js for Dense<V> {
+impl<V: Js + Clone> Js for Dense<V> {
     fn read(v: &Val) -> Self {
         let mut m = Dense::default();
         for (key, v) in v.fields() {

@@ -1048,7 +1048,8 @@ impl Computer {
                     good + self.rnd.roll() / 4.
                 })
             }
-            k::may => yes_no(!(GIVES_UP.is_match(&q.text) || (g.p(me).life <= 12 && COSTS_LIFE.is_match(&q.text)))),
+            // ("Repeat the process?": Ad Nauseam is good until it kills you.)
+            k::may => yes_no(!(GIVES_UP.is_match(&q.text) || (g.p(me).life <= 12 && (COSTS_LIFE.is_match(&q.text) || REPEATS.is_match(&q.text))))),
             k::commander_zone | k::cast_free | k::pay | k::assign_combat_damage => vec![1],
             k::scry | k::surveil => {
                 if q.min == q.max {

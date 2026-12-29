@@ -4,9 +4,10 @@ members = ["engine", "node", "wasm"]
 default-members = ["engine"]
 resolver = "3"
 
+# To play many games with: three minutes to build, and 7% faster than with `lto = "thin"` and 4 units.
 [profile.release]
-lto = "thin"
-codegen-units = 4
+lto = "fat"
+codegen-units = 1
 debug = "line-tables-only"
 
 # To try things out: ready much sooner, and nearly as fast.
@@ -23,8 +24,6 @@ incremental = true
 inherits = "release"
 debug = false
 strip = true
-lto = "fat"
-codegen-units = 1
 panic = "abort"
 
 [profile.dev]

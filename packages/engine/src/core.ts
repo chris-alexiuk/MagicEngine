@@ -12,8 +12,11 @@ export interface Core {
 }
 
 let core: Core | null = null;
+/** The parts a state has, in the order the engine writes them. */
+let fields: readonly string[] | null = null;
 export function useCore(c: Core): void {
   core = c;
+  fields = null;
 }
 const engine = (): Core => {
   if (!core) throw new Error('The rules engine isn’t loaded yet (useCore).');
@@ -101,20 +104,57 @@ export function ask<T>(name: string, g: GameState | null, ...args: unknown[]): T
   return JSON.parse(said(raw(name, g, args))) as T;
 }
 
+/** The engine's number for a state it has, if it was ever given one. */
+export const numberIfKnown = (g: GameState): number | undefined => (strict ? undefined : known.get(g)?.id);
 /** What every answer about one state is kept with, for as long as the state stays as it is. */
 export function keptFor(g: GameState): number {
   return numberOf(g);
 }
 
-interface Born<E> {
-  state: GameState;
+/** What is another in a state (or a player's view of one) than it was in an earlier one. */
+export interface Changes {
+  /** Parts that are different now, whole. */
+  set?: Plain;
+  /** Parts it no longer has. */
+  unset?: string[];
+  /** Objects that are new or different, and those that are gone. */
+  objects?: GameState['objects'];
+  gone?: string[];
+}
+interface Born<E> extends Changes {
+  /** All of the state, where it isn't told by its changes. */
+  state?: GameState;
   events: E[];
   game: number;
   table?: number;
   cards?: Record<string, CardDef>;
   cardKeys?: string[];
 }
-function born<E>(r: Born<E>, before: Record<string, CardDef>): { state: GameState; events: E[] } {
+/** The objects after these changes, in the order their numbers were given: the very same ones where they are as they were. */
+export function objectsAfter(was: GameState['objects'], r: Changes): GameState['objects'] {
+  if (!r.objects && !r.gone) return was;
+  const objects = { ...was, ...r.objects };
+  for (const id of r.gone ?? []) delete objects[id];
+  const number = (id: string) => Number(id.slice(1));
+  const added = Object.keys(r.objects ?? {}).filter((id) => !(id in was));
+  // (New ones have the highest numbers; but an object may be seen only now that has been there for long.)
+  const last = added.length ? Object.keys(was).at(-1) : undefined;
+  if (last === undefined || added.every((id) => number(id) > number(last))) return objects;
+  return Object.fromEntries(Object.entries(objects).sort((a, b) => number(a[0]) - number(b[0])));
+}
+/** The state that came of `g`: what hasn't changed is the very same in both. */
+function changed(g: GameState, r: Changes): Plain {
+  fields ??= JSON.parse(said(engine().call('fields', 0, '[]'))) as string[];
+  const was = g as unknown as Plain;
+  const now: Plain = {};
+  for (const key of fields) {
+    if (r.set && key in r.set) now[key] = r.set[key];
+    else if (key === 'objects') now[key] = objectsAfter(g.objects, r);
+    else if (key !== 'cards' && key in was && !r.unset?.includes(key)) now[key] = was[key];
+  }
+  return now;
+}
+function born<E>(r: Born<E>, before: Record<string, CardDef>, from?: GameState): { state: GameState; events: E[] } {
   let cards = before;
   if (r.cards) {
     for (const c of Object.values(r.cards)) freeze(c);
@@ -124,15 +164,16 @@ function born<E>(r: Born<E>, before: Record<string, CardDef>): { state: GameStat
     if (!strict) Object.freeze(cards);
     tables.set(cards, { id: r.table!, text: tableText(cards) });
   }
-  const state = { ...r.state, cards } as GameState;
+  const state = { ...(r.state ?? changed(from!, r)), cards } as GameState;
   known.set(state, { id: r.game, text: strict ? stateText(state) : '' });
   return { state, events: r.events };
 }
 /** Does something to a game: what came of it, or why it can't be done. */
 export function act<E>(name: string, g: GameState, ...args: unknown[]): { ok: true; state: GameState; events: E[] } | { ok: false; error: string } {
-  const answer = raw(name, g, args);
+  // (Tests change states by hand: theirs share nothing with one another.)
+  const answer = raw(name, g, strict ? args : [...args, 'changes']);
   if (answer[0] === '-') return { ok: false, error: answer.slice(1) };
-  return { ok: true, ...born<E>(JSON.parse(answer.slice(1)) as Born<E>, g.cards) };
+  return { ok: true, ...born<E>(JSON.parse(answer.slice(1)) as Born<E>, g.cards, g) };
 }
 /** Asks something that takes a table of cards, and is given its answer as it came. */
 export function withCards(name: string, cards: Record<string, CardDef>, ...args: unknown[]): string {
@@ -153,7 +194,11 @@ export function begin<A>(name: string, cards: Record<string, CardDef>, ...args: 
 /** This very state becomes that one: whoever holds a part of it holds that part of what it is now. */
 export function become(g: GameState, now: GameState): void {
   const k = known.get(now);
-  into(g as unknown as Plain, now as unknown as Plain);
+  // (What it has in common with other states stays as it is.)
+  if (!strict) {
+    for (const key of Object.keys(g)) if (!(key in now)) delete (g as unknown as Plain)[key];
+    Object.assign(g, now);
+  } else into(g as unknown as Plain, now as unknown as Plain);
   if (k) known.set(g, { ...k, text: strict ? stateText(g) : '' });
 }
 type Plain = Record<string, unknown>;

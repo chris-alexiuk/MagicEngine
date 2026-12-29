@@ -444,7 +444,7 @@ export function useChoreography(root: React.RefObject<HTMLElement | null>, layer
     const still = speed === 'off' || reducedMotion();
     if (f && frame && played.current !== frame && !still) {
       played.current = frame;
-      f.pace = speed === 'fast' ? 0.6 : 1;
+      f.pace = Math.max(frame.pace, 0.35);
       // Everything is measured where it lies, not where the last movement has it just now.
       const back: { el: HTMLElement; at: string }[] = [];
       for (const a of el.getAnimations({ subtree: true })) {
@@ -465,7 +465,8 @@ export function useChoreography(root: React.RefObject<HTMLElement | null>, layer
       last.current = now;
     } else {
       if (!frame && f && lastShown.current !== shown) f.stop();
-      last.current = snapshot(el);
+      // (Where nothing is ever going to move, nobody asks where it was.)
+      last.current = still ? new Map() : snapshot(el);
     }
     lastShown.current = shown;
     lastSeat.current = seat;
@@ -473,8 +474,8 @@ export function useChoreography(root: React.RefObject<HTMLElement | null>, layer
 
   // Where cards are changes with the window too; the next move starts from there.
   const measure = useCallback(() => {
-    if (root.current) last.current = snapshot(root.current);
-  }, [root]);
+    if (root.current && speed !== 'off' && !reducedMotion()) last.current = snapshot(root.current);
+  }, [root, speed]);
   useEffect(() => {
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);

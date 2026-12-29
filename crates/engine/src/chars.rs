@@ -537,13 +537,19 @@ pub fn chars<'a>(g: &'a Game, o: &'a GameObject) -> &'a Chars {
     }
     c
 }
+/// Off the battlefield and the stack, with nothing about it or at work that changes what it is.
+fn away_as_printed(g: &Game, o: &GameObject) -> bool {
+    o.cast.is_none() && no_counters(o) && !in_game(g, a!("continuous:elsewhere"))
+}
 fn no_counters(o: &GameObject) -> bool {
     o.counters.values().all(|n| *n == 0)
 }
 /// Nothing about the object itself changes what it is.
 fn unmarked(o: &GameObject) -> bool {
-    no_counters(o)
-        && !o.cast.as_ref().is_some_and(|c| c.suspended || c.haste_until.is_some())
+    no_counters(o) && unmarked_but_for_counters(o)
+}
+fn unmarked_but_for_counters(o: &GameObject) -> bool {
+    !o.cast.as_ref().is_some_and(|c| c.suspended || c.haste_until.is_some())
         && o.stickers.is_empty()
         && !o.became_aura
         && o.ring_bearer.is_none()
@@ -563,10 +569,8 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     let ix = face.index();
     let on_board = o.zone == k::battlefield;
     if !on_board && o.zone != k::stack {
-        if let Some(away) = &ix.away {
-            if o.cast.is_none() && no_counters(o) && !in_game(g, a!("continuous:elsewhere")) {
-                return Ok(away);
-            }
+        if let Some(away) = ix.away.as_ref().filter(|_| away_as_printed(g, o)) {
+            return Ok(away);
         }
     }
     let fx = on_board.then(|| effects_now(g));
@@ -1075,7 +1079,7 @@ pub fn object_abilities<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
 /// All its abilities, those it was given among them.
 pub fn abilities_of<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
     let face = face_of(g, o);
-    if as_printed(g, o) {
+    if untouched(g, o) || as_printed(g, o) {
         return &face.index().all;
     }
     let mut out: Vec<Node> =
@@ -1087,21 +1091,86 @@ pub fn abilities_of<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
 pub fn keyword_abilities(keywords: &[Node]) -> impl Iterator<Item = &Node> {
     keywords.iter().flat_map(|x| x[k::abilities].nodes())
 }
+/// Which permanents something at work may give abilities or keywords, or take them from.
+#[derive(Default)]
+pub struct Touched {
+    all: bool,
+    ids: Vec<Oid>,
+    /// Those a filter tells, and who controls the source.
+    fitting: Vec<(Node, Pid)>,
+}
+fn touched(g: &Game) -> &Touched {
+    if let Some(t) = g.memo.with(|m| m.touched) {
+        return t;
+    }
+    let mut out = Touched::default();
+    for e in &g.effects {
+        if !e.keywords.is_empty() || e.lose_abilities || !e.lose_keywords.is_empty() || e.land_types.is_some() || !e.cant_have.is_empty() {
+            out.all |= e.filter.is_some();
+            out.ids.extend(e.objects.iter().map(|r| r.id));
+        }
+    }
+    let changes = |e: &Node| e.has(k::keywords) || e.has(k::abilitiesOf) || removes_abilities(e) || e.has(k::loseKeywords) || e.has(k::cantHave);
+    if in_game(g, k::continuous) {
+        for (source, a) in board_of(g).statics.get(&k::continuous).into_iter().flatten() {
+            let e = a[k::effect].node();
+            if changes(e) {
+                match e[k::affected].node().tag {
+                    k::self_ => out.ids.push(source.id),
+                    k::attached => out.ids.extend(source.attached_to.map(|r| r.id)),
+                    k::all => out.fitting.push((e[k::affected][k::filter].node().clone(), source.controller)),
+                    _ => out.all = true,
+                }
+            }
+        }
+    }
+    out.all |= in_game(g, a!("continuous:graveyard"));
+    let kept = g.keep(out);
+    // SAFETY: in the arena.
+    g.memo.with(|m| m.touched = Some(unsafe { forever(kept) }));
+    kept
+}
+/// A permanent with the abilities and keywords printed on it and no others, whatever else about it may have changed.
+pub fn untouched(g: &Game, o: &GameObject) -> bool {
+    if o.zone != k::battlefield || !unmarked_but_for_counters(o) || o.counters.iter().any(|(x, n)| *n != 0 && is_keyword_counter(x)) {
+        return false;
+    }
+    let face = face_of(g, o);
+    let ix = face.index();
+    if ix.gated || ix.plain.is_none() {
+        return false;
+    }
+    let t = touched(g);
+    // Can it be what the filter speaks of?
+    let may_fit = |f: &Node, you: Pid| {
+        let types = &f[k::types];
+        let here = match f[k::controller].a() {
+            k::you => o.controller == you,
+            k::opponent | k::not_you => o.controller != you,
+            _ => true,
+        };
+        f[k::orSource].t() || (here && (types.none() || !types_settled(g) || types.atoms().any(|t| face.types.has(t))))
+    };
+    !t.all && !t.ids.contains(&o.id) && !t.fitting.iter().any(|(f, you)| may_fit(f, *you))
+}
 /// Nothing gives it abilities or takes them away.
 pub fn as_printed(g: &Game, o: &GameObject) -> bool {
     let ix = face_of(g, o).index();
     if ix.gated || o.zone == k::stack {
         return false;
     }
-    let same = |x: &Option<Chars>| x.as_ref().is_some_and(|x| std::ptr::eq(x, chars(g, o)));
-    if o.zone == k::battlefield { same(&ix.plain) && !lost_abilities(g).contains(&o.id) } else { same(&ix.away) }
+    if o.zone == k::battlefield {
+        ix.plain.as_ref().is_some_and(|x| std::ptr::eq(x, chars(g, o))) && !lost_abilities(g).contains(&o.id)
+    } else {
+        o.last.is_none() && ix.away.is_some() && away_as_printed(g, o)
+    }
 }
 /// Its activated abilities that work where it is and that the engine runs (mana abilities are asked for apart).
 pub fn usable_abilities<'a>(g: &'a Game, o: &'a GameObject, runs: impl Fn(&Node) -> bool) -> &'a [Node] {
     let pick = |all: &[Node]| {
         all.iter().filter(|a| a.tag == k::activated && !a.has(k::mana) && a[k::zone].word().unwrap_or(k::battlefield) == o.zone && runs(a)).cloned().collect::<Vec<_>>()
     };
-    if !as_printed(g, o) {
+    if !untouched(g, o) && !as_printed(g, o) {
         return g.keep(pick(abilities_of(g, o)));
     }
     let ix = face_of(g, o).index();
@@ -1275,12 +1344,13 @@ fn borrowed(g: &Game, of: &Node, except: Atom, source: &GameObject) -> Vec<Node>
 
 // --- questions about what an object is ------------------------------------------------------------------------------------
 
-/// Does nothing in this game change types?
+/// Is nothing at work that changes types?
 pub fn types_settled(g: &Game) -> bool {
     if let Some(v) = g.memo.with(|m| m.settled) {
         return v;
     }
-    let v = !in_game(g, a!("continuous:types")) && !in_game(g, a!("keyword:reconfigure")) && !g.effects.iter().any(|e| e.types.is_some());
+    let changes = || in_game(g, a!("continuous:graveyard")) || ability_sources(g).any(|o| face_of(g, o).index().types_change);
+    let v = !in_game(g, a!("keyword:reconfigure")) && !g.effects.iter().any(|e| e.types.is_some()) && !(in_game(g, a!("continuous:types")) && changes());
     g.memo.with(|m| m.settled = Some(v));
     v
 }
@@ -1438,8 +1508,9 @@ fn intrinsic_mana_ability(color: Atom) -> Node {
 }
 /// Its mana abilities that work where it is (CR 605.1a).
 pub fn mana_abilities<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
-    if as_printed(g, o) && face_of(g, o).index().statics.get(k::mana_ability_cost).is_none() {
-        let ix = face_of(g, o).index();
+    let ix = face_of(g, o).index();
+    let printed = || (untouched(g, o) && !any_adds_land_types(g) && !any_cant_activate(g)) || as_printed(g, o);
+    if ix.statics.get(k::mana_ability_cost).is_none() && printed() {
         return ix.mana[zone_at(o.zone)].get_or_init(|| mana_abilities_now(g, o));
     }
     if g.get(o.id).is_some_and(|x| std::ptr::eq(x, o)) { g.once(k::mana, o.id.0, || mana_abilities_now(g, o)) } else { g.keep(mana_abilities_now(g, o)) }
@@ -1508,6 +1579,15 @@ pub fn any_cant_activate(g: &Game) -> bool {
         return false;
     }
     flag(g, 1, || g.effects.iter().any(|e| e.rules.contains(&k::cant_activate)) || statics_of(g, k::continuous).iter().any(|(_, a)| a[k::effect][k::rules].lists(k::cant_activate)))
+}
+/// Might a permanent's abilities be stopped from being activated by anything at work?
+pub fn any_stops_abilities(g: &Game) -> bool {
+    flag(g, 4, || {
+        in_game(g, a!("continuous:graveyard"))
+            || g.effects.iter().any(|e| e.rules.iter().any(|r| matches!(*r, k::cant_activate | k::cant_activate_nonmana)) || e.keywords.iter().any(stops_abilities))
+            || ability_sources(g).any(|o| face_of(g, o).index().stops_abilities)
+            || statics_of(g, k::continuous).iter().any(|(_, a)| a[k::effect].node().has(k::abilitiesOf))
+    })
 }
 pub fn any_mana_triggers(g: &Game) -> bool {
     flag(g, 2, || g.mana_triggers.iter().any(|f| f.turn == g.turn) || triggers_of(g, k::tapped_for_mana).iter().any(|(o, _)| o.zone == k::battlefield))

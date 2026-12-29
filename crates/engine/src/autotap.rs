@@ -397,6 +397,10 @@ pub fn plan_mana_only(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &
         made = any_color_cost(cost, &how);
         &made
     };
+    // Asked only whether it can be paid, and it takes more than there could be: no need to look for a way.
+    if whether && cost.unsupported.is_empty() && out_of_reach(g, player, cost, x, purpose) {
+        return None;
+    }
     let mut out: Vec<Oid> = uniq(exclude.iter().copied()).into_iter().filter(|id| g.get(*id).is_some_and(|o| !mana_abilities(g, o).is_empty())).collect();
     out.sort();
     let ask = asking(g, player, out, purpose, What::Plan(cost.clone(), x, whether));
@@ -466,10 +470,16 @@ fn plan_for(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], pur
 type Most = Option<(i32, Pool)>;
 fn out_of_reach(g: &Game, player: Pid, cost: &ManaCost, x: i32, purpose: Purpose) -> bool {
     let most: &Most = g.once(k::most, player.0, || most_mana(g, player));
-    let Some((all, of)) = most.filter(|_| !cost.hybrid.iter().any(|h| h.contains(&a!("2")))) else { return false };
+    let Some((all, of)) = most.filter(|_| cost.phyrexian.is_empty() && !cost.hybrid.iter().any(|h| h.contains(&a!("2")))) else { return false };
     let pool = spendable_pool(g, player, purpose);
-    let Some((specific, generic)) = shortfall(&pool, cost, x) else { return false };
-    specific.len() as i32 + generic > all || MANA.iter().any(|c| cost.specific[*c] - pool[*c] > of[*c])
+    let asks = cost.generic + cost.x * x + cost.specific.total() + cost.hybrid.len() as i32;
+    asks > all + pool.total() || MANA.iter().any(|c| cost.specific[*c] - pool[*c] > of[*c])
+}
+/// The most mana this player could spend on anything, in the pool or made; none if that can't be told.
+pub fn most_to_spend(g: &Game, player: Pid) -> Option<i32> {
+    let most: &Most = g.once(k::most, player.0, || most_mana(g, player));
+    let ps = g.p(player);
+    most.map(|(all, _)| all + ps.pool.total() + ps.restricted.iter().map(|r| r.amount.max(0)).sum::<i32>())
 }
 fn most_mana(g: &Game, player: Pid) -> Most {
     if !statics_of(g, k::lands_make_colorless).is_empty() {

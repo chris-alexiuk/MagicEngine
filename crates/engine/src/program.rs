@@ -134,7 +134,7 @@ pub fn spell_programs(face: &FaceDef) -> Option<Vec<Node>> {
 /// CR 702, 702.29a: the activated abilities that work where it is.
 pub fn activated_abilities<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
     // CR 602.5.
-    if o.zone == k::battlefield {
+    if o.zone == k::battlefield && any_stops_abilities(g) {
         let rules = &chars(g, o).rules;
         if rules.contains(&k::cant_activate) || rules.contains(&k::cant_activate_nonmana) {
             return &[];

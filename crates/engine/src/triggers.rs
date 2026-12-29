@@ -1,6 +1,7 @@
 //! Triggered abilities (CR 603): which ones an event triggers, and putting them on the stack.
 
 use crate::*;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 // --- does this event trigger it? ------------------------------------------------------------------------------------
@@ -907,7 +908,21 @@ struct Candidate<'a> {
     /// The face it had.
     name: Atom,
     /// Its triggered abilities that can trigger where it is, by their place among all of them.
-    abilities: Vec<(i32, Node)>,
+    abilities: Cow<'a, [(i32, Node)]>,
+}
+/// May this trigger where it is (`here`), or as it left the battlefield (`left`)?
+fn may_trigger(a: &Node, here: Atom, left: bool) -> bool {
+    if a.tag != k::triggered {
+        return false;
+    }
+    let t = a[k::trigger].node();
+    let zone = a[k::zone].word().unwrap_or(k::battlefield);
+    let cast_self = || here == k::stack && t.tag == k::either && t[k::of].nodes().any(|x| x.tag == k::cast && x[k::self_].t());
+    let eminence = zone == k::command && here == k::battlefield;
+    (zone == here || eminence || cast_self()) && (!left || looks_back(t)) && program_runs(a)
+}
+fn those_that_may(all: &mut dyn Iterator<Item = &Node>, here: Atom, left: bool) -> Vec<(i32, Node)> {
+    all.enumerate().filter(|(_, a)| may_trigger(a, here, left)).map(|(i, a)| (i as i32, a.clone())).collect()
 }
 /// Look at what happened since the last time, and note the abilities that trigger.
 pub fn collect_triggers(g: &mut Game, ev: &mut Events) {
@@ -961,7 +976,7 @@ fn collect(g: &Game, batch: &[Arc<GameEvent>]) -> Vec<Triggered> {
     let mut spent: Vec<(Oid, i32)> = Vec::new();
     for event in batch {
         for c in &candidates {
-            for (index, ability) in &c.abilities {
+            for (index, ability) in c.abilities.iter() {
                 let t = ability[k::trigger].node();
                 let once = ability[k::oncePerTurn].t();
                 if once && (c.o.triggered_turn.get(*index) == Some(&g.turn) || spent.contains(&(c.o.id, *index))) {
@@ -1033,34 +1048,34 @@ fn candidates_left<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<(&'a Gam
 }
 fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>> {
     let mut out: Vec<Candidate> = Vec::new();
-    let mut add = |o: &'a GameObject, controller: Pid, left: bool, name: Atom, abilities: &mut dyn Iterator<Item = &Node>| {
+    fn add<'a>(out: &mut Vec<Candidate<'a>>, o: &'a GameObject, controller: Pid, left: bool, name: Atom, abilities: &mut dyn Iterator<Item = &Node>) {
         let here = if left || o.emblem { k::battlefield } else { o.zone };
-        let can = |a: &Node| {
-            if a.tag != k::triggered {
-                return false;
-            }
-            let t = a[k::trigger].node();
-            let zone = a[k::zone].word().unwrap_or(k::battlefield);
-            let cast_self = || here == k::stack && t.tag == k::either && t[k::of].nodes().any(|x| x.tag == k::cast && x[k::self_].t());
-            let eminence = zone == k::command && here == k::battlefield;
-            (zone == here || eminence || cast_self()) && (!left || looks_back(t)) && program_runs(a)
-        };
-        let abilities: Vec<(i32, Node)> = abilities.enumerate().filter(|(_, a)| can(a)).map(|(i, a)| (i as i32, a.clone())).collect();
+        let abilities = those_that_may(abilities, here, left);
         if !abilities.is_empty() {
-            out.push(Candidate { o, controller, left, name, abilities });
+            out.push(Candidate { o, controller, left, name, abilities: abilities.into() });
         }
-    };
+    }
     let gives = |a: &Node| a[k::effect].node().has(k::keywords) || a[k::effect].node().has(k::abilitiesOf);
     let given = g.effects.iter().any(|e| !e.keywords.is_empty()) || (in_game(g, a!("continuous:keywords")) && statics_of(g, k::continuous).iter().any(|(_, a)| gives(a)));
     for o in ability_sources(g) {
         let face = face_of(g, o);
+        // Most permanents have what is printed on them.
+        if untouched(g, o) {
+            if has_printed_trigger(face) {
+                let live = face.index().live.get_or_init(|| those_that_may(&mut face.index().all.iter(), k::battlefield, false));
+                if !live.is_empty() {
+                    out.push(Candidate { o, controller: o.controller, left: false, name: trigger_face(g, o).name, abilities: Cow::Borrowed(live) });
+                }
+            }
+            continue;
+        }
         if !(given || o.ring_bearer.is_some() || has_printed_trigger(face)) {
             continue;
         }
         if o.zone == k::battlefield {
-            add(o, o.controller, false, trigger_face(g, o).name, &mut abilities_of(g, o).iter().chain(ring_abilities(g, o)));
+            add(&mut out, o, o.controller, false, trigger_face(g, o).name, &mut abilities_of(g, o).iter().chain(ring_abilities(g, o)));
         } else {
-            add(o, o.controller, false, face.name, &mut face.index().all.iter());
+            add(&mut out, o, o.controller, false, face.name, &mut face.index().all.iter());
         }
     }
     let left = candidates_left(g, batch);
@@ -1076,28 +1091,27 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
             }),
         };
         if let Some(f) = face {
-            add(o, m.controller, true, f.name, &mut f.index().all.iter().chain(last.into_iter().flat_map(|l| &l.granted)));
+            add(&mut out, o, m.controller, true, f.name, &mut f.index().all.iter().chain(last.into_iter().flat_map(|l| &l.granted)));
         }
     }
-    let has = |f: &FaceDef, zone: Atom| f.abilities.iter().any(|a| a.tag == k::triggered && a[k::zone].is(zone));
     let own_face = |o: &GameObject| g.card(o.card).and_then(|c| c.faces.get(o.face as usize));
     // CR 113.6m.
     if in_game(g, a!("triggers from graveyard")) || in_game(g, a!("when:put_into_graveyard")) {
         for o in g.zones.graveyard.values().flatten().map(|id| g.o(*id)) {
-            let Some(f) = own_face(o).filter(|f| has(f, k::graveyard)) else { continue };
+            let Some(f) = own_face(o).filter(|f| f.index().yard_triggers) else { continue };
             let into = |a: &Node| a.tag == k::triggered && a[k::trigger].node().tag == k::put_into_graveyard;
             if left.iter().any(|x| x.0.id == o.id) && !f.abilities.iter().any(into) {
                 continue;
             }
             let f = trigger_face(g, o);
-            add(o, o.owner, false, f.name, &mut f.index().all.iter());
+            add(&mut out, o, o.owner, false, f.name, &mut f.index().all.iter());
         }
     }
     if in_game(g, a!("triggers from command")) {
         for o in g.zones.command.iter().filter_map(|id| g.get(*id)).filter(|o| !o.emblem) {
-            if own_face(o).is_some_and(|f| has(f, k::command)) {
+            if own_face(o).is_some_and(|f| f.index().command_triggers) {
                 let f = trigger_face(g, o);
-                add(o, o.owner, false, f.name, &mut f.index().all.iter());
+                add(&mut out, o, o.owner, false, f.name, &mut f.index().all.iter());
             }
         }
     }
@@ -1111,7 +1125,7 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
         // CR 702.85c.
         let granted: Vec<Node> =
             granted_keywords(&chars(g, o).keywords, &f.keywords).into_iter().flat_map(|x| x[k::abilities].nodes().filter(|a| a.tag == k::triggered).cloned()).collect();
-        add(o, s.controller, false, f.name, &mut f.index().all.iter().chain(&granted));
+        add(&mut out, o, s.controller, false, f.name, &mut f.index().all.iter().chain(&granted));
     }
     out
 }

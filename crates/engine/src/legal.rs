@@ -7,7 +7,15 @@ use crate::*;
 const X_LISTING_CAP: i32 = 40;
 
 pub fn legal_actions(g: &Game, player: Pid) -> Vec<Action> {
-    let mut all = list(g, player);
+    listed(g, player, true)
+}
+/// The same without mana abilities, for a player that leaves its mana to the engine.
+pub fn legal_but_mana(g: &Game, player: Pid) -> Vec<Action> {
+    listed(g, player, false)
+}
+fn listed(g: &Game, player: Pid, mana: bool) -> Vec<Action> {
+    let _quiet = Unheard::begin();
+    let mut all = list(g, player, mana);
     if split_second(g) {
         all.retain(|a| !matches!(a, Action::Cast(_) | Action::Activate(_)));
     }
@@ -34,12 +42,21 @@ struct Lister<'a> {
     out: Vec<Action>,
     /// Only whether each can be done is asked, not the best way to pay.
     whether: bool,
+    /// Mana abilities too.
+    mana: bool,
+    /// Something in the game can give cards other costs they can be cast for.
+    given: bool,
+    /// The most mana there is for a spell that nothing makes cheaper; none if that can't be told, or something may.
+    purse: Option<i32>,
 }
-fn list(g: &Game, player: Pid) -> Vec<Action> {
+fn list(g: &Game, player: Pid, mana: bool) -> Vec<Action> {
     if g.over || g.pending.is_some() || g.priority != Some(player) {
         return vec![];
     }
-    let mut l = Lister { g, player, out: vec![Action::Pass(ActPass { player })], whether: true };
+    let mut out = Vec::with_capacity(16);
+    out.push(Action::Pass(ActPass { player }));
+    let purse = most_to_spend(g, player).filter(|_| !spells_may_cost_less(g, player));
+    let mut l = Lister { g, player, out, whether: true, mana, given: options_given(g), purse };
     l.list();
     l.out
 }
@@ -192,7 +209,8 @@ impl<'a> Lister<'a> {
             }
         }
         // CR 605.1a.
-        for id in hand.iter().chain(yard) {
+        let mana = self.mana;
+        for id in hand.iter().chain(yard).filter(|_| mana) {
             let o = g.o(*id);
             mana_abilities(g, o).iter().enumerate().for_each(|(i, ab)| self.mana_ability(o, ab, i));
         }
@@ -203,7 +221,7 @@ impl<'a> Lister<'a> {
             if !mine && !anyone {
                 continue;
             }
-            if mine {
+            if mine && self.mana {
                 mana_abilities(g, o).iter().enumerate().for_each(|(i, ab)| self.mana_ability(o, ab, i));
             }
             let all = activated_abilities(g, o);
@@ -230,6 +248,13 @@ impl<'a> Lister<'a> {
     /// CR 601.2b: the card cast this way, if it can be, with the least X it can have.
     fn cast(&mut self, o: &GameObject, how: How, only: Option<&dyn Fn(&CastWay) -> bool>) {
         let g = self.g;
+        // Most of what a player holds can't be paid for most of the time.
+        if let Some(purse) = self.purse.filter(|_| how.alt.is_none() && matches!(o.zone, k::hand | k::command)) {
+            let least = g.card(o.card).and_then(|c| c.faces.get(how.face)).and_then(|f| least_mana(f));
+            if least.is_some_and(|n| n + if o.zone == k::command { 2 * g.commander_casts.n(o.id) } else { 0 } > purse) {
+                return;
+            }
+        }
         let a0 = self.args(o, &how, 0);
         let Ok(way) = cast_way(g, &a0) else { return };
         if only.is_some_and(|f| !f(&way)) {
@@ -295,11 +320,23 @@ impl<'a> Lister<'a> {
     /// Targets, modes and payment with which it can be cast.
     fn complete_cast(&self, a: &CastArgs, way: &CastWay) -> Option<(Chosen_, CostChoices)> {
         let g = self.g;
+        // What can't be paid for whatever it is aimed at needs no targets looked for. (Targets and modes only make it dearer, but
+        // for what is spoken of here.)
+        let less = |x: &Node| x.tag == k::static_ && x[k::effect].node().tag == k::cost_modifier && x[k::effect][k::targets].t();
+        let aims = !is_permanent_card(&way.cast_face) || way.cast_face.subtypes.has(k::Aura);
+        let mut bare = None;
+        if aims && !way.cast_face.abilities.iter().any(less) && !target_cost_modifiers_in_play(g) {
+            bare = Some(cast_cost(g, a, way, &d()).ok()?.costs);
+        }
         for choice in self.default_choices(way, a.x) {
             let w = if way.all_modes { way.clone() } else { CastWay { modes: choice.modes.clone(), ..way.clone() } };
             let costs_with = |targets: &Option<Vec<Vec<Target>>>| {
                 let full = CastArgs { targets: targets.clone(), modes: choice.modes.clone(), ..a.clone() };
                 let chosen = cast_targets(g, &full, &w).ok()?;
+                // (With nothing chosen it costs what it cost before.)
+                if let Some(costs) = bare.as_ref().filter(|_| w.modes.is_none() && chosen.targets.is_empty()) {
+                    return Some(costs.clone());
+                }
                 cast_cost(g, &full, &w, &chosen).ok().map(|c| c.costs)
             };
             if let Some(costs) = costs_with(&choice.targets) {
@@ -366,7 +403,7 @@ impl<'a> Lister<'a> {
     /// The other costs it can be cast for.
     fn option_casts(&mut self, o: &GameObject, from_graveyard: bool) {
         let face = &self.g.card(o.card).unwrap().faces[0];
-        if face.types.has(k::Land) {
+        if face.types.has(k::Land) || (!self.given && o.zone == k::graveyard && cast_options(face).is_empty()) {
             return;
         }
         let options = cast_options_for(self.g, self.player, o, face);
@@ -484,6 +521,9 @@ impl<'a> Lister<'a> {
     fn activation(&mut self, o: &GameObject, ab: &Node, index: usize) {
         let (g, player) = (self.g, self.player);
         let cost = ab[k::cost].node();
+        if cost[k::tap].t() && o.tapped {
+            return;
+        }
         let done = |x: i32, shown: Option<i32>, most: Option<i32>| self.complete_activation(o, ab, index, x).map(|a| Action::Activate(ActActivate { x: shown, x_max: most, ..a }));
         // CR 606.6.
         let found: Vec<Action> = if cost[k::loyaltyX].t() {
@@ -514,7 +554,13 @@ impl<'a> Lister<'a> {
     fn complete_activation(&self, o: &GameObject, ab: &Node, index: usize, x: i32) -> Option<ActActivate> {
         let (g, player) = (self.g, self.player);
         let mut c = self.choices(x);
-        activation_way(g, player, o.id, index, &c).ok()?;
+        // (It doesn't ask about targets or modes.)
+        let way = activation_way(g, player, o.id, index, &c).ok()?;
+        // What can't be paid for whatever it is aimed at needs no targets looked for.
+        let mut bare = None;
+        if !ab.has(k::costReduction) {
+            bare = Some(activation_cost(g, player, &way, &[], &c).ok()?.costs);
+        }
         let aim = Aim::new(g, player, Some(o)).ability().at_x(x);
         let choice = default_program_choices(&aim, std::slice::from_ref(ab), None, 1).pop()?;
         c.targets = choice.targets;
@@ -534,9 +580,11 @@ impl<'a> Lister<'a> {
                 c.targets = Some(vec![vec![t]]);
             }
         }
-        let way = activation_way(g, player, o.id, index, &c).ok()?;
         let chosen = activation_targets(g, player, &way, &c).ok()?;
-        let costed = activation_cost(g, player, &way, &chosen.targets, &c).ok()?;
+        let costs = match bare.filter(|_| chosen.targets.is_empty()) {
+            Some(costs) => costs,
+            None => activation_cost(g, player, &way, &chosen.targets, &c).ok()?.costs,
+        };
         Some(ActActivate {
             player,
             object: o.id,
@@ -544,7 +592,7 @@ impl<'a> Lister<'a> {
             auto_tap: YES,
             targets: c.targets.unwrap_or_default(),
             modes: c.modes.unwrap_or_default(),
-            costs: shown_costs(costed.costs),
+            costs: shown_costs(costs),
             ..d()
         })
     }
@@ -641,7 +689,7 @@ fn default_program_choices(aim: &Aim, programs: &[Node], holds: Option<&dyn Fn(&
 /// Targets and modes a card could be cast with while something resolves (CR 608.2g).
 pub fn default_cast_choice(g: &Game, player: Pid, id: Oid) -> Option<(Option<Vec<Vec<Target>>>, Option<Vec<i32>>)> {
     g.get(id).filter(|o| g.card(o.card).is_some())?;
-    let l = Lister { g, player, out: vec![], whether: false };
+    let l = Lister { g, player, out: vec![], whether: false, mana: true, given: true, purse: None };
     let args = CastArgs { during: Some(During::default()), ..l.args(g.o(id), &How::default(), 0) };
     let way = cast_way(g, &args).ok()?;
     l.default_choices(&way, 0).into_iter().next().map(|c| (c.targets, c.modes))
@@ -652,12 +700,12 @@ pub fn default_choice_at_x(g: &Game, a: &Action, x: i32) -> Option<(Option<Vec<V
         Action::Activate(a) => {
             let o = g.get(a.object)?;
             let ab = activated_abilities(g, o).get(a.ability as usize)?;
-            let done = Lister { g, player: a.player, out: vec![], whether: false }.complete_activation(o, ab, a.ability as usize, x)?;
+            let done = Lister { g, player: a.player, out: vec![], whether: false, mana: true, given: true, purse: None }.complete_activation(o, ab, a.ability as usize, x)?;
             Some((said(&done.targets), said(&done.modes), done.costs))
         }
         Action::Cast(a) => {
             let o = g.get(a.object)?;
-            let l = Lister { g, player: a.player, out: vec![], whether: false };
+            let l = Lister { g, player: a.player, out: vec![], whether: false, mana: true, given: true, purse: None };
             let how = How { face: a.face.or0() as usize, alt: a.alt, extras: a.extras.clone() };
             let args = CastArgs { kicked: a.kicked.clone().unwrap_or_default(), ..l.args(o, &how, x) };
             let way = cast_way(g, &args).ok()?;
@@ -685,7 +733,7 @@ pub fn why_not_activated(g: &Game, player: Pid, object: Oid, ability: usize) -> 
     let found = g.get(object).and_then(|o| Some((o, activated_abilities(g, o).get(ability)?)));
     let Some((o, ab)) = found else { return Some("It has no such ability.".into()) };
     let x = if ab[k::cost][k::loyaltyX].t() { 1 } else { ab[k::xMin].n() };
-    let l = Lister { g, player, out: vec![], whether: false };
+    let l = Lister { g, player, out: vec![], whether: false, mana: true, given: true, purse: None };
     let bare = l.choices(x);
     let tried = || -> R<Option<String>> {
         let way = activation_way(g, player, object, ability, &bare)?;

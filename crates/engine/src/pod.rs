@@ -108,13 +108,24 @@ struct Turn<'a> {
     acting: Pid,
     seat: Pid,
     menu: &'a [Action],
-    /// What a seat that does nothing would answer, if it is asked something.
-    plain: Option<ChoiceAnswer>,
     tries: i32,
+}
+/// What a turn at the table comes to: an action the player chose, or, when not even the plainest answers will do, what a seat
+/// that does nothing would do.
+enum Does {
+    This(Action),
+    Nothing,
+}
+/// What a seat that does nothing does. (Worked out by trying, so only when it comes to that.)
+fn nothing(g: &Game, player: Pid) -> Action {
+    match dummy_answer(g) {
+        Some(answer) => Action::Choose(ActChoose { player, answer }),
+        None => Action::Pass(ActPass { player }),
+    }
 }
 impl Turn<'_> {
     /// Asks until there is an action the rules take, or takes the plainest. An error: not even that will do.
-    fn decided(self, policy: &mut dyn Policy, tally: &mut SeatResult, act: &mut dyn FnMut(Action) -> Result<(), String>) -> Result<(), String> {
+    fn decided(self, policy: &mut dyn Policy, tally: &mut SeatResult, act: &mut dyn FnMut(Does) -> Result<(), String>) -> Result<(), String> {
         tally.decisions += 1;
         let mut problem: Option<String> = None;
         for attempt in 0.. {
@@ -136,17 +147,10 @@ impl Turn<'_> {
                 Ok(reply)
             };
             let failed = match decide(self.seen, self.acting, self.menu, &mut ask) {
-                Ok(action) => match act(action) {
+                Ok(action) => match act(Does::This(action)) {
                     Ok(()) => return Ok(()),
                     // Not even the plainest answer will do: the engine's own for a seat that does nothing.
-                    Err(why) if by_default => {
-                        let player = self.acting;
-                        let plain = match self.plain {
-                            Some(answer) => Action::Choose(ActChoose { player, answer }),
-                            None => Action::Pass(ActPass { player }),
-                        };
-                        return act(plain).map_err(|_| format!("stuck: {why}"));
-                    }
+                    Err(why) if by_default => return act(Does::Nothing).map_err(|_| format!("stuck: {why}")),
                     Err(why) => why,
                 },
                 Err(e) if !wrong && by_default => return Err(format!("stuck: {e}")),
@@ -171,15 +175,19 @@ pub fn move_of(g: &Game, policy: &mut dyn Policy, everywhere: bool) -> Result<Op
     if !pending && !everywhere && g.stack.is_empty() && !stops.contains(&g.step) {
         return Ok(Some((pass, tally)));
     }
-    let legal = if pending { vec![] } else { legal_actions(g, acting) };
+    let legal = if pending { vec![] } else { legal_but_mana(g, acting) };
     if !pending && !legal.iter().any(meaningful) {
         return Ok(Some((pass, tally)));
     }
     let seen = Game::new(state_from_view(view_for(g, Some(seat))));
     let menu = if pending { vec![] } else { priority_menu(&seen, acting, &legal) };
-    let turn = Turn { seen: &seen, acting, seat, menu: &menu, plain: dummy_answer(g).filter(|_| pending), tries: PodOptions::default().tries };
+    let turn = Turn { seen: &seen, acting, seat, menu: &menu, tries: PodOptions::default().tries };
     let mut taken = None;
-    turn.decided(policy, &mut tally, &mut |a| {
+    turn.decided(policy, &mut tally, &mut |does| {
+        let a = match does {
+            Does::This(a) => a,
+            Does::Nothing => nothing(g, acting),
+        };
         apply(g, &a)?;
         taken = Some(a);
         Ok(())
@@ -204,16 +212,22 @@ pub fn play_pod(new: &NewGame, policies: &mut [Box<dyn Policy>], plays: &[usize]
         };
         let seat = decides_for(&m.now, acting);
         let pending = m.now.pending.is_some();
-        let legal = if pending { vec![] } else { legal_actions(&m.now, acting) };
+        let legal = if pending { vec![] } else { legal_but_mana(&m.now, acting) };
         if !pending && !opts.ask_always && !legal.iter().any(meaningful) {
             m.act(Action::Pass(ActPass { player: acting })).map_err(|e| format!("passing was refused: {e}"))?;
             continue;
         }
         let seen = Game::new(state_from_view(view_for(&m.now, Some(seat))));
         let menu = if pending { vec![] } else { priority_menu(&seen, acting, &legal) };
-        let plain = dummy_answer(&m.now).filter(|_| pending);
-        let at_table = Turn { seen: &seen, acting, seat, menu: &menu, plain, tries: opts.tries };
-        if let Err(why) = at_table.decided(policies[plays[at(seat)]].as_mut(), &mut seats[at(seat)], &mut |a| m.act(a)) {
+        let at_table = Turn { seen: &seen, acting, seat, menu: &menu, tries: opts.tries };
+        let mut act = |does| {
+            let a = match does {
+                Does::This(a) => a,
+                Does::Nothing => nothing(&m.now, acting),
+            };
+            m.act(a)
+        };
+        if let Err(why) = at_table.decided(policies[plays[at(seat)]].as_mut(), &mut seats[at(seat)], &mut act) {
             m.called_off = Some(why);
         }
     }

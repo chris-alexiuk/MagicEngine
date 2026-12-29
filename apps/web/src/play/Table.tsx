@@ -221,7 +221,15 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
     if (viewer) setLastSeat(viewer);
   }, [viewer]);
   const seat = viewer ?? (mode === 'hotseat' ? (who ?? lastSeat) : lastSeat);
-  const view = useMemo(() => (mode === 'open' ? openView(g, seat) : viewFor(g, seat)), [g, seat, mode]);
+  // (Made of the last one, and what has changed since.)
+  const lastView = useRef<{ view: PlayerView; of: GameState } | null>(null);
+  const view = useMemo(() => {
+    if (mode === 'open') return openView(g, seat);
+    const last = lastView.current;
+    const now = viewFor(g, seat, last?.view.viewer === seat ? last : null);
+    lastView.current = { view: now, of: g };
+    return now;
+  }, [g, seat, mode]);
 
   const myPriority = Boolean(!busy && viewer && g.priority === viewer && !g.pending && !g.over);
   const legal = useMemo(() => (myPriority ? legalActions(g, viewer!) : []), [g, viewer, myPriority]);
@@ -254,7 +262,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
       lines.push(...narrate(s.before, s.after, s.events, nextLogId));
       ends.push(lines.length);
     }
-    playback.play(steps, ends, live.log.length, false);
+    playback.play(steps, ends, live.log.length, false, steps[0]!.action.player === online?.seat);
     setLive({ ...live, state: steps[steps.length - 1]!.after, actions: [...live.actions, ...steps.map((s) => s.action)], log: [...live.log, ...lines] });
   };
   useEffect(() => {
@@ -291,7 +299,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
       ends.push(lines.length);
     }
     const next = acting(r.applied.state);
-    playback.play(r.applied.steps, ends, live.log.length, (mode === 'open' || mode === 'hotseat') && next !== null && next !== seat);
+    playback.play(r.applied.steps, ends, live.log.length, (mode === 'open' || mode === 'hotseat') && next !== null && next !== seat, extraMark);
     const actions = [...live.actions, ...r.applied.steps.map((s) => s.action)];
     const marks = extraMark ? [...live.marks, live.actions.length] : live.marks;
     // (What the computer does goes with the decision before it: undo is back to that one.)

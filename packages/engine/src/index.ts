@@ -10,7 +10,7 @@
  */
 import type { ActivatedAbility, CardDef, Color, FaceDef, ManaSpend, ObjectFilter, RuleFlag, TargetSpec } from '@mtg/schema';
 import type { Action, AttackTarget, Characteristics, ChoiceAnswer, CostChoices, GameEvent, GameObject, GameState, ManaColor, ManaPool, ObjectId, PlayerId, Seed, Target, TargetPrompt, TargetRef, ZoneName } from './types.js';
-import { act, ask, become, begin, keptFor } from './core.js';
+import { act, ask, become, begin, keptFor, numberIfKnown, objectsAfter, type Changes } from './core.js';
 
 export { setStrict, useCore, type Core } from './core.js';
 export * from './history.js';
@@ -236,8 +236,6 @@ export interface PlayerView extends Omit<GameState, 'objects' | 'zones' | 'cards
   /** The viewer's own pending choice in full; someone else's only as who and what kind. */
   pending: NonNullable<GameState['pending']> | { kind: NonNullable<GameState['pending']>['kind']; player: PlayerId; hidden: true } | null;
 }
-/** Gives a copy of a part of the game, known by a name of its own, that what happens next doesn't change. */
-export type Keep = <T extends object>(name: string, part: T) => T;
 
 const everywhere = new Map<string, CardDef>();
 const cardOf = (g: GameState, key: string): CardDef => {
@@ -245,18 +243,18 @@ const cardOf = (g: GameState, key: string): CardDef => {
   if (!c) everywhere.set(key, (c = ask<CardDef>('card', null, key)));
   return c;
 };
-/** `keep`: for whoever makes many views of one game, to use the copies of the parts that are as they were. */
-export function viewFor(g: GameState, viewer: PlayerId | null, keep?: Keep): PlayerView {
-  const { cardKeys, ...v } = ask<PlayerView & { cardKeys: string[] }>('view', g, viewer);
-  v.cards = Object.fromEntries(cardKeys.map((k) => [k, cardOf(g, k)]));
-  if (keep) {
-    const own = new Set(['viewer', 'objects', 'cards', 'zones', 'tops', 'pending', 'config', 'turnLog', 'lastTurnLog', 'resolving']);
-    const parts = v as unknown as Record<string, unknown>;
-    for (const [k, x] of Object.entries(parts)) if (!own.has(k) && typeof x === 'object' && x !== null) parts[k] = keep(k, x);
-    for (const [id, o] of Object.entries(v.objects)) v.objects[id] = keep(id, o);
-    v.zones.graveyard = keep('graveyard', v.zones.graveyard);
-  }
-  return v;
+/**
+ * What a player may see. `last`: the view the same player had of an earlier state of this game: what hasn't changed since is
+ * the very same in both, so that it is quickly seen what has. (A view isn't changed by whoever is given it.)
+ */
+export function viewFor(g: GameState, viewer: PlayerId | null, last?: { view: PlayerView; of: GameState } | null): PlayerView {
+  const r = ask<(PlayerView | Changes) & { cardKeys?: string[] }>('view', g, viewer, ...(last ? [numberIfKnown(last.of)] : []));
+  const { cardKeys, ...v } = r;
+  const cards = cardKeys ? Object.fromEntries(cardKeys.map((k) => [k, cardOf(g, k)])) : last!.view.cards;
+  if (!('set' in v)) return { ...(v as PlayerView), cards };
+  const now = { ...last!.view, ...v.set, objects: objectsAfter(last!.view.objects, v), cards } as PlayerView;
+  for (const k of v.unset ?? []) delete (now as unknown as Record<string, unknown>)[k];
+  return now;
 }
 /** Choices everyone sees made. (The others — which cards are kept on top, put on the bottom — only that they were.) */
 export type SeenAction = Action | { type: 'choose'; player: PlayerId; hidden: ChoiceAnswer['kind'] };

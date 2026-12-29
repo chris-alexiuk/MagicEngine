@@ -39,6 +39,27 @@ fn or_null<T: Js>(x: &Option<T>) -> Answer {
 fn reason(x: Option<String>) -> Answer {
     or_null(&x.map(|s| Atom::new(&s)))
 }
+/// What there is besides the parts that changed: those it no longer has, and the objects that are new, another, or gone.
+pub(crate) fn write_differences(unset: Vec<&'static str>, now: &Objects, was: &Objects, w: &mut Writer) {
+    if !unset.is_empty() {
+        w.key("unset");
+        unset.into_iter().map(Atom::new).collect::<Vec<Atom>>().write(w);
+    }
+    let (new, gone) = now.changes(was);
+    if !new.is_empty() {
+        w.key("objects");
+        w.open();
+        for (id, o) in new {
+            w.key(&id.to_string());
+            o.write(w);
+        }
+        w.close();
+    }
+    if !gone.is_empty() {
+        w.key("gone");
+        gone.write(w);
+    }
+}
 fn list(events: &[Arc<GameEvent>]) -> Vec<GameEvent> {
     events.iter().map(|e| (**e).clone()).collect()
 }
@@ -244,11 +265,21 @@ impl Core {
         Some(&self.games[last].1)
     }
     /// A game that came of something done, as the other side takes it: its number, the state, and the cards that are new.
-    fn born(&mut self, g: Game, before: Option<&Arc<Cards>>, w: &mut Writer) {
-        w.key("state");
-        w.open();
-        g.s.write_parts(w, &["cards"]);
-        w.close();
+    /// `was`: the game it came of, where the other side has that, and is told only what is another now.
+    fn born(&mut self, g: Game, was: Option<&Game>, before: Option<&Arc<Cards>>, w: &mut Writer) {
+        if let Some(was) = was {
+            let mut gone = Vec::new();
+            w.key("set");
+            w.open();
+            g.s.write_changes(was, &[], w, &mut gone);
+            w.close();
+            write_differences(gone, &g.objects, &was.objects, w);
+        } else {
+            w.key("state");
+            w.open();
+            g.s.write_parts(w, &["cards"]);
+            w.close();
+        }
         if before.is_none_or(|b| !Arc::ptr_eq(b, &g.cards)) {
             w.key("cards");
             w.open();
@@ -264,7 +295,7 @@ impl Core {
         w.key("game");
         (self.keep(g) as i32).write(w);
     }
-    fn done(&mut self, r: Result<(Game, Vec<Arc<GameEvent>>), String>, before: Option<Arc<Cards>>, keys: bool) -> Answer {
+    fn done(&mut self, r: Result<(Game, Vec<Arc<GameEvent>>), String>, was: Option<Game>, before: Option<Arc<Cards>>, keys: bool) -> Answer {
         let (g, events) = match r {
             Ok(x) => x,
             Err(why) => return No(why),
@@ -275,7 +306,7 @@ impl Core {
             w.key("cardKeys");
             g.cards.iter().map(|c| c.0).collect::<Vec<Atom>>().write(&mut w);
         }
-        self.born(g, before.as_ref(), &mut w);
+        self.born(g, was.as_ref(), before.as_ref(), &mut w);
         w.key("events");
         list(&events).write(&mut w);
         w.close();
@@ -428,7 +459,7 @@ impl Core {
                 w.open();
                 w.key("cardKeys");
                 line.root.cards.iter().map(|c| c.0).collect::<Vec<Atom>>().write(&mut w);
-                self.born(line.root, Some(&cards), &mut w);
+                self.born(line.root, None, Some(&cards), &mut w);
                 w.key("turn");
                 line.turn.map_or(Val::Null, Val::from).write(&mut w);
                 w.key("positions");
@@ -438,6 +469,7 @@ impl Core {
                 w.close();
                 return Json(w.out);
             }
+            "fields" => return out(&GameState::FIELDS.iter().map(|x| Atom::new(x)).collect::<Vec<Atom>>()),
             "mana_cost" => return out(&mana_cost_node(&ManaCost::parse(a(0).a()))),
             "pay_from_pool" => return or_null(&pay_from_pool(&Pool::read(a(0)), &mana_cost(a(1)), a(2).n())),
             "rule_checks" => return out(&RULE_CHECKS.iter().map(|c| node! { rule: Atom::new(c.rule), says: Atom::new(c.says) }).collect::<Vec<Node>>()),
@@ -452,7 +484,7 @@ impl Core {
                 let Some(cards) = self.table(a(0).n() as u32) else { return Gone };
                 let new = new_game(a(1), &cards);
                 let made = create_game(&new).map(|(g, ev)| (g, ev.list)).map_err(|e| e.to_string());
-                return self.done(made, Some(cards), true);
+                return self.done(made, None, Some(cards), true);
             }
             _ => {}
         }
@@ -509,7 +541,9 @@ impl Core {
         };
         if let Some(r) = changed {
             let before = g.cards.clone();
-            return self.done(r, Some(before), false);
+            // (Said last of the arguments: the other side has the game as it was, and leaves it so.)
+            let was = args.l().last().is_some_and(|x| *x == Val::from(k::changes)).then(|| g.clone());
+            return self.done(r, was, Some(before), false);
         }
         let aim = |controller: usize, source: usize, x: usize, how: usize| {
             let h = a(how);
@@ -517,13 +551,22 @@ impl Core {
         };
         match name {
             "legal_actions" => out(&legal_actions(g, a(0).a())),
+            // As this player sees it; `a(1)`: the number of a game whose view the other side has, and is told only what is another now.
             "view" => {
-                let v = view_for(g, a(0).word());
                 let mut w = Writer::default();
-                v.write(&mut w, false);
+                let v = view_for(g, a(0).word());
+                let was = a(1).num().and_then(|n| self.games.iter().rfind(|x| x.0 == n as u32)).map(|x| view_for(&x.1, a(0).word()));
+                let keys = |v: &PlayerView| v.cards().iter().map(|c| c.0).collect::<Vec<Atom>>();
+                match &was {
+                    Some(was) => v.write_changes(was, &mut w),
+                    None => v.write(&mut w, false),
+                }
                 w.out.pop();
-                w.key("cardKeys");
-                v.cards().iter().map(|c| c.0).collect::<Vec<Atom>>().write(&mut w);
+                let cards = keys(&v);
+                if was.is_none_or(|was| keys(&was) != cards) {
+                    w.key("cardKeys");
+                    cards.write(&mut w);
+                }
                 w.close();
                 Json(w.out)
             }

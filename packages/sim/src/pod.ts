@@ -1,5 +1,5 @@
 import { decidesFor, stateFromView, type Action, type GameState, type Player, type PlayerId } from '@mtg/engine';
-import { Copies, decide, dummyAnswer, LoopWatch, Match, meaningful, narrate, priorityMenu, lineFor, replyProblem, touches, type MatchResult, type MatchSetup, type Question, type Reply } from '@mtg/host';
+import { decide, dummyAnswer, LoopWatch, Match, meaningful, narrate, priorityMenu, lineFor, replyProblem, touches, type MatchResult, type MatchSetup, type Question, type Reply } from '@mtg/host';
 import type { CardDef } from '@mtg/schema';
 
 /**
@@ -86,7 +86,6 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
   const match = new Match(setup, { cards: opts.cards, turnLimit: opts.turnLimit ?? 5000 });
   const order = setup.seats.map((s) => s.id);
   const loops = new LoopWatch();
-  const copies = new Copies();
   const seats = new Map(order.map((id) => [id, { seat: id, policy: opts.policies[id]!.name, won: false, life: 0, mulligans: 0, decisions: 0, questions: 0, refused: 0, defaulted: 0, ms: 0 } as SeatResult]));
   const news = new Map<PlayerId, string[]>(order.map((id) => [id, []]));
   const reading = order.filter((id) => !opts.policies[id]!.player);
@@ -102,7 +101,7 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
   const act = (seat: PlayerId, action: Action): string | null => {
     loops.note(match.state, action);
     // (Before and after as names only: what a line says of a card comes from the events a seat may see.)
-    const before = reading.length ? { ...match.state, objects: { ...match.state.objects }, players: { ...match.state.players } } : null;
+    const before = reading.length ? match.state : null;
     const r = match.act(seat, action);
     if (!r.ok) return r.error;
     opts.watch?.(match, action);
@@ -179,7 +178,7 @@ export async function playPod(game: string, setup: MatchSetup, opts: PodOptions)
       else if (move!.action.type === 'pass') choseToPass.set(match.log.length - 1, seat);
       continue;
     }
-    const state = stateFromView(match.view(seat, copies.at(match.log.length)));
+    const state = stateFromView(match.view(seat));
     const policy = opts.policies[seat]!;
     const since = news.get(seat)!;
     news.set(seat, []);

@@ -132,6 +132,8 @@ pub fn note_seen(g: &Game, events: &[Arc<GameEvent>], known: &mut [(Pid, Set<Oid
     for (p, set) in known {
         set.extend(&open);
         set.extend(zone_list(g, k::hand, *p));
+        // (Drawn, and put back before anybody could do anything: Sylvan Library.)
+        set.extend(events.iter().filter_map(|e| if let GameEvent::Drew(x) = &**e { Some(x) } else { None }).filter(|x| x.player == *p).map(|x| x.object));
         // (CR 723.4: who controls a player sees what they see.)
         if let Some(c) = g.controlled.as_ref().filter(|c| c.by == *p) {
             set.extend(zone_list(g, k::hand, c.player));

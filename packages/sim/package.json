@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/sim.mjs --log-level=warning && cp ../engine/core/magicengine.node dist/",
-    "sim": "tsx src/cli.ts"
+    "sim": "tsx src/cli.ts",
+    "speed": "node --import tsx src/speed.ts"
   },
   "dependencies": {
     "@mtg/engine": "workspace:*",

@@ -6,6 +6,23 @@ use crate::*;
 pub fn target_cost_modifiers_in_play(g: &Game) -> bool {
     statics_of(g, k::cost_modifier).iter().any(|(_, a)| a[k::effect][k::targets].t())
 }
+/// Can something at work make this player's spells cost less mana, or pay for them another way? (Not what they say themselves.)
+pub fn spells_may_cost_less(g: &Game, player: Pid) -> bool {
+    let eminent = || in_zone(g, k::command, player).any(|o| !printed_statics(face_of(g, o), k::cost_modifier).is_empty());
+    !g.next_spell.is_empty()
+        || [k::cost_modifier, k::spell_keyword, k::phyrexian_grant].iter().any(|x| !statics_of(g, *x).is_empty())
+        || eminent()
+        || player_rule(g, player, k::black_as_phyrexian) > 0
+}
+/// The mana this face takes at the very least when it is cast for its mana cost, X being 0; none if it may be cheaper by what it
+/// says itself.
+pub fn least_mana(face: &FaceDef) -> Option<i32> {
+    if face.keywords.iter().any(|x| helps(x.tag)) || !printed_statics(face, k::cost_modifier).is_empty() || !printed_statics(face, k::additional_mana).is_empty() {
+        return None;
+    }
+    let cost = ManaCost::parse(face.mana_cost);
+    cost.unsupported.is_empty().then(|| cost.generic + cost.specific.total() + cost.hybrid.len() as i32)
+}
 struct Change {
     n: i32,
     color: Option<Atom>,

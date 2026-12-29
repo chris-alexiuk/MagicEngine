@@ -138,12 +138,15 @@ pub fn cast_options(face: &FaceDef) -> &[Node] {
         out
     })
 }
+/// Can anything in this game give a card another cost it can be cast for? (Its own apart.)
+pub fn options_given(g: &Game) -> bool {
+    [k::grant_escape, k::grant_retrace, k::spell_keyword, a!("rule:free_from_hand"), a!("rule:free_cast")].iter().any(|x| in_game(g, *x)) || !g.player_effects.is_empty()
+}
 /// All the other costs it can be cast for, those other cards give it among them.
 pub fn cast_options_for(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<Node> {
     let mut base = cast_options(face).to_vec();
     let split = o.zone == k::hand && g.card(o.card).is_some_and(|c| c.layout == k::split);
-    let gives = [k::grant_escape, k::grant_retrace, k::spell_keyword, a!("rule:free_from_hand"), a!("rule:free_cast")];
-    if face.types.has(k::Land) || (!gives.iter().any(|x| in_game(g, *x)) && g.player_effects.is_empty() && !(o.zone == k::exile && o.plotted.is_some()) && !split) {
+    if face.types.has(k::Land) || (!options_given(g) && !(o.zone == k::exile && o.plotted.is_some()) && !split) {
         return base;
     }
     let has = |l: &[Node], id: Atom| l.iter().any(|x| x[k::id].is(id));

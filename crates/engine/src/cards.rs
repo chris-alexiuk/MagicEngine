@@ -119,10 +119,20 @@ pub struct FaceIndex {
     /// Does any ability come only at a level?
     pub gated: bool,
     pub changeling: bool,
+    /// Its characteristics as printed.
+    pub printed: Chars,
     /// Its characteristics off the battlefield with nothing at work (none if its own abilities define some).
     pub away: Option<Chars>,
     /// Its characteristics on the battlefield with nothing at work.
     pub plain: Option<Chars>,
+    /// Its triggered abilities that can trigger while it is on the battlefield, by their place among all of them.
+    pub live: OnceLock<Vec<(i32, Node)>>,
+    /// Has it abilities that trigger from a graveyard, and from the command zone?
+    pub yard_triggers: bool,
+    pub command_triggers: bool,
+    /// Has it a static ability that changes card types, and does any speak of abilities that can't be activated?
+    pub types_change: bool,
+    pub stops_abilities: bool,
     /// By zone: the activated abilities that work there (without mana abilities), and the mana abilities.
     pub usable: [OnceLock<Vec<Node>>; 7],
     pub mana: [OnceLock<Vec<Node>>; 7],
@@ -140,6 +150,18 @@ pub fn zone_at(z: Atom) -> usize {
         k::stack => 5,
         _ => 6,
     }
+}
+/// Does it say anywhere that abilities can't be activated?
+pub fn stops_abilities(n: &Node) -> bool {
+    fn says(v: &Val) -> bool {
+        match v {
+            Val::Str(s) => matches!(*s, k::cant_activate | k::cant_activate_nonmana),
+            Val::List(l) => l.iter().any(says),
+            Val::Node(n) => stops_abilities(n),
+            _ => false,
+        }
+    }
+    n.fields.iter().any(|(_, v)| says(v))
 }
 pub const ALSO_PLAYER: Atom = a!("continuous:player");
 
@@ -190,6 +212,16 @@ impl FaceDef {
                 _ => {}
             }
         }
+        let from = |zone: Atom| self.abilities.iter().any(|a| a.tag == k::triggered && a[k::zone].is(zone));
+        ix.types_change = ix.statics.get(k::continuous).is_some_and(|l| {
+            l.iter().any(|a| {
+                let e = a[k::effect].node();
+                e[k::addTypes].t() || e.has(k::setTypes) || e.has(k::loseTypes)
+            })
+        });
+        ix.stops_abilities = ix.all.iter().any(stops_abilities);
+        ix.yard_triggers = from(k::graveyard);
+        ix.command_triggers = from(k::command);
         // Colors and power or toughness its own abilities define (CR 604.3) hold in every zone.
         let defines = ix.statics.get(k::continuous).is_some_and(|l| {
             l.iter().any(|a| {
@@ -198,6 +230,7 @@ impl FaceDef {
             })
         });
         let c = self.printed_with(ix.changeling);
+        ix.printed = c.clone();
         if !defines {
             ix.away = Some(c.clone());
         }
@@ -208,7 +241,7 @@ impl FaceDef {
     }
     /// The characteristics printed on the face.
     pub fn printed(&self) -> Chars {
-        self.printed_with(self.index().changeling)
+        self.index().printed.clone()
     }
     fn printed_with(&self, changeling: bool) -> Chars {
         let n = |t: Option<Atom>| t.map_or(0, |t| js_number(t.s()));
@@ -253,49 +286,81 @@ impl CardDef {
 /// The cards of a game, by key. Shared, and replaced as a whole when one is added.
 #[derive(Clone, Default)]
 pub struct Cards {
-    by: Table<Atom, Arc<CardDef>>,
-    order: Vec<Atom>,
-    kinds: Set<Atom>,
+    /// By the number of its key: its place in the list, and one more. (Asked for all the time.)
+    at: Vec<u32>,
+    list: Vec<(Atom, Arc<CardDef>)>,
+    kinds: Marks,
     /// Of those, the player rules (`rule:…`) and what is triggered on (`when:…`), by their own words.
-    rules: Set<Atom>,
-    whens: Set<Atom>,
+    rules: Marks,
+    whens: Marks,
+}
+/// A set of words: a bit for each.
+#[derive(Clone, Default)]
+struct Marks(Vec<u64>);
+impl Marks {
+    #[inline]
+    fn has(&self, w: Atom) -> bool {
+        self.0.get(w.0 as usize / 64).is_some_and(|x| x >> (w.0 % 64) & 1 == 1)
+    }
+    fn add(&mut self, w: Atom) {
+        let i = w.0 as usize / 64;
+        if i >= self.0.len() {
+            self.0.resize(i + 1, 0);
+        }
+        self.0[i] |= 1 << (w.0 % 64);
+    }
 }
 impl Cards {
+    #[inline]
     pub fn get(&self, key: Atom) -> Option<&Arc<CardDef>> {
-        self.by.get(&key)
+        let i = *self.at.get(key.0 as usize)?;
+        Some(&self.list.get((i as usize).wrapping_sub(1))?.1)
     }
     pub fn add(&mut self, key: Atom, def: Arc<CardDef>) {
-        self.kinds.extend(def.kinds.iter().copied());
-        self.rules.extend(def.kinds.iter().filter_map(|w| w.s().strip_prefix("rule:")).map(Atom::new));
-        self.whens.extend(def.kinds.iter().filter_map(|w| w.s().strip_prefix("when:")).map(Atom::new));
-        if self.by.insert(key, def).is_none() {
-            self.order.push(key);
+        for w in &def.kinds {
+            self.kinds.add(*w);
+            if let Some(rule) = w.s().strip_prefix("rule:") {
+                self.rules.add(Atom::new(rule));
+            } else if let Some(on) = w.s().strip_prefix("when:") {
+                self.whens.add(Atom::new(on));
+            }
+        }
+        let i = key.0 as usize;
+        if i >= self.at.len() {
+            self.at.resize(i + 1, 0);
+        }
+        match self.at[i] {
+            0 => {
+                self.list.push((key, def));
+                self.at[i] = self.list.len() as u32;
+            }
+            n => self.list[n as usize - 1].1 = def,
         }
     }
     pub fn iter(&self) -> impl Iterator<Item = (Atom, &Arc<CardDef>)> {
-        self.order.iter().map(|x| (*x, &self.by[x]))
+        self.list.iter().map(|(key, c)| (*key, c))
     }
     /// Has any card of the game a player rule of this kind?
     pub fn has_rule(&self, rule: Atom) -> bool {
-        self.rules.contains(&rule)
+        self.rules.has(rule)
     }
     /// Has any card of the game an ability that triggers on this?
     pub fn has_trigger(&self, on: Atom) -> bool {
-        self.whens.contains(&on)
+        self.whens.has(on)
     }
     /// Has any card of the game an ability of this kind?
     pub fn has_kind(&self, kind: Atom) -> bool {
-        self.kinds.contains(&kind)
+        self.kinds.has(kind)
     }
 }
 impl PartialEq for Cards {
     fn eq(&self, o: &Cards) -> bool {
-        self.order.len() == o.order.len() && self.iter().all(|(key, c)| o.get(key).is_some_and(|x| Arc::ptr_eq(c, x) || c.raw == x.raw))
+        self.list.len() == o.list.len() && self.iter().all(|(key, c)| o.get(key).is_some_and(|x| Arc::ptr_eq(c, x) || c.raw == x.raw))
     }
 }
 impl std::fmt::Debug for Cards {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{} cards", self.order.len())
+        write!(f, "{} cards", self.list.len())
     }
 }
 impl Js for Cards {

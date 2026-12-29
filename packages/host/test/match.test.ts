@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { apply, fewestAttackers, legalActions, stateFromView, UNKNOWN_CARD, type Action, type PlayerId } from '@mtg/engine';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { apply, fewestAttackers, legalActions, setStrict, stateFromView, UNKNOWN_CARD, viewFor, type Action, type PlayerId } from '@mtg/engine';
 import { CARDS, give, makeCard } from '../../engine/test/helpers.js';
-import { Copies, decide, describeGame, diffView, dummyAnswer, LoopWatch, Match, patchView, plainAnswers, Table, type MatchOptions, type MatchSetup, type Question } from '../src/index.js';
+import { decide, describeGame, diffView, dummyAnswer, LoopWatch, Match, patchView, plainAnswers, Table, type MatchOptions, type MatchSetup, type Question } from '../src/index.js';
 
 const basalt = makeCard({ name: 'Basalt', type_line: 'Artifact', mana_cost: '{3}', oracle_text: "Basalt doesn't untap during your untap step.\n{T}: Add {C}{C}{C}.\n{3}: Untap Basalt." });
 const maker = makeCard({ name: 'Maker', type_line: 'Artifact', mana_cost: '{1}', oracle_text: '{0}: Create a 1/1 red Goblin creature token.\nSacrifice a creature: Each opponent loses 1 life.' });
@@ -76,14 +76,16 @@ describe('a match', () => {
     }
   });
 
-  it('shows every seat the same whether a view is made anew or of parts kept from the last', () => {
+  it('shows every seat the same whether a view is made anew or of the last and what has changed since', () => {
+    // (As programs run: a state that came of another shares with it what is as it was.)
+    setStrict(false);
+    onTestFinished(() => setStrict(true));
     // (Cards that ask something halfway through what they do, among others.)
     const asks = makeCard({ name: 'Asker', type_line: 'Creature — Elf', mana_cost: '{G}', power: '1', toughness: '1', oracle_text: 'When this creature enters, you may draw a card. If you do, discard a card.\nWhenever another creature you control enters, scry 1, then you gain 1 life.' });
     const game: MatchSetup = { ...setup(3), seats: setup(3).seats.map((s) => ({ ...s, deck: [...s.deck, ...Array.from({ length: 10 }, () => 'Asker')] })) };
     const m = new Match(game, { cards: { ...cards, Asker: asks } });
-    const copies = new Copies();
     const seats = [...m.state.order, null];
-    const last = seats.map((seat) => ({ seat, anew: m.view(seat), kept: m.view(seat, copies.at(0)), text: '', known: new Set<string>(), cards: {} as Record<string, never>, theirs: m.view(seat) }));
+    const last = seats.map((seat) => ({ seat, anew: viewFor(m.state, seat), kept: m.view(seat), text: '', known: new Set<string>(), cards: {} as Record<string, never>, theirs: viewFor(m.state, seat) }));
     let halfway = 0;
     for (let k = 0; k < 400 && !m.over; k++) {
       for (const l of last) l.text = JSON.stringify(l.kept);
@@ -92,7 +94,7 @@ describe('a match', () => {
       for (const l of last) {
         // What was seen before is as it was seen, and what is seen now is what a view made anew shows.
         expect(JSON.stringify(l.kept)).toBe(l.text);
-        const [a, b] = [m.view(l.seat), m.view(l.seat, copies.at(m.log.length))];
+        const [a, b] = [viewFor(m.state, l.seat), m.view(l.seat)];
         expect(b).toEqual(a);
         const patch = diffView(l.kept, b, l.known);
         expect(patch.set ?? {}).toEqual(diffView(l.anew, a, new Set()).set ?? {});

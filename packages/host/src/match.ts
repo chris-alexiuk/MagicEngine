@@ -9,7 +9,6 @@ import {
   type Action,
   type GameEvent,
   type GameState,
-  type Keep,
   type PlayerId,
   type PlayerView,
   type Seed,
@@ -72,6 +71,8 @@ export class Match {
   /** What setting the game up did (shuffles, opening hands). */
   readonly opening: GameEvent[];
   private now: GameState;
+  /** The latest view of each seat: the next is made of what has changed since. */
+  private readonly views = new Map<PlayerId | null, { view: PlayerView; of: GameState }>();
   private listed: { at: number; seat: PlayerId; actions: Action[] } | null = null;
   private turnStart = { turn: 0, at: 0 };
   private calledOff: MatchResult | null = null;
@@ -128,8 +129,11 @@ export class Match {
     return this.listed.actions;
   }
 
-  view(seat: PlayerId | null, keep?: Keep): PlayerView {
-    return viewFor(this.now, seat, keep);
+  /** What a seat sees. Not to be changed: it shares with the seat's views before and after it whatever is the same in them. */
+  view(seat: PlayerId | null): PlayerView {
+    let v = this.views.get(seat);
+    if (v?.of !== this.now) this.views.set(seat, (v = { view: viewFor(this.now, seat, v), of: this.now }));
+    return v.view;
   }
 
   /** An action as a seat saw it, with the events it saw. Asked right after the action was taken. */

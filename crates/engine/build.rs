@@ -231,7 +231,7 @@ fn items(text: &str) -> Vec<Item> {
     out
 }
 fn skipped(ty: &str) -> bool {
-    ["Option<", "OptVec<", "OptMap<", "OptDense<"].iter().any(|p| ty.starts_with(p)) || ty == "Flag"
+    ["Option<", "OptVec<", "OptLong<", "OptMap<", "OptDense<"].iter().any(|p| ty.starts_with(p)) || ty == "Flag"
 }
 fn konst(w: &str) -> String {
     format!("k::{}", ident(w).unwrap())
@@ -287,6 +287,22 @@ fn main() {
                             let mut one = String::new();
                             write_fields(&mut one, std::slice::from_ref(f), "self.", "            ");
                             let _ = writeln!(js, "        if !but.contains(&\"{}\") {{\n{one}        }}", camel(&f.name));
+                        }
+                        let _ = writeln!(
+                            js,
+                            "    }}\n    /// The names of its fields, in the order they are written.\n    pub(crate) const FIELDS: &[&str] = &[{}];",
+                            fields.iter().map(|f| format!("\"{}\"", camel(&f.name))).collect::<Vec<_>>().join(", ")
+                        );
+                        let _ = writeln!(
+                            js,
+                            "    /// What is another than it was, but for its cards, its objects and `but`; `gone`: what it no longer has.\n    pub(crate) fn write_changes(&self, was: &GameState, but: &[&str], w: &mut Writer, gone: &mut Vec<&'static str>) {{"
+                        );
+                        for f in fields.iter().filter(|f| f.name != "cards" && f.name != "objects") {
+                            let mut one = String::new();
+                            write_fields(&mut one, std::slice::from_ref(f), "self.", "            ");
+                            let name = camel(&f.name);
+                            let left = if skipped(&f.ty) { format!("            if Js::absent(&self.{}) {{ gone.push(\"{name}\"); }}\n", f.name) } else { String::new() };
+                            let _ = writeln!(js, "        if self.{0} != was.{0} && !but.contains(&\"{name}\") {{\n{one}{left}        }}", f.name);
                         }
                         let _ = writeln!(
                             js,

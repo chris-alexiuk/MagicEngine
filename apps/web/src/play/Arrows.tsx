@@ -19,6 +19,8 @@ export function Arrows({ root, arrows, version }: { root: React.RefObject<HTMLEl
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
+    // (Measuring makes the browser lay the page out there and then: not with nothing to draw.)
+    if (!arrows.length) return setPaths((had) => (had.length ? [] : had));
     let frame = 0;
     const measure = () => {
       const box = el.getBoundingClientRect();

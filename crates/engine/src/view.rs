@@ -51,7 +51,7 @@ fn by_id(l: &mut [Oid]) {
         a.len().cmp(&b.len()).then(a.cmp(&b))
     });
 }
-/// The objects this player sees.
+/// The objects this player sees. (Some may be there twice, or be gone.)
 fn visible(g: &Game, eyes: Eyes, hand: &mut Vec<(Pid, HandSeen)>, tops: &mut Vec<(Pid, Vec<Oid>)>) -> Vec<Oid> {
     let mut seen: Vec<Oid> = Vec::new();
     for p in &g.order {
@@ -102,10 +102,7 @@ fn visible(g: &Game, eyes: Eyes, hand: &mut Vec<(Pid, HandSeen)>, tops: &mut Vec
         Some(PendingChoice::Search(p)) if eyes.has(p.player) => seen.extend(zone_list(g, k::library, p.player)),
         _ => {}
     }
-    let mut out: Vec<Oid> = Vec::with_capacity(seen.len());
-    let mut had: Set<Oid> = d();
-    out.extend(seen.into_iter().filter(|id| g.get(*id).is_some() && had.insert(*id)));
-    out
+    seen
 }
 /// CR 708.5: others see only a face-down card.
 fn is_hidden(o: &GameObject, eyes: Eyes) -> bool {
@@ -122,7 +119,7 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
     let mut objects = Objects::default();
     objects.reserve(g.next_id as usize + ROOM);
     for id in seen {
-        let o = g.s.objects.get(id).unwrap();
+        let Some(o) = g.s.objects.get(id).filter(|_| !objects.has(id)) else { continue };
         let shown = if is_hidden(o, eyes) {
             Arc::new(GameObject { card: face_down_key(o), face: 0, copy_of: None, text_box: None, cast: None, commander: false, ..(**o).clone() })
         } else {
@@ -145,12 +142,11 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
         }),
     };
     // Which cards a player drew this turn is theirs to know.
-    let own_draws = |log: &TurnLog| {
+    let own_draws = |log: &Shared<TurnLog>| {
         let mut log = log.clone();
-        let theirs: Vec<Pid> = log.drawn_ids.keys().filter(|p| !eyes.has(*p)).collect();
-        theirs.into_iter().for_each(|p| {
-            log.drawn_ids.remove(p);
-        });
+        if log.drawn_ids.keys().any(|p| !eyes.has(p)) {
+            log.drawn_ids.0.retain(|(p, _)| eyes.has(*p));
+        }
         log
     };
     // (What the effect being carried out has worked out so far, the cards it looks at, is the engine's own.)
@@ -213,6 +209,12 @@ impl PlayerView {
             }
             w.close();
         }
+        self.write_zones(w);
+        self.write_tops(w);
+        self.write_pending(w);
+        w.close();
+    }
+    fn write_zones(&self, w: &mut Writer) {
         w.key("zones");
         w.open();
         w.key("library");
@@ -240,6 +242,8 @@ impl PlayerView {
             l.write(w);
         }
         w.close();
+    }
+    fn write_tops(&self, w: &mut Writer) {
         if !self.tops.is_empty() {
             w.key("tops");
             w.open();
@@ -249,6 +253,8 @@ impl PlayerView {
             }
             w.close();
         }
+    }
+    fn write_pending(&self, w: &mut Writer) {
         w.key("pending");
         match &self.pending {
             PendingSeen::Nothing => None::<i32>.write(w),
@@ -264,6 +270,28 @@ impl PlayerView {
                 w.close();
             }
         }
+    }
+    /// As JSON: what is another than in an earlier view of the same player's.
+    pub fn write_changes(&self, was: &PlayerView, w: &mut Writer) {
+        let mut gone = Vec::new();
+        w.open();
+        w.key("set");
+        w.open();
+        self.s.write_changes(&was.s, &["zones", "pending"], w, &mut gone);
+        if self.library != was.library || self.hand != was.hand || self.s.zones != was.s.zones {
+            self.write_zones(w);
+        }
+        if self.tops != was.tops {
+            self.write_tops(w);
+            if self.tops.is_empty() {
+                gone.push("tops");
+            }
+        }
+        if self.pending != was.pending {
+            self.write_pending(w);
+        }
+        w.close();
+        crate::api::write_differences(gone, &self.s.objects, &was.s.objects, w);
         w.close();
     }
     pub fn json(&self) -> String {
@@ -347,13 +375,14 @@ static UNKNOWN: LazyLock<Arc<CardDef>> = LazyLock::new(|| {
 pub fn unknown_card() -> &'static Arc<CardDef> {
     &UNKNOWN
 }
-/// Numbers kept for the cards a player can't see: so many for a hand, so many for a library.
-const HAND_ROOM: usize = 100;
-const SEAT_ROOM: usize = 500;
+/// Numbers kept for the cards a player can't see: so many for a hand, so many for a library. (Whole blocks of them.)
+const HAND_ROOM: usize = 4 * BLOCK;
+const SEAT_ROOM: usize = 16 * BLOCK;
 const ROOM: usize = 1024 + 4 * SEAT_ROOM;
-type Unseen = Table<(i32, Pid, Atom), Vec<Arc<GameObject>>>;
+type Unseen = Table<(u32, Pid, Atom, usize), Arc<Block<Arc<GameObject>>>>;
 thread_local! {
-    /// They are the same in every view (nothing is known of them but whose they are and where): made once.
+    /// They are the same in every view (nothing is known of them but whose they are and where): made once, by the first
+    /// number of their block and how many are in it.
     static UNSEEN: std::cell::RefCell<Unseen> = std::cell::RefCell::new(d());
 }
 /// The view as a game again, each card the viewer can't see an unknown one: to ask the engine what it is asked of a whole
@@ -373,21 +402,16 @@ pub fn state_from_view(v: PlayerView) -> GameState {
     let mut unseen = |seat: usize, owner: Pid, zone: Atom, n: usize| -> Vec<Oid> {
         let (first, room) = if zone == k::hand { (0, HAND_ROOM) } else { (HAND_ROOM, SEAT_ROOM - HAND_ROOM) };
         let make = |id: Oid| Arc::new(GameObject { id, card: UNKNOWN_CARD, owner, controller: owner, zone, ..d() });
-        let mut ids: Vec<Oid> = Vec::with_capacity(n);
+        let start = base as usize + seat * SEAT_ROOM + first;
+        let mut ids: Vec<Oid> = (start..start + n.min(room)).map(|i| Oid(i as u32)).collect();
         UNSEEN.with_borrow_mut(|known| {
-            if known.len() > 100 {
+            if known.len() > 4000 {
                 known.clear();
             }
-            let l = known.entry((base, owner, zone)).or_default();
-            if l.first().is_some_and(|o| o.id.0 as usize != base as usize + seat * SEAT_ROOM + first) {
-                l.clear();
-            }
-            for i in l.len()..n.min(room) {
-                l.push(make(Oid((base as usize + seat * SEAT_ROOM + first + i) as u32)));
-            }
-            for o in &l[..n.min(room)] {
-                ids.push(o.id);
-                s.objects.set(o.id, o.clone());
+            for from in (start..start + ids.len()).step_by(BLOCK) {
+                let here = (start + ids.len() - from).min(BLOCK);
+                let b = known.entry((from as u32, owner, zone, here)).or_insert_with(|| Arc::new(std::array::from_fn(|i| (i < here).then(|| make(Oid((from + i) as u32))))));
+                s.objects.set_block(from, b.clone());
             }
         });
         while ids.len() < n {

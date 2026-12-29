@@ -56,7 +56,7 @@ pub fn settle(g: &mut Game, ev: &mut Events, mut unchanged: bool) -> R {
             continue;
         }
         let player = if g.p(player).lost { next_player(g, player) } else { player };
-        g.priority = Some(player);
+        g.set_priority(player);
         if passed < 5000 && passes_unasked(g, player) {
             passed += 1;
             guard = 0;
@@ -114,7 +114,7 @@ fn return_exiled_until(g: &mut Game, ev: &mut Events) -> R<bool> {
 /// CR 117.3d, 117.4, 500.2. True if priority only went to the next player.
 pub fn pass_priority(g: &mut Game, player: Pid, ev: &mut Events) -> R<bool> {
     ev.push(EvPassed { player });
-    g.passed.note(player);
+    g.note_passed(player);
     if live_players(g).iter().all(|p| g.passed.contains(p)) {
         g.passed.clear();
         g.priority = None;
@@ -126,7 +126,7 @@ pub fn pass_priority(g: &mut Game, player: Pid, ev: &mut Events) -> R<bool> {
         return Ok(false);
     }
     let next = next_player(g, player);
-    g.priority = Some(next);
+    g.set_priority(next);
     Ok(true)
 }
 
