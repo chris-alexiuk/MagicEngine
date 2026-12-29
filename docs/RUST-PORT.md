@@ -39,6 +39,7 @@ Measured on 28 December 2026, old and new turn about on one core of one machine:
 | The app: a computer opponent's move carried out | 3.3 ms | 0.6 ms |
 | The server: an action, and telling four screens of it | 6.6 ms | 1.5 ms |
 | An outside agent: everything around a question | 11.4 ms | 3.7 ms |
+| Positions a second in the search for lines (three decks) | 13,200 to 17,700 | 18,700 to 30,200 |
 | Every card of the pool played once, on two cores | 27 s | 20 s |
 
 "Before" had been made slower by a mistake: from `5e27bb6` on, the plainest answer to a choice was worked out at every choice, whether it was needed or not. Four `computer` seats took 191 ms before that commit.
