@@ -417,7 +417,7 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
                 stopped |= r.is_err();
                 r
             };
-            let choice = fill_in(g, Action::Cast(ActCast { player: me, object: p.object, ..d() }), &mut Asker { first, ask: &mut inner });
+            let choice = fill_in(g, Action::Cast(ActCast { player: me, object: p.object, face: p.face, ..d() }), &mut Asker { first, ask: &mut inner });
             match choice {
                 Ok(Action::Cast(c)) => AnsCastFree { cast: true, targets: c.targets, modes: c.modes, costs: c.costs }.into(),
                 Err(e) if stopped => return Err(e),

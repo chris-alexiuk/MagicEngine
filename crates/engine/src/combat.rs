@@ -54,7 +54,9 @@ fn can_attack(g: &Game, o: &GameObject) -> bool {
 pub fn attack_targets(g: &Game) -> Vec<AttackTarget> {
     let defenders = defending_players(g);
     let walkers = g.board().filter(|o| defenders.contains(&o.controller) && has_type(g, o, k::Planeswalker)).map(|o| AttackTarget::Planeswalker { object: o.id });
-    defenders.iter().map(|p| AttackTarget::Player { player: *p }).chain(walkers).collect()
+    // CR 310.9b: whoever controls it.
+    let battles = g.board().filter(|o| o.protector.is_some_and(|p| defenders.contains(&p)) && has_type(g, o, k::Battle)).map(|o| AttackTarget::Battle { object: o.id });
+    defenders.iter().map(|p| AttackTarget::Player { player: *p }).chain(walkers).chain(battles).collect()
 }
 /// CR 508.1: ask for attackers, if there can be any.
 pub fn prompt_attackers(g: &mut Game) -> bool {
@@ -136,6 +138,7 @@ fn at_controller(g: &Game, target: AttackTarget, player: Pid, walkers: bool) -> 
     match target {
         AttackTarget::Player { player: p } => p == player,
         AttackTarget::Planeswalker { object } => walkers && g.get(object).is_some_and(|w| w.controller == player),
+        AttackTarget::Battle { .. } => false,
     }
 }
 fn other_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<String> {
@@ -161,6 +164,7 @@ fn other_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<S
         let there = match target {
             AttackTarget::Player { player } => player == p,
             AttackTarget::Planeswalker { object } => g.get(object).is_some_and(|w| w.controller == p && has_type(g, w, k::Planeswalker)),
+            AttackTarget::Battle { .. } => false,
         };
         if there {
             return Some(format!("{} can’t attack {} or their planeswalkers.", name(), player_name(g, p)));
@@ -279,8 +283,7 @@ fn free_attacks(g: &Game, o: &GameObject, attacks: &[AttackDecl]) -> Vec<AttackT
     let open = |t: &AttackTarget| match t {
         AttackTarget::Player { player } => limits.attack_player.iter().find(|x| x.0 == *player).is_none_or(|x| at_player(attacks, *player) < x.1),
         AttackTarget::Planeswalker { object } => limits.attack_walker.iter().find(|x| x.0 == *object).is_none_or(|x| at_walker(attacks, *object) < x.1),
-        #[allow(unreachable_patterns)]
-        _ => true,
+        AttackTarget::Battle { .. } => true,
     };
     let mut out = attack_targets(g);
     out.retain(|t| open(t) && attack_restriction(g, o, *t).is_none() && attack_tax(g, &[AttackDecl { attacker: o.id, target: *t }]).is_empty());
@@ -768,8 +771,10 @@ fn lethal_for(g: &Game, blocker: &GameObject, source: &GameObject) -> i32 {
 fn target_recipient(g: &Game, target: AttackTarget) -> Option<DamageRecipient> {
     match target {
         AttackTarget::Player { player } => live_players(g).contains(&player).then_some(DamageRecipient::Player { player }),
-        AttackTarget::Planeswalker { object } => {
-            g.get(object).filter(|w| w.zone == k::battlefield && has_type(g, w, k::Planeswalker)).map(|_| DamageRecipient::Permanent { object })
+        AttackTarget::Planeswalker { object } | AttackTarget::Battle { object } => {
+            // CR 506.4c.
+            let attacked = |o: &&GameObject| o.zone == k::battlefield && spared(g, object).is_none() && (has_type(g, o, k::Planeswalker) || has_type(g, o, k::Battle));
+            g.get(object).filter(attacked).map(|_| DamageRecipient::Permanent { object })
         }
     }
 }

@@ -231,6 +231,10 @@ export interface GameObject {
   suspended?: true;
   /** CR 708: face down, and how it got that way (its own card is still there to turn face up). */
   faceDown?: 'morph' | 'disguise' | 'manifest' | 'cloak';
+  /** CR 310.9: the player who protects this battle. */
+  protector?: PlayerId;
+  /** CR 708.5: players who looked at it though it is face down. */
+  shownTo?: PlayerId[];
   /** When it came under its controller's control (a clock value; CR 702.30a echo). */
   arrived?: number;
   /** CR 123: the name stickers on it, in the order they were put there. They stay as it moves to a public zone (CR 123.5). */
@@ -353,7 +357,7 @@ export interface ObjectRef {
 }
 
 /** CR 506.3: only a player, a planeswalker, or a battle can be attacked. Battles arrive later. */
-export type AttackTarget = { kind: 'player'; player: PlayerId } | { kind: 'planeswalker'; object: ObjectId };
+export type AttackTarget = { kind: 'player'; player: PlayerId } | { kind: 'planeswalker'; object: ObjectId } | { kind: 'battle'; object: ObjectId };
 
 export type DamageRecipient = { kind: 'player'; player: PlayerId } | { kind: 'permanent'; object: ObjectId };
 
@@ -380,6 +384,8 @@ export interface CombatState {
   attackersDeclared: boolean;
   /** CR 508.5: attackers since removed from combat, and what each was attacking. */
   removed?: Record<ObjectId, { zcc: number; target: AttackTarget }>;
+  /** CR 506.4c: planeswalkers and battles removed from combat while they were attacked, and who defended them. */
+  spared?: { object: ObjectId; defender?: PlayerId }[];
   /** Kytheon: the creatures declared as attackers this combat (CR 508.1). */
   declared?: { id: ObjectId; zcc: number }[];
   /** Pack tactics: the attackers' total power as they were declared. */
@@ -636,6 +642,9 @@ export interface PreventionFollowUp {
 
 /** A triggered ability waiting to be put on the stack (CR 603.3). */
 export interface PendingTrigger {
+  /** What entered, or attacked, and had it trigger: kept only where a card of the game asks. */
+  cause?: ObjectId;
+  causeAttacked?: true;
   id: string;
   controller: PlayerId;
   source: ObjectRef;
@@ -816,7 +825,7 @@ export type PendingChoice =
    */
   | { kind: 'choose_option'; player: PlayerId; options: string[]; text: string; sourceName: string; resume?: { action: Action; keys: string[]; answers: string[]; pending?: PendingChoice } }
   /** CR 608.2g: cast this card now without paying its mana cost? (cascade, discover, rebound, "you may cast it …") */
-  | { kind: 'cast_free'; player: PlayerId; object: ObjectId; sourceName: string; text: string }
+  | { kind: 'cast_free'; player: PlayerId; object: ObjectId; /** Cast transformed (CR 712.11a): its back face. */ face?: number; sourceName: string; text: string }
   /** CR 707.10c: the copy's controller may choose new targets for it (or keep the current ones). */
   /** `object`: the copy — a spell's object, or the stack id of a copied ability (`ability` set). */
   /** mustChange: "change the target" — to another legal one, if there is one (CR 115.7a). */
@@ -1084,7 +1093,7 @@ export type GameEvent =
    * Something the rules have a word for (CR 701, 702: "evolves", "becomes crewed", "pays life"), done by a player or a permanent, that
    * nothing else is recorded about. `other`: what it was done to; `n`: how much.
    */
-  | { type: 'did'; what: Did; player: PlayerId; object?: ObjectId; other?: ObjectId; n?: number; /** Whose spell or ability did it to them. */ by?: PlayerId }
+  | { type: 'did'; what: Did; player: PlayerId; object?: ObjectId; other?: ObjectId; n?: number; /** Whose spell or ability did it to them. */ by?: PlayerId; /** Which ability, on the stack. */ entry?: string }
   /** CR 701.30: a player clashed (and whether they won). */
   | { type: 'clashed'; player: PlayerId; won: boolean }
   | { type: 'goaded'; object: ObjectId; by: PlayerId }
@@ -1171,7 +1180,7 @@ export type GameEvent =
   | { type: 'manual'; player: PlayerId; op: ManualOp }
   | { type: 'attacks_declared'; attacks: { attacker: ObjectId; target: AttackTarget }[] }
   | { type: 'blocks_declared'; player: PlayerId; blocks: { blocker: ObjectId; attacker: ObjectId }[] }
-  | { type: 'damage'; source: ObjectId; /** CR 400.7: the object it was as it dealt the damage. */ sourceZcc?: number; to: DamageRecipient; amount: number; combat: boolean; /** The source was a spell. */ spell?: true; /** CR 120.10: how much of it was excess damage (told only in a game with something that asks). */ excess?: number }
+  | { type: 'damage'; source: ObjectId; /** CR 400.7: the object it was as it dealt the damage. */ sourceZcc?: number; to: DamageRecipient; /** … and the one that was dealt it. */ toZcc?: number; amount: number; combat: boolean; /** The source was a spell. */ spell?: true; /** CR 120.10: how much of it was excess damage (told only in a game with something that asks). */ excess?: number }
   | { type: 'player_lost'; player: PlayerId; reason: string }
   | { type: 'game_over'; winner: PlayerId | null };
 

@@ -2,6 +2,7 @@ import type { AmountExpr, ConditionNode, EffectNode, ObjectFilter, Ref } from '@
 import type { Binder } from './binder.js';
 import { parseCount, parseForEach } from './amounts.js';
 import { parseCondition } from './conditions.js';
+import { createdTokens } from './effects.js';
 import { parseFilter, parseObjectRef, parsePlayerRef } from './nouns.js';
 import { COLOR_WORDS, parseAmount } from './words.js';
 import { cap, cards, CREATED, effectsOf, manaValue, MOVED, move, YOU, type Reader } from './whole.js';
@@ -90,7 +91,7 @@ export const ODD: Reader[] = [
     (m) => [{ type: 'extra_combat', ...(m[1] === 'combat' ? {} : { phase: m[1] }) }],
   ],
   // Paradox Haze: "that player gets an additional upkeep step after this step."
-  [/^That player gets an additional upkeep step after this step\.$/, () => [{ type: 'extra_combat', phase: 'upkeep' }]],
+  [/^(?:That player gets|You get) an additional upkeep step after this step\.$/, () => [{ type: 'extra_combat', phase: 'upkeep' }]],
   // Master of Ceremonies: "each opponent chooses money, friends, or secrets. For each player who chose money, you and that player each
   // create a Treasure token. …"; Prisoner's Dilemma: "Each opponent secretly chooses silence or snitch, then the choices are revealed."
   [
@@ -406,6 +407,8 @@ export const ODD: Reader[] = [
       const amount = /^an?$/.test(m[2]!) ? 1 : m[2] === 'X' ? 'X' : num(m[2]!);
       const like = m[4] ? effectsOf(`Create a token that's a copy of ~${m[4]}.`, b) : [];
       if (amount === null || !like || (m[4] && (like.length !== 1 || like[0]!.type !== 'create_token'))) return null;
+      createdTokens(b);
+      b.named['them'] = CREATED;
       return [{ type: 'create_token', amount, copyOf: from, copyEach: true, who: YOU, ...(m[3] ? { tapped: true, attacking: true } : {}), ...(like[0]?.except ? { except: like[0].except } : {}) }];
     },
   ],

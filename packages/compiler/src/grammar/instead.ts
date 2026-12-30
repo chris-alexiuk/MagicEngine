@@ -91,10 +91,13 @@ export function twoWays(text: string): TwoWays | null {
     /^(.+) instead if (.+)$/.exec(s)?.map((x, i, l) => (i === 1 ? l[2]! : i === 2 ? l[1]! : x)) ?? /^(.+ instead of .+) if (.+)$/.exec(s)?.map((x, i, l) => (i === 1 ? l[2]! : i === 2 ? l[1]! : x));
   if (!m) return null;
   const [, cond, words] = m as [string, string, string];
-  const does = words.replace(/^([A-Z])(?=[a-z])/, (c) => c.toLowerCase());
   const [before, base, after] = [all.slice(0, k - 1), all[k - 1]!, all.slice(k + 1)];
+  // Lukka: "You may discard a card. If you do, draw a card. If …, draw two cards instead." — those as well only if you do.
+  const onlyIf = /^(?:If|When) you do, /.exec(base)?.[0].toLowerCase() ?? '';
+  const does = words.replace(/^([A-Z])(?=[a-z])/, (c) => c.toLowerCase());
   const upTo = all.slice(0, k).join(' ');
   const whole = (x: string): string => [x, ...after].join(' ');
+  const under = (x: string): string => (x.toLowerCase().startsWith(onlyIf) ? x : onlyIf + x);
   const same = forMore(does, upTo) ?? elsewhere(does, upTo);
   if (same) return { cond, upTo, joined, plain: whole(upTo), changed: [whole(same)] };
   if (/ instead of /.test(words)) return null;
@@ -107,7 +110,7 @@ export function twoWays(text: string): TwoWays | null {
     upTo,
     joined,
     plain: joined ? upTo : whole(upTo),
-    changed: twice ? [] : inFull(does, joined ? upTo : base).map((x) => whole([...first, `${cap(x)}.`].join(' '))),
+    changed: twice ? [] : inFull(does, joined ? upTo : base).map((x) => whole([...first, `${cap(under(x))}.`].join(' '))),
     ...(twice ? { twice } : {}),
   };
 }
@@ -142,8 +145,23 @@ export function either(cond: ConditionNode, yes: EffectNode[], no: EffectNode[],
   let j = 0;
   while (j < yes.length - i && j < no.length - i && same(yes[yes.length - 1 - j], no[no.length - 1 - j])) j++;
   const [then, otherwise] = [yes.slice(i, yes.length - j), no.slice(i, no.length - j)];
+  // "If you do, draw a card": what differs is under that, and the condition is looked at by then.
+  const [a, b] = [then[0], otherwise[0]] as (EffectNode & { then?: EffectNode[] })[];
+  if (then.length === 1 && otherwise.length === 1 && a!.type === 'may_do' && Array.isArray(a!.then) && Array.isArray(b?.then) && same({ ...a, then: 0 }, { ...b, then: 0 }))
+    return [...yes.slice(0, i), { ...a!, then: either(cond, a!.then, b.then, 0) } as EffectNode, ...yes.slice(yes.length - j)];
   return [...yes.slice(0, i), { type: 'if', cond, effects: then, ...(otherwise.length ? { else: otherwise } : {}) } as EffectNode, ...yes.slice(yes.length - j)];
 }
+
+/** What does the things "this way" is said of. */
+const DOES: Record<string, RegExp> = { discarded: /"type":"discard/, sacrificed: /"type":"sacrifice/, milled: /"type":"mill"/, destroyed: /"type":"destroy"/, exiled: /"type":"exile|"to":"exile"/ };
+/** "If a creature card was discarded this way" can't be asked before the discard. */
+const tooSoon = (effects: EffectNode[]): boolean =>
+  effects.some((e, i) => {
+    if (e.type !== 'if') return false;
+    const [asked, does] = [JSON.stringify(e.cond), JSON.stringify([e.effects, e.else ?? []])];
+    const how = Object.keys(DOES).find((h) => asked.includes(`${h}_this_way`) || (asked.includes('this_way') && asked.includes(`"how":"${h}"`)));
+    return Boolean(how && DOES[how]!.test(does) && !DOES[how]!.test(JSON.stringify(effects.slice(0, i))));
+  });
 
 const COUNTED: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5 };
 export const INSTEAD: Reader[] = [
@@ -207,8 +225,10 @@ export const INSTEAD: Reader[] = [
         const yes = effectsOf(text, d);
         // (The targets are chosen before anyone knows: the same ones, or none.)
         if (!yes || same(yes, no) || (d.targets.length > b.targets.length && plainly(d.targets) !== plainly(c.targets))) continue;
+        const read = either(cond, yes, no, done?.length);
+        if (tooSoon(read)) continue;
         b.adopt(c);
-        return either(cond, yes, no, done?.length);
+        return read;
       }
       return null;
     },

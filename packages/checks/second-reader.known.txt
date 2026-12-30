@@ -632,6 +632,7 @@ Revered Unicorn [it blocks] none: gain
 Revered Unicorn [it is destroyed] none: gain
 Revered Unicorn [it is exiled] none: gain
 Revered Unicorn [it is returned] none: gain
+Reverent Silence [cast] dies: says 5, was 3
 Reverse Damage [cast] none: gain
 Rhystic Shield [cast] tap: says 0, was 2
 Ribtruss Roaster [a round of turns] none: tokens

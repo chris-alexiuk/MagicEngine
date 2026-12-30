@@ -105,12 +105,17 @@ fn visible(g: &Game, eyes: Eyes, hand: &mut Vec<(Pid, HandSeen)>, tops: &mut Vec
     seen
 }
 /// CR 708.5: others see only a face-down card.
-fn is_hidden(o: &GameObject, eyes: Eyes) -> bool {
+fn is_hidden(g: &Game, o: &GameObject, eyes: Eyes) -> bool {
     if o.zone == k::exile && o.hidden_for.is_some_and(|p| !eyes.has(p)) {
         return true;
     }
     let down = (o.face_down.is_some() && matches!(o.zone, k::battlefield | k::stack)) || (o.foretold.is_some() && o.zone == k::exile);
-    down && !eyes.has(if o.zone == k::exile { o.owner } else { o.controller })
+    if !down || eyes.has(if o.zone == k::exile { o.owner } else { o.controller }) {
+        return false;
+    }
+    // "You may look at face-down creatures you don't control any time."
+    let may = |p: &Pid| eyes.has(*p) && (o.shown_to.contains(p) || may_look_face_down(g, *p, o));
+    !g.order.iter().any(may)
 }
 pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
     let eyes = Eyes::of(g, viewer);
@@ -120,7 +125,7 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
     objects.reserve(g.next_id as usize + ROOM);
     for id in seen {
         let Some(o) = g.s.objects.get(id).filter(|_| !objects.has(id)) else { continue };
-        let shown = if is_hidden(o, eyes) {
+        let shown = if is_hidden(g, o, eyes) {
             Arc::new(GameObject { card: face_down_key(o), face: 0, copy_of: None, text_box: None, cast: None, commander: false, ..(**o).clone() })
         } else {
             o.clone()

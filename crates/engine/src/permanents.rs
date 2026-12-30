@@ -108,22 +108,46 @@ fn is_destroyed(g: &mut Game, id: Oid, ev: &mut Events, no_regen: bool) -> R<boo
 pub fn destroy(g: &mut Game, id: Oid, ev: &mut Events, no_regen: bool) -> R<bool> {
     let gone = is_destroyed(g, id, ev, no_regen)?;
     if gone {
+        let owner = g.o(id).controller;
         move_object(g, id, k::graveyard, ev, d())?;
+        say_destroyed(g, &[(id, owner)], ev);
     }
     Ok(gone)
+}
+/// Which permanents were destroyed, and whose spell or ability did it, if one did.
+fn say_destroyed(g: &Game, those: &[(Oid, Pid)], ev: &mut Events) {
+    let by = g.resolving.as_ref().map(|r| r.entry.controller);
+    for (id, player) in those {
+        say_did(g, EvDid { what: k::destroyed, player: *player, object: Some(*id), by, ..d() }, ev);
+    }
 }
 /// CR 608.2c, 704.3: together, and with them those that go for another reason (CR 704.5f).
 pub fn destroy_together(g: &mut Game, objects: &[Oid], ev: &mut Events, no_regen: bool, alongside: &[Oid]) -> R {
     let mut dying = alongside.to_vec();
+    let mut destroyed = vec![];
     for id in objects {
         if is_destroyed(g, *id, ev, no_regen)? {
             dying.push(*id);
+            destroyed.push((*id, g.o(*id).controller));
         }
     }
-    move_together(g, dying.into_iter().map(|id| PlannedMove::new(id, k::graveyard)).collect(), ev)
+    move_together(g, dying.into_iter().map(|id| PlannedMove::new(id, k::graveyard)).collect(), ev)?;
+    say_destroyed(g, &destroyed, ev);
+    Ok(())
+}
+/// CR 506.4c: whatever attacks it goes on attacking, but not it.
+pub fn no_longer_attacked(g: &mut Game, id: Oid) {
+    let at = |t: &AttackTarget| matches!(t, AttackTarget::Planeswalker { object } | AttackTarget::Battle { object } if *object == id);
+    let Some(target) = g.combat.as_ref().and_then(|c| c.attackers.values().map(|a| a.target).find(at)) else { return };
+    let defender = defender_of(g, target);
+    let c = g.combat.as_mut().unwrap();
+    if !c.spared.iter().any(|x| x.object == id) {
+        c.spared.note(NoLongerAttacked { object: id, defender });
+    }
 }
 /// CR 506.4.
 pub fn remove_from_combat(g: &mut Game, id: Oid) {
+    no_longer_attacked(g, id);
     let Some(c) = g.combat.as_mut() else { return };
     if let Some(a) = c.attackers.remove(id) {
         c.removed.set(id, CombatRemoved { zcc: a.zcc, target: a.target });
@@ -290,7 +314,8 @@ impl TokenLot {
     }
     fn fits(&self, f: Option<&Node>) -> bool {
         let any = |key: Atom, have: Atom| f.is_none_or(|f| !f.has(key) || f[key].atoms().any(|t| self.face[have].lists(t)));
-        self.n > 0 && any(k::types, k::types) && any(k::subtypes, k::subtypes)
+        let every = f.is_none_or(|f| f[k::allSubtypes].atoms().all(|t| self.face[k::subtypes].lists(t)));
+        self.n > 0 && every && any(k::types, k::types) && any(k::subtypes, k::subtypes)
     }
     fn trinket(&self) -> bool {
         self.n > 0 && self.copy.is_none() && self.face[k::subtypes].atoms().any(|t| matches!(t, k::Clue | k::Food | k::Treasure))

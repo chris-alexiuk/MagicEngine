@@ -68,6 +68,17 @@ export interface ParseResult {
   extraSubtypes?: string[];
 }
 
+/** CR 310.12b: every Siege has it. */
+const SIEGE: AbilityNode = {
+  kind: 'triggered',
+  text: 'When the last defense counter is removed from this permanent, exile it, then you may cast it transformed without paying its mana cost.',
+  trigger: { type: 'last_counter_removed', counter: 'defense' },
+  effects: [
+    { type: 'move', what: { ref: 'self' }, to: 'exile' },
+    { type: 'cast_free', what: { ref: 'moved_onto' }, transformed: true },
+  ],
+} as AbilityNode;
+
 export class ParserRegistry {
   readonly keywords: KeywordRegistry;
   private readonly rules: GrammarRule[] = [];
@@ -93,6 +104,7 @@ export class ParserRegistry {
       parseAbilities: (t, name, typeLine) => this.parse(t, { cardName: name, faceName: name, typeLine }),
     };
     const result: ParseResult = { keywords: [], abilities: [], unparsed: [], manualKeywords: [] };
+    if (/\bBattle — (?:\w+ )*Siege\b/.test(ctx.typeLine)) result.abilities.push(structuredClone(SIEGE));
     // CR 702.148a: cleave — the text with its square-bracketed words, and (cast for the cleave cost) without them.
     const cleaved = /^Cleave (?:\{[^}]+\})+/m.test(text) && /\[[^\]]+\]/.test(text) ? text.replace(/ ?\[[^\]]+\]/g, '') : undefined;
     if (cleaved !== undefined) text = text.replace(/\[([^\]]+)\]/g, '$1');
@@ -1057,7 +1069,7 @@ export class ParserRegistry {
     else {
       const who = m[1]!.replace(/^All /, '');
       const pf = parseFilter(who.replace(/^[A-Z]/, (c) => c.toLowerCase()), new Binder(grammar)) ?? parseFilter(who, new Binder(grammar));
-      const PRINTED = new Set(['types', 'subtypes', 'supertypes', 'allTypes', 'notTypes', 'notSubtypes', 'controller', 'owner', 'commander', 'token', 'other']);
+      const PRINTED = new Set(['types', 'subtypes', 'allSubtypes', 'supertypes', 'allTypes', 'notTypes', 'notSubtypes', 'controller', 'owner', 'commander', 'token', 'other']);
       if (!pf || !Object.keys(pf.filter).every((k) => PRINTED.has(k))) return null;
       holders = { ref: 'all', filter: pf.filter };
     }
@@ -1454,7 +1466,9 @@ export function normaliseSelf(line: string, ctx: ParseContext): string {
   const ofName = legendary ? firstName(ctx.faceName) : undefined;
   // "Rosie Cotton of South Lane" → "Rosie Cotton"; "Tor Wauki the Younger" → "Tor Wauki".
   const beforeOf = legendary && !ctx.faceName.includes(',') ? /^([A-Z][\p{L}'’-]+ [A-Z][\p{L}'’-]+) (?:of|the) [A-Z]/u.exec(ctx.faceName)?.[1] : undefined;
-  const names = new Set([ctx.faceName, ctx.cardName, shortName(ctx.faceName), ...(ofName ? [ofName] : []), ...(beforeOf ? [beforeOf] : [])].filter((n) => n.length > 1));
+  // "Captain Kathryn Janeway" → "Captain Janeway".
+  const ranked = legendary ? /^([A-Z][a-z]+) [A-Z][\p{L}'’-]+ ([A-Z][\p{L}'’-]+)$/u.exec(shortName(ctx.faceName)) : null;
+  const names = new Set([ctx.faceName, ctx.cardName, shortName(ctx.faceName), ...(ranked ? [`${ranked[1]} ${ranked[2]}`] : []), ...(ofName ? [ofName] : []), ...(beforeOf ? [beforeOf] : [])].filter((n) => n.length > 1));
   // Longest first so "Kinnan, Bonder Prodigy" is replaced before "Kinnan".
   // (Not inside another card's name: Nissa Revane's "a card named Nissa's Chosen", Kookus's "a creature named Keeper of Kookus",
   // Mishra's "its name is Mishra's Warform".)
@@ -1470,6 +1484,8 @@ export function normaliseSelf(line: string, ctx: ParseContext): string {
   if (/ (?:and|&) /.test(ctx.faceName)) out = out.replace(/(^|[ ,(])~ (deal|attack|enter|die|block|leave|get|gain|have|become)(?=[ ,])/g, (_m, pre: string, verb: string) => `${pre}~ ${verb === 'have' ? 'has' : `${verb}s`}`).replace(/(~ (?:enters|attacks|blocks)) or (attack|block|die)\b/g, '$1 or $2s');
   // Blood for the Blood God!: "… Exile Blood for the Blood God!" — the name's "!" ended the sentence.
   if (/~$/.test(out) && [...names].some((n) => n.endsWith('!'))) out += '.';
+  // CR 701.28a: converting is turning over, by the same rules as transforming.
+  if (/\bconvert(?:s|ed)?\b/i.test(out)) out = out.replace(/\b([Cc])onvert(s|ed)?\b(?! mana)/g, (_m, c: string, s?: string) => `${c === 'C' ? 'T' : 't'}ransform${s ?? ''}`);
   return held.length ? out.replace(/\u0003(\d+)\u0003/g, (_m, i: string) => held[Number(i)]!) : out;
 }
 

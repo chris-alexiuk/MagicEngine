@@ -351,6 +351,10 @@ pub struct GameObject {
     pub suspended: Flag,
     /// CR 708: face down, and how it got that way (its own card is still there to turn face up).
     pub face_down: Option<Atom>,
+    /// CR 708.5: players who looked at it though it is face down ("look at target face-down creature").
+    pub shown_to: OptVec<Pid>,
+    /// CR 310.9: the player who protects this battle.
+    pub protector: Option<Pid>,
     /// When it came under its controller's control (a clock value; CR 702.30a echo).
     pub arrived: Option<i32>,
     /// CR 123: the name stickers on it, in the order they were put there. They stay as it moves to a public zone (CR 123.5).
@@ -541,6 +545,7 @@ pub struct AskManualResolution {
 pub enum AttackTarget {
     Player { player: Pid },
     Planeswalker { object: Oid },
+    Battle { object: Oid },
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1163,6 +1168,8 @@ pub struct AskChooseOption {
 pub struct AskCastFree {
     pub player: Pid,
     pub object: Oid,
+    /// CR 712.11a: cast transformed: its back face.
+    pub face: Option<i32>,
     pub source_name: Atom,
     pub text: Atom,
 }
@@ -1329,6 +1336,13 @@ pub struct CombatDamageQueue {
     pub choices: Vec<DamageChoice>,
 }
 
+/// CR 506.4c: something attacked that isn't any more, and who defended it then (CR 508.5).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NoLongerAttacked {
+    pub object: Oid,
+    pub defender: Option<Pid>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CombatRemoved {
     pub zcc: i32,
@@ -1346,6 +1360,8 @@ pub struct Combat {
     pub attackers_declared: bool,
     /// CR 508.5: attackers since removed from combat, and what each was attacking.
     pub removed: OptMap<Oid, CombatRemoved>,
+    /// CR 506.4c: planeswalkers and battles removed from combat while they were attacked.
+    pub spared: OptVec<NoLongerAttacked>,
     /// Kytheon: the creatures declared as attackers this combat (CR 508.1).
     pub declared: OptVec<ObjectRef>,
     /// Pack tactics: the attackers' total power as they were declared.
@@ -1534,6 +1550,9 @@ pub struct PendingTrigger {
     /// The ability itself (printed, or defined by a keyword).
     pub ability: Node,
     pub info: TriggerInfo,
+    /// What entered, or attacked, and had it trigger (kept only where a card of the game asks).
+    pub cause: Option<Oid>,
+    pub cause_attacked: Flag,
     /// Targets fixed in advance (a delayed trigger affects what its creator did, CR 603.7c).
     pub bound_targets: Option<Vec<Vec<TargetRef>>>,
 }
@@ -2240,6 +2259,8 @@ pub struct EvMonarch {
 pub struct EvExplored {
     pub object: Oid,
     pub land: bool,
+    /// There was no card to reveal.
+    pub nothing: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2377,6 +2398,8 @@ pub struct EvAbilityActivated {
     pub text: Atom,
     pub entry: Atom,
     pub loyalty: Flag,
+    /// {T} is in its cost.
+    pub taps: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2423,6 +2446,8 @@ pub struct EvDamage {
     pub source: Oid,
     pub source_zcc: Option<i32>,
     pub to: DamageRecipient,
+    /// CR 400.7: the object it was that was dealt it.
+    pub to_zcc: Option<i32>,
     pub amount: i32,
     pub combat: bool,
     /// The source was a spell (it may be a card in a graveyard by the time anything looks).
@@ -2444,6 +2469,8 @@ pub struct EvDid {
     pub n: Option<i32>,
     /// Whose spell or ability did it to them: a player who became a target.
     pub by: Option<Pid>,
+    /// The ability that did it, where it is one: on the stack.
+    pub entry: Option<Atom>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -804,8 +804,8 @@ describe('abilities on the stack (slice 27)', () => {
     expect(one('Whenever an opponent activates a loyalty ability, this creature deals 1 damage to that player.', 'Creature — Human')).toMatchObject({
       trigger: { type: 'activate', who: 'opponent', loyalty: true }, effects: [{ type: 'deal_damage', to: { ref: 'trigger_player' } }],
     });
-    // An ability "of a creature" could be a mana ability, which never reaches the stack: left to the players.
-    expect(parse('Whenever you activate an ability of a creature, draw a card.', 'Creature — Elf', 'Elf').unparsed).toHaveLength(1);
+    // An ability "of a creature" could be a mana ability, which never reaches the stack: those count too (CR 605.3b).
+    expect(one('Whenever you activate an ability of a creature, draw a card.', 'Creature — Elf')).toMatchObject({ trigger: { type: 'activate', who: 'you', manaToo: true } });
   });
 });
 

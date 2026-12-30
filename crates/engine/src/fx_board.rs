@@ -184,6 +184,76 @@ pub fn regenerate(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+/// CR 708.5: look at a face-down permanent; `reveal`: show it to everyone.
+pub fn look_face_down(a: &mut Act, e: &Node) -> R<Done> {
+    let who = if e[k::reveal].t() { a.g.order.clone() } else { vec![a.controller] };
+    for id in a.here(&e[k::what]) {
+        let o = a.g.om(id);
+        if o.face_down.is_some() {
+            for p in &who {
+                o.shown_to.note(*p);
+            }
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 708.8. `filter`: only if its card is one of these.
+pub fn turn_face_up(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        let o = a.g.o(id);
+        let Some(face) = a.g.card(o.card).and_then(|c| c.faces.get(o.face as usize)) else { continue };
+        let card = |f: &Node| f[k::types].atoms().any(|t| face.types.has(t));
+        if o.face_down.is_none() || has_rule(a.g, o, k::cant_turn_face_up) || !e[k::filter].opt().is_none_or(card) {
+            continue;
+        }
+        // CR 701.40g, 701.58g: an instant or sorcery card is revealed, and stays as it is.
+        if face.types.has(k::Instant) || face.types.has(k::Sorcery) {
+            let order = a.g.order.clone();
+            let shown = &mut a.g.om(id).shown_to;
+            order.into_iter().for_each(|p| shown.note(p));
+            continue;
+        }
+        actions::turned_up(a.g, id, false, a.ev);
+    }
+    Ok(Done::Yes)
+}
+/// CR 508.7: which player or planeswalker an attacking creature is attacking; it isn't declared again, and what restricts attacks doesn't matter.
+pub fn reselect_attack(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(id) = a.here(&e[k::what]).first().copied() else { return Ok(Done::Yes) };
+    let Some(now) = a.g.combat.as_ref().and_then(|c| c.attackers.get(id)).map(|x| x.target) else { return Ok(Done::Yes) };
+    let theirs = a.g.o(id).controller;
+    let there = |t: &AttackTarget| match t {
+        AttackTarget::Player { player } => *player != theirs,
+        AttackTarget::Planeswalker { object } => !e[k::playersOnly].t() && a.g.get(*object).is_some_and(|o| o.controller != theirs),
+        AttackTarget::Battle { .. } => !e[k::playersOnly].t(),
+    };
+    let all: Vec<AttackTarget> = combat::attack_targets(a.g).into_iter().filter(there).collect();
+    let name = |t: &AttackTarget| match t {
+        AttackTarget::Player { player } => a.g.p(*player).name,
+        AttackTarget::Planeswalker { object } | AttackTarget::Battle { object } => name_of(a.g, a.g.o(*object)),
+    };
+    // (Two of a name are told apart by who has them.)
+    let mut labels: Vec<Atom> = Vec::new();
+    for t in &all {
+        let mut l = name(t);
+        if labels.contains(&l) {
+            let whose = if let AttackTarget::Planeswalker { object } | AttackTarget::Battle { object } = t { a.g.p(a.g.o(*object).controller).name } else { l };
+            l = f!("{l} ({whose}, {})", labels.len() + 1);
+        }
+        labels.push(l);
+    }
+    if all.len() < 2 && all.first() == Some(&now) {
+        return Ok(Done::Yes);
+    }
+    let Some(said) = a.said() else {
+        return a.ask_option(a.controller, labels, f!("Which player or planeswalker is {} attacking?", name_of(a.g, a.g.o(id))));
+    };
+    let Some(i) = labels.iter().position(|l| *l == said) else { bail!("Choose one of them.") };
+    if let Some(x) = a.g.combat.as_mut().and_then(|c| c.attackers.get_mut(id)) {
+        x.target = all[i];
+    }
+    Ok(Done::Yes)
+}
 /// CR 701.26a, 701.26b.
 pub fn tap(a: &mut Act, e: &Node, tapped: bool) -> R<Done> {
     for id in a.here(&e[k::what]) {
@@ -1382,13 +1452,13 @@ pub fn explore(a: &mut Act, e: &Node) -> R<Done> {
             if here {
                 a.add_counters(r.id, one, 1);
             }
-            a.ev.push(EvExplored { object: r.id, land: false });
+            a.ev.push(EvExplored { object: r.id, land: false, nothing: true });
             queue.remove(0);
             continue;
         };
         a.ev.push(EvRevealed { player, objects: vec![top], ..d() });
         let land = a.g.card(a.g.o(top).card).unwrap().faces[0].types.has(k::Land);
-        a.ev.push(EvExplored { object: r.id, land });
+        a.ev.push(EvExplored { object: r.id, land, ..d() });
         if land {
             a.move_to(top, k::hand)?;
             queue.remove(0);

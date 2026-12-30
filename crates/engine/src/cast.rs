@@ -148,6 +148,30 @@ pub fn options_given(g: &Game) -> bool {
 }
 /// All the other costs it can be cast for, those other cards give it among them.
 pub fn cast_options_for(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<Node> {
+    let mut base = options_there(g, player, o, face);
+    // Invigorate: "you may have an opponent gain 3 life": one way for each opponent there is.
+    let which = |x: &Node| x[k::cost][k::other].nodes().any(|c| c.tag == k::gain_life_others && c[k::who].is(k::opponent));
+    if base.iter().any(which) {
+        let others: Vec<Pid> = live_players(g).iter().copied().filter(|p| *p != player).collect();
+        if others.len() > 1 {
+            base = base
+                .into_iter()
+                .flat_map(|x| {
+                    if !which(&x) {
+                        return vec![x];
+                    }
+                    let one = |p: &Pid| {
+                        let other: Vec<Node> = x[k::cost][k::other].nodes().map(|c| if c.tag == k::gain_life_others { c.with(k::who, *p) } else { c.clone() }).collect();
+                        x.with(k::id, f!("{}:{p}", x[k::id].a())).with(k::cost, x[k::cost].node().with(k::other, other))
+                    };
+                    others.iter().map(one).collect()
+                })
+                .collect();
+        }
+    }
+    base
+}
+fn options_there(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<Node> {
     let mut base = cast_options(face).to_vec();
     let split = o.zone == k::hand && g.card(o.card).is_some_and(|c| c.layout == k::split);
     if face.types.has(k::Land) || (!options_given(g) && !(o.zone == k::exile && o.plotted.is_some()) && !split) {
@@ -217,8 +241,11 @@ fn never_fast(g: &Game, def: &CardDef) -> bool {
     }
     !*def.ix.fast.get_or_init(|| def.faces.iter().any(|f| f.types.has(k::Instant) || f.keywords.iter().chain(&f.abilities).any(|x| speaks(&x.v()))))
 }
-/// CR 702.37e, 701.40b: what turning it face up costs.
+/// CR 702.37e, 701.40b: what turning it face up costs, if it can be.
 pub fn face_up_cost(g: &Game, o: &GameObject) -> Option<Atom> {
+    if has_rule(g, o, k::cant_turn_face_up) {
+        return None;
+    }
     let def = g.card(o.card)?;
     let face = def.faces.get(o.face as usize).unwrap_or(&def.faces[0]);
     if let Some(c) = face.keywords.iter().filter(|x| FACE_DOWN_KEYWORDS.contains(&x.tag)).find_map(keyword_mana) {
@@ -252,6 +279,8 @@ pub struct During {
     pub energy: bool,
     pub suspended: bool,
     pub exile_on_leave: bool,
+    /// CR 712.11a: "cast it transformed".
+    pub transformed: bool,
 }
 /// What a player says as they cast a spell.
 #[derive(Clone, Default, Debug)]
@@ -434,7 +463,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     let face_down = alt.as_ref().map(|a| a[k::id].a()).filter(|w| FACE_DOWN_KEYWORDS.contains(w)).map(|w| if w == k::disguise { w } else { k::morph });
     let mut face_index = a.face;
     // CR 702.146a, 712.11a.
-    let transformed = alt.as_ref().is_some_and(|a| a[k::transformed].t());
+    let transformed = alt.as_ref().is_some_and(|a| a[k::transformed].t()) || during.is_some_and(|x| x.transformed);
     if transformed {
         if def.faces.len() < 2 {
             bail!("{name} has no back face.");
@@ -565,7 +594,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
             || flash_permission(g, player, o)
             || pass.as_ref().is_some_and(|p| p[k::flash].t())
             || is_alt(k::sneak)
-            || added.iter().any(|a| a[k::flash].t()));
+            || alt.iter().chain(&added).any(|a| a[k::flash].t()));
     // CR 601.3, 101.2.
     let restricted = if during.is_some() { cast_prohibition(g, player, &cast_face, o) } else { cast_restriction_problem(g, player, &cast_face, o) };
     if let Some(why) = restricted {
@@ -1240,6 +1269,7 @@ fn splice_cards(g: &Game, player: Pid, spell: &GameObject, face: &FaceDef, ids: 
 #[derive(Clone, Default)]
 pub struct CastNow {
     pub alt: Option<Atom>,
+    pub transformed: bool,
     pub suspended: bool,
     pub exile_on_leave: bool,
     pub pay: bool,
@@ -1254,7 +1284,8 @@ pub struct CastNow {
 /// CR 608.2g.
 pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, ev: &mut Events) -> R {
     // CR 118.8: an additional cost there is a choice about: paying life, if that is one.
-    let face = g.card(g.o(id).card).unwrap().faces[0].clone();
+    let def = g.card(g.o(id).card).unwrap();
+    let face = def.faces.get(how.transformed as usize).unwrap_or(&def.faces[0]).clone();
     let choices: Vec<&Node> = cast_options(&face).iter().filter(|x| x[k::required].t()).collect();
     let pick = choices.iter().find(|x| x[k::cost][k::other].nodes().all(|c| c.tag == k::pay_life)).or(choices.first());
     // CR 608.2g, 601.2f.
@@ -1268,9 +1299,17 @@ pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, 
         auto_costs: how.costs.is_none(),
         costs: how.costs.unwrap_or_default(),
         alt: how.alt,
+        face: how.transformed as usize,
         extras: pick.iter().map(|x| x[k::id].a()).collect(),
         pass: how.pass,
-        during: Some(During { free: how.alt.is_none() && !how.pay, life: how.life, energy: how.energy, suspended: how.suspended, exile_on_leave: how.exile_on_leave }),
+        during: Some(During {
+            free: how.alt.is_none() && !how.pay,
+            life: how.life,
+            energy: how.energy,
+            suspended: how.suspended,
+            exile_on_leave: how.exile_on_leave,
+            transformed: how.transformed,
+        }),
         ..d()
     };
     cast(g, &args, ev)

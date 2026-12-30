@@ -547,6 +547,7 @@ fn lki_fits(s: &LkiStats, f: &Node) -> bool {
         && all(k::allTypes, &s.types)
         && no(k::notTypes, &s.types)
         && any(k::subtypes, &s.subtypes)
+        && all(k::allSubtypes, &s.subtypes)
         && no(k::notSubtypes, &s.subtypes)
         && all(k::supertypes, &s.supertypes)
         && no(k::notSupertypes, &s.supertypes)
@@ -755,6 +756,7 @@ fn entered_in(g: &Game, log: &TurnLog, controller: Pid, f: &Node, source: Option
             k::other => !v.t() || source.is_none_or(|s| s.id != id),
             k::types => any(v, &was.types),
             k::subtypes => any(v, &was.subtypes),
+            k::allSubtypes => v.atoms().all(|t| was.subtypes.contains(&t)),
             k::supertypes => v.atoms().all(|t| was.supertypes.contains(&t)),
             k::notTypes => !any(v, &was.types),
             k::token => v.none() || v.t() == was.token,

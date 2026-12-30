@@ -737,6 +737,11 @@ impl Computer {
                     Some(o) => (o.controller, false),
                     None => continue,
                 },
+                // (A battle of its own is worth beating; somebody else's isn't.)
+                AttackTarget::Battle { object } => match g.get(object).filter(|o| o.controller == me).and_then(|o| o.protector) {
+                    Some(p) => (p, false),
+                    None => continue,
+                },
             };
             let offer = Offer { i: i as i32, foe, player };
             match offers.iter_mut().find(|x| x.0 == a.attacker) {

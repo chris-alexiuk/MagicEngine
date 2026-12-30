@@ -7,6 +7,7 @@ import { bindX } from './amounts.js';
 import { readSets } from './sets.js';
 import { DAMAGE } from './damage.js';
 import { DRAWS } from './draws.js';
+import { FACE_DOWN } from './face-down.js';
 import { FOLLOW_ON } from './follow-on.js';
 import { THIS_WAY } from './this-way.js';
 import { THAT_MANY } from './that-many.js';
@@ -743,7 +744,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
 }
 
 /** The readers by subject, in the order they are tried. */
-const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD];
+const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN];
 const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {

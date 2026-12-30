@@ -99,6 +99,7 @@ kinship
 lock_untap
 look_at_hand
 look_at_top
+look_face_down
 look_sort
 lose_life
 madness_cast
@@ -156,6 +157,7 @@ reorder_top
 repeat
 repeat_may
 repeat_process
+reselect_attack
 resolves_elsewhere
 retarget
 return_chosen
@@ -196,6 +198,7 @@ tap_choice
 tap_or_untap
 tempting_offer
 transform
+turn_face_up
 turn_trigger
 unattach
 unless_does

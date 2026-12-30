@@ -152,6 +152,21 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 let text = if opponent { a!("Choose an opponent.") } else { a!("Choose a player.") };
                 AskAsEnters { text, options: live_players(g).into_iter().filter(|p| !opponent || *p != you).collect(), ..ask }
             }
+            k::protector => {
+                let options = protectors_for(g, o);
+                if options.len() < 2 {
+                    g.as_enters.remove(0);
+                    // CR 704.5x: nobody can.
+                    match options.first() {
+                        Some(p) => g.om(id).protector = Some(*p),
+                        None => {
+                            move_object(g, id, k::graveyard, ev, d())?;
+                        }
+                    }
+                    continue;
+                }
+                AskAsEnters { text: f!("Choose an opponent to protect {name}."), options, ..ask }
+            }
             k::number => AskAsEnters { text: a!("Choose a number."), options: given, ..ask },
             // CR 205.3i.
             k::land_type => AskAsEnters { text: a!("Choose a basic land type."), options: BASIC_TYPES.to_vec(), ..ask },
@@ -394,6 +409,11 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             if paid {
                 enter_counters(g, id, player, a!("+1/+1"), p.amount.unwrap_or(1), ev);
             }
+        }
+        k::protector => {
+            let Some(who) = a.choice.filter(|x| p.options.contains(x)) else { bail!("Choose an opponent.") };
+            g.om(id).protector = Some(who);
+            ev.push(EvChosen { object: id, choice: who });
         }
         k::counter_kind => {
             let Some(counter) = a.choice.filter(|x| p.options.contains(x)) else { bail!("Choose {}.", p.options.iter().map(|w| w.s()).collect::<Vec<_>>().join(" or ")) };

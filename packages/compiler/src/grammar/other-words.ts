@@ -10,6 +10,8 @@ import { elsewhereLine } from './becomes.js';
 import { isMadeInto } from './changes.js';
 import { countersAsX } from './that-many.js';
 import { insteadLine } from './instead-of.js';
+import { alternativeCostLine } from './alternative-costs.js';
+import { faceDownLine } from './face-down.js';
 import { countersLine, thatManyLine } from './counters.js';
 
 /**
@@ -54,6 +56,16 @@ function asItEnters(text: string, env: GrammarEnv): AbilityNode[] | null {
 
 const DISCARDED = (more: object): AbilityNode[] => [{ kind: 'static', text: '', effect: { type: 'discard_instead', ...more } } as unknown as AbilityNode];
 export const OTHER_WORDS: OtherWords[] = [
+  [/^You may look at .*face-down .* any time\.$/, (m, _name, env) => env && faceDownLine(m[0]!, env)],
+  // Something paid instead of the mana cost (alternative-costs.ts).
+  [/^(?:You may|If) .*(?:\brather than pay|\bas though it had flash (?:by|if)).*\.$/s, (m, _name, env) => env && alternativeCostLine(m[0]!, env)],
+  // Ghyrson Starn: "… deals exactly 1 damage to a permanent or player, ~ deals 2 damage to that permanent or player": one of the two.
+  [
+    /^(Whenever .+? damage) to a permanent or player, (.+) to that permanent or player\.$/,
+    (m) => ['permanent', 'player'].map((w) => `${m[1]} to a ${w}, ${m[2]} to that ${w}.`),
+  ],
+  // Ever-Watching Threshold.
+  [/^Whenever an opponent attacks, if they attacked you and\/or a planeswalker you control, (.+)$/, (m) => [`Whenever an opponent attacks you and/or a planeswalker you control, ${m[1]}`]],
   // What happens instead (instead-of.ts).
   [/^(?:If|As long as|The first time) .*\binstead\b.*\.$/s, (m, _name, env) => env && insteadLine(m[0]!, env)],
   // Loxodon Smiter, Dodecapod; Library of Leng; Nephalia Academy (CR 701.9c).

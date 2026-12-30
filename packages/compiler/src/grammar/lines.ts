@@ -1694,12 +1694,13 @@ function triggerPhrase(word: string, text: string, b: Binder): ParsedTrigger | n
   // Forbidden Orchard: "Whenever you tap ~ for mana" — an ordinary triggered ability when it doesn't add mana (CR 605.1b).
   if (t === 'you tap ~ for mana') return { trigger: { type: 'tapped_for_mana', subject: { ref: 'self' } }, it: { ref: 'self' }, player: null };
   // Treasure Nabber: "Whenever an opponent taps an artifact for mana" — not a mana ability (CR 605.1b); it goes on the stack.
-  const tapsFor = /^(an opponent|a player) taps (a|an) (.+?) for mana$/.exec(t);
+  // (Savage Firecat: "you tap a land for mana"; Storm Cauldron: "a land is tapped for mana".)
+  const tapsFor = /^(an opponent|a player|you) taps? (a|an) (.+?) for mana$/.exec(t.replace(/^(an?) (.+) is tapped for mana$/, 'a player taps $1 $2 for mana'));
   if (tapsFor) {
     const pf = parseFilter(tapsFor[3]!, b);
     if (!pf || pf.plural || pf.filter.controller) return null;
     b.named[`that ${tapsFor[3]!.split(' ').pop()}`] = { ref: 'trigger_object' };
-    const controller = tapsFor[1] === 'an opponent' ? { controller: 'opponent' as const } : {};
+    const controller = tapsFor[1] === 'an opponent' ? { controller: 'opponent' as const } : tapsFor[1] === 'you' ? { controller: 'you' as const } : {};
     // Manabarbs: "… deals 1 damage to that player" — who tapped it.
     return { trigger: { type: 'tapped_for_mana', subject: { ref: 'all', filter: { ...pf.filter, ...controller } }, its: true }, it: { ref: 'trigger_object' }, player: { ref: 'trigger_player' } };
   }
@@ -2687,7 +2688,12 @@ export const triggeredRule: GrammarRule = {
         effectText = effectText.replace(/^\w/, (c) => c.toUpperCase());
         // Genesis Hydra: "When you cast this spell, reveal the top X cards …" — the X it was cast with (CR 107.3b).
         if (trig.trigger.type === 'cast' && (trig.trigger as { self?: boolean }).self && /\{X\}/.test(env.manaCost ?? '')) b.xAllowed = true;
-        const program = parseProgram(effectText, b);
+        // Karmic Justice: "target permanent that opponent controls" — "that player".
+        const host = (trig.trigger as { subject?: { filter?: ObjectFilter } }).subject?.filter?.damagedBy === 'attached' && / by enchanted creature this turn /.test(body);
+        // Vampiric Embrace: "that creature" is the enchanted one, the other being dead.
+        if (host) effectText = effectText.replace(/ counter on that creature\b/, ' counter on enchanted creature');
+        const theirs = b.player?.ref === 'trigger_player' && b.named['that opponent']?.ref === 'trigger_player';
+        const program = parseProgram(theirs ? effectText.replace(/\bthat opponent controls\b/g, 'that player controls') : effectText, b);
         // A triggered ability doesn't work from the hand ("put ~ from your hand onto the battlefield" is unread).
         if (b.selfZone === 'hand' || b.selfZone === 'command') return null;
         if (program && doOnce) {
@@ -2705,7 +2711,8 @@ export const triggeredRule: GrammarRule = {
         const node: TriggeredAbility = { kind: 'triggered', text: original, trigger: r.trig.trigger, ...r.program };
         if (r.oncePerTurn) node.oncePerTurn = true;
         if (r.doOnce) node.doOnce = true;
-        if (r.zone) node.zone = r.zone;
+        // (Screams from Within, the Genjus: what it is attached to goes first, and the Aura is in the graveyard only as the ability resolves.)
+        if (r.zone && !(r.zone === 'graveyard' && (node.trigger as { subject?: Ref }).subject?.ref === 'attached')) node.zone = r.zone;
         if (node.trigger.type === 'cast' && node.trigger.self) {
           if (node.zone) return null;
           node.zone = 'stack';
@@ -2767,6 +2774,7 @@ const STATIC_FLAGS: Record<string, RuleFlag[]> = {
   // Bound by Moonsilver
   "can't attack, block, or transform": ['cant_attack', 'cant_block', 'cant_transform'],
   "can't transform": ['cant_transform'],
+  "can't be turned face up": ['cant_turn_face_up'],
   // CR 602.5: Arrest
   "can't attack or block, and its activated abilities can't be activated": ['cant_attack', 'cant_block', 'cant_activate'],
   "can't block, and its activated abilities can't be activated": ['cant_block', 'cant_activate'],
@@ -5649,12 +5657,18 @@ export const manaTriggerRule: GrammarRule = {
       subject = { ref: 'all', filter: pf.filter };
     }
     let effect: AddManaEffect | null = null;
-    if (/^one mana of any type that (?:land|permanent|creature) produced$/.test(manaText)) effect = { type: 'add_mana', produced: true };
+    if (/^one mana of any type that (?:land|permanent|creature|artifact token) produced$/.test(manaText)) effect = { type: 'add_mana', produced: true };
     else if (manaText === 'one mana of the chosen color') effect = { type: 'add_mana', options: [['chosen']] };
     else if (MANA_RUN.test(manaText) && !/[X\/]/.test(manaText)) effect = parseManaProduction(manaText) as AddManaEffect | null;
     // Fertile Ground: "one mana of any color"; Market Festival: "two mana in any combination of colors" (chosen as the
     // mana ability resolves, CR 605.3b).
     else if (/^(?:one mana of any color|two mana in any combination of colors)$/.test(manaText)) effect = parseManaProduction(manaText) as AddManaEffect | null;
+    // Elvish Guidance: "{G} for each Elf on the battlefield".
+    if (!effect && /^\{[WUBRGC]\} for each /.test(manaText)) {
+      const own = new Binder(env);
+      const l = parseEffectText(`Add ${manaText}.`, own);
+      if (l?.length === 1 && l[0]!.type === 'add_mana' && !own.targets.length) effect = l[0]! as AddManaEffect;
+    }
     if (!effect) return null;
     return { kind: 'triggered', text: original, trigger: { type: 'tapped_for_mana', subject, ...(yours ? {} : { its: true }), ...(producedColor ? { producedColor } : {}), ...(yours?.[3] ? { while: { type: 'monarch' } } : {}) }, effects: [effect] } as TriggeredAbility;
   },

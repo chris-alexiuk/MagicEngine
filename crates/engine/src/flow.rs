@@ -489,6 +489,26 @@ fn finish_resolution(g: &mut Game, entry: &Arc<StackEntry>, ev: &mut Events) {
         if there && ability_of_keyword(text, k::evolve) && grew() {
             did(g, k::evolved, r.id, None, ev);
         }
+        // CR 702.134c.
+        if ability_of_keyword(text, k::mentor) && g.get(r.id).is_some() {
+            if let Some(TargetRef::Object { id, .. }) = entry.targets.iter().flatten().next() {
+                did(g, k::mentored, r.id, Some(*id), ev);
+            }
+        }
+        // CR 702.72a.
+        if there && ability_of_keyword(text, k::champion) {
+            let with = g.objects.values().find(|o| o.zone == k::exile && o.exiled_by.is_some_and(|x| x.id == r.id)).map(|o| o.id);
+            if with.is_some() {
+                did(g, k::championed, r.id, with, ev);
+            }
+        }
+        // CR 702.24a, 702.30a: it is still there, so its cost was paid.
+        if there && (ability_of_keyword(text, a!("cumulative upkeep")) || ability_of_keyword(text, k::echo)) {
+            did(g, k::paid_upkeep, r.id, None, ev);
+        }
+        if entry.trigger.is_some() && of_final_chapter(g, r.id, text) {
+            did(g, k::final_chapter_resolved, r.id, None, ev);
+        }
     }
     // CR 117.3b.
     let active = g.active;
@@ -1126,6 +1146,9 @@ pub fn check_state_based_actions(g: &mut Game, ev: &mut Events) -> R<bool> {
                 g.om(id).unsized_ = false;
             }
         }
+        if protect_battles(g, ev)? {
+            return Ok(true);
+        }
         let mut f = Found::default();
         losers(g, &mut f);
         if g.fleeting.as_ref().is_none_or(|l| l.iter().any(|id| !g.objects.has(*id))) {
@@ -1245,6 +1268,10 @@ fn permanents_done(g: &Game, f: &mut Found) {
         if types.has(k::Planeswalker) && o.counters.n(k::loyalty) <= 0 && !o.unsized_ {
             f.to_graveyard.note(id);
         }
+        // CR 704.5v, 704.5w.
+        if types.has(k::Battle) && o.counters.n(k::defense) <= 0 && !(face.subtypes.has(k::Siege) && has_trigger_waiting(g, o)) {
+            f.to_graveyard.note(id);
+        }
         // CR 714.4.
         if face.subtypes.has(k::Saga) && saga_done(g, o) {
             f.to_graveyard.note(id);
@@ -1273,6 +1300,35 @@ fn permanents_done(g: &Game, f: &mut Found) {
             f.unattach.push(id);
         }
     }
+}
+/// It is the source of an ability that has triggered but not yet left the stack.
+fn has_trigger_waiting(g: &Game, o: &GameObject) -> bool {
+    let me = ObjectRef::new(o.id, o.zcc);
+    g.triggers.iter().any(|t| t.source == me) || g.stack.iter().any(|e| e.kind == k::ability && e.source == Some(me) && e.trigger.is_some())
+}
+/// CR 310.9a, 310.12a: who may protect it.
+pub fn protectors_for(g: &Game, o: &GameObject) -> Vec<Pid> {
+    let siege = face_of(g, o).subtypes.has(k::Siege);
+    live_players(g).iter().copied().filter(|p| (*p != o.controller) == siege).collect()
+}
+/// CR 704.5x, 704.5y: a battle whose protector can't be that gets another; its controller chooses. True if there is a choice to make.
+fn protect_battles(g: &mut Game, ev: &mut Events) -> R<bool> {
+    let battles: Vec<Oid> = g.board().filter(|o| has_type(g, o, k::Battle)).map(|o| o.id).collect();
+    for id in battles {
+        let o = g.o(id);
+        let attacked = || g.combat.iter().flat_map(|c| c.attackers.values()).any(|a| a.target == AttackTarget::Battle { object: id }) && spared(g, id).is_none();
+        let live = o.protector.is_some_and(|p| !g.p(p).lost);
+        if g.as_enters.iter().any(|e| e.object == id) || (live && protectors_for(g, o).contains(&o.protector.unwrap())) || (!live && attacked()) {
+            continue;
+        }
+        if o.protector.is_some() {
+            remove_from_combat(g, id);
+            g.om(id).protector = None;
+        }
+        let zcc = g.o(id).zcc;
+        g.as_enters.push(EnteringNow { object: id, zcc, node: node! { type_: k::as_enters, choice: k::protector }, ..d() });
+    }
+    if g.as_enters.is_empty() { Ok(false) } else { prompt_as_enters(g, ev) }
 }
 /// CR 714.4: its last chapter is over.
 fn saga_done(g: &Game, o: &GameObject) -> bool {

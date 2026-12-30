@@ -112,7 +112,7 @@ pub fn target_text(g: &Game, t: &Target) -> String {
 pub fn attack_text(g: &Game, t: &AttackTarget) -> String {
     match t {
         AttackTarget::Player { player } => player_name(g, *player).into(),
-        AttackTarget::Planeswalker { object } => object_text(g, *object),
+        AttackTarget::Planeswalker { object } | AttackTarget::Battle { object } => object_text(g, *object),
     }
 }
 fn symbols<'a>(mana: impl IntoIterator<Item = &'a Atom>) -> String {

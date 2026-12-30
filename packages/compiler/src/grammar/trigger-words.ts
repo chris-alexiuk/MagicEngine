@@ -1,6 +1,7 @@
 import type { AmountExpr, ConditionNode, Did, ObjectFilter, Ref, TriggerNode } from '@mtg/schema';
 import type { Binder } from './binder.js';
 import { parseCondition } from './conditions.js';
+import { ALIKE, MORE_EVENTS } from './more-events.js';
 import { parseFilter } from './nouns.js';
 import { COLOR_WORDS, parseAmount } from './words.js';
 
@@ -17,7 +18,7 @@ export interface ParsedTrigger {
   player: Ref | null;
 }
 type Parse = (word: string, text: string, b: Binder) => ParsedTrigger | null;
-type Reader = [RegExp, (m: RegExpExecArray, b: Binder, parse: (text: string, word?: string) => ParsedTrigger | null) => ParsedTrigger | null];
+export type TriggerReader = [RegExp, (m: RegExpExecArray, b: Binder, parse: (text: string, word?: string) => ParsedTrigger | null) => ParsedTrigger | null];
 
 const SELF: Ref = { ref: 'self' };
 const ATTACHED: Ref = { ref: 'attached' };
@@ -87,7 +88,7 @@ function dealtTo(words: string, b: Binder): object[] | null {
   if (what?.subject.ref !== 'all') return null;
   return [same(what.subject.filter, { types: ['Creature'] }) ? { to: 'creature' } : { to: 'permanent', hitFilter: what.subject.filter }];
 }
-const DAMAGE: Reader[] = [
+const DAMAGE: TriggerReader[] = [
   // Auntie Blyte: "a source you control deals damage to you"; Flesh Reaver: "deals damage to a creature or opponent"; Spinneret and
   // Spiderling: "deals 4 or more damage"; Satyr Firedancer: "an instant or sorcery spell you control deals damage to an opponent".
   [
@@ -190,7 +191,7 @@ const PLAYER_DOES: [RegExp, Did][] = [
   [/^(?:lose|loses) the game$/, 'lost_game'],
   [/^(?:become|becomes) the target of a spell or ability$/, 'targeted'],
 ];
-const KEYWORD_ACTIONS: Reader[] = [
+const KEYWORD_ACTIONS: TriggerReader[] = [
   [
     new RegExp(`^(.+?) (${Object.keys(DOES).join('|')})( for the first time each turn)?$`),
     (m, b) => {
@@ -248,7 +249,7 @@ const KEYWORD_ACTIONS: Reader[] = [
 
 // --- the rest -------------------------------------------------------------------------------------------------------------------
 
-const EVENTS: Reader[] = [
+const EVENTS: TriggerReader[] = [
   // Crystallization: "enchanted creature becomes the target of a spell or ability".
   [
     /^((?:enchanted|equipped) (?:creature|permanent)) becomes the target of a spell or ability( an opponent controls| you control)?$/,
@@ -366,7 +367,7 @@ const EVENTS: Reader[] = [
     /^one or more (.+?) become (un)?tapped$/,
     (m, b) => {
       const pf = parseFilter(m[1]!, b);
-      if (!pf?.plural || pf.filter.zone) return null;
+      if (!pf || (!pf.plural && !ALIKE.test(m[1]!)) || pf.filter.zone) return null;
       b.eventAmount = true;
       return make('becomes_tapped', { subject: all(pf.filter), batch: true, ...(m[2] ? { untapped: true } : {}) });
     },
@@ -545,10 +546,12 @@ const EVENTS: Reader[] = [
   [/^you cast ~ from your hand$/, () => make('cast', { who: 'you', self: true, from: 'hand' })],
   // Dack Fayden's emblem: "gain control of those permanents" — the ones it targets.
   [
-    /^you cast a spell that targets one or more permanents$/,
-    (_m, b) => {
-      b.named['those permanents'] = { ref: 'created' };
-      return make('cast', { who: 'you', filter: {}, targets: { objects: { zone: 'battlefield' } } }, IT, YOU);
+    /^you cast a spell that targets one or more (permanents|creatures|.+? you control)$/,
+    (m, b) => {
+      const pf = m[1] === 'permanents' ? { filter: { zone: 'battlefield' } as ObjectFilter, plural: true } : parseFilter(m[1]!, b);
+      if (!pf?.plural || (m[1] !== 'permanents' && pf.filter.zone)) return null;
+      b.named[m[1] === 'permanents' ? 'those permanents' : 'those creatures'] = { ref: 'created' };
+      return make('cast', { who: 'you', filter: {}, targets: { objects: pf.filter } }, IT, YOU);
     },
   ],
   // When (CR 505.1): "… during your main phase", "… during the declare attackers step".
@@ -566,7 +569,7 @@ function within(r: ParsedTrigger | null, cond: ConditionNode | null): ParsedTrig
 }
 
 /** One verb and what may follow it, where a second one shares the subject: "~ dies or deals combat damage to a player". */
-const VERBS = 'enters|attacks|blocks|dies|becomes|deals|is|leaves|transforms|connives|phases|explores|mutates|discards|mills|draws|gains|loses|casts|sacrifices';
+const VERBS = 'enters|attacks|blocks|dies|becomes|deals|is|leaves|transforms|connives|phases|explores|mutates|discards|mills|draws|gains|loses|casts|sacrifices|activates';
 
 /** Two events, either of which triggers it (CR 603.2). "It" and "that player" are what both make of them. */
 function compound(word: string, t: string, b: Binder, parse: Parse): ParsedTrigger | null {
@@ -603,7 +606,7 @@ export function moreTriggers(word: string, t: string, b: Binder, parse: Parse): 
   const plural = /^~ (enter|attack|block|die|become|deal|leave)\b(.*)$/.exec(t);
   if (plural) return parse(word, `~ ${plural[1]}s${plural[2]}`, b);
   const again = (text: string, as = word) => parse(as, text, b);
-  for (const [re, make] of [...EVENTS, ...KEYWORD_ACTIONS, ...DAMAGE]) {
+  for (const [re, make] of [...EVENTS, ...KEYWORD_ACTIONS, ...DAMAGE, ...MORE_EVENTS]) {
     const m = re.exec(t);
     const r = m && make(m, b, again);
     if (r) return r;

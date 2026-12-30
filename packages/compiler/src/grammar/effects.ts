@@ -43,7 +43,22 @@ const WHOLE_TEXTS: [RegExp, EffectNode[]][] = [
   ],
 ];
 
+/** A text nothing reads as it stands is read once more, each of its sentences also by the tables: after "Otherwise,", under an "if". */
+let byTables = false;
+let within = 0;
 export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
+  within += 1;
+  try {
+    const read = parseText(text, b);
+    if (read || within > 1) return read;
+    byTables = true;
+    return attempt(b, (b) => parseText(text, b));
+  } finally {
+    within -= 1;
+    if (!within) byTables = false;
+  }
+}
+function parseText(text: string, b: Binder): EffectNode[] | null {
   // "Look at the top card of your library. You may cast it without paying its mana cost." — that card, never this one.
   const written = attempt(b, (b) => {
     const r = parseAsWritten(text, b);
@@ -3219,11 +3234,19 @@ function asPrinted(s: string, printed: string | undefined): string | null {
  * [condition]".
  */
 function parseSentence(s: string, b: Binder): EffectNode[] | null {
-  const read = parseSentenceOrModified(s, b);
+  const read = parseSentenceOrModified(s, b) ?? (byTables ? attempt(b, (b) => fromTables(s, b)) : null);
   // Ghostway: "Exile each creature you control. Return those cards …" — the cards they became (CR 400.7), not the creatures you
   // control by then.
   const it = b.it?.ref === 'all' ? JSON.stringify(b.it) : null;
   if (it && read?.some((e) => e.type === 'move' && e.to === 'exile' && JSON.stringify(e.what) === it)) b.it = { ref: 'moved_onto' };
+  return read;
+}
+
+/** (What "it" is afterwards is known only if the reading says so: `readInParts`.) */
+function fromTables(s: string, b: Binder): EffectNode[] | null {
+  const before = b.it;
+  const read = readSet(`${s}.`, b);
+  if (read && b.it === before) b.it = null;
   return read;
 }
 
@@ -3613,6 +3636,28 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
   // Echoing Ruin: "Destroy target artifact and all other artifacts with the same name as that artifact"; Wake of
   // Destruction: "… lands …".
   const andSameName = /^(.*?)\b([Tt]arget [^,]+?) and (?:all other (permanents|creatures|artifacts|lands|enchantments)|each other (permanent|creature|artifact|land|enchantment)) with the same name(?: as that (?:permanent|creature|artifact|land|enchantment))?\b(.*)$/.exec(s);
+  // Declaration in Stone, Banishment, Deputy of Detention, Legions to Ashes; Echoing Return, Rat King.
+  const whoseSame = andSameName ? null : /^(.*?)\b([Tt]arget [^,]+?) and all (?:(other )?(nonland )?(permanents|creatures|tokens)( its controller controls| that player controls| your opponents control)|other cards) with the same name as that (?:permanent|creature|card)( from your graveyard)?\b(.*)$/.exec(s);
+  if (whoseSame) {
+    const out = attempt(b, (b) => {
+      const [, before, what, , nonland, kind, whose, yard, after] = whoseSame;
+      const fx = parseSentence(`${before}${what}${yard ?? ''}${after}`, b);
+      const index = b.targets.length - 1;
+      if (!fx || index < 0 || Boolean(kind) === Boolean(yard)) return null;
+      const it: Ref = { ref: 'target', index };
+      const me = JSON.stringify(it);
+      const filter = yard
+        ? { zone: 'graveyard', owner: 'you' }
+        : { ...(kind === 'creatures' ? { types: ['Creature'] } : kind === 'tokens' ? { token: true } : {}), ...(nonland ? { notTypes: ['Land'] } : {}), ...(whose === ' your opponents control' ? { controller: 'opponent' } : { controlledBy: { ref: 'controller_of', of: it } }) };
+      // The target itself, and the others that have its name.
+      const all: Ref = { ref: 'together', of: [it, { ref: 'all', filter: { ...filter, sameNameAs: it } as ObjectFilter }] };
+      if (JSON.stringify(fx).split(me).length !== 2) return null;
+      let found = false;
+      const swapped = fx.map((e) => (JSON.stringify(e.what) === me ? ((found = true), { ...e, what: all }) : e));
+      return found ? swapped : null;
+    });
+    if (out) return out;
+  }
   if (andSameName) andSameName.splice(3, 2, andSameName[3] ?? (andSameName[4] ? `${andSameName[4]}s` : undefined)!);
   if (andSameName) {
     const out = attempt(b, (b) => {
@@ -5705,6 +5750,8 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
   }
   // Monstrous Vortex: "discover X, where X is that spell's mana value" (the X bound below).
   const discover = /^[Dd]iscover (\d+|X)$/.exec(s);
+  // Curator of Sun's Creation: "discover again for the same value".
+  if (/^discover again for the same value$/i.test(s) && b.eventAmount) return [{ type: 'discover', n: { kind: 'event' } }];
   if (discover) return [{ type: 'discover', n: discover[1] === 'X' ? 'X' : Number(discover[1]) }];
   // CR 701.40a / 701.58a: "Manifest the top card of your library", "cloak the top two cards of your library".
   const manifest = /^([Mm]anifest|[Cc]loak) the top (card|two cards|three cards) of your library$/.exec(s);
@@ -6413,6 +6460,13 @@ const VERBS: Record<string, VerbHandler> = {
     if (withCounters) {
       const n = parseAmount(withCounters[1]!);
       return typeof n === 'number' ? [{ type: 'move', what: { ref: 'self' }, to: 'exile', counters: { [withCounters[2]!]: n } }] : null;
+    }
+    // Altaïr: "exile up to one target Assassin creature card from your graveyard with a memory counter on it": exiled with one (CR 122.1), not one that has it.
+    const kept = imperative ? /^((?:up to \w+ )?(?:other )?target .+? cards? (?:from|in) .+? graveyards?) with (an?|two|three|four|five) ([a-z]+) counters? on (?:it|them|each of them)$/.exec(args) : null;
+    if (kept) {
+      const what = parseObjectRef(kept[1]!, b);
+      const n = parseAmount(kept[2]!.replace(/^an$/, 'a'));
+      return what?.targeted && typeof n === 'number' ? [{ type: 'move', what: what.ref, to: 'exile', counters: { [kept[3]!]: n } }] : null;
     }
     // Relic of Progenitus: "Target player exiles a card from their graveyard." — that player chooses it.
     const theirYard = !imperative && who.ref !== 'you' ? /^(a|an|one|two|three) (?:(.+?) )?cards? from (?:their|his or her) graveyard$/.exec(args) : null;

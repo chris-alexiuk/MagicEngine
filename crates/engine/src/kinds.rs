@@ -88,7 +88,21 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
             _ => false,
         }
     }
+    /// "Whenever you activate an ability of a creature": a mana ability is one.
+    fn has_key(v: &Val, w: Atom) -> bool {
+        match v {
+            Val::List(l) => l.iter().any(|v| has_key(v, w)),
+            Val::Node(n) => n.fields.iter().any(|(key, v)| *key == w || has_key(v, w)),
+            _ => false,
+        }
+    }
     let mut out = Vec::new();
+    if has_key(&def.raw[k::faces], k::manaToo) {
+        out.push(a!("when:mana_ability"));
+    }
+    if [k::entering_triggered, k::own_entering_triggered, k::own_attack_triggered].iter().any(|w| mentions(&def.raw[k::faces], *w)) {
+        out.push(a!("when:caused"));
+    }
     if hears(&def.raw[k::faces]) {
         out.push(HEARD);
     }

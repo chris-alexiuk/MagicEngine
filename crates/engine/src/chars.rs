@@ -1163,6 +1163,7 @@ fn holders<'a>(g: &'a Game, source: &'a GameObject, r: &'a Node) -> impl Iterato
         let any = |v: &Val, has: &Words| v.none() || v.atoms().any(|x| has.has(x));
         any(&f[k::types], &c.types)
             && any(&f[k::subtypes], &c.subtypes)
+            && f[k::allSubtypes].atoms().all(|x| c.subtypes.has(x))
             && any(&f[k::supertypes], &c.supertypes)
             && f[k::allTypes].atoms().all(|x| c.types.has(x))
             && !f[k::notTypes].atoms().any(|x| c.types.has(x))

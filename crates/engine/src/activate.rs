@@ -392,7 +392,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
         division,
         ..d()
     }));
-    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty) });
+    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), taps: cost.has(k::tap) });
     if c.modes.as_ref().is_some_and(|m| !m.is_empty()) {
         player_did(g, k::faced_dilemma, player, ev);
     }

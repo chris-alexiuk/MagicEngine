@@ -6,7 +6,7 @@ export const manaSymbols = (mana: readonly string[]): string => mana.map((c) => 
 /** A card's name the way players say it at the table: "Kinnan" for "Kinnan, Bonder Prodigy". */
 export const shortName = (name: string): string => name.split(' // ')[0]!.split(',')[0]!;
 
-const SIMPLE = new Set(['types', 'allTypes', 'subtypes', 'supertypes', 'notTypes', 'multicolored', 'colorless', 'chosenType']);
+const SIMPLE = new Set(['types', 'allTypes', 'subtypes', 'allSubtypes', 'supertypes', 'notTypes', 'multicolored', 'colorless', 'chosenType']);
 
 /** What kind of spell or source a spending restriction is about ("creature", "Dragon", "instant or sorcery"); '' for any. */
 function kindOf(f: ObjectFilter): string {
@@ -17,7 +17,7 @@ function kindOf(f: ObjectFilter): string {
   if (f.supertypes?.length) parts.push(f.supertypes.map((t) => t.toLowerCase()).join(' '));
   if (f.notTypes?.length) parts.push(f.notTypes.map((t) => `non${t.toLowerCase()}`).join(' '));
   if ((f as { chosenType?: true }).chosenType) parts.push('chosen-type');
-  if (f.subtypes?.length) parts.push(f.subtypes.join(' or '));
+  if (f.subtypes?.length) parts.push([...(f.allSubtypes ?? []), f.subtypes.join(' or ')].join(' '));
   const types = [...(f.allTypes ?? []), ...(f.types ?? [])].map((t) => t.toLowerCase());
   if (types.length) parts.push(f.allTypes?.length ? types.join(' ') : types.join(' or '));
   return parts.join(' ');

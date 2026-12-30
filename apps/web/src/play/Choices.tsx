@@ -604,8 +604,8 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
     lastDefender[p.player] = key;
   };
   useEffect(() => {
-    // Your creatures toggle; players and planeswalkers that can be attacked choose who the next attackers go after.
-    const objectTargets = p.targets.flatMap((t) => (t.kind === 'planeswalker' ? [t.object] : []));
+    // Your creatures toggle; players, planeswalkers and battles that can be attacked choose who the next attackers go after.
+    const objectTargets = p.targets.flatMap((t) => (t.kind === 'player' ? [] : [t.object]));
     const playerTargets = p.targets.flatMap((t) => (t.kind === 'player' ? [{ kind: 'player' as const, player: t.player }] : []));
     const current = p.targets.find((t) => atKey(t) === defender);
     const chosen: Target[] = [...Object.keys(plan).map((object): Target => ({ kind: 'object', object })), ...(p.targets.length > 1 && current ? [current.kind === 'player' ? { kind: 'player' as const, player: current.player } : { kind: 'object' as const, object: current.object }] : [])];
@@ -630,7 +630,7 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
   const exertable = attacks.filter((a) => p.exertable?.includes(a.attacker));
   return (
     <div className="flow-step">
-      <p className="hint">Click your creatures to attack with them{p.targets.length > 1 ? '. To attack someone else, click their life total (or a planeswalker) first' : ''}.</p>
+      <p className="hint">Click your creatures to attack with them{p.targets.length > 1 ? '. To attack someone else, click their life total (or a planeswalker or battle) first' : ''}.</p>
       {p.targets.length > 1 && (
         <div className="chip-row" role="radiogroup" aria-label="Attack">
           {p.targets.map((t) => (
@@ -1242,7 +1242,7 @@ function TriggerPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pla
 
 function CastFreePanel({ g, view, p, setPick, answer }: { g: GameState; view: PlayerView; p: Extract<PendingChoice, { kind: 'cast_free' }>; setPick: SetPick; answer: (a: ChoiceAnswer) => void }) {
   const [casting, setCasting] = useState(false);
-  const draft: Choosing = { type: 'cast', player: p.player, object: p.object };
+  const draft: Choosing = { type: 'cast', player: p.player, object: p.object, ...(p.face !== undefined ? { face: p.face } : {}) };
   if (!casting)
     return (
       <div className="flow-step">
@@ -1255,7 +1255,7 @@ function CastFreePanel({ g, view, p, setPick, answer }: { g: GameState; view: Pl
         </div>
         <Actions>
           <button type="button" className="primary" onClick={() => (needsChoices(g, draft) ? setCasting(true) : answer({ kind: 'cast_free', cast: true }))}>
-            Cast {publicName(p.object, g)}
+            Cast {(p.face && g.cards[g.objects[p.object]!.card]?.faces[p.face]?.name) || publicName(p.object, g)}
           </button>
           <button type="button" className="secondary" onClick={() => answer({ kind: 'cast_free', cast: false })}>
             Don’t cast
@@ -1384,7 +1384,7 @@ function AsEntersPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pl
     </>
   );
   if (p.options?.length) {
-    const label = (o: string) => (p.choice === 'player' || p.choice === 'enchant' ? (g.players[o]?.name ?? o) : p.choice === 'color' ? ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' } as Record<string, string>)[o] ?? o : o);
+    const label = (o: string) => (p.choice === 'player' || p.choice === 'enchant' || p.choice === 'protector' ? (g.players[o]?.name ?? o) : p.choice === 'color' ? ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' } as Record<string, string>)[o] ?? o : o);
     return <OptionsPanel title={p.sourceName} text={p.text} options={p.options} label={label} onChoose={(choice) => answer({ kind: 'as_enters', choice })} />;
   }
   switch (p.choice) {

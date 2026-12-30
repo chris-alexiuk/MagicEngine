@@ -42,6 +42,14 @@ function objects(text: string, b: Binder, plural: boolean): AmountExpr | null {
     return { ...inner, filter: { ...inner.filter, other: true } };
   }
   const t = text.trim();
+  // The Shrines: "cards in all graveyards with the same name as that spell"; Locket of Yesterdays: "each card with the same name as that spell in your graveyard".
+  const named = /^(.*?) with the same name as (that (?:spell|card|creature|permanent)|it)$/.exec(t);
+  if (named) {
+    const inner = objects(named[1]!, b, plural);
+    const of = named[2] === 'it' ? b.it : parseObjectRef(named[2]!, b.clone())?.ref;
+    if (!of || !inner || (inner.kind !== 'cards' && inner.kind !== 'count')) return null;
+    return { ...inner, filter: { ...(inner as { filter?: ObjectFilter }).filter, sameNameAs: of } } as AmountExpr;
+  }
   // "for each card in target opponent's hand", "the number of creature cards in target player's graveyard"
   // Peer into the Abyss: "the number of cards in their library" — the player the sentence is about.
   // Animus of Night's Reach: "the number of creature cards in defending player's graveyard".

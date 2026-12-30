@@ -360,7 +360,8 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
     if amount <= 0 {
         return Ok(0);
     }
-    let said = EvDamage { source: id, source_zcc: Some(zcc), to, amount, combat, spell, excess };
+    let to_zcc = if let DamageRecipient::Permanent { object } = to { g.get(object).map(|o| o.zcc) } else { None };
+    let said = EvDamage { source: id, source_zcc: Some(zcc), to, to_zcc, amount, combat, spell, excess };
     match to {
         DamageRecipient::Player { player } => {
             if g.players.get(player).is_none_or(|p| p.lost) {

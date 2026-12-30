@@ -104,6 +104,11 @@ pub fn untap_limits(g: &Game, player: Pid) -> Vec<(i32, Option<&Node>, &GameObje
 pub fn rule_allows(g: &Game, player: Pid, rule: Atom, card: &GameObject) -> bool {
     player_rule(g, player, rule) > 0 || rules(g, player, rule).any(|(s, e)| e.has(k::filter) && !e[k::oncePerTurn].t() && fits(g, e, card, player, s))
 }
+/// CR 708.5: "You may look at face-down creatures you don't control any time."
+pub fn may_look_face_down(g: &Game, player: Pid, o: &GameObject) -> bool {
+    let effect = |e: &PlayerEffect| e.filter.as_ref().is_none_or(|f| matches_filter(g, o, f, &Fx::new(player, None), None));
+    o.zone == k::battlefield && ((in_game(g, a!("rule:look_face_down")) && rule_allows(g, player, k::look_face_down, o)) || effects_on(g, player, k::look_face_down).any(effect))
+}
 /// "Once each turn, you may cast a spell without paying its mana cost": which permission would be used.
 pub fn once_free_cast_key(g: &Game, player: Pid, card: &GameObject) -> Option<Atom> {
     rules(g, player, k::free_cast).filter(|(_, e)| e[k::oncePerTurn].t()).find_map(|(s, e)| {

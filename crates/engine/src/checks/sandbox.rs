@@ -550,7 +550,7 @@ fn event_text(e: &GameEvent, label: &Labels) -> String {
     let (kind, entry) = match e {
         GameEvent::Resolved(e) => ("resolved", &e.entry),
         GameEvent::Fizzled(e) => ("fizzled", &e.entry),
-        _ => return label.named(&text_of(&value(e), &["zcc", "fromZcc", "sourceZcc", "manaBefore", "entry"])),
+        _ => return label.named(&text_of(&value(e), &["zcc", "fromZcc", "sourceZcc", "toZcc", "taps", "manaBefore", "entry"])),
     };
     match entry.object.filter(|_| entry.kind == k::spell) {
         Some(id) => format!("{kind} {}", label.of(id)),

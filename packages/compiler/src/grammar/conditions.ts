@@ -57,6 +57,8 @@ function stateFilter(text: string, b: Binder): ObjectFilter | null {
   // with a counter on it).
   if (t === 'modified') return { modified: true };
   if (t === 'colorless') return { colorless: true };
+  // Unable to Scream: "As long as enchanted creature is face down" (CR 708.2).
+  if (t === 'face down' || t === 'face up') return { faceDown: t === 'face down' };
   // Nature's Chosen: "if enchanted creature is white and untapped" — both.
   const and = /^(\w+) and (tapped|untapped)$/.exec(t);
   if (and && COLOR_WORDS[and[1]!]) return { colors: [COLOR_WORDS[and[1]!]!], tapped: and[2] === 'tapped' };
@@ -350,6 +352,8 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   const youMoved = /^you (exiled|milled|sacrificed|destroyed) (?:a|an|one or more) (.+?) this way$/.exec(t);
   if (youMoved) {
     const amount = movedThisWay(`${youMoved[2]} ${youMoved[1]} this way`, b);
+    // Shilgengar: "If you sacrificed an Angel this way, … equal to its toughness": that Angel's.
+    if (amount && youMoved[1] === 'sacrificed') b.it = { ref: 'sacrificed_this_way' } as Ref;
     // "If you sacrificed a creature this way" after "Each player sacrifices …" — only yours.
     if (amount) return { type: 'amount', amount: youMoved[1] === 'sacrificed' ? { ...amount, yours: true } : amount, op: 'ge', n: 1 } as ConditionNode;
   }
@@ -1271,7 +1275,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
       delete f.zone;
       delete f.owner;
     }
-    const allowed = ['types', 'notTypes', 'allTypes', 'subtypes', 'notSubtypes', 'supertypes', 'notSupertypes', 'colors', 'notColors', 'multicolored', 'colorless'];
+    const allowed = ['types', 'notTypes', 'allTypes', 'subtypes', 'allSubtypes', 'notSubtypes', 'supertypes', 'notSupertypes', 'colors', 'notColors', 'multicolored', 'colorless'];
     if (!f || !Object.keys(f).length || Object.keys(f).some((k) => !allowed.includes(k))) return null;
     return { type: 'lki_was', what: lkiWas[1], filter: f, ...(lkiWas[2] === "wasn't" ? { not: true } : {}) };
   }

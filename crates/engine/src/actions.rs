@@ -315,13 +315,20 @@ fn turn_face_up(g: &mut Game, player: Pid, id: Oid, auto: bool, ev: &mut Events)
     if !pay(g, player, &cost, auto, Purpose::FaceUp, ev)? {
         bail!("Not enough mana to pay {text}.");
     }
-    // CR 708.8.
+    turned_up(g, id, true, ev);
+    // CR 116.3.
+    give_priority(g, player);
+    Ok(())
+}
+/// CR 708.8: a face-down permanent is turned face up, whatever does it. `paid`: for its morph or disguise cost.
+pub fn turned_up(g: &mut Game, id: Oid, paid: bool, ev: &mut Events) {
+    let player = g.o(id).controller;
     g.om(id).face_down = None;
     let o = g.o(id);
     let faces = &g.card(o.card).unwrap().faces;
     let face = faces.get(o.face as usize).unwrap_or(&faces[0]);
     // CR 702.37b, 708.8, 122.6.
-    let mega = face.keywords.iter().any(|x| x.tag == k::megamorph).then_some((a!("+1/+1"), 1));
+    let mega = face.keywords.iter().any(|x| paid && x.tag == k::megamorph).then_some((a!("+1/+1"), 1));
     let puts: Vec<(Atom, i32)> = mega.into_iter().chain(statics(face, k::as_turned_face_up).map(|e| (e[k::counter].a(), e[k::amount].n_or(1)))).collect();
     for (counter, n) in puts {
         if !counter_blocked(g, g.o(id), counter) {
@@ -329,9 +336,6 @@ fn turn_face_up(g: &mut Game, player: Pid, id: Oid, auto: bool, ev: &mut Events)
         }
     }
     ev.push(EvTurnedFaceUp { object: id });
-    // CR 116.3.
-    give_priority(g, player);
-    Ok(())
 }
 fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) -> R {
     let o = there(g, id)?;
@@ -502,7 +506,7 @@ fn activate_manual(g: &mut Game, a: &ActActivateManual, ev: &mut Events) -> R {
     let on_stack =
         StackEntry { kind: k::ability, id: Some(entry), source: Some(ObjectRef::new(id, zcc)), source_name: Some(name), controller: player, text: Some(line), manual: true, ..d() };
     g.stack.push(Arc::new(on_stack));
-    ev.push(EvAbilityActivated { player, source: id, text: line, entry, loyalty: loyalty.is_some() });
+    ev.push(EvAbilityActivated { player, source: id, text: line, entry, loyalty: loyalty.is_some(), taps: line.s().contains("{T}") });
     // CR 117.3c.
     give_priority(g, player);
     Ok(())

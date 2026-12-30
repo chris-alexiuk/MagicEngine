@@ -278,6 +278,7 @@ pub fn was_matches(was: &Was, filter: Option<&Node>, you: Pid, card: bool) -> bo
         k::types => any(v, types),
         k::notTypes => !any(v, types),
         k::subtypes => any(v, &was.subtypes),
+        k::allSubtypes => v.atoms().all(|t| was.subtypes.contains(&t)),
         k::notSubtypes => !any(v, &was.subtypes),
         k::supertypes => v.atoms().all(|t| was.supertypes.contains(&t)),
         k::token => v.t() == was.token,
@@ -431,6 +432,7 @@ pub struct Dealt<'a> {
     pub source: Oid,
     pub zcc: Option<i32>,
     pub to: DamageRecipient,
+    pub to_zcc: Option<i32>,
     pub amount: i32,
     pub combat: bool,
     pub excess: i32,
@@ -442,9 +444,14 @@ pub fn damage_dealt<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>]) 
         .filter_map(|h| {
             let GameEvent::Damage(e) = &*h.e else { return None };
             let was = h.was.as_deref();
-            Some(Dealt { source: e.source, zcc: e.source_zcc.or_else(|| was?.zcc), to: e.to, amount: e.amount, combat: e.combat, excess: e.excess.or0(), was })
+            Some(Dealt { source: e.source, zcc: e.source_zcc.or_else(|| was?.zcc), to: e.to, to_zcc: e.to_zcc, amount: e.amount, combat: e.combat, excess: e.excess.or0(), was })
         })
         .collect()
+}
+/// CR 400.7: what this very object was dealt.
+pub fn dealt_to<'a>(g: &'a Game, o: &GameObject) -> Vec<Dealt<'a>> {
+    let zcc = battlefield_zcc(g, o);
+    damage_dealt(g, false, &[]).into_iter().filter(|d| d.to == DamageRecipient::Permanent { object: o.id } && d.to_zcc.is_none_or(|z| z == zcc)).collect()
 }
 /// CR 400.7: by this very object.
 pub fn dealt_by<'a>(g: &'a Game, o: ObjectRef, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<Dealt<'a>> {

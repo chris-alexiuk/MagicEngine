@@ -266,7 +266,7 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
       if (!(yield* yesNo(p.kind, `${from}${p.text} Cast ${objectText(g, p.object)}?`, 'Cast it', "Don't"))) return { kind: p.kind, cast: false };
       let choice: Partial<Extract<Action, { type: 'cast' }>>;
       try {
-        choice = (yield* fillIn(g, { type: 'cast', player: me, object: p.object })) as Extract<Action, { type: 'cast' }>;
+        choice = (yield* fillIn(g, { type: 'cast', player: me, object: p.object, ...(p.face !== undefined ? { face: p.face } : {}) })) as Extract<Action, { type: 'cast' }>;
       } catch (err) {
         // It can't be cast after all (nothing to aim it at, Deafening Silence).
         if (!(err instanceof RulesError)) throw err;

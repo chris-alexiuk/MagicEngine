@@ -527,6 +527,9 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     if was.phased_out.is_some() {
         g.phased_out.retain(|x| *x != id);
     }
+    if from == k::battlefield {
+        no_longer_attacked(g, id);
+    }
     let cast = if resolved { was.cast.clone() } else { None };
     let on_board = arrives || to == k::stack;
     // CR 400.7: a new object: all it keeps is what follows it from zone to zone.
@@ -678,6 +681,11 @@ fn arrive(g: &mut Game, id: Oid, face_before: i32, opts: &MoveOptions, hosts: Op
     // CR 122.6.
     if g.o(id).counters.n(a!("+1/+1")) > 0 {
         note_plus_counters(g, id);
+    }
+    // CR 310.9a.
+    if g.o(id).zone == k::battlefield && g.o(id).face_down.is_none() && face_of(g, g.o(id)).types.has(k::Battle) {
+        let zcc = g.o(id).zcc;
+        g.as_enters.push(EnteringNow { object: id, zcc, node: node! { type_: k::as_enters, choice: k::protector }, ..d() });
     }
     on_enter_battlefield(g, id, ev, Which::All)?;
     if let Some(h) = hosts.filter(|_| g.o(id).zone == k::battlefield) {

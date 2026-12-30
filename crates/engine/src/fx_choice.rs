@@ -216,16 +216,11 @@ pub fn prohibit_casting(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Yes);
     }
     let (controller, turn) = (a.controller, a.g.turn);
+    // (A name is the one it has now, or last had: CR 608.2h.)
+    let filter = e[k::filter].opt().map(|f| if f.has(k::sameNameAs) { a.filter(&e[k::filter]) } else { f.clone() });
     let last_turn = last_turn_for(&e[k::until], a.g, controller);
     a.g.cast_bans.retain(|b| b.last_turn >= turn);
-    a.g.cast_bans.push(CastBan {
-        players,
-        controller,
-        last_turn,
-        filter: e[k::filter].opt().cloned(),
-        from_zones: e[k::fromZones].to_atoms(),
-        activate_non_mana: e[k::activate].is(k::non_mana),
-    });
+    a.g.cast_bans.push(CastBan { players, controller, last_turn, filter, from_zones: e[k::fromZones].to_atoms(), activate_non_mana: e[k::activate].is(k::non_mana) });
     Ok(Done::Yes)
 }
 /// "…, repeat this process" (CR 608.2c): `effects` are the process; `repeat_process` among them begins it again, and `done` ends it.

@@ -17,7 +17,7 @@ export interface ParsedFilter {
 }
 
 /** Subtypes whose plural is the same word ("Other Merfolk you control get +1/+1"). */
-const INVARIANT_PLURALS = new Set(['Merfolk', 'Kithkin', 'Moonfolk', 'Kor', 'Samurai', 'Fish', 'Sheep', 'Djinn', 'Efreet', 'Aetherborn', 'Viashino', 'Vedalken', 'Eldrazi', 'Myr', 'Nephilim', 'Surrakar', 'Jellyfish', 'Starfish', 'Treefolk', 'Deer', 'Elk', 'Bison', 'Kirin', 'Aurochs', 'Equipment']);
+const INVARIANT_PLURALS = new Set(['Merfolk', 'Spawn', 'Kithkin', 'Moonfolk', 'Kor', 'Samurai', 'Fish', 'Sheep', 'Djinn', 'Efreet', 'Aetherborn', 'Viashino', 'Vedalken', 'Eldrazi', 'Myr', 'Nephilim', 'Surrakar', 'Jellyfish', 'Starfish', 'Treefolk', 'Deer', 'Elk', 'Bison', 'Kirin', 'Aurochs', 'Equipment']);
 
 const PLURAL_HEADS = new Set(['permanents', 'spells', 'cards', 'tokens']);
 /** CR 110.4: the permanent card types. */
@@ -37,6 +37,15 @@ function oneQuality(word: string): ObjectFilter | null {
 
 /** Post-modifiers, peeled off the end of a phrase one at a time. */
 const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boolean][] = [
+  // Declaration in Stone, the Shrines, Godsend (CR 201.2): "… with the same name as that creature", "… as that spell", "… as a card exiled with ~".
+  [
+    / (?:with|that (?:has|have)) the same name as (a card exiled with ~|that (?:creature|spell|card|permanent|land|enchantment|artifact|token))$/,
+    (f, m, b) => {
+      if (f.sameNameAs) return false;
+      const of: Ref | undefined = m[1]!.startsWith('a card') ? { ref: 'exiled_with' } : parseObjectRef(m[1]!, b.clone())?.ref;
+      return Boolean(of && of.ref !== 'all' && ((f.sameNameAs = of), true));
+    },
+  ],
   // Descendants' Path: "a creature card that shares a creature type with a creature you control"; Ringsight: "a card that shares a color
   // with a legendary creature you control" — with any of those.
   [/ that shares a (creature type|color) with an? ((?!legendary creature type)[^,.]*?(?:creature|permanent|planeswalker|spell)s?(?: you control)?)$/, (f, m, b) => {
@@ -224,6 +233,9 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   [/ other than (?:~|this (?:creature|permanent|enchantment|artifact|land|card|planeswalker|Vehicle|Equipment|Aura|battle))$/, (f) => !f.other && ((f.other = true), true)],
   // Sporogenic Infection: "a creature of their choice other than enchanted creature".
   [/ other than (?:enchanted|equipped) creature$/, (f) => !f.otherThan && !f.other && ((f.otherThan = { ref: 'attached' }), true)],
+  // Scythe of the Wretched; Shelob: "… dealt damage this turn by a Spider you controlled".
+  [/ dealt damage by (?:equipped|enchanted) creature this turn$/, (f) => !f.damagedBy && ((f.damagedBy = 'attached'), true)],
+  [/ dealt damage this turn by an? ([A-Z][a-z]+) you controlled$/, (f, m) => !f.damagedBy && ((f.damagedBy = { subtypes: [m[1]!], controller: 'you' }), true)],
   [/ dealt damage by ~ this turn$/, (f) => !f.damagedBySource && ((f.damagedBySource = true), true)],
   // Braids, Arisen Nightmare: "a permanent … that shares a card type with it" — what was sacrificed.
   // Endemic Plague: "all creatures that share a creature type with the sacrificed creature".
@@ -755,6 +767,7 @@ function addAlternative(f: ObjectFilter, cat: Category, alt: string, replaced: s
       f.combat = 'attacking_or_blocking';
       return true;
     case 'subtype':
+      if (f.allSubtypes) return false;
       f.subtypes = [subtypeOf(alt)!, ...(f.subtypes ?? [])];
       return true;
     default:
@@ -807,6 +820,8 @@ function parseHeadPhrase(text: string, f: ObjectFilter): { plural: boolean; inva
   if (PLURAL_HEADS.has(lower)) plural = true;
 
   const adjTypes: string[] = [];
+  // Another subtype after this one is one more it has to have.
+  let ownSubtype = Boolean(subtypeOf(headWord)) && !headType && Boolean(f.subtypes);
   for (const raw of adjectives) {
     const w = raw.toLowerCase();
     // "Nontoken creatures you control" at the start of a sentence, too.
@@ -868,7 +883,12 @@ function parseHeadPhrase(text: string, f: ObjectFilter): { plural: boolean; inva
     // "permanent card" (CR 110.4b): a card with a permanent type.
     // Lithoform Engine: "target permanent spell you control" — a spell that will become a permanent.
     else if (w === 'permanent' && /^(?:cards?|spells?)$/.test(lower)) f.types = [...PERMANENT_TYPES];
-    else if (subtypeOf(raw) === raw) (f.subtypes ??= []).push(raw);
+    // "four Eldrazi Spawn": both, not either.
+    else if (subtypeOf(raw) === raw && ownSubtype) (f.allSubtypes ??= []).push(raw);
+    else if (subtypeOf(raw) === raw) {
+      (f.subtypes ??= []).push(raw);
+      ownSubtype = true;
+    }
     // "Urza's land": the subtype is spelled with a curly apostrophe.
     else if (raw.includes("'") && subtypeOf(raw)) (f.subtypes ??= []).push(subtypeOf(raw)!);
     else return null;

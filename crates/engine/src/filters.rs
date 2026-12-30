@@ -133,10 +133,16 @@ pub fn attack_of(g: &Game, id: Oid, zcc: Option<i32>) -> Option<(i32, AttackTarg
     let a = c.attackers.get(id).map(|a| (a.zcc, a.target)).or_else(|| c.removed.get(id).map(|a| (a.zcc, a.target)))?;
     (zcc.is_none_or(|z| z == a.0)).then_some(a)
 }
+/// CR 506.4c: it was attacked, and isn't any more.
+pub fn spared(g: &Game, id: Oid) -> Option<&NoLongerAttacked> {
+    g.combat.as_ref()?.spared.iter().find(|x| x.object == id)
+}
+/// CR 508.5, 310.9d.
 pub fn defender_of(g: &Game, t: AttackTarget) -> Option<Pid> {
     match t {
         AttackTarget::Player { player } => Some(player),
-        AttackTarget::Planeswalker { object } => g.get(object).map(|o| o.controller),
+        AttackTarget::Planeswalker { object } => spared(g, object).map_or_else(|| g.get(object).map(|o| o.controller), |x| x.defender),
+        AttackTarget::Battle { object } => spared(g, object).map_or_else(|| g.get(object)?.protector, |x| x.defender),
     }
 }
 /// CR 508.5: "defending player" is the one the creature it is about attacks.
@@ -170,6 +176,7 @@ fn only_types(f: &Node) -> bool {
                 | k::allTypes
                 | k::notTypes
                 | k::subtypes
+                | k::allSubtypes
                 | k::notSubtypes
                 | k::supertypes
                 | k::notSupertypes
@@ -330,6 +337,7 @@ impl Ask<'_> {
             k::allTypes => v.atoms().all(|t| c.types.has(t)),
             k::notTypes => !any(&c.types),
             k::subtypes => any(&c.subtypes),
+            k::allSubtypes => v.atoms().all(|t| c.subtypes.has(t)),
             k::notSubtypes => !any(&c.subtypes),
             k::supertypes => v.atoms().all(|t| c.supertypes.has(t)),
             k::notSupertypes => !any(&c.supertypes),
@@ -343,7 +351,16 @@ impl Ask<'_> {
             // CR 700.6.
             k::historic => !v.t() || historic(),
             k::notHistoric => !v.t() || !historic(),
-            k::damagedBySource => !v.t() || source(&|s| damage_dealt(g, false, &[]).iter().any(|d| d.to == DamageRecipient::Permanent { object: o.id } && d.source == s.id)),
+            k::damagedBySource => !v.t() || source(&|s| dealt_to(g, o).iter().any(|d| d.source == s.id && d.zcc.is_none_or(|z| z == battlefield_zcc(g, s)))),
+            // By what it is attached to, or by such a thing as it was then.
+            k::damagedBy => {
+                let hurt = dealt_to(g, o);
+                let mut hurt = hurt.iter();
+                match v.opt() {
+                    Some(f) => hurt.any(|d| d.was.is_some_and(|w| was_matches(w, Some(f), cx.controller, false))),
+                    None => source(&|s| s.attached_to.is_some_and(|r| hurt.clone().any(|d| d.source == r.id && d.zcc.is_none_or(|z| z == r.zcc)))),
+                }
+            }
             // CR 400.7: by this very object.
             k::dealtDamageToYou => !v.t() || self.dealt().any(|d| d.to == DamageRecipient::Player { player: cx.controller } && (!v.is(k::combat) || d.combat)),
             k::attackedThisTurn if v.is(k::combat) => g.combat.as_ref().is_some_and(|c| c.declared.contains(&ObjectRef::new(o.id, battlefield_zcc(g, o)))),
@@ -599,7 +616,7 @@ impl Ask<'_> {
             let yes = match at {
                 Some(AttackTarget::Player { player }) => player == cx.controller,
                 Some(AttackTarget::Planeswalker { object }) => g.get(object).is_some_and(|p| p.controller == cx.controller && chars(g, p).types.has(k::Planeswalker)),
-                None => false,
+                Some(AttackTarget::Battle { .. }) | None => false,
             };
             if !yes {
                 return false;
@@ -688,7 +705,11 @@ pub fn mana_spent_from(cast: &CastInfo, f: &Node, src: Option<&GameObject>) -> i
 /// CR 601.2c: does this target fit "targets you or a permanent you control"?
 pub fn fits_target(g: &Game, spec: &Node, target: &TargetRef, controller: Pid, holder: &GameObject) -> bool {
     match target {
-        TargetRef::Player { player } => spec[k::you].t() && *player == controller,
+        TargetRef::Player { player } => match spec[k::players].a() {
+            k::each => true,
+            k::opponents => *player != controller,
+            _ => spec[k::you].t() && *player == controller,
+        },
         // CR 400.7: the object it was when it became the target.
         TargetRef::Object { id, zcc } => {
             let Some(f) = spec[k::objects].opt() else { return false };

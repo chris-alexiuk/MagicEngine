@@ -199,6 +199,15 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
             let filter = bind_filter(cx, r[k::filter].node());
             ref_objects(cx, r[k::of].node()).into_iter().filter(|o| matches_filter(g, o, &filter, &cx.fx().anywhere(), None)).collect()
         }
+        k::together => {
+            let mut out: Vec<&GameObject> = Vec::new();
+            for o in r[k::of].nodes().flat_map(|x| ref_objects(cx, x)) {
+                if !out.iter().any(|x| x.id == o.id) {
+                    out.push(o);
+                }
+            }
+            out
+        }
         k::spell_copies => res.map_or(vec![], |r| at_all(g, r.copies.iter().copied())),
         // CR 701.38.
         k::voted => res.map_or(vec![], |r| at_all(g, r.voted.iter().copied())),
@@ -346,6 +355,10 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
 pub fn controllers_of(cx: &Cx, of: &Node, owner: bool) -> Vec<Pid> {
     let g = cx.g;
     let trigger = cx.trigger;
+    // "Counter that ability unless its controller pays {1}": whose ability on the stack it is.
+    if let Some(id) = trigger.filter(|t| of.tag == k::trigger_object && t.object.is_none()).and_then(|t| t.entry) {
+        return g.stack.iter().find(|e| e.kind == k::ability && e.id == Some(id)).map(|e| e.controller).into_iter().collect();
+    }
     let objects: Vec<ObjectRef> = match of.tag {
         k::target => target_refs(cx, index_of(of)).collect(),
         k::attached if attached_ref(cx).is_some() => attached_ref(cx).into_iter().collect(),
@@ -386,7 +399,11 @@ pub fn ref_recipients(cx: &Cx, r: &Node) -> Vec<DamageRecipient> {
         let at = ref_refs(cx, r[k::of].node()).first().and_then(|x| attack_of(g, x.id, Some(x.zcc)));
         return match at.map(|a| a.1) {
             Some(AttackTarget::Player { player }) if live(player) => vec![DamageRecipient::Player { player }],
-            Some(AttackTarget::Planeswalker { object }) if g.get(object).is_some_and(|t| t.zone == k::battlefield) => vec![DamageRecipient::Permanent { object }],
+            Some(AttackTarget::Planeswalker { object } | AttackTarget::Battle { object })
+                if spared(g, object).is_none() && g.get(object).is_some_and(|t| t.zone == k::battlefield) =>
+            {
+                vec![DamageRecipient::Permanent { object }]
+            }
             _ => vec![],
         };
     }
@@ -611,6 +628,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             if e[k::least].t() && zone != k::exile {
                 return players.iter().map(|p| len(zone_list(g, zone, *p).len())).min().unwrap_or(0);
             }
+            let named = f.has(k::sameNameAs).then(|| bind_filter(cx, f));
+            let f = named.as_ref().unwrap_or(f);
             let fits = |o: &&GameObject| e[k::filter].none() || matches_filter(g, o, f, &fx.anywhere(), None);
             if zone == k::exile {
                 return len(in_zone(g, zone, you).filter(|o| players.contains(&o.owner)).filter(fits).count());

@@ -514,5 +514,15 @@ fn forced_blocks(g: &Game, p: &AskDeclareBlockers) -> Vec<BlockDecl> {
             blocks.extend(free.map(|blocker| BlockDecl { blocker, attacker }));
         }
     }
+    // One creature alone can't block an attacker with menace: with a second one, or not at all (Hunter Sliver's provoke with Frenzied Rage).
+    for &attacker in p.attackers.iter().filter(|a| menace(**a)) {
+        let there = blocks.iter().filter(|x| x.attacker == attacker).count();
+        if there == 1 {
+            match p.blockers.iter().copied().find(|b| !blocks.iter().any(|x| x.blocker == *b) && able(*b, attacker)) {
+                Some(blocker) => blocks.push(BlockDecl { blocker, attacker }),
+                None => blocks.retain(|x| x.attacker != attacker),
+            }
+        }
+    }
     blocks
 }

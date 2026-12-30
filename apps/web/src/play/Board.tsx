@@ -134,7 +134,7 @@ function Permanent({ g, view, o, h, attached, members, pair }: { g: GameState; v
       >
         {Array.from({ length: layers }, (_, i) => (
           <span key={i} className="perm-face" style={{ ['--i' as string]: i }}>
-            {shown && !(o.faceDown && o.controller !== view.viewer) ? <CardView card={shown.card} faceIndex={shown.face} sizes="146px" stats={stats} /> : <CardBackFace {...(stats.pt ? { label: stats.pt } : {})} />}
+            {shown && !(o.faceDown && vo.card.startsWith('face-down')) ? <CardView card={shown.card} faceIndex={shown.face} sizes="146px" stats={stats} /> : <CardBackFace {...(stats.pt ? { label: stats.pt } : {})} />}
           </span>
         ))}
         {o.token && <span className="token-mark" title="Token">T</span>}
@@ -150,6 +150,7 @@ function Permanent({ g, view, o, h, attached, members, pair }: { g: GameState; v
           </span>
         ))}
         {o.faceDown && <span className="chip-ctr">face down</span>}
+        {o.protector && <span className="chip-ctr">{g.players[o.protector]?.name ?? o.protector} protects it</span>}
       </span>
       {attached.length > 0 && (
         <span className="perm-attached">

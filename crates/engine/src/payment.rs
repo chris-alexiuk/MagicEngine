@@ -34,7 +34,23 @@ pub const COST_TYPES: &[&str] = &[
     "remove_counters",
     "process",
     "exile_top",
+    "gain_life_others",
 ];
+/// "You may have an opponent gain 3 life", "you may have each other player gain 5 life": who does.
+pub fn others_gaining(g: &Game, player: Pid, c: &Node) -> Vec<Pid> {
+    let others = live_players(g).to_vec().into_iter().filter(|p| *p != player);
+    match c[k::who].a() {
+        k::opponents => others.collect(),
+        // (Which opponent is part of the way it is cast: `cast_options_for`.)
+        k::opponent => others.take(1).collect(),
+        w => others.filter(|p| *p == w).collect(),
+    }
+}
+/// CR 119.7, 119.8: a cost that has a player gain life can't be paid if that player can't.
+fn some_gain(g: &Game, player: Pid, c: &Node) -> bool {
+    let l = others_gaining(g, player, c);
+    !l.is_empty() && l.iter().all(|p| player_rule(g, *p, k::cant_gain_life) == 0 && player_rule(g, *p, k::life_cant_change) == 0)
+}
 /// No upper end.
 const ANY: i32 = i32::MAX;
 /// How many a part of a cost asks for: 1 unless it says; none of "any number"; an X nobody has chosen can't be paid.
@@ -581,6 +597,7 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
             k::put_counters_self if counter_blocked(g, o, c[k::counter].a()) => bail!("{} can’t have {} counters put on it.", name(), c[k::counter].a()),
             // CR 701.17b.
             k::mill if library() < n => bail!("Your library doesn’t have enough cards to mill."),
+            k::gain_life_others if !some_gain(g, player, c) => bail!("They can’t gain life."),
             k::exile_top if library() < n => bail!("Your library doesn’t have enough cards to exile."),
             t if !COST_TYPES.contains(&t.s()) => bail!("Paying “{t}” isn’t supported yet."),
             _ => {}
@@ -637,6 +654,7 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
             k::pay_energy if ps.counters.n(k::energy) < n => return None,
             // CR 701.17b.
             k::mill | k::exile_top if (zone_list(g, k::library, player).len() as i32) < n => return None,
+            k::gain_life_others if !some_gain(g, player, c) => return None,
             k::remove_counters => {
                 let mut left = n;
                 let rank = |w: Atom| if w == k::loyalty { 2 } else { (w == a!("+1/+1")) as i32 };
@@ -866,6 +884,11 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             k::blight => {
                 if let Some(x) = chosen.first().filter(|x| g.objects.has(**x)) {
                     blight(g, player, *x, n, ev);
+                }
+            }
+            k::gain_life_others => {
+                for p in others_gaining(g, player, c) {
+                    apply_life_gain(g, p, n, ev);
                 }
             }
             k::forage => {
@@ -1123,6 +1146,9 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
             });
             ev.push(EvManaAdded { player, source: Some(id), mana: now, ..d() });
         }
+    }
+    if in_game(g, a!("when:mana_ability")) {
+        ev.push(EvAbilityActivated { player, source: id, text: ability[k::text].a(), entry: Atom::NONE, taps: cost.has(k::tap), ..d() });
     }
     // CR 106.12a.
     if let Some(tap) = tap {

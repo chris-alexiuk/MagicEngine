@@ -85,7 +85,8 @@ pub fn cast_answer(a: &mut Act) -> Option<AnsCastFree> {
     }
 }
 pub fn ask_cast(a: &Act, object: Oid, text: Atom) -> R<Done> {
-    ask(AskCastFree { player: a.controller, object, source_name: a.source_name(), text })
+    let face = a.memo.has(k::transformed).then_some(1);
+    ask(AskCastFree { player: a.controller, object, face, source_name: a.source_name(), text })
 }
 pub fn cast_now(a: &mut Act, id: Oid, x: AnsCastFree, how: CastNow) -> R {
     let how = CastNow { targets: activate::said(&x.targets), modes: activate::said(&x.modes), costs: x.costs, ..how };
@@ -486,7 +487,8 @@ pub fn offer_free_cast(a: &mut Act, id: Oid) -> R<Option<Done>> {
     a.memo.set(k::castFree, x.cast.into());
     if x.cast {
         let exile_on_leave = a.memo.has(k::exileOnLeave);
-        cast_now(a, id, x, CastNow { exile_on_leave, ..d() })?;
+        let transformed = a.memo.has(k::transformed);
+        cast_now(a, id, x, CastNow { exile_on_leave, transformed, ..d() })?;
     }
     Ok(None)
 }
@@ -499,6 +501,14 @@ pub fn cast_free(a: &mut Act, e: &Node) -> R<Done> {
     }
     if e[k::exileOnLeave].t() {
         a.memo.set(k::exileOnLeave, true.into());
+    }
+    // CR 712.11a, 310.12b.
+    if e[k::transformed].t() {
+        let back = a.g.card(a.g.o(id).card).and_then(|c| c.faces.get(1));
+        if !back.is_some_and(|f| !f.types.has(k::Land)) {
+            return Ok(Done::Yes);
+        }
+        a.memo.set(k::transformed, true.into());
     }
     if let Some(asked) = offer_free_cast(a, id)? {
         return Ok(asked);
@@ -895,7 +905,11 @@ pub fn cascade(a: &mut Act) -> R<Done> {
 pub fn discover(a: &mut Act, e: &Node) -> R<Done> {
     let n = a.memo.get(k::discoverN).and_then(Val::num).unwrap_or_else(|| a.amount(&e[k::n]));
     a.memo.set(k::discoverN, n.into());
-    reveal_until_cast(a, |g, o| mana_value_of(g, o) <= n, true)
+    let done = reveal_until_cast(a, |g, o| mana_value_of(g, o) <= n, true)?;
+    if matches!(done, Done::Yes) {
+        say_did(a.g, EvDid { what: k::discovered, player: a.controller, n: Some(n), ..d() }, a.ev);
+    }
+    Ok(done)
 }
 pub fn spell_enter_counters(a: &mut Act, e: &Node) -> R<Done> {
     let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
