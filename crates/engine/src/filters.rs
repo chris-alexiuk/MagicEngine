@@ -295,7 +295,7 @@ impl Ask<'_> {
         if v.is(k::any) { counters.values().any(|n| *n > 0) } else { counters.n(v.a()) > 0 }
     }
     fn is_card_named(&self, n: Atom) -> bool {
-        self.g.card(self.o.card).is_some_and(|d| d.name == n || d.faces.iter().any(|x| x.name == n))
+        has_name(self.g, self.o, n)
     }
     fn compares(&self, v: &Val, n: i32) -> bool {
         let to = match &v[k::n] {
@@ -435,6 +435,10 @@ impl Ask<'_> {
             k::suspected => (o.zone == k::battlefield && o.suspected.is_some()) == v.t(),
             k::renowned => (o.zone == k::battlefield && o.renowned) == v.t(),
             k::saddled => (o.zone == k::battlefield && o.saddled_turn == Some(g.turn)) == v.t(),
+            k::turnedUpThisTurn => {
+                let up = |h: &Happening| matches!(&*h.e, GameEvent::TurnedFaceUp(_)) && h.was.as_ref().is_some_and(|w| w.id == o.id && w.zcc == Some(o.zcc));
+                !v.t() || g.history.iter().any(|h| up(h))
+            }
             // CR 702.122b, 702.171c.
             k::crewedSource => {
                 let crewed = |e: &GameEvent| {
@@ -590,13 +594,7 @@ impl Ask<'_> {
             k::notChosenType => !v.t() || !chosen_for(g, src).and_then(|x| x.creature_type).is_some_and(|t| c.subtypes.has(t)),
             k::chosenColor => !v.t() || chosen_for(g, src).and_then(|x| x.color).is_some_and(|x| c.colors.has(x)),
             // CR 707.2: a copy has the name of what it copies.
-            k::chosenName => {
-                !v.t()
-                    || (o.face_down.is_none()
-                        && chosen_for(g, src)
-                            .and_then(|x| x.card_name)
-                            .is_some_and(|n| g.card(o.copy_of.map_or(o.card, |x| x.card)).is_some_and(|d| d.faces.iter().any(|x| x.name == n))))
-            }
+            k::chosenName => !v.t() || chosen_for(g, src).and_then(|x| x.card_name).is_some_and(|n| has_name(g, o, n)),
             k::enteredThisTurn => {
                 let entered = || g.turn_log.entered.values().any(|l| l.contains(&o.id));
                 v.none() || if v.t() { o.zone == k::battlefield && entered() } else { !entered() }
@@ -614,7 +612,8 @@ impl Ask<'_> {
                     })
             }
             k::sharesCreatureTypes => v.none() || any(&c.subtypes) || creature_types_of(c).iter().any(|t| v.lists(*t)),
-            k::sameName => v.none() || v.is(name_of(g, o)) || v.lists(name_of(g, o)),
+            // CR 201.2a.
+            k::sameName => v.none() || std::iter::once(name_of(g, o)).chain(halves_of(name_of(g, o))).any(|n| n.some() && (v.is(n) || v.lists(n))),
             // (What the source exiled is known wherever it's asked: a trigger, a rule about casting, a count.)
             k::sameNameAs => {
                 v.none()

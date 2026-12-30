@@ -91,7 +91,7 @@ impl<'a> Lister<'a> {
                         continue;
                     }
                 } else {
-                    if matches!(o.zone, k::exile | k::library | k::graveyard) && !may_play_from(g, player, o, land) {
+                    if matches!(o.zone, k::exile | k::library | k::graveyard) && !may_play_from(g, player, as_cast(g, o, i as i32), land) {
                         continue;
                     }
                     if i > 0 && !matches!(def.layout, k::split | k::modal_dfc | k::adventure) {
@@ -169,9 +169,18 @@ impl<'a> Lister<'a> {
         }
         // CR 702.37e.
         for o in g.board().filter(|o| o.face_down.is_some() && o.controller == player) {
-            let Some(cost) = face_up_cost(g, o).map(ManaCost::parse) else { continue };
-            if cost.unsupported.is_empty() && cost.x == 0 && self.pays(&cost, Purpose::FaceUp) {
-                self.out.push(Action::TurnFaceUp(ActTurnFaceUp { player, object: o.id, auto_tap: YES }));
+            for (i, (cost, morph)) in face_up_costs(g, o).into_iter().enumerate() {
+                let mana = face_up_mana(g, &cost, morph);
+                let other = cost[k::other].to_nodes();
+                let pays = |x: i32| plan_auto_tap(g, player, &mana, x, &[], Purpose::FaceUp, self.whether).is_some();
+                let Some(costs) = default_cost_choices(g, player, o, &other, &[]).filter(|_| mana.unsupported.is_empty() && pays(0)) else { continue };
+                if check_other_costs(g, player, o, &cost, &costs).is_err() {
+                    continue;
+                }
+                // CR 107.3d.
+                let most = (mana.x > 0).then(|| (0..X_LISTING_CAP).find(|x| !pays(x + 1)).unwrap_or(X_LISTING_CAP));
+                let (way, x) = ((i > 0).then_some(i as i32), most.map(|_| 0));
+                self.out.push(Action::TurnFaceUp(ActTurnFaceUp { player, object: o.id, way, x, x_max: most, auto_tap: YES, costs: shown_costs(costs) }));
             }
         }
         // CR 702.34a.
@@ -706,7 +715,9 @@ fn default_program_choices(aim: &Aim, programs: &[Node], holds: Option<&dyn Fn(&
 pub fn default_cast_choice(g: &Game, player: Pid, id: Oid) -> Option<(Option<Vec<Vec<Target>>>, Option<Vec<i32>>)> {
     g.get(id).filter(|o| g.card(o.card).is_some())?;
     let l = Lister { g, player, out: vec![], whether: false, mana: true, given: true, purse: None };
-    let args = CastArgs { during: Some(During::default()), ..l.args(g.o(id), &How::default(), 0) };
+    // (The half it is asked about.)
+    let face = if let Some(PendingChoice::CastFree(p)) = g.pending.as_ref().filter(|_| true) { p.face.filter(|_| p.object == id) } else { None };
+    let args = CastArgs { during: Some(During::default()), ..l.args(g.o(id), &How { face: face.or0() as usize, ..d() }, 0) };
     let way = cast_way(g, &args).ok()?;
     l.default_choices(&way, 0).into_iter().next().map(|c| (c.targets, c.modes))
 }
@@ -728,6 +739,8 @@ pub fn default_choice_at_x(g: &Game, a: &Action, x: i32) -> Option<(Option<Vec<V
             let (choice, costs) = l.complete_cast(&args, &way)?;
             Some((choice.targets, choice.modes, shown_costs(costs)))
         }
+        // (What else it costs is the same at any X.)
+        Action::TurnFaceUp(a) => Some((None, None, a.costs.clone())),
         _ => None,
     }
 }

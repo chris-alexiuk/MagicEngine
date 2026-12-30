@@ -678,6 +678,8 @@ export interface ObjectFilter {
   dealtDamageThisTurn?: true;
   /** Getaway Car: "target creature that crewed it this turn"; Giant Beaver: "that saddled it" (CR 702.122b, 702.171c). */
   crewedSource?: true;
+  /** Kaust: "a creature you control that was turned face up this turn". */
+  turnedUpThisTurn?: true;
   /** Steel Hellkite: its controller was dealt combat damage by the source this turn. */
   controllerHitBySource?: true;
   /** Oran-Rief: "each green creature that entered this turn" */
@@ -1439,7 +1441,7 @@ export interface AsEntersNode extends EffectNode {
    * give it its size or its loyalty in a line that wasn't read. Its controller sets them by hand as it enters; the
    * rules would otherwise put it into the graveyard at once (CR 704.5f, 704.5i).
    */
-  choice: 'pay_life' | 'reveal' | 'color' | 'creature_type' | 'copy' | 'counter' | 'devour' | 'read_ahead' | 'card_name' | 'card_type' | 'player' | 'discard_or_leave' | 'sacrifice_or_leave' | 'word' | 'land_type' | 'number' | 'tribute' | 'counter_kind' | 'enchant' | 'exchange_text' | 'protector' | 'size' | 'loyalty';
+  choice: 'pay_life' | 'reveal' | 'color' | 'creature_type' | 'copy' | 'counter' | 'devour' | 'amplify' | 'read_ahead' | 'card_name' | 'card_type' | 'player' | 'discard_or_leave' | 'sacrifice_or_leave' | 'word' | 'land_type' | 'number' | 'tribute' | 'counter_kind' | 'enchant' | 'exchange_text' | 'protector' | 'size' | 'loyalty';
   opponent?: true;
   options?: string[];
   /** Banner of Kinship: "… enters with a fellowship counter on it for each creature you control of the chosen type." */
@@ -1468,7 +1470,9 @@ export interface AsEntersNode extends EffectNode {
   /** Protean Raider: "If you attacked this turn, you may have this creature enter as a copy …" */
   condition?: ConditionNode;
   /** Cursed Mirror: "you may have it become a copy of any creature on the battlefield until end of turn". */
-  copyUntil?: 'eot';
+  copyUntil?: 'eot' | 'face_down';
+  /** "As this is turned face up, …" (CR 708.11): only then, or as it enters too. */
+  turnedUp?: 'only' | 'also';
 }
 
 /**
@@ -1860,7 +1864,7 @@ export const CORE_NODES = {
     'put_from_milled', 'grant_play', 'grant_graveyard_cast', 'return_chosen', 'add_counters', 'modify', 'create_token', 'scry', 'surveil', 'mill', 'discard', 'regenerate', 'attach',
     'sacrifice', 'may', 'transform', 'incubate', 'reveal_top_card', 'spell_enter_counters', 'choose_number', 'skip_next', 'monstrosity', 'may_pay', 'unless_pays', 'join_forces', 'search', 'sacrifice_choice', 'if', 'may_do',
     'delayed', 'gain_control', 'exchange_control', 'exchange_life', 'exchange_life_stat', 'player_counters_lost', 'choose_object', 'exile_if_dies', 'prevent', 'explore', 'become_monarch', 'get_counters', 'skip_untap',
-    'proliferate', 'connive', 'amass', 'exile_top', 'class_level', 'exile_on_leave', 'unless_does', 'get_designation', 'manual',
+    'proliferate', 'connive', 'amass', 'exile_top', 'turn_face_down', 'become_foretold', 'friend_or_foe', 'class_level', 'exile_on_leave', 'unless_does', 'get_designation', 'manual',
     'players_do', 'emblem', 'standing_rule', 'copy_spell', 'manifest', 'grant_rebound', 'resolves_elsewhere', 'becomes_plotted', 'radiation', 'cast_free', 'play_free', 'play_exiled', 'cast_among_free', 'choose_among', 'for_each', 'choose_counter', 'paradigm', 'double_mana', 'cast_copy_of', 'look_sort', 'name_and_dig', 'tainted_pact', 'repeat_may', 'hideaway', 'put_lki_counters', 'cascade', 'ripple', 'discover', 'suspend_tick', 'madness_cast',
     'remove_counters', 'choose_opponent', 'opponents_may', 'become_renowned', 'day_night', 'become_saddled', 'fight', 'fight_distinct', 'scroll_rack', 'plot', 'move_chosen', 'choose_from_hand', 'bolster', 'reorder_top', 'dig', 'increase_speed', 'shuffle', 'populate', 'flip_coin', 'look_at_hand', 'tap_or_untap', 'extra_turn', 'choose_value', 'goad', 'suspect', 'solve', 'soulbond_pair', 'game_result', 'process', 'kinship', 'reveal_choose', 'fateseal', 'extirpate', 'meld',
     'become_prepared', 'become_unprepared', 'end_turn', 'reveal_random', 'reveal_drawn', 'shuffle_zones', 'extra_land', 'clash', 'piles', 'mana_trigger_this_turn', 'look_at_top', 'look_face_down', 'turn_face_up', 'reselect_attack', 'put_counters', 'ninjutsu', 'move_counters', 'myriad', 'encore', 'miracle_cast',
@@ -1876,7 +1880,7 @@ export const CORE_NODES = {
   statics: [
     'x_color', 'ignore_landwalk', 'designation',
     'enters_tapped', 'enters_with_counters', 'continuous', 'additional_cost', 'additional_cost_choice', 'additional_mana', 'top_permission', 'graveyard_to_exile', 'player_rule', 'as_enters', 'deck_rule',
-    'cost_modifier', 'attach_only', 'replace_quantity', 'exile_instead', 'discard_instead', 'does_instead', 'cast_option', 'play_pass', 'resolve_to_hand', 'rebound', 'enters_day', 'as_enters', 'per_target_cost', 'enters_prepared', 'graveyard_to_library', 'exert_option', 'begin_on_battlefield', 'dungeon_entry', 'gift_spell', 'cast_restriction', 'cast_prohibition', 'attack_tax', 'enter_tapped_others', 'enter_counters_others', 'uncounterable', 'draw_replacement', 'trigger_extra', 'prevent_damage', 'token_one_of_each', 'grant_escape', 'grant_retrace', 'target_life_tax', 'ability_cost_reduction', 'mana_multiplier', 'combat_limit', 'spell_keyword', 'enter_untapped_others', 'unpreventable', 'search_control', 'search_exile', 'redirect_damage', 'graveyard_cast', 'phyrexian_grant', 'cant_enter', 'enter_exile_uncast', 'as_transforms', 'flash_if', 'special_action_discount', 'exile_play', 'opening_reveal', 'as_turned_face_up', 'spell_cost_floor', 'lands_make', 'mana_ability_cost', 'encoded', 'x_range',
+    'cost_modifier', 'attach_only', 'replace_quantity', 'exile_instead', 'discard_instead', 'does_instead', 'cast_option', 'play_pass', 'resolve_to_hand', 'rebound', 'enters_day', 'as_enters', 'per_target_cost', 'enters_prepared', 'graveyard_to_library', 'exert_option', 'begin_on_battlefield', 'dungeon_entry', 'gift_spell', 'cast_restriction', 'cast_prohibition', 'attack_tax', 'enter_tapped_others', 'enter_counters_others', 'uncounterable', 'draw_replacement', 'trigger_extra', 'prevent_damage', 'token_one_of_each', 'grant_escape', 'grant_retrace', 'target_life_tax', 'ability_cost_reduction', 'mana_multiplier', 'combat_limit', 'spell_keyword', 'enter_untapped_others', 'unpreventable', 'search_control', 'search_exile', 'redirect_damage', 'graveyard_cast', 'phyrexian_grant', 'cant_enter', 'enter_exile_uncast', 'as_transforms', 'flash_if', 'special_action_discount', 'exile_play', 'opening_reveal', 'face_up_cost', 'spell_cost_floor', 'lands_make', 'mana_ability_cost', 'encoded', 'x_range',
   ],
   triggers: [
     'enters', 'dies', 'leaves', 'attacks', 'blocks', 'becomes_blocked', 'deals_combat_damage', 'phase', 'cast', 'gain_life', 'draw', 'damage_prevented',

@@ -1058,6 +1058,26 @@ pub fn manual(a: &mut Act, e: &Node) -> R<Done> {
     let name = a.source_name();
     ask(AskManualResolution { player: a.controller, text: Atom::new(&e[k::text].a().s().replace('~', name.s())), source_name: name, step: true })
 }
+/// "For each player, choose friend or foe. Each friend …. Each foe ….": all chosen first, then the friends' part, then the foes'.
+pub fn friend_or_foe(a: &mut Act, e: &Node) -> R<Done> {
+    let players = a.players(&node! { ref_: k::players, who: k::each }.v());
+    let mut said: Vec<Atom> = a.memo.get(k::said).map_or(vec![], Val::to_atoms);
+    if let Some(word) = a.said() {
+        if !matches!(word, k::friend | k::foe) {
+            bail!("Choose friend or foe.");
+        }
+        said.push(word);
+    }
+    if let Some(p) = players.get(said.len()) {
+        a.memo.set(k::said, said.into());
+        return a.ask_option(a.controller, vec![k::friend, k::foe], f!("{}: friend or foe?", a.g.p(*p).name));
+    }
+    let part = |word: Atom, key: Atom| {
+        let those: Vec<Pid> = players.iter().zip(&said).filter(|x| *x.1 == word).map(|x| *x.0).collect();
+        those.into_iter().flat_map(move |p| e[key].nodes().map(move |x| x.with(k::asPlayer, p)))
+    };
+    Ok(Done::Expand(part(k::friend, k::friends).chain(part(k::foe, k::foes)).collect()))
+}
 pub fn players_do(a: &mut Act, e: &Node) -> R<Done> {
     let players = a.players(&e[k::players]);
     Ok(Done::Expand(players.into_iter().flat_map(|p| e[k::effects].nodes().map(move |x| x.with(k::asPlayer, p))).collect()))
@@ -1132,6 +1152,7 @@ pub fn delayed(a: &mut Act, e: &Node) -> R<Done> {
         step,
         whose: whose.is(k::you).then_some(k::you),
         whose_player: whose.opt().map(|_| a.players(whose).first().copied().unwrap_or(NOBODY)),
+        next_turn: e[k::until].is(k::next_turn),
         in_turn: e[k::laterTurn].t().then(|| a.cx().resolution.and_then(|r| r.extra_turn).unwrap_or_default()),
         effects,
         targets,

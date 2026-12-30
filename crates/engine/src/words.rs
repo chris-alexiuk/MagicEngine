@@ -26,8 +26,9 @@ pub fn touches(g: &GameState, e: &StackEntry, p: Pid) -> bool {
 /// A card's name as everyone sees it: face-down cards stay nameless.
 pub fn public_name(g: &Game, id: Oid) -> &'static str {
     let Some(o) = g.get(id) else { return "a card" };
-    if o.face_down.is_some() && matches!(o.zone, k::battlefield | k::stack) {
-        return "a face-down creature";
+    if let Some(look) = o.face_down.filter(|_| matches!(o.zone, k::battlefield | k::stack)) {
+        let look = look.s();
+        return if look.starts_with("down:") && !look.contains("Creature") { "a face-down permanent" } else { "a face-down creature" };
     }
     if o.zone == k::exile && (o.hidden_for.is_some() || o.face_down.is_some() || o.foretold.is_some()) {
         return "a face-down card";
@@ -235,7 +236,14 @@ pub fn action_label(g: &Game, a: &Action) -> String {
             let line = g.get(a.object).and_then(|o| face(o.id, o.face)).and_then(|f| f.unparsed.get(a.line as usize));
             format!("{} (resolve by hand)", line.map_or("Ability", |l| l.s()))
         }
-        Action::TurnFaceUp(_) => "Turn face up".into(),
+        Action::TurnFaceUp(a) => {
+            // (What it costs is said where there are two ways, or something to give up.)
+            let costs = g.get(a.object).map_or(vec![], |o| face_up_costs(g, o));
+            let cost = costs.get(a.way.or0() as usize).map(|c| &c.0);
+            let mana = cost.and_then(|c| c[k::mana].word()).filter(|_| costs.len() > 1);
+            let x = a.x.map_or(String::new(), |x| format!(" (X = {x})"));
+            format!("Turn face up{}{x}", mana.map_or(String::new(), |m| format!(" for {m}")))
+        }
         Action::Unlock(a) => format!("Unlock {}", face(a.object, a.half).map_or("door", |f| f.name.s())),
         Action::Foretell(_) => "Foretell".into(),
         Action::Plot(_) => "Plot".into(),
@@ -264,7 +272,7 @@ pub fn action_object(a: &Action) -> Option<Oid> {
 /// The most X there is mana for, if the action stands for a range of them.
 pub fn x_range(a: &Action) -> Option<(i32, i32)> {
     match a {
-        Action::Cast(ActCast { x, x_max, .. }) | Action::Activate(ActActivate { x, x_max, .. }) => x_max.map(|m| (x.or0(), m)),
+        Action::Cast(ActCast { x, x_max, .. }) | Action::Activate(ActActivate { x, x_max, .. }) | Action::TurnFaceUp(ActTurnFaceUp { x, x_max, .. }) => x_max.map(|m| (x.or0(), m)),
         _ => None,
     }
 }

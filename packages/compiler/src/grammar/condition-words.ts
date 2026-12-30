@@ -302,12 +302,13 @@ const ASKED: Reader[] = [
   ],
   // "you had another creature enter the battlefield under your control last turn", "a face-down creature entered under your control this turn".
   [
-    /^(?:you had (.+?) enter|(.+?) entered)(?: the battlefield)? under your control (this|last) turn$/,
+    /^(?:you had (.+?) enter|(.+?) entered)(?: the battlefield)?( face down)? under your control (this|last) turn$/,
     (m, b) => {
       const q = howMany((m[1] ?? m[2])!);
-      const filter = q && filterOf(q.noun, b);
+      const those = q && filterOf(q.noun, b);
+      const filter = those && (m[3] ? { ...those, faceDown: true } : those);
       if (!filter || filter.zone || filter.controller) return null;
-      return node('entered_this_turn', { filter, ...(q!.max !== undefined && q!.min === undefined ? { op: 'le', n: q!.max } : { op: 'ge', n: q!.min }), ...(m[3] === 'last' ? { lastTurn: true } : {}) });
+      return node('entered_this_turn', { filter, ...(q!.max !== undefined && q!.min === undefined ? { op: 'le', n: q!.max } : { op: 'ge', n: q!.min }), ...(m[4] === 'last' ? { lastTurn: true } : {}) });
     },
   ],
   // "you had three or more cards put into your graveyard from anywhere this turn".
@@ -435,7 +436,23 @@ const ASKED: Reader[] = [
     },
   ],
   // "there are four or more basic land types among lands you control".
-  [/^there are (\w+) or more basic land types among lands you control$/, (m) => (num(m[1]!) ? amount({ kind: 'domain' } as AmountExpr, 'ge', num(m[1]!)!) : null)],
+  [
+    /^there are (\w+) or more basic land types among lands (you control|that player controls)$/,
+    (m, b) => (num(m[1]!) && (m[2] === 'you control' || b.player) ? amount({ kind: 'domain', ...(m[2] === 'you control' ? {} : { player: b.player! }) } as AmountExpr, 'ge', num(m[1]!)!) : null),
+  ],
+  // Profane Procession.
+  [
+    /^there are (\w+) or more cards exiled with ~$/,
+    (m, b) => {
+      const exiled = parseCount('the number of cards exiled with ~', b.clone());
+      return num(m[1]!) && exiled ? amount(exiled, 'ge', num(m[1]!)!) : null;
+    },
+  ],
+  // Portcullis: than the one that entered.
+  [
+    /^there are (\w+) or more other (creatures) on the battlefield$/,
+    (m, b) => (num(m[1]!) && b.it?.ref === 'trigger_object' ? amount({ kind: 'count', filter: { types: ['Creature'], otherThan: b.it } } as AmountExpr, 'ge', num(m[1]!)!) : null),
+  ],
   // CR 508: "a Pirate and a Vehicle attacked this combat".
   [
     /^(an? [A-Z]\w+) and (an? [A-Z]\w+) attacked this combat$/,

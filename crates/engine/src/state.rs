@@ -414,6 +414,8 @@ pub struct GameObject {
     pub bestowed: Flag,
     /// Necromancy: "it becomes an Aura with "enchant creature put onto the battlefield with Necromancy"" (until it leaves).
     pub became_aura: Flag,
+    /// Only this half or face of the card, as it is asked whether that could be cast (on what `as_cast` makes of a card, never in a game).
+    pub half: Flag,
     /// CR 702.102: a fused split spell — both halves cast together (on the stack only).
     pub fused: Flag,
     /// CR 710: flipped, and so what its bottom half says.
@@ -923,6 +925,8 @@ pub struct AnsAsEnters {
     pub choice: Option<Atom>,
     pub copy: Option<Nullable<Oid>>,
     pub sacrifice: OptVec<Oid>,
+    /// amplify: the cards revealed.
+    pub cards: OptVec<Oid>,
     pub attach: Option<Oid>,
     pub size: Option<AnsAsEntersSize>,
     pub loyalty: Option<i32>,
@@ -977,7 +981,13 @@ pub struct ActPlayLand {
 pub struct ActTurnFaceUp {
     pub player: Pid,
     pub object: Oid,
+    /// CR 701.40c: a manifested card with morph can be turned face up for either: 1 is the second of its costs.
+    pub way: Option<i32>,
+    /// CR 107.3d.
+    pub x: Option<i32>,
+    pub x_max: Option<i32>,
     pub auto_tap: Option<bool>,
+    pub costs: Option<CostChoices>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1738,6 +1748,8 @@ pub struct DelayedTrigger {
     pub whose_player: Option<Pid>,
     /// Final Fortune: "At the beginning of that turn's end step" — the extra turn's (its id), no other's.
     pub in_turn: Option<Atom>,
+    /// "The end step of that player's next turn": not this turn's.
+    pub next_turn: Flag,
     /// "When you next cast an instant or sorcery spell this turn": fires on that event instead of a step.
     pub on: Option<DelayedOn>,
     /// Earthbend (CR 701.66a): "When that land dies or is put into exile" — this permanent leaving for those zones.
@@ -2105,6 +2117,10 @@ pub struct EvPrepared {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EvTurnedFaceUp {
+    /// CR 702.37f: the X of its morph cost.
+    pub x: Option<i32>,
+    /// Who did.
+    pub by: Pid,
     pub object: Oid,
 }
 

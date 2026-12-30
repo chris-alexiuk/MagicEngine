@@ -978,7 +978,10 @@ fn own_change(g: &mut Game, id: Oid, e: &Node) -> Option<EnterChange> {
             }
             let e = e.clone();
             Some(EnterChange::also(When::Now, move |g, id, _| {
-                queue_as_enters(g, id, &e);
+                // ("As this is turned face up" alone is not as it enters.)
+                if !e[k::turnedUp].is(k::only) {
+                    queue_as_enters(g, id, &e);
+                }
                 Ok(())
             }))
         }

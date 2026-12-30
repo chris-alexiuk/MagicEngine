@@ -377,6 +377,7 @@ impl Tester {
             k::counter => AnsAsEnters { pay: Some(self.coin(0.5, true)), ..d() },
             k::tribute if p.options.is_empty() => AnsAsEnters { pay: Some(self.coin(0.5, false)), ..d() },
             k::sacrifice_or_leave => AnsAsEnters { sacrifice: self.some(them, p.amount.unwrap_or(1)), ..d() },
+            k::amplify => AnsAsEnters { cards: them.iter().copied().filter(|_| self.coin(0.7, true)).collect::<Vec<_>>(), ..d() },
             k::devour => AnsAsEnters { sacrifice: them.iter().copied().filter(|_| self.coin(0.3, false)).collect::<Vec<_>>(), ..d() },
             k::copy | k::exchange_text => AnsAsEnters { copy: Some(maybe(0.9)), ..d() },
             k::enchant if !them.is_empty() => AnsAsEnters { attach: self.one(them), ..d() },

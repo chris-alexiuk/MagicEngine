@@ -115,7 +115,11 @@ export function parseCondition(text: string, b: Binder): ConditionNode | null {
   const is = not && parseOne(`${not[1]} is ${not[2]}`, b);
   if (is?.type === 'is') return { type: 'not', cond: is };
   if (t === 'there are no cards in your library') return parseOne('your library has no cards in it', b);
-  return conditionFromParts(t, b, parseCondition);
+  const parts2 = conditionFromParts(t, b, parseCondition);
+  if (parts2 || either.length < 2) return parts2;
+  // Oblivious Bookworm: either of two that are read from their parts themselves.
+  const any = either.map((p) => parseCondition(p, b));
+  return any.every(Boolean) ? { type: 'or', any: any as ConditionNode[] } : null;
 }
 
 /** "a Treasure", "creatures", "an artifact source": what made the mana. */

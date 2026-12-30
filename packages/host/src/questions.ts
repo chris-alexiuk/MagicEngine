@@ -125,7 +125,7 @@ function* fillIn(g: GameState, chosen: Action): Asking {
     const least = a.x ?? 0;
     const x = xMax > least ? (yield { kind: 'x', text: `X for ${objectText(g, a.object)}?`, options: [], min: least, max: xMax, number: true })[0]! : least;
     if (x !== least) {
-      const { targets: _t, modes: _m, costs: _c, ...rest } = bare;
+      const { targets: _t, modes: _m, costs: _c, ...rest } = bare as Extract<Action, { type: 'activate' }>;
       a = { ...rest, x, ...(defaultChoiceAtX(g, a, x) ?? {}) } as Action;
     } else a = { ...bare, x } as Action;
   }
@@ -133,7 +133,7 @@ function* fillIn(g: GameState, chosen: Action): Asking {
     const picked = yield* modesAndTargets(g, a);
     a = { ...a, ...picked } as Action;
   }
-  if (a.type === 'cast' || a.type === 'activate' || a.type === 'activate_mana') {
+  if (a.type === 'cast' || a.type === 'activate' || a.type === 'activate_mana' || a.type === 'turn_face_up') {
     const prompts = costPrompts(g, a);
     // (Convoke, improvise, delve: left to the engine, which uses them where the mana doesn't reach.)
     if (prompts.some((p) => costPromptOpen(p) && !p.optional)) {
@@ -332,6 +332,8 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
           return { kind: p.kind, sacrifice: yield* some(g, p.kind, `${text} (none: decline)`, ids, 0, p.amount ?? 1) };
         case 'devour':
           return { kind: p.kind, sacrifice: yield* some(g, p.kind, text, ids, 0, ids.length) };
+        case 'amplify':
+          return { kind: p.kind, cards: yield* some(g, p.kind, text, ids, 0, ids.length) };
         case 'copy':
           return { kind: p.kind, copy: (yield* some(g, p.kind, `${text} (none: it enters as itself)`, ids, 0, 1))[0] ?? null };
         case 'exchange_text':

@@ -573,6 +573,9 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
     let attach_to_player = if e.has(k::attachTo) && attach_to.is_none() { a.players(&e[k::attachTo]).first().copied() } else { None };
     let counters = counters_of(a, &e[k::counters]);
     let until = e[k::until].a();
+    if to == k::battlefield && e[k::faceDown].t() {
+        ensure_face_down(a.g, how_face_down(&e[k::faceDown]));
+    }
     for id in what {
         let o = a.g.o(id);
         let zone = o.zone;
@@ -589,6 +592,8 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 continue;
             }
             let controller = if e[k::under].is(k::you) { you } else { o.owner };
+            // CR 708.2, 708.3.
+            let down = e[k::faceDown].t().then(|| how_face_down(&e[k::faceDown]));
             // CR 712.14a.
             let two = a.g.card(o.card).is_some_and(|c| c.faces.len() > 1 && matches!(c.layout, k::transform | k::modal_dfc | k::meld | k::flip));
             if e[k::transformed].t() && !two {
@@ -610,6 +615,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 face: e[k::transformed].t().then_some(1),
                 tapped: e[k::tapped].t(),
                 attached: attach_to.is_some() || attach_to_player.is_some(),
+                face_down: down,
                 ..d()
             };
             let attacking = e[k::attacking].t();
@@ -670,8 +676,9 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 if exiled {
                     onto.borrow_mut().push(refer(g.o(id)));
                 }
+                // CR 406.3: nobody may look at it, unless the effect lets them.
                 if e[k::faceDown].t() && to == k::exile {
-                    exiled_face_down(g, id, you, ev);
+                    exiled_face_down(g, id, if e[k::faceDown].is(k::nobody) { a!("") } else { you }, ev);
                 }
                 if exiled {
                     let o = g.om(id);
@@ -707,6 +714,10 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
         r.moved_onto = onto;
     }
     Ok(whom)
+}
+/// CR 708.2a: a 2/2 creature with nothing else to it, unless the effect says what it is.
+pub fn how_face_down(v: &Val) -> Atom {
+    v.opt().filter(|look| look.has(k::types)).map_or(k::morph, face_down_as)
 }
 /// "… attacking that player".
 fn attacked_player(a: &Act, e: &Node) -> Option<Pid> {
@@ -1529,13 +1540,19 @@ pub fn next_end_step_turn(g: &GameState, player: Pid) -> i32 {
 }
 /// "Exile the top … cards of your library. You may play them …"
 pub fn exile_top(a: &mut Act, e: &Node) -> R<Done> {
-    let you = a.controller;
-    let n = a.amount(&e[k::amount]);
+    // "Its controller looks at the top card of that player's library, then exiles it face down. They may play that card …"
+    let you = if e.has(k::by) { a.players(&e[k::by]).first().copied().unwrap_or(a.controller) } else { a.controller };
     let play = e[k::play].opt();
     let mut exiled = Vec::new();
     let from_board = a.src().is_some_and(|s| s.zone != k::stack);
-    for p in a.players(&e[k::who]) {
-        for id in first(&a.library(p), if n >= 999 { i32::MAX } else { n }) {
+    let players = a.players(&e[k::who]);
+    let each = a.per_player(&e[k::amount], &players);
+    for (p, n) in players.into_iter().zip(each) {
+        let mut library = a.library(p);
+        if e[k::bottom].t() {
+            library.reverse();
+        }
+        for id in first(&library, if n >= 999 { i32::MAX } else { n }) {
             a.move_to(id, k::exile)?;
             // CR 406.3a.
             if e[k::faceDown].t() {
@@ -1574,6 +1591,22 @@ pub fn exile_top(a: &mut Act, e: &Node) -> R<Done> {
     if let Some(r) = a.res() {
         r.created = exiled.clone();
         r.moved_onto = exiled;
+    }
+    Ok(Done::Yes)
+}
+/// CR 702.143e: it's foretold, for its own foretell cost or what the effect says that is.
+pub fn become_foretold(a: &mut Act, e: &Node) -> R<Done> {
+    let turn = a.g.turn;
+    for id in a.objects(&e[k::what]) {
+        if a.zone_of(id) != k::exile {
+            continue;
+        }
+        let given = e[k::keywords].nodes().next().cloned();
+        let cost = given.and_then(|x| chars::at_its_cost(a.g, a.g.o(id), x.with(k::cost, a!("")))[k::cost].word());
+        let o = a.g.om(id);
+        o.hidden_for = None;
+        o.foretold = Some(turn);
+        o.foretell_cost = cost;
     }
     Ok(Done::Yes)
 }
@@ -1669,19 +1702,7 @@ pub fn extirpate(a: &mut Act, e: &Node) -> R<Done> {
         let Some(o) = id.and_then(|id| a.g.get(id)) else { return Ok(Done::Yes) };
         name_of(a.g, o)
     } else {
-        // CR 201.3.
-        let kinds = e[k::nameFilter].node();
-        let mut options = Vec::new();
-        for (_, def) in a.g.cards.iter() {
-            let Some(f) = def.faces.first().filter(|_| def.layout != k::token) else { continue };
-            let any = |key: Atom, of: &Words| kinds[key].atoms().any(|t| of.has(t));
-            if any(k::notTypes, &f.types) || (kinds.has(k::types) && !any(k::types, &f.types)) || (any(k::notSupertypes, &f.supertypes) && f.types.has(k::Land)) {
-                continue;
-            }
-            options.push(if def.faces.len() > 1 && matches!(def.layout, k::split | k::adventure) { def.name } else { f.name });
-        }
-        options.sort_by_key(|n| n.s());
-        options.dedup();
+        let options = card_names(a.g, e[k::nameFilter].opt());
         match a.said() {
             None => return a.ask_option(a.controller, options, "Choose a card name."),
             Some(n) if options.contains(&n) => n,
@@ -1689,7 +1710,7 @@ pub fn extirpate(a: &mut Act, e: &Node) -> R<Done> {
         }
     };
     a.memo.set(k::name, name.into());
-    let named = |o: &&GameObject| a.g.card(o.card).is_some_and(|c| c.name == name || c.faces.iter().any(|f| f.name == name)) || name_of(a.g, o) == name;
+    let named = |o: &&GameObject| has_name(a.g, o, name);
     let candidates: Vec<Oid> = [k::graveyard, k::hand, k::library].into_iter().flat_map(|z| in_zone(a.g, z, who).filter(named).map(|o| o.id).collect::<Vec<_>>()).collect();
     let mut chosen = candidates.clone();
     if !e[k::amount].is(k::all) && !candidates.is_empty() {
@@ -2083,14 +2104,7 @@ pub fn name_and_dig(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let other = a!("Another card name (none of the cards in this game)");
     let Some(name) = a.said() else {
-        let mut names: Vec<Atom> =
-            a.g.cards
-                .iter()
-                .filter(|(_, c)| c.layout != k::token)
-                .filter_map(|(_, c)| Some(if c.faces.len() > 1 && matches!(c.layout, k::split | k::adventure) { c.name } else { c.faces.first()?.name }))
-                .collect();
-        names.sort_by_key(|n| n.s());
-        names.dedup();
+        let mut names = card_names(a.g, None);
         names.push(other);
         return a.ask_option(you, names, "Choose a card name.");
     };
@@ -2098,10 +2112,7 @@ pub fn name_and_dig(a: &mut Act, e: &Node) -> R<Done> {
         a.move_to(id, k::exile)?;
     }
     let library = a.library(you);
-    let is_it = |id: &Oid| {
-        let def = a.g.card(a.g.o(*id).card).unwrap();
-        name != other && (def.name == name || def.faces.iter().any(|f| f.name == name))
-    };
+    let is_it = |id: &Oid| name != other && has_name(a.g, a.g.o(*id), name);
     let at = library.iter().position(is_it);
     let revealed = first(&library, at.map_or(i32::MAX, |i| i as i32 + 1));
     a.ev.push(EvRevealed { player: you, objects: revealed.clone(), ..d() });

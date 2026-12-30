@@ -369,6 +369,8 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
   // Pyromancy: "Discard a card at random" — the card is picked at random (CR 701.9b).
   const discard = /^[Dd]iscard (a|one|two|three) cards?( at random)?$/.exec(item);
   if (discard) return { type: 'discard', amount: parseAmount(discard[1]!), ...(discard[2] ? { random: true } : {}) };
+  // Grandeur (CR 207.2c): another card of that name.
+  if (/^[Dd]iscard another card named ~$/.test(item) && b) return { type: 'discard', amount: 1, filter: { name: b.env.cardName } };
   const discardMV = /^[Dd]iscard a card with mana value (\d+)$/.exec(item);
   if (discardMV) return { type: 'discard', amount: 1, filter: { manaValue: { op: 'eq', n: Number(discardMV[1]) } } };
   // CR 701.59a: "Collect evidence 6"
@@ -438,7 +440,7 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
   if (/^[Ff]orage$/.test(item)) return { type: 'forage' };
   // "Reveal a Pirate card from your hand"; CR 701.4a: "behold a Dragon".
   // The Martyrs: "Reveal X white cards from your hand" — X is said as the ability is activated (CR 601.2b).
-  const reveal = /^[Rr]eveal (a|an) (.+? card) from your hand$/.exec(item) ?? /^[Rr]eveal (X) (.+? cards) from your hand$/.exec(item);
+  const reveal = /^[Rr]eveal (a|an) (.+? card) (?:from|in) your hand$/.exec(item) ?? /^[Rr]eveal (X) (.+? cards) from your hand$/.exec(item);
   if (reveal && b) {
     const pf = parseFilter(`${reveal[2]} in your hand`, b);
     if (!pf || pf.plural !== (reveal[1] === 'X')) return null;
@@ -2702,6 +2704,8 @@ export const triggeredRule: GrammarRule = {
         if (trig.trigger.type === 'cast' && (trig.trigger as { self?: boolean }).self && /\{X\}/.test(env.manaCost ?? '')) b.xAllowed = true;
         // Thieving Skydiver: "gain control of target artifact with mana value X or less" — the X it was cast, or kicked, with (CR 107.3m).
         if (trig.trigger.type === 'enters' && (trig.trigger as { subject?: Ref }).subject?.ref === 'self' && (/\{X\}/.test(env.manaCost ?? '') || /\bkicked\b/.test(body))) b.xAllowed = true;
+        // Bane of the Living, Warbreak Trumpeter (CR 702.37f).
+        if (env.faceUpX && trig.trigger.type === 'turned_face_up' && (trig.trigger as { subject?: Ref }).subject?.ref === 'self') b.xAllowed = true;
         // Karmic Justice: "target permanent that opponent controls" — "that player".
         const host = (trig.trigger as { subject?: { filter?: ObjectFilter } }).subject?.filter?.damagedBy === 'attached' && / by enchanted creature this turn /.test(body);
         // Vampiric Embrace: "that creature" is the enchanted one, the other being dead.
@@ -2742,7 +2746,9 @@ export const triggeredRule: GrammarRule = {
         const ownCycle = node.trigger.type === 'activate' && Boolean((node.trigger as { self?: boolean }).self) && (node.trigger as { keyword?: string }).keyword === 'cycling';
         // Zaxara: "Whenever you cast a spell with {X} in its mana cost, … put X +1/+1 counters on it" — that spell's X.
         const xSpellCast = node.trigger.type === 'cast' && Boolean((node.trigger as { filter?: ObjectFilter }).filter?.xInCost);
-        if (!ownEnters && !ownCast && !ownCycle && !xSpellCast && hasFreeX([node.effects, node.modes, node.condition])) return null;
+        // CR 702.37f: "When ~ is turned face up" — the X of its morph cost.
+        const ownTurned = node.trigger.type === 'turned_face_up' && (node.trigger as { subject?: Ref }).subject?.ref === 'self' && env.faceUpX;
+        if (!ownEnters && !ownCast && !ownCycle && !xSpellCast && !ownTurned && hasFreeX([node.effects, node.modes, node.condition])) return null;
         return node;
       }
     }
@@ -3044,12 +3050,6 @@ function parseOthersEnterTapped(body: string, b: Binder): EffectNode | null {
   }
   // Giada: "Each other Angel you control enters with an additional +1/+1 counter on it for each Angel you already control";
   // Arwen: "… enters with a number of additional +1/+1 counters on it equal to Arwen's toughness".
-  // Hooded Hydra: "As this creature is turned face up, put five +1/+1 counters on it." (CR 708.8)
-  const faceUp = /^As (?:~|this creature) is turned face up, put (a|an|one|two|three|four|five|six|seven|eight|nine|ten) (\S+) counters? on (?:it|~|this creature)$/.exec(body);
-  if (faceUp) {
-    const n = parseAmount(faceUp[1]!.replace(/^an?$/, 'one'));
-    return typeof n === 'number' ? { type: 'as_turned_face_up', counter: faceUp[2]!, amount: n } : null;
-  }
   const extraMany =
     /^Each (other )?(.+?) enters with an additional (\S+) counter on it for each (.+?) you already control$/.exec(body) ??
     /^Each (other )?(.+?) enters with a number of additional (\S+) counters on it equal to (.+?)(?= and as an? [A-Z]\w* in addition to its other types$|$)/.exec(body) ??
@@ -3939,10 +3939,12 @@ export const asUnblockedRule: GrammarRule = {
   },
 };
 
-/** Doc Aurlock: "Plotting cards from your hand costs {2} less." (CR 116.2k: plotting is a special action.) */
+/** Doc Aurlock: "Plotting cards from your hand costs {2} less." (CR 116.2k: plotting is a special action.) Exiled Doomsayer: morph costs, everybody's. */
 export const specialActionDiscountRule: GrammarRule = {
   id: 'special_action_discount',
   parse(line, original) {
+    const morph = /^All morph costs cost \{(\d+)\} more\.$/.exec(line);
+    if (morph) return { kind: 'static', text: original, effect: { type: 'special_action_discount', action: 'face_up', amount: -Number(morph[1]) } };
     const m = /^(Plotting|Foretelling) cards from your hand costs \{(\d+)\} less\.$/.exec(line);
     if (!m) return null;
     return { kind: 'static', text: original, effect: { type: 'special_action_discount', action: m[1] === 'Plotting' ? 'plot' : 'foretell', amount: Number(m[2]) } };

@@ -39,6 +39,8 @@ export interface ParseContext {
   typeLine: string;
   /** The face's mana cost: "{X}" in it means X is announced as the spell is cast (CR 107.3a). */
   manaCost?: string;
+  /** There is an X in what turning it face up costs, which its abilities can speak of (CR 702.37f). */
+  faceUpX?: boolean;
   /** Filled in by the registry for grammar rules that need to recognise keywords. */
   keywords?: KeywordRegistry;
   /** Filled in by the registry: compiles another ability text (a token's, say). */
@@ -100,6 +102,7 @@ export class ParserRegistry {
   parse(text: string, ctx: ParseContext): ParseResult {
     const env: ParseContext = {
       ...ctx,
+      ...(/^(?:Morph|Megamorph|Disguise) \{X\}/m.test(text) ? { faceUpX: true } : {}),
       keywords: this.keywords,
       parseAbilities: (t, name, typeLine) => this.parse(t, { cardName: name, faceName: name, typeLine }),
     };
@@ -292,13 +295,13 @@ export class ParserRegistry {
         // Temur Battle Rage: "Ferocious — That creature also gains trample …" — about what the line before did.
         const wordless = next !== lines[i];
         // Dispatch: "Metalcraft — If you control three or more artifacts, exile that creature." — the target of the line before.
-        const refersBack = /\b(?:that|those) (?:creature|creatures|spell|permanent|player|card|land)\b|\bthe same (?:target|creature)\b/i.test(next);
+        const refersBack = /\b(?:that|those) (?:creature|creatures|spell|permanent|player|card|lands?)\b|\bthe same (?:target|creature)\b|\bcountered this way\b/i.test(next);
         // Demonic Counsel: "Delirium — If there are four or more card types …, instead search your library for any card, …".
         const joins =
           /^[A-Z][^.]* instead if [^.]+\.$/.test(next) ||
           /^If (?![^,]* would )[^.]+, [^.]+ instead\.$/.test(next) ||
           /^If (?![^,]* would )[^,]+, instead [^.]+\.$/.test(next) ||
-          (wordless && refersBack && /^(?:If|That|Those)\b[^.]*\.$/.test(next));
+          (wordless && refersBack && /^(?:If|That|Those)\b[^.]*\.(?: You may choose new targets for the copy\.)?$/.test(next));
         const plain = (l: string | undefined) => Boolean(l) && /\.$/.test(l!) && !/^[•+]/.test(l!) && !/^(?:As an additional cost|This spell|Cast this spell|~ can't be countered)/.test(l!);
         if (joins && plain(lines[i - 1])) {
           // Code of Constraint: "Target creature gets -4/-0 …. / Draw a card. / Addendum — If …, tap that creature …" — back
@@ -872,6 +875,11 @@ export class ParserRegistry {
       if (kw.id === 'devour' && kw.n !== undefined) {
         kw.abilities = [{ kind: 'static', text: `Devour ${kw.n}`, effect: { type: 'as_enters', choice: 'devour', amount: kw.n } }];
       }
+      // CR 702.38a: "Amplify N" — "As this object enters, reveal any number of cards from your hand that share a creature type with it. This permanent
+      // enters with N +1/+1 counters on it for each card revealed this way."
+      if (kw.id === 'amplify' && kw.n !== undefined) {
+        kw.abilities = [{ kind: 'static', text: `Amplify ${kw.n}`, effect: { type: 'as_enters', choice: 'amplify', amount: kw.n } }];
+      }
       // CR 702.133a: "Jump-start" — cast from the graveyard by discarding a card as well; exiled as it leaves the stack.
       if (kw.id === 'jump_start') {
         kw.abilities = [{
@@ -893,6 +901,11 @@ export class ParserRegistry {
         if (cost && !cost.tap && !cost.untap && cost.loyalty === undefined) {
           kw.abilities = [{ kind: 'static', text: `Flashback—${kw.cost}`, effect: { type: 'cast_option', id: 'flashback', kind: 'alternative', cost, zone: 'graveyard', exileOnLeave: true } as CastOptionNode }];
         }
+      }
+      // CR 702.37a, 702.168a with other costs, or an X in it (CR 702.37f): "Morph—Discard a card.", "Morph {X}{B}{B}".
+      if (['morph', 'megamorph', 'disguise'].includes(kw.id) && kw.cost && (kw.cost.includes('{X}') || !/^(\{[^}]+\})+$/.test(kw.cost))) {
+        const cost = parseCost(kw.cost.replace(/\.$/, ''), false, new Binder(env as GrammarEnv));
+        if (cost && !cost.tap && !cost.untap && cost.loyalty === undefined) kw.abilities = [{ kind: 'static', text: `${capitalise(kw.id)}—${kw.cost}`, effect: { type: 'face_up_cost', cost } } as unknown as AbilityNode];
       }
       if (kw.abilities?.length) result.manualKeywords = result.manualKeywords.filter((l) => !l.toLowerCase().startsWith(kw.id.replace(/_/g, '-')) && !l.toLowerCase().startsWith(kw.id.replace(/_/g, ' ')));
     }

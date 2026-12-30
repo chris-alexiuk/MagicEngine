@@ -6,6 +6,7 @@ airbend
 amass
 attach
 become_copy
+become_foretold
 become_monarch
 become_prepared
 become_renowned
@@ -79,6 +80,7 @@ flip
 flip_coin
 for_each
 forage
+friend_or_foe
 gain_control
 gain_life
 game_result
@@ -201,6 +203,7 @@ tap_choice
 tap_or_untap
 tempting_offer
 transform
+turn_face_down
 turn_face_up
 turn_trigger
 unattach

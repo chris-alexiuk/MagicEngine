@@ -1,7 +1,8 @@
 //! Objects, their faces and names, and the zones they are in (CR 400).
 
 use crate::*;
-use std::sync::{LazyLock, Mutex};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, RwLock};
 
 // --- faces ----------------------------------------------------------------------------------------
 
@@ -42,7 +43,7 @@ fn own_face<'a>(g: &'a Game, o: &GameObject) -> &'a FaceDef {
 fn own_face_arc<'a>(g: &'a Game, o: &GameObject) -> &'a Arc<FaceDef> {
     let showing = o.zone == k::battlefield || o.zone == k::stack;
     // CR 708.2: face down, it is a 2/2 creature with nothing else to it.
-    if o.face_down.is_some() && showing {
+    if o.face_down.is_some() && (showing || o.half) {
         return face_down_face(o);
     }
     // CR 707.2.
@@ -57,6 +58,10 @@ fn own_face_arc<'a>(g: &'a Game, o: &GameObject) -> &'a Arc<FaceDef> {
         if o.fused && o.zone == k::stack {
             return fused_face(def);
         }
+    }
+    // CR 709.4: anywhere else it is both halves.
+    if !showing && def.layout == k::split && o.copy_of.is_none() && !o.half {
+        return fused_face(def);
     }
     let face = def.faces.get(at.face as usize).unwrap_or(&def.faces[0]);
     // CR 718.3b, 718.3d.
@@ -179,18 +184,58 @@ static FACE_DOWN_DEFS: LazyLock<[Arc<CardDef>; 2]> = LazyLock::new(|| {
         Arc::new(CardDef::read(&def.v()))
     })
 });
+/// CR 708.2: what an effect says a face-down permanent is ("They're 2/2 Cyberman artifact creatures"), as the way it is face down: `down:2/2|Artifact Creature|Cyberman`.
+pub fn face_down_as(look: &Node) -> Atom {
+    let size = if look.has(k::power) { format!("{}/{}", look[k::power].n(), look[k::toughness].n()) } else { String::new() };
+    let words = |v: &Val| v.atoms().map(|t| t.s()).collect::<Vec<_>>().join(" ");
+    f!("down:{size}|{}|{}", words(&look[k::types]), words(&look[k::subtypes]))
+}
+/// Those there have been, each made once.
+static LOOKS: LazyLock<RwLock<HashMap<Atom, &'static Arc<CardDef>>>> = LazyLock::new(Default::default);
+fn look_of(key: Atom) -> Option<&'static Arc<CardDef>> {
+    let said = key.s().strip_prefix("down:")?;
+    if let Some(def) = LOOKS.read().unwrap().get(&key) {
+        return Some(def);
+    }
+    let [size, types, subtypes] = said.split('|').collect::<Vec<_>>()[..] else { return None };
+    let words = |s: &str| s.split(' ').filter(|w| !w.is_empty()).map(Atom::new).collect::<Vec<_>>();
+    let none: Vec<Atom> = vec![];
+    let line = if subtypes.is_empty() { types.to_string() } else { format!("{types} — {subtypes}") };
+    let mut face = node! {
+        name: "", manaCost: "", typeLine: Atom::new(&line), supertypes: none.clone(), types: words(types), subtypes: words(subtypes), oracle: "", colors: none.clone(),
+        keywords: Vec::<Node>::new(), abilities: Vec::<Node>::new(), unparsed: none.clone(),
+    };
+    if let Some((p, t)) = size.split_once('/') {
+        face = face.with(k::power, Atom::new(p)).with(k::toughness, Atom::new(t));
+    }
+    let def = node! {
+        id: key, name: "", layout: "normal", cmc: 0, colorIdentity: none, faces: vec![face], legal: Node::default(), set: "", rarity: "", automation: "full",
+    };
+    let def: &'static Arc<CardDef> = Box::leak(Box::new(Arc::new(CardDef::read(&def.v()))));
+    Some(*LOOKS.write().unwrap().entry(key).or_insert(def))
+}
 pub fn face_down_key(o: &GameObject) -> Atom {
-    if matches!(o.face_down, Some(k::disguise | k::cloak)) { FACE_DOWN_WARD } else { FACE_DOWN }
+    match o.face_down {
+        Some(k::disguise | k::cloak) => FACE_DOWN_WARD,
+        Some(key) if key.s().starts_with("down:") => key,
+        _ => FACE_DOWN,
+    }
 }
 fn face_down_face(o: &GameObject) -> &'static Arc<FaceDef> {
-    &FACE_DOWN_DEFS[(face_down_key(o) == FACE_DOWN_WARD) as usize].faces[0]
+    &face_down_def(face_down_key(o)).unwrap().faces[0]
 }
 pub fn face_down_def(key: Atom) -> Option<&'static Arc<CardDef>> {
     match key {
         FACE_DOWN => Some(&FACE_DOWN_DEFS[0]),
         FACE_DOWN_WARD => Some(&FACE_DOWN_DEFS[1]),
-        _ => None,
+        _ => look_of(key),
     }
+}
+/// CR 708.8, 708.10: what a face-down permanent is once it's face up.
+pub fn own_side<'a>(g: &'a Game, o: &GameObject) -> &'a FaceDef {
+    let is = o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face });
+    let faces = &g.card(is.card).unwrap().faces;
+    faces.get(is.face as usize).unwrap_or(&faces[0])
 }
 /// The game's cards have the two faces of face-down cards among them (what is a copy of one names it).
 pub fn ensure_face_down_defs(g: &mut Game) {
@@ -198,6 +243,13 @@ pub fn ensure_face_down_defs(g: &mut Game) {
         if g.cards.get(def.id).is_none() {
             Arc::make_mut(&mut g.cards).add(def.id, def.clone());
         }
+    }
+}
+/// The same for the way something is now put face down, or turned.
+pub fn ensure_face_down(g: &mut Game, how: Atom) {
+    ensure_face_down_defs(g);
+    if let Some(def) = look_of(how).filter(|def| g.cards.get(def.id).is_none()) {
+        Arc::make_mut(&mut g.cards).add(def.id, def.clone());
     }
 }
 /// `morph` or `disguise`, if this is one of the two faces of a face-down card.
@@ -238,6 +290,27 @@ pub fn name_of(g: &Game, o: &GameObject) -> Atom {
     let name = face_of(g, o).name;
     if o.stickers.is_empty() { name } else { stickered_name(name, &o.stickers) }
 }
+/// The names in one name, of a card with two halves.
+pub fn halves_of(name: Atom) -> impl Iterator<Item = Atom> {
+    let two = name.s().contains(" // ");
+    name.s().split(" // ").filter(move |_| two).map(Atom::new)
+}
+/// CR 201.2a, 709.4a: one of its names is this one. (A card with two halves is also known by both at once, as its own text has it.)
+pub fn has_name(g: &Game, o: &GameObject, n: Atom) -> bool {
+    let own = name_of(g, o);
+    own.some() && (own == n || own.s().split(" // ").any(|x| x == n.s()) || (o.copy_of.is_none() && g.card(o.card).is_some_and(|d| d.name == n)))
+}
+/// CR 201.4: the names a player can choose: of each half and face, going by what that one is (CR 201.4a–f).
+pub fn card_names(g: &Game, kinds: Option<&Node>) -> Vec<Atom> {
+    let kinds = kinds.unwrap_or(Node::empty());
+    let any = |key: Atom, of: &Words| kinds[key].atoms().any(|t| of.has(t));
+    let such = |f: &FaceDef| !any(k::notTypes, &f.types) && (!kinds.has(k::types) || any(k::types, &f.types)) && !(any(k::notSupertypes, &f.supertypes) && f.types.has(k::Land));
+    let cards = g.cards.iter().filter(|(_, d)| !matches!(d.layout, k::token | k::emblem));
+    let mut names: Vec<Atom> = cards.flat_map(|(_, d)| d.faces.iter().filter(|f| f.name.some() && such(f)).map(|f| f.name)).collect();
+    names.sort_by_key(|n| n.s());
+    names.dedup();
+    names
+}
 /// The symbols of a cost: `{2}{W/U}` is "2" and "W/U".
 pub fn cost_symbols(cost: &str) -> impl Iterator<Item = &str> {
     cost.split('{').skip(1).filter_map(|s| s.split_once('}').map(|x| x.0)).filter(|s| !s.is_empty())
@@ -259,7 +332,7 @@ pub fn cost_mana_value(cost: Atom) -> i32 {
 /// CR 202.3, 707.2.
 pub fn mana_value_of(g: &Game, o: &GameObject) -> i32 {
     // CR 708.2.
-    if o.face_down.is_some() && (o.zone == k::battlefield || o.zone == k::stack) {
+    if o.face_down.is_some() && (o.zone == k::battlefield || o.zone == k::stack || o.half) {
         return 0;
     }
     let base = printed_mana_value(g, o);
@@ -288,7 +361,8 @@ fn printed_mana_value(g: &Game, o: &GameObject) -> i32 {
             return cost_mana_value(fused_face(def).mana_cost);
         }
         // CR 709.3b, 715.3b, 712.8f: a spell with two halves is the one that was cast; a modal double-faced permanent the face that is up.
-        if def.faces.len() > 1 && ((o.zone == k::stack && matches!(def.layout, k::split | k::adventure | k::modal_dfc)) || (o.zone == k::battlefield && def.layout == k::modal_dfc))
+        if def.faces.len() > 1
+            && (((o.zone == k::stack || o.half) && matches!(def.layout, k::split | k::adventure | k::modal_dfc)) || (o.zone == k::battlefield && def.layout == k::modal_dfc))
         {
             return cost_mana_value(face_of(g, o).mana_cost);
         }

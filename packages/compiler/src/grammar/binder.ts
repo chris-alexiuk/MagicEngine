@@ -8,6 +8,7 @@ export interface GrammarEnv {
   typeLine: string;
   /** The face's mana cost, when known ("{X}" in it: X is announced as the spell is cast). */
   manaCost?: string;
+  faceUpX?: boolean;
   keywords: KeywordRegistry;
   /** Quoted ability texts set aside from the line being parsed, by QUOTED_n index (see quoted.ts). */
   quotes?: string[];

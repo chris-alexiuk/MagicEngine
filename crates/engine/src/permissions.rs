@@ -203,6 +203,26 @@ pub fn graveyard_permission_used(g: &Game, player: Pid, o: &GameObject) -> Optio
     }
     if o.zone == k::graveyard && !effect_permission(g, player, o, false) { graveyard_permission(g, player, o) } else { None }
 }
+/// CR 709.3a, 712.11c, 715.3a: the card as the half or face of it that would be cast or played, which is all that is asked whether it may be.
+pub fn as_cast<'a>(g: &'a Game, o: &'a GameObject, face: i32) -> &'a GameObject {
+    let whole = |c: &CardDef| face == 0 && c.layout != k::split;
+    let there = matches!(o.zone, k::battlefield | k::stack) || o.prepare_of.is_some() || o.half;
+    if there || g.card(o.card).is_none_or(whole) { o } else { g.keep(GameObject { face, half: true, ..o.clone() }) }
+}
+/// … as the face-down spell it would be.
+pub fn as_face_down<'a>(g: &'a Game, o: &GameObject, how: Atom) -> &'a GameObject {
+    g.keep(GameObject { half: true, face_down: Some(how), ..o.clone() })
+}
+/// The card as each of the halves or faces it could be cast as.
+pub fn ways_to_cast<'a>(g: &'a Game, o: &'a GameObject) -> impl Iterator<Item = &'a GameObject> {
+    let halves = g.card(o.card).filter(|c| o.prepare_of.is_none() && matches!(c.layout, k::split | k::modal_dfc | k::adventure)).map_or(1, |c| c.faces.len());
+    (0..halves as i32).map(move |i| as_cast(g, o, i))
+}
+/// … or, cast face down, as that.
+fn any_way(g: &Game, o: &GameObject, may: impl Fn(&GameObject) -> bool) -> bool {
+    let down = || g.card(o.card).is_some_and(|c| c.faces[0].keywords.iter().any(|x| FACE_DOWN_KEYWORDS.contains(&x.tag))) && may(as_face_down(g, o, k::morph));
+    ways_to_cast(g, o).any(&may) || down()
+}
 /// May the player play this card (as a land, or as a spell) from where it is?
 pub fn may_play_from(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool {
     match o.zone {
@@ -336,29 +356,33 @@ pub fn top_life_only(g: &Game, player: Pid, o: &GameObject) -> bool {
 }
 pub fn playable_from_top(g: &Game, player: Pid) -> Vec<Oid> {
     let top = zone_list(g, k::library, player).first().and_then(|id| g.get(*id));
-    top.filter(|o| from_top(g, player, o, true) || from_top(g, player, o, false)).map(|o| o.id).into_iter().collect()
+    top.filter(|o| any_way(g, o, |x| from_top(g, player, x, true) || from_top(g, player, x, false))).map(|o| o.id).into_iter().collect()
 }
 pub fn playable_from_exile(g: &Game, player: Pid) -> Vec<Oid> {
     // CR 722.3c: a prepared spell's copy is cast while the creature is prepared.
     let may = |o: &GameObject| {
-        if o.prepare_of.is_some() { prepared_source(g, o, Some(player)).is_some() } else { may_play_from(g, player, o, false) || may_play_from(g, player, o, true) }
+        if o.prepare_of.is_some() {
+            prepared_source(g, o, Some(player)).is_some()
+        } else {
+            any_way(g, o, |x| may_play_from(g, player, x, false) || may_play_from(g, player, x, true))
+        }
     };
     in_zone(g, k::exile, player).filter(|o| may(o)).map(|o| o.id).collect()
 }
 pub fn playable_from_graveyard(g: &Game, player: Pid) -> Vec<Oid> {
     let statics = g.graveyard_grants.iter().any(|p| p.player == player && p.turn == g.turn) || statics_of(g, k::graveyard_cast).iter().any(|(s, _)| s.controller == player);
-    let by_rule = in_zone(g, k::graveyard, player).filter(|o| statics && graveyard_permission(g, player, o).is_some()).map(|o| o.id);
+    let by_rule = in_zone(g, k::graveyard, player).filter(|o| statics && any_way(g, o, |x| graveyard_permission(g, player, x).is_some())).map(|o| o.id);
     let pass = !statics_of(g, k::play_pass).is_empty();
     let by_pass = g
         .order
         .iter()
         .flat_map(|p| in_zone(g, k::graveyard, *p))
         .filter(|o| pass || !own_passes(g, o).is_empty())
-        .filter(|o| play_pass(g, player, o, false).is_some() || (o.owner != player && play_pass(g, player, o, true).is_some()))
+        .filter(|o| any_way(g, o, |x| play_pass(g, player, x, false).is_some() || (o.owner != player && play_pass(g, player, x, true).is_some())))
         .map(|o| o.id);
     uniq(g.may_play.iter().filter(|p| p.player == player).map(|p| p.object.id).chain(by_rule).chain(by_pass))
         .into_iter()
-        .filter(|id| g.get(*id).is_some_and(|o| o.zone == k::graveyard && (may_play_from(g, player, o, false) || may_play_from(g, player, o, true))))
+        .filter(|id| g.get(*id).is_some_and(|o| o.zone == k::graveyard && any_way(g, o, |x| may_play_from(g, player, x, false) || may_play_from(g, player, x, true))))
         .collect()
 }
 pub fn prune_permissions(g: &mut Game) {

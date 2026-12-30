@@ -219,7 +219,27 @@ pub fn turn_face_up(a: &mut Act, e: &Node) -> R<Done> {
             order.into_iter().for_each(|p| shown.note(p));
             continue;
         }
-        actions::turned_up(a.g, id, false, a.ev);
+        actions::turned_up(a.g, id, actions::TurnedUp { by: a.controller, ..d() }, a.ev);
+    }
+    Ok(Done::Yes)
+}
+/// CR 708.2a, 708.2b, 712.16.
+pub fn turn_face_down(a: &mut Act, e: &Node) -> R<Done> {
+    let how = fx_cards::how_face_down(&e[k::look]);
+    ensure_face_down(a.g, how);
+    for id in a.here(&e[k::what]) {
+        let o = a.g.o(id);
+        let two_faced = |card: Atom| a.g.card(card).is_some_and(|c| matches!(c.layout, k::transform | k::modal_dfc | k::meld));
+        let parts = o.merged.as_ref().is_some_and(|m| m.parts.iter().any(|p| two_faced(p.is.card)));
+        if o.face_down.is_none() && !two_faced(o.card) && !parts {
+            // Vesuvan Shapeshifter: a copy only "until this creature is turned face down".
+            let copies = o.copy_of.is_some() && a.g.card(o.card).is_some_and(|c| c.faces.iter().any(|f| statics(f, k::as_enters).any(|e| e[k::copyUntil].is(k::face_down))));
+            let o = a.g.om(id);
+            o.face_down = Some(how);
+            if copies {
+                o.copy_of = None;
+            }
+        }
     }
     Ok(Done::Yes)
 }

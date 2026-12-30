@@ -60,6 +60,10 @@ function asItEnters(text: string, env: GrammarEnv): AbilityNode[] | null {
   return [{ kind: 'static', text: '', effect: { type: 'as_enters', choice: 'do', effects } } as unknown as AbilityNode];
 }
 
+/** The same as it is turned face up: only then, or both. */
+const turnedUp = (l: AbilityNode[] | null | undefined, also: unknown): AbilityNode[] | null =>
+  l?.length === 1 && l[0]!.kind === 'static' && l[0]!.effect.type === 'as_enters' ? [{ ...l[0]!, effect: { ...l[0]!.effect, turnedUp: also ? 'also' : 'only' } } as unknown as AbilityNode] : null;
+
 const DISCARDED = (more: object): AbilityNode[] => [{ kind: 'static', text: '', effect: { type: 'discard_instead', ...more } } as unknown as AbilityNode];
 export const OTHER_WORDS: OtherWords[] = [
   [/^You may look at .*face-down .* any time\.$/, (m, _name, env) => env && faceDownLine(m[0]!, env)],
@@ -101,6 +105,25 @@ export const OTHER_WORDS: OtherWords[] = [
   [/^(?:(?:Enchanted|Equipped) |~ |Each |All |During your turn, |As long as |[A-Z][^"]+? (?:you|your opponents|enchanted player) controls? ).+$/s, (m, _name, env) => env && isMadeInto(m[0]!, env)],
   // CR 614.12: "As ~ enters, [do something]. It enters with …"
   [/^As ~ enters, ([^"]+)$/s, (m, name, env) => env && asItEnters(m[1]!, env)],
+  // Gift of Doom.
+  [
+    /^As ~ is turned face up, you may attach it to (a creature)\.$/,
+    () => [{ kind: 'static', text: '', effect: { type: 'as_enters', choice: 'do', turnedUp: 'only', effects: [{ type: 'attach', what: { ref: 'self' }, choose: { types: ['Creature'] }, optional: true }] } } as unknown as AbilityNode],
+  ],
+  // Crowd-Control Warden, Aquamorph Entity; Hooded Hydra; Vesuvan Shapeshifter (CR 708.8, 708.11).
+  [/^As ~ (enters or )?is turned face up, ([^"]+)$/s, (m, _name, env) => env && turnedUp(asItEnters(m[2]!, env), m[1])],
+  [
+    /^As ~ enters or is turned face up, you may choose (another creature) on the battlefield\. If you do, until ~ is turned face down, it becomes a copy of that creature, (except it has QUOTED_\d+)\.?$/,
+    (m) => [{ line: `You may have ~ enter as a copy of ${m[1]} on the battlefield, ${m[2]}`, add: (a) => (a.kind === 'static' ? void Object.assign(a.effect, { turnedUp: 'also', copyUntil: 'face_down' }) : false) }],
+  ],
+  // Exquisite Firecraft.
+  [/^If (.+), (~|this spell) can't be countered\.$/, (m) => [`${m[2] === '~' ? '~' : 'This spell'} can't be countered if ${m[1]}.`]],
+  // Thought Shucker.
+  [/^(.+: .+\.) Activate only (if [^.]+) and only once\.$/, (m) => [`${m[1]} Activate only ${m[2]}. Activate only once.`]],
+  // Tomb Tyrant.
+  [/^(.+: .+\. Activate only .*if there are) at least (\w+) ([^.]+)\.$/, (m) => [`${m[1]} ${m[2]} or more ${m[3]}.`]],
+  // Swift Reckoning, Serpent of the Pass, Dragon Grip.
+  [/^If (.+), you may cast (~|this spell) as though it had flash\.$/, (m) => [`You may cast ${m[2]} as though it had flash if ${m[1]}.`]],
   // Mazemind Tome: "When there are four or more page counters on this artifact, exile it."
   [/^When there are (\w+ or more|no) (\S+) counters on ~, (.+)$/s, (m) => [`When ~ has ${m[1]} ${m[2]} counters on it, ${m[3]}`]],
   // Haunt (CR 702.55c): from the battlefield, and then from exile. Bartered Cow: from the battlefield, or from the hand.
@@ -340,6 +363,27 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   // Elspeth Resplendent.
   [/\bPut an? (\S+) counter and a counter from among ([^.]+?) on (it|target [^.]+?)\./g, 'Put a $1 counter on $3. Put your choice of a counter from among $2 on it.'],
   ...ONTO_REWORDED,
+  // Gonti, Black Cat, Klaw: "Mana of any type can be spent to cast spells this way."
+  [/\b(remains? exiled)\. Mana of any type can be spent to cast (?:a spell|spells) this way\./g, '$1, and mana of any type can be spent to cast them.'],
+  [/\bExile one face down and put the rest\b/g, 'Exile one of them face down. Put the rest'],
+  [/, exile (one|two|three|four) of them face down, then put the rest\b/g, '. Exile $1 of them face down. Put the rest'],
+  [/\bExile (one of them|one of those cards) face down and put the rest\b/g, 'Exile $1 face down. Put the rest'],
+  // Oriss; Linessa.
+  [/, and (creatures that player controls can't attack this turn)\./g, (_m, said) => `. ${cap(said!)}.`],
+  [
+    /\b(Target player) returns a creature they control to its owner's hand, then repeats this process for an artifact, an enchantment, and a land\./,
+    (_m, who) => ['a creature', 'an artifact', 'an enchantment', 'a land'].map((what, i) => `${i ? 'That player' : who} returns ${what} they control to its owner's hand.`).join(' '),
+  ],
+  // Shower of Coals.
+  [/^(~ deals \d+ damage to each of [^.]+)\. (~ deals \d+ damage to each of) those permanents and\/or players instead if ([^.]+)\./, '$1. If $3, $2 them instead.'],
+  // Cleansing Meditation: "instead destroy all enchantments, then …" is that much more.
+  [/^((Destroy all [^.]+)\. If [^,]+), instead (destroy all [^.,]+), then /, (all, first, once, again) => (once!.toLowerCase() === again!.toLowerCase() ? `${first}, ` : all!)],
+  [/\b(cards exiled with ~, transform) it\b/g, '$1 ~'],
+  [/\bcopy the spell countered this way\b/g, 'copy that spell'],
+  [/, also (regenerate) /g, ', $1 '],
+  [/\b(that) opponent('s?)?\b/g, '$1 player$2'],
+  // Arvinox.
+  [/\bremain exiled, you may look at them, you may cast ([^,.]+), and you may spend mana as though it were mana of any color to cast those spells\./g, 'remain exiled, you may look at and cast $1, and you may spend mana as though it were mana of any color to cast those spells.'],
 ];
 
 export function reworded(text: string): string {

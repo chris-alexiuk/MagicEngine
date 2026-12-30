@@ -1,8 +1,8 @@
 import { apply, defaultChoiceAtX, type Action, type GameState, type PlayerId } from '@mtg/engine';
 
 /** A listed action that stands for a range of X (the engine gives the least X and `xMax`, the most that can be paid for). */
-export function hasXRange(a: Action): a is Extract<Action, { type: 'cast' | 'activate' }> & { xMax: number } {
-  return (a.type === 'cast' || a.type === 'activate') && a.xMax !== undefined;
+export function hasXRange(a: Action): a is Extract<Action, { type: 'cast' | 'activate' | 'turn_face_up' }> & { xMax: number } {
+  return (a.type === 'cast' || a.type === 'activate' || a.type === 'turn_face_up') && a.xMax !== undefined;
 }
 
 /**
@@ -35,7 +35,7 @@ export function extraCasts(g: GameState, player: PlayerId, id: string, listed: A
       // Another X can need other targets ("destroy X target artifacts", "with mana value X") and other things to pay
       // with ("discard X cards"): the engine's default choice for that number — and only what it then accepts (there
       // may not be that many to target).
-      const { targets: _t, modes: _m, costs: _c, ...bare } = rest;
+      const { targets: _t, modes: _m, costs: _c, ...bare } = rest as Extract<Action, { type: 'activate' }>;
       const choice = defaultChoiceAtX(g, a, x);
       const v = { ...bare, x, ...(choice ?? {}) } as Action;
       if (choice && ok(v)) out.push(v);

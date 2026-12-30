@@ -59,6 +59,11 @@ export function cardClass(id: string, h: BoardHandlers, extra = ''): string {
 }
 
 /** Right-click (or a long press on touch) opens a card's full menu. */
+/** What an effect says a face-down permanent is, where that isn't just a 2/2 creature ("Forest", "Artifact Creature Cyberman"). */
+const faceDownLook = (how: GameObject['faceDown']): string => {
+  const [, types, subtypes] = how?.startsWith('down:') ? how.split('|') : [];
+  return subtypes || types || '';
+};
 function menuProps(id: string, h: BoardHandlers) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   return {
@@ -134,7 +139,7 @@ function Permanent({ g, view, o, h, attached, members, pair }: { g: GameState; v
       >
         {Array.from({ length: layers }, (_, i) => (
           <span key={i} className="perm-face" style={{ ['--i' as string]: i }}>
-            {shown && !(o.faceDown && vo.card.startsWith('face-down')) ? <CardView card={shown.card} faceIndex={shown.face} sizes="146px" stats={stats} /> : <CardBackFace {...(stats.pt ? { label: stats.pt } : {})} />}
+            {shown && !(o.faceDown && /^(?:face-down|down:)/.test(vo.card)) ? <CardView card={shown.card} faceIndex={shown.face} sizes="146px" stats={stats} /> : <CardBackFace {...(stats.pt || o.faceDown ? { label: stats.pt || faceDownLook(o.faceDown) } : {})} />}
           </span>
         ))}
         {o.token && <span className="token-mark" title="Token">T</span>}
@@ -149,7 +154,7 @@ function Permanent({ g, view, o, h, attached, members, pair }: { g: GameState; v
             {COUNTER_LABEL[k] ? `${n}× ${COUNTER_LABEL[k]}` : `${n} ${k}`}
           </span>
         ))}
-        {o.faceDown && <span className="chip-ctr">face down</span>}
+        {o.faceDown && <span className="chip-ctr">{['face down', faceDownLook(o.faceDown)].filter(Boolean).join(': ')}</span>}
         {o.protector && <span className="chip-ctr">{g.players[o.protector]?.name ?? o.protector} protects it</span>}
       </span>
       {attached.length > 0 && (

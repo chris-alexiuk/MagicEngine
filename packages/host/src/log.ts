@@ -51,7 +51,7 @@ function objectOf(id: string, ...states: GameState[]): GameObject | undefined {
 export function publicName(id: string, ...states: GameState[]): string {
   const o = objectOf(id, ...states);
   if (!o) return 'a card';
-  if (o.faceDown && (o.zone === 'battlefield' || o.zone === 'stack')) return 'a face-down creature';
+  if (o.faceDown && (o.zone === 'battlefield' || o.zone === 'stack')) return o.faceDown.startsWith('down:') && !/\bCreature\b/.test(o.faceDown) ? 'a face-down permanent' : 'a face-down creature';
   if (o.zone === 'exile' && (o.hiddenFor !== undefined || o.faceDown || o.foretold !== undefined)) return 'a face-down card';
   return realName(id, ...states);
 }

@@ -2,21 +2,6 @@
 
 use crate::*;
 
-/// CR 201.3: the names a player can choose.
-pub fn card_names(g: &Game, kinds: Option<&Node>) -> Vec<Atom> {
-    let kinds = kinds.unwrap_or(Node::empty());
-    let mut names: Vec<Atom> = Vec::new();
-    for (_, def) in g.cards.iter() {
-        let Some(f) = def.faces.first().filter(|_| !matches!(def.layout, k::token | k::emblem)) else { continue };
-        if kinds[k::notTypes].atoms().any(|t| f.types.has(t)) || (kinds.has(k::types) && !kinds[k::types].atoms().any(|t| f.types.has(t))) {
-            continue;
-        }
-        names.push(if def.faces.len() > 1 && matches!(def.layout, k::split | k::adventure) { def.name } else { f.name });
-    }
-    names.sort_by_key(|n| n.s());
-    names.dedup();
-    names
-}
 /// CR 614.1c: it goes to the graveyard instead of entering.
 fn never_entered(g: &mut Game, id: Oid, ev: &mut Events) -> R {
     let came = |e: &Arc<GameEvent>| match &**e {
@@ -67,7 +52,7 @@ pub fn size_by_hand(g: &Game, o: &GameObject) -> Option<Atom> {
 }
 /// It copies nothing: what happens as it enters is up to its own abilities.
 fn as_itself(g: &mut Game, id: Oid, node: &Node, ev: &mut Events) -> R {
-    if (node[k::choice].is(k::copy) && g.o(id).copy_of.is_none()) || node[k::choice].is(k::exchange_text) {
+    if !node[k::now].t() && ((node[k::choice].is(k::copy) && g.o(id).copy_of.is_none()) || node[k::choice].is(k::exchange_text)) {
         on_enter_battlefield(g, id, ev, Which::Others)?;
     }
     Ok(())
@@ -194,6 +179,17 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 let each = if node[k::amount].is_num() { node[k::amount].n().to_string() } else { "X".into() };
                 AskAsEnters { text: f!("Sacrifice any number of {what} as {name} enters (devour {each})."), candidates, ..ask }
             }
+            // CR 702.38a.
+            k::amplify => {
+                let its = creature_types_of(chars(g, o));
+                let shares = |x: &&GameObject| creature_types_of(chars(g, x)).iter().any(|t| its.contains(t));
+                let candidates: Vec<Oid> = in_zone(g, k::hand, you).filter(shares).map(|x| x.id).collect();
+                if candidates.is_empty() {
+                    g.as_enters.remove(0);
+                    continue;
+                }
+                AskAsEnters { text: f!("Reveal any number of cards from your hand that share a creature type with {name} (amplify {}).", node[k::amount].n()), candidates, ..ask }
+            }
             // CR 702.136a, 702.98a.
             k::counter => {
                 let more = if node[k::elseHaste].t() { " If not, it gains haste." } else { "" };
@@ -289,7 +285,7 @@ fn sacrifice_all(g: &mut Game, those: &[Oid], player: Pid, ev: &mut Events) -> R
 }
 /// Counters it enters with because of a choice, as many as effects make of them.
 fn enter_counters(g: &mut Game, id: Oid, by: Pid, counter: Atom, n: i32, ev: &mut Events) {
-    if !counter_blocked(g, g.o(id), counter) {
+    if n > 0 && !counter_blocked(g, g.o(id), counter) {
         put_counters(g, id, by, counter, n, Some(ev));
     }
 }
@@ -343,16 +339,21 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             sacrifice_all(g, &a.sacrifice, player, ev)?;
             let count = a.sacrifice.len() as i32;
             let n = if node[k::amount].is_num() { node[k::amount].n() } else { count } * count;
-            let blocked = counter_blocked(g, g.o(id), a!("+1/+1"));
-            let o = g.om(id);
-            o.devoured = Some(count);
-            if n > 0 && !blocked {
-                o.counters.add(a!("+1/+1"), n);
+            g.om(id).devoured = Some(count);
+            enter_counters(g, id, you, a!("+1/+1"), n, ev);
+        }
+        k::amplify => {
+            if !all_of(&a.cards, &p.candidates) || !distinct(&a.cards) {
+                bail!("Reveal cards from your hand that share a creature type with it.");
             }
+            if !a.cards.is_empty() {
+                ev.push(EvRevealed { player, objects: a.cards.to_vec(), ..d() });
+            }
+            enter_counters(g, id, you, a!("+1/+1"), node[k::amount].n() * a.cards.len() as i32, ev);
         }
         k::counter => {
             if a.pay == Some(true) && !counter_blocked(g, g.o(id), a!("+1/+1")) {
-                g.om(id).counters.add(a!("+1/+1"), 1);
+                enter_counters(g, id, you, a!("+1/+1"), 1, ev);
             } else if node[k::elseHaste].t() {
                 let me = ObjectRef::new(id, g.o(id).zcc);
                 add_effect(g, ContinuousEffect { source: me, controller: you, objects: vec![me], keywords: vec![node! { id: k::haste }], until: k::game, ..d() });
@@ -497,8 +498,10 @@ fn enter_as_copy(g: &mut Game, id: Oid, of: Oid, node: &Node, ev: &mut Events) -
             g.om(id).counters.set(counter, n);
         }
     }
-    // CR 707.5.
-    on_enter_battlefield(g, id, ev, Which::All)?;
+    // CR 707.5. (Something turned face up doesn't enter: CR 708.8.)
+    if !node[k::now].t() {
+        on_enter_battlefield(g, id, ev, Which::All)?;
+    }
     // CR 614.1c.
     for w in except.map_or(vec![], |x| x[k::entersWith].to_nodes()) {
         let o = g.o(id);

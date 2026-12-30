@@ -72,6 +72,7 @@ function happening(clause: string, b: Binder): Asked | null {
   if ((m = /^(.+?) (?:that )?(?:was|were) (?:put into|returned to) your hand from the battlefield$/.exec(clause))) return about('returned_to_hand', m[1]!, b, { owner: 'you', cards: 'never' });
   if ((m = /^(.+?) you(?:'ve| have)? sacrificed$/.exec(clause))) return about('sacrificed', m[1]!, b, { controller: 'you', cards: 'never' });
   if ((m = /^(.+?) (?:that )?(?:(?:was|were) )?sacrificed$/.exec(clause))) return about('sacrificed', m[1]!, b, { cards: 'never' });
+  if ((m = /^(.+?) you(?:'ve| have)? turned face up$/.exec(clause))) return about('turned_face_up', m[1]!, b, { controller: 'you', cards: 'never' });
   if ((m = /^(.+?) you(?:'ve| have)? created$/.exec(clause))) return about('created', m[1]!, b, { controller: 'you', cards: 'never' });
   return null;
 }
@@ -92,7 +93,9 @@ export function happenedCondition(text: string, b: Binder): ConditionNode | null
   }
   // "you've sacrificed a Food" is "a Food you've sacrificed"; "you created a token", "a token you created".
   const did = /^(you(?:'ve| have)?) (sacrificed|created) (.+)$/.exec(turn[1]!);
-  const said = did ? `${did[3]} ${did[1]} ${did[2]}` : turn[1]!;
+  // "you turned a permanent face up".
+  const up = /^(you(?:'ve| have)?) turned (.+) face up$/.exec(turn[1]!);
+  const said = did ? `${did[3]} ${did[1]} ${did[2]}` : up ? `${up[2]} ${up[1]} turned face up` : turn[1]!;
   const q = /^(an?|another|one or more|no|(\w+) or more) (.+)$/i.exec(said);
   if (!q) return null;
   const n = q[2] ? parseAmount(q[2].toLowerCase()) : 1;

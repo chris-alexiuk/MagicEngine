@@ -13,6 +13,7 @@ import { cap, cards, CREATED, effectsOf, manaValue, MOVED, move, YOU, type Reade
  */
 
 const EACH: Ref = { ref: 'each_player' };
+const LOOKED: Ref = { ref: 'looked_at' };
 const each = (who: 'each' | 'opponents', more: object = {}): Ref => ({ ref: 'players', who, ...more }) as Ref;
 const all = (filter: ObjectFilter): Ref => ({ ref: 'all', filter });
 const object = (words: string, b: Binder) => parseObjectRef(words, b);
@@ -83,7 +84,89 @@ const asThey = (words: string, b: Binder): EffectNode[] | null => {
 };
 const sentence = (s: string): string => cap(s.endsWith('.') ? s : `${s}.`);
 
+/** "Searches their library …, then shuffles": the same told to each of them (`you`, as they are when it's done). */
+const toldTo = (text: string): string => {
+  const verbs: Record<string, string> = { searches: 'search', puts: 'put', shuffles: 'shuffle', discards: 'discard', draws: 'draw', returns: 'return', sacrifices: 'sacrifice', creates: 'create', chooses: 'choose', taps: 'tap' };
+  const said = text.replace(/\b(\w+es|\w+s)\b/g, (w) => verbs[w] ?? w);
+  return cap(said.replace(/\btheir\b/g, 'your').replace(/\bthey control\b/g, 'you control').replace(/ of your choice\b/g, '').replace(/\bdiscard all cards from your hand\b/, 'discard all the cards in your hand'));
+};
+
 export const ODD: Reader[] = [
+  // Battlebond's Pir's Whim, Regna's Sanction, …: all are chosen first, then the friends do their part, then the foes.
+  [
+    /^For each player, choose friend or foe\. Each friend ([^.]+)\. (?:Each foe ([^.]+)|~ deals damage to each foe ([^.]+))\.$/,
+    (m, b) => {
+      const part = (text: string): EffectNode[] | null => {
+        const c = b.clone();
+        const effects = effectsOf(text, c);
+        return effects?.length && c.targets.length === b.targets.length ? effects : null;
+      };
+      const friends = part(`${toldTo(m[1]!)}.`);
+      const foes = part(m[2] ? `${toldTo(m[2])}.` : `~ deals damage to you ${m[3]!.replace(/\btheir\b/, 'your')}.`);
+      return friends && foes && [{ type: 'friend_or_foe', friends, foes }];
+    },
+  ],
+  // Necromantic Summons.
+  [
+    /^(Put target .+ onto the battlefield under your control)\. If (.+), that creature enters with (\w+) additional (\S+) counters on it\.$/,
+    (m, b) => {
+      const c = b.clone();
+      const plain = effectsOf(`${m[1]}.`, b);
+      const more = effectsOf(`${m[1]} with ${m[3]} additional ${m[4]} counters on it.`, c);
+      const cond = parseCondition(m[2]!, b);
+      return plain?.length && more?.length && cond && JSON.stringify(b.targets) === JSON.stringify(c.targets) ? [{ type: 'if', cond, effects: more, else: plain }] : null;
+    },
+  ],
+  // Cleansing Meditation.
+  [
+    /^(Destroy all [^.]+\.) If (.+), return all cards in your graveyard destroyed this way to the battlefield\.$/,
+    (m, b) => {
+      const first = effectsOf(m[1], b);
+      const cond = parseCondition(m[2]!, b);
+      return first?.length && cond ? [...first, { type: 'if', cond, effects: [move({ ref: 'among', of: { ref: 'graveyard_this_way' }, filter: { owner: 'you' } } as Ref, 'battlefield')] }] : null;
+    },
+  ],
+  // Animist's Awakening.
+  [
+    /^Reveal the top X cards of your library\. Put all (.+? cards) from among them onto the battlefield tapped and the rest on the bottom of your library in a random order\. If (.+), untap those \w+\.$/,
+    (m, b) => {
+      const filter = cards(m[1]!, b);
+      const cond = parseCondition(m[2]!, b);
+      if (!filter || !cond) return null;
+      return [
+        { type: 'look_at_top', amount: 'X', who: YOU, reveal: true },
+        move({ ref: 'among', of: LOOKED, filter } as Ref, 'battlefield', { tapped: true }),
+        move(LOOKED, 'library', { position: 'bottom_random' }),
+        { type: 'if', cond, effects: [{ type: 'untap', what: MOVED }] },
+      ];
+    },
+  ],
+  // Portcullis: it comes back when this leaves, and stays gone if this already has (CR 603.7).
+  [
+    /^Exile (that creature)\. Return that card to the battlefield under its owner's control when ~ leaves the battlefield\.$/,
+    (m, b) => {
+      const what = object(m[1]!, b);
+      return what && [move(what.ref, 'exile'), { type: 'delayed_leave', what: { ref: 'self' }, anyZone: true, effects: [move(MOVED, 'battlefield')] }];
+    },
+  ],
+  // Pick the Brain.
+  [
+    /^(.+ reveals their hand\. You choose an? [a-z]+ card from it and exile that card\.) If (.+), search that player's graveyard, hand, and library for any number of cards with the same name as the exiled card, exile those cards, then that player shuffles\.$/,
+    (m, b) => {
+      const first = effectsOf(m[1], b);
+      const cond = parseCondition(m[2]!, b);
+      const who = first?.length === 1 && first[0]!.type === 'choose_from_hand' ? first[0]!.who : null;
+      return cond && who ? [...first!, { type: 'if', cond, effects: [{ type: 'extirpate', who, amount: 'any', nameFrom: CREATED }] }] : null;
+    },
+  ],
+  // Regna's Sanction, of each foe.
+  [
+    /^Choose one untapped creature you control, then tap the rest\.$/,
+    () => [
+      { type: 'choose_object', filter: { controller: 'you', types: ['Creature'], tapped: false } },
+      { type: 'tap', what: all({ controller: 'you', types: ['Creature'], otherThan: { ref: 'chosen_object' } } as ObjectFilter) },
+    ],
+  ],
   // Sphinx of the Second Sun: "there is an additional beginning phase after this phase."; Y'shtola Rhul: "there is an additional end
   // step after this step."; "there's an additional combat phase after this phase." (CR 500.8, 500.9)
   [
@@ -847,7 +930,6 @@ export const ODD: Reader[] = [
       return effects && [{ type: 'if', cond: { type: 'amount', amount: { kind: 'discarded_this_way', filter }, op: 'ge', n: 1 }, effects }];
     },
   ],
-  // Animist's Awakening: "Spell mastery — If there are two or more …, untap those lands." is a line of its own.
   // Kindred Summons: "Choose a creature type. Reveal cards from the top of your library until you reveal X creature cards of the chosen
   // type, where X is the number of creatures you control of that type. Put those cards onto the battlefield, then shuffle the rest of the
   // revealed cards into your library."

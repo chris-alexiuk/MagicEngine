@@ -232,13 +232,13 @@ export const readSets: Reader[] = [
   ],
   // "You may exile a nonland card from among them.", "Exile one of those cards."
   [
-    /^(You may e|E)xile (one of them|one of those cards|an? (.+? card)(?: with ([^.]+?))? from among them)( face down)?\.$/,
+    /^(You may e|E)xile (one of them|one of those cards|(?:two|three|four) of them|an? (.+? card)(?: with ([^.]+?))? from among them)( face down)?\.$/,
     (m, b) => {
       const filter = b.cards && (m[3] ? cards(m[3], b) : {});
       const having = m[4] ? kindOf('', m[4], b) : {};
       if (!filter || !having) return null;
       const f = { ...filter, ...having };
-      return [{ type: 'choose_among', from: b.cards, ...(Object.keys(f).length ? { filter: f } : {}), amount: 1, ...(/^You/.test(m[1]!) ? { optional: true } : {}), then: [move(CREATED, 'exile', m[5] ? { faceDown: true } : {})] }];
+      return [{ type: 'choose_among', from: b.cards, ...(Object.keys(f).length ? { filter: f } : {}), amount: parseAmount(/^(\w+) of/.exec(m[2]!)?.[1] ?? 'one'), ...(/^You/.test(m[1]!) ? { optional: true } : {}), then: [move(CREATED, 'exile', m[5] ? { faceDown: true } : {})] }];
     },
   ],
   // "Until end of turn, you may cast spells from among them without paying their mana costs.", "You may play those cards for as long as
@@ -250,7 +250,8 @@ export const readSets: Reader[] = [
       const until = /next turn/.test(said) ? 'next_turn' : /end step/.test(said) ? 'next_end_step' : /remains? exiled/.test(said) ? 'exiled' : /turn/.test(said) ? null : undefined;
       if (until === undefined) return null;
       const single = /^(?:that card|it|the exiled card)$/.test(m[4]!);
-      const from = single ? b.card : b.cards;
+      // ("The exiled cards" out of those looked at are the ones exiled.)
+      const from = single || (/exiled|this way/.test(m[4]!) && b.cards?.ref === 'looked_at' && b.card?.ref === 'moved_onto') ? b.card : b.cards;
       if (!from || !['moved_onto', 'created', 'looked_at', 'milled_this_way'].includes(from.ref)) return null;
       const one = /^one of/.test(m[4]!) || /^an? /.test(m[5] ?? '');
       const kind = m[5] ? someSpells(m[5], b) : {};

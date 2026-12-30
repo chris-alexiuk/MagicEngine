@@ -12,8 +12,8 @@ const walker = makeCard({ name: 'Test Walker', type_line: 'Legendary Planeswalke
 const sturdy = makeCard({ name: 'Test Sturdy', type_line: 'Creature — Beast', mana_cost: '{2}{G}', power: '3', toughness: '3', oracle_text: 'Whenever a banana falls, Test Sturdy sings.' });
 const counted = makeCard({ name: 'Test Counted', type_line: 'Creature — Elemental', mana_cost: '{1}{G}', power: '*', toughness: '*', oracle_text: "Test Counted's power and toughness are each equal to the number of lands you control." });
 const hydra = makeCard({ name: 'Test Hydra', type_line: 'Creature — Hydra', mana_cost: '{X}{G}', power: '0', toughness: '0', oracle_text: 'Test Hydra enters with X +1/+1 counters on it.\nWhenever a banana falls, Test Hydra sings.' });
-const ixidron = makeCard({ name: 'Ixidron', type_line: 'Creature — Illusion', mana_cost: '{3}{U}{U}', power: '*', toughness: '*', oracle_text: "As this creature enters, turn all other nontoken creatures face down. (They're 2/2 creatures.)\nIxidron's power and toughness are each equal to the number of face-down creatures on the battlefield." });
-const extra = [blob, sprout, walker, sturdy, counted, hydra, ixidron];
+const riddle = makeCard({ name: 'Test Riddle', type_line: 'Creature — Illusion', mana_cost: '{3}{U}{U}', power: '*', toughness: '*', oracle_text: "As this creature enters, hum all other creatures sideways.\nTest Riddle's power and toughness are each equal to the number of face-down creatures on the battlefield." });
+const extra = [blob, sprout, walker, sturdy, counted, hydra, riddle];
 
 function cast(name: string, x?: number): GameState {
   let g = toStep(start({ extra }), 'main1', 'alice');
@@ -76,11 +76,11 @@ describe('a size the engine cannot read is set by hand', () => {
     expect(illegal(g, { type: 'choose', player: 'alice', answer: { kind: 'as_enters' } })).toMatch(/power and toughness/);
   });
 
-  it('Ixidron: its size is read, but counts what an unread line would have set up — the size set by hand stands in for it', () => {
-    expect(ixidron.faces[0]!.unparsed).toEqual(['As this creature enters, turn all other nontoken creatures face down.']);
+  it('its size is read, but counts what an unread line would have set up — the size set by hand stands in for it', () => {
+    expect(riddle.faces[0]!.unparsed).toEqual(['As this creature enters, hum all other creatures sideways.']);
     let g = toStep(start({ extra }), 'main1', 'alice');
     Object.assign(g.players.alice!.pool, { U: 2, C: 3 });
-    const id = give(g, 'alice', 'Ixidron', 'hand');
+    const id = give(g, 'alice', 'Test Riddle', 'hand');
     g = passRound(act(g, { type: 'cast', player: 'alice', object: id, autoTap: true }));
     expect(g.pending).toMatchObject({ kind: 'as_enters', choice: 'size' });
     g = act(g, { type: 'choose', player: 'alice', answer: { kind: 'as_enters', size: { power: 3, toughness: 3 } } });

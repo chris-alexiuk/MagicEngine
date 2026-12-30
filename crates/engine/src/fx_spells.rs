@@ -77,19 +77,44 @@ pub fn counter(a: &mut Act, e: &Node) -> R<Done> {
 /// What was answered about casting it.
 pub fn cast_answer(a: &mut Act) -> Option<AnsCastFree> {
     match a.fx.answer.take() {
-        Some(ChoiceAnswer::CastFree(x)) => Some(x),
+        Some(ChoiceAnswer::CastFree(x)) => {
+            if !x.cast {
+                a.memo.set(k::half, Val::Undef);
+            }
+            Some(x)
+        }
         other => {
             a.fx.answer = other;
             None
         }
     }
 }
-pub fn ask_cast(a: &Act, object: Oid, text: Atom) -> R<Done> {
-    let face = a.memo.has(k::transformed).then_some(1);
-    ask(AskCastFree { player: a.controller, object, face, source_name: a.source_name(), text })
+pub fn ask_cast(a: &mut Act, object: Oid, text: Atom) -> R<Done> {
+    let halves = castable_halves(a.g, a.g.o(object), |_| true);
+    ask_cast_half(a, object, halves, text)
+}
+/// The same for a card of which only these halves may be cast: which of them first, if there is a choice.
+fn ask_cast_half(a: &mut Act, object: Oid, halves: Vec<i32>, text: Atom) -> R<Done> {
+    let mut ask = AskCastFree { player: a.controller, object, face: None, source_name: a.source_name(), text };
+    if a.memo.has(k::transformed) {
+        ask.face = Some(1);
+    } else if halves[..] != [0] && !halves.is_empty() {
+        let o = a.g.o(object);
+        let whole = name_of(a.g, o);
+        let faces = &a.g.card(o.card).unwrap().faces;
+        let names: Vec<Atom> = halves.iter().map(|i| faces[*i as usize].name).collect();
+        let i = if names.len() == 1 { Some(0) } else { a.said().and_then(|w| names.iter().position(|n| *n == w)) };
+        let Some(i) = i else { return a.ask_option(a.controller, names, f!("Which half of {whole} could you cast?")) };
+        a.memo.set(k::half, halves[i].into());
+        ask.face = Some(halves[i]);
+        ask.text = Atom::new(&text.s().replacen(whole.s(), names[i].s(), 1));
+    }
+    fx_kit::ask(ask)
 }
 pub fn cast_now(a: &mut Act, id: Oid, x: AnsCastFree, how: CastNow) -> R {
-    let how = CastNow { targets: activate::said(&x.targets), modes: activate::said(&x.modes), costs: x.costs, ..how };
+    let face = a.memo.get(k::half).map_or(0, Val::n) as usize;
+    a.memo.set(k::half, Val::Undef);
+    let how = CastNow { face, targets: activate::said(&x.targets), modes: activate::said(&x.modes), costs: x.costs, ..how };
     cast_during_resolution(a.g, a.controller, id, how, a.ev)?;
     let spell = refer(a.g.o(id));
     if let Some(r) = a.res() {
@@ -98,8 +123,8 @@ pub fn cast_now(a: &mut Act, id: Oid, x: AnsCastFree, how: CastNow) -> R {
     Ok(())
 }
 /// "By paying life equal to its mana value", "… an amount of {E} …": what is paid instead of the mana cost, in words; None if it can't be.
-fn paid_with(a: &Act, e: &Node, id: Oid) -> Option<String> {
-    let n = mana_value_of(a.g, a.g.o(id));
+fn paid_with(a: &Act, e: &Node, o: &GameObject) -> Option<String> {
+    let n = mana_value_of(a.g, o);
     let you = a.g.p(a.controller);
     match e[k::pay].a() {
         k::life => (you.life >= n && (n == 0 || player_rule(a.g, a.controller, k::life_cant_change) == 0)).then(|| format!("by paying {n} life")),
@@ -112,7 +137,7 @@ fn paid_with(a: &Act, e: &Node, id: Oid) -> Option<String> {
 pub fn miracle_cast(a: &mut Act) -> R<Done> {
     let Some(id) = a.objects(&node! { ref_: k::self_ }.v()).first().copied().filter(|id| a.zone_of(*id) == k::hand) else { return Ok(Done::Yes) };
     match cast_answer(a) {
-        None => ask_cast(a, id, f!("Cast {} for its miracle cost?", name_of(a.g, a.g.o(id)))),
+        None => ask_cast_half(a, id, vec![0], f!("Cast {} for its miracle cost?", name_of(a.g, a.g.o(id)))),
         Some(x) => {
             if x.cast {
                 cast_now(a, id, x, CastNow { alt: Some(k::miracle), ..d() })?;
@@ -483,7 +508,12 @@ pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
 
 /// "You may cast it without paying its mana cost." None: it has been answered.
 pub fn offer_free_cast(a: &mut Act, id: Oid) -> R<Option<Done>> {
-    let Some(x) = cast_answer(a) else { return ask_cast(a, id, f!("Cast {} without paying its mana cost?", name_of(a.g, a.g.o(id)))).map(Some) };
+    let halves = castable_halves(a.g, a.g.o(id), |_| true);
+    offer_half(a, id, halves)
+}
+/// The same where the effect says what the spell has to be.
+fn offer_half(a: &mut Act, id: Oid, halves: Vec<i32>) -> R<Option<Done>> {
+    let Some(x) = cast_answer(a) else { return ask_cast_half(a, id, halves, f!("Cast {} without paying its mana cost?", name_of(a.g, a.g.o(id)))).map(Some) };
     a.memo.set(k::castFree, x.cast.into());
     if x.cast {
         let exile_on_leave = a.memo.has(k::exileOnLeave);
@@ -496,7 +526,8 @@ pub fn cast_free(a: &mut Act, e: &Node) -> R<Done> {
     let Some(id) = a.objects(&e[k::what]).first().copied() else { return Ok(Done::Yes) };
     let o = a.g.o(id);
     // CR 107.3b.
-    if matches!(o.zone, k::stack | k::battlefield) || !castable_card(a.g, o) || (e.has(k::maxMV) && mana_value_of(a.g, o) > e[k::maxMV].n()) {
+    let halves = castable_halves(a.g, o, |x| !e.has(k::maxMV) || mana_value_of(a.g, x) <= e[k::maxMV].n());
+    if matches!(o.zone, k::stack | k::battlefield) || (halves.is_empty() && !e[k::transformed].t()) {
         return Ok(Done::Yes);
     }
     if e[k::exileOnLeave].t() {
@@ -510,7 +541,7 @@ pub fn cast_free(a: &mut Act, e: &Node) -> R<Done> {
         }
         a.memo.set(k::transformed, true.into());
     }
-    if let Some(asked) = offer_free_cast(a, id)? {
+    if let Some(asked) = offer_half(a, id, halves)? {
         return Ok(asked);
     }
     // CR 400.7j.
@@ -612,7 +643,7 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
     let paid = e[k::pay].is(k::costs);
     let how = || CastNow { pay: paid, pass: e[k::pass].opt().cloned(), exile_on_leave: false, ..d() };
     let offer =
-        |a: &Act, id: Oid| ask_cast(a, id, f!("Copy {} and cast the copy{}?", name_of(a.g, a.g.o(id)), if paid { ", paying for it" } else { " without paying its mana cost" }));
+        |a: &mut Act, id: Oid| ask_cast(a, id, f!("Copy {} and cast the copy{}?", name_of(a.g, a.g.o(id)), if paid { ", paying for it" } else { " without paying its mana cost" }));
     // CR 608.2g.
     if all.len() > 1 || a.memo.has(k::order) {
         if !a.memo.has(k::order) {
@@ -669,20 +700,19 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
         pass: e[k::pass].opt().cloned(),
         ..d()
     };
+    // CR 715.3a: what each half would be, and cost.
+    let halves = |a: &Act, id: Oid, most: Option<i32>, filter: &Option<Node>| -> Vec<i32> {
+        let fx = a.cx().fx().anywhere();
+        let such = |x: &GameObject| most.is_none_or(|m| mana_value_of(a.g, x) <= m) && filter.as_ref().is_none_or(|f| matches_filter(a.g, x, f, &fx, None));
+        castable_halves(a.g, a.g.o(id), |x| such(x) && paid_with(a, e, x).is_some())
+    };
+    let least = |a: &Act, id: Oid, l: &[i32]| l.iter().map(|i| mana_value_of(a.g, as_cast(a.g, a.g.o(id), *i))).min().unwrap_or(0);
+    let filter = e[k::filter].opt().map(|_| a.filter(&e[k::filter]));
     if !a.memo.has(k::order) {
         let most = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
-        let filter = e[k::filter].opt().map(|_| a.filter(&e[k::filter]));
         let whole = a.objects(&e[k::what]);
         let mut candidates = whole.clone();
-        candidates.retain(|id| {
-            let o = a.g.o(*id);
-            there(o.zone)
-                && Some(*id) != a.source
-                && castable_card(a.g, o)
-                && most.is_none_or(|m| mana_value_of(a.g, o) <= m)
-                && filter.as_ref().is_none_or(|f| a.is_such(*id, f))
-                && paid_with(a, e, *id).is_some()
-        });
+        candidates.retain(|id| there(a.zone_of(*id)) && Some(*id) != a.source && !halves(a, *id, most, &filter).is_empty());
         if candidates.is_empty() {
             return Ok(Done::Yes);
         }
@@ -691,7 +721,13 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
         if max <= 0 {
             return Ok(Done::Yes);
         }
-        let total = most.map(|_| a.total_mv(&e[k::totalMV], &candidates));
+        let total = most.map(|_| {
+            let mut t = a.total_mv(&e[k::totalMV], &candidates);
+            for id in &candidates {
+                t.of.set(*id, least(a, *id, &halves(a, *id, most, &filter)));
+            }
+            t
+        });
         // (One card there is nothing to choose about: whether to cast it is asked next.)
         let only = whole.len() == 1;
         let l = if only { Some(candidates.clone()) } else { a.picked() };
@@ -713,6 +749,10 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
         if !all_of(&l, &candidates) {
             bail!("Choose among those cards.");
         }
+        if let Some(m) = most {
+            let spent: i32 = l.iter().map(|id| least(a, *id, &halves(a, *id, most, &filter))).sum();
+            a.memo.set(k::left, (m - spent).into());
+        }
         a.memo.set(k::order, listed(&l));
         a.memo.set(k::i, 0.into());
     }
@@ -723,14 +763,24 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
         if !there(a.zone_of(id)) {
             continue;
         }
+        // (The bigger half only if there is that much of the total left.)
+        let left = a.memo.get(k::left).map(Val::n);
+        let small = least(a, id, &halves(a, id, None, &filter));
         let Some(x) = answer.take() else {
-            let Some(paying) = paid_with(a, e, id) else { continue };
+            let l = halves(a, id, left.map(|n| small + n), &filter);
+            let Some(paying) = l.first().and_then(|h| paid_with(a, e, as_cast(a.g, a.g.o(id), *h))) else { continue };
             a.memo.set(k::i, i.into());
             any_mana_for(a, id, &e[k::pass][k::anyColor]);
-            return ask_cast(a, id, f!("Cast {}{} {paying}?", name_of(a.g, a.g.o(id)), if e[k::pay].is(k::costs) { "," } else { "" }));
+            let text = f!("Cast {}{} {paying}?", name_of(a.g, a.g.o(id)), if e[k::pay].is(k::costs) { "," } else { "" });
+            return ask_cast_half(a, id, l, text);
         };
         let object = refer(a.g.o(id));
         if x.cast {
+            if let Some(n) = left {
+                let half = a.memo.get(k::half).map_or(0, Val::n);
+                let spent = mana_value_of(a.g, as_cast(a.g, a.g.o(id), half));
+                a.memo.set(k::left, (n + small - spent).into());
+            }
             let how = how(a, id);
             cast_now(a, id, x, how)?;
             if e[k::doOnce].t() {
@@ -767,7 +817,8 @@ pub fn reveal_until_cast(a: &mut Act, qualifies: impl Fn(&Game, &GameObject) -> 
     }
     let hit = a.memo.get(k::hit).filter(|v| v.t()).map(Oid::read);
     if let Some(id) = hit.filter(|id| a.zone_of(*id) == k::exile && !a.memo.has(k::castFree)) {
-        if let Some(asked) = offer_free_cast(a, id)? {
+        let halves = castable_halves(a.g, a.g.o(id), |x| qualifies(a.g, x));
+        if let Some(asked) = offer_half(a, id, halves)? {
             return Ok(asked);
         }
     }
@@ -838,8 +889,19 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
     }
     for id in a.objects(&e[k::what]) {
         let zone = a.zone_of(id);
-        if matches!(zone, k::stack | k::battlefield) || (until == k::exiled && zone != k::exile) || e[k::filter].opt().is_some_and(|f| !a.is_such(id, f)) {
+        if matches!(zone, k::stack | k::battlefield) || (until == k::exiled && zone != k::exile) {
             continue;
+        }
+        // CR 715.3a, 712.11c: of a card with two halves, the ones it says.
+        let mut face = None;
+        if let Some(f) = e[k::filter].opt() {
+            let fx = a.cx().fx().anywhere();
+            let all = ways_to_cast(a.g, a.g.o(id)).count();
+            let l: Vec<usize> = ways_to_cast(a.g, a.g.o(id)).enumerate().filter(|(_, x)| matches_filter(a.g, x, f, &fx, None)).map(|x| x.0).collect();
+            if l.is_empty() {
+                continue;
+            }
+            face = if l.len() < all { Some(l[0] as i32) } else { None };
         }
         let player = match who {
             None => Some(you),
@@ -859,6 +921,7 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
             exile_on_leave,
             free: e[k::free].t(),
             life: e[k::life].t(),
+            face,
             one_of,
             until_end_step: until == k::next_end_step,
             pass: e[k::pass].opt().cloned(),
@@ -928,10 +991,14 @@ pub fn spell_enter_counters(a: &mut Act, e: &Node) -> R<Done> {
 pub fn cast_from_hand(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let mut picked = a.memo.get(k::picked).map(Oid::read);
+    let filter = a.filter(&e[k::filter]).with(k::zone, k::hand);
+    let halves = |a: &Act, id: Oid| {
+        let fx = a.cx().fx();
+        castable_halves(a.g, a.g.o(id), |x| matches_filter(a.g, x, &filter, &fx, None))
+    };
     if picked.is_none() {
-        let filter = a.filter(&e[k::filter]).with(k::zone, k::hand);
         let mut candidates = a.hand(you);
-        candidates.retain(|id| castable_card(a.g, a.g.o(*id)) && a.fits(*id, &filter));
+        candidates.retain(|id| !halves(a, *id).is_empty());
         if candidates.is_empty() {
             return Ok(Done::Yes);
         }
@@ -945,7 +1012,9 @@ pub fn cast_from_hand(a: &mut Act, e: &Node) -> R<Done> {
         a.memo.set(k::picked, id.into());
         picked = Some(id);
     }
-    Ok(offer_free_cast(a, picked.unwrap())?.unwrap_or(Done::Yes))
+    let id = picked.unwrap();
+    let l = halves(a, id);
+    Ok(offer_half(a, id, l)?.unwrap_or(Done::Yes))
 }
 /// This card, if it is still in exile.
 fn itself_exiled(a: &Act) -> Option<Oid> {
@@ -978,7 +1047,7 @@ pub fn suspend_tick(a: &mut Act) -> R<Done> {
 /// CR 702.35a.
 pub fn madness_cast(a: &mut Act) -> R<Done> {
     let Some(id) = itself_exiled(a) else { return Ok(Done::Yes) };
-    let Some(x) = cast_answer(a) else { return ask_cast(a, id, f!("Cast {} for its madness cost?", name_of(a.g, a.g.o(id)))) };
+    let Some(x) = cast_answer(a) else { return ask_cast_half(a, id, vec![0], f!("Cast {} for its madness cost?", name_of(a.g, a.g.o(id)))) };
     if x.cast {
         cast_now(a, id, x, CastNow { alt: Some(k::madness), ..d() })?;
     } else {

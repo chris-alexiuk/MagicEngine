@@ -49,7 +49,7 @@ export const use = (g: GameState, player: PlayerId, object: string, says: RegExp
 export const tap = (g: GameState, player: PlayerId, object: string, more: object = {}): GameState => act(g, { type: 'activate_mana', player, object, ability: 0, ...more } as Action);
 export const zone = (g: GameState, id: string) => g.objects[id]?.zone;
 export const tokens = (g: GameState, player: PlayerId, name: string) => g.zones.battlefield.filter((x) => g.objects[x]!.controller === player && g.objects[x]!.token && g.cards[g.objects[x]!.card]!.name.startsWith(name));
-export const pickNamed = (...names: string[]): Reply => (p, g) => {
+export const pickNamed = (...names: string[]): Extract<Reply, (...a: never[]) => unknown> => (p, g) => {
   const c = (p as { candidates: string[] }).candidates;
   return { kind: 'choose_objects', objects: names.map((n) => c.find((x) => g.cards[g.objects[x]!.card]!.name === n)!).filter(Boolean) };
 };

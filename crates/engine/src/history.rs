@@ -172,6 +172,11 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
                     list.push(with(e, as_it_is(g, o, chars(g, o), x.by.unwrap_or(o.controller))));
                 }
             }
+            GameEvent::TurnedFaceUp(x) => list.push(match g.get(x.object) {
+                // `controller` is who turned it.
+                Some(o) => with(e, as_it_is(g, o, chars(g, o), x.by)),
+                None => plain(e),
+            }),
             // CR 509.1g.
             GameEvent::BlocksDeclared(x) => {
                 for o in uniq(x.blocks.iter().flat_map(|b| [b.blocker, b.attacker])).into_iter().filter_map(|id| g.get(id)) {
@@ -245,6 +250,7 @@ pub fn happened<'a>(g: &'a Game, kind: Atom, last_turn: bool, fresh: &[Arc<GameE
         k::sacrificed => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Sacrificed(_))),
         k::created => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Created(_))),
         k::counters_put => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Counters(_))),
+        k::turned_face_up => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::TurnedFaceUp(_))),
         _ => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Moved(_))),
     };
     let fits = |h: &Happening| {

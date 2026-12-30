@@ -100,7 +100,7 @@ fn handle(g: &mut Game, a: &Action, ev: &mut Events) -> R<bool> {
     match a {
         Action::Pass(_) => return pass_priority(g, player, ev),
         Action::PlayLand(a) => play_land(g, player, a.object, a.face.or0(), ev)?,
-        Action::TurnFaceUp(a) => turn_face_up(g, player, a.object, auto(a.auto_tap), ev)?,
+        Action::TurnFaceUp(a) => turn_face_up(g, player, a, ev)?,
         Action::Unlock(a) => unlock_door(g, player, a.object, a.half as usize, auto(a.auto_tap), ev)?,
         Action::Foretell(a) => exile_to_cast_later(g, player, a.object, k::foretell, auto(a.auto_tap), ev)?,
         Action::Plot(a) => exile_to_cast_later(g, player, a.object, k::plot, auto(a.auto_tap), ev)?,
@@ -306,44 +306,79 @@ fn unlock_door(g: &mut Game, player: Pid, id: Oid, half: usize, auto: bool, ev: 
     give_priority(g, player);
     Ok(())
 }
+/// CR 601.2f: the mana in what turning it face up costs, with what makes morph costs dearer.
+pub fn face_up_mana(g: &Game, cost: &Node, morph: bool) -> ManaCost {
+    let mut mana = ManaCost::parse(cost[k::mana].word().unwrap_or(a!("{0}")));
+    for (_, a) in statics_of(g, k::special_action_discount).iter().filter(|(_, a)| morph && a[k::effect][k::action].is(k::face_up)) {
+        mana.generic = (mana.generic - a[k::effect][k::amount].n()).max(0);
+    }
+    mana
+}
 /// CR 702.37e, 116.2b.
-fn turn_face_up(g: &mut Game, player: Pid, id: Oid, auto: bool, ev: &mut Events) -> R {
+fn turn_face_up(g: &mut Game, player: Pid, a: &ActTurnFaceUp, ev: &mut Events) -> R {
+    let id = a.object;
     let o = there(g, id)?;
     if o.face_down.is_none() || o.zone != k::battlefield || o.controller != player {
         bail!("You can only turn a face-down permanent you control face up.");
     }
-    let Some(text) = face_up_cost(g, o) else { bail!("That can’t be turned face up.") };
-    let cost = ManaCost::parse(text);
-    if !cost.unsupported.is_empty() || cost.x > 0 {
-        bail!("Paying {text} isn’t supported yet.");
+    let Some((cost, morph)) = usize::try_from(a.way.or0()).ok().and_then(|i| face_up_costs(g, o).into_iter().nth(i)) else { bail!("That can’t be turned face up.") };
+    let mana = face_up_mana(g, &cost, morph);
+    let x = a.x.or0();
+    if !mana.unsupported.is_empty() {
+        bail!("Paying {} isn’t supported yet.", cost[k::mana].a());
     }
-    if !pay(g, player, &cost, auto, Purpose::FaceUp, ev)? {
-        bail!("Not enough mana to pay {text}.");
+    // CR 107.3d.
+    if x < 0 || (x > 0 && mana.x == 0) {
+        bail!("X must be a whole number, 0 or more.");
     }
-    turned_up(g, id, true, ev);
+    let other = cost[k::other].to_nodes();
+    let costs = match &a.costs {
+        Some(c) => c.clone(),
+        None => default_cost_choices(g, player, o, &other, &[]).ok_or_else(|| Stop::No("That cost can’t be paid.".into()))?,
+    };
+    check_other_costs(g, player, o, &cost, &costs)?;
+    if a.auto_tap == Some(true) {
+        auto_tap(g, player, &mana, x, ev, &[], Purpose::FaceUp)?;
+    }
+    if pay_mana(g, player, &mana, x, Purpose::FaceUp).is_none() {
+        bail!("Not enough mana to pay {}.", cost[k::mana].a());
+    }
+    pay_other_costs(g, player, id, &cost, ev, &costs)?;
+    // (It may have been what paid.)
+    if g.o(id).zone == k::battlefield && g.o(id).face_down.is_some() {
+        turned_up(g, id, TurnedUp { by: player, paid: morph, x: (mana.x > 0).then_some(x) }, ev);
+    }
     // CR 116.3.
     give_priority(g, player);
     Ok(())
 }
-/// CR 708.8: a face-down permanent is turned face up, whatever does it. `paid`: for its morph or disguise cost.
-pub fn turned_up(g: &mut Game, id: Oid, paid: bool, ev: &mut Events) {
+/// Who turns something face up, whether for its morph or disguise cost, and the X in that.
+#[derive(Clone, Copy, Default)]
+pub struct TurnedUp {
+    pub by: Pid,
+    pub paid: bool,
+    pub x: Option<i32>,
+}
+/// CR 708.8: a face-down permanent is turned face up, whatever does it.
+pub fn turned_up(g: &mut Game, id: Oid, how: TurnedUp, ev: &mut Events) {
     let player = g.o(id).controller;
     g.om(id).face_down = None;
-    let o = g.o(id);
-    let faces = &g.card(o.card).unwrap().faces;
-    let face = faces.get(o.face as usize).unwrap_or(&faces[0]);
+    let face = own_side(g, g.o(id));
     // CR 702.37b, 708.8, 122.6.
-    let mega = face.keywords.iter().any(|x| paid && x.tag == k::megamorph).then_some((a!("+1/+1"), 1));
-    let puts: Vec<(Atom, i32)> = mega.into_iter().chain(statics(face, k::as_turned_face_up).map(|e| (e[k::counter].a(), e[k::amount].n_or(1)))).collect();
-    for (counter, n) in puts {
-        if !counter_blocked(g, g.o(id), counter) {
-            put_counters(g, id, player, counter, n, Some(ev));
-        }
+    let mega = face.keywords.iter().any(|x| how.paid && x.tag == k::megamorph);
+    // CR 708.11: "As this is turned face up, …"
+    let as_it_is: Vec<Node> = statics(face, k::as_enters).filter(|e| e[k::turnedUp].t()).map(|e| e.with(k::now, true)).collect();
+    if mega && !counter_blocked(g, g.o(id), a!("+1/+1")) {
+        put_counters(g, id, player, a!("+1/+1"), 1, Some(ev));
     }
-    ev.push(EvTurnedFaceUp { object: id });
+    for e in as_it_is {
+        queue_as_enters(g, id, &e);
+    }
+    ev.push(EvTurnedFaceUp { by: how.by, x: how.x, object: id });
 }
 fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) -> R {
-    let o = there(g, id)?;
+    // CR 712.12.
+    let o = as_cast(g, there(g, id)?, index);
     let def = g.card(o.card).unwrap();
     let Some(face) = def.faces.get(index as usize) else { bail!("That card has no such face.") };
     let from = o.zone;

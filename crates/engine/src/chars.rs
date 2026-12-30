@@ -1986,11 +1986,7 @@ pub fn source_has_quality(g: &Game, holder: &GameObject, source: &GameObject, q:
         Quality::ChosenCardType => chosen.and_then(|x| x.card_type).is_some_and(|t| c.types.has(t)),
         Quality::ChosenName => {
             // CR 708.2: a face-down spell or permanent has no name.
-            let Some(n) = chosen.and_then(|x| x.card_name) else { return false };
-            if source.face_down.is_some() && (source.zone == k::battlefield || source.zone == k::stack) {
-                return false;
-            }
-            if c.name != face_of(g, source).name { c.name == n } else { g.card(source.card).is_some_and(|d| d.name == n || d.faces.iter().any(|f| f.name == n)) }
+            chosen.and_then(|x| x.card_name).is_some_and(|n| if c.name != face_of(g, source).name { c.name == n } else { has_name(g, source, n) })
         }
         Quality::ItsColors => chars(g, holder).colors.iter().any(|x| c.colors.has(*x)),
         Quality::ColorsAmongYours => yours().any(|o| chars(g, o).colors.iter().any(|x| c.colors.has(*x))),

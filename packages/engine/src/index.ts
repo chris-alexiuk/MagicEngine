@@ -96,7 +96,9 @@ export const matchesFilter = (g: GameState, o: GameObject, f: ObjectFilter, ctx:
 // --- what an action asks for --------------------------------------------------------------------------------------------------
 
 type Choosing = Extract<Action, { type: 'cast' | 'activate' }>;
-type Paying = Extract<Action, { type: 'cast' | 'activate' | 'activate_mana' }>;
+type Paying = Extract<Action, { type: 'cast' | 'activate' | 'activate_mana' | 'turn_face_up' }>;
+/** An action that can have an X in its cost (CR 107.3). */
+type WithX = Extract<Action, { type: 'cast' | 'activate' | 'turn_face_up' }>;
 /** The modes a modal spell or ability offers, as they can be chosen now. */
 export interface ModeMenu {
   min: number;
@@ -139,7 +141,7 @@ export function withCostAnswers<T extends Paying>(a: T, prompts: readonly CostPr
   return { ...a, costs };
 }
 export const defaultCastChoice = (g: GameState, player: PlayerId, id: ObjectId): { targets?: Target[][]; modes?: number[] } | null => ask('default_cast', g, player, id);
-export const defaultChoiceAtX = (g: GameState, a: Choosing, x: number): { targets?: Target[][]; modes?: number[]; costs?: CostChoices } | null => ask('default_at_x', g, a, x);
+export const defaultChoiceAtX = (g: GameState, a: WithX, x: number): { targets?: Target[][]; modes?: number[]; costs?: CostChoices } | null => ask('default_at_x', g, a, x);
 export const whyNotActivated = (g: GameState, player: PlayerId, object: ObjectId, ability: number): string | null => ask('why_not_activated', g, player, object, ability);
 
 // --- targets (CR 115) ------------------------------------------------------------------------------------------------------------

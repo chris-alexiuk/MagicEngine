@@ -190,6 +190,8 @@ fn fill_in(g: &Game, mut a: Action, by: &mut Asker) -> R<Action> {
             if let Some((t, m, c)) = choice {
                 (*targets, *modes, *costs) = (t.unwrap_or_default(), m.unwrap_or_default(), c);
             }
+        } else if let Action::TurnFaceUp(a) = &mut a {
+            (a.x, a.x_max) = (Some(x), None);
         }
     }
     if matches!(a, Action::Cast(_) | Action::Activate(_)) {
@@ -203,7 +205,7 @@ fn fill_in(g: &Game, mut a: Action, by: &mut Asker) -> R<Action> {
             }
         }
     }
-    if matches!(a, Action::Cast(_) | Action::Activate(_) | Action::ActivateMana(_)) {
+    if matches!(a, Action::Cast(_) | Action::Activate(_) | Action::ActivateMana(_) | Action::TurnFaceUp(_)) {
         let prompts = cost_prompts(g, &a)?;
         // (Convoke, improvise, delve: left to the engine, which uses them where the mana doesn't reach.)
         if prompts.iter().any(|p| p.open() && !p.optional) {
@@ -505,6 +507,7 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
                 k::discard_or_leave | k::reveal => AnsAsEnters { reveal: Some(by.some(kind, none("decline"), ids, 0, 1, false)?.first().copied()), ..d() },
                 k::sacrifice_or_leave => AnsAsEnters { sacrifice: by.some(kind, none("decline"), ids, 0, p.amount.unwrap_or(1), false)?, ..d() },
                 k::devour => AnsAsEnters { sacrifice: by.some(kind, text, ids, 0, n, false)?, ..d() },
+                k::amplify => AnsAsEnters { cards: by.some(kind, text, ids, 0, n, false)?, ..d() },
                 k::copy => AnsAsEnters { copy: Some(by.some(kind, none("it enters as itself"), ids, 0, 1, false)?.first().copied()), ..d() },
                 k::exchange_text => AnsAsEnters { copy: Some(by.some(kind, none("it keeps its own"), ids, 0, 1, false)?.first().copied()), ..d() },
                 k::enchant if n > 0 => AnsAsEnters { attach: Some(by.some(kind, text, ids, 1, 1, false)?[0]), ..d() },
@@ -652,6 +655,7 @@ pub fn plain_answers(g: &Game, p: &PendingChoice) -> Vec<ChoiceAnswer> {
                 k::loyalty => with(AnsAsEnters { loyalty: Some(1), ..d() }),
                 k::reveal | k::discard_or_leave => with(AnsAsEnters { reveal: Some(None), ..d() }),
                 k::devour => with(AnsAsEnters::default()),
+                k::amplify => with(AnsAsEnters { cards: p.candidates.clone(), ..d() }),
                 k::sacrifice_or_leave => with(AnsAsEnters { sacrifice: take(&p.candidates, p.amount.unwrap_or(1)), ..d() }),
                 _ => [false, true].into_iter().map(|pay| AnsAsEnters { pay: Some(pay), ..d() }.into()).collect(),
             }

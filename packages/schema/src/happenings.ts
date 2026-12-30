@@ -13,14 +13,15 @@
  *   sacrificed         a permanent sacrificed
  *   created            a token created
  *   counters_put       counters put on a permanent (CR 122.6)
+ *   turned_face_up     a permanent turned face up (CR 708.8)
  */
-export const HAPPENINGS = ['died', 'left', 'returned_to_hand', 'put_into_graveyard', 'exiled', 'left_graveyard', 'sacrificed', 'created', 'counters_put'] as const;
+export const HAPPENINGS = ['died', 'left', 'returned_to_hand', 'put_into_graveyard', 'exiled', 'left_graveyard', 'sacrificed', 'created', 'counters_put', 'turned_face_up'] as const;
 export type HappeningKind = (typeof HAPPENINGS)[number];
 
 /**
  * The parts of an object filter such a question can use — what the thing was, and whose: its types as it last existed
  * on the battlefield (as its card is printed, for a question about cards), `controller` who controlled it (who
- * sacrificed or created it), `owner` whose graveyard or hand it went to. The grammar reads no question whose filter
+ * sacrificed, created or turned it), `owner` whose graveyard or hand it went to. The grammar reads no question whose filter
  * asks for more, and the engine answers none.
  */
 export const HAPPENED_FILTER: readonly string[] = ['types', 'notTypes', 'subtypes', 'notSubtypes', 'supertypes', 'token', 'controller', 'owner'];

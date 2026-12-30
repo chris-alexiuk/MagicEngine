@@ -436,6 +436,7 @@ Khabál Ghoul [it blocks a flyer] none: +1/+1
 Khabál Ghoul [it blocks] none: +1/+1
 Khabál Ghoul [my spells in their turn] none: +1/+1
 Kick in the Door [cast] search: says 0, was 1; shuffle: says 0, was 1
+Kilnmouth Dragon [ability 0] none: damage
 Kithkin Spellduster [ability 0] reanimate: says 0, was 1
 Knollspine Invocation [ability 0] none: damage
 Lavaball Trap [cast] dies: says 2, was 21

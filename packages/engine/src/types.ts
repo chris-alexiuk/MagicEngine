@@ -229,8 +229,11 @@ export interface GameObject {
   plotted?: number;
   /** CR 702.62a: suspended (in exile with time counters). */
   suspended?: true;
-  /** CR 708: face down, and how it got that way (its own card is still there to turn face up). */
-  faceDown?: 'morph' | 'disguise' | 'manifest' | 'cloak';
+  /**
+   * CR 708: face down, and how it got that way (its own card is still there to turn face up). `down:` and then what the effect says it is,
+   * if that is more or other than a 2/2 creature (CR 708.2): size, card types and subtypes, as in "down:2/2|Artifact Creature|Cyberman".
+   */
+  faceDown?: 'morph' | 'disguise' | 'manifest' | 'cloak' | `down:${string}`;
   /** CR 310.9: the player who protects this battle. */
   protector?: PlayerId;
   /** CR 708.5: players who looked at it though it is face down. */
@@ -912,7 +915,7 @@ export type ChoiceAnswer =
   | { kind: 'proliferate'; objects: ObjectId[]; players: PlayerId[] }
   | { kind: 'choose_objects'; objects: ObjectId[] }
   /** pay_life: pay or not; reveal: the card revealed, or none; color / creature_type: the one chosen. */
-  | { kind: 'as_enters'; pay?: boolean; reveal?: ObjectId | null; choice?: string; copy?: ObjectId | null; sacrifice?: ObjectId[]; /** enchant: the object the Aura enters attached to (a player: `choice`). */ attach?: ObjectId; /** size: what its controller sets by hand, with any +1/+1 counters it enters with. */ size?: { power: number; toughness: number; counters?: number }; /** loyalty: the loyalty it enters with. */ loyalty?: number };
+  | { kind: 'as_enters'; pay?: boolean; reveal?: ObjectId | null; choice?: string; copy?: ObjectId | null; sacrifice?: ObjectId[]; /** amplify: the cards revealed. */ cards?: ObjectId[]; /** enchant: the object the Aura enters attached to (a player: `choice`). */ attach?: ObjectId; /** size: what its controller sets by hand, with any +1/+1 counters it enters with. */ size?: { power: number; toughness: number; counters?: number }; /** loyalty: the loyalty it enters with. */ loyalty?: number };
 
 export type ManualOp =
   | { kind: 'move'; object: ObjectId; to: ZoneName; position?: 'top' | 'bottom' }
@@ -968,7 +971,8 @@ export type Action =
   | { type: 'choose'; player: PlayerId; answer: ChoiceAnswer }
   | { type: 'play_land'; player: PlayerId; object: ObjectId; face?: number }
   /** CR 702.37e / 116.2b: turn a face-down permanent you control face up by paying its cost (a special action). */
-  | { type: 'turn_face_up'; player: PlayerId; object: ObjectId; autoTap?: boolean }
+  /** `way`: a manifested card with morph has two costs to choose from (CR 701.40c); `x` (CR 107.3d) and `xMax` as for `cast`; `costs`: what is given up for it. */
+  | { type: 'turn_face_up'; player: PlayerId; object: ObjectId; way?: number; x?: number; xMax?: number; autoTap?: boolean; costs?: CostChoices }
   /** CR 709.5e: pay a locked door's mana cost to unlock it (a special action). */
   | { type: 'unlock'; player: PlayerId; object: ObjectId; half: 0 | 1; autoTap?: boolean }
   /** Special actions that exile a card from hand to cast later: foretell (CR 702.143a), plot (CR 702.170a), suspend (CR 702.62a). */

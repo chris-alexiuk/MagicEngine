@@ -136,7 +136,7 @@ pub fn cast_options(face: &FaceDef) -> &[Node] {
         }
         out.extend(face.keywords.iter().filter_map(keyword_option));
         // CR 702.37a.
-        for x in face.keywords.iter().filter(|x| FACE_DOWN_KEYWORDS.contains(&x.tag) && keyword_mana(x).is_some()) {
+        for x in face.keywords.iter().filter(|x| FACE_DOWN_KEYWORDS.contains(&x.tag) && (keyword_mana(x).is_some() || x.has(k::abilities))) {
             out.push(option!(x.tag, alternative, node! { mana: "{3}" }));
         }
         out
@@ -256,17 +256,25 @@ fn never_fast(g: &Game, def: &CardDef) -> bool {
     }
     !*def.ix.fast.get_or_init(|| def.faces.iter().any(|f| f.types.has(k::Instant) || f.keywords.iter().chain(&f.abilities).any(|x| speaks(&x.v()))))
 }
-/// CR 702.37e, 701.40b: what turning it face up costs, if it can be.
-pub fn face_up_cost(g: &Game, o: &GameObject) -> Option<Atom> {
+/// CR 702.37e, 701.40b–c: what turning it face up can cost, and whether that is a morph cost; nothing if it can't be.
+pub fn face_up_costs(g: &Game, o: &GameObject) -> Vec<(Node, bool)> {
     if has_rule(g, o, k::cant_turn_face_up) {
-        return None;
+        return vec![];
     }
-    let def = g.card(o.card)?;
+    let Some(def) = g.card(o.card) else { return vec![] };
     let face = def.faces.get(o.face as usize).unwrap_or(&def.faces[0]);
-    if let Some(c) = face.keywords.iter().filter(|x| FACE_DOWN_KEYWORDS.contains(&x.tag)).find_map(keyword_mana) {
-        return Some(c);
+    let (mut out, down) = (Vec::new(), |x: &&Node| FACE_DOWN_KEYWORDS.contains(&x.tag));
+    // CR 708.10: of something that is a copy, what it copies. "Morph—Discard a card.": a cost of its own.
+    for x in own_side(g, o).keywords.iter().filter(down) {
+        let own = x[k::abilities].nodes().map(|a| a[k::effect].node()).find(|e| e.tag == k::face_up_cost).map(|e| e[k::cost].node().clone());
+        if let Some(cost) = own.or_else(|| keyword_mana(x).map(|c| node! { mana: c })) {
+            out.push((cost, true));
+        }
     }
-    (matches!(o.face_down, Some(k::manifest | k::cloak)) && face.types.has(k::Creature) && face.mana_cost.some()).then_some(face.mana_cost)
+    if matches!(o.face_down, Some(k::manifest | k::cloak)) && face.types.has(k::Creature) && face.mana_cost.some() {
+        out.push((node! { mana: face.mana_cost }, false));
+    }
+    out
 }
 /// CR 202.1b, 118.6.
 pub fn has_no_mana_cost(face: &FaceDef) -> bool {
@@ -437,6 +445,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         None => bail!("no card definition for {}", o.card),
     };
     let Some(face) = def.faces.get(a.face) else { bail!("That card has no such face.") };
+    let o = as_cast(g, o, a.face as i32);
     let name = face.name;
     if during.is_none() && a.whether && !main_phase_now(g, player) && never_fast(g, def) {
         bail!("Only during your main phase.");
@@ -477,6 +486,8 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     }
     // CR 702.37c, 702.168b, 708.4.
     let face_down = alt.as_ref().map(|a| a[k::id].a()).filter(|w| FACE_DOWN_KEYWORDS.contains(w)).map(|w| if w == k::disguise { w } else { k::morph });
+    // CR 601.3e: whether it may be cast from there is asked of the 2/2 creature it would be.
+    let o = if let Some(w) = face_down { as_face_down(g, o, w) } else { o };
     let mut face_index = a.face;
     // CR 702.146a, 712.11a.
     let transformed = alt.as_ref().is_some_and(|a| a[k::transformed].t()) || during.is_some_and(|x| x.transformed);
@@ -1288,6 +1299,8 @@ fn splice_cards(g: &Game, player: Pid, spell: &GameObject, face: &FaceDef, ids: 
 /// How a spell is cast as something resolves.
 #[derive(Clone, Default)]
 pub struct CastNow {
+    /// Which half or face of it.
+    pub face: usize,
     pub alt: Option<Atom>,
     pub transformed: bool,
     pub suspended: bool,
@@ -1305,7 +1318,8 @@ pub struct CastNow {
 pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, ev: &mut Events) -> R {
     // CR 118.8: an additional cost there is a choice about: paying life, if that is one.
     let def = g.card(g.o(id).card).unwrap();
-    let face = def.faces.get(how.transformed as usize).unwrap_or(&def.faces[0]).clone();
+    let index = if how.transformed { 1 } else { how.face };
+    let face = def.faces.get(index).unwrap_or(&def.faces[0]).clone();
     let choices: Vec<&Node> = cast_options(&face).iter().filter(|x| x[k::required].t()).collect();
     let pick = choices.iter().find(|x| x[k::cost][k::other].nodes().all(|c| c.tag == k::pay_life)).or(choices.first());
     // CR 608.2g, 601.2f.
@@ -1319,7 +1333,7 @@ pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, 
         auto_costs: how.costs.is_none(),
         costs: how.costs.unwrap_or_default(),
         alt: how.alt,
-        face: how.transformed as usize,
+        face: index,
         extras: pick.iter().map(|x| x[k::id].a()).collect(),
         pass: how.pass,
         during: Some(During {
@@ -1336,5 +1350,14 @@ pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, 
 }
 /// CR 305.9.
 pub fn castable_card(g: &Game, o: &GameObject) -> bool {
-    g.card(o.card).and_then(|c| c.faces.first()).is_some_and(|f| !f.types.has(k::Land))
+    !castable_halves(g, o, |_| true).is_empty()
+}
+/// The halves or faces of a card that may be cast as something resolves: not a land, and what the effect asks for (CR 709.3a, 712.11c, 715.3a).
+pub fn castable_halves(g: &Game, o: &GameObject, asked: impl Fn(&GameObject) -> bool) -> Vec<i32> {
+    if g.card(o.card).is_none() {
+        return vec![];
+    }
+    let made = o.spell_copy && o.face > 0;
+    let ways = ways_to_cast(g, o).enumerate().filter(|(i, _)| !made || *i as i32 == o.face);
+    ways.filter(|(_, x)| !face_of(g, x).types.has(k::Land) && asked(x)).map(|(i, _)| i as i32).collect()
 }

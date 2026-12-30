@@ -1414,6 +1414,8 @@ function AsEntersPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pl
     case 'enchant':
       // An Aura put onto the battlefield without being cast: what it enters attached to (CR 303.4f).
       return <ObjectPicker key="ae-enchant" view={view} candidates={p.candidates ?? []} min={1} max={1} label="Attach" title={head} setPick={setPick} onDone={([attach]) => attach && answer({ kind: 'as_enters', attach })} />;
+    case 'amplify':
+      return <ObjectPicker key="ae-amplify" view={view} candidates={p.candidates ?? []} min={0} max={p.candidates?.length ?? 0} label="Reveal" title={head} setPick={setPick} onDone={(cards) => answer({ kind: 'as_enters', cards })} />;
     case 'devour':
     case 'sacrifice_or_leave': {
       const n = p.choice === 'devour' ? 0 : (p.amount ?? 1);

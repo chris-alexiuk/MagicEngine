@@ -9301,5 +9301,642 @@
 "mana_cost": "{1}{W}",
 "oracle_text": "Commander creatures you own have \"Whenever this creature attacks a player, if no opponent has more life than that player, for each opponent, create a 1/1 white Soldier creature token that's tapped and attacking that opponent.\"",
 "cmc": 2
+},
+{
+"name": "Brazen Borrower // Petty Theft",
+"layout": "adventure",
+"cmc": 3,
+"type_line": "Creature — Faerie Rogue // Instant — Adventure",
+"card_faces": [
+{
+"name": "Brazen Borrower",
+"type_line": "Creature — Faerie Rogue",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "Flash\nFlying\nThis creature can block only creatures with flying.",
+"power": "3",
+"toughness": "1"
+},
+{
+"name": "Petty Theft",
+"type_line": "Instant — Adventure",
+"mana_cost": "{1}{U}",
+"oracle_text": "Return target nonland permanent an opponent controls to its owner's hand."
+}
+]
+},
+{
+"name": "Vizier of the Menagerie",
+"type_line": "Creature — Snake Cleric",
+"mana_cost": "{3}{G}",
+"oracle_text": "You may look at the top card of your library any time.\nYou may cast creature spells from the top of your library.\nYou can spend mana of any type to cast creature spells.",
+"power": "3",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Animist's Awakening",
+"type_line": "Sorcery",
+"mana_cost": "{X}{G}",
+"oracle_text": "Reveal the top X cards of your library. Put all land cards from among them onto the battlefield tapped and the rest on the bottom of your library in a random order.\nSpell mastery — If there are two or more instant and/or sorcery cards in your graveyard, untap those lands.",
+"cmc": 1
+},
+{
+"name": "Aquamorph Entity",
+"type_line": "Creature — Shapeshifter",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "As this creature enters or is turned face up, it becomes your choice of 5/1 or 1/5.\nMorph {2}{U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+"power": "*",
+"toughness": "*",
+"cmc": 4
+},
+{
+"name": "Arvinox, the Mind Flail",
+"type_line": "Legendary Enchantment Creature — Horror",
+"mana_cost": "{4}{B}{B}{B}",
+"oracle_text": "Arvinox isn't a creature unless you control three or more permanents you don't own.\nAt the beginning of your end step, exile the bottom card of each opponent's library face down. For as long as those cards remain exiled, you may look at them, you may cast permanent spells from among them, and you may spend mana as though it were mana of any color to cast those spells.",
+"power": "9",
+"toughness": "9",
+"cmc": 7
+},
+{
+"name": "Ashcloud Phoenix",
+"type_line": "Creature — Phoenix",
+"mana_cost": "{2}{R}{R}",
+"oracle_text": "Flying\nWhen this creature dies, return it to the battlefield face down under your control.\nMorph {4}{R}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, it deals 2 damage to each player.",
+"power": "4",
+"toughness": "1",
+"cmc": 4
+},
+{
+"name": "Backslide",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Turn target creature with a morph ability face down.\nCycling {U} ({U}, Discard this card: Draw a card.)",
+"cmc": 2
+},
+{
+"name": "Black Cat, Cunning Thief",
+"type_line": "Legendary Creature — Human Rogue Villain",
+"mana_cost": "{3}{B}{B}",
+"oracle_text": "When Black Cat enters, look at the top nine cards of target opponent's library, exile two of them face down, then put the rest on the bottom of their library in a random order. You may play the exiled cards for as long as they remain exiled. Mana of any type can be spent to cast spells this way.",
+"power": "2",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Bloodbraid Elf",
+"type_line": "Creature — Elf Berserker",
+"mana_cost": "{2}{R}{G}",
+"oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)\nCascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)",
+"power": "3",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Bottled Cloister",
+"type_line": "Artifact",
+"mana_cost": "{4}",
+"oracle_text": "At the beginning of each opponent's upkeep, exile all cards from your hand face down.\nAt the beginning of your upkeep, return all cards you own exiled with this artifact to your hand, then draw a card.",
+"cmc": 4
+},
+{
+"name": "Cleansing Meditation",
+"type_line": "Sorcery",
+"mana_cost": "{1}{W}{W}",
+"oracle_text": "Destroy all enchantments.\nThreshold — If there are seven or more cards in your graveyard, instead destroy all enchantments, then return all cards in your graveyard destroyed this way to the battlefield.",
+"cmc": 3
+},
+{
+"name": "Clone",
+"type_line": "Creature — Shapeshifter",
+"mana_cost": "{3}{U}",
+"oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+"power": "0",
+"toughness": "0",
+"cmc": 4
+},
+{
+"name": "Crowd-Control Warden",
+"type_line": "Creature — Centaur Soldier",
+"mana_cost": "{3}{G}{W}",
+"oracle_text": "As this creature enters or is turned face up, put X +1/+1 counters on it, where X is the number of other creatures you control.\nDisguise {3}{G/W}{G/W} (You may cast this card face down for {3} as a 2/2 creature with ward {2}. Turn it face up any time for its disguise cost.)",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Cyber Conversion",
+"type_line": "Instant",
+"mana_cost": "{U}{U}",
+"oracle_text": "Turn target creature face down. It's a 2/2 Cyberman artifact creature.",
+"cmc": 2
+},
+{
+"name": "Cybership",
+"type_line": "Artifact — Vehicle",
+"mana_cost": "{6}",
+"oracle_text": "Flying\nWhenever this Vehicle deals combat damage to a player, put the top two cards of that player's library onto the battlefield face down under your control. They're 2/2 Cyberman artifact creatures.\nCrew 4",
+"power": "8",
+"toughness": "8",
+"cmc": 6
+},
+{
+"name": "Deathmist Raptor",
+"type_line": "Creature — Dinosaur Beast",
+"mana_cost": "{1}{G}{G}",
+"oracle_text": "Deathtouch\nWhenever a permanent you control is turned face up, you may return this card from your graveyard to the battlefield face up or face down.\nMegamorph {4}{G} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its megamorph cost and put a +1/+1 counter on it.)",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Discover the Impossible",
+"type_line": "Instant",
+"mana_cost": "{2}{U}",
+"oracle_text": "Look at the top five cards of your library. Exile one of them face down and put the rest on the bottom of your library in a random order. You may cast the exiled card without paying its mana cost if it's an instant spell with mana value 2 or less. If you don't, put that card into your hand.",
+"cmc": 3
+},
+{
+"name": "Doomsday Excruciator",
+"type_line": "Creature — Demon",
+"mana_cost": "{B}{B}{B}{B}{B}{B}",
+"oracle_text": "Flying\nWhen this creature enters, if it was cast, each player exiles all but the bottom six cards of their library face down.\nAt the beginning of your upkeep, draw a card.",
+"power": "6",
+"toughness": "6",
+"cmc": 6
+},
+{
+"name": "Ethereal Valkyrie",
+"type_line": "Creature — Spirit Angel",
+"mana_cost": "{4}{W}{U}",
+"oracle_text": "Flying\nWhenever this creature enters or attacks, draw a card, then exile a card from your hand face down. It becomes foretold. Its foretell cost is its mana cost reduced by {2}. (On a later turn, you may cast it for its foretell cost, even if this creature has left the battlefield.)",
+"power": "4",
+"toughness": "4",
+"cmc": 6
+},
+{
+"name": "Exquisite Firecraft",
+"type_line": "Sorcery",
+"mana_cost": "{1}{R}{R}",
+"oracle_text": "Exquisite Firecraft deals 4 damage to any target.\nSpell mastery — If there are two or more instant and/or sorcery cards in your graveyard, this spell can't be countered.",
+"cmc": 3
+},
+{
+"name": "Extract Power",
+"type_line": "Sorcery",
+"mana_cost": "{5}{U}",
+"oracle_text": "Look at the top card of each player's library, then exile those cards face down. You may play them without paying their mana costs for as long as they remain exiled.",
+"cmc": 6
+},
+{
+"name": "Fire // Ice",
+"layout": "split",
+"cmc": 4,
+"type_line": "Instant // Instant",
+"card_faces": [
+{
+"name": "Fire",
+"type_line": "Instant",
+"mana_cost": "{1}{R}",
+"oracle_text": "Fire deals 2 damage divided as you choose among one or two targets."
+},
+{
+"name": "Ice",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Tap target permanent.\nDraw a card."
+}
+]
+},
+{
+"name": "Gonti, Night Minister",
+"type_line": "Legendary Creature — Aetherborn Rogue",
+"mana_cost": "{2}{B}{B}",
+"oracle_text": "Whenever a player casts a spell they don't own, that player creates a Treasure token.\nWhenever a creature deals combat damage to one of your opponents, its controller looks at the top card of that opponent's library and exiles it face down. They may play that card for as long as it remains exiled. Mana of any type can be spent to cast a spell this way.",
+"power": "3",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Grinning Demon",
+"type_line": "Creature — Demon",
+"mana_cost": "{2}{B}{B}",
+"oracle_text": "At the beginning of your upkeep, you lose 2 life.\nMorph {2}{B}{B} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+"power": "6",
+"toughness": "6",
+"cmc": 4
+},
+{
+"name": "Hooded Hydra",
+"type_line": "Creature — Snake Hydra",
+"mana_cost": "{X}{G}{G}",
+"oracle_text": "This creature enters with X +1/+1 counters on it.\nWhen this creature dies, create a 1/1 green Snake creature token for each +1/+1 counter on it.\nMorph {3}{G}{G}\nAs this creature is turned face up, put five +1/+1 counters on it.",
+"power": "0",
+"toughness": "0",
+"cmc": 2
+},
+{
+"name": "Illithid Harvester // Plant Tadpoles",
+"layout": "adventure",
+"cmc": 5,
+"type_line": "Creature — Horror // Sorcery — Adventure",
+"card_faces": [
+{
+"name": "Illithid Harvester",
+"type_line": "Creature — Horror",
+"mana_cost": "{4}{U}",
+"oracle_text": "Ceremorphosis — When this creature enters, turn any number of target tapped nontoken creatures face down. They're 2/2 Horror creatures.",
+"power": "4",
+"toughness": "4"
+},
+{
+"name": "Plant Tadpoles",
+"type_line": "Sorcery — Adventure",
+"mana_cost": "{X}{U}{U}",
+"oracle_text": "Tap X target creatures. They don't untap during their controllers' next untap steps. (Then exile this card. You may cast the creature later from exile.)"
+}
+]
+},
+{
+"name": "Ixidron",
+"type_line": "Creature — Illusion",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "As this creature enters, turn all other nontoken creatures face down. (They're 2/2 creatures.)\nIxidron's power and toughness are each equal to the number of face-down creatures on the battlefield.",
+"power": "*",
+"toughness": "*",
+"cmc": 5
+},
+{
+"name": "Kaust, Eyes of the Glade",
+"type_line": "Legendary Creature — Dryad Detective",
+"mana_cost": "{R/W}{G}",
+"oracle_text": "Whenever a creature you control that was turned face up this turn deals combat damage to a player, draw a card.\n{T}: Turn target face-down attacking creature you control face up.",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Khorvath's Fury",
+"type_line": "Sorcery",
+"mana_cost": "{4}{R}",
+"oracle_text": "For each player, choose friend or foe. Each friend discards all cards from their hand, then draws that many cards plus one. Khorvath's Fury deals damage to each foe equal to the number of cards in their hand.",
+"cmc": 5
+},
+{
+"name": "Kilnmouth Dragon",
+"type_line": "Creature — Dragon",
+"mana_cost": "{5}{R}{R}",
+"oracle_text": "Amplify 3 (As this creature enters, put three +1/+1 counters on it for each Dragon card you reveal in your hand.)\nFlying\n{T}: This creature deals damage equal to the number of +1/+1 counters on it to any target.",
+"power": "5",
+"toughness": "5",
+"cmc": 7
+},
+{
+"name": "Linessa, Zephyr Mage",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{3}{U}",
+"oracle_text": "{X}{U}{U}, {T}: Return target creature with mana value X to its owner's hand.\nGrandeur — Discard another card named Linessa, Zephyr Mage: Target player returns a creature they control to its owner's hand, then repeats this process for an artifact, an enchantment, and a land.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Mask of Intolerance",
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "At the beginning of each player's upkeep, if there are four or more basic land types among lands that player controls, this artifact deals 3 damage to that player.",
+"cmc": 2
+},
+{
+"name": "Meddling Mage",
+"type_line": "Creature — Human Wizard",
+"mana_cost": "{W}{U}",
+"oracle_text": "As this creature enters, choose a nonland card name.\nSpells with the chosen name can't be cast.",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Memory Jar",
+"type_line": "Artifact",
+"mana_cost": "{5}",
+"oracle_text": "{T}, Sacrifice this artifact: Each player exiles all cards from their hand face down and draws seven cards. At the beginning of the next end step, each player discards their hand and returns to their hand each card they exiled this way.",
+"cmc": 5
+},
+{
+"name": "Moonring Mirror",
+"type_line": "Artifact",
+"mana_cost": "{5}",
+"oracle_text": "Whenever you draw a card, exile the top card of your library face down.\nAt the beginning of your upkeep, you may exile all cards from your hand face down. If you do, put all other cards you own exiled with this artifact into your hand.",
+"cmc": 5
+},
+{
+"name": "Necromantic Summons",
+"type_line": "Sorcery",
+"mana_cost": "{4}{B}",
+"oracle_text": "Put target creature card from a graveyard onto the battlefield under your control.\nSpell mastery — If there are two or more instant and/or sorcery cards in your graveyard, that creature enters with two additional +1/+1 counters on it.",
+"cmc": 5
+},
+{
+"name": "Oblivious Bookworm",
+"type_line": "Creature — Human Wizard",
+"mana_cost": "{G}{U}",
+"oracle_text": "At the beginning of your end step, you may draw a card. If you do, discard a card unless a permanent entered the battlefield face down under your control this turn or you turned a permanent face up this turn.",
+"power": "2",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Obscuring Aether",
+"type_line": "Enchantment",
+"mana_cost": "{G}",
+"oracle_text": "Face-down creature spells you cast cost {1} less to cast.\n{1}{G}: Turn this enchantment face down. (It becomes a 2/2 creature.)",
+"cmc": 1
+},
+{
+"name": "Page, Loose Leaf",
+"type_line": "Legendary Artifact Creature — Construct",
+"mana_cost": "{2}",
+"oracle_text": "{T}: Add {C}.\nGrandeur — Discard another card named Page, Loose Leaf: Reveal cards from the top of your library until you reveal an instant or sorcery card. Put that card into your hand and the rest on the bottom of your library in a random order.",
+"power": "0",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Pick the Brain",
+"type_line": "Sorcery",
+"mana_cost": "{2}{B}",
+"oracle_text": "Target opponent reveals their hand. You choose a nonland card from it and exile that card.\nDelirium — If there are four or more card types among cards in your graveyard, search that player's graveyard, hand, and library for any number of cards with the same name as the exiled card, exile those cards, then that player shuffles.",
+"cmc": 3
+},
+{
+"name": "Pir's Whim",
+"type_line": "Sorcery",
+"mana_cost": "{3}{G}",
+"oracle_text": "For each player, choose friend or foe. Each friend searches their library for a land card, puts it onto the battlefield tapped, then shuffles. Each foe sacrifices an artifact or enchantment of their choice.",
+"cmc": 4
+},
+{
+"name": "Portcullis",
+"type_line": "Artifact",
+"mana_cost": "{4}",
+"oracle_text": "Whenever a creature enters, if there are two or more other creatures on the battlefield, exile that creature. Return that card to the battlefield under its owner's control when this artifact leaves the battlefield.",
+"cmc": 4
+},
+{
+"name": "Precognition Field",
+"type_line": "Enchantment",
+"mana_cost": "{3}{U}",
+"oracle_text": "You may look at the top card of your library any time.\nYou may cast instant and sorcery spells from the top of your library.\n{3}: Exile the top card of your library.",
+"cmc": 4
+},
+{
+"name": "Primal Clay",
+"type_line": "Artifact Creature — Shapeshifter",
+"mana_cost": "{4}",
+"oracle_text": "As this creature enters, it becomes your choice of a 3/3 artifact creature, a 2/2 artifact creature with flying, or a 1/6 Wall artifact creature with defender in addition to its other types. (A creature with defender can't attack.)",
+"power": "*",
+"toughness": "*",
+"cmc": 4
+},
+{
+"name": "Profane Procession // Tomb of the Dusk Rose",
+"layout": "transform",
+"cmc": 3,
+"type_line": "Legendary Enchantment // Legendary Land",
+"card_faces": [
+{
+"name": "Profane Procession",
+"type_line": "Legendary Enchantment",
+"mana_cost": "{1}{W}{B}",
+"oracle_text": "{3}{W}{B}: Exile target creature. Then if there are three or more cards exiled with Profane Procession, transform it."
+},
+{
+"name": "Tomb of the Dusk Rose",
+"type_line": "Legendary Land",
+"mana_cost": "",
+"oracle_text": "(Transforms from Profane Procession.)\n{T}: Add one mana of any color.\n{2}{W}{B}, {T}: Put a creature card exiled with this permanent onto the battlefield under your control.",
+"colors": []
+}
+]
+},
+{
+"name": "Psychic Rebuttal",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Counter target instant or sorcery spell that targets you.\nSpell mastery — If there are two or more instant and/or sorcery cards in your graveyard, you may copy the spell countered this way. You may choose new targets for the copy.",
+"cmc": 2
+},
+{
+"name": "Regna's Sanction",
+"type_line": "Sorcery",
+"mana_cost": "{3}{W}",
+"oracle_text": "For each player, choose friend or foe. Each friend puts a +1/+1 counter on each creature they control. Each foe chooses one untapped creature they control, then taps the rest.",
+"cmc": 4
+},
+{
+"name": "Shorecrasher Elemental",
+"type_line": "Creature — Elemental",
+"mana_cost": "{U}{U}{U}",
+"oracle_text": "{U}: Exile this creature, then return it to the battlefield face down under its owner's control.\n{1}: This creature gets +1/-1 or -1/+1 until end of turn.\nMegamorph {4}{U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its megamorph cost and put a +1/+1 counter on it.)",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Shower of Coals",
+"type_line": "Sorcery",
+"mana_cost": "{3}{R}{R}",
+"oracle_text": "Shower of Coals deals 2 damage to each of up to three targets.\nThreshold — Shower of Coals deals 4 damage to each of those permanents and/or players instead if there are seven or more cards in your graveyard.",
+"cmc": 5
+},
+{
+"name": "Suppress",
+"type_line": "Sorcery",
+"mana_cost": "{2}{B}",
+"oracle_text": "Target player exiles all cards from their hand face down. At the beginning of the end step of that player's next turn, that player returns those cards to their hand.",
+"cmc": 3
+},
+{
+"name": "Tarox Bladewing",
+"type_line": "Legendary Creature — Dragon",
+"mana_cost": "{2}{R}{R}{R}",
+"oracle_text": "Flying, haste\nGrandeur — Discard another card named Tarox Bladewing: Tarox Bladewing gets +X/+X until end of turn, where X is its power.",
+"power": "4",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "The Foretold Soldier",
+"type_line": "Creature — Alien Zombie Soldier",
+"mana_cost": "{2}{G}{G}",
+"oracle_text": "This creature must be blocked if able.\nThis creature can't be blocked by more than one creature.\nWhenever this creature deals damage, exile it face down. It becomes foretold.\nForetell {1}{G} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)",
+"power": "6",
+"toughness": "6",
+"cmc": 4
+},
+{
+"name": "Thought Shucker",
+"type_line": "Creature — Rat Rogue",
+"mana_cost": "{1}{U}",
+"oracle_text": "Threshold — {1}{U}: Put a +1/+1 counter on this creature and draw a card. Activate only if there are seven or more cards in your graveyard and only once.",
+"power": "1",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Vesuvan Shapeshifter",
+"type_line": "Creature — Shapeshifter",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "As this creature enters or is turned face up, you may choose another creature on the battlefield. If you do, until this creature is turned face down, it becomes a copy of that creature, except it has \"At the beginning of your upkeep, you may turn this creature face down.\"\nMorph {1}{U}",
+"power": "0",
+"toughness": "0",
+"cmc": 5
+},
+{
+"name": "Vivien, Champion of the Wilds",
+"type_line": "Legendary Planeswalker — Vivien",
+"mana_cost": "{2}{G}",
+"oracle_text": "You may cast creature spells as though they had flash.\n+1: Until your next turn, up to one target creature gains reach and vigilance.\n−2: Look at the top three cards of your library. Exile one face down and put the rest on the bottom of your library in any order. For as long as it remains exiled, you may cast it if it's a creature spell.",
+"loyalty": "4",
+"cmc": 3
+},
+{
+"name": "Vulcan Mind-Meld",
+"type_line": "Sorcery",
+"mana_cost": "{U}",
+"oracle_text": "Target opponent looks at the top card of your library, then exiles it face down. You look at the top two cards of their library, then exile them face down. For each card exiled this way, the player who exiled it may play it for as long as it remains exiled. Mana of any type can be spent to cast spells this way.",
+"cmc": 1
+},
+{
+"name": "Wall of Deceit",
+"type_line": "Creature — Wall",
+"mana_cost": "{1}{U}",
+"oracle_text": "Defender (This creature can't attack.)\n{3}: Turn this creature face down.\nMorph {U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+"power": "0",
+"toughness": "5",
+"cmc": 2
+},
+{
+"name": "Weaver of Lies",
+"type_line": "Creature — Beast",
+"mana_cost": "{5}{U}{U}",
+"oracle_text": "Morph {4}{U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, turn any number of target creatures with morph abilities other than this creature face down.",
+"power": "4",
+"toughness": "4",
+"cmc": 7
+},
+{
+"name": "Yarus, Roar of the Old Gods",
+"type_line": "Legendary Creature — Centaur Druid",
+"mana_cost": "{2}{R}{G}",
+"oracle_text": "Other creatures you control have haste.\nWhenever one or more face-down creatures you control deal combat damage to a player, draw a card.\nWhenever a face-down creature you control dies, return it to the battlefield face down under its owner's control if it's a permanent card, then turn it face up.",
+"power": "4",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Yedora, Grave Gardener",
+"type_line": "Legendary Creature — Treefolk Druid",
+"mana_cost": "{4}{G}",
+"oracle_text": "Whenever another nontoken creature you control dies, you may return it to the battlefield face down under its owner's control. It's a Forest land. (It has no other types or abilities.)",
+"power": "5",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Zndrsplt's Judgment",
+"type_line": "Sorcery",
+"mana_cost": "{4}{U}",
+"oracle_text": "For each player, choose friend or foe. Each friend creates a token that's a copy of a creature they control. Each foe returns a creature they control to its owner's hand.",
+"cmc": 5
+},
+{
+"name": "Ainok Survivalist",
+"type_line": "Creature — Dog Shaman",
+"mana_cost": "{1}{G}",
+"oracle_text": "Megamorph {1}{G} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its megamorph cost and put a +1/+1 counter on it.)\nWhen this creature is turned face up, destroy target artifact or enchantment an opponent controls.",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Bane of the Living",
+"type_line": "Creature — Insect",
+"mana_cost": "{2}{B}{B}",
+"oracle_text": "Morph {X}{B}{B} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, all creatures get -X/-X until end of turn.",
+"power": "4",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Exiled Doomsayer",
+"type_line": "Creature — Human Cleric",
+"mana_cost": "{1}{W}",
+"oracle_text": "All morph costs cost {2} more. (This doesn't affect the cost to cast creature spells face down.)",
+"power": "1",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Fathom Seer",
+"type_line": "Creature — Illusion",
+"mana_cost": "{1}{U}",
+"oracle_text": "Morph—Return two Islands you control to their owner's hand. (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, draw two cards.",
+"power": "1",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Gathan Raiders",
+"type_line": "Creature — Human Warrior",
+"mana_cost": "{3}{R}{R}",
+"oracle_text": "Hellbent — This creature gets +2/+2 as long as you have no cards in hand.\nMorph—Discard a card. (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Gift of Doom",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{4}{B}",
+"oracle_text": "Enchant creature\nEnchanted creature has deathtouch and indestructible.\nMorph—Sacrifice another creature. (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nAs this Aura is turned face up, you may attach it to a creature.",
+"cmc": 5
+},
+{
+"name": "Ruthless Ripper",
+"type_line": "Creature — Human Assassin",
+"mana_cost": "{B}",
+"oracle_text": "Deathtouch\nMorph—Reveal a black card in your hand. (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, target player loses 2 life.",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Skirk Volcanist",
+"type_line": "Creature — Goblin",
+"mana_cost": "{3}{R}",
+"oracle_text": "Morph—Sacrifice two Mountains. (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, it deals 3 damage divided as you choose among one, two, or three target creatures.",
+"power": "3",
+"toughness": "1",
+"cmc": 4
+},
+{
+"name": "Warbreak Trumpeter",
+"type_line": "Creature — Goblin",
+"mana_cost": "{R}",
+"oracle_text": "Morph {X}{X}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, create X 1/1 red Goblin creature tokens.",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Zombie Cutthroat",
+"type_line": "Creature — Zombie",
+"mana_cost": "{3}{B}{B}",
+"oracle_text": "Morph—Pay 5 life. (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+"power": "3",
+"toughness": "4",
+"cmc": 5
 }
 ]

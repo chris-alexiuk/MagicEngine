@@ -411,7 +411,9 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             }
         }
         // CR 708.8.
-        (k::turned_face_up, GameEvent::TurnedFaceUp(EvTurnedFaceUp { object, .. })) => g.get(*object).filter(|o| c.subject(subject, o, d())).map(about).into_iter().collect(),
+        (k::turned_face_up, GameEvent::TurnedFaceUp(EvTurnedFaceUp { object, by, x })) => {
+            g.get(*object).filter(|o| (t[k::by].none() || *by == you) && c.subject(subject, o, d())).map(|o| TriggerInfo { x: *x, ..about(o) }).into_iter().collect()
+        }
         // CR 716.2a.
         (k::becomes_level, GameEvent::ClassLevel(x)) if x.object == c.source.id && x.level == t[k::level].n() => one(about(c.source)),
         // CR 714.2b.
@@ -1426,6 +1428,10 @@ fn enters_x(g: &Game, ability: &Node, source: Option<&GameObject>, info: &Trigge
     if let Some(x) = info.x.filter(|_| t.tag == k::cast) {
         return x;
     }
+    // CR 702.37f.
+    if t.tag == k::turned_face_up && source.is_some_and(|s| info.object.is_some_and(|r| r.id == s.id)) {
+        return info.x.or0();
+    }
     if t.tag == k::activate && t[k::self_].t() && info.entry.is_some() {
         return g.stack.iter().find(|e| e.kind == k::ability && e.id == info.entry).map_or(0, |e| e.x);
     }
@@ -1833,6 +1839,7 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
                     || (x.whose == Some(k::you) && g.active != x.controller)
                     || x.whose_player.is_some_and(|p| p != g.active)
                     || if x.step == k::upkeep { turn <= x.created_turn } else { turn == x.created_turn && x.created_step == s.step }
+                    || (x.next_turn && turn <= x.created_turn)
                     || (x.in_turn.is_some() && x.in_turn != g.extra_turn);
                 if waits {
                     i += 1;

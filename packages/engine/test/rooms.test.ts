@@ -58,7 +58,7 @@ describe('CR 709.5: Rooms', () => {
   it('a Room put onto the battlefield without being cast has both doors locked (CR 709.5d); elsewhere it has both halves', () => {
     let g = toStep(start({ extra: [room] }), 'main1');
     const r = give(g, 'alice', 'Bright Hall // Dark Cellar', 'graveyard');
-    expect(faceOf(g, g.objects[r]!).name).toBe('Bright Hall');
+    expect(faceOf(g, g.objects[r]!).name).toBe('Bright Hall // Dark Cellar');
     moveObject(g, r, 'battlefield', [], { controller: 'alice' });
     expect(g.objects[r]!.unlocked).toEqual([false, false]);
     expect(faceOf(g, g.objects[r]!).name).toBe('');

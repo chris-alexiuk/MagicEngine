@@ -156,7 +156,8 @@ fn prompt_of(g: &Game, ask: &CostAsk, choices: &CostChoices) -> CostPrompt {
 pub fn cost_prompts(g: &Game, a: &Action) -> R<Vec<CostPrompt>> {
     let (Action::Cast(ActCast { player, object, costs, .. })
     | Action::Activate(ActActivate { player, object, costs, .. })
-    | Action::ActivateMana(ActActivateMana { player, object, costs, .. })) = a
+    | Action::ActivateMana(ActActivateMana { player, object, costs, .. })
+    | Action::TurnFaceUp(ActTurnFaceUp { player, object, costs, .. })) = a
     else {
         return Ok(vec![]);
     };
@@ -202,6 +203,10 @@ pub fn cost_prompts(g: &Game, a: &Action) -> R<Vec<CostPrompt>> {
             optional(k::waterbend, untapped(&|p| p.id != o.id && (is(p, k::Artifact) || is(p, k::Creature))), bend, k::tap, bend_text(bend), &choices.waterbend);
             way.cost
         }
+        Action::TurnFaceUp(a) => match face_up_costs(g, o).into_iter().nth(a.way.or0() as usize) {
+            Some((cost, _)) => cost,
+            None => return Ok(vec![]),
+        },
         Action::ActivateMana(a) => match mana_abilities(g, o).get(a.ability as usize) {
             Some(ab) => ab[k::cost].node().clone(),
             None => return Ok(vec![]),
@@ -226,6 +231,7 @@ pub fn with_cost_answers(a: &Action, prompts: &[CostPrompt], answers: &[Vec<Oid>
         Action::Cast(a) => &mut a.costs,
         Action::Activate(a) => &mut a.costs,
         Action::ActivateMana(a) => &mut a.costs,
+        Action::TurnFaceUp(a) => &mut a.costs,
         _ => return a,
     };
     let mut c = costs.take().unwrap_or_default();

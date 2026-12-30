@@ -118,8 +118,11 @@ export function actionLabel(g: GameState, a: Action): string {
       const line = o ? g.cards[o.card]?.faces[o.face]?.unparsed[a.line] : undefined;
       return `${line ?? 'Ability'} (resolve by hand)`;
     }
-    case 'turn_face_up':
-      return 'Turn face up';
+    case 'turn_face_up': {
+      // (A manifested card with morph can be turned up for either cost: CR 701.40c.)
+      const other = a.way ? g.cards[g.objects[a.object]?.card ?? '']?.faces[0]?.manaCost : null;
+      return `Turn face up${other ? ` for ${other}` : ''}${a.x !== undefined ? ` (X = ${a.x})` : ''}`;
+    }
     case 'unlock': {
       const o = g.objects[a.object];
       return `Unlock ${o ? (g.cards[o.card]?.faces[a.half]?.name ?? 'door') : 'door'}`;

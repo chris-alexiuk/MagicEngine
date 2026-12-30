@@ -308,7 +308,9 @@ fn unlisted(g: &Game, player: Pid, listed: &[Action], dice: &mut Tester) -> Vec<
             }
         }
         if o.face_down.is_some() {
-            simple(Action::TurnFaceUp(ActTurnFaceUp { player, object: id, auto_tap }), &mut out);
+            for way in [None, Some(1)] {
+                simple(Action::TurnFaceUp(ActTurnFaceUp { player, object: id, way, auto_tap, ..d() }), &mut out);
+            }
         }
         if o.unlocked.is_some() {
             for half in [0, 1] {

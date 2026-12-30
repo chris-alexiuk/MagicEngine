@@ -411,7 +411,7 @@ const EVENTS: TriggerReader[] = [
       return make('transforms', { subject: all({ ...(what.subject as { filter: ObjectFilter }).filter, ...into.filter }) }, IT);
     },
   ],
-  [/^you turn a permanent face up$/, () => make('turned_face_up', { subject: all({ controller: 'you' }) }, IT)],
+  [/^you turn a permanent face up$/, () => make('turned_face_up', { subject: all({}), by: 'you' }, IT)],
   // CR 702.110b: "a creature you control exploits a nontoken creature".
   [
     /^(.+?) exploits an? (.+)$/,

@@ -93,6 +93,7 @@ export function plainAnswers(g: GameState, p: PendingChoice): ChoiceAnswer[] {
       if (p.choice === 'loyalty') return [{ kind: 'as_enters', loyalty: 1 }];
       if (p.choice === 'reveal' || p.choice === 'discard_or_leave') return [{ kind: 'as_enters', reveal: null }];
       if (p.choice === 'devour') return [{ kind: 'as_enters', sacrifice: [] }];
+      if (p.choice === 'amplify') return [{ kind: 'as_enters', cards: p.candidates ?? [] }];
       if (p.choice === 'sacrifice_or_leave') return [{ kind: 'as_enters', sacrifice: (p.candidates ?? []).slice(0, p.amount ?? 1) }];
       return [{ kind: 'as_enters', pay: false }, { kind: 'as_enters', pay: true }];
   }

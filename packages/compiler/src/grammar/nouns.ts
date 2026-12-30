@@ -240,6 +240,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   [/ with \{X\} in (?:its|their) mana costs?$/, (f) => f.xInCost === undefined && ((f.xInCost = true), true)],
   [/ without \{X\} in (?:its|their) mana costs?$/, (f) => f.xInCost === undefined && ((f.xInCost = false), true)],
   // Moonsilver Key: "an artifact card with a mana ability"; Midnight Arsonist: "artifacts without mana abilities" (CR 605.1a).
+  // Backslide, Weaver of Lies: "with a morph ability" (CR 702.37b: megamorph is one).
+  [/ with (?:a morph ability|morph abilities)$/, (f) => !f.keywords && ((f.keywords = ['morph', 'megamorph']), true)],
   [/ with (?:a mana ability|mana abilities)$/, (f) => f.manaAbility === undefined && ((f.manaAbility = true), true)],
   [/ without mana abilities$/, (f) => f.manaAbility === undefined && ((f.manaAbility = false), true)],
   // "a land card with a basic land type" (Boseiju)
@@ -319,6 +321,7 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // Wash Away: "target spell that wasn't cast from its owner's hand".
   [/ that wasn't cast from its owner's hand$/, (f) => !f.notCastFromHand && ((f.notCastFromHand = true), true)],
   // "creature that was dealt damage this turn"
+  [/ that was turned face up this turn$/, (f) => !f.turnedUpThisTurn && ((f.turnedUpThisTurn = true), true)],
   [/ that was dealt damage this turn$/, (f) => !f.damagedThisTurn && ((f.damagedThisTurn = true), true)],
   // Tiamat: "Dragon cards not named Tiamat" (CR 201.2).
   [/ not named (~|[A-Z].*)$/, (f, m, b) => !f.notName && ((f.notName = m[1] === '~' ? b.env.cardName : m[1]!.trim()), true)],

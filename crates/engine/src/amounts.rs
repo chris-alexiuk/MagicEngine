@@ -70,6 +70,11 @@ pub fn last_known_spell<'a>(cx: &Cx<'a>, r: &Node) -> Option<(&'a Arc<StackEntry
     let at = match r.tag {
         k::self_ => cx.source.and_then(|s| own_cast(&all, s, cx.source_zcc.unwrap_or(s.zcc))),
         k::trigger_object => cx.trigger.filter(|t| t.entry.is_none()).and_then(|t| t.object).and_then(|o| all.iter().position(|c| c.id == o.id && c.zcc == Some(o.zcc))),
+        // Psychic Rebuttal: "the spell countered this way".
+        k::target => cx.resolution.and_then(|x| x.targets.get(r[k::index].n() as usize)?.first()).and_then(|t| match t {
+            TargetRef::Object { id, zcc } => all.iter().position(|c| c.id == *id && c.zcc == Some(*zcc)),
+            _ => None,
+        }),
         _ => None,
     };
     let s = all[at?].spell?;
