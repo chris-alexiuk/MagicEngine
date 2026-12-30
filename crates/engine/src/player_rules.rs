@@ -94,6 +94,10 @@ pub fn player_rule(g: &Game, player: Pid, rule: Atom) -> i32 {
     }
     n + rules(g, player, rule).filter(|(_, e)| e[k::filter].none()).map(|(_, e)| e[k::amount].n_or(1)).sum::<i32>()
 }
+/// "Spells and abilities your opponents control can't cause you to sacrifice permanents": is `player` spared what `cause` does?
+pub fn not_made_to(g: &Game, cause: Pid, player: Pid, rule: Atom) -> bool {
+    cause != player && player_rule(g, player, rule) > 0
+}
 /// CR 502.3: "can't untap more than one …", those about some permanents first.
 pub fn untap_limits(g: &Game, player: Pid) -> Vec<(i32, Option<&Node>, &GameObject)> {
     let mut out: Vec<_> = rules(g, player, k::untap_limit).map(|(s, e)| (e[k::amount].n_or(1), e[k::filter].opt(), s)).collect();

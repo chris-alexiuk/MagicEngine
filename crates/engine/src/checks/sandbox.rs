@@ -452,7 +452,7 @@ const SKIP_STATE: [&str; 20] = [
     "castNames",
     "lastTurnSpells",
 ];
-const SKIP_OBJECT: [&str; 9] = ["timestamp", "zcc", "arrived", "counterStamps", "sick", "id", "cast", "baseController", "x"];
+const SKIP_OBJECT: [&str; 10] = ["timestamp", "zcc", "arrived", "counterStamps", "sick", "id", "cast", "baseController", "attackedIn", "x"];
 
 struct Differences<'a> {
     label: &'a Labels,

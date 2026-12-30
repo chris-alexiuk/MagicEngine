@@ -542,7 +542,9 @@ fn extra_phase_step(g: &mut Game, next: Option<Atom>) -> Option<Atom> {
     if g.step == k::draw && g.in_extra.as_ref().is_some_and(|x| x.beginning) {
         return g.in_extra.take().map(|x| x.then);
     }
-    if !matches!(g.step, k::main1 | k::main2 | k::end_of_combat) {
+    // CR 500.10: an upkeep step added after a phase makes a beginning phase of that step alone.
+    let alone = g.step == k::upkeep && g.in_extra.as_ref().is_some_and(|x| x.alone);
+    if !alone && !matches!(g.step, k::main1 | k::main2 | k::end_of_combat) {
         return next;
     }
     let end_of_combat = g.step == k::end_of_combat;
@@ -553,6 +555,10 @@ fn extra_phase_step(g: &mut Game, next: Option<Atom>) -> Option<Atom> {
     let was = g.in_extra.as_ref().map(|x| x.then);
     if let Some(i) = g.extra_phases.iter().position(|x| !matches!(x.phase, Some(k::upkeep | k::end))) {
         let queued = g.extra_phases.remove(i);
+        if queued.phase == Some(k::upkeep_alone) {
+            g.in_extra = Some(InExtra { alone: true, then: was.or(next).unwrap_or(k::end), ..d() });
+            return Some(k::upkeep);
+        }
         if queued.phase.is_some() {
             g.in_extra = Some(InExtra { beginning: true, then: was.or(next).unwrap_or(k::end), ..d() });
             return Some(k::untap);
@@ -648,6 +654,10 @@ pub fn end_step(g: &mut Game, ev: &mut Events) -> R {
         g.player_effects.retain(|e| !e.end_of_combat);
         g.turn_triggers.retain(|t| !t.end_of_combat);
         end_standing(g, |s| s.end_of_combat);
+        let sent: Vec<Oid> = g.board().filter(|o| o.attacks_player.as_ref().is_some_and(|a| a.combat)).map(|o| o.id).collect();
+        for id in sent {
+            g.om(id).attacks_player = None;
+        }
     }
     if step == k::end_of_combat && g.effects.iter().any(|e| e.end_of_combat) {
         g.effects.retain(|e| !e.end_of_combat);
@@ -672,14 +682,31 @@ pub fn end_step(g: &mut Game, ev: &mut Events) -> R {
     }
     next = extra_phase_step(g, next);
     // CR 614.10.
-    while next == Some(k::beginning_of_combat) && take_skip(g, k::combat) {
-        g.step = k::end_of_combat;
-        next = extra_phase_step(g, Some(k::main2));
+    loop {
+        let (skipped, after) = match next {
+            Some(k::beginning_of_combat) if take_skip(g, k::combat) => (k::end_of_combat, k::main2),
+            Some(k::main1) if skips_all(g, k::main) => (k::main1, k::beginning_of_combat),
+            Some(k::main2) if skips_all(g, k::main) => (k::main2, k::end),
+            _ => break,
+        };
+        g.step = skipped;
+        next = extra_phase_step(g, Some(after));
     }
     begin_step(g, next.unwrap_or(k::cleanup), ev)
 }
+/// "The player skips each instance of the chosen step or phase this turn."
+fn skips_all(g: &Game, kind: Atom) -> bool {
+    g.p(g.active).skip_next.as_ref().is_some_and(|s| match kind {
+        k::draw => s.draw_all_turn,
+        k::main => s.main_all_turn,
+        _ => s.combat_all_turn,
+    } == Some(g.turn))
+}
 /// CR 614.10: "skip your next …".
 fn take_skip(g: &mut Game, kind: Atom) -> bool {
+    if skips_all(g, kind) && kind != k::untap {
+        return true;
+    }
     let turn = g.turn;
     let active = g.active;
     if g.p(active).skip_next.is_none() {
@@ -687,7 +714,7 @@ fn take_skip(g: &mut Game, kind: Atom) -> bool {
     }
     let sk = g.pm(active).skip_next.as_mut().unwrap();
     if kind == k::combat {
-        if sk.combat_all_turn == Some(turn) || sk.combat_this_turn.take() == Some(turn) {
+        if sk.combat_this_turn.take() == Some(turn) {
             return true;
         }
     }
@@ -783,6 +810,8 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
     turn_history(g);
     g.turn += 1;
     g.active = player;
+    // (The last turn's end step is over: what lasts until this one's has begun.)
+    g.step = k::untap;
     if extra.is_none() {
         g.in_order = Some(player);
     }
@@ -840,6 +869,9 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
         l.push(clock);
     }
     let count = |n: &mut Option<i32>| *n = Some(n.or0() + 1);
+    if step == k::beginning_of_combat {
+        count(&mut g.pm(active).combats);
+    }
     match step {
         k::upkeep => count(&mut g.turn_log.upkeep_steps),
         k::end => count(&mut g.turn_log.end_steps),
@@ -1289,7 +1321,7 @@ fn permanents_done(g: &Game, f: &mut Found) {
             f.touched.push(id);
         }
         // CR 704.5i.
-        if types.has(k::Planeswalker) && o.counters.n(k::loyalty) <= 0 && !o.unsized_ {
+        if types.has(k::Planeswalker) && o.counters.n(k::loyalty) <= 0 && !o.unsized_ && !has_rule(g, o, k::stays_without_loyalty) {
             f.to_graveyard.note(id);
         }
         // CR 704.5v, 704.5w.

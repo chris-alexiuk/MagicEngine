@@ -174,12 +174,18 @@ pub fn sacrifice(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let those: Vec<(Oid, Pid)> = a.objects(&e[k::what]).into_iter().map(|id| (id, if e[k::byController].t() { a.g.o(id).controller } else { you })).collect();
     // CR 608.2h: "the sacrificed creature" (Descendants' Fury). (Its own source is "~", never that.)
-    let goes = |x: &&(Oid, Pid)| Some(x.0) != a.source && a.on_board(x.0) && a.g.o(x.0).controller == x.1 && !has_rule(a.g, a.g.o(x.0), k::cant_be_sacrificed);
+    let goes = |x: &&(Oid, Pid)| {
+        Some(x.0) != a.source
+            && a.on_board(x.0)
+            && a.g.o(x.0).controller == x.1
+            && !not_made_to(a.g, you, x.1, k::no_forced_sacrifice)
+            && !has_rule(a.g, a.g.o(x.0), k::cant_be_sacrificed)
+    };
     let was: Vec<LkiStats> = those.iter().filter(goes).map(|x| lki_stats(a.g, a.g.o(x.0))).collect();
     if let Some(r) = a.res().filter(|_| !was.is_empty()) {
         r.lki_this_way.get_or_insert_default().sacrificed.extend(was);
     }
-    sacrifice_together(a.g, &those, None, a.ev)?;
+    sacrifice_together(a.g, &those, you, None, a.ev)?;
     Ok(Done::Yes)
 }
 /// CR 701.19a.
@@ -429,6 +435,28 @@ pub fn counter_meant(a: &Act, e: &Node) -> Option<Atom> {
 }
 pub fn add_counters(a: &mut Act, e: &Node) -> R<Done> {
     let Some(counter) = counter_meant(a, e) else { return Ok(Done::Yes) };
+    // Vastwood Hydra: distributed among things that aren't targets: whom each is for, and then all of them at once.
+    if e[k::divided].t() && e.has(k::choose) {
+        let n = a.amount(&e[k::amount]).max(0) as usize;
+        let candidates = a.board(&a.filter(&e[k::choose]));
+        let mut picks = oids(a.memo.get(k::picks));
+        if let Some(l) = a.picked() {
+            let [id] = l[..] else { bail!("Choose one of them.") };
+            if !candidates.contains(&id) {
+                bail!("Choose one of them.");
+            }
+            picks.push(id);
+        }
+        a.memo.set(k::picks, picks.clone().into());
+        if picks.len() < n && !candidates.is_empty() {
+            let text = f!("Choose what gets {counter} counter {} of {n}.", picks.len() + 1);
+            return ask(AskChooseObjects { player: a.controller, candidates, min: 1, max: 1, text, source_name: Some(a.source_name()), ..d() });
+        }
+        for id in uniq(picks.iter().copied()) {
+            a.add_counters(id, counter, picks.iter().filter(|x| **x == id).count() as i32);
+        }
+        return Ok(Done::Yes);
+    }
     if e[k::divided].t() {
         // CR 601.2d.
         for (t, n) in divided(a, e[k::what][k::index].n()) {
@@ -465,6 +493,10 @@ pub fn add_counters(a: &mut Act, e: &Node) -> R<Done> {
     for id in a.objects(&e[k::what]) {
         if a.on_board(id) || a.zone_of(id) == k::exile {
             a.add_counters(id, counter, n);
+        }
+        // CR 702.62b: Jhoira of the Ghitu.
+        if e[k::gainSuspend].t() && a.zone_of(id) == k::exile {
+            a.g.om(id).suspended = true;
         }
     }
     Ok(Done::Yes)
@@ -726,7 +758,8 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
     let words = |key: Atom, is: Atom, then: &[Atom]| e[key].is_list().then(|| e[key].atoms().flat_map(|w| if w == is { then.to_vec() } else { vec![w] }).collect::<Vec<Atom>>());
     let some = |x: Option<Atom>| x.into_iter().collect::<Vec<_>>();
     let count = |key: Atom| e.has(key).then(|| a.signed(&e[key]));
-    let types = if e[k::allCreatureTypes].t() { Some(vec![]) } else { e[k::types].is_list().then(|| e[k::types].to_atoms()) };
+    // ("The creature is a Vampire in addition to its other types": only a subtype.)
+    let types = if e[k::allCreatureTypes].t() { Some(vec![]) } else { (e[k::types].is_list() || e[k::subtypes].is_list()).then(|| e[k::types].to_atoms()) };
     let set_power = count(k::setPower);
     let combat_color = chosen.color.or(a.src().and_then(|s| s.chosen.as_ref()).and_then(|c| c.color));
     let effect = ContinuousEffect {
@@ -786,13 +819,13 @@ pub fn end_aura(a: &mut Act) -> R<Done> {
 /// CR 603.7: a triggered ability for a while.
 pub fn turn_trigger(a: &mut Act, e: &Node) -> R<Done> {
     let Some(src) = a.src().cloned() else { return Ok(Done::Yes) };
-    fn fix(v: &Val, among: &Val, name: &Val) -> Val {
+    fn fix(v: &Val, among: &dyn Fn(&Val) -> Val, name: &Val) -> Val {
         match v {
             Val::List(l) => l.iter().map(|v| fix(v, among, name)).collect::<Vec<_>>().into(),
             Val::Node(n) => {
                 let yes = Val::Bool(true);
                 let field = |(key, v): &(Atom, Val)| match *key {
-                    k::those if *v == yes => (k::among, among.clone()),
+                    k::those => (k::among, among(v)),
                     k::chosenName if *v == yes && name.t() => (k::name, name.clone()),
                     key => (key, fix(v, among, name)),
                 };
@@ -801,9 +834,11 @@ pub fn turn_trigger(a: &mut Act, e: &Node) -> R<Done> {
             v => v.clone(),
         }
     }
+    // "… this way": the cards this has moved. "When you cast it this turn": that card.
     let onto: Vec<Oid> = a.cx().resolution.map_or(vec![], |r| r.moved_onto.iter().map(|r| r.id).collect());
+    let among = |v: &Val| if v.opt().is_some_and(|v| v.has(k::ref_)) { listed(&a.objects(v)) } else { listed(&onto) };
     let name: Val = src.chosen.as_ref().and_then(|c| c.card_name).into();
-    let ability = fix(&e[k::ability], &listed(&onto), &name).node().clone();
+    let ability = fix(&e[k::ability], &among, &name).node().clone();
     fn to_target(v: &Val) -> bool {
         match v {
             Val::List(l) => l.iter().any(to_target),
@@ -855,6 +890,15 @@ pub fn goad(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+/// CR 508.1d: "attacks that player this combat if able".
+pub fn attacks_player(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(player) = a.players(&e[k::who]).first().copied() else { return Ok(Done::Yes) };
+    let turn = last_turn_for(&e[k::until], a.g, a.controller);
+    for id in a.here(&e[k::what]) {
+        a.g.om(id).attacks_player = Some(AttacksPlayer { player, turn, combat: e[k::until].is(k::eoc) });
+    }
+    Ok(Done::Yes)
+}
 /// CR 702.95a.
 pub fn soulbond_pair(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
@@ -885,7 +929,11 @@ pub fn soulbond_pair(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 719.3c.
 pub fn solve(a: &mut Act) -> R<Done> {
     if let Some(id) = a.source.filter(|id| a.on_board(*id)) {
+        let first = !a.g.o(id).solved;
         a.g.om(id).solved = true;
+        if first {
+            player_did(a.g, k::solved, a.controller, a.ev);
+        }
     }
     Ok(Done::Yes)
 }
@@ -1700,7 +1748,9 @@ pub fn radiation(a: &mut Act) -> R<Done> {
         c.remove(k::rad);
     }
     a.ev.push(EvPlayerCounters { player: p, counter: k::rad, delta: -nonland, by: Some(p) });
-    Ok(Done::Expand(vec![node! { type_: k::lose_life, amount: nonland, who: node! { ref_: k::you } }]))
+    // Strong, the Brutish Thespian.
+    let what = if player_rule(a.g, p, k::radiation_gains_life) > 0 { k::gain_life } else { k::lose_life };
+    Ok(Done::Expand(vec![node! { type_: what, amount: nonland, who: node! { ref_: k::you } }]))
 }
 
 // --- for a while, or until it leaves -----------------------------------------------------------------------------------------------
@@ -2057,6 +2107,9 @@ pub fn sacrifice_choice(a: &mut Act, e: &Node) -> R<Done> {
     let mut picks: Vec<(Oid, Pid)> = a.memo.get(k::picks).map_or(vec![], |v| v.l().iter().map(|x| (Oid::read(&x.l()[0]), x.l()[1].a())).collect());
     let mut couldnt = a.memo.get(k::couldnt).map_or(vec![], Val::to_atoms);
     let candidates_of = |a: &Act, p: Pid| -> Vec<Oid> {
+        if not_made_to(a.g, a.controller, p, k::no_forced_sacrifice) {
+            return vec![];
+        }
         let fx = Fx { controller: p, ..a.cx().fx() };
         let all = a.g.board().filter(|o| o.controller == p && matches_filter(a.g, o, &filter, &fx, None) && !has_rule(a.g, o, k::cant_be_sacrificed));
         if !e.has(k::greatest) {
@@ -2077,7 +2130,7 @@ pub fn sacrifice_choice(a: &mut Act, e: &Node) -> R<Done> {
             return exile_these(a, those.into_iter().map(|x| x.0).collect());
         }
         let by = a.source.filter(|_| e[k::exploit].t());
-        sacrifice_together(a.g, &those, by, a.ev)
+        sacrifice_together(a.g, &those, a.controller, by, a.ev)
     };
     if e[k::anyNumber].t() {
         let Some(p) = players.first().copied() else { return Ok(Done::Yes) };
@@ -2225,7 +2278,7 @@ pub fn keep_choose(a: &mut Act, e: &Node) -> R<Done> {
         }
     }
     let those: Vec<(Oid, Pid)> = players.iter().flat_map(|p| mine(a, *p, None).into_iter().filter(|id| !kept[*p].contains(id)).map(|id| (id, *p)).collect::<Vec<_>>()).collect();
-    sacrifice_together(a.g, &those, None, a.ev)?;
+    sacrifice_together(a.g, &those, a.controller, None, a.ev)?;
     let there: Vec<Oid> = players.iter().flat_map(|p| kept[*p].clone()).filter(|id| a.on_board(*id)).collect();
     let created = a.refs(&there);
     if let Some(r) = a.res() {

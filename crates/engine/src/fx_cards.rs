@@ -214,14 +214,21 @@ pub fn discard(a: &mut Act, e: &Node) -> R<Done> {
     // "That player discards that card."
     if e.has(k::what) {
         let such = e[k::filter].opt().map(|f| a.filter(&f.clone().v()));
-        for id in a.objects(&e[k::what]).into_iter().filter(|id| a.zone_of(*id) == k::hand && such.as_ref().is_none_or(|f| a.is_such(*id, f))).collect::<Vec<_>>() {
+        let by = a.controller;
+        for id in a
+            .objects(&e[k::what])
+            .into_iter()
+            .filter(|id| a.zone_of(*id) == k::hand && !not_made_to(a.g, by, a.g.o(*id).owner, k::no_forced_discard) && such.as_ref().is_none_or(|f| a.is_such(*id, f)))
+            .collect::<Vec<_>>()
+        {
             let owner = a.g.o(id).owner;
             a.discard_recorded(id)?;
             note_discarded(a, owner, 1);
         }
         return Ok(Done::Yes);
     }
-    let players = a.players(&e[k::who]);
+    let mut players = a.players(&e[k::who]);
+    players.retain(|p| !not_made_to(a.g, a.controller, *p, k::no_forced_discard));
     if e[k::all].t() {
         let filter = e[k::filter].opt().map(|f| a.filter(&f.v()));
         for p in players {
@@ -364,7 +371,22 @@ pub fn fateseal(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// CR 701.25a.
 pub fn surveil(a: &mut Act, e: &Node) -> R<Done> {
-    let n = a.amount(&e[k::amount]);
+    let least = a.amount(&e[k::amount]);
+    // CR 701.25: Enhanced Surveillance: that many, or two more.
+    let more = if least > 0 { player_rule(a.g, a.controller, k::surveil_more) } else { 0 };
+    let n = match a.memo.get(k::n).and_then(Val::num) {
+        Some(n) => n,
+        None if more == 0 => least,
+        None => {
+            let either = [f!("{}", least + more), f!("{least}")];
+            let Some(said) = a.said() else { return a.ask_option(a.controller, either.to_vec(), "Look at how many cards?") };
+            if !either.contains(&said) {
+                bail!("Choose one of the options.");
+            }
+            if said == either[0] { least + more } else { least }
+        }
+    };
+    a.memo.set(k::n, n.into());
     look_at_top(a, n, false, false, None, false)
 }
 pub fn reorder_top(a: &mut Act, e: &Node) -> R<Done> {
@@ -676,8 +698,9 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             plan.push(PlannedMove { then: Some(Box::new(then)), ..PlannedMove::new(id, k::exile) });
         } else {
             // CR 701.13a.
-            // (Taigam: "exile the spell you cast".)
-            if zone == k::stack && Some(id) != mine && !matches!(e[k::what][k::ref_].a(), k::target | k::trigger_object) {
+            // (Taigam: "exile the spell you cast"; Summary Dismissal: "exile all other spells".)
+            let meant = matches!(e[k::what][k::ref_].a(), k::target | k::trigger_object) || e[k::what][k::filter][k::zone].is(k::stack);
+            if zone == k::stack && Some(id) != mine && !meant {
                 continue;
             }
             let e = e.clone();
@@ -805,7 +828,7 @@ pub fn swap_graveyard(a: &mut Act, e: &Node) -> R<Done> {
         live_players(a.g).into_iter().flat_map(|p| in_zone(a.g, k::graveyard, p).filter(|o| face_of(a.g, o).types.has(t)).map(|o| o.id).collect::<Vec<_>>()).collect();
     move_together(a.g, exiled.iter().map(|id| PlannedMove::new(*id, k::exile)).collect(), a.ev)?;
     let there: Vec<(Oid, Pid)> = a.g.board().filter(|o| has_type(a.g, o, t)).map(|o| (o.id, o.controller)).collect();
-    sacrifice_together(a.g, &there, None, a.ev)?;
+    sacrifice_together(a.g, &there, a.controller, None, a.ev)?;
     // CR 614.12.
     let back = exiled.into_iter().filter(|id| a.zone_of(*id) == k::exile);
     let plan = back.map(|id| PlannedMove { opts: MoveOptions { controller: Some(a.g.o(id).owner), ..d() }, ..PlannedMove::new(id, k::battlefield) }).collect();
@@ -1142,6 +1165,8 @@ pub fn dig(a: &mut Act, e: &Node) -> R<Done> {
         let candidates: Vec<Oid> = looked.iter().copied().filter(|id| ok(id)).collect();
         let count = candidates.len() as i32;
         let max = take.min(count);
+        // "For each color pair, choose a card …": as many as there are kinds to be had.
+        let max = if each.is_some() { max.min(most_assignable(&fits, kinds, &candidates)) } else { max };
         let min = if e[k::optional].t() || e[k::upTo].t() { 0 } else { max };
         let total = e.has(k::totalMV).then(|| a.total_mv(&e[k::totalMV], &candidates));
         let to = e[k::to].a();

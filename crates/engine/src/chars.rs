@@ -606,6 +606,8 @@ pub fn at_its_cost(g: &Game, o: &GameObject, x: Node) -> Node {
     if !mana_text(mana) {
         return x.without(&[k::cost, k::abilities]);
     }
+    // Sliver Gravemother: "{X}, where X is its mana value".
+    let mana = if x[k::costIsManaCost].is(k::generic) { f!("{{{}}}", mana_value_of(g, o)) } else { mana };
     let mut less = x[k::costLess].n();
     let symbols = mana.s()[1..mana.s().len() - 1].split("}{").filter_map(|s| match s.parse::<i32>() {
         Ok(n) => {

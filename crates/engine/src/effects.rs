@@ -216,6 +216,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::get_designation => get_designation(a, e),
         k::give_gift => fx_choice::give_gift(a, e),
         k::goad => fx_board::goad(a, e),
+        k::attacks_player => fx_board::attacks_player(a, e),
         k::grant_graveyard_cast => fx_spells::grant_graveyard_cast(a, e),
         k::grant_play => fx_spells::grant_play(a, e),
         k::grant_rebound => fx_spells::grant_rebound(a, e),
@@ -389,7 +390,14 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
         if n == 0 {
             return Ok(Done::Yes);
         }
-        let allowed = c[k::colors].to_atoms();
+        // Omnath, Locus of All: "in any combination of its colors".
+        let allowed = match c[k::of].opt() {
+            Some(_) => a.objects(&c[k::of]).iter().flat_map(|id| chars(a.g, a.g.o(*id)).colors.iter().copied()).collect(),
+            None => c[k::colors].to_atoms(),
+        };
+        if allowed.is_empty() {
+            return Ok(Done::Yes);
+        }
         let mix: Vec<Atom> = if let Some(w) = choice.as_ref().and_then(Val::word) {
             let mix: Vec<Atom> = w.s().chars().map(|c| Atom::new(&c.to_string())).collect();
             if mix.len() != n || !mix.iter().all(|c| allowed.contains(c)) {

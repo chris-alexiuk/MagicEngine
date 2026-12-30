@@ -113,7 +113,9 @@ fn keyword_option(x: &Node) -> Option<Node> {
         k::miracle => option!(k::miracle, alternative, cost, duringResolution: true),
         // CR 702.119a.
         k::emerge => {
-            let one = node! { type_: k::sacrifice, filter: node! { types: vec![k::Creature] }, amount: 1 };
+            // CR 702.119b: "emerge from [quality]".
+            let what = x[k::filter].opt().cloned().unwrap_or_else(|| node! { types: vec![k::Creature] });
+            let one = node! { type_: k::sacrifice, filter: what, amount: 1 };
             option!(k::emerge, alternative, cost.with(k::other, vec![one]), reduceBySacrificed: true)
         }
         // CR 702.180a.
@@ -146,6 +148,7 @@ pub fn cast_options(face: &FaceDef) -> &[Node] {
 pub fn options_given(g: &Game) -> bool {
     [k::grant_escape, k::grant_retrace, k::spell_keyword, k::play_pass, a!("rule:free_from_hand"), a!("rule:free_cast")].iter().any(|x| in_game(g, *x))
         || !g.player_effects.is_empty()
+        || g.next_spell.iter().any(|n| n.free)
         || given_away_now(g)
 }
 /// All the other costs it can be cast for, those other cards give it among them.
@@ -200,7 +203,8 @@ fn options_there(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<N
         if !e.has(k::keywords) || e[k::from].word().is_some_and(|z| z != o.zone) || !fits(src, e) {
             continue;
         }
-        for x in keyword_abilities(&e[k::keywords].to_nodes()).filter(|x| x.tag == k::static_).map(|x| x[k::effect].node()) {
+        let own: Vec<Node> = e[k::keywords].to_nodes().into_iter().map(|x| at_its_cost(g, o, x)).collect();
+        for x in keyword_abilities(&own).filter(|x| x.tag == k::static_).map(|x| x[k::effect].node()) {
             if x.tag == k::cast_option && !has(&base, x[k::id].a()) {
                 base.push(x.clone());
             }
@@ -230,7 +234,7 @@ fn options_there(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<N
         }
     }
     // CR 118.9.
-    if (o.zone == k::hand && player_rule(g, player, k::free_from_hand) > 0) || rule_allows(g, player, k::free_cast, o) {
+    if (o.zone == k::hand && player_rule(g, player, k::free_from_hand) > 0) || rule_allows(g, player, k::free_cast, o) || next_for_free(g, player, o) {
         base.push(option!(k::free, alternative, Node::default()));
     } else if once_free_cast_key(g, player, o).is_some() {
         base.push(option!(k::free_once, alternative, Node::default()));
@@ -753,9 +757,18 @@ fn announced_cost(a: &CastArgs, way: &CastWay) -> ManaCost {
 fn other_costs(options: &[&Node]) -> Vec<Node> {
     options.iter().flat_map(|y| y[k::cost][k::other].to_nodes()).collect()
 }
+/// CR 903.8: the tax for the times it has been cast from the command zone, in mana and in life (Liesa, Shroud of Dusk).
+pub fn commander_tax(g: &Game, id: Oid, face: &FaceDef) -> (i32, i32) {
+    let n = 2 * g.commander_casts.n(id);
+    if n > 0 && face.abilities.iter().any(|a| a[k::effect].node().tag == k::commander_tax_life) { (0, n) } else { (n, 0) }
+}
 /// What is paid besides mana, as printed.
 pub fn printed_cost_parts(g: &Game, way: &CastWay) -> Vec<Node> {
     let mut out = additional_costs(&way.cast_face);
+    if way.from_command {
+        let (_, life) = commander_tax(g, way.id, &way.cast_face);
+        out.extend((life > 0).then(|| node! { type_: k::pay_life, amount: life }));
+    }
     out.extend(other_costs(&way.alt.iter().chain(&way.added).collect::<Vec<_>>()));
     out.extend(way_costs(g, way));
     out.extend(escalate_costs(&way.cast_face, way.modes.as_deref().unwrap_or(&[])));
@@ -881,7 +894,7 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     let bendable = cast_waterbend(way, x);
     // CR 903.8.
     if way.from_command {
-        cost.generic += 2 * g.commander_casts.n(way.id);
+        cost.generic += commander_tax(g, way.id, face).0;
     }
     cost.generic += permission_tax(g, player, o);
     if let Some(p) = &way.pass {
@@ -958,15 +971,12 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     let phyrexian_life = settle_phyrexian(g, player, &mut cost, costs.phyrexian.as_ref(), x, a.auto_tap, &costs.crew, purpose)?;
     // CR 601.2f, 107.3a.
     let pay_life = |n: i32| (n > 0).then(|| node! { type_: k::pay_life, amount: n });
-    let mut other = additional_costs(cast_face);
-    other.extend(other_costs(&way.alt.iter().chain(&way.added).collect::<Vec<_>>()));
+    let mut other = printed_cost_parts(g, way);
     other.extend(pay_life(if way.life_instead || a.during.is_some_and(|x| x.life) { mana_value_of(g, o) } else { 0 }));
     if a.during.is_some_and(|x| x.energy) {
         other.push(node! { type_: k::pay_energy, amount: mana_value_of(g, o) });
     }
     other.extend(pay_life(phyrexian_life));
-    other.extend(way_costs(g, way));
-    other.extend(escalate_costs(cast_face, way.modes.as_deref().unwrap_or(&[])));
     other.extend(pay_life(target_life_tax(g, player, targets)));
     let mut other: Vec<Node> = other.iter().map(|c| at_x(c, x)).collect();
     // CR 601.2b: "sacrifice all …".
@@ -1110,7 +1120,16 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let haste_until = restricted.iter().find_map(|r| r.haste.as_ref().filter(|h| fits(r, &h.filter))).map(|h| if h.eot { turn } else { i32::MAX });
     let lki = cost_lki_of(g, player, o, additional, &costs);
     let was_commander = o.commander && o.owner == player;
-    let given: Vec<Node> = g.next_spell.iter().zip(&next_used).filter(|(_, used)| **used).flat_map(|(n, _)| n.gives.iter().cloned()).collect();
+    let mut given: Vec<Node> = g.next_spell.iter().zip(&next_used).filter(|(_, used)| **used).flat_map(|(n, _)| n.gives.iter().cloned()).collect();
+    // Hatchery Sliver, Djinn Illuminatus: "each … spell you cast has replicate": what triggers as it's cast is the spell's own.
+    for (src, a) in statics_of(g, k::spell_keyword).iter().filter(|(s, _)| s.controller == player) {
+        let e = a[k::effect].node();
+        let triggers = |x: &&Node| x[k::abilities].nodes().any(|a| a.tag == k::triggered);
+        let own = |x: &&Node| !face_of(g, o).keywords.iter().any(|y| y.tag == x.tag);
+        if e[k::keywords].nodes().any(|x| triggers(&x)) && matches_filter(g, o, e[k::filter].node(), &Fx::new(player, Some(src)).anywhere(), None) {
+            given.extend(e[k::keywords].nodes().filter(triggers).filter(own).map(|x| at_its_cost(g, o, x.clone())));
+        }
+    }
     let mut i = 0;
     g.next_spell.retain(|n| {
         i += 1;

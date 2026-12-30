@@ -101,14 +101,18 @@ const DAMAGE: TriggerReader[] = [
       const least = m[3] ? num(m[3]) : null;
       const to = m[4] ? dealtTo(m[4], b) : [{}];
       if (!from.every(Boolean) || !to || (m[3] && least === null)) return null;
-      const l = from.flatMap((f) => to.map((t) => make('deals_damage', { subject: f!.subject, ...t, ...kind(m[2]), ...(least === null ? {} : { atLeast: least }) })));
-      const hits = to.some((t) => /^(?:creature|permanent)$/.test((t as { to?: string }).to ?? ''));
+      // Vraska, Swarm's Eminence: "deals damage to a player or planeswalker, put a +1/+1 counter on that creature" — on what dealt it, whichever was hit.
+      const walker = (t: { to?: string; hitFilter?: ObjectFilter }): boolean => t.to === 'permanent' && !!t.hitFilter?.types?.every((x) => x === 'Planeswalker' || x === 'Battle');
+      const dealer = to.length > 1 && from[0]!.it === IT && to.every((t) => walker(t) || /^(?:player|opponent)$/.test((t as { to?: string }).to ?? ''));
+      const l = from.flatMap((f) => to.map((t) => make('deals_damage', { subject: f!.subject, ...t, ...(dealer && walker(t) ? { tellsSource: true } : {}), ...kind(m[2]), ...(least === null ? {} : { atLeast: least }) })));
+      const hits = !dealer && to.some((t) => /^(?:creature|permanent)$/.test((t as { to?: string }).to ?? ''));
       b.eventAmount = true;
       // What was hit is "that creature"; what dealt it is "it" only where the trigger can say which that was.
-      if (hits) b.named['that creature'] ??= IT;
+      const walkers = to.every(walker);
+      if (hits) for (const w of [...(walkers ? [] : ['creature']), 'planeswalker', 'permanent']) b.named[`that ${w}`] ??= IT;
       const it = (hits && from[0]!.it === IT) || withSelf ? null : from[0]!.it;
-      const player = m[4] === 'you' ? THEY : m[4] ? (hits ? null : THEY) : null;
-      if (m[4] && !hits && m[4] !== 'you') b.named['that opponent'] ??= THEY;
+      const player = m[4] === 'you' ? THEY : m[4] ? (hits || dealer ? null : THEY) : null;
+      if (m[4] && !hits && !dealer && m[4] !== 'you') b.named['that opponent'] ??= THEY;
       return l.length === 1 ? { ...l[0]!, it, player } : either(l, it, player);
     },
   ],
@@ -191,6 +195,7 @@ const PLAYER_DOES: [RegExp, Did][] = [
   [/^(?:shuffle your|shuffles their) library$/, 'shuffled'],
   [/^(?:lose|loses) the game$/, 'lost_game'],
   [/^(?:become|becomes) the target of a spell or ability$/, 'targeted'],
+  [/^(?:solve|solves) a Case$/, 'solved'],
 ];
 const KEYWORD_ACTIONS: TriggerReader[] = [
   [
@@ -524,6 +529,17 @@ const EVENTS: TriggerReader[] = [
       b.named['those creatures'] = { ref: 'all', filter: { types: ['Creature'], combat: 'attacking', attackingPlayerRef: THEY } } as Ref;
       b.named['that attacking player'] = b.named['the attacking player'] = { ref: 'active_player' } as Ref;
       return make('you_attack', { anyone: true, atOpponents: true, perPlayer: true }, SELF, THEY);
+    },
+  ],
+  // Zurzoth, Chaos Rider.
+  [
+    /^one or more (.+? you control) attack one or more players$/,
+    (m, b) => {
+      const pf = parseFilter(m[1]!, b);
+      if (!pf?.plural || pf.filter.zone) return null;
+      const those = { ...pf.filter, combat: 'attacking' } as ObjectFilter;
+      b.named['those players'] = { ref: 'players', who: 'opponents', attackedBy: all(those) } as unknown as Ref;
+      return make('you_attack', { filter: pf.filter, min: 1, atOpponents: true });
     },
   ],
   [/^one or more of your opponents are attacked$/, () => make('you_attack', { anyone: true, atOpponents: true })],

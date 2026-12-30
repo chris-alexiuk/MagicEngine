@@ -218,14 +218,16 @@ fn stack_entry_ok(a: &Aim, spec: &Node, entry: Option<&StackEntry>) -> bool {
         return false;
     }
     let Some(want) = spec[k::targeting].opt() else { return true };
-    entry.is_some_and(|e| {
-        e.targets.iter().flatten().any(|t| match *t {
-            TargetRef::Player { player } => want[k::anyPlayer].t() || (want[k::you].t() && player == a.controller),
-            TargetRef::Object { id, zcc } => {
-                want[k::filter].opt().is_some_and(|f| g.at(ObjectRef::new(id, zcc)).is_some_and(|o| matches_filter(g, o, f, &Fx::new(a.controller, None), None)))
-            }
-            TargetRef::Ability { .. } => false,
-        })
+    entry.is_some_and(|e| targets_such(g, e, want, a.controller))
+}
+/// Whether a spell or ability has such a target: a player, "you", or an object of a kind.
+pub fn targets_such(g: &Game, e: &StackEntry, want: &Node, controller: Pid) -> bool {
+    e.targets.iter().flatten().any(|t| match *t {
+        TargetRef::Player { player } => want[k::anyPlayer].t() || (want[k::you].t() && player == controller),
+        TargetRef::Object { id, zcc } => {
+            want[k::filter].opt().is_some_and(|f| g.at(ObjectRef::new(id, zcc)).is_some_and(|o| matches_filter(g, o, f, &Fx::new(controller, None), None)))
+        }
+        TargetRef::Ability { .. } => false,
     })
 }
 fn can_target_ability(a: &Aim, spec: &Node, id: Atom) -> bool {
@@ -388,6 +390,19 @@ pub fn targets_required(a: &Aim, spec: &Node, candidates: &[Target]) -> i32 {
     }
     count
 }
+/// "Target opponent chosen at random": what the game takes for each such target, of what could be chosen.
+pub fn random_targets(g: &mut Game, specs: &[Node], candidates: Vec<Vec<Target>>) -> Vec<Option<Vec<Target>>> {
+    let pick = |(s, mut l): (&Node, Vec<Target>)| {
+        s[k::random].t().then(|| {
+            while l.len() as i32 > s[k::count].n_or(1) {
+                let i = g.random_below(l.len());
+                l.remove(i);
+            }
+            l
+        })
+    };
+    specs.iter().zip(candidates).map(pick).collect()
+}
 pub fn target_prompts(a: &Aim, specs: &[Node]) -> Vec<TargetPrompt> {
     let a = &a.at_x(a.x.or0());
     specs
@@ -401,8 +416,9 @@ pub fn target_prompts(a: &Aim, specs: &[Node]) -> Vec<TargetPrompt> {
             let min = if per_player { Some(targets_required(&Aim { x: None, ..*a }, spec, &candidates)) } else { spec[k::min].num().filter(|_| up_to) };
             TargetPrompt {
                 text: spec[k::text].a(),
-                count: target_count(a, spec),
-                up_to: up_to || per_player,
+                // (Nobody chooses what is chosen at random.)
+                count: if spec[k::random].t() { 0 } else { target_count(a, spec) },
+                up_to: up_to || per_player || spec[k::random].t(),
                 // CR 601.2c.
                 min: min.filter(|n| *n != 0),
                 same_owner: spec[k::sameOwner].t(),
@@ -681,6 +697,14 @@ pub fn choose_targets(a: &Aim, specs: &[Node], chosen: Option<&Vec<Vec<Target>>>
     for (i, spec) in specs.iter().enumerate() {
         let list = &given[i];
         let text = spec[k::text].a();
+        // What is chosen at random isn't known till it's activated.
+        if spec[k::random].t() && list.is_empty() {
+            if target_candidates(a, spec).is_empty() {
+                bail!("There is nothing to choose for “{text}”.");
+            }
+            out.push(vec![]);
+            continue;
+        }
         let n = target_count(a, spec);
         let len = list.len() as i32;
         let up_to = spec[k::upTo].t();

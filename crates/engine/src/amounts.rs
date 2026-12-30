@@ -61,6 +61,11 @@ pub fn ref_entries<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a Arc<StackEntry>> {
             _ => vec![],
         },
         k::self_ => cx.source.filter(|s| s.zone == k::stack).map_or(vec![], |s| spell(s.id, None).collect()),
+        // "Counter all abilities your opponents control." (Not the one that says so.)
+        k::stack_abilities => {
+            let own = cx.resolution.and_then(|r| r.entry.id);
+            g.stack.iter().filter(|s| s.kind == k::ability && s.id != own && (!r[k::who].is(k::opponents) || s.controller != cx.controller)).collect()
+        }
         _ => vec![],
     }
 }
@@ -224,7 +229,9 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         // "each creature card exiled this way": those of them that are like this.
         k::among => {
             let filter = bind_filter(cx, r[k::filter].node());
-            ref_objects(cx, r[k::of].node()).into_iter().filter(|o| matches_filter(g, o, &filter, &cx.fx().anywhere(), None)).collect()
+            // A zone that is named is where it has to be by now (Sinister Waltz: the one that isn't back).
+            let fx = if filter.has(k::zone) { cx.fx() } else { cx.fx().anywhere() };
+            ref_objects(cx, r[k::of].node()).into_iter().filter(|o| matches_filter(g, o, &filter, &fx, None)).collect()
         }
         k::together => {
             let mut out: Vec<&GameObject> = Vec::new();
@@ -374,6 +381,12 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
             cx.targets.get(index_of(r) as usize).into_iter().flatten().flat_map(|t| if let TargetRef::Player { player } = t { live(Some(*player)) } else { vec![] }).collect()
         }
         k::trigger_player => live(cx.trigger.and_then(|t| t.player)),
+        // "… that this creature attacked during your last combat": the one before this.
+        k::attacked_last_combat => {
+            let n = g.p(cx.controller).combats.or0()
+                - i32::from(g.active == cx.controller && g.step.s().contains("combat") | matches!(g.step, k::declare_attackers | k::declare_blockers));
+            live(cx.source.and_then(|s| s.attacked_in).filter(|a| a.combat == n).map(|a| a.player))
+        }
         k::trigger_players => cx.trigger.map_or(vec![], |t| t.players.iter().flat_map(|p| live(Some(*p))).collect()),
         k::beside => {
             let of = r[k::of].opt().map_or(Some(cx.controller), |x| ref_players(cx, x).first().copied());
@@ -500,6 +513,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "paid_times",
     "domain",
     "card_types",
+    "types_in_common",
     "blockers",
     "die_result",
     "votes",
@@ -586,6 +600,8 @@ fn stat_of(cx: &Cx, r: &Node, stat: Atom) -> i32 {
     }
     let now = |o: &GameObject| match stat {
         k::mana_value => mana_value_of(g, o),
+        // CR 107.4: Omnath, Locus of All.
+        k::colored_symbols => len(cost_symbols(face_of(g, o).mana_cost.s()).filter(|s| s.split('/').any(|c| matches!(c, "W" | "U" | "B" | "R" | "G"))).count()),
         // CR 105.2.
         k::colors => chars(g, o).colors.len() as i32,
         k::power => power(g, o),
@@ -611,6 +627,7 @@ fn stat_of(cx: &Cx, r: &Node, stat: Atom) -> i32 {
 fn devotion(cx: &Cx, colors: &Val) -> i32 {
     let mine = cx.g.board().filter(|o| o.controller == cx.controller);
     mine.map(|o| cost_symbols(face_of(cx.g, o).mana_cost.s()).filter(|s| s.split('/').any(|c| colors.atoms().any(|x| x.s() == c))).count()).sum::<usize>() as i32
+        + player_rule(cx.g, cx.controller, k::devotion_up)
 }
 /// "the greatest power among them" with `max`; else all of it together.
 fn most_or_all(e: &Node, each: impl Iterator<Item = i32>) -> i32 {
@@ -958,6 +975,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             max(0, blocking - e[k::beyond].n())
         }
         k::entered_this_turn => entered_this_turn(g, you, f, None, cx.fresh),
+        // Cemetery Prowler: the card types something has that are among theirs.
+        k::types_in_common => {
+            let theirs: Vec<Atom> = ref_objects(cx, e[k::with].node()).iter().flat_map(|o| chars(g, o).types.iter().copied()).collect();
+            ref_objects(cx, e[k::of].node()).first().map_or(0, |o| len(chars(g, o).types.iter().filter(|t| theirs.contains(t)).count()))
+        }
         k::card_types => {
             if e[k::filter].some() {
                 return len(uniq(fitting(true).iter().flat_map(|o| chars(g, o).types.iter().copied())).len());
@@ -1271,7 +1293,8 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
         f = f.without(&[k::sharesCardTypeWithSacrificed]).with(k::types, types);
     }
     if f.has(k::sharesCardTypeWith) {
-        let o = ref_refs(cx, f[k::sharesCardTypeWith].node()).first().and_then(|r| as_it_last_was(g, *r));
+        // (A spell that isn't on the stack anymore is what its card is.)
+        let o = ref_refs(cx, f[k::sharesCardTypeWith].node()).first().and_then(|r| as_it_last_was(g, *r).or_else(|| g.get(r.id)));
         let types = only(&f, o.map_or(vec![], |o| chars(g, o).types.to_vec()));
         f = f.without(&[k::sharesCardTypeWith]).with(k::types, types);
     }

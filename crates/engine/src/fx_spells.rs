@@ -38,6 +38,7 @@ pub fn counter(a: &mut Act, e: &Node) -> R<Done> {
         let from = entry.source.filter(|r| a.g.at(*r).is_some_and(|o| o.zone == k::battlefield));
         if let Some(r) = a.res() {
             r.countered_sources.extend(from);
+            r.countered = Some(r.countered.or0() + 1);
         }
     }
     let you = a.controller;
@@ -531,6 +532,14 @@ fn offer_half(a: &mut Act, id: Oid, halves: Vec<i32>) -> R<Option<Done>> {
     }
     Ok(None)
 }
+/// How a card could be cast now without paying its mana cost, if it can.
+fn forced_cast(a: &Act, id: Oid) -> Option<AnsCastFree> {
+    let (targets, modes) = default_cast_choice(a.g, a.controller, id)?;
+    let x = AnsCastFree { cast: true, targets: targets.unwrap_or_default(), modes: modes.unwrap_or_default(), ..d() };
+    let how = CastNow { targets: activate::said(&x.targets), modes: activate::said(&x.modes), ..d() };
+    let mut there = a.g.clone();
+    cast_during_resolution(&mut there, a.controller, id, how, &mut Events::default()).ok().map(|_| x)
+}
 pub fn cast_free(a: &mut Act, e: &Node) -> R<Done> {
     let Some(id) = a.objects(&e[k::what]).first().copied() else { return Ok(Done::Yes) };
     let o = a.g.o(id);
@@ -549,6 +558,13 @@ pub fn cast_free(a: &mut Act, e: &Node) -> R<Done> {
             return Ok(Done::Yes);
         }
         a.memo.set(k::transformed, true.into());
+    }
+    // Wild Evocation: "casts it without paying its mana cost if able": one who won't casts it as the game would.
+    let declined = matches!(&a.fx.answer, Some(ChoiceAnswer::CastFree(x)) if !x.cast);
+    if let Some(x) = if e[k::mandatory].t() && declined { forced_cast(a, id) } else { None } {
+        cast_answer(a);
+        cast_now(a, id, x, d())?;
+        return Ok(Done::Yes);
     }
     if let Some(asked) = offer_half(a, id, halves)? {
         return Ok(asked);

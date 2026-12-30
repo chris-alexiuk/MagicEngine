@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { byHand, CORE_NODES, faceAbilities, nodeFields, nodeTags, oneCardParameters, undeclaredFields, type CardDB } from '@mtg/schema';
 import { buildCoverage, coverageMarkdown, reparseDB } from '../src/index.js';
+import { strayFilterWords, unreadFilterWords } from './filter-words.js';
 
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const input = args[0];
@@ -61,6 +62,18 @@ if (strays.size) {
 const undeclared = undeclaredFields([...next.cards, ...next.tokens]);
 if (undeclared.length) {
   console.error(`parameters outside NODE_FIELDS (packages/schema/src/node-fields.ts): ${undeclared.join(', ')}`);
+  process.exitCode = 1;
+}
+
+// And the words of its filters: declared by the schema, and read by the engine.
+const words = strayFilterWords(next);
+if (words.size) {
+  console.error(`filter words the schema's ObjectFilter doesn't declare:\n  ${[...words].map(([w, cards]) => `${w} — ${cards.length} (${[...new Set(cards)].slice(0, 3).join('; ')})`).join('\n  ')}`);
+  process.exitCode = 1;
+}
+const unread = unreadFilterWords();
+if (unread.length) {
+  console.error(`filter words the engine doesn't read: ${unread.join(', ')}`);
   process.exitCode = 1;
 }
 

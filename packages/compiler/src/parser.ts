@@ -326,7 +326,16 @@ export class ParserRegistry {
     let gate: ConditionNode | undefined;
     let wordOptions: string[] | undefined;
     const isClass = /\bClass\b/.test(ctx.typeLine);
+    // Whatever reads the line below a bar, its abilities are that level's (Rogue Class, Barbarian Class).
+    let below = 0;
+    const gates = new Map<string, ConditionNode>();
+    const gated = () => {
+      for (const a of result.abilities.slice(below)) if (gate && !a.gate && !(a.kind === 'activated' && a.effects[0]?.type === 'class_level')) a.gate = gate;
+      below = result.abilities.length;
+      for (const line of [...result.unparsed, ...result.manualKeywords]) if (gate && !gates.has(line)) gates.set(line, gate);
+    };
     for (let i = 0; i < lines.length; i++) {
+      gated();
       let line = lines[i]!;
       if (line === '') continue; // pure reminder text, e.g. a basic land's "({T}: Add {G}.)"
       env.reminder = reminders.get(line);
@@ -661,6 +670,12 @@ export class ParserRegistry {
         result.keywords.push({ id: 'splice', text: splice[1]!, cost: splice[2]! });
         continue;
       }
+      // CR 702.119b: "Emerge from artifact {5}{B}{B}".
+      const emerge = /^Emerge from (artifact|enchantment|land) ((?:\{[^}]+\})+)$/.exec(line);
+      if (emerge) {
+        result.keywords.push({ id: 'emerge', filter: { types: [capitalise(emerge[1]!)] }, cost: emerge[2]! } as KeywordInstance);
+        continue;
+      }
       // CR 702.177a: "Exhaust — [Cost]: [Effect]" means "[Cost]: [Effect]. Activate only once."
       // CR 702.193a: "Power-up — [Cost]: [Effect]" also costs less by its mana cost the turn it entered.
       const exhaust = /^(Exhaust|Power-up) — (.+)$/.exec(line);
@@ -859,6 +874,7 @@ export class ParserRegistry {
       if (node) result.abilities.push(node);
       else result.unparsed.push(...block);
     }
+    gated();
     delete env.reminder;
     for (const kw of result.keywords) {
       // CR 702.110a: "When this creature enters, you may sacrifice a creature" — marked so "exploits a creature" can see it.
@@ -1103,7 +1119,7 @@ export class ParserRegistry {
     for (const a of result.abilities) {
       if (a.kind === 'static' && a.effect.type === 'as_enters' && (a.effect as AsEntersNode).copyByHand && a.text && !result.unparsed.includes(a.text)) result.unparsed.push(a.text);
     }
-    return this.inOtherWords(result, ctx, env);
+    return this.inOtherWords(result, ctx, env, gates);
   }
 
   /**
@@ -1144,7 +1160,14 @@ export class ParserRegistry {
   }
 
   /** Lines nothing read, said in other words (grammar/other-words.ts): each keeps its own text. */
-  private inOtherWords(result: ParseResult, ctx: ParseContext, env: ParseContext): ParseResult {
+  private inOtherWords(result: ParseResult, ctx: ParseContext, env: ParseContext, gates: ReadonlyMap<string, ConditionNode>): ParseResult {
+    // What is read of a line below a level bar is that level's, as it is where the line is read at once.
+    const add = (line: string, abilities: AbilityNode[], keywords: KeywordInstance[]): void => {
+      const gate = gates.get(line);
+      result.abilities.push(...abilities.map((a) => (gate && !a.gate ? { ...a, gate } : a)));
+      if (gate && keywords.length) result.abilities.push({ kind: 'static', text: line, gate, effect: { type: 'continuous', affected: { ref: 'self' }, keywords } });
+      else result.keywords.push(...keywords);
+    };
     const again = (lines: string[]): string[] =>
       lines.filter((line) => {
         if (line.includes('\n')) return true;
@@ -1156,8 +1179,7 @@ export class ParserRegistry {
         if (held) {
           const r = held.rest ? this.parse(putQuotesBack(held.rest, quotes), ctx) : null;
           if (!r || (!r.unparsed.length && !r.manualKeywords.length && (r.abilities.length || r.keywords.length))) {
-            for (const a of [...held.abilities, ...(r?.abilities ?? [])]) result.abilities.push({ ...a, text: line });
-            result.keywords.push(...(r?.keywords ?? []));
+            add(line, [...held.abilities, ...(r?.abilities ?? [])].map((a) => ({ ...a, text: line })), r?.keywords ?? []);
             return false;
           }
         }
@@ -1174,8 +1196,7 @@ export class ParserRegistry {
           if (read.some((r) => r.unparsed.length || r.manualKeywords.length || !(r.abilities.length || r.keywords.length))) continue;
           // A static ability an instant or sorcery can't have is no reading of it.
           // (One that says itself which part of the line it is keeps that: a Licid's two.)
-          for (const a of read.flatMap((r) => r.abilities)) result.abilities.push({ ...a, text: made.includes(a) && a.text ? a.text : line });
-          result.keywords.push(...read.flatMap((r) => r.keywords));
+          add(line, read.flatMap((r) => r.abilities).map((a) => ({ ...a, text: made.includes(a) && a.text ? a.text : line })), read.flatMap((r) => r.keywords));
           // What was kept of it as an ability to do by hand goes.
           // … as does what could be read of how it enters as a copy.
           const half = (a: AbilityNode): boolean => (a.kind === 'triggered' ? Boolean(a.manual) : a.kind === 'static' && Boolean((a.effect as { copyByHand?: string[] }).copyByHand));

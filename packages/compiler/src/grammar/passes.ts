@@ -389,7 +389,7 @@ export const PASSES: Reader[] = [
   ],
   // Advanced Reconstruction: "Exile a card from your graveyard at random."
   [
-    /^Exile (an?|two|three) (.*?cards?) from (your|that player's|target opponent's) graveyard at random\.$/,
+    /^Exile (an?|two|three) (.*?cards?)(?: at random)? from (your|that player's|target opponent's) graveyard(?: at random)?(?<= at random.*)\.$/,
     (m, b) => {
       const filter = cardsLike(m[2]!, b);
       const who = m[3] === 'your' ? YOU : parsePlayerRef(m[3]!.replace(/'s$/, ''), b);

@@ -31,6 +31,8 @@ Asmira, Holy Avenger [a round of turns] none: +1/+1
 Asmira, Holy Avenger [it blocks a flyer] none: +1/+1
 Asmira, Holy Avenger [it blocks] none: +1/+1
 Asmira, Holy Avenger [my spells in their turn] none: +1/+1
+Asmodeus the Archfiend [ability 0] draw: says 7, was 0; exile: says 0, was 7
+Asmodeus the Archfiend [ability 1] none: lose
 Atreus, Impulsive Son [ability 0] none: draw
 Aura Finesse [cast] pump: says 0, was 2
 Avenging Huntbonder [it attacks alone] triggered 0, should 1

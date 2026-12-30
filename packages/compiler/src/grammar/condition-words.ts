@@ -133,6 +133,13 @@ const DEEDS: Record<string, string> = { attacked: 'attackedThisTurn', blocked: '
 /** "it was …": as it was when it left, if it has. */
 const back = (of: Ref, was: boolean): object => (was && (of.ref === 'trigger_object' || of.ref === 'target') ? { was: true } : {});
 
+/** "A creature card": what it is like, wherever it is. */
+function cardsLike(words: string, b: Binder): ObjectFilter | null {
+  const pf = parseFilter(`${words} in your graveyard`, b);
+  if (!pf || pf.filter.controller) return null;
+  const { zone: _z, owner: _o, ...filter } = pf.filter;
+  return filter;
+}
 const OF_A_THING: Reader[] = [
   // "it's renowned", "it was historic", "this card is suspended", "it isn't tapped".
   [
@@ -502,15 +509,27 @@ const ASKED: Reader[] = [
   ],
   // "there are four or more basic land types among lands you control".
   [
-    /^there are (\w+) or more basic land types among lands (you control|that player controls)$/,
-    (m, b) => (num(m[1]!) && (m[2] === 'you control' || b.player) ? amount({ kind: 'domain', ...(m[2] === 'you control' ? {} : { player: b.player! }) } as AmountExpr, 'ge', num(m[1]!)!) : null),
+    /^there are (?:(\w+) or more|(five)) basic land types among lands (you control|that player controls)$/,
+    (m, b) => {
+      const n = num(m[1] ?? m[2]!);
+      return n && (m[3] === 'you control' || b.player) ? amount({ kind: 'domain', ...(m[3] === 'you control' ? {} : { player: b.player! }) } as AmountExpr, 'ge', n) : null;
+    },
   ],
   // Profane Procession.
   [
-    /^there are (\w+) or more cards exiled with ~$/,
+    /^there are (\w+) or more (\w+ )?cards exiled with ~$/,
     (m, b) => {
-      const exiled = parseCount('the number of cards exiled with ~', b.clone());
-      return num(m[1]!) && exiled ? amount(exiled, 'ge', num(m[1]!)!) : null;
+      const exiled = parseCount('the number of cards exiled with ~', b.clone()) as { filter?: ObjectFilter } | null;
+      const kind = m[2] ? cardsLike(`${m[2]}card`, b) : {};
+      return num(m[1]!) && exiled?.filter && kind ? amount({ ...exiled, filter: { ...exiled.filter, ...kind } } as unknown as AmountExpr, 'ge', num(m[1]!)!) : null;
+    },
+  ],
+  // Sin, Spira's Punishment: "the exiled card is a land card" (as it is in exile).
+  [
+    /^the exiled card is an? (.+? card)$/,
+    (m, b) => {
+      const filter = b.card ? cardsLike(m[1]!, b) : null;
+      return filter && is(b.card!, filter);
     },
   ],
   // Portcullis: than the one that entered.

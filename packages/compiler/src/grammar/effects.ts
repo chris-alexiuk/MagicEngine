@@ -305,8 +305,16 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
   const chooseNumber = /^Choose a number between (\d+) and (\d+)\. (.+)$/.exec(text.trim());
   if (chooseNumber && !/\bX\b/.test(chooseNumber[3]!)) {
     const rest = chooseNumber[3]!.replace(/\bthe chosen number\b/g, 'X').replace(/\bthat many\b/g, 'X');
-    const inner = rest !== chooseNumber[3] ? parseAsWritten(rest, b) : null;
-    return inner ? [{ type: 'choose_number', min: Number(chooseNumber[1]), max: Number(chooseNumber[2]), effects: inner }] : null;
+    // (X is known there, whatever the ability itself knows of an X.)
+    const c = b.clone();
+    c.xAllowed = true;
+    const inner = rest !== chooseNumber[3] ? parseAsWritten(rest, c) : null;
+    if (inner) {
+      const allowed = b.xAllowed;
+      b.adopt(c);
+      b.xAllowed = allowed;
+      return [{ type: 'choose_number', min: Number(chooseNumber[1]), max: Number(chooseNumber[2]), effects: inner }];
+    }
   }
   // Iron Lad, Diverging Destiny: "Reveal the top card of your library. If it's an artifact card, draw a card." — the card stays.
   const revealTop = /^Reveal the top card of your library\. If it's an? (.+?) card, ([^.]+)\.$/.exec(text.trim());
@@ -2847,12 +2855,15 @@ const REST: Record<string, { rest: string; order?: string }> = {
  */
 function eachOfPair(many: string, noun: string, zone: 'library' | 'hand', b: Binder): ObjectFilter[] | null | undefined {
   if (many !== 'a' && many !== 'an') return undefined;
-  const m = /^(.+? card) and\/or (?:a|an) (.+? card)$/.exec(noun);
+  // Kaalia, Zenith Seeker: "an Angel card, a Demon card, and/or a Dragon card" — up to one of each.
+  const m = /^(.+? card)((?:, (?:a|an) .+? card)*),? and\/or (?:a|an) (.+? card)$/.exec(noun);
   if (!m) return undefined;
-  const one = parseFilter(`${m[1]} in your ${zone}`, b);
-  const two = one ? parseFilter(`${m[2]} in your ${zone}`, b) : null;
-  if (!one || !two || one.plural || two.plural) return null;
-  return [one.filter, two.filter].map(({ zone: _z, owner: _o, ...rest }) => rest);
+  const kinds = [m[1]!, ...m[2]!.split(/, (?:a|an) /).filter(Boolean), m[3]!].map((w) => parseFilter(`${w} in your ${zone}`, b));
+  if (!kinds.every((k) => k && !k.plural)) return null;
+  return kinds.map((k) => {
+    const { zone: _z, owner: _o, ...rest } = k!.filter;
+    return rest;
+  });
 }
 
 /** The sentences after "Look at the top N cards of your library." (CR 701.16 isn't a keyword action: just looking). */
@@ -2900,6 +2911,8 @@ function parseDig(count: string, next: string, after: string | undefined, b: Bin
     const totalM = / with total mana value (?:(\d+|X) or less|less than or equal to (.+))$/.exec(putFrom[2]!);
     const totalMV = totalM ? (totalM[1] ? parseAmount(totalM[1]) : parseCount(totalM[2]!, b)) : undefined;
     if (totalM && (!totalMV || typeof n !== 'number' || n < 2)) return null;
+    // ("A creature card and/or a land card": one of each, not one of either.)
+    if (/ card,? and\/or an? /.test(putFrom[2]!)) return null;
     const pf = parseFilter(`${totalM ? putFrom[2]!.slice(0, totalM.index) : putFrom[2]} in your library`, b);
     if (!rest || typeof n !== 'number' || !pf || pf.plural !== n > 1) return null;
     const { zone: _z, owner: _o, ...filter } = pf.filter;
@@ -2913,7 +2926,7 @@ function parseDig(count: string, next: string, after: string | undefined, b: Bin
   // "You may reveal a creature card from among them and put it into your hand." + "Put the rest …"
   // Calix: "… and put that card into your hand"; Karumonix: "You may reveal any number of Rat cards from among them and put
   // the revealed cards into your hand."
-  const reveal = /^You may (reveal|put) (a|an|up to \w+|any number of) (.+?) from among (?:them|those cards)(?: and put (?:it|them|that card|the revealed cards))? (into your hand|onto the battlefield( tapped)?|into your graveyard)$/.exec(next);
+  const reveal = /^You may (reveal|put) (a|an|up to \w+|any number of) (.+?) from among (?:them|those cards)(?: and put (?:it|them|that card|the revealed cards|those cards))? (into your hand|onto the battlefield( tapped)?|into your graveyard|on top of your library)$/.exec(next);
   // Planar Genesis: "You may put a land card from among them onto the battlefield tapped. If you don't, put a card from among
   // them into your hand. Put the rest …"
   if (reveal && after === "If you don't, put a card from among them into your hand" && reveal[1] === 'put' && reveal[2] === 'a') {
@@ -2926,14 +2939,14 @@ function parseDig(count: string, next: string, after: string | undefined, b: Bin
     const each = eachOfPair(reveal[2]!, reveal[3]!, 'library', b);
     if (each === null || (each && !rest)) return null;
     if (each) {
-      const to = reveal[4]!.startsWith('into your hand') ? 'hand' : reveal[4]!.startsWith('onto') ? 'battlefield' : 'graveyard';
-      return { node: { type: 'dig', amount, take: 2, each, to, optional: true, ...rest!, ...(reveal[1] === 'reveal' ? { reveal: true } : {}), ...(reveal[5] ? { tapped: true } : {}) }, used: 2 };
+      const to = reveal[4]!.startsWith('into your hand') ? 'hand' : reveal[4]!.startsWith('onto') ? 'battlefield' : reveal[4]!.startsWith('on top') ? 'top' : 'graveyard';
+      return { node: { type: 'dig', amount, take: each.length, each, to, optional: true, ...rest!, ...(reveal[1] === 'reveal' ? { reveal: true } : {}), ...(reveal[5] ? { tapped: true } : {}) }, used: 2 };
     }
     const n = reveal[2] === 'any number of' ? 99 : reveal[2]!.startsWith('up to ') ? parseAmount(reveal[2]!.slice(6)) : 1;
     const pf = parseFilter(`${reveal[3]} in your library`, b);
     if (!rest || typeof n !== 'number' || !pf || pf.plural !== n > 1) return null;
     const { zone: _z, owner: _o, ...filter } = pf.filter;
-    const to = reveal[4]!.startsWith('into your hand') ? 'hand' : reveal[4]!.startsWith('onto') ? 'battlefield' : 'graveyard';
+    const to = reveal[4]!.startsWith('into your hand') ? 'hand' : reveal[4]!.startsWith('onto') ? 'battlefield' : reveal[4]!.startsWith('on top') ? 'top' : 'graveyard';
     return {
       node: { type: 'dig', amount, take: n, to, filter, optional: true, ...rest, ...(reveal[1] === 'reveal' ? { reveal: true } : {}), ...(reveal[5] ? { tapped: true } : {}) },
       used: 2,
@@ -2956,8 +2969,14 @@ function parseDig(count: string, next: string, after: string | undefined, b: Bin
   if (back) {
     const take = parseAmount(back[1]!);
     const rest = restOf(after);
-    if (typeof take !== 'number' || rest?.rest !== 'graveyard') return null;
-    return { node: { type: 'dig', amount, take, to: 'top', optional: true, rest: 'graveyard' }, used: 2 };
+    if (typeof take !== 'number' || !rest || (rest.rest !== 'graveyard' && rest.order !== 'random')) return null;
+    return { node: { type: 'dig', amount, take, to: 'top', optional: true, ...rest }, used: 2 };
+  }
+  // Nael, Slimefoot's Survey: "Put up to one of them on top of your library and the rest on the bottom … in a random order."
+  const upTo = /^Put up to (\w+) of them on top of your library and the rest (on the bottom (?:of your library )?in a random order)$/.exec(next);
+  if (upTo) {
+    const take = parseAmount(upTo[1]!);
+    return typeof take === 'number' ? { node: { type: 'dig', amount, take, to: 'top', optional: true, ...REST[upTo[2]!]! }, used: 1 } : null;
   }
   return null;
 }
@@ -6680,7 +6699,7 @@ const VERBS: Record<string, VerbHandler> = {
     // Eerie Ultimatum: "any number of permanent cards with different names".
     // Exalted Flamer of Tzeentch: "return an instant or sorcery card at random from your graveyard to your hand"; Moldgraf
     // Monstrosity: "two creature cards at random" — chosen at random, not by the player.
-    const atRandom = /^(a|an|two|three) ((?!.*\btarget\b).+? cards?) at random from your graveyard to (your hand|the battlefield)$/.exec(args);
+    const atRandom = /^(a|an|two|three) ((?!.*\btarget\b)(?:.+? )?cards?) at random from your graveyard to (your hand|the battlefield)$/.exec(args);
     if (atRandom && who.ref === 'you') {
       const n = /^an?$/.test(atRandom[1]!) ? 1 : parseAmount(atRandom[1]!);
       const pf = parseFilter(`${atRandom[2]} in your graveyard`, b);

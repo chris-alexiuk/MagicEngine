@@ -21,6 +21,8 @@ import { THIS_TURN_LINES } from './this-turn.js';
 import { RANKED_LINES } from './by-rank.js';
 import { VALUE_LINES } from './values.js';
 import { FURTHER_LINES, FURTHER_REWORDED } from './further.js';
+import { LISTED_LINES, LISTED_REWORDED } from './listed.js';
+import { RANDOM_LINES } from './random.js';
 
 /**
  * Lines that say what other lines say, in other words: each is rewritten as one or more lines the grammar knows, or, where no
@@ -82,6 +84,8 @@ export const OTHER_WORDS: OtherWords[] = [
   ...VALUE_LINES,
   // Further down the list (further.ts).
   ...FURTHER_LINES,
+  ...LISTED_LINES,
+  ...RANDOM_LINES,
   // What lasts for the turn (this-turn.ts).
   ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).
@@ -373,6 +377,7 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   [/\bPut an? (\S+) counter and a counter from among ([^.]+?) on (it|target [^.]+?)\./g, 'Put a $1 counter on $3. Put your choice of a counter from among $2 on it.'],
   ...ONTO_REWORDED,
   ...FURTHER_REWORDED,
+  ...LISTED_REWORDED,
   // Squirming Emergence.
   [/\b([Rr])eturn to the battlefield (target [^.]+? card) in your graveyard( with [^.]+)?\./, '$1eturn $2$3 from your graveyard to the battlefield.'],
   // Viashino Heretic.

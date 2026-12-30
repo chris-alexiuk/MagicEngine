@@ -82,7 +82,10 @@ pub const RULE_CHECKS: &[RuleCheck] = &[
         says: "No planeswalker on the battlefield has loyalty 0.",
         broken: |g, _| {
             let loyalty = |o: &GameObject| o.counters.get(k::loyalty).copied().unwrap_or(0);
-            permanent(g, |o| (has_type(g, o, k::Planeswalker) && !o.unsized_ && loyalty(o) <= 0).then(|| format!("{} has loyalty {}", named(g, o), loyalty(o))))
+            permanent(g, |o| {
+                (has_type(g, o, k::Planeswalker) && !o.unsized_ && loyalty(o) <= 0 && !has_rule(g, o, k::stays_without_loyalty))
+                    .then(|| format!("{} has loyalty {}", named(g, o), loyalty(o)))
+            })
         },
     },
     RuleCheck {

@@ -114,9 +114,9 @@ pub fn goaders(g: &Game, o: &GameObject) -> Vec<Pid> {
     }
     out
 }
-/// The player it has to attack this turn (CR 702.141a), if any.
+/// The player it has to attack (CR 702.141a; "attacks that player this combat if able"), if any.
 fn sent_at(g: &Game, o: &GameObject) -> Option<Pid> {
-    o.attacks_player.as_ref().filter(|a| a.turn == g.turn).map(|a| a.player)
+    o.attacks_player.as_ref().filter(|a| a.turn >= g.turn && !g.p(a.player).lost).map(|a| a.player)
 }
 /// CR 508.1d.
 pub fn must_attack(g: &Game, o: &GameObject) -> bool {
@@ -132,10 +132,10 @@ pub fn attack_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Opt
             return Some(format!("{} is goaded: it attacks a player other than the one who goaded it, if able.", name_of(g, o)));
         }
     }
-    // CR 702.141a.
-    if let Some(must) = sent_at(g, o).filter(|p| defender_of(g, target) != Some(*p)) {
-        if attack_targets(g).iter().any(|t| defender_of(g, *t) == Some(must) && other_restriction(g, o, *t).is_none()) {
-            return Some(format!("{} attacks {} this turn if able.", name_of(g, o), player_name(g, must)));
+    // CR 702.141a, 508.1d: that player, not a planeswalker of theirs. (One it can't attack without paying needn't be.)
+    if let Some(must) = sent_at(g, o).map(|player| AttackTarget::Player { player }).filter(|t| *t != target) {
+        if attack_targets(g).contains(&must) && other_restriction(g, o, must).is_none() && attack_tax(g, &[AttackDecl { attacker: o.id, target: must }]).is_empty() {
+            return Some(format!("{} attacks {} if able.", name_of(g, o), defender_of(g, must).map_or(a!(""), |p| player_name(g, p))));
         }
     }
     other_restriction(g, o, target)
@@ -147,6 +147,11 @@ fn at_controller(g: &Game, target: AttackTarget, player: Pid, walkers: bool) -> 
         AttackTarget::Planeswalker { object } => walkers && g.get(object).is_some_and(|w| w.controller == player),
         AttackTarget::Battle { .. } => false,
     }
+}
+/// What an attack tax guards: its controller, with their planeswalkers or without; or only such planeswalkers.
+fn guarded(g: &Game, target: AttackTarget, src: &GameObject, e: &Node) -> bool {
+    let Some(f) = e[k::planeswalkers].opt() else { return at_controller(g, target, src.controller, e[k::planeswalkers].t()) };
+    matches!(target, AttackTarget::Planeswalker { object } if g.get(object).is_some_and(|w| matches_filter(g, w, f, &Fx::new(src.controller, Some(src)), None)))
 }
 fn other_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<String> {
     let name = || name_of(g, o);
@@ -165,10 +170,13 @@ fn other_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<S
     // CR 508.1c.
     for (src, a) in statics_of(g, k::attack_tax) {
         let e = a[k::effect].node();
-        if !e[k::banned].t() || !static_condition_holds(g, e, src) || !at_controller(g, target, src.controller, e[k::planeswalkers].t()) {
+        if !e[k::banned].t() || !static_condition_holds(g, e, src) || !guarded(g, target, src, e) {
             continue;
         }
         if e[k::filter].opt().is_none_or(|f| matches_filter(g, o, &bind_filter(&Cx::of(g, src), f), &Fx::new(src.controller, Some(src)), None)) {
+            if e[k::planeswalkers].opt().is_some() {
+                return Some(format!("{} can’t attack that planeswalker.", name()));
+            }
             return Some(format!("{} can’t attack {}{}.", name(), player_name(g, src.controller), if e[k::planeswalkers].t() { " or their planeswalkers" } else { "" }));
         }
     }
@@ -248,7 +256,7 @@ pub fn attack_tax(g: &Game, attacks: &[AttackDecl]) -> String {
         }
         for a in attacks {
             let fits = |o: &GameObject| e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(src.controller, Some(src)), None));
-            if at_controller(g, a.target, src.controller, e[k::planeswalkers].t()) && g.get(a.attacker).is_some_and(fits) {
+            if guarded(g, a.target, src, e) && g.get(a.attacker).is_some_and(fits) {
                 out.extend(tax_cost(g, e, src, a.attacker));
             }
         }
@@ -421,6 +429,10 @@ pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events)
             if let Some(GameEvent::Tapped(x)) = ev.list.last_mut().map(Arc::make_mut).filter(|e| matches!(e, GameEvent::Tapped(x) if x.object == a.attacker)) {
                 x.attacking = true;
             }
+        }
+        if let AttackTarget::Player { player } = a.target {
+            let combat = g.p(g.active).combats.or0();
+            g.om(a.attacker).attacked_in = Some(AttackedIn { player, combat });
         }
         // CR 508.1k.
         combat_mut(g).attackers.set(a.attacker, AttackerState { zcc, target: a.target, blocked: false, blockers: vec![] });

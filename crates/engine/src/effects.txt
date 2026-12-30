@@ -5,6 +5,7 @@ add_mana
 airbend
 amass
 attach
+attacks_player
 become_copy
 become_foretold
 become_monarch

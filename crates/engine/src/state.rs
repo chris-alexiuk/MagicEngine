@@ -77,6 +77,9 @@ pub struct SkipNext {
     pub combat_this_turn: Option<i32>,
     pub combat_turn: Option<i32>,
     pub combat_all_turn: Option<i32>,
+    /// Fatespinner: every draw step, or main phase, of the turn.
+    pub draw_all_turn: Option<i32>,
+    pub main_all_turn: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -156,6 +159,8 @@ pub struct PlayerState {
     pub passes: Option<Atom>,
     /// The players they attacked during their last turn.
     pub attacked_last_turn: OptVec<Pid>,
+    /// How many combat phases of theirs have begun.
+    pub combats: Option<i32>,
     /// CR 702.139a: the companion this player may still put into their hand.
     pub companion: Option<Atom>,
     pub mulligans: i32,
@@ -246,7 +251,17 @@ pub struct HandPt {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AttacksPlayer {
     pub player: Pid,
+    /// The last turn it holds in.
     pub turn: i32,
+    /// "This combat".
+    pub combat: Flag,
+}
+
+/// Whom it attacked last, and in which of that player's combats (Territorial Hellkite).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AttackedIn {
+    pub player: Pid,
+    pub combat: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -441,6 +456,7 @@ pub struct GameObject {
     pub hand_pt: Option<HandPt>,
     /// Encore: "attacks that opponent this turn if able" (CR 702.141a).
     pub attacks_player: Option<AttacksPlayer>,
+    pub attacked_in: Option<AttackedIn>,
     /// Activations this turn of abilities with a per-turn limit, by what `usesOf` counts them under.
     pub activations: OptMap<i64, TurnCount>,
     /// CR 722.3c: the copy of a prepare spell in exile, castable while this permanent stays prepared.
@@ -1847,6 +1863,8 @@ pub struct NextSpell {
     pub reduce: Option<i32>,
     pub keyword: Option<Atom>,
     pub flash: Flag,
+    /// World War Hulk.
+    pub free: Flag,
     /// Saheeli: affinity for artifacts — {1} less for each, counted as it is cast.
     pub per: Option<Node>,
     /// "… has cascade": keyword abilities it has as it is cast.
@@ -2717,7 +2735,7 @@ pub struct ExtraPhaseBegin {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExtraPhase {
-    /// 'beginning': an additional beginning phase; 'upkeep', 'end': an additional step like the one just over; none of these: a combat phase.
+    /// 'beginning': an additional beginning phase; 'upkeep_alone': one with no other step; 'upkeep', 'end': an additional step like the one just over; none of these: a combat phase.
     pub phase: Option<Atom>,
     pub main: bool,
     pub begin: Option<ExtraPhaseBegin>,
@@ -2726,6 +2744,8 @@ pub struct ExtraPhase {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InExtra {
     pub beginning: Flag,
+    /// Only the one step of that phase.
+    pub alone: Flag,
     pub main: bool,
     pub then: Atom,
     pub main_now: Flag,

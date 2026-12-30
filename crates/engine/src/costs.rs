@@ -156,6 +156,10 @@ pub fn apply_cost_modifiers(g: &Game, way: &CastWay, spell: &GameObject, face: &
 pub fn next_fits(g: &Game, n: &NextSpell, player: Pid, spell: &GameObject) -> bool {
     matches_filter(g, spell, &n.filter, &Fx::new(player, g.get(n.source.id)).anywhere(), None)
 }
+/// "The next creature spell you cast this turn can be cast without paying its mana cost."
+pub fn next_for_free(g: &Game, player: Pid, spell: &GameObject) -> bool {
+    g.next_spell.iter().any(|n| n.free && n.player == player && n.turn == g.turn && next_fits(g, n, player, spell))
+}
 /// CR 601.2f: "each spell that would cost less than three mana to cast costs three mana".
 pub fn apply_cost_floor(g: &Game, cost: &mut ManaCost) {
     let floors = statics_of(g, k::spell_cost_floor).iter().filter(|(s, a)| static_condition_holds(g, a[k::effect].node(), s)).map(|(_, a)| a[k::effect][k::amount].n());

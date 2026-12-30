@@ -449,9 +449,9 @@ describe('copy effects (CR 707)', () => {
   });
 
   it('an exception the grammar can’t read whole: it still enters as a copy, and the rest is left by hand (the line counts as unread)', () => {
-    // Evil Twin: the ability in quotes becomes a line of the copy's, resolved by hand.
-    const twin = parse('You may have this creature enter as a copy of any creature on the battlefield, except it has "{U}{B}, {T}: Destroy target creature with the same name as this creature."', 'Creature — Shapeshifter', 'Evil Twin');
-    expect(twin.abilities[0]).toMatchObject({ effect: { type: 'as_enters', choice: 'copy', filter: { types: ['Creature'] }, copyByHand: ['{U}{B}, {T}: Destroy target creature with the same name as this creature.'] } });
+    // Juggling Twin: the ability in quotes becomes a line of the copy's, resolved by hand.
+    const twin = parse('You may have this creature enter as a copy of any creature on the battlefield, except it has "{U}{B}, {T}: Juggle target creature with the same name as this creature."', 'Creature — Shapeshifter', 'Juggling Twin');
+    expect(twin.abilities[0]).toMatchObject({ effect: { type: 'as_enters', choice: 'copy', filter: { types: ['Creature'] }, copyByHand: ['{U}{B}, {T}: Juggle target creature with the same name as this creature.'] } });
     expect((twin.abilities[0] as { effect: { copyExcept?: unknown } }).effect.copyExcept).toBeUndefined();
     expect(twin.unparsed).toHaveLength(1);
     // Juggling Wall: what can be read is applied; the sentence after the exception is left by hand.

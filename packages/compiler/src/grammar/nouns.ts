@@ -41,10 +41,10 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   [/ that doesn't have the same name as another permanent you control$/, (f) => !f.uniqueName && ((f.uniqueName = true), true)],
   // Declaration in Stone, the Shrines, Godsend (CR 201.2): "… with the same name as that creature", "… as that spell", "… as a card exiled with ~".
   [
-    / (?:with|that (?:has|have)) the same name as (a card exiled with ~|that (?:creature|spell|card|permanent|land|enchantment|artifact|token))$/,
+    / (?:with|that (?:has|have)) the same name as (~|a card exiled with ~|that (?:creature|spell|card|permanent|land|enchantment|artifact|token))$/,
     (f, m, b) => {
       if (f.sameNameAs) return false;
-      const of: Ref | undefined = m[1]!.startsWith('a card') ? { ref: 'exiled_with' } : parseObjectRef(m[1]!, b.clone())?.ref;
+      const of: Ref | undefined = m[1] === '~' ? { ref: 'self' } : m[1]!.startsWith('a card') ? { ref: 'exiled_with' } : parseObjectRef(m[1]!, b.clone())?.ref;
       return Boolean(of && of.ref !== 'all' && ((f.sameNameAs = of), true));
     },
   ],
@@ -54,6 +54,11 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
     const key = m[1] === 'color' ? 'sharesColorWithAny' : 'sharesTypeWithAny';
     const like = parseFilter(m[2]!, b.clone());
     return Boolean(!f[key] && like && !like.plural && !like.filter.zone && ((f[key] = like.filter), true));
+  }],
+  // Radagast the Brown: with none of those.
+  [/ that doesn't share a creature type with an? ([^,.]*?creature you control)$/, (f, m, b) => {
+    const like = f.except ? null : parseFilter(m[1]!, b.clone());
+    return Boolean(like && !like.plural && !like.filter.zone && ((f.except = { sharesTypeWithAny: like.filter }), true));
   }],
   // Obelisk of Undoing: "target permanent you both own and control".
   [/ you both own and control$/, (f) => !f.controller && !f.owner && ((f.controller = 'you'), (f.owner = 'you'), true)],
@@ -443,12 +448,16 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   [/ that (?:was|were) put there from (the battlefield|their library|your library|anywhere) this turn$/, (f, m) => !f.putThereThisTurn && ((f.putThereThisTurn = m[1] === 'the battlefield' ? 'battlefield' : m[1] === 'anywhere' ? 'anywhere' : 'library'), true)],
   // Chord of Calling, Green Sun's Zenith: "a creature card with mana value X or less"
   [/ with mana value X or less$/, (f) => compare(f, 'mana value', 'X', 'le')],
+  // Kiora, Sovereign of the Deep.
+  [/ with mana value less than X$/, (f) => !f.manaValue && ((f.manaValue = { op: 'lt', n: 'X' }), true)],
   // Scourge of Fleets: "each creature your opponents control with toughness X or less, where X is …".
   [/ with (power|toughness) X or less$/, (f, m) => compare(f, m[1]!, 'X', 'le')],
   // Expel the Interlopers: "creatures with power greater than or equal to the chosen number" (read as X).
   [/ with (power|toughness|mana value) (?:X or greater|greater than or equal to X)$/, (f, m) => compare(f, m[1]!, 'X', 'ge')],
   // Steel Hellkite: "each nonland permanent with mana value X"
   [/ with mana value X$/, (f) => compare(f, 'mana value', 'X', 'eq')],
+  // Sidisi, Regent of the Mire.
+  [/ with mana value X plus (\d+)$/, (f, m, b) => b.xAllowed && !f.manaValue && ((f.manaValue = { op: 'eq', n: { kind: 'x', plus: Number(m[1]) } }), true)],
   // Ent-Draught Basin: "target creature with power X".
   [/ with (power|toughness) X$/, (f, m) => compare(f, m[1]!, 'X', 'eq')],
   // Urza's Saga: "an artifact card with mana cost {0} or {1}"
@@ -479,6 +488,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // Zenith Flare: "cards with a cycling ability in your graveyard" — typecycling is a cycling ability (CR 702.29e).
   // Vile Manifestation: "each card with cycling in your graveyard" — the same.
   [/ with (?:a cycling ability|cycling)$/, (f) => !f.keywords && ((f.keywords = ['cycling', 'typecycling']), true)],
+  // Coralhelm Chronicler (CR 702.33c: multikicker is one too).
+  [/ with a kicker ability$/, (f) => !f.keywords && ((f.keywords = ['kicker', 'multikicker']), true)],
   [/ without ([a-z ,]+)$/, (f, m, b) => keywordList(f, 'notKeywords', m[1]!, b)],
   // Shalai: "each creature you control that doesn't have hexproof"
   [/ that (?:doesn't|don't) have ([a-z ,]+)$/, (f, m, b) => keywordList(f, 'notKeywords', m[1]!, b)],
@@ -995,7 +1006,7 @@ function parseTargeting(text: string, b: Binder): { you?: true; anyPlayer?: true
 
 function parseAbilityTarget(t: string, b: Binder): TargetSpec | null {
   const m =
-    /^(up to one )?target (activated or triggered ability|activated ability|triggered ability|activated ability, triggered ability, or (.+?) spell|triggered ability or (.+?) spell|instant spell, sorcery spell, or triggered ability|instant spell, sorcery spell, activated ability, or triggered ability|spell, activated ability, or triggered ability|spell or ability)( you control| you don't control| an opponent controls)?(?: from (?:a|an) (.+?) source)?$/i.exec(
+    /^(up to one )?target (activated or triggered ability|activated ability|triggered ability|activated ability, triggered ability, or (.+?) spell|triggered ability or (.+?) spell|instant spell, sorcery spell, or triggered ability|instant spell, sorcery spell, activated ability, or triggered ability|spell, activated ability, or triggered ability|spell or ability)( you control| you don't control| an opponent controls)?(?: from (another|an?) (.+?) source( that's not a commander)?)?$/i.exec(
       t,
     );
   if (!m) return null;
@@ -1009,11 +1020,12 @@ function parseAbilityTarget(t: string, b: Binder): TargetSpec | null {
   } else if (/^instant spell, sorcery spell/.test(m[2]!)) spec.spells = { types: ['Instant', 'Sorcery'] };
   else if (/^spell/.test(m[2]!)) spec.spells = {};
   if (m[5]) spec.player = m[5] === ' you control' ? 'you' : 'opponent';
-  if (m[6]) {
-    const pf = parseFilter(`${m[6]} permanent`, b);
+  if (m[7]) {
+    const pf = parseFilter(`${m[7]} permanent`, b);
     if (!pf || pf.plural) return null;
     const { zone: _z, ...source } = pf.filter;
-    spec.source = source;
+    // The Peregrine Dynamo.
+    spec.source = { ...source, ...(m[6] === 'another' ? { other: true } : {}), ...(m[8] ? { commander: false } : {}) };
   }
   if (m[1]) spec.upTo = true;
   return spec;

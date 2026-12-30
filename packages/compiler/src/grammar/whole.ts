@@ -27,6 +27,8 @@ import { RANKED } from './by-rank.js';
 import { HANDS } from './hands.js';
 import { VALUES } from './values.js';
 import { FURTHER } from './further.js';
+import { LISTED } from './listed.js';
+import { RANDOM } from './random.js';
 import { ONTO } from './onto-board.js';
 import { REPEATS } from './repeats.js';
 import { INSTEAD } from './instead.js';
@@ -745,7 +747,12 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
       b.cards = { ref: 'all', filter: { zone: 'hand', ownedBy: e.who as Ref } };
       b.card = null;
     } else if (e.type === 'search' && ['exile', 'battlefield'].includes(String(e.to))) b.cards = b.card = CREATED;
-    else if (e.type === 'choose_among') b.card = ['exile', 'battlefield'].includes(String((e.then as EffectNode[] | undefined)?.at(-1)?.to)) ? MOVED : CREATED;
+    else if (e.type === 'choose_among') {
+      const to = String((e.then as EffectNode[] | undefined)?.at(-1)?.to);
+      b.card = ['exile', 'battlefield'].includes(to) ? MOVED : CREATED;
+      // "Exile three cards at random from your graveyard. Choose a … card from among them …"
+      if (to === 'exile' && e.random) b.cards = MOVED;
+    }
     else if (e.type === 'choose_object') b.card = CHOSEN;
     else continue;
     return;
@@ -753,7 +760,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
 }
 
 /** The readers by subject, in the order they are tried. */
-const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER];
+const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM];
 const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {

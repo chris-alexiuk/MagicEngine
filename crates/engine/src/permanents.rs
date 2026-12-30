@@ -168,11 +168,15 @@ pub fn sacrifice(g: &mut Game, id: Oid, player: Pid, ev: &mut Events, exploited_
     Ok(true)
 }
 /// CR 701.21a, 101.4.
-pub fn sacrifice_together(g: &mut Game, those: &[(Oid, Pid)], exploited_by: Option<Oid>, ev: &mut Events) -> R {
+/// `cause`: whose spell or ability does it.
+pub fn sacrifice_together(g: &mut Game, those: &[(Oid, Pid)], cause: Pid, exploited_by: Option<Oid>, ev: &mut Events) -> R {
     let moves = those
         .iter()
         .copied()
-        .filter(|(id, p)| g.get(*id).is_some_and(|o| o.zone == k::battlefield && o.controller == *p && !has_rule(g, o, k::cant_be_sacrificed)))
+        .filter(|(id, p)| {
+            g.get(*id).is_some_and(|o| o.zone == k::battlefield && o.controller == *p && !has_rule(g, o, k::cant_be_sacrificed))
+                && !not_made_to(g, cause, *p, k::no_forced_sacrifice)
+        })
         .map(|(id, player)| PlannedMove { before: Some(Box::new(move |_, ev| ev.push(EvSacrificed { object: id, player, exploited_by }))), ..PlannedMove::new(id, k::graveyard) })
         .collect();
     move_together(g, moves, ev)
@@ -587,7 +591,7 @@ fn put_token(g: &mut Game, face: Option<&Node>, copy: Option<CardFace>, controll
     if let Some(player) = opts.encore {
         let turn = g.turn;
         let o = g.om(id);
-        o.attacks_player = Some(AttacksPlayer { player, turn });
+        o.attacks_player = Some(AttacksPlayer { player, turn, ..d() });
         let me = ObjectRef::new(id, o.zcc);
         add_effect(g, ContinuousEffect { source: me, controller, objects: vec![me], keywords: vec![keyword(k::haste)], until: k::eot, ..d() });
     }

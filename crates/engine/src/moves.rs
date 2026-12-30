@@ -556,7 +556,6 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
         spell_copy: was.spell_copy,
         prepare_of: was.prepare_of,
         tribute_paid: was.tribute_paid,
-        attacks_player: was.attacks_player,
         melded_into: was.melded_into,
         // CR 123.5.
         stickers: if hidden_zone(to) { d() } else { was.stickers },

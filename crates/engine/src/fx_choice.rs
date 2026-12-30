@@ -122,7 +122,12 @@ pub fn skip_next(a: &mut Act, e: &Node) -> R<Done> {
         }
         let sk = a.g.pm(p).skip_next.get_or_insert_default();
         if e[k::thisTurn].t() {
-            sk.combat_this_turn = Some(turn);
+            *match e[k::what].a() {
+                k::draw => &mut sk.draw_all_turn,
+                k::main => &mut sk.main_all_turn,
+                k::every_combat => &mut sk.combat_all_turn,
+                _ => &mut sk.combat_this_turn,
+            } = Some(turn);
             continue;
         }
         let which = match e[k::what].a() {
@@ -181,6 +186,11 @@ pub fn choose_one(a: &mut Act, e: &Node) -> R<Done> {
     }
     if only && offered.len() == 1 {
         return Ok(Done::Expand(offered.remove(0).1));
+    }
+    if e[k::random].t() {
+        let i = a.g.random_below(offered.len());
+        a.ev.push(EvChosen { object: a.source.unwrap_or(Oid::new("")), choice: offered[i].0 });
+        return Ok(Done::Expand(offered.remove(i).1));
     }
     let labels: Vec<Atom> = offered.iter().map(|x| x.0).collect();
     let Some(said) = a.said() else {
@@ -324,6 +334,12 @@ pub fn reflexive(a: &mut Act, e: &Node) -> R<Done> {
         info.moved_onto = if r.moved_onto.is_empty() { r.created.clone() } else { r.moved_onto.clone() };
     }
     let mut ability = e[k::abilities].l()[0].node().clone();
+    // Strax: "choose a player at random. When you do, … another target creature that player controls".
+    let chosen = |s: &Node| [k::controlledBy, k::ownedBy].iter().any(|w| s[k::filter][*w].node().tag == k::chosen_opponent);
+    if ability[k::targets].nodes().any(chosen) {
+        let specs: Vec<Node> = ability[k::targets].nodes().map(|s| if chosen(s) { s.with(k::filter, a.filter(&s[k::filter])) } else { s.clone() }).collect();
+        ability = ability.with(k::targets, specs);
+    }
     // CR 603.12: "When you sacrifice one or more creatures this way, … that many …"
     if e.has(k::amount) {
         let n = a.amount(&e[k::amount]);
@@ -348,6 +364,7 @@ pub fn next_spell(a: &mut Act, e: &Node) -> R<Done> {
         reduce: e.has(k::reduce).then(|| a.amount(&e[k::reduce])),
         keyword: e[k::keyword].word(),
         flash: e[k::flash].t(),
+        free: e[k::free].t(),
         per: e[k::reduceBy].opt().cloned(),
         gives: e[k::keywords].to_nodes(),
     };
@@ -710,6 +727,10 @@ pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
     if let Some(r) = a.res().filter(|_| of.is_empty()) {
         r.chosen_opponent = None;
     }
+    // Territorial Hellkite: "If you can't choose an opponent this way, …"
+    if of.is_empty() && e.has(k::else_) {
+        return Ok(Done::Expand(e[k::else_].to_nodes()));
+    }
     if of.is_empty() || !a.resolving {
         return Ok(Done::Yes);
     }
@@ -794,6 +815,10 @@ pub fn become_monarch(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// CR 500.8.
 pub fn extra_combat(a: &mut Act, e: &Node) -> R<Done> {
+    // CR 500.10a: "you get" one only in your own turn.
+    if e[k::phase].is(k::upkeep_alone) && a.g.active != a.controller {
+        return Ok(Done::Yes);
+    }
     let begin = e.has(k::begin).then(|| ExtraPhaseBegin { effects: e[k::begin].to_nodes(), controller: a.controller, source: a.me(), source_name: a.source_name() });
     a.g.extra_phases.push(ExtraPhase { phase: e[k::phase].word(), main: e[k::main].t(), begin });
     Ok(Done::Yes)
@@ -871,13 +896,13 @@ pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
     }
     let mut cost = e[k::cost].a().s().to_string();
     if let Some(x) = x_is {
-        cost = cost.replace("{X}", &format!("{{{x}}}"));
+        cost = if e[k::energyX].t() { "{E}".repeat(x.max(0) as usize) } else { cost.replace("{X}", &format!("{{{x}}}")) };
     }
     let cost = cost.repeat(n as usize);
     // CR 119.4, 107.14.
     let life_x = e[k::lifeX].t();
     let chosen_life = life_x && x_is.is_none();
-    let energy_x = e[k::energyX].t();
+    let energy_x = e[k::energyX].t() && x_is.is_none();
     let mut life = if life_x { x_is.or0() } else { e[k::life].n() * n };
     let effects = e[k::effects].to_nodes();
     let or_else = e[k::else_].to_nodes();
@@ -888,7 +913,9 @@ pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
     let payer = if e.has(k::payer) { a.players(&e[k::payer]).first().copied() } else { Some(a.controller) };
     let Some(payer) = payer else { return Ok(Done::Expand(or_else)) };
     let extra = e[k::with].to_nodes();
-    if !extra.iter().all(|x| feasible(a, x, payer)) {
+    // CR 118.3, 119.4.
+    let short = cost.matches("{E}").count() as i32 > a.g.p(payer).counters.n(k::energy) || (x_is.is_some() && life > a.g.p(payer).life);
+    if short || !extra.iter().all(|x| feasible(a, x, payer)) {
         return Ok(Done::Expand(or_else));
     }
     // CR 107.1c.
@@ -951,6 +978,10 @@ pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
     }
     if life != 0 {
         lose_paid(a, payer, life);
+    }
+    // CR 603.2h.
+    if e[k::doOnce].t() {
+        done_once(a);
     }
     let effects = if has_x || x_is.is_some() { bind_x(&effects, x_is.unwrap_or(x)) } else { effects };
     Ok(Done::Expand(extra.into_iter().chain(effects).collect()))
@@ -1072,7 +1103,11 @@ pub fn unless_does(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Expand(effects));
     }
     let what = describe_effects(&action);
-    let Some(answer) = pays(a) else { return ask_pay(a, payer, Atom::new(&what), f!("{what}, or else: {or}"), None) };
+    let Some(answer) = pays(a) else {
+        // "For each creature, …": which of them this is about.
+        let about = a.cx().affected.map_or(String::new(), |id| format!("{}: ", name_of(a.g, id)));
+        return ask_pay(a, payer, Atom::new(&what), f!("{about}{what}, or else: {or}"), None);
+    };
     Ok(Done::Expand(if answer.pay { action } else { effects }))
 }
 pub fn repeat_may(a: &mut Act, e: &Node) -> R<Done> {
@@ -1145,6 +1180,9 @@ pub fn may_do(a: &mut Act, e: &Node) -> R<Done> {
         Some(true) => {
             if e[k::repeat].t() {
                 first.push(e.clone());
+            }
+            if e[k::doOnce].t() {
+                done_once(a);
             }
             Ok(Done::Expand(first))
         }

@@ -102,6 +102,8 @@ export interface PlayerState {
   /** CR 702.139a: the companion (a card key) this player may still put into their hand, for {3}. */
   companion?: string;
   landsPlayedThisTurn: number;
+  /** How many combat phases of theirs have begun. */
+  combats?: number;
   /** "You may play an additional land this turn." (CR 305.2) */
   extraLands?: { turn: number; n: number };
   /** Set when the player attempted to draw from an empty library since the last SBA check. */
@@ -314,8 +316,10 @@ export interface GameObject {
   unsized?: true;
   /** The power and toughness its controller gave it by hand, where its own text would set them (applied as that would be, layer 7a). */
   handPT?: { power: number; toughness: number };
-  /** Encore: "attacks that opponent this turn if able" (CR 702.141a). */
-  attacksPlayer?: { player: PlayerId; turn: number };
+  /** Encore: "attacks that opponent this turn if able" (CR 702.141a). `combat`: Ruhan, "this combat". */
+  attacksPlayer?: { player: PlayerId; turn: number; combat?: true };
+  /** Whom it was last sent at, and in which of its controller's combats. */
+  attackedIn?: { player: PlayerId; combat: number };
   /** Activations this turn of abilities with a per-turn limit, by what `usesOf` counts them under. */
   activations?: Record<number, { turn: number; n: number }>;
   /** CR 722.3c: the copy of a prepare spell in exile, castable while this permanent stays prepared. */
@@ -1323,7 +1327,7 @@ export interface GameState {
   /** CR 500.8: additional combat phases to come after the current phase (each maybe followed by a main phase). */
   extraPhases?: { main: boolean; begin?: { effects: EffectNode[]; controller: PlayerId; source: ObjectRef; sourceName: string } }[];
   /** The phases being added now: whether a main phase follows this combat, and the step the turn goes back to. */
-  inExtra?: { main: boolean; then: Step; mainNow?: true };
+  inExtra?: { main: boolean; then: Step; mainNow?: true; /** CR 500.10: only the one step of that phase. */ alone?: true };
   /** The previous turn's log ("if you lost life last turn"). */
   lastTurnLog?: TurnLog;
   /** What happened this turn and the turn before: each event a question can be about, with what it was about (history.ts). */

@@ -340,7 +340,9 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
     let a = About { source: s, combat, unpreventable };
     let least = |a: &Damage, b: &Damage| -> Ordering { b.amount.cmp(&a.amount).then(b.spent.cmp(&a.spent)) };
     let damage = replaced(g, Damage { to, amount, spent: 0, also: vec![] }, &|h| damage_rules(g, a, h), Choice::Prefer(&least), &mut vec![])?;
-    let infect = has_keyword(g, s, k::infect);
+    // Phyrexian Unlife.
+    let hurt = if let DamageRecipient::Player { player } = damage.to { player_rule(g, player, k::damage_infects) > 0 } else { false };
+    let infect = hurt || has_keyword(g, s, k::infect);
     // Everlasting Torment.
     let wither = infect || has_keyword(g, s, k::wither) || (in_game(g, a!("rule:damage_withers")) && player_rule(g, g.active, k::damage_withers) > 0);
     let deathtouch = has_keyword(g, s, k::deathtouch);

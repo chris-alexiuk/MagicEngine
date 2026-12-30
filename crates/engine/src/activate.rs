@@ -161,7 +161,7 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
             bail!("Loyalty abilities can’t be activated now.");
         }
         // CR 606.6.
-        if o.counters.n(k::loyalty) + cost[k::loyalty].n() + cost[k::loyaltyX].n() * c.x < 0 {
+        if o.counters.n(k::loyalty) + loyalty_cost(g, player, &cost, c.x) < 0 {
             bail!("{name} doesn’t have enough loyalty.");
         }
     }
@@ -322,7 +322,19 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
 }
 pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &ActivationChoices, ev: &mut Events) -> R {
     let way = activation_way(g, player, id, index, c)?;
-    let ActivationChosen { program, targets, division } = activation_targets(g, player, &way, c)?;
+    let ActivationChosen { program, mut targets, division } = activation_targets(g, player, &way, c)?;
+    // Goblin Test Pilot: "any target chosen at random".
+    if program.specs.iter().any(|s| s[k::random].t()) {
+        let candidates = {
+            let aim = Aim::new(g, player, Some(g.o(id))).ability().at_x(c.x);
+            program.specs.iter().map(|s| target_candidates(&aim, s)).collect()
+        };
+        let picks = random_targets(g, &program.specs, candidates);
+        let aim = Aim::new(g, player, Some(g.o(id))).ability().at_x(c.x);
+        for (i, l) in picks.into_iter().enumerate().filter_map(|(i, l)| Some((i, l?))) {
+            targets[i] = choose_targets(&aim, &program.specs[i..=i], Some(&vec![l]))?.remove(0);
+        }
+    }
     let costed = activation_cost(g, player, &way, &targets, c)?;
     let ActivationWay { ability, name, cost, key, .. } = &way;
     let source = ObjectRef::new(id, g.o(id).zcc);
@@ -354,7 +366,8 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     }
     if cost.has(k::loyalty) {
         // CR 606.4, 614.1a.
-        pay_loyalty(g, player, id, cost[k::loyalty].n() + cost[k::loyaltyX].n() * c.x, ev);
+        let n = loyalty_cost(g, player, cost, c.x);
+        pay_loyalty(g, player, id, n, ev);
     }
     if ability[k::oncePerTurn].t() || ability[k::maxPerTurn].t() || ability[k::boast].t() {
         let turn = g.turn;
@@ -416,6 +429,10 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     Ok(())
 }
 /// CR 606.4.
+/// CR 606.4, 606.5: with what is to be paid besides.
+pub fn loyalty_cost(g: &Game, player: Pid, cost: &Node, x: i32) -> i32 {
+    cost[k::loyalty].n() + cost[k::loyaltyX].n() * x + player_rule(g, player, k::loyalty_cost_up)
+}
 pub fn pay_loyalty(g: &mut Game, player: Pid, id: Oid, paid: i32, ev: &mut Events) {
     let delta = if paid > 0 { replace_quantity(g, k::counters, paid, &Subject { cost: true, ..Subject::counters(player, id, k::loyalty) }) } else { paid };
     g.om(id).counters.add(k::loyalty, delta);

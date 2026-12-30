@@ -315,6 +315,8 @@ function hasFreeX(v: unknown): boolean {
   if (!v || typeof v !== 'object') return false;
   if (Array.isArray(v)) return v.some(hasFreeX);
   if ((v as { kind?: unknown }).kind === 'x') return true;
+  // Yusri, Fortune's Flame: "choose a number between 1 and 5 …" — X is the number chosen.
+  if ((v as { type?: unknown }).type === 'choose_number') return hasFreeX((v as { max?: unknown }).max);
   // "You may pay {X}. If you do, draw X cards." — that X is the one paid.
   if ((v as { type?: unknown }).type === 'may_pay' && (String((v as { cost?: unknown }).cost).includes('{X}') || 'xIs' in v || 'lifeX' in v || 'energyX' in v)) return false;
   return Object.entries(v).some(([k, x]) => k !== 'token' && k !== 'abilities' && k !== 'grant' && hasFreeX(x));
@@ -342,7 +344,8 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
   const processed = /^[Pp]ut (a card|two cards) (?:an opponent owns|your opponents own) from exile into (?:that player's graveyard|their owners' graveyards)$/.exec(item);
   if (processed) return { type: 'process', amount: processed[1] === 'a card' ? 1 : 2 };
   // Chatterfang: "Sacrifice X Squirrels" — as many as the X announced.
-  const sacX = /^[Ss]acrifice X (.+)$/.exec(item);
+  // (Radiant Lotus: "one or more artifacts": and no fewer than one, which the ability says: `xMin`.)
+  const sacX = /^[Ss]acrifice (?:X|one or more) (.+)$/.exec(item);
   if (sacX && b) {
     const pf = parseFilter(sacX[1]!, b);
     if (!pf || !pf.plural || pf.filter.zone) return null;
@@ -377,7 +380,8 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
   const evidence = /^[Cc]ollect evidence (\d+)$/.exec(item);
   if (evidence) return { type: 'collect_evidence', amount: Number(evidence[1]) };
   // "As an additional cost to cast this spell, discard X cards." / "pay X life" — X as the spell is cast.
-  if (/^[Dd]iscard X cards$/.test(item)) return { type: 'discard', amount: 'X' };
+  const discardX = /^[Dd]iscard X cards( at random)?$/.exec(item);
+  if (discardX) return { type: 'discard', amount: 'X', ...(discardX[1] ? { random: true } : {}) };
   if (/^[Pp]ay X life$/.test(item)) return { type: 'pay_life', amount: 'X' };
   const discardSome = /^[Dd]iscard (a|an|one|two|three) (.+? cards?)$/.exec(item);
   if (discardSome && b) {
@@ -457,17 +461,17 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
   // O'aka: "Remove a counter from a nonland permanent you control"; Hopeful Initiate: "Remove two +1/+1 counters from among
   // creatures you control"; Tekuthal: "Remove three counters from among other artifacts, creatures, and planeswalkers you
   // control" (CR 118.3: any counters, of any kind unless one is named).
-  const removeFrom = /^[Rr]emove (a|an|one|two|three|four|five|six) (?:(\S+) )?counters? from (a|an|among) (.+? you control)$/.exec(item);
+  const removeFrom = /^[Rr]emove (a|an|one|two|three|four|five|six|X) (?:(\S+) )?counters? from (a|an|among) (.+? you control)$/.exec(item);
   if (removeFrom && b && !/^(?:counters?)$/.test(removeFrom[2] ?? '')) {
     const amount = parseAmount(removeFrom[1]!.replace(/^an$/, 'a'));
     const among = removeFrom[3] === 'among';
     const other = /^other /.test(removeFrom[4]!);
     const pf = parseFilter(removeFrom[4]!.replace(/^other /, '').replace(/, and /g, ', or ').replace(/ and (?=\w+ you control$)/, ' or '), b);
-    if (typeof amount !== 'number' || !pf || pf.plural !== among || pf.filter.zone || pf.filter.controller !== 'you') return null;
+    if ((typeof amount !== 'number' && (amount !== 'X' || !among)) || !pf || pf.plural !== among || pf.filter.zone || pf.filter.controller !== 'you') return null;
     if (other) pf.filter.other = true;
-    if (!among && amount > 1) return null;
+    if (!among && amount !== 1) return null;
     const counter = removeFrom[2]?.replace(/−/g, '-');
-    return { type: 'remove_counters', amount, filter: pf.filter, ...(counter ? { counter } : {}) };
+    return { type: 'remove_counters', amount, filter: pf.filter, ...(counter ? { counter } : {}), ...(amount === 'X' ? { xAnnounced: true } : {}) };
   }
   // Glen Elendra Guardian: "Remove a counter from this creature" — any kind, the player's choice (CR 118.3).
   const removeAny = /^[Rr]emove (a|an|one|two|three) counters? from ~$/.exec(item);
@@ -490,6 +494,8 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
     if (!pf || pf.plural || pf.filter.zone) return null;
     return { type: 'exile_cards', amount: 1, from: 'battlefield', filter: { ...pf.filter, ...(exileOwn[1] === 'another' ? { other: true } : {}) } };
   }
+  // Summons of Saruman's flashback: as many as the X announced (CR 107.3a).
+  if (/^[Ee]xile X cards from your graveyard$/.test(item)) return { type: 'exile_cards', amount: 'X', other: true };
   // "Exile a creature card from your graveyard", "Exile two cards from your graveyard" (CR 118.3).
   const exile = /^[Ee]xile (a|an|one|two|three|four|five|six|seven|eight|nine|ten) (.+?) from your graveyard$/.exec(item);
   if (exile && b) {
@@ -520,7 +526,9 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
   // Items start with a capital or a symbol; a comma before a lowercase word is a list inside one ("Remove a counter from an
   // artifact, creature, land, or planeswalker you control").
   // Glass-Cast Heart; Trenzalore Clocktower: two things in one item.
-  text = text.replace(/^(.*\b[Ss]acrifice ~) and (\w+ [A-Z]\w+ tokens)$/, '$1, Sacrifice $2').replace(/^(.*\b[Rr]emove \w+ \S+ counters? from ~) and exile it$/, '$1, Exile ~');
+  text = text.replace(/^(.*\b[Ss]acrifice ~) and (\w+ [A-Z]\w+ tokens)$/, '$1, Sacrifice $2').replace(/^(.*\b[Rr]emove \w+ \S+ counters? from ~) and (exile|sacrifice) it$/, (_all, first: string, verb: string) => `${first}, ${verb === 'exile' ? 'Exile' : 'Sacrifice'} ~`);
+  // Sidisi, Regent of the Mire.
+  text = text.replace(/\b([Ss])acrifice an? (\w+) you control with mana value X other than ~$/, '$1acrifice another $2 with mana value X');
   for (const item of text.split(/,\s*(?=[^\sa-z])/)) {
     // CR 701.67a: "Waterbend {3}" — mana, each generic of which may be paid by tapping an artifact or creature.
     const waterbend = /^[Ww]aterbend ((?:\{\d+\})+)$/.exec(item);
@@ -563,7 +571,7 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
     // Lion's Eye Diamond: "Discard your hand" (CR 701.9b).
     else if (/^[Dd]iscard your hand$/.test(item)) (cost.other ??= []).push({ type: 'discard_hand' });
     // "Remove a +1/+1 counter from ~", "Remove three spore counters from ~" (CR 118.3).
-    else if (/^[Rr]emove (a|an|one|two|three|four|five|six|seven|eight|nine|ten|twelve|\d+) (\S+) counters? from ~$/.test(item)) {
+    else if (/^[Rr]emove (a|an|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifty|\d+) (\S+) counters? from ~$/.test(item)) {
       const m = /^[Rr]emove (\S+) (\S+) counters? from ~$/.exec(item)!;
       const amount = parseAmount(m[1]!);
       if (typeof amount !== 'number') return null;
@@ -744,6 +752,7 @@ export const activatedRule: GrammarRule = {
     // Relic Amulet: "Remove all charge counters from this artifact: It deals that much damage to target creature." — as many as
     // the cost removed.
     if (cost.other?.some((c) => c.type === 'remove_counters_self' && c.amount === 'all')) effectText = effectText.replace(/\bdeals that much damage to ([^.]+)\./, 'deals damage to $1 equal to the number of counters removed this way.');
+    if (/\b[Ss]acrifice one or more /.test(line.slice(0, colon))) node.xMin = 1;
     // Lair of the Hydra: "X can't be 0." — announced as 1 or more (CR 107.3, 601.2b).
     if (/ X can't be 0\.$/.test(effectText) && (/\{X\}/.test(cost.mana ?? '') || cost.other?.some((c) => c.amount === 'X'))) {
       effectText = effectText.replace(/ X can't be 0\.$/, '');
@@ -2740,8 +2749,8 @@ export const triggeredRule: GrammarRule = {
         // A triggered ability doesn't work from the hand ("put ~ from your hand onto the battlefield" is unread).
         if (b.selfZone === 'hand' || b.selfZone === 'command') return null;
         if (program && doOnce) {
-          const offers = (program.effects ?? []).filter((e) => e.type === 'may' || e.type === 'cast_among_free');
-          if (offers.length !== 1 || (offers[0]!.type === 'may' && program.effects?.length !== 1)) return null;
+          const offers = (program.effects ?? []).filter((e) => ['may', 'cast_among_free', 'may_pay', 'may_do'].includes(e.type));
+          if (offers.length !== 1 || (offers[0]!.type !== 'cast_among_free' && program.effects?.length !== 1)) return null;
           offers[0]!.doOnce = true;
         }
         if (eminence && b.selfZone) return null;
@@ -2750,6 +2759,9 @@ export const triggeredRule: GrammarRule = {
       if (r) {
         // CR 701.37c: Death Kiss: "When ~ becomes monstrous, goad up to X target creatures …" — X is known as it triggers.
         if (r.trig.trigger.type === 'becomes_monstrous') for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'event' }));
+        // The Rollercrusher Ride, Lost in the Maze: the X it was cast with (CR 107.3m).
+        if (r.trig.trigger.type === 'enters' && (r.trig.trigger as { subject?: Ref }).subject?.ref === 'self' && /\{X\}/.test(env.manaCost ?? ''))
+          for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'x' }));
         // A triggered ability has no X announced for "X target …" (CR 601.2b).
         if (hasCountX(r.program)) return null;
         if (unfindable(r.program)) return null;

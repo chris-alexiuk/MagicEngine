@@ -37,6 +37,6 @@ export const DID = [
   // (CR 702.134c, 702.72, 702.24, 702.30, 701.8, 714.2d, 603.2: what an entering or attacking creature had trigger, and whether that was its own.)
   'mentored', 'championed', 'paid_upkeep', 'destroyed', 'final_chapter', 'final_chapter_resolved', 'entering_triggered', 'own_entering_triggered', 'own_attack_triggered',
   // A player (CR 702.174, 700.2, 119.4, 701.24, 104.3).
-  'gave_gift', 'foretold', 'faced_dilemma', 'paid_life', 'shuffled', 'lost_game', 'targeted', 'discovered',
+  'gave_gift', 'foretold', 'faced_dilemma', 'paid_life', 'shuffled', 'lost_game', 'targeted', 'discovered', 'solved',
 ] as const;
 export type Did = (typeof DID)[number];

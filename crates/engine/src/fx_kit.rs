@@ -34,6 +34,24 @@ pub fn each_assignable(fits: &dyn Fn(Oid, usize) -> bool, kinds: usize, ids: &[O
         ok
     })
 }
+/// How many of them can be taken together, each as one kind.
+pub fn most_assignable(fits: &dyn Fn(Oid, usize) -> bool, kinds: usize, ids: &[Oid]) -> i32 {
+    fn place(fits: &dyn Fn(Oid, usize) -> bool, ids: &[Oid], at: usize, held: &mut [Option<usize>], seen: &mut [bool]) -> bool {
+        (0..held.len()).any(|k| {
+            if seen[k] || !fits(ids[at], k) {
+                return false;
+            }
+            seen[k] = true;
+            if held[k].is_none_or(|other| place(fits, ids, other, held, seen)) {
+                held[k] = Some(at);
+                return true;
+            }
+            false
+        })
+    }
+    let mut held = vec![None; kinds];
+    (0..ids.len()).filter(|i| place(fits, ids, *i, &mut held, &mut vec![false; kinds])).count() as i32
+}
 
 impl Act<'_> {
     /// The objects chosen, if that is what was answered.
@@ -234,6 +252,8 @@ pub fn describe_effects(list: &[Node]) -> String {
     let permanents = ("permanent", "permanents");
     let one = |e: &Node| match e.tag {
         k::lose_life if e[k::paid].t() && e[k::amount].is_num() => format!("pay {} life", e[k::amount].n()),
+        k::lose_life if e[k::paid].t() => "pay that much life".into(),
+        k::choose_among if e[k::mark].t() => "give it up".into(),
         k::sacrifice_choice => format!("sacrifice {}", some(e, &e[k::amount], permanents)),
         k::tap_choice => format!("tap {}", some(e, &e[k::amount], permanents)),
         k::discard if !e[k::all].t() => format!("discard {}", some(&node! { type_: k::discard }, &e[k::amount], ("card", "cards"))),
@@ -280,6 +300,8 @@ pub fn feasible(a: &mut Act, e: &Node, chooser: Pid) -> bool {
         ok
     };
     match e.tag {
+        k::sacrifice_choice | k::sacrifice if not_made_to(a.g, doing, chooser, k::no_forced_sacrifice) => false,
+        k::discard if not_made_to(a.g, doing, chooser, k::no_forced_discard) => false,
         // CR 603.12.
         k::if_ => {
             let branch = if a.holds(e[k::cond].node()) { &e[k::effects] } else { &e[k::else_] };

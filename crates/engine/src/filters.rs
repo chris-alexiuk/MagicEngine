@@ -361,6 +361,8 @@ impl Ask<'_> {
             k::notColors => !any(&c.colors),
             k::colorless => !v.t() || c.colors.is_empty(),
             k::multicolored => !v.t() || c.colors.len() >= 2,
+            // Niv-Mizzet Reborn: "a card that's exactly those colors".
+            k::exactColors => v.none() || (c.colors.len() == v.l().len() && v.atoms().all(|x| c.colors.has(x))),
             k::allColors => v.atoms().all(|w| c.colors.contains(&w)),
             k::monocolored => !v.t() || c.colors.len() == 1,
             k::sameManaValueAs => !v.is(k::self_) || source(&|s| self.mv() == mana_value_of(g, s)),
@@ -554,6 +556,8 @@ impl Ask<'_> {
             k::faceDown => v.none() || then.map_or(o.face_down, |t| t.face_down).is_some() == v.t(),
             // CR 107.3.
             k::xInCost => v.none() || face_of(g, o).mana_cost.s().contains("{X}") == v.t(),
+            // Bane's Contingency: "if that spell targets a commander you control".
+            k::targeting => v.none() || g.stack.iter().find(|s| s.object == Some(o.id)).is_some_and(|e| targets_such(g, e, v.node(), cx.controller)),
             k::manaAbility => v.none() || self.has_mana_ability() == v.t(),
             // Yenna: "that doesn't have the same name as another permanent you control".
             k::uniqueName => {
@@ -643,7 +647,7 @@ impl Ask<'_> {
             k::sameNameAs => {
                 v.none()
                     || f.has(k::sameName)
-                    || v.node().tag == k::exiled_with && src.is_some_and(|s| ref_objects(&Cx::of(g, s), v.node()).iter().any(|x| name_of(g, x) == name_of(g, o)))
+                    || matches!(v.node().tag, k::exiled_with | k::self_) && src.is_some_and(|s| ref_objects(&Cx::of(g, s), v.node()).iter().any(|x| name_of(g, x) == name_of(g, o)))
             }
             k::radianceOf => {
                 let r = &f[k::radiance];
@@ -698,13 +702,13 @@ impl Ask<'_> {
         if f[k::attackingYou].t() && at != Some(you) {
             return false;
         }
-        if f[k::attackingYouOrYours].t() {
-            let yes = match at {
-                Some(AttackTarget::Player { player }) => player == cx.controller,
-                Some(AttackTarget::Planeswalker { object }) => g.get(object).is_some_and(|p| p.controller == cx.controller && chars(g, p).types.has(k::Planeswalker)),
-                Some(AttackTarget::Battle { .. }) | None => false,
+        if f.has(k::attackingYouOrYours) {
+            let whose = match at {
+                Some(AttackTarget::Player { player }) => Some(player),
+                Some(AttackTarget::Planeswalker { object }) => g.get(object).filter(|p| chars(g, p).types.has(k::Planeswalker)).map(|p| p.controller),
+                Some(AttackTarget::Battle { .. }) | None => None,
             };
-            if !yes {
+            if whose.is_none_or(|p| (p == cx.controller) != f[k::attackingYouOrYours].t()) {
                 return false;
             }
         }

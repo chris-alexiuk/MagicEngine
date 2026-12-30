@@ -267,8 +267,9 @@ impl<'a> Lister<'a> {
         let g = self.g;
         // Most of what a player holds can't be paid for most of the time.
         if let Some(purse) = self.purse.filter(|_| how.alt.is_none() && matches!(o.zone, k::hand | k::command)) {
-            let least = g.card(o.card).and_then(|c| c.faces.get(how.face)).and_then(|f| least_mana(f));
-            if least.is_some_and(|n| n + if o.zone == k::command { 2 * g.commander_casts.n(o.id) } else { 0 } > purse) {
+            let face = g.card(o.card).and_then(|c| c.faces.get(how.face));
+            let least = face.and_then(|f| least_mana(f));
+            if least.is_some_and(|n| n + if o.zone == k::command { face.map_or(0, |f| commander_tax(g, o.id, f).0) } else { 0 } > purse) {
                 return;
             }
         }
@@ -557,7 +558,7 @@ impl<'a> Lister<'a> {
         let done = |x: i32, shown: Option<i32>, most: Option<i32>| self.complete_activation(o, ab, index, x).map(|a| Action::Activate(ActActivate { x: shown, x_max: most, ..a }));
         // CR 606.6.
         let found: Vec<Action> = if cost[k::loyaltyX].t() {
-            let most = if cost[k::loyaltyX].n() < 0 { o.counters.n(k::loyalty) } else { 1 };
+            let most = if cost[k::loyaltyX].n() < 0 { o.counters.n(k::loyalty) + player_rule(g, player, k::loyalty_cost_up) } else { 1 };
             uniq([1, most]).into_iter().filter(|x| *x >= 1).filter_map(|x| done(x, Some(x), None)).collect()
         } else if let Some(values) = x_of_cards(g, player, o, &cost[k::other].to_nodes()) {
             values.into_iter().filter_map(|x| done(x, Some(x), None)).collect()

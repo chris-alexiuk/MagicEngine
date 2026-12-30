@@ -11,7 +11,7 @@ const CARDS = [
   card("Dack's Duplicate", 'Creature — Shapeshifter', 'You may have this creature enter as a copy of any creature on the battlefield, except it has haste and dethrone. (Whenever it attacks the player with the most life or tied for most life, put a +1/+1 counter on it.)', { mana_cost: '{2}{U}{R}', cmc: 4, power: '0', toughness: '0' }),
   card('Imposter Mech', 'Artifact — Vehicle', "You may have this Vehicle enter as a copy of a creature an opponent controls, except it's a Vehicle artifact with crew 3 and it loses all other card types.\nCrew 3", { mana_cost: '{1}{U}', power: '3', toughness: '1' }),
   card('Auton Soldier', 'Artifact Creature — Shapeshifter', "You may have this creature enter as a copy of any creature on the battlefield, except it isn't legendary, is an artifact in addition to its other types, and has myriad.", { mana_cost: '{3}{U}', cmc: 4, power: '0', toughness: '0' }),
-  card('Evil Twin', 'Creature — Shapeshifter', 'You may have this creature enter as a copy of any creature on the battlefield, except it has "{U}{B}, {T}: Destroy target creature with the same name as this creature."', { mana_cost: '{2}{U}{B}', cmc: 4, power: '0', toughness: '0' }),
+  card('Juggling Twin', 'Creature — Shapeshifter', 'You may have this creature enter as a copy of any creature on the battlefield, except it has "{U}{B}, {T}: Juggle target creature with the same name as this creature."', { mana_cost: '{2}{U}{B}', cmc: 4, power: '0', toughness: '0' }),
   card('Juggling Wall', 'Creature — Shapeshifter Wall', "You may have this creature enter as a copy of any creature on the battlefield, except it's a Wall in addition to its other types and has defender. When you do, juggle the copied creature.", { mana_cost: '{2}{U}{U}', cmc: 4, power: '0', toughness: '0' }),
   card('Vizier of Many Faces', 'Creature — Human Cleric', "You may have this creature enter as a copy of any creature on the battlefield, except if this creature was embalmed, the token has no mana cost, it's white, and it's a Zombie in addition to its other types.\nEmbalm {3}{U}{U} ({3}{U}{U}, Exile this card from your graveyard: Create a token that's a copy of it. Activate only as a sorcery.)", { mana_cost: '{2}{U}{U}', cmc: 4, power: '0', toughness: '0' }),
   card('Bear', 'Creature — Bear', '', { mana_cost: '{1}{G}', power: '2', toughness: '2' }),
@@ -125,19 +125,19 @@ describe('other keywords a copy is given work as printed', () => {
 // A clone whose exception the compiler can't read whole still enters as a copy — a 0/0 that didn't would die as it
 // arrived, with nothing a player could do about it — and what wasn't read is on the copy as lines resolved by hand.
 describe('a clone with an exception the engine can’t run', () => {
-  it('Evil Twin: enters as the copy; its quoted ability is a line of the copy that is activated by hand', () => {
+  it('Juggling Twin: enters as the copy; its quoted ability is a line of the copy that is activated by hand', () => {
     let g = toStep(start({ extra: CARDS }), 'main1', 'alice');
     const bear = give(g, 'bob', 'Bear', 'battlefield');
-    const id = give(g, 'alice', 'Evil Twin', 'hand');
+    const id = give(g, 'alice', 'Juggling Twin', 'hand');
     g.players.alice!.pool = { W: 0, U: 3, B: 1, R: 0, G: 0, C: 0 };
     g = settle(act(g, { type: 'cast', player: 'alice', object: id }));
     // The choice says what is left to the player.
     expect(g.pending).toMatchObject({ kind: 'as_enters', choice: 'copy', candidates: [bear] });
-    expect((g.pending as { text: string }).text).toContain('yours to do by hand: {U}{B}, {T}: Destroy target creature with the same name as this creature.');
+    expect((g.pending as { text: string }).text).toContain('yours to do by hand: {U}{B}, {T}: Juggle target creature with the same name as this creature.');
     g = settle(act(g, { type: 'choose', player: 'alice', answer: { kind: 'as_enters', copy: bear } }));
     const twin = g.objects[id]!;
     expect([nameOf(g, twin), twin.zone, chars(g, twin).power]).toEqual(['Bear', 'battlefield', 2]);
-    const line = '{U}{B}, {T}: Destroy target creature with the same name as this creature.';
+    const line = '{U}{B}, {T}: Juggle target creature with the same name as this creature.';
     expect(faceOf(g, twin).unparsed).toEqual([line]);
     expect(faceOf(g, twin).oracle.split('\n')).toContain(line);
     // A turn later (no haste), with the mana for it: the line is offered, paid for, and put on the stack to resolve by hand.
@@ -175,7 +175,7 @@ describe('a clone with an exception the engine can’t run', () => {
   it('declining to copy is still a 0/0 that dies', () => {
     let g = toStep(start({ extra: CARDS }), 'main1', 'alice');
     give(g, 'bob', 'Bear', 'battlefield');
-    const r = enterAs(g, 'Evil Twin', null);
+    const r = enterAs(g, 'Juggling Twin', null);
     expect(r.g.objects[r.id]!.zone).toBe('graveyard');
   });
 });

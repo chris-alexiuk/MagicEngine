@@ -1972,6 +1972,18 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
         push_ability(g, &t, CompiledProgram { effects: ability[k::effects].to_nodes(), ..d() }, targets.clone(), x, None, None, ev);
         return Ok(());
     }
+    // "Target opponent chosen at random" (CR 603.3d): nobody is asked.
+    let random = if answer.is_none() && ability[k::targets].nodes().any(|s| s[k::random].t()) {
+        let specs = ability[k::targets].to_nodes();
+        let candidates = {
+            let source = ability_source(g, t.source.id);
+            let aim = Aim { trigger: Some(&t.info), x: Some(enters_x(g, &ability, source, &t.info)), ..Aim::new(g, t.controller, source).ability() };
+            specs.iter().map(|s| target_candidates(&aim, s)).collect()
+        };
+        random_targets(g, &specs, candidates)
+    } else {
+        vec![]
+    };
     let source = ability_source(g, t.source.id);
     // CR 107.3m: "target artifact with mana value X or less".
     let x = enters_x(g, &ability, source, &t.info);
@@ -1985,7 +1997,8 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
             // CR 700.2b.
             let used = used_modes(g, Some(t.source), &ability);
             let options: Vec<&Node> = modes.map_or(vec![], |m| m[k::options].nodes().collect());
-            let candidates: Vec<Vec<Target>> = specs.iter().map(|s| target_candidates(&aim, s)).collect();
+            let taken = |i: usize| random.get(i).cloned().flatten();
+            let candidates: Vec<Vec<Target>> = specs.iter().enumerate().map(|(i, s)| taken(i).unwrap_or_else(|| target_candidates(&aim, s))).collect();
             // CR 603.3d, 601.2c.
             let short = modes.is_none() && specs.iter().zip(&candidates).any(|(s, c)| available(&aim, s, c) < targets_required(&aim, s, c));
             let cap = if modes.is_some() { None } else { divided_cap(&ability[k::effects].to_nodes(), 0, &|v| amount_of(&cx, v)) };
