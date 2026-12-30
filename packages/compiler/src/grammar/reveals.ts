@@ -11,8 +11,8 @@ import { cap, cards, CREATED, effectsOf, MOVED, move, type Reader } from './whol
  */
 
 /** All that were revealed, still there; and those that aren't what was looked for. */
-const REVEALED: Ref = { ref: 'looked_at' };
-const OTHERS: Ref = { ref: 'among', of: REVEALED, filter: { otherThan: { ref: 'created' } } } as unknown as Ref;
+export const REVEALED: Ref = { ref: 'looked_at' };
+export const OTHERS: Ref = { ref: 'among', of: REVEALED, filter: { otherThan: { ref: 'created' } } } as unknown as Ref;
 const looking = (b: Binder): boolean => b.cards?.ref === 'looked_at' && b.card?.ref === 'created';
 
 /** Where they go: "onto the battlefield tapped and attacking", "into their hand", "on the bottom of your library in a random order". */

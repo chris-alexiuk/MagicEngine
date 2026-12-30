@@ -424,6 +424,7 @@ Kaervek the Merciless [they discard] none: damage
 Kaervek the Merciless [they draw] none: damage
 Kaervek the Merciless [they gain life] none: damage
 Kaervek the Merciless [they lose life] none: damage
+Kaito, Bane of Nightmares [ability 1] none: draw
 Karn, Gilded Guardian [cast] none: draw
 Kazarov, Sengir Pureblood [it blocks] +1/+1: says 1, was 0
 Keeper of Secrets [a spell from my graveyard] none: damage

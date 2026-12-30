@@ -297,6 +297,40 @@ const ASKED: Reader[] = [
   [/^they weren't played$/, () => not(node('just', { what: 'land', of: { ref: 'created' } }))],
   // Norn's Decree.
   [/^one or more players being attacked are poisoned$/, () => amount({ kind: 'players', who: 'each', attackedNow: true, poisonAtLeast: 1 } as AmountExpr, 'ge', 1)],
+  // Glissa Sunseeker: "its mana value is equal to the amount of unspent mana you have".
+  [
+    /^its mana value is (less than|equal to|greater than) (?!or equal to)(.+)$/,
+    (m, b) => {
+      const n = b.it && parseCount(m[2]!, b);
+      return n ? amount({ kind: 'stat', stat: 'mana_value', of: b.it! } as AmountExpr, ({ 'less than': 'lt', 'equal to': 'eq', 'greater than': 'gt' } as Record<string, string>)[m[1]!]! as 'lt', n) : null;
+    },
+  ],
+  // Eshki, Temur's Roar.
+  [
+    /^that spell's (power|toughness) is (\d+) or (greater|less)$/,
+    (m, b) => {
+      const of = thing('that spell', b);
+      return of && amount({ kind: 'stat', stat: m[1] as 'power', of }, m[3] === 'less' ? 'le' : 'ge', Number(m[2]));
+    },
+  ],
+  // Shelinda, Yevon Acolyte.
+  [
+    /^(?:its|that creature's) (power|toughness) is (less|greater) than ~'s (power|toughness)$/,
+    (m, b) =>
+      b.it && b.it.ref !== 'self'
+        ? amount({ kind: 'stat', stat: m[1] as 'power', of: b.it }, m[2] === 'less' ? 'lt' : 'gt', { kind: 'stat', stat: m[3] as 'power', of: { ref: 'self' } })
+        : null,
+  ],
+  // Captain America, Living Legend.
+  [
+    /^it's the first time (that creature|~) has become tapped this turn$/,
+    (m, b) => {
+      const on = thing(m[1]!, b);
+      return on && amount({ kind: 'happened', what: 'tapped', on } as AmountExpr, 'eq', 1);
+    },
+  ],
+  // Sab-Sunen, Luxa Embodied.
+  [/^(?:it|~) has an (even|odd) number of counters on it$/, (m, b) => (!b.it || b.it.ref === 'self' ? node('amount', { amount: { kind: 'counters', of: { ref: 'self' } }, op: m[1], n: 0 }) : null)],
   // Desecrate Reality.
   [
     /^at least (\w+) colorless mana was spent to cast (?:this spell|~)$/,

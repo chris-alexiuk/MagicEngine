@@ -107,6 +107,10 @@ fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
         _ => None,
     };
     let look = if t[k::what].is(k::destroyed) { Look { last_controller: said(c.event).map(|x| x.player), any_zone: true, look_back: true } } else { ANYWHERE };
+    let object_of = |x: &EvDid| match x.zcc.filter(|_| x.what == k::final_chapter_resolved) {
+        Some(zcc) => as_it_last_was(g, ObjectRef::new(x.object?, zcc)),
+        None => g.get(x.object?),
+    };
     let fits = |x: &EvDid| {
         (t[k::what].is(x.what) || t[k::what].lists(x.what))
             && !c.not_by(&t[k::who], x.player)
@@ -114,7 +118,7 @@ fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
             && !(t[k::by].t() && x.by.is_none_or(|p| c.not_by(&t[k::by], p)))
             && !(t[k::targetedBy].is(k::spell) && x.other.is_none())
             && !(t[k::targetedBy].is(k::ability) && x.entry.is_none())
-            && (!t[k::subject].t() || x.object.and_then(|id| g.get(id)).is_some_and(|o| c.subject(&t[k::subject], o, look)))
+            && (!t[k::subject].t() || object_of(x).is_some_and(|o| c.subject(&t[k::subject], o, look)))
             && (!t[k::with].t() || x.other.and_then(|id| g.get(id)).is_some_and(|o| c.subject(&t[k::with], o, ANYWHERE)))
     };
     let Some(x) = said(c.event).filter(fits) else { return vec![] };
@@ -1934,22 +1938,22 @@ fn push_ability(
             say(if t.cause_attacked { k::own_attack_triggered } else { k::own_entering_triggered }, object, ev);
         }
     }
-    if of_final_chapter(g, t.source.id, text) {
+    if of_final_chapter(g, t.source, text) {
         did(g, k::final_chapter, t.source.id, None, ev);
     }
 }
 /// CR 714.2d: is this the ability of a Saga's final chapter?
-pub fn of_final_chapter(g: &Game, saga: Oid, text: Atom) -> bool {
+pub fn of_final_chapter(g: &Game, saga: ObjectRef, text: Atom) -> bool {
     if !in_game(g, kinds::HEARD) {
         return false;
     }
-    let Some(o) = g.get(saga) else { return false };
+    let Some(o) = as_it_last_was(g, saga) else { return false };
     let last = final_chapter(face_of(g, o));
     abilities_of(g, o).iter().any(|a| a[k::trigger].node().tag == k::chapter && a[k::text].is(text) && a[k::trigger][k::chapters].l().iter().any(|n| n.n() == last))
 }
 /// How many targets there are to choose from, where they must go together (CR 601.2c).
 fn available(aim: &Aim, s: &Node, c: &[Target]) -> i32 {
-    if [k::distinctManaValues, k::differentControllers, k::shareCreatureType, k::shareCardType, k::maxTotalMV].iter().any(|x| s.has(*x)) {
+    if [k::distinctManaValues, k::differentControllers, k::shareCreatureType, k::shareCardType, k::maxTotalMV, k::distinctNames, k::maxTotalPower].iter().any(|x| s.has(*x)) {
         return related_pick(aim, s, c, c.len() as i32).len() as i32;
     }
     if !s[k::sameOwner].t() {
@@ -1985,7 +1989,17 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
             // CR 603.3d, 601.2c.
             let short = modes.is_none() && specs.iter().zip(&candidates).any(|(s, c)| available(&aim, s, c) < targets_required(&aim, s, c));
             let cap = if modes.is_some() { None } else { divided_cap(&ability[k::effects].to_nodes(), 0, &|v| amount_of(&cx, v)) };
-            let together = [k::perPlayer, k::sameOwner, k::differentControllers, k::shareCreatureType, k::shareCardType, k::distinctManaValues, k::maxTotalMV];
+            let together = [
+                k::perPlayer,
+                k::sameOwner,
+                k::differentControllers,
+                k::shareCreatureType,
+                k::shareCardType,
+                k::distinctManaValues,
+                k::maxTotalMV,
+                k::distinctNames,
+                k::maxTotalPower,
+            ];
             let fixed = |s: &Node, c: &[Target]| if s[k::upTo].t() { c.is_empty() } else { !together.iter().any(|x| s.has(*x)) && c.len() as i32 == s[k::count].n_or(1) };
             let forced = modes.is_none() && specs.iter().zip(&candidates).all(|(s, c)| fixed(s, c));
             // CR 603.3d.

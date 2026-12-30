@@ -569,7 +569,7 @@ pub fn play_free(a: &mut Act, e: &Node) -> R<Done> {
     if castable_card(a.g, a.g.o(id)) {
         return Ok(offer_free_cast(a, id)?.unwrap_or(Done::Yes));
     }
-    if !may_play_land(a.g, you) {
+    if !may_play_land(a.g, you, id) {
         return Ok(Done::Yes);
     }
     match a.yes() {
@@ -581,8 +581,8 @@ pub fn play_free(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 /// CR 305.2, 305.3.
-fn may_play_land(g: &Game, you: Pid) -> bool {
-    g.active == you && g.p(you).lands_played_this_turn < lands_allowed(g, you)
+fn may_play_land(g: &Game, you: Pid, id: Oid) -> bool {
+    g.active == you && g.p(you).lands_played_this_turn < lands_allowed(g, you) && !land_banned(g, you, g.o(id), 0)
 }
 fn play_it(a: &mut Act, id: Oid) -> R {
     let you = a.controller;
@@ -727,7 +727,7 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
     let least = |a: &Act, id: Oid, l: &[i32]| l.iter().map(|i| mana_value_of(a.g, as_cast(a.g, a.g.o(id), *i))).min().unwrap_or(0);
     let filter = e[k::filter].opt().map(|_| a.filter(&e[k::filter]));
     // "You may play lands and cast spells from among them."
-    let land = |a: &Act, id: Oid| e[k::lands].t() && !castable_card(a.g, a.g.o(id)) && has_type(a.g, a.g.o(id), k::Land) && may_play_land(a.g, you);
+    let land = |a: &Act, id: Oid| e[k::lands].t() && !castable_card(a.g, a.g.o(id)) && has_type(a.g, a.g.o(id), k::Land) && may_play_land(a.g, you, id);
     if !a.memo.has(k::order) {
         let most = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
         let whole = a.objects(&e[k::what]);

@@ -131,6 +131,24 @@ export const RANKED_LINES: OtherWords[] = [
     /^Whenever (one or more|an?) ([a-z ]+?) (enters?) under an opponent's control( without being played)?, (.+)$/,
     (m) => (m[4] && m[1] !== 'one or more' ? null : [`Whenever ${m[1]} ${m[2]} an opponent controls ${m[3]}, ${m[4] ? "if they weren't played, " : ''}${m[5]}`]),
   ],
+  // Sorcerous Spyglass; Anointed Peacekeeper; Arachne, Psionic Weaver.
+  [
+    /^As ~ enters, look at an opponent's hand, then (choose .+)\.$/,
+    (m) => [rule({ type: 'as_enters', choice: 'do', effects: [node('choose_opponent'), node('look_at_hand', { who: { ref: 'chosen_opponent' } })] }), `As ~ enters, ${m[1]}.`],
+  ],
+  // Kai Winn, Faithless Leader: two events, one text.
+  [
+    /^Whenever (an opponent|a player) (casts a spell with the chosen name) or (activates an ability of a source with the chosen name), (.+)$/,
+    (m) => [`Whenever ${m[1]} ${m[2]}, ${m[4]}`, `Whenever ${m[1]} ${m[3]}, ${m[4]}`],
+  ],
+  // Alhammarret, High Arbiter (CR 201.3): one of the names seen.
+  [
+    /^As ~ enters, each opponent reveals their hand\. You choose the name of a nonland card revealed this way\.$/,
+    () => {
+      const theirs = { ref: 'players', who: 'opponents' } as Ref;
+      return [rule({ type: 'as_enters', choice: 'do', effects: [node('look_at_hand', { who: theirs, reveal: true }), node('choose_value', { choice: 'card_name', among: all({ zone: 'hand', owner: 'opponent', notTypes: ['Land'] } as ObjectFilter) })] })];
+    },
+  ],
   // Combat Calligrapher.
   [
     /^([A-Z][a-z]+s) can't attack you or planeswalkers you control\.$/,

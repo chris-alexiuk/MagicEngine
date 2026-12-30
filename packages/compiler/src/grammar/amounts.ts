@@ -2,7 +2,7 @@ import { dieAmount, eachResult } from './dice.js';
 import type { Amount, AmountExpr, Color, EffectNode, ObjectFilter, Ref } from '@mtg/schema';
 import type { Binder } from './binder.js';
 import { parseFilter, parseObjectRef, parsePlayerRef } from './nouns.js';
-import { capitalise, COLOR_WORDS, parseAmount } from './words.js';
+import { capitalise, COLOR_WORDS, isSubtype, parseAmount } from './words.js';
 import { happenedAmount } from './happened.js';
 import { revealedCount } from './reveals.js';
 import { moreAmounts } from './more-amounts.js';
@@ -133,8 +133,12 @@ export function movedThisWay(text: string, b: Binder): AmountExpr | null {
   const noun = m[1]!.replace(/^(?:a|an|another) /, '').replace(/ cards?$|^cards?$/, '');
   const how = (/^put into (?:a|your|their|that player's) graveyard$/.test(m[2]!) ? 'graveyard' : m[2] === 'shuffled into a library' ? 'library' : m[2] === 'put into your hand' ? 'hand' : m[2]) as 'destroyed' | 'exiled' | 'sacrificed' | 'milled' | 'graveyard' | 'returned' | 'library' | 'hand';
   if (!noun || /^permanents?$/.test(noun)) return { kind: 'moved_this_way', how, ...(another ? { other: true } : {}) };
+  // Foreshadow; Predict: "a card with the chosen name".
+  if (/^cards? with the chosen name$/.test(noun)) return { kind: 'moved_this_way', how, filter: { chosenName: true } };
+  // Oona, Queen of the Fae.
+  if (/^cards? of the chosen (?:color|type)$/.test(noun)) return { kind: 'moved_this_way', how, filter: noun.endsWith('color') ? { chosenColor: true } : { chosenType: true } };
   // Bonehoard Dracosaur: "a nonland card exiled this way" — a bare "nonland" is read as "nonland permanent".
-  const pf = parseFilter(noun, b.clone()) ?? (/^non[a-z]+$/.test(noun) ? parseFilter(`${noun} permanent`, b.clone()) : null);
+  const pf = parseFilter(noun, b.clone()) ?? (/^non[a-z]+(?: non[a-z]+)*$/.test(noun) ? parseFilter(`${noun} permanent`, b.clone()) : null);
   if (!pf) return null;
   const f = pf.filter;
   if (another) f.other = true;
@@ -313,6 +317,9 @@ export function parseForEach(text: string, b: Binder): AmountExpr | null {
   // Rose, Cutthroat Raider: "for each opponent you attacked" — this turn.
   if (t === 'opponent you attacked' || t === 'opponent you attacked this turn') return { kind: 'opponents_attacked', thisTurn: true };
   // CR 107.4h: "for each {S} spent to cast this spell".
+  // Marut; Cataclysmic Prospecting: "for each mana from a Desert spent to cast this spell".
+  const spentFrom = /^mana from an? (\w+) spent to cast (?:it|~|this spell)$/.exec(t);
+  if (spentFrom && isSubtype(spentFrom[1]!)) return { kind: 'mana_from', of: { ref: 'self' }, filter: { subtypes: [spentFrom[1]!] } };
   if (/^\{S\} spent to cast (?:it|~|this spell)$/.test(t)) return { kind: 'mana_from', of: { ref: 'self' }, filter: { snow: true } };
   // CR 702.44a / converge: "for each color of mana spent to cast it"
   if (/^color of mana spent to cast (?:it|~|this spell)$/.test(t)) return { kind: 'colors_spent' };
@@ -424,6 +431,8 @@ function known(text: string, b: Binder): AmountExpr | null {
   const seen = revealedCount(t, b);
   if (seen) return seen;
   // CR 702.140d.
+  // Study Hall.
+  if (t === "the number of times it's been cast from the command zone this game" && b.it?.ref === 'trigger_object') return { kind: 'commander_casts', of: b.it };
   if (/^the number of times (?:~|this creature|it) has mutated$/.test(t)) return { kind: 'mutations', of: { ref: 'self' } };
   // Felisa: "the number of counters it had on it" — as it last existed (CR 603.10a).
   const hadOnIt = /^the number of (?:(\S+) )?counters (?:it had|that were) on it$/.exec(t);

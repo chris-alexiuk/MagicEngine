@@ -373,8 +373,8 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     }
     pay_other_costs(g, player, id, cost, ev, &costs)?;
     // CR 400.7j.
-    if cost[k::other].nodes().any(|c| c.tag == k::discard_self) && g.o(id).zone == k::graveyard {
-        lki.get_or_insert_default().discarded_self = Some(ObjectRef::new(id, g.o(id).zcc));
+    if let Some(now) = g.get(id).filter(|o| o.zcc != source.zcc && matches!(o.zone, k::graveyard | k::exile)).map(|o| ObjectRef::new(id, o.zcc)) {
+        lki.get_or_insert_default().moved_self = Some(now);
     }
     // CR 116.2c: a special action doesn't use the stack.
     if ability[k::special].t() {

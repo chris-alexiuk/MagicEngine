@@ -228,7 +228,7 @@ pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &
             continue;
         }
         let by_you = e[k::byYou].t();
-        let from_anywhere = e[k::byOpponents].t() || e[k::filter].none();
+        let from_anywhere = e[k::byOpponents].t() || e[k::filter].none() || e[k::filter][k::chosenName].t();
         let fx = Fx { any_zone: from_anywhere, ..Fx::new(src.controller, Some(src)) };
         if if by_you { player != src.controller || ability.has(k::mana) } else { !matches_filter(g, o, e[k::filter].node(), &fx, None) } {
             continue;
@@ -385,7 +385,8 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
             continue;
         }
         let n = cost_n(c);
-        let some = c[k::amount].is(k::any);
+        // (X of a mana ability's cost isn't announced: it is as many as are chosen.)
+        let some = c[k::amount].is(k::any) || c[k::amount].is(k::X);
         let (min, max) = if some { (0, ANY) } else { (n, n) };
         match c.tag {
             k::sacrifice => {
@@ -474,7 +475,7 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
                     if untap { "tapped" } else { "untapped" },
                     if untap { "untap" } else { "tap" }
                 );
-                let i = add(c, Crew, if up { 0 } else { n }, n, tap_cost_candidates(g, player, o, c), if untap { "untap" } else { "tap" }, refusal);
+                let i = add(c, Crew, if up { 0 } else { min }, max, tap_cost_candidates(g, player, o, c), if untap { "untap" } else { "tap" }, refusal);
                 if untap {
                     nouns.push((i, text("tapped creature", "tapped creatures")));
                 }
@@ -749,7 +750,10 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
             k::return_unblocked => out.returned.push(unblocked_attackers(g, player).first().copied()?),
             k::tap_creatures => {
                 let mut l = tap_cost_candidates(g, player, source, c);
-                if c[k::upTo].t() {
+                // "Tap X untapped tokens you control", of a mana ability: all of them.
+                if c[k::amount].is(k::X) {
+                    out.crew.extend(l);
+                } else if c[k::upTo].t() {
                     l.sort_by_key(|id| -power(g, g.o(*id)));
                     let _ = take(l, n, &mut out.crew);
                 } else {
@@ -1077,6 +1081,16 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
     }
     Ok(ManaWay { ability: ability.clone(), once_key, used, costs, mana, payment })
 }
+/// CR 107.3: X, for a mana ability: what was paid of the part of its cost that says X, or "any number".
+pub fn mana_x(cost: &Node, costs: &CostChoices) -> i32 {
+    let of = |c: &Node| match c.tag {
+        k::reveal_from_hand if c[k::amount].is(k::any) => Some(costs.reveal.len() as i32),
+        k::tap_creatures if c[k::amount].is(k::X) => Some(costs.crew.len() as i32),
+        k::sacrifice if c[k::amount].is(k::X) => Some(costs.sacrifice.len() as i32),
+        _ => None,
+    };
+    costs.counters.or_else(|| cost[k::other].nodes().find_map(of)).unwrap_or(0)
+}
 /// How much mana it makes, and whether it can still be activated this turn.
 pub fn mana_made(g: &Game, player: Pid, id: Oid, index: usize) -> (i32, bool) {
     let o = g.o(id);
@@ -1147,8 +1161,7 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
         g.turn_log.ability_activations.add(key, 1);
     }
     let had = tap.as_ref().is_some_and(|t| !t.makes.is_empty()).then(|| (g.p(player).pool, g.p(player).restricted.clone()));
-    let shows = cost[k::other].nodes().any(|c| c.tag == k::reveal_from_hand && c[k::amount].is(k::any));
-    let x = costs.counters.unwrap_or(if shows { costs.reveal.len() as i32 } else { 0 });
+    let x = mana_x(cost, costs);
     // CR 106.12b.
     let times = tap.as_ref().map_or(1, |t| t.times);
     let trigger = lki.map(|l| TriggerInfo { lki_this_way: Some(l), ..d() });

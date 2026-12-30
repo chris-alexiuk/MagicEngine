@@ -304,6 +304,13 @@ pub fn was_matches(was: &Was, filter: Option<&Node>, you: Pid, card: bool) -> bo
 }
 /// How often it happened: `asked` has `what`, `filter`, `card`, `lastTurn`, `counter`; `on`: to this object.
 pub fn count_happened(g: &Game, asked: &Node, you: Pid, on: Option<ObjectRef>, fresh: &[Arc<GameEvent>]) -> i32 {
+    // How often this object became tapped, since it is there.
+    if asked[k::what].is(k::tapped) {
+        let Some(r) = on else { return 0 };
+        let all = happenings(g, asked[k::lastTurn].t(), fresh, |e| matches!(e, GameEvent::Tapped(_) | GameEvent::Moved(_)));
+        let mine = all.iter().rev().take_while(|h| !matches!(&*h.e, GameEvent::Moved(m) if m.object == r.id));
+        return mine.filter(|h| matches!(&*h.e, GameEvent::Tapped(x) if x.object == r.id && x.tapped)).count() as i32;
+    }
     let card = asked[k::card].t();
     let counter = asked[k::counter].word();
     let fits = |h: &&Gone| {

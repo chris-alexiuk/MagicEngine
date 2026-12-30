@@ -71,7 +71,10 @@ impl<'a> Lister<'a> {
         let play_land = |object: Oid, face: usize| Action::PlayLand(ActPlayLand { player, object, face: (face > 0).then_some(face as i32) });
         if land_drop {
             for o in in_zone(g, k::graveyard, player).filter(|o| face0(o).types.has(k::Land)) {
-                if (rule_allows(g, player, k::lands_from_graveyard, o) || graveyard_land_permission(g, player, o).is_some()) && !entering_banned(g, o, k::graveyard) {
+                if (rule_allows(g, player, k::lands_from_graveyard, o) || graveyard_land_permission(g, player, o).is_some())
+                    && !entering_banned(g, o, k::graveyard)
+                    && !land_banned(g, player, o, 0)
+                {
                     self.out.push(play_land(o.id, 0));
                 }
             }
@@ -104,7 +107,7 @@ impl<'a> Lister<'a> {
                 }
                 if land {
                     // CR 903.8.
-                    let banned = || matches!(o.zone, k::graveyard | k::library) && entering_banned(g, o, o.zone);
+                    let banned = || (matches!(o.zone, k::graveyard | k::library) && entering_banned(g, o, o.zone)) || land_banned(g, player, o, i as i32);
                     if o.zone != k::command && land_drop && (i == 0 || def.layout == k::modal_dfc) && !banned() {
                         self.out.push(play_land(id, i));
                     }
@@ -509,8 +512,17 @@ impl<'a> Lister<'a> {
         let mut listed: Vec<ActActivateMana> = Vec::new();
         let options = effect.map_or(&[][..], |e| e[k::options].l());
         if let Some(c) = effect.and_then(|e| e[k::combination].opt()) {
-            let n = amount_of(&Cx::new(g, player, Some(o)), &c[k::amount]).max(0) as usize;
-            listed.extend(mana_mixes(&c[k::colors].to_atoms(), n).into_iter().map(|m| action(Some(m.into()))));
+            let n = amount_of(&Cx { x: mana_x(cost, &costs), ..Cx::new(g, player, Some(o)) }, &c[k::amount]).max(0) as usize;
+            let colors = c[k::colors].to_atoms();
+            // "Remove X storage counters": any number of them (each of them, where that isn't too many ways to list).
+            let least = if costs.counters.is_some() && colors.len() < 3 { 1.min(n) } else { n };
+            for n in (least..=n).rev() {
+                let counters = costs.counters.map(|_| n as i32);
+                listed.extend(mana_mixes(&colors, n).into_iter().map(|m| {
+                    let a = action(Some(m.into()));
+                    if counters.is_none() { a } else { ActActivateMana { costs: shown_costs(CostChoices { counters, ..costs.clone() }), ..a } }
+                }));
+            }
         } else if let Some(e) = effect.filter(|e| e[k::anyColor].t()) {
             let colors = any_color_choices(g, player, e[k::identity].t(), Some(e), Some(o));
             // CR 106.5.

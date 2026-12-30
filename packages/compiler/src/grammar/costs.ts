@@ -102,10 +102,12 @@ function abilityCost(said: string, b: Binder): object | null {
   const keyword = KEYWORDS[kind!];
   if (!keyword && !['Activated', 'Abilities', 'Loyalty'].includes(kind!)) return null;
   // (A mana ability that costs more isn't one the payment of costs knows how to pay for.)
-  if (change === 'more' && !exceptMana && !target && kind !== 'Loyalty') return null;
+  if (change === 'more' && !exceptMana && !target && !keyword && kind !== 'Loyalty') return null;
   if (kind === 'Activated' && !of && !exceptMana) return null;
   let filter: ObjectFilter | null = null;
-  if (of) {
+  // Anointed Peacekeeper: sources anywhere (CR 113.7a).
+  if (of === 'sources with the chosen name') filter = { chosenName: true };
+  else if (of) {
     const pf = parseFilter(of.replace(/^other /, ''), b);
     if (!pf || (!pf.plural && !pf.invariant)) return null;
     filter = { ...pf.filter, ...(/^other /.test(of) ? { other: true } : {}) };

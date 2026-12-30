@@ -133,6 +133,10 @@ pub fn max_hand_size(g: &Game, player: Pid) -> Option<i32> {
 pub fn legend_rule_exempt(g: &Game, o: &GameObject) -> bool {
     rules(g, o.controller, k::no_legend_rule).any(|(s, e)| e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)), None)))
 }
+/// CR 101.2, 305.3: "lands with the chosen name can't be played".
+pub fn land_banned(g: &Game, player: Pid, o: &GameObject, face: i32) -> bool {
+    in_game(g, a!("rule:cant_play_lands")) && rule_allows(g, player, k::cant_play_lands, as_cast(g, o, face))
+}
 /// CR 305.2.
 pub fn lands_allowed(g: &Game, player: Pid) -> i32 {
     if player_rule(g, player, k::cant_play_lands) > 0 {

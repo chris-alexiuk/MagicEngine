@@ -61,6 +61,9 @@ for (const [plural, t] of [['Mice', 'Mouse'], ['Oxen', 'Ox'], ['Dwarves', 'Dwarf
   if (SUBTYPE_SET.has(t)) SUBTYPE_PLURALS.set(plural, t);
 }
 
+// (Read as one word: `parseFilter` ties the two of them together.)
+SUBTYPE_PLURALS.set('Time-Lord', 'Time-Lord').set('Time-Lords', 'Time-Lord');
+
 /** The creature types the pool being compiled added to the rules' own (see registerPoolSubtypes). */
 const registered = new Set<string>();
 

@@ -1124,6 +1124,9 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     }
     let palace = if was_commander { restricted.iter().filter(|r| r.commander_counters).count() as i32 * g.commander_casts.n(id) } else { 0 } + more_counters;
     let cast_from = g.o(id).zone;
+    if cast_from == k::exile {
+        g.effects.retain(|e| e.until_cast != Some(id));
+    }
     if way.permitted_by_effect {
         one_was_played(g, player, id);
     }

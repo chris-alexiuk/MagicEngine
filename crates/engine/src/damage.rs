@@ -341,7 +341,8 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
     let least = |a: &Damage, b: &Damage| -> Ordering { b.amount.cmp(&a.amount).then(b.spent.cmp(&a.spent)) };
     let damage = replaced(g, Damage { to, amount, spent: 0, also: vec![] }, &|h| damage_rules(g, a, h), Choice::Prefer(&least), &mut vec![])?;
     let infect = has_keyword(g, s, k::infect);
-    let wither = infect || has_keyword(g, s, k::wither);
+    // Everlasting Torment.
+    let wither = infect || has_keyword(g, s, k::wither) || (in_game(g, a!("rule:damage_withers")) && player_rule(g, g.active, k::damage_withers) > 0);
     let deathtouch = has_keyword(g, s, k::deathtouch);
     let toxic: i32 = if combat { chars(g, s).keywords.iter().filter(|x| x.tag == k::toxic).map(|x| x[k::n].n()).sum() } else { 0 };
     // CR 120.10.

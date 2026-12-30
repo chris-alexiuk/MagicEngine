@@ -159,11 +159,16 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
             k::counter_kind => AskAsEnters { text: f!("Choose the counter {name} enters with: {}.", words(&given, " or ")), options: given, ..ask },
             k::word => AskAsEnters { text: f!("Choose {}.", words(&given, " or ")), options: given, ..ask },
             // CR 205.2a.
-            k::card_type => {
-                let all = [k::Artifact, k::Battle, k::Creature, k::Enchantment, k::Instant, k::Kindred, k::Land, k::Planeswalker, k::Sorcery];
-                AskAsEnters { text: a!("Choose a card type."), options: if node.has(k::options) { given } else { all.to_vec() }, ..ask }
+            k::card_type => AskAsEnters { text: a!("Choose a card type."), options: if node.has(k::options) { given } else { CARD_TYPES.to_vec() }, ..ask },
+            k::card_name => {
+                let options = card_names(g, node[k::filter].opt());
+                // Whatever the name, no card in this game has it.
+                if options.is_empty() {
+                    g.as_enters.remove(0);
+                    continue;
+                }
+                AskAsEnters { text: a!("Choose a card name."), options, ..ask }
             }
-            k::card_name => AskAsEnters { text: a!("Choose a card name."), options: card_names(g, node[k::filter].opt()), ..ask },
             k::devour => {
                 // CR 702.82a.
                 // CR 702.82c: "devour land", "devour Food".

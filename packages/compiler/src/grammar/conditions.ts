@@ -1043,10 +1043,11 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
     return c ? { type: 'graveyard', ...c, who: 'any_opponent' } : null;
   }
   // Lux Artillery: "there are thirty or more counters among artifacts and creatures you control".
-  const countersAmong = /^there are (\w+) or more counters among (.+)$/.exec(t);
+  // Tom Bombadil: "four or more lore counters among Sagas you control".
+  const countersAmong = /^there are (\w+) or more ((?!counters)\S+ )?counters among (.+)$/.exec(t);
   if (countersAmong) {
     const n = parseAmount(countersAmong[1]!);
-    const amount = typeof n === 'number' ? parseCount(`the number of counters among ${countersAmong[2]!}`, b) : null;
+    const amount = typeof n === 'number' ? parseCount(`the number of ${countersAmong[2] ?? ''}counters among ${countersAmong[3]!}`, b) : null;
     return amount ? { type: 'amount', amount, op: 'ge', n: n as number } : null;
   }
   // Visions of Beyond: "a graveyard has twenty or more cards in it" — any player's.

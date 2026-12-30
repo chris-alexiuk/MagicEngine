@@ -12,12 +12,13 @@
  *   'source_tapped'          for as long as its source remains tapped
  *   'source_controlled'      for as long as you control its source
  *   'source_present'         for as long as its source remains on the battlefield (until it leaves the battlefield)
+ *   'cast_from_exile'        until its source, a card in exile, is cast from there
  *   'source_controlled_tapped'  for as long as you control its source and it remains tapped
  *
  * One more is said with a parameter and not a name: "for as long as it has a [kind] counter on it" is `until: 'game'`
  * with `whileCounter: kind` on the node, for the kinds of effect in COUNTER_LASTING.
  */
-export const DURATIONS = ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'end_of_their_next_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped'] as const;
+export const DURATIONS = ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'end_of_their_next_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped', 'cast_from_exile'] as const;
 export type Duration = (typeof DURATIONS)[number];
 
 /** What an effect on objects can last: about nobody, so no "their". */

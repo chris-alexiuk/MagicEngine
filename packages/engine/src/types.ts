@@ -761,6 +761,8 @@ export interface TargetsRelation {
   shareCreatureType?: true;
   shareCardType?: true;
   maxTotalMV?: number;
+  distinctNames?: true;
+  maxTotalPower?: number;
 }
 
 export interface TargetPrompt {

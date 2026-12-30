@@ -392,7 +392,9 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
         });
     }
     let list = |v: &Val| v.some().then(|| v.to_atoms());
-    x.creature_types = list(&e[k::creatureTypes]);
+    // (Conspiracy: the one chosen; none if none was.)
+    let one = |t: Atom| if t == k::chosen { chosen.and_then(|c| c.creature_type) } else { Some(t) };
+    x.creature_types = list(&e[k::creatureTypes]).map(|l| l.into_iter().filter_map(one).collect());
     x.land_types = list(&e[k::landTypes]);
     if e.has(k::colors) {
         x.colors = Some(e[k::colors].atoms().filter_map(|c| if c == k::chosen { chosen.and_then(|c| c.color) } else { Some(c) }).collect());
@@ -1133,6 +1135,7 @@ impl Elsewhere {
             && match self.kind {
                 k::creature => types.has(k::Creature),
                 k::land => types.has(k::Land),
+                k::permanent_spell => o.zone == k::stack && types.iter().any(|t| PERMANENT_TYPES.contains(t)),
                 k::nonland_permanent => !types.has(k::Land) && types.iter().any(|t| matches!(*t, k::Creature | k::Enchantment | k::Planeswalker | k::Battle | k::Artifact)),
                 _ => true,
             }

@@ -14,8 +14,9 @@
  *   created            a token created
  *   counters_put       counters put on a permanent (CR 122.6)
  *   turned_face_up     a permanent turned face up (CR 708.8)
+ *   tapped             a permanent became tapped (asked only of one object, `on`)
  */
-export const HAPPENINGS = ['died', 'left', 'returned_to_hand', 'put_into_graveyard', 'exiled', 'left_graveyard', 'sacrificed', 'created', 'counters_put', 'turned_face_up'] as const;
+export const HAPPENINGS = ['died', 'left', 'returned_to_hand', 'put_into_graveyard', 'exiled', 'left_graveyard', 'sacrificed', 'created', 'counters_put', 'turned_face_up', 'tapped'] as const;
 export type HappeningKind = (typeof HAPPENINGS)[number];
 
 /**

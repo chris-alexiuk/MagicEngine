@@ -177,7 +177,7 @@ const ABILITIES: TriggerReader[] = [
   [
     /^(you|an opponent|a player) activates? an ability of (an?|another) (.+?)( they control)?$/,
     (m, b) => {
-      const f = one(m[3]!, b);
+      const f = m[3] === 'source with the chosen name' ? ({ chosenName: true } as ObjectFilter) : one(m[3]!, b);
       if (!f || (m[4] && m[1] !== 'an opponent')) return null;
       return make('activate', { who: who(m[1]!), manaToo: true, subject: all({ ...f, ...(m[4] ? { controller: 'opponent' as const } : {}), ...(m[2] === 'another' ? { other: true } : {}) } as ObjectFilter) }, null, THEY);
     },

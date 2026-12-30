@@ -211,6 +211,16 @@ fn note_discarded(a: &mut Act, p: Pid, n: usize) {
 }
 /// CR 701.9a, 101.4.
 pub fn discard(a: &mut Act, e: &Node) -> R<Done> {
+    // "That player discards that card."
+    if e.has(k::what) {
+        let such = e[k::filter].opt().map(|f| a.filter(&f.clone().v()));
+        for id in a.objects(&e[k::what]).into_iter().filter(|id| a.zone_of(*id) == k::hand && such.as_ref().is_none_or(|f| a.is_such(*id, f))).collect::<Vec<_>>() {
+            let owner = a.g.o(id).owner;
+            a.discard_recorded(id)?;
+            note_discarded(a, owner, 1);
+        }
+        return Ok(Done::Yes);
+    }
     let players = a.players(&e[k::who]);
     if e[k::all].t() {
         let filter = e[k::filter].opt().map(|f| a.filter(&f.v()));
@@ -542,7 +552,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
         let on_top = position == k::top;
         let mut ids = what;
         // (Cards revealed from the top of a library haven't left it.)
-        let from_there = e[k::what][k::ref_].is(k::looked_at) || e[k::what][k::of][k::ref_].is(k::looked_at);
+        let from_there = matches!(e[k::what][k::ref_].a(), k::looked_at | k::created) || e[k::what][k::of][k::ref_].is(k::looked_at);
         ids.retain(|id| !(a.zone_of(*id) == k::stack || (a.zone_of(*id) == k::library && !from_there)));
         if ids.len() > 1 {
             let Some(picked) = a.picked() else {
@@ -1702,6 +1712,9 @@ pub fn extirpate(a: &mut Act, e: &Node) -> R<Done> {
         let id = if let Some(TargetRef::Object { id, .. }) = target { Some(id) } else { a.objects(r).first().copied() };
         let Some(o) = id.and_then(|id| a.g.get(id)) else { return Ok(Done::Yes) };
         name_of(a.g, o)
+    } else if e[k::nameFilter][k::chosenName].t() {
+        let Some(name) = a.src().and_then(|s| s.chosen.as_ref()?.card_name) else { return Ok(Done::Yes) };
+        name
     } else {
         let options = card_names(a.g, e[k::nameFilter].opt());
         match a.said() {
@@ -1813,12 +1826,16 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
     let barred = owner == player && player == a.controller && player_rule(a.g, player, k::cant_search_own_library) > 0;
     let top_four = player_rule(a.g, player, k::search_top_four) > 0;
     let mut candidates = Vec::new();
-    for z in zones.iter().filter(|_| !barred) {
+    // CR 101.2: not a library, where libraries can't be searched.
+    let closed = player_rule(a.g, player, k::cant_search) > 0;
+    for z in zones.iter().filter(|z| !barred && !(closed && **z == k::library)) {
         let f = filter.with(k::zone, *z);
         let n = if *z == k::library && top_four { 4 } else { usize::MAX };
         candidates.extend(in_zone(a.g, *z, owner).take(n).filter(|o| matches_filter(a.g, o, &f, &fx, None)).map(|o| o.id));
     }
     let count = a.amount(&e[k::amount]);
+    // Doomsday: what follows leaves the library in an order of its own, and it isn't shuffled.
+    let arranges = e[k::then].nodes().any(|n| n.tag == k::move_ && n[k::to].is(k::library) && n[k::order].is(k::any));
     // CR 701.23b, 701.23d.
     let quality = filter.fields.iter().any(|(key, _)| !matches!(*key, k::zone | k::owner));
     let must_find = !quality && !e[k::upTo].t();
@@ -1892,7 +1909,7 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
                 a.g.may_play.push(MayPlay { object, player: by, mode: k::play, last_turn: i32::MAX, any_color: Some(true.into()), ..d() });
             }
             chosen.retain(|id| a.zone_of(*id) != k::exile);
-            if chosen.is_empty() {
+            if chosen.is_empty() && !arranges {
                 shuffled(a);
                 return Ok(Done::Yes);
             }
@@ -1972,11 +1989,16 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
             r.created = created;
         }
         let mut then = vec![];
-        if !chosen.is_empty() {
-            a.ev.push(EvRevealed { player, objects: chosen, ..d() });
+        if !chosen.is_empty() || arranges {
+            // (Nobody else sees what they are where the card doesn't say so.)
+            if !matches!(e[k::reveal], Val::Bool(false)) {
+                a.ev.push(EvRevealed { player, objects: chosen, ..d() });
+            }
             then = e[k::then].to_nodes();
         }
-        then.push(node! { type_: k::shuffle, who: you(), asPlayer: owner });
+        if !arranges {
+            then.push(node! { type_: k::shuffle, who: you(), asPlayer: owner });
+        }
         return Ok(Done::Expand(then));
     }
     // CR 701.23e.

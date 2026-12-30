@@ -82,14 +82,14 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // (A power compared with this creature's own stays powerBelowSource, below.)
   // Buster Sword: "with mana value less than or equal to that damage" — how much the trigger event was.
   // Birthing Pod: "a creature card with mana value equal to 1 plus the sacrificed creature's mana value" (CR 608.2h).
-  [/ with (mana value|power|toughness) (less than or equal to|less than|greater than or equal to|greater than|equal to) (the number of .+|(?:~|this creature)'s (?:power|toughness)|the amount of mana spent to cast (?:~|this creature)|that damage|\w+ plus the sacrificed (?:creature|artifact|permanent)'s mana value|your devotion to \w+(?: and \w+)?|(?:that|the|the other) result)$/, (f, m, b) => {
+  [/ with (mana value|power|toughness) (less than or equal to|less than|greater than or equal to|greater than|equal to) (the number of .+|(?:~|this creature)'s (?:power|toughness)|the amount of mana spent to cast (?:~|this creature)|that damage|\w+ plus the sacrificed (?:creature|artifact|permanent)'s mana value|your devotion to \w+(?: and \w+)?|(?:that|the|the other) result|the amount of life you (?:lost|gained) this turn)$/, (f, m, b) => {
     const key = m[1] === 'mana value' ? 'manaValue' : (m[1] as 'power' | 'toughness');
     // Grim Servant: "with mana value less than or equal to your devotion to black".
     if (key !== 'manaValue' && !/^the number of | result$/.test(m[3]!)) return false;
     if (/ plus the sacrificed /.test(m[3]!) && m[2] !== 'equal to') return false;
     // "… in your library" is the card's zone: peeled first.
     // Ensnaring Bridge: "with power greater than the number of cards in your hand" — a count, not the card's zone.
-    if (f[key] || (/ in (?:your|their|a) (?:library|graveyard|hand)$/.test(m[3]!) && !/^the number of cards in your (?:hand|graveyard)$/.test(m[3]!))) return false;
+    if (f[key] || (/ in (?:your|their|a) (?:library|graveyard|hand)$/.test(m[3]!) && !/^the number of cards in your (?:hand|graveyard)$/.test(m[3]!) && !f.zone && !/ (?:in|from) your graveyard$/.test(m.input!.slice(0, m.index)))) return false;
     if (m[3] === 'that damage' && !b.eventAmount) return false;
     const n = m[3] === 'that damage' ? ({ kind: 'event' } as const) : parseCount(m[3]!, b);
     if (!n) return false;
@@ -114,6 +114,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   [/ (?:it's|it is|~ is|this creature is) blocking$| blocked by (?:~|this creature)$/, (f, m, b) => !f.combatWithSource && (!/^ it/.test(m[0]!) || !b.it || b.it.ref === 'self') && ((f.combatWithSource = 'blocked'), true)],
   // Talion, the Kindly Lord: "a spell with mana value, power, or toughness equal to the chosen number".
   [/ with mana value, power, or toughness equal to the chosen number$/, (f) => !f.statIsChosenNumber && ((f.statIsChosenNumber = true), true)],
+  // Extinction Event.
+  [/ with mana value of the chosen quality$/, (f) => !f.manaValueParity && ((f.manaValueParity = 'chosen'), true)],
   // Drown in the Loch: "… with mana value less than or equal to the number of cards in its controller's graveyard".
   [/ with mana value less than or equal to the number of cards in its controller's graveyard$/, (f) => !f.manaValue && !f.manaValueAtMostControllersGraveyard && ((f.manaValueAtMostControllersGraveyard = true), true)],
   // The Darkness Crystal: "target creature card exiled with The Darkness Crystal" (CR 607.2a).
@@ -597,6 +599,11 @@ function categoryOf(word: string): Category | null {
 
 /** Parses the noun phrase after a determiner: "nonblack creature an opponent controls". */
 export function parseFilter(text: string, b: Binder): ParsedFilter | null {
+  // CR 205.3m: the one creature type that is two words long, read as one.
+  if (/\bTime Lord/.test(text)) {
+    const read = parseFilter(text.replace(/\bTime Lord/g, 'Time-Lord'), b);
+    return read && { ...read, filter: JSON.parse(JSON.stringify(read.filter).replace(/"Time-Lord"/g, '"Time Lord"')) };
+  }
   // Sonar Strike: "target attacking, blocking, or tapped creature" — any of the three.
   if (text.trim() === 'attacking, blocking, or tapped creature') return { filter: { anyOf: [{ combat: 'attacking_or_blocking', types: ['Creature'] }, { tapped: true, types: ['Creature'] }] }, plural: false };
   // Mindsparker: "a white or blue instant or sorcery spell" — either color and either type.
@@ -1108,7 +1115,7 @@ export function parseObjectRef(text: string, b: Binder, mode: RefMode = 'effect'
         return inner;
       }
       // "any number of target creatures" (CR 115.1d / 601.2c: as many as the player likes)
-      const anyNumber = /^any number of (other )?target (.+)$/i.exec(t);
+      const anyNumber = /^(?:each of )?any number of (other )?target (.+)$/i.exec(t);
       if (anyNumber) {
         const pf = parseFilter(anyNumber[2]!, b);
         if (!pf || !(pf.plural || pf.invariant)) return null;

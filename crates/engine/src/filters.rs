@@ -36,6 +36,8 @@ pub fn compare(v: i32, op: Atom, n: i32) -> bool {
         k::ge => v >= n,
         k::lt => v < n,
         k::gt => v > n,
+        k::even => v % 2 == 0,
+        k::odd => v % 2 != 0,
         _ => v == n,
     }
 }
@@ -508,7 +510,10 @@ impl Ask<'_> {
                 !v.t() || chosen_for(g, src).and_then(|x| x.number).is_some_and(|n| self.mv() == n || (c.types.has(k::Creature) && (c.power == n || c.toughness == n)))
             }
             k::manaValueAtMostControllersGraveyard => !v.t() || self.mv() <= zone_list(g, k::graveyard, o.controller).len() as i32,
-            k::manaValueParity => v.none() || (self.mv() % 2 == 0) == v.is(k::even),
+            k::manaValueParity => {
+                let said = if v.is(k::chosen) { chosen_for(g, src).and_then(|x| x.word) } else { v.word() };
+                v.none() || said.is_some_and(|w| (self.mv() % 2 == 0) == (w == k::even))
+            }
             k::damagedThisTurn => !v.t() || o.damaged_turn == Some(g.turn),
             // CR 201.2: by any name of the card, unless it was given another.
             k::name => !v.t() || if c.name != face_of(g, o).name { v.is(c.name) } else { self.is_card_named(v.a()) },

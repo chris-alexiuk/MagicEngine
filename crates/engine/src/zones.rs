@@ -300,6 +300,8 @@ pub fn has_name(g: &Game, o: &GameObject, n: Atom) -> bool {
     let own = name_of(g, o);
     own.some() && (own == n || own.s().split(" // ").any(|x| x == n.s()) || (o.copy_of.is_none() && g.card(o.card).is_some_and(|d| d.name == n)))
 }
+/// The card types a player may be asked to choose one of (CR 300.1).
+pub const CARD_TYPES: [Atom; 9] = [k::Artifact, k::Battle, k::Creature, k::Enchantment, k::Instant, k::Kindred, k::Land, k::Planeswalker, k::Sorcery];
 /// CR 201.4: the names a player can choose: of each half and face, going by what that one is (CR 201.4a–f).
 pub fn card_names(g: &Game, kinds: Option<&Node>) -> Vec<Atom> {
     let kinds = kinds.unwrap_or(Node::empty());

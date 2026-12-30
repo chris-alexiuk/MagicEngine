@@ -434,6 +434,9 @@ fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) ->
     if g.p(player).lands_played_this_turn >= lands_allowed(g, player) {
         bail!("You’ve already played a land this turn.");
     }
+    if land_banned(g, player, o, index) {
+        bail!("Lands with that name can’t be played.");
+    }
     let pass = match key {
         Some(key) => play_pass(g, player, o, true).filter(|p| p.0 == key).map(|p| (p.1, pass_source(g, key))),
         None => given_pass(g, player, o).map(|p| (p, given_by(g, player, o))),

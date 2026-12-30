@@ -1457,10 +1457,13 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
       }
       // CR 106.6: "Add {R}{R}{R}. Spend this mana only to cast instant or sorcery spells."
       // Karn, Legacy Reforged: "This mana can't be spent to cast nonartifact spells." (Powerstone mana, CR 106.6)
-      if (i > 0 && /^This mana can't be spent to cast (?:a )?nonartifact spells?$/.test(s)) {
-        const last = out[out.length - 1] as AddManaEffect | undefined;
+      // Thran Turbine: "… you may add {C}{C}. This mana can't be spent to cast spells."
+      const unspendable = i > 0 ? /^This mana can't be spent to cast (?:(?:a )?(nonartifact) spells?|spells)$/.exec(s) : null;
+      if (unspendable) {
+        const before = out[out.length - 1];
+        const last = (before?.type === 'may' && (before.effects as EffectNode[]).length === 1 ? (before.effects as EffectNode[])[0] : before) as AddManaEffect | undefined;
         if (last?.type !== 'add_mana' || last.spend) return null;
-        last.spend = { spells: { types: ['Artifact'] }, abilities: {}, special: ['unlock', 'face_up'], other: true };
+        last.spend = { ...(unspendable[1] ? { spells: { types: ['Artifact'] } } : {}), abilities: {}, special: ['unlock', 'face_up'], other: true };
         continue;
       }
       // CR 615.5: Inkshield — "For each 1 damage prevented this way, create a 2/1 … Inkling creature token with flying.";
@@ -2102,6 +2105,13 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
       const listed = /^If ([^,]+(?:, [A-Z][\w-]*)+,? or [A-Z][\w-]*), (.+)$/.exec(s);
       const listCond = listed ? parseCondition(listed[1]!, b.clone()) : null;
       const iff = listed && listCond ? listed : /^If ([^,]+), (.+)$/.exec(s);
+      // Krothuss, Hazel: "create a token that's a copy of target creature. If that creature is a Kraken, create two of those tokens
+      // instead." — asked in place of the first, so about the creature copied and no token.
+      const copied = / instead\b/.test(s) && previous.length === 1 && previous[0]!.type === 'create_token' ? (previous[0]!.copyOf as Ref | undefined) : undefined;
+      if (copied?.ref === 'target') {
+        b.it = copied;
+        b.named = { ...b.named, 'that creature': copied, 'that token': copied, 'that permanent': copied };
+      }
       const cond = iff && !/^If you do\b/.test(s) ? parseCondition(iff[1]!, b) : null;
       // "If this enchantment isn't a creature, it becomes a 3/3 Angel creature": the enchantment, not what made this trigger.
       if (cond && b.it && b.it.ref !== 'self' && /^~ (?:is|isn't) an? /.test(iff![1]!) && /^it (?:becomes?|gains?|gets?) /.test(iff![2]!)) b.it = { ref: 'self' };
@@ -2932,10 +2942,10 @@ function parseDig(count: string, next: string, after: string | undefined, b: Bin
   // "Put all creature cards revealed this way into your hand and the rest into your graveyard."
   // Muxus, Goblin Grandee: "Put all Goblin creature cards with mana value 5 or less from among them onto the battlefield and
   // the rest on the bottom of your library in a random order."
-  const all = /^Put all (.+?) cards?( with [^,]+?)? (?:revealed this way|from among them) (into your hand|into your graveyard|onto the battlefield( tapped)?) and the (?:rest|others) (.+)$/.exec(next);
-  if (all) {
+  const all = /^Put all (?:(.+?) )?cards?( (?:with|of) [^,]+?)? (?:revealed this way|from among them) (into your hand|into your graveyard|onto the battlefield( tapped)?) and the (?:rest|others) (.+)$/.exec(next);
+  if (all && (all[1] || all[2])) {
     const rest = REST[all[5]!];
-    const pf = parseFilter(`${all[1]} cards${all[2] ?? ''} in your library`, b);
+    const pf = parseFilter(`${all[1] ? `${all[1]} ` : ''}cards${all[2] ?? ''} in your library`, b);
     if (!rest || !pf) return null;
     const { zone: _z, owner: _o, ...filter } = pf.filter;
     const to = all[3] === 'into your hand' ? 'hand' : all[3] === 'into your graveyard' ? 'graveyard' : 'battlefield';
@@ -3005,10 +3015,35 @@ const EQUAL_TO: [RegExp, (m: RegExpExecArray) => [string, string]][] = [
 type InnerParse = (s: string, b: Binder) => EffectNode[] | null;
 
 /** "a nonland card name", "a land card name": the cards whose names may be chosen (CR 201.3). */
-export function cardNameKind(word: string | undefined): ObjectFilter | undefined {
-  if (!word) return undefined;
-  const type = capitalise(word.replace(/^non/, ''));
-  return word.startsWith('non') ? { notTypes: [type] } : { types: [type] };
+export function cardNameKind(words: string | undefined): ObjectFilter | undefined {
+  if (!words) return undefined;
+  const out: ObjectFilter = {};
+  // "nonbasic land", "noncreature, nonland"; "other than a basic land card name" is `nonbasic` alone (the engine asks it of lands only).
+  for (const word of words.split(/,? /)) {
+    const type = capitalise(word.replace(/^non/, ''));
+    if (type === 'Basic') out.notSupertypes = ['Basic'];
+    else if (word.startsWith('non')) (out.notTypes ??= []).push(type);
+    else (out.types ??= []).push(type);
+  }
+  return out;
+}
+
+/** "a nonland card name", "a card name other than a basic land card name": which names; null where it isn't one. */
+export function nameChosen(words: string): { filter?: ObjectFilter } | null {
+  const m = /^(?:a|any) ((?:(?:non)?(?:land|creature|artifact|basic),? )*)card name( other than a basic land card name)?$/.exec(words);
+  if (!m || (m[1] && m[2])) return null;
+  const filter = cardNameKind(m[2] ? 'nonbasic' : m[1]!.trim());
+  return filter ? { filter } : {};
+}
+const CARD_TYPES = ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery'];
+/** "a card type", "a card type other than creature or land", "a permanent type": which (CR 205.2a, 110.4). */
+export function typeChosen(words: string): { options?: string[] } | null {
+  const m = /^a (?:(permanent) type|card type(?: other than (\w+)(?: or (\w+))?)?)$/.exec(words);
+  if (!m) return null;
+  if (m[1]) return { options: CARD_TYPES.filter((t) => !['Instant', 'Kindred', 'Sorcery'].includes(t)) };
+  const not = [m[2], m[3]].filter(Boolean).map((w) => capitalise(w!));
+  if (!not.every((t) => CARD_TYPES.includes(t))) return null;
+  return not.length ? { options: CARD_TYPES.filter((t) => !not.includes(t)) } : {};
 }
 
 /** What "can't cast" covers (CR 101.2): "noncreature spells", "spells during combat", "more than one spell each turn". */
@@ -3444,8 +3479,10 @@ function parseStanding(s: string, b: Binder): EffectNode[] | null {
   const words = (head?.[1] ?? tail![2]!).toLowerCase();
   const until: Duration = words === 'until your next turn' ? 'your_next_turn' : words === 'until the end of your next turn' ? 'end_of_your_next_turn' : 'eot';
   const rule = head ? head[2]! : `${tail![1]}${tail![3] ?? ''}`;
-  if (/~|\bthis (?:turn|creature|artifact|enchantment|land|permanent|spell|card)\b|\btarget\b|\bthat (?:player|creature|permanent|card's|spell)\b|\bX\b|\bchosen\b/.test(rule)) return null;
-  const read = b.env.parseAbilities(`${capitalise(rule)}.`, b.env.cardName, 'Enchantment');
+  if (/~|\bthis (?:turn|creature|artifact|enchantment|land|permanent|spell|card)\b|\btarget\b|\bthat (?:player|creature|permanent|card's|spell)\b|\bX\b|\bchosen\b/.test(rule.replace(/ with the chosen name\b| of the chosen type\b/g, ''))) return null;
+  // Conjurer's Ban: two rules in one.
+  const lines = rule.replace(/ can't be cast and (lands .+ can't be played)$/, (_m, x: string) => ` can't be cast.\n${capitalise(x)}`);
+  const read = b.env.parseAbilities(`${capitalise(lines)}.`, b.env.cardName, 'Enchantment');
   if (read.unparsed.length || read.manualKeywords.length || read.keywords.length || !read.abilities.length) return null;
   // Autumn's Veil: "creatures you control can't be the targets of blue or black spells" — that changes no object's
   // characteristics either, only what may be targeted (CR 611.2c): creatures that come later too.
@@ -3827,14 +3864,17 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
   }
   // Flames of Rebirth: "Return any number of target creature cards with total mana value 6 or less from your graveyard to the
   // battlefield" — the targets together (CR 601.2c).
-  const totalMV = /^(.*?\b(?:any number of|up to (?:two|three|four|five|X)) target .+?) with total mana value (\d+|X) or less\b(.*)$/.exec(s);
+  // Reunion of the House: "with total power 10 or less"; Behold the Sinister Six!: "with different names".
+  const totalMV = /^(.*?\b(?:any number of|up to (?:two|three|four|five|six|X)) target .+?) with (?:total (?:mana value (\d+|X)|power (\d+)) or less|different names)\b(.*)$/.exec(s);
   if (totalMV) {
     const r = attempt(b, (b) => {
       const from = b.targets.length;
-      const inner = parseSentence(`${totalMV[1]}${totalMV[3]}`, b);
+      const inner = parseSentence(`${totalMV[1]}${totalMV[4]}`, b);
       const spec = b.targets[from];
       if (!inner || !spec || b.targets.length !== from + 1 || !(spec.upTo || spec.countX || (spec.count ?? 1) > 1)) return null;
-      spec.maxTotalMV = parseAmount(totalMV[2]!) as number | 'X';
+      if (totalMV[2]) spec.maxTotalMV = parseAmount(totalMV[2]) as number | 'X';
+      else if (totalMV[3]) spec.maxTotalPower = Number(totalMV[3]);
+      else spec.distinctNames = true;
       return inner;
     });
     if (r) return r;
@@ -4557,11 +4597,9 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
     return [{ type: 'choose_value', choice: chooseValue[1] === 'color' ? 'color' : 'creature_type' }];
   }
   // Petrified Hamlet: "When this land enters, choose a land card name." — "the chosen name" afterwards (CR 201.3).
-  const chooseName = /^[Cc]hoose a ((?:non)?(?:land|creature|artifact) )?card name$/.exec(s);
-  if (chooseName && !/\b(?:Instant|Sorcery)\b/.test(b.env.typeLine)) {
-    const filter = cardNameKind(chooseName[1]?.trim());
-    return [{ type: 'choose_value', choice: 'card_name', ...(filter ? { filter } : {}) }];
-  }
+  const chooseName = /^[Cc]hoose (.+ card name)$/.exec(s);
+  const name = chooseName && !/\b(?:Instant|Sorcery)\b/.test(b.env.typeLine) ? nameChosen(chooseName[1]!) : null;
+  if (name) return [{ type: 'choose_value', choice: 'card_name', ...name }];
   // CR 701.24a: "Shuffle.", "That player shuffles.", "then shuffle" (after a draw).
   if (/^(?:Then )?[Ss]huffle(?: your library)?$/.test(s)) return [{ type: 'shuffle', who: { ref: 'you' } }];
   const shuffles = /^(.+?) shuffles(?: their library)?$/.exec(s);
@@ -5370,7 +5408,8 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
     const r = attempt(b, (b) => {
       const who = /^players$/i.test(cantCast[2]!) ? ({ ref: 'players', who: 'each' } as Ref) : parsePlayerRef(cantCast[2]!, b);
       const ban = who ? parseCastBan(cantCast[3]!, b) : null;
-      if (!who || !ban || ban.during || ban.maxPerTurn) return null;
+      // (A chosen name is for a rule that remembers it: `parseStanding`.)
+      if (!who || !ban || ban.during || ban.maxPerTurn || ban.filter?.chosenName) return null;
       const when = cantCast[1] ?? cantCast[4]!;
       const until = /end of your next turn/i.test(when) ? 'end_of_your_next_turn' : /next turn/i.test(when) ? 'your_next_turn' : 'eot';
       // Avatar's Wrath: "your opponents can't cast spells from anywhere other than their hands".

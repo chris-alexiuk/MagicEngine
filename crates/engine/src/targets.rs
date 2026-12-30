@@ -559,7 +559,13 @@ fn first_targets(a: &Aim, spec: &Node, out: &[Vec<Target>]) -> Option<(Vec<Targe
 }
 /// CR 115.3: "with different mana values", "controlled by different players", "that share a creature type".
 fn related(spec: &Node) -> bool {
-    spec[k::distinctManaValues].t() || spec[k::differentControllers].t() || spec[k::shareCreatureType].t() || spec[k::shareCardType].t() || spec[k::maxTotalMV].some()
+    spec[k::distinctManaValues].t()
+        || spec[k::differentControllers].t()
+        || spec[k::shareCreatureType].t()
+        || spec[k::shareCardType].t()
+        || spec[k::maxTotalMV].some()
+        || spec[k::distinctNames].t()
+        || spec[k::maxTotalPower].some()
 }
 fn max_total(a: &Aim, spec: &Node) -> Option<i32> {
     spec[k::maxTotalMV].some().then(|| if spec[k::maxTotalMV].is(k::X) { a.x.or0() } else { spec[k::maxTotalMV].n() })
@@ -571,6 +577,8 @@ fn relation_of(a: &Aim, spec: &Node) -> TargetsRelation {
         share_creature_type: spec[k::shareCreatureType].t(),
         share_card_type: spec[k::shareCardType].t(),
         max_total_mv: max_total(a, spec),
+        distinct_names: spec[k::distinctNames].t(),
+        max_total_power: spec[k::maxTotalPower].num(),
     }
 }
 pub fn targets_related(a: &Aim, spec: &Node, list: &[Target]) -> bool {
@@ -582,6 +590,12 @@ pub fn targets_related(a: &Aim, spec: &Node, list: &[Target]) -> bool {
         return false;
     }
     if max_total(a, spec).is_some_and(|n| os.iter().map(|o| mana_value_of(g, o)).sum::<i32>() > n) {
+        return false;
+    }
+    if spec[k::distinctNames].t() && !differ(uniq(os.iter().map(|o| name_of(g, o))).len()) {
+        return false;
+    }
+    if spec[k::maxTotalPower].num().is_some_and(|n| os.iter().map(|o| power(g, o)).sum::<i32>() > n) {
         return false;
     }
     // CR 108.4a.
@@ -701,6 +715,10 @@ pub fn choose_targets(a: &Aim, specs: &[Node], chosen: Option<&Vec<Vec<Target>>>
                 "share a creature type".into()
             } else if spec[k::shareCardType].t() {
                 "share a card type".into()
+            } else if spec[k::distinctNames].t() {
+                "have different names".into()
+            } else if let Some(n) = spec[k::maxTotalPower].num() {
+                format!("have total power {n} or less")
             } else {
                 format!("have total mana value {} or less", max_total(a, spec).or0())
             };

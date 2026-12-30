@@ -235,7 +235,7 @@ fn start_resolution(g: &mut Game, entry: &Arc<StackEntry>, targets: Vec<Vec<Targ
         ability_count = Some(g.turn_log.ability_resolutions.n(key));
     }
     let mut resolution = Resolution { entry: entry.clone(), effects, targets, lki, ability_count, ..d() };
-    if let Some(x) = entry.cost_lki.as_ref().and_then(|l| l.discarded_self) {
+    if let Some(x) = entry.cost_lki.as_ref().and_then(|l| l.moved_self) {
         resolution.found.set(x.id, x.zcc);
     }
     g.resolving = Some(Box::new(resolution));
@@ -518,8 +518,9 @@ fn finish_resolution(g: &mut Game, entry: &Arc<StackEntry>, ev: &mut Events) {
         if there && (ability_of_keyword(text, a!("cumulative upkeep")) || ability_of_keyword(text, k::echo)) {
             did(g, k::paid_upkeep, r.id, None, ev);
         }
-        if entry.trigger.is_some() && of_final_chapter(g, r.id, text) {
-            did(g, k::final_chapter_resolved, r.id, None, ev);
+        // CR 714.2d, 608.2h: a Saga that its own last chapter turned over is another object by now.
+        if entry.trigger.is_some() && of_final_chapter(g, r, text) {
+            say_did(g, EvDid { what: k::final_chapter_resolved, player: entry.controller, object: Some(r.id), zcc: Some(r.zcc), ..d() }, ev);
         }
     }
     // CR 117.3b.
@@ -1831,6 +1832,7 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
         // CR 611.2b.
         while_tapped: src.filter(|_| matches!(until, k::source_tapped | k::source_controlled_tapped)),
         while_present: src.filter(|_| yours || until == k::source_present).map(|r| WhilePresent { id: r.id, zcc: r.zcc, player: yours.then_some(controller) }),
+        until_cast: src.filter(|_| until == k::cast_from_exile).map(|r| r.id),
         until_turn_of: (until == k::your_next_turn).then_some(controller),
         // CR 514.2.
         through_turn: matches!(until, k::end_of_your_next_turn | k::end_of_their_next_turn).then(|| next_turn_of(g, controller)),
@@ -1838,7 +1840,8 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
         ..d()
     }
 }
-const DURATIONS: [Atom; 10] = [
+const DURATIONS: [Atom; 11] = [
+    k::cast_from_exile,
     k::eot,
     k::eoc,
     k::game,

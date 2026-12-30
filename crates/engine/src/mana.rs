@@ -64,7 +64,7 @@ pub fn any_color_choices(g: &Game, player: Pid, identity: bool, effect: Option<&
             );
         }
         if let Some(f) = e[k::colorsAmong].opt() {
-            return colors_among(g, player, f, None);
+            return colors_among(g, player, f, source);
         }
     }
     if !identity {

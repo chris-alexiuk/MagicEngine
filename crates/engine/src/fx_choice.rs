@@ -483,12 +483,31 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
     }
     let (options, text): (Vec<Atom>, _) = match choice {
         // CR 201.3.
+        k::card_name if e.has(k::among) => {
+            let mut names: Vec<Atom> = a.objects(&e[k::among]).into_iter().map(|id| name_of(a.g, a.g.o(id))).collect();
+            names.sort_by_key(|n| n.s());
+            names.dedup();
+            if names.is_empty() {
+                return Ok(Done::Yes);
+            }
+            (names, "Choose one of the names.")
+        }
         k::card_name => (card_names(a.g, e[k::filter].opt()), "Choose a card name."),
         k::color => (COLORS.to_vec(), "Choose a color."),
         k::land_type => (BASIC_TYPES.to_vec(), "Choose a basic land type."),
         k::word => (e[k::options].to_atoms(), "Choose one."),
+        // CR 205.2a.
+        k::card_type if e.has(k::options) => (e[k::options].to_atoms(), "Choose a type."),
+        k::card_type => (CARD_TYPES.to_vec(), "Choose a card type."),
         _ => (creature_types().iter().copied().filter(|t| !e[k::except].lists(*t)).collect(), "Choose a creature type."),
     };
+    // Whatever the name, no card in this game has it.
+    if options.is_empty() && choice == k::card_name {
+        if let Some(c) = a.source.and_then(|id| a.g.om_if(id)).and_then(|o| o.chosen.as_mut()) {
+            c.card_name = None;
+        }
+        return Ok(Done::Yes);
+    }
     let Some(said) = said else { return a.ask_option(you, options, text) };
     if !options.contains(&said) {
         bail!("Choose one of the options.");
@@ -521,6 +540,7 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
                 let of = match choice {
                     k::color => &mut c.color,
                     k::card_name => &mut c.card_name,
+                    k::card_type => &mut c.card_type,
                     _ => &mut c.creature_type,
                 };
                 *of = Some(said);
@@ -1259,9 +1279,12 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
     if let Some(l) = how {
         let stands = Stands { until: l.until, end_of_combat: l.end_of_combat, until_turn_of: l.until_turn_of, through_turn: l.through_turn };
         a.g.om(object).stands = Some(stands);
-        // (A rule about the direction chosen knows which.)
-        if let Some(word) = a.cx().resolution.and_then(|r| r.chosen.as_ref()?.word) {
-            a.g.om(object).chosen = Some(Chosen { word: Some(word), ..d() });
+        // (A rule about the name, the type or the direction chosen knows which.)
+        let word = a.cx().resolution.and_then(|r| r.chosen.as_ref()?.word);
+        let chosen = a.src().and_then(|s| s.chosen.clone());
+        if word.is_some() || chosen.is_some() {
+            let chosen = chosen.unwrap_or_default();
+            a.g.om(object).chosen = Some(Chosen { word: word.or(chosen.word), ..chosen });
         }
         // "… to that player or a permanent that player controls": the rule's "chosen player".
         if e.has(k::who) {

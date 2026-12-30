@@ -623,6 +623,8 @@ pub struct TargetsRelation {
     pub share_creature_type: Flag,
     pub share_card_type: Flag,
     pub max_total_mv: Option<i32>,
+    pub distinct_names: Flag,
+    pub max_total_power: Option<i32>,
 }
 
 // js: tag=kind
@@ -1480,6 +1482,8 @@ pub struct ContinuousEffect {
     pub while_tapped: Option<ObjectRef>,
     /// Sower of Temptation: "for as long as ~ remains on the battlefield"; `player`: "for as long as you control ~".
     pub while_present: Option<WhilePresent>,
+    /// "Until this card is cast from exile".
+    pub until_cast: Option<Oid>,
     /// CR 702.99c: for as long as this card remains exiled (the card encoded on the creature this is about).
     pub while_exiled: Option<ObjectRef>,
     /// "for as long as that Aura is attached to it": what is attached to the one object this is about.
@@ -1526,8 +1530,8 @@ pub struct CostLki {
     /// CR 607.2a: the cards this payment exiled, as the objects they are in exile — "the exiled card" in the same spell or ability's text (Necropolis
     /// activated twice: each time, the card that activation exiled).
     pub exiled_cards: OptVec<ObjectRef>,
-    /// CR 400.7j: the card this ability is of, as the object it became when it was discarded to pay for it (Kogla and Yidaro).
-    pub discarded_self: Option<ObjectRef>,
+    /// CR 400.7j: the card this ability is of, as the object it became when it was discarded, exiled or sacrificed to pay for it (Kogla and Yidaro, Shifty Doppelganger).
+    pub moved_self: Option<ObjectRef>,
     /// The creature tapped for a station ability.
     pub tapped: OptVec<LkiStats>,
     /// Jeweled Amulet: the types of mana spent on it (only for an ability that asks).

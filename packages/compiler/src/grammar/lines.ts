@@ -49,7 +49,7 @@ import { bindX, parseCount, parseForEach, scaleBy } from './amounts.js';
 import { parseCombatRule } from './combat.js';
 import { conditionSubject, parseCondition } from './conditions.js';
 import { parseCopyCandidates, parseCopyExcept, parseCopyExceptLoosely } from './copies.js';
-import { byHandOn, cardNameKind, modifiersOn, parseCastBan, parseEffectText, parseManaSpend, readingModifiers, splitSentences } from './effects.js';
+import { byHandOn, modifiersOn, nameChosen, parseCastBan, parseEffectText, parseManaSpend, readingModifiers, splitSentences, typeChosen } from './effects.js';
 import { keywordIds, parseFilter, parseKeywordList, parseObjectRef } from './nouns.js';
 import { COLOR_WORDS, isSubtype, NUMBER_WORDS, parseAmount, parsePT, subtypeOf, TYPE_NOUNS } from './words.js';
 import { DESIGNATION_RULE } from '../designations.js';
@@ -356,7 +356,7 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
     if (!pf || !pf.plural || pf.filter.zone || pf.filter.controller) return null;
     return { type: 'sacrifice', filter: pf.filter, amount: sacAny[1] === 'all' ? 'all' : 'any' };
   }
-  const sac = /^[Ss]acrifice (a|an|one|two|three|four|five|six|seven|eight|nine|ten|another) (other )?(.+)$/.exec(item);
+  const sac = /^[Ss]acrifice (a|an|one|two|three|four|five|six|seven|eight|nine|ten|thirteen|another) (other )?(.+)$/.exec(item);
   if (sac && b) {
     // Mondrak: "Sacrifice two other artifacts and/or creatures"
     const pf = parseFilter(sac[3]!.replace(/ and\/or /g, ' or '), b);
@@ -519,6 +519,8 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
   if (loyaltyX && planeswalker) return { loyalty: 0, loyaltyX: loyaltyX[1] === '+' ? 1 : -1 };
   // Items start with a capital or a symbol; a comma before a lowercase word is a list inside one ("Remove a counter from an
   // artifact, creature, land, or planeswalker you control").
+  // Glass-Cast Heart; Trenzalore Clocktower: two things in one item.
+  text = text.replace(/^(.*\b[Ss]acrifice ~) and (\w+ [A-Z]\w+ tokens)$/, '$1, Sacrifice $2').replace(/^(.*\b[Rr]emove \w+ \S+ counters? from ~) and exile it$/, '$1, Exile ~');
   for (const item of text.split(/,\s*(?=[^\sa-z])/)) {
     // CR 701.67a: "Waterbend {3}" — mana, each generic of which may be paid by tapping an artifact or creature.
     const waterbend = /^[Ww]aterbend ((?:\{\d+\})+)$/.exec(item);
@@ -561,7 +563,7 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
     // Lion's Eye Diamond: "Discard your hand" (CR 701.9b).
     else if (/^[Dd]iscard your hand$/.test(item)) (cost.other ??= []).push({ type: 'discard_hand' });
     // "Remove a +1/+1 counter from ~", "Remove three spore counters from ~" (CR 118.3).
-    else if (/^[Rr]emove (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) (\S+) counters? from ~$/.test(item)) {
+    else if (/^[Rr]emove (a|an|one|two|three|four|five|six|seven|eight|nine|ten|twelve|\d+) (\S+) counters? from ~$/.test(item)) {
       const m = /^[Rr]emove (\S+) (\S+) counters? from ~$/.exec(item)!;
       const amount = parseAmount(m[1]!);
       if (typeof amount !== 'number') return null;
@@ -592,7 +594,7 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
     // Sphinx of the Revelation, HELIOS One: "Pay X {E}" — X announced with the ability (CR 107.3).
     else if (/^[Pp]ay X \{E\}$/.test(item)) (cost.other ??= []).push({ type: 'pay_energy', amount: 'X' });
     // Gonti's Aether Heart: "Pay eight {E}".
-    else if (/^[Pp]ay (two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) \{E\}$/.test(item)) (cost.other ??= []).push({ type: 'pay_energy', amount: parseAmount(/^[Pp]ay (\w+)/.exec(item)![1]!) as number });
+    else if (/^[Pp]ay (two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifty) \{E\}$/.test(item)) (cost.other ??= []).push({ type: 'pay_energy', amount: parseAmount(/^[Pp]ay (\w+)/.exec(item)![1]!) as number });
     // ("sacrifice any number of …" / "all …" is read only as a spell's additional cost.)
     // Kozilek, the Great Distortion: "Discard a card with mana value X" — the X announced as it's activated (the engine binds it to
     // the discarded card, CR 601.2b via 602.2b).
@@ -870,13 +872,17 @@ export const activatedRule: GrammarRule = {
     }
     // Nykthos, Three Tree City: "Choose a color. Add an amount of mana of that color equal to your devotion to that color."
     // Astral Cornucopia: "Choose a color. Add one mana of that color for each charge counter on this artifact."
+    // Queen's Diamond: "… Spend this mana only to cast your commander."
+    const onlyTo = /^(Choose a color\. Add [^.]+\.) Spend this mana only ([^.]+)\.$/.exec(effectText);
+    const spendIt = onlyTo && parseManaSpend(onlyTo[2]!, new Binder(env));
+    if (onlyTo && spendIt) effectText = onlyTo[1]!;
     const chooseAdd = cost.loyalty === undefined ? /^Choose a color\. Add an amount of mana of that color equal to (.+)\.$/.exec(effectText) ?? /^Choose a color\. Add one mana of that color for (each .+)\.$/.exec(effectText) : null;
     if (chooseAdd) {
       const cb = new Binder(env);
       const each = /^each (.+)$/.exec(chooseAdd[1]!);
       const times = chooseAdd[1] === 'your devotion to that color' ? { kind: 'devotion' as const, colors: [], manaColor: true as const } : each ? parseForEach(each[1]!, cb) : parseCount(chooseAdd[1]!, cb);
       if (!times || cb.targets.length) return null;
-      return { ...node, effects: [{ type: 'add_mana', anyColor: 1, times }], mana: true };
+      return { ...node, effects: [{ type: 'add_mana', anyColor: 1, times, ...(spendIt ? { spend: spendIt } : {}) }], mana: true };
     }
     if (cost.loyalty === undefined) {
       // Empowered Autogenerator: "{T}: Put a charge counter on this artifact. Add X mana of any one color, where X is the
@@ -920,7 +926,17 @@ export const activatedRule: GrammarRule = {
       const removedThisWay = scaled?.[2] && /^\S+ counter removed this way$/.test(scaled[2]) && cost.other?.some((c) => c.amount === 'X');
       const times = scaled ? (removedThisWay ? { kind: 'x' as const } : scaled[2] ? parseForEach(scaled[2], new Binder(env)) : parseCount(scaled[4]!, new Binder(env))) : null;
       const unit = scaled ? (scaled[3] === 'ANY' ? parseManaProduction('one mana of any color') : parseManaProduction(scaled[1] ?? scaled[3]!)) : null;
-      const effect = scaled ? (times && unit ? { ...unit, times } : null) : mana && parseManaProduction(mana[1]!);
+      // Molten Slagheap; Hazel of the Rootbloom; Haruspex: as much as the cost took (CR 107.3).
+      const paidX = mana && cost.other?.some((c) => c.amount === 'X') ? /^X mana (?:in any combination of (.+)|of any one color)$/.exec(mana[1]!) : null;
+      const mix = paidX?.[1] ? combinationColors(paidX[1]) : null;
+      if (paidX && ((paidX[1] && !mix) || node.maxPerTurn || node.oncePerGame)) return null;
+      const effect = paidX
+        ? ((mix ? { type: 'add_mana', combination: { amount: { kind: 'x' }, colors: mix } } : { type: 'add_mana', anyColor: 1, times: { kind: 'x' } }) as AddManaEffect)
+        : scaled
+          ? times && unit
+            ? { ...unit, times }
+            : null
+          : mana && parseManaProduction(mana[1]!);
       // CR 106.6: "Spend this mana only to cast creature spells."
       const spendOnly = mana?.[2] ? /^Spend this mana only ([^.]+)\.(?: (.+))?$/.exec(mana[2]) : null;
       if (mana && effect && spendOnly) {
@@ -930,6 +946,12 @@ export const activatedRule: GrammarRule = {
         mana[2] = spendOnly[2]!;
       }
       // Powerstone: "This mana can't be spent to cast a nonartifact spell." — anything else it can pay for (CR 106.6).
+      // Heartwood Crafter; Vhal: "This mana can't be spent to cast spells from your hand."
+      const noSpells = mana?.[2] ? /^This mana can't be spent to cast spells( from your hand)?\.(?: (.+))?$/.exec(mana[2]) : null;
+      if (mana && effect && noSpells && !effect.spend) {
+        effect.spend = { ...(noSpells[1] ? { spells: { notCastFromHand: true } } : {}), abilities: {}, special: ['unlock', 'face_up'], other: true };
+        mana[2] = noSpells[2] ?? '';
+      }
       const cantSpend = mana?.[2] ? /^This mana can't be spent to cast (?:a )?nonartifact spells?\.(?: (.+))?$/.exec(mana[2]) : null;
       if (mana && effect && cantSpend && !effect.spend) {
         effect.spend = { spells: { types: ['Artifact'] }, abilities: {}, special: ['unlock', 'face_up'], other: true };
@@ -939,7 +961,8 @@ export const activatedRule: GrammarRule = {
       const spentWhen = mana?.[2] ? /^When that mana is spent to cast (.+?), (.+)\.$/.exec(mana[2]) : null;
       if (mana && effect && spentWhen) {
         const sb = new Binder(env);
-        const pf = parseFilter(spentWhen[1]!.replace(/^(?:a|an) /, ''), sb);
+        const pf = spentWhen[1] === 'your commander' ? { filter: { zone: 'stack', commander: true, owner: 'you' } as ObjectFilter } : parseFilter(spentWhen[1]!.replace(/^(?:a|an) /, ''), sb);
+        sb.it = { ref: 'trigger_object' };
         // Primal Wellspring: "copy that spell and you may choose new targets for the copy" — the spell it paid for.
         sb.named['that spell'] = { ref: 'trigger_object' };
         const then = pf && pf.filter.zone === 'stack' ? parseEffectText(`${spentWhen[2]!.replace(/^\w/, (c) => c.toUpperCase())}.`, sb) : null;
@@ -2706,6 +2729,8 @@ export const triggeredRule: GrammarRule = {
         if (trig.trigger.type === 'enters' && (trig.trigger as { subject?: Ref }).subject?.ref === 'self' && (/\{X\}/.test(env.manaCost ?? '') || /\bkicked\b/.test(body))) b.xAllowed = true;
         // Bane of the Living, Warbreak Trumpeter (CR 702.37f).
         if (env.faceUpX && trig.trigger.type === 'turned_face_up' && (trig.trigger as { subject?: Ref }).subject?.ref === 'self') b.xAllowed = true;
+        // Webstrike Elite: the X paid for cycling it.
+        if (trig.trigger.type === 'activate' && (trig.trigger as { self?: boolean }).self && (trig.trigger as { keyword?: string }).keyword === 'cycling') b.xAllowed = true;
         // Karmic Justice: "target permanent that opponent controls" — "that player".
         const host = (trig.trigger as { subject?: { filter?: ObjectFilter } }).subject?.filter?.damagedBy === 'attached' && / by enchanted creature this turn /.test(body);
         // Vampiric Embrace: "that creature" is the enchanted one, the other being dead.
@@ -3384,6 +3409,8 @@ function parsePlayerRule(body: string): PlayerRuleNode | null {
   // Aggressive Mining: "You can't play lands." (CR 305.2: no land plays at all)
   const noLands = /^(You|Players|Your opponents) can't play lands$/.exec(body);
   if (noLands) return { type: 'player_rule', who: ({ You: 'you', Players: 'each', 'Your opponents': 'opponents' } as const)[noLands[1] as 'You'], rule: 'cant_play_lands' };
+  // Conjurer's Ban (CR 305.3).
+  if (body === "Lands with the chosen name can't be played") return { type: 'player_rule', who: 'each', rule: 'cant_play_lands', filter: { chosenName: true } };
   // Tainted Remedy: "If an opponent would gain life, that player loses that much life instead."
   if (body === 'If an opponent would gain life, that player loses that much life instead') return { type: 'player_rule', who: 'opponents', rule: 'gain_becomes_loss' };
   // Abyssal Persecutor: the other way around.
@@ -5022,12 +5049,13 @@ export const asEntersRule: GrammarRule = {
       node = { type: 'as_enters', choice: 'card_type' };
       if (cardTypes[1]) node.options = cardTypes[1].split(/, (?:or )?/).map((w) => w.replace(/^\w/, (c) => c.toUpperCase()));
     }
+    const kind = /^choose (.+ type(?: other than .+)?)$/.exec(what);
+    const type = kind && !node ? typeChosen(kind[1]!) : null;
+    if (type) node = { type: 'as_enters', choice: 'card_type', ...type };
     // CR 201.3: "choose a card name", "choose a nonland card name", "choose a creature card name"
-    const name = /^choose a ((?:non)?(?:land|creature|artifact) )?card name$/.exec(what);
-    if (name) {
-      const filter = cardNameKind(name[1]?.trim());
-      node = { type: 'as_enters', choice: 'card_name', ...(filter ? { filter } : {}) };
-    }
+    const name = /^choose (.+ card name)$/.exec(what);
+    const which = name && nameChosen(name[1]!);
+    if (which) node = { type: 'as_enters', choice: 'card_name', ...which };
     if (!node || (orTapped.test(what) !== (node.choice === 'pay_life' || (node.choice === 'reveal' && !node.unlessControl)))) return null;
     if (m[1]) {
       if (node.choice === 'pay_life' || node.choice === 'reveal') return null;

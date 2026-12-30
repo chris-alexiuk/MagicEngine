@@ -396,6 +396,10 @@ export interface TargetSpec {
   distinctManaValues?: true;
   /** Flames of Rebirth: "any number of target creature cards with total mana value 6 or less" (X: the X announced). */
   maxTotalMV?: number | 'X';
+  /** Behold the Sinister Six!: "up to six target creature cards with different names". */
+  distinctNames?: true;
+  /** Reunion of the House: "any number of target creature cards with total power 10 or less". */
+  maxTotalPower?: number;
   /** Gilded Drake: "This ability still resolves if its target becomes illegal." (no CR 608.2b check). */
   stillResolves?: true;
   /** Run Away Together: "two target creatures controlled by different players". */
@@ -425,7 +429,8 @@ export interface ObjectFilter {
   /** CR 700.9: modified — equipped, enchanted by an Aura its controller controls, or with a counter on it. */
   modified?: true;
   /** "with an even mana value" (CR 202.3). */
-  manaValueParity?: 'even' | 'odd';
+  /** 'chosen': the one of the two that was chosen ("of the chosen quality"). */
+  manaValueParity?: 'even' | 'odd' | 'chosen';
   /** "a card with the same mana value as this card" (transmute, CR 702.53a). */
   sameManaValueAs?: 'self';
   /** Any one of these card types ("artifact or enchantment"); omitted = any. */
@@ -1416,7 +1421,7 @@ export interface ContinuousEffectNode extends EffectNode {
   /** Maskwood Nexus, Dune Chanter, Painter's Servant: what it says of types and colors holds off the battlefield too, for your creature
    * spells and the creature cards you own; for lands; for nonland permanent cards and spells; for all cards and spells. */
   /** `self`: Grist — "As long as Grist isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types." */
-  elsewhere?: 'creature' | 'land' | 'nonland_permanent' | 'all' | 'self';
+  elsewhere?: 'creature' | 'land' | 'nonland_permanent' | /** Secret Arcade: spells only. */ 'permanent_spell' | 'all' | 'self';
   /** Layer 4: "is a Frog creature" — types and subtypes it becomes, replacing its own (CR 205.1b). */
   setTypes?: { types: string[]; subtypes: string[] };
   /** Layer 4: "is a Bird" — its creature types become these (CR 205.1b). */
@@ -1822,6 +1827,8 @@ export const PLAYER_RULES = [
   'cant_search',
   /** Aggressive Mining: "You can't play lands." (CR 305.2) */
   'cant_play_lands',
+  /** "All damage is dealt as though its source had wither." (CR 702.80a) */
+  'damage_withers',
   /** Maralen of the Mornsong: "Players can't draw cards." (CR 121.2) */
   'cant_draw',
   /** Stasis: "Players skip their untap steps." (CR 614.10) */

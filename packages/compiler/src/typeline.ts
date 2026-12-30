@@ -20,6 +20,7 @@ export function parseTypeLine(typeLine: string): ParsedTypeLine {
     if (SUPERTYPES.has(word)) supertypes.push(word);
     else if (!NON_TYPES.has(word)) types.push(word);
   }
-  const subtypes = right ? right.split(/\s+/).filter(Boolean) : [];
+  // CR 205.3m: "One creature type is two words long: Time Lord."
+  const subtypes = right ? (right.match(/Time Lord|\S+/g) ?? []) : [];
   return { supertypes, types, subtypes };
 }

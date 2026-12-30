@@ -19,6 +19,8 @@ import { GIVEN_LINES } from './given.js';
 import { ONTO_REWORDED } from './onto-board.js';
 import { THIS_TURN_LINES } from './this-turn.js';
 import { RANKED_LINES } from './by-rank.js';
+import { VALUE_LINES } from './values.js';
+import { FURTHER_LINES, FURTHER_REWORDED } from './further.js';
 
 /**
  * Lines that say what other lines say, in other words: each is rewritten as one or more lines the grammar knows, or, where no
@@ -76,6 +78,10 @@ export const OTHER_WORDS: OtherWords[] = [
   ...GIVEN_LINES,
   // Down the list, by how much they are played (by-rank.ts).
   ...RANKED_LINES,
+  // Mana, and mana values (values.ts).
+  ...VALUE_LINES,
+  // Further down the list (further.ts).
+  ...FURTHER_LINES,
   // What lasts for the turn (this-turn.ts).
   ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).
@@ -366,6 +372,15 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   // Elspeth Resplendent.
   [/\bPut an? (\S+) counter and a counter from among ([^.]+?) on (it|target [^.]+?)\./g, 'Put a $1 counter on $3. Put your choice of a counter from among $2 on it.'],
   ...ONTO_REWORDED,
+  ...FURTHER_REWORDED,
+  // Squirming Emergence.
+  [/\b([Rr])eturn to the battlefield (target [^.]+? card) in your graveyard( with [^.]+)?\./, '$1eturn $2$3 from your graveyard to the battlefield.'],
+  // Viashino Heretic.
+  [/\b(deals damage) to that artifact's controller (equal to) the artifact's mana value\b/, "$1 $2 that artifact's mana value to its controller"],
+  // Jade Orb of Dragonkind.
+  [/\b([Ii])t (enters with an additional \+1\/\+1 counter on it) and gains (\w+)\b/, '$1t $2. It gains $3'],
+  // Academic Probation.
+  [/(can't attack or block), (and its activated abilities can't be activated\.)/, '$1 $2'],
   // Dance of the Manse.
   [/ cards each with mana value /g, ' cards with mana value '],
   // Prishe's Wanderings.
