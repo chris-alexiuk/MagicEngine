@@ -764,7 +764,7 @@ export const ODD: Reader[] = [
   ],
   // Plargg and Nassari: "An opponent chooses a nonland card exiled this way."
   [
-    /^An opponent chooses (one of (?:those cards|them)|an? (.+? card) (?:exiled|revealed) this way)\.$/,
+    /^An opponent chooses (one of (?:those cards|them)|an? (.+? card) (?:(?:exiled|revealed) this way|from among them))\.$/,
     (m, b) => {
       const filter = m[2] ? cards(m[2], b) : {};
       if (!b.cards || !filter) return null;

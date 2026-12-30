@@ -1139,6 +1139,7 @@ pub fn moved_this_way(cx: &Cx, e: &Node) -> Vec<MovedWas> {
         ..d()
     });
     let by = e[k::controlledBy].opt().map(|r| ref_players(cx, r));
+    let owners = e[k::ownedBy].opt().map(|r| ref_players(cx, r));
     let like = e[k::filter].opt().map(|f| bind_filter(cx, f));
     let fits = |m: &MovedWas| {
         let right = match how {
@@ -1156,6 +1157,7 @@ pub fn moved_this_way(cx: &Cx, e: &Node) -> Vec<MovedWas> {
         right
             && !(e[k::yours].t() && m.controller != cx.controller)
             && by.as_ref().is_none_or(|l| l.contains(&m.controller))
+            && owners.as_ref().is_none_or(|l| cx.g.get(m.id).is_some_and(|o| l.contains(&o.owner)))
             && !(e[k::other].t() && cx.source.is_some_and(|s| s.id == m.id))
             && (e[k::subtypes].none() || e[k::subtypes].atoms().any(|t| m.subtypes.contains(&t)))
             && (e[k::types].none() || e[k::types].atoms().any(|t| m.types.contains(&t)))

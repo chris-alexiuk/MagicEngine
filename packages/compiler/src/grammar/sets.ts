@@ -195,7 +195,8 @@ export const readSets: Reader[] = [
     /^If ([^.]+?), ([^.]+\.) Otherwise, (.+\.)$/s,
     (m, b) => {
       // (Part in Friendship: "… Put the rest on the bottom of your library" is done either way.)
-      if (/\. (?:Then )?(?:[Pp]ut|[Ss]huffle) (?:the rest|the revealed|all )/.test(m[3]!)) return null;
+      // (Hans Eriksson: "… When you put a creature card onto the battlefield this way, …" isn't part of the otherwise either.)
+      if (/\. (?:Then )?(?:[Pp]ut|[Ss]huffle) (?:the rest|the revealed|all )|\. When (?:you|an?) .+ this way, /.test(m[3]!)) return null;
       const cond = parseCondition(m[1]!, b);
       const before = b.clone();
       const yes = cond && effectsOf(m[2], b);
@@ -206,22 +207,24 @@ export const readSets: Reader[] = [
   // "Put the rest on the bottom of your library in a random order.", "Then put all cards exiled this way that weren't cast into your
   // graveyard."
   [
-    /^(?:Then )?(?:[Pp]ut|[Ss]huffle) (?:the rest|the other cards|(?:all |the )?(?:cards )?(?:exiled|revealed) (?:cards|this way)?(?: that weren't cast(?: this way)?| not cast this way)|the exiled cards that weren't cast(?: this way)?) (?:(on the bottom of (?:your|that|their) library in (?:a random|(any)) order)|into (?:your|their|that player's|their owners?') (hand|graveyard|library)s?)\.$/,
+    /^(?:Then )?(?:[Pp]ut|[Ss]huffle|[Tt]hat player puts) (?:the rest(?: of the cards)?|the other cards|(?:all |the )?(?:cards )?(?:exiled|revealed) (?:cards|this way)?(?: that weren't cast(?: this way)?| not cast this way)|the exiled cards that weren't cast(?: this way)?) (?:(on the bottom of (?:your|that|their) library in (?:a random|(any)) order)|into (?:your|their|that player's|their owners?') (hand|graveyard|library)s?)\.$/,
     (m, b) => {
       if (!b.cards || b.cards.ref === 'all') return null;
+      // (Arthur: "… Return that creature to its owner's hand at end of combat.": still the one put onto the battlefield.)
+      if (b.it?.ref === 'moved_onto') b.it = { ...b.it };
       if (m[1]) return [move(b.cards, 'library', m[2] ? { position: 'bottom', order: 'any' } : { position: 'bottom_random' })];
       return m[3] === 'library' ? [move(b.cards, 'library', { position: 'shuffle' })] : [move(b.cards, m[3]!)];
     },
   ],
   // "You may put any number of Equipment cards from among them onto the battlefield.", "Put a land card from among them into your hand."
   [
-    /^(You may p|P)ut (an?|one|up to (\w+)|any number of|all) ((?:.+? )?cards?)(?: with ([^.]+?))? from among (?:them|those cards|the (?:revealed|exiled|milled) cards|cards revealed this way) (onto the battlefield(?: under your control)?( tapped)?|into your hand)\.$/,
+    /^(You may p|P)ut (an?|one|up to (\w+)|any number of|all) ((?:.+? )?cards?)(?: with ([^.]+?))? from among (?:them|those cards|the (?:revealed|exiled|milled) cards|cards revealed this way) (onto the battlefield(?: under your control)?( tapped)?( and attacking( that player)?)?(?: with an? (\S+) counter on it)?|into your hand)\.$/,
     (m, b) => {
       const filter = b.cards && (/^cards?$/.test(m[4]!) ? {} : cards(m[4]!, b));
       const having = m[5] ? kindOf('', m[5], b) : {};
       const amount = /^(?:an?|one)$/.test(m[2]!) ? 1 : m[3] ? (m[3] === 'X' ? 'X' : parseAmount(m[3])) : undefined;
       if (!filter || !having || amount === null || m[2] === 'all') return null;
-      const then = move(CREATED, /^onto/.test(m[6]!) ? 'battlefield' : 'hand', { ...(/^onto/.test(m[6]!) ? { under: 'you' } : {}), ...(m[7] ? { tapped: true } : {}) });
+      const then = move(CREATED, /^onto/.test(m[6]!) ? 'battlefield' : 'hand', { ...(/^onto/.test(m[6]!) ? { under: 'you' } : {}), ...(m[7] ? { tapped: true } : {}), ...(m[8] ? { attacking: m[9] ? 'that_player' : true } : {}), ...(m[10] ? { counters: { [m[10]]: 1 } } : {}) });
       b.it = amount === 1 ? { ref: /^onto/.test(m[6]!) ? 'moved_onto' : 'created' } : null;
       const f = { ...filter, ...having };
       return [{ type: 'choose_among', from: b.cards, ...(Object.keys(f).length ? { filter: f } : {}), ...(amount !== undefined ? { amount } : {}), ...(/^You/.test(m[1]!) || m[3] ? { optional: true } : {}), then: [then] }];

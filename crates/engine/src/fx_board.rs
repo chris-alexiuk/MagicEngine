@@ -199,6 +199,12 @@ pub fn look_face_down(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// CR 708.8. `filter`: only if its card is one of these.
 pub fn turn_face_up(a: &mut Act, e: &Node) -> R<Done> {
+    // CR 406.3: a card exiled face down is seen by everyone now.
+    for id in a.objects(&e[k::what]) {
+        if a.zone_of(id) == k::exile {
+            a.g.om(id).hidden_for = None;
+        }
+    }
     for id in a.here(&e[k::what]) {
         let o = a.g.o(id);
         let Some(face) = a.g.card(o.card).and_then(|c| c.faces.get(o.face as usize)) else { continue };
@@ -217,17 +223,36 @@ pub fn turn_face_up(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+/// CR 508.4: whoever puts a creature onto the battlefield attacking says whom it attacks: `whose`, a player or what they control; anyone it could, without.
+pub fn whom_they_attack(a: &Act, ids: &[Oid], whose: Option<Pid>) -> Done {
+    let there: Vec<&GameObject> = ids.iter().map(|id| a.g.o(*id)).filter(|o| a.g.combat.as_ref().is_some_and(|c| c.attackers.has(o.id))).collect();
+    let Some(one) = there.first().filter(|o| could_attack(a.g, o.controller, whose, false).len() > 1) else { return Done::Yes };
+    let ask = node! { type_: k::reselect_attack, what: node! { ref_: k::affected } };
+    let ask = if let Some(p) = whose { ask.with(k::whose, p) } else { ask };
+    // (Several of them: one question, or one for each.)
+    if there.len() > 1 {
+        return Done::Expand(vec![ask.with(k::together, listed(&there.iter().map(|o| refer(o)).collect::<Vec<_>>()))]);
+    }
+    Done::Expand(vec![ask.with(k::eachObject, vec![Val::from(one.id), Val::from(one.zcc)])])
+}
+fn could_attack(g: &Game, attacker: Pid, whose: Option<Pid>, players_only: bool) -> Vec<AttackTarget> {
+    let of = |p: Pid| p != attacker && whose.is_none_or(|w| w == p);
+    let there = |t: &AttackTarget| match t {
+        AttackTarget::Player { player } => of(*player),
+        AttackTarget::Planeswalker { object } => !players_only && g.get(*object).is_some_and(|o| of(o.controller)),
+        AttackTarget::Battle { .. } => !players_only && whose.is_none(),
+    };
+    combat::attack_targets(g).into_iter().filter(there).collect()
+}
 /// CR 508.7: which player or planeswalker an attacking creature is attacking; it isn't declared again, and what restricts attacks doesn't matter.
 pub fn reselect_attack(a: &mut Act, e: &Node) -> R<Done> {
-    let Some(id) = a.here(&e[k::what]).first().copied() else { return Ok(Done::Yes) };
-    let Some(now) = a.g.combat.as_ref().and_then(|c| c.attackers.get(id)).map(|x| x.target) else { return Ok(Done::Yes) };
-    let theirs = a.g.o(id).controller;
-    let there = |t: &AttackTarget| match t {
-        AttackTarget::Player { player } => *player != theirs,
-        AttackTarget::Planeswalker { object } => !e[k::playersOnly].t() && a.g.get(*object).is_some_and(|o| o.controller != theirs),
-        AttackTarget::Battle { .. } => !e[k::playersOnly].t(),
-    };
-    let all: Vec<AttackTarget> = combat::attack_targets(a.g).into_iter().filter(there).collect();
+    let those: Vec<ObjectRef> = if e.has(k::together) { Js::read(&e[k::together]) } else { a.refs(&a.here(&e[k::what])).into_iter().take(1).collect() };
+    let now = |a: &Act, r: &ObjectRef| a.g.at(*r).and_then(|o| a.g.combat.as_ref()?.attackers.get(o.id)).map(|x| x.target);
+    let those: Vec<(ObjectRef, AttackTarget)> = those.into_iter().filter_map(|r| Some((r, now(a, &r)?))).collect();
+    let Some((first, at)) = those.first().copied() else { return Ok(Done::Yes) };
+    let mut all = could_attack(a.g, a.g.o(first.id).controller, e[k::whose].word(), e[k::playersOnly].t());
+    // What it attacks as things stand comes first.
+    all.sort_by_key(|t| *t != at);
     let name = |t: &AttackTarget| match t {
         AttackTarget::Player { player } => a.g.p(*player).name,
         AttackTarget::Planeswalker { object } | AttackTarget::Battle { object } => name_of(a.g, a.g.o(*object)),
@@ -242,15 +267,28 @@ pub fn reselect_attack(a: &mut Act, e: &Node) -> R<Done> {
         }
         labels.push(l);
     }
-    if all.len() < 2 && all.first() == Some(&now) {
+    if all.len() < 2 && all.first() == Some(&at) {
         return Ok(Done::Yes);
     }
+    let apart = a!("choose for each");
     let Some(said) = a.said() else {
-        return a.ask_option(a.controller, labels, f!("Which player or planeswalker is {} attacking?", name_of(a.g, a.g.o(id))));
+        let text = if those.len() > 1 {
+            a!("Which player or planeswalker are they attacking?")
+        } else {
+            f!("Which player or planeswalker is {} attacking?", name_of(a.g, a.g.o(first.id)))
+        };
+        let options = labels.into_iter().chain((those.len() > 1).then_some(apart)).collect();
+        return a.ask_option(a.controller, options, text);
     };
+    if said == apart && those.len() > 1 {
+        let one = e.without(&[k::together]);
+        return Ok(Done::Expand(those.iter().map(|(r, _)| one.with(k::eachObject, vec![Val::from(r.id), Val::from(r.zcc)])).collect()));
+    }
     let Some(i) = labels.iter().position(|l| *l == said) else { bail!("Choose one of them.") };
-    if let Some(x) = a.g.combat.as_mut().and_then(|c| c.attackers.get_mut(id)) {
-        x.target = all[i];
+    for (r, _) in &those {
+        if let Some(x) = a.g.combat.as_mut().and_then(|c| c.attackers.get_mut(r.id)) {
+            x.target = all[i];
+        }
     }
     Ok(Done::Yes)
 }
@@ -1103,12 +1141,13 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
             });
         }
     }
+    let whom = if e[k::attacking].t() && at.is_none() { whom_they_attack(a, &created, None) } else { Done::Yes };
     let created = a.refs(&created);
     if let Some(r) = a.res() {
         r.token_adds = adds;
         r.created = if e[k::gather].t() { r.created.iter().copied().chain(created.iter().copied()).collect() } else { created };
     }
-    Ok(Done::Yes)
+    Ok(whom)
 }
 /// CR 614.1c: "except it enters with …".
 pub fn copy_enters_with(a: &Act, except: Option<&Node>, of: CardFace, player: Pid, whose: Pid) -> Vec<(Atom, i32)> {
@@ -1439,7 +1478,7 @@ pub fn encore(a: &mut Act) -> R<Done> {
     later(a, made, k::end, node! { type_: k::sacrifice, what: node! { ref_: k::created } })
 }
 /// CR 701.36a.
-pub fn populate(a: &mut Act) -> R<Done> {
+pub fn populate(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let tokens: Vec<Oid> = a.g.board().filter(|o| o.token && o.controller == you && is_creature(a.g, o)).map(|o| o.id).collect();
     let pick = match (a.picked(), &tokens[..]) {
@@ -1451,12 +1490,14 @@ pub fn populate(a: &mut Act) -> R<Done> {
     };
     // CR 614.1a.
     let of = copiable(a.g.o(pick));
-    let made = create_token_copies(a.g, you, of, 1, a.ev, &d(), None)?;
+    let attacking = e[k::attacking].t().then_some(Attacking { with: a.source, at: None });
+    let made = create_token_copies(a.g, you, of, 1, a.ev, &TokenOptions { tapped: e[k::tapped].t(), attacking, ..d() }, None)?;
+    let whom = whom_they_attack(a, if attacking.is_some() { &made } else { &[] }, None);
     let created = a.refs(&made);
     if let Some(r) = a.res() {
         r.created = created;
     }
-    Ok(Done::Yes)
+    Ok(whom)
 }
 /// CR 702.179d.
 pub fn increase_speed(a: &mut Act) -> R<Done> {

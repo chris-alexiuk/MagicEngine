@@ -113,6 +113,8 @@ const ATTACKS: TriggerReader[] = [
       const f = many(m[2]!, b);
       if (!f || n === null) return null;
       ATTACKERS(b);
+      // Basri Ket: "create that many 1/1 white Soldier creature tokens".
+      b.eventAmount = true;
       return make('you_attack', { anyone: true, min: n, filter: f }, null);
     },
   ],

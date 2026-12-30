@@ -648,7 +648,7 @@ export interface ObjectFilter {
   /** Trailblazer's Torch: `combatWithSource` is about what the source is attached to ("each creature blocking it"). */
   combatWithAttached?: true;
   /** Brought Back: a card in a graveyard "that was put there from the battlefield this turn" (or from a library, or anywhere). */
-  putThereThisTurn?: 'battlefield' | 'library' | 'anywhere' | /** Banon: "from anywhere other than the battlefield". */ 'not_battlefield';
+  putThereThisTurn?: 'battlefield' | 'library' | 'anywhere' | /** Tato Farmer: "that was milled this turn" (CR 701.17a). */ 'milled' | /** Banon: "from anywhere other than the battlefield". */ 'not_battlefield';
   /** Nelly Borca: "all suspected creatures" (true); "if it's not suspected" (false) (CR 701.60). */
   suspected?: boolean;
   /** Relentless Assault: it was declared as an attacker this turn (as this object, CR 400.7). */
@@ -676,6 +676,8 @@ export interface ObjectFilter {
   notCopy?: true;
   /** Avenging Arrow: "that dealt damage this turn" */
   dealtDamageThisTurn?: true;
+  /** Getaway Car: "target creature that crewed it this turn"; Giant Beaver: "that saddled it" (CR 702.122b, 702.171c). */
+  crewedSource?: true;
   /** Steel Hellkite: its controller was dealt combat damage by the source this turn. */
   controllerHitBySource?: true;
   /** Oran-Rief: "each green creature that entered this turn" */
@@ -940,7 +942,7 @@ export type AmountExpr = (
   | { kind: 'discarded_this_way'; max?: true; filter?: ObjectFilter; /** Fanatic of the Harrowing: "If you discarded a card this way" — yours only. */ mine?: true }
   /** "for each creature destroyed this way", "the number of cards exiled this way": what this resolution moved (CR 608.2h). */
   // Combustible Gearhulk: `stat` — "the total mana value of those cards" rather than how many.
-  | { kind: 'moved_this_way'; how: 'destroyed' | 'exiled' | 'sacrificed' | 'milled' | 'graveyard' | 'returned' | 'discarded' | 'library' | /** Chrome Courier: "put … into your hand this way" — from anywhere but the battlefield. */ 'hand' | /** Kynaios and Tiro of Meletis: "each opponent who didn't". */ 'battlefield'; /** What it is where it went: "a nonblack card", "returned to your hand". */ filter?: ObjectFilter; /** With `stat`: the greatest, not the total. */ max?: true; types?: string[]; notTypes?: string[]; subtypes?: string[]; other?: true; token?: boolean; stat?: 'mana_value' | 'power' | 'toughness'; yours?: true; /** Deadly Tempest: what that player controlled. */ controlledBy?: Ref }
+  | { kind: 'moved_this_way'; how: 'destroyed' | 'exiled' | 'sacrificed' | 'milled' | 'graveyard' | 'returned' | 'discarded' | 'library' | /** Chrome Courier: "put … into your hand this way" — from anywhere but the battlefield. */ 'hand' | /** Kynaios and Tiro of Meletis: "each opponent who didn't". */ 'battlefield'; /** What it is where it went: "a nonblack card", "returned to your hand". */ filter?: ObjectFilter; /** With `stat`: the greatest, not the total. */ max?: true; types?: string[]; notTypes?: string[]; subtypes?: string[]; other?: true; token?: boolean; stat?: 'mana_value' | 'power' | 'toughness'; yours?: true; /** Deadly Tempest: what that player controlled. */ controlledBy?: Ref; /** Warp World: "that many cards" — what that player owns, tokens too. */ ownedBy?: Ref }
   /** "You gain life equal to the damage dealt this way": what this resolution's damage effects dealt. */
   | { kind: 'damage_this_way' }
   /** CR 120.10: "the amount of excess damage dealt to that creature this way". */

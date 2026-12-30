@@ -2481,6 +2481,9 @@ pub struct EvDid {
     pub object: Option<Oid>,
     /// What it was done to, or with: the Vehicle a creature crewed.
     pub other: Option<Oid>,
+    /// CR 400.7: which objects those were.
+    pub zcc: Option<i32>,
+    pub other_zcc: Option<i32>,
     /// How much: the life paid.
     pub n: Option<i32>,
     /// Whose spell or ability did it to them: a player who became a target.

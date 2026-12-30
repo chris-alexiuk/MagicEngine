@@ -150,6 +150,7 @@ const OF_A_THING: Reader[] = [
         const pf = parseFilter(noun, b.clone()) ?? parseFilter(`${noun} permanent`, b.clone());
         if (!pf || pf.plural || (pf.filter.zone && pf.filter.zone !== 'battlefield')) return null;
         // Galvanoth: "cast it if it's an instant or sorcery spell" is about a card just looked at, never this permanent.
+        if (b.it!.ref === 'self' && / card$/.test(m[2]!)) return null;
         if (b.it!.ref === 'self' && pf.filter.types?.some((x) => /^(?:Instant|Sorcery)$/.test(x))) return null;
         // (A card is only that if it could be a permanent: CR 110.4a.)
         filter = Object.keys(pf.filter).length ? pf.filter : noun === 'permanent' ? { types: PERMANENT } : null;
@@ -312,6 +313,8 @@ const ASKED: Reader[] = [
   // "you had three or more cards put into your graveyard from anywhere this turn".
   [/^you had (.+?) put into your graveyard from (anywhere|the battlefield) this turn$/, (m, b, parse) => parse(`${m[1]} ${/^an? /.test(m[1]!) ? 'was' : 'were'} put into your graveyard from ${m[2]} this turn`, b)],
   [/^you drew (.+) this turn$/, (m, b, parse) => parse(`you've drawn ${m[1]} this turn`, b)],
+  // Sift Through Sands.
+  [/^you've cast a spell named (.+?) and a spell named (.+?) this turn$/, (m) => and(...[m[1]!, m[2]!].map((name) => node('this_turn', { event: 'you_cast', filter: { name }, min: 1 })))],
   [/^you've activated a loyalty ability this turn$/, () => node('this_turn', { event: 'you_activated_loyalty' })],
   // CR 120: damage, said from the other end.
   [

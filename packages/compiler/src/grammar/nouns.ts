@@ -67,7 +67,7 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
     return !f.sharesCreatureTypeWith && ((f.sharesCreatureTypeWith = { ref: 'attached' }), true);
   }],
   // Kassandra, Eagle Bearer: "a creature you control with a legendary Equipment attached to it".
-  [/ with (?:an?|one or more) ([a-z]+ (?:Equipment|Aura)) attached to (?:it|them)$/, (f, m, b) => {
+  [/ with (?:an?|one or more) ((?:[a-z]+ )?(?:Equipment|Aura)|[A-Z][a-z]+) attached to (?:it|them)$/, (f, m, b) => {
     const pf = !f.withAttached ? parseFilter(m[1]!, b.clone()) : null;
     return Boolean(pf && !pf.plural && ((f.withAttached = pf.filter), true));
   }],
@@ -203,6 +203,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
     return !f.attachedTo && to !== null && ((f.attachedTo = to), true);
   }],
   // CR 702.134a (mentor)
+  // Thunderkin Awakener.
+  [/ with toughness less than ~'s toughness$/, (f) => !f.toughness && ((f.toughness = { op: 'lt', n: { kind: 'stat', stat: 'toughness', of: { ref: 'self' } } }), true)],
   [/ with power less than ~'s power$/, (f) => !f.powerBelowSource && ((f.powerBelowSource = true), true)],
   // Prehistoric Pet: "can't be blocked by creatures with greater power" — than the attacking creature.
   [/ with greater power$/, (f) => !f.powerAboveSource && ((f.powerAboveSource = true), true)],
@@ -424,6 +426,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // Brought Back: "permanent cards in your graveyard that were put there from the battlefield this turn"; Captain
   // N'ghathrod: "… that was put there from their library this turn".
   // Abyssal Harvester: "a graveyard that was put there this turn"
+  [/ that (?:crewed|saddled) (?:it|~|this \w+) this turn$/, (f) => !f.crewedSource && ((f.crewedSource = true), true)],
+  [/ that (?:was|were) milled this turn$/, (f) => !f.putThereThisTurn && ((f.putThereThisTurn = 'milled'), true)],
   [/ that (?:was|were) put there this turn$/, (f) => !f.putThereThisTurn && ((f.putThereThisTurn = 'anywhere'), true)],
   [/ that (?:was|were) put there from (the battlefield|their library|your library|anywhere) this turn$/, (f, m) => !f.putThereThisTurn && ((f.putThereThisTurn = m[1] === 'the battlefield' ? 'battlefield' : m[1] === 'anywhere' ? 'anywhere' : 'library'), true)],
   // Chord of Calling, Green Sun's Zenith: "a creature card with mana value X or less"

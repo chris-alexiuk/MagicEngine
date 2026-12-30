@@ -16,6 +16,7 @@ import { countersLine, thatManyLine } from './counters.js';
 import { COST_LINES } from './costs.js';
 import { ATTACH_LINES } from './attaching.js';
 import { GIVEN_LINES } from './given.js';
+import { ONTO_REWORDED } from './onto-board.js';
 import { THIS_TURN_LINES } from './this-turn.js';
 
 /**
@@ -255,7 +256,7 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   // Besmirch
   [/\bUntap and goad that creature\./g, 'Untap that creature. Goad that creature.'],
   // Trystan, Callous Cultivator
-  [/, then (you may exile an? [^.]+?\. If you do, )/g, (_m, rest) => `. ${rest.replace(/^y/, 'Y')}`],
+  [/, then (you may (?:exile|sacrifice) an? [^.]+?\. If you do, )/g, (_m, rest) => `. ${rest.replace(/^y/, 'Y')}`],
   // Imoen, Mystic Trickster
   [/\bDraw another card if (you've completed a dungeon)\./g, 'If $1, draw a card.'],
   // Meathook Massacre II: "they may pay 3 life. If they don't, return that card under your control with …"
@@ -336,6 +337,9 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   [/\bUntil end of turn, you may play lands and cast spells from among cards exiled this way without/g, 'You may play those cards this turn without'],
   [/\b([Rr]ed|[Ww]hite|[Bb]lue|[Bb]lack|[Gg]reen) creatures and (white|blue|black|red|green) creatures you control\b/g, (_m, x, y) => `${x} or ${y} creatures you control`],
   [/\b(the number of \w+ counters on) her\. Then if she has (\w+ or more \w+ counters) on her, sacrifice her\./g, '$1 it. Then if it has $2 on it, sacrifice it.'],
+  // Elspeth Resplendent.
+  [/\bPut an? (\S+) counter and a counter from among ([^.]+?) on (it|target [^.]+?)\./g, 'Put a $1 counter on $3. Put your choice of a counter from among $2 on it.'],
+  ...ONTO_REWORDED,
 ];
 
 export function reworded(text: string): string {

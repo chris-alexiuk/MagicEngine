@@ -270,7 +270,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::player_effect => fx_choice::player_effect(a, e),
         k::players_do => fx_choice::players_do(a, e),
         k::plot => fx_cards::plot(a, e),
-        k::populate => fx_board::populate(a),
+        k::populate => fx_board::populate(a, e),
         k::prevent => fx_choice::prevent(a, e),
         k::prevent_chosen_source => fx_choice::prevent_chosen_source(a, e),
         k::process => fx_cards::process(a, e),

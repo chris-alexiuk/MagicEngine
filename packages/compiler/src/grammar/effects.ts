@@ -2468,11 +2468,16 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         continue;
       }
       // CR 508.4: "Those tokens enter tapped and attacking." — the tokens just created.
-      const entersAttacking = /^(?:It|They|That token|Those tokens|The tokens?) enters? tapped and attacking$/.exec(s);
+      const entersAttacking = /^(?:It|They|That token|Those tokens|The tokens?) enters? tapped and attacking( that player| that opponent)?$/.exec(s);
       const madeNow = out[out.length - 1];
       if (entersAttacking && madeNow?.type === 'create_token') {
         madeNow.tapped = true;
         madeNow.attacking = true;
+        if (entersAttacking[1]) {
+          const whom = parsePlayerRef('that player', b);
+          if (!whom) return null;
+          madeNow.attackingPlayer = whom;
+        }
         continue;
       }
       // "Create a 1/1 Eldrazi Scion creature token. It has "Sacrifice this token: Add {C}."" — the token's own text.

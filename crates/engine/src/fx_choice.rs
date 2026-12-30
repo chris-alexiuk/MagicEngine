@@ -312,6 +312,8 @@ pub fn reflexive(a: &mut Act, e: &Node) -> R<Done> {
         if !r.created.is_empty() {
             info.created = r.created.clone();
         }
+        // What was put onto the battlefield, by a move or by what found it.
+        info.moved_onto = if r.moved_onto.is_empty() { r.created.clone() } else { r.moved_onto.clone() };
     }
     let mut ability = e[k::abilities].l()[0].node().clone();
     // CR 603.12: "When you sacrifice one or more creatures this way, … that many …"
@@ -1586,5 +1588,10 @@ pub fn for_each(a: &mut Act, e: &Node) -> R<Done> {
         ));
     }
     let players = a.players(&e[k::players]);
-    Ok(Done::Expand(players.into_iter().flat_map(|p| e[k::effects].nodes().map(move |x| x.with(k::eachPlayer, p))).collect()))
+    let one = e[k::effects].l().len() == 1 && e[k::effects].l()[0].node().tag == k::create_token;
+    if let Some(r) = a.res().filter(|_| one) {
+        r.created = d();
+    }
+    let its = move |x: &Node| if one { x.with(k::gather, true) } else { x.clone() };
+    Ok(Done::Expand(players.into_iter().flat_map(|p| e[k::effects].nodes().map(move |x| its(x).with(k::eachPlayer, p))).collect()))
 }

@@ -613,6 +613,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 ..d()
             };
             let attacking = e[k::attacking].t();
+            let at = attacked_player(a, e).map(|player| AttackTarget::Player { player });
             // CR 710.4: "to the battlefield flipped".
             let flipped = opts.face == Some(1) && a.g.card(o.card).is_some_and(|c| c.layout == k::flip);
             let then = move |g: &mut Game, _: Option<&Move>, ev: &mut Events| -> R {
@@ -626,7 +627,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 enchant_as_enters(g, id, attach_to, attach_to_player, ev);
                 // CR 508.4.
                 if attacking {
-                    enter_attacking(g, id, Attacking { with: mine, at: None });
+                    enter_attacking(g, id, Attacking { with: mine, at });
                 }
                 Ok(())
             };
@@ -701,10 +702,20 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
     }
     move_together(a.g, plan, a.ev)?;
     let onto = moved_onto.into_inner();
+    let whom = if to == k::battlefield { attacking_whom(a, e, &onto.iter().map(|r| r.id).collect::<Vec<_>>()) } else { Done::Yes };
     if let Some(r) = a.res().filter(|_| matches!(to, k::battlefield | k::exile)) {
         r.moved_onto = onto;
     }
-    Ok(Done::Yes)
+    Ok(whom)
+}
+/// "… attacking that player".
+fn attacked_player(a: &Act, e: &Node) -> Option<Pid> {
+    a.trigger.as_ref().and_then(|t| t.player).filter(|_| e[k::attacking].is(k::that_player))
+}
+/// CR 508.4: what the effect leaves open of whom they attack is asked.
+fn attacking_whom(a: &Act, e: &Node, ids: &[Oid]) -> Done {
+    let that = attacked_player(a, e);
+    if e[k::attacking].t() && (that.is_none() || e[k::orPlaneswalker].t()) { fx_board::whom_they_attack(a, ids, that) } else { Done::Yes }
 }
 pub fn move_chosen(a: &mut Act, e: &Node) -> R<Done> {
     let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
@@ -1006,7 +1017,7 @@ pub fn choose_from_hand(a: &mut Act, e: &Node) -> R<Done> {
             k::battlefield => {
                 a.onto_board(id, MoveOptions { controller: Some(you), tapped: e[k::tapped].t(), ..d() })?;
                 // CR 508.4.
-                let player = a.trigger.as_ref().and_then(|t| t.player).filter(|_| e[k::attacking].is(k::that_player));
+                let player = attacked_player(a, e);
                 if e[k::attacking].t() && a.on_board(id) {
                     let how = Attacking { with: a.source, at: player.map(|player| AttackTarget::Player { player }) };
                     enter_attacking(a.g, id, how);
@@ -1021,6 +1032,9 @@ pub fn choose_from_hand(a: &mut Act, e: &Node) -> R<Done> {
         let created = a.refs(&there);
         if let Some(r) = a.res() {
             r.created = created;
+        }
+        if then == k::battlefield {
+            return Ok(attacking_whom(a, e, &there));
         }
     }
     Ok(Done::Yes)
@@ -1310,10 +1324,10 @@ pub fn look_top(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Yes);
     }
     let players = a.players(&e[k::who]);
-    let n = a.amount(&e[k::amount]);
+    let each = a.per_player(&e[k::amount], &players);
     // CR 101.4: "each player reveals the top card of their library": all of them.
     let mut all: Vec<Oid> = Vec::new();
-    for p in &players {
+    for (p, n) in players.iter().zip(each) {
         let seen = first(&a.library(*p), n);
         if e[k::reveal].t() && !seen.is_empty() && !e[k::quiet].t() {
             a.ev.push(EvRevealed { player: *p, objects: seen.clone(), ..d() });
@@ -1921,8 +1935,10 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
             };
         }
         for id in chosen {
-            if a.zone_of(id) == k::library {
-                a.move_to(id, if picked.contains(&id) { x[k::chosenTo].a() } else { x[k::restTo].a() })?;
+            match if picked.contains(&id) { x[k::chosenTo].a() } else { x[k::restTo].a() } {
+                k::battlefield => a.onto_board(id, MoveOptions { controller: Some(player), tapped: x[k::tapped].t(), ..d() })?,
+                to if zones.contains(&a.zone_of(id)) => a.move_to(id, to)?,
+                _ => {}
             }
         }
         shuffled(a);

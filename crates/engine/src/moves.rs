@@ -830,7 +830,8 @@ pub fn discard_card_by(g: &mut Game, id: Oid, by: Option<Pid>, ev: &mut Events) 
 /// A permanent did something the rules have a word for.
 pub fn did(g: &Game, what: Atom, object: Oid, other: Option<Oid>, ev: &mut Events) {
     let player = g.get(object).map_or(NOBODY, |o| o.controller);
-    say_did(g, EvDid { what, player, object: Some(object), other, ..d() }, ev);
+    let which = |id: Oid| g.get(id).map(|o| o.zcc);
+    say_did(g, EvDid { what, player, object: Some(object), other, zcc: which(object), other_zcc: other.and_then(which), ..d() }, ev);
 }
 /// Said only in a game where some card listens.
 pub fn say_did(g: &Game, e: EvDid, ev: &mut Events) {

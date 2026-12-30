@@ -109,7 +109,7 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     if [k::entering_triggered, k::own_entering_triggered, k::own_attack_triggered].iter().any(|w| mentions(&def.raw[k::faces], *w)) {
         out.push(a!("when:caused"));
     }
-    if hears(&def.raw[k::faces]) {
+    if hears(&def.raw[k::faces]) || has_key(&def.raw[k::faces], k::crewedSource) {
         out.push(HEARD);
     }
     if asks_excess(&def.raw[k::faces]) {

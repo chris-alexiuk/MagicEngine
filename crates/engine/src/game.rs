@@ -292,6 +292,6 @@ impl<'a> Cx<'a> {
     }
     /// For a filter: "you" is the controller, "this" the source.
     pub fn fx(&self) -> Fx<'a> {
-        Fx::new(self.controller, self.source)
+        Fx { fresh: self.fresh, ..Fx::new(self.controller, self.source) }
     }
 }

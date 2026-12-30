@@ -16,10 +16,12 @@ pub struct Fx<'a> {
     pub look_back: bool,
     /// Its mana value as it was cast (CR 202.3e).
     pub mv: Option<i32>,
+    /// What this resolution did just now and isn't in the turn's history yet (CR 608.2c).
+    pub fresh: &'a [Arc<GameEvent>],
 }
 impl<'a> Fx<'a> {
     pub fn new(controller: Pid, source: Option<&'a GameObject>) -> Fx<'a> {
-        Fx { controller, source, any_zone: false, last_controller: None, look_back: false, mv: None }
+        Fx { controller, source, any_zone: false, last_controller: None, look_back: false, mv: None, fresh: &[] }
     }
     pub fn anywhere(self) -> Fx<'a> {
         Fx { any_zone: true, ..self }
@@ -335,7 +337,7 @@ impl Ask<'_> {
         self.worn().into_iter().filter(|a| chars(self.g, a).subtypes.has(k::Aura))
     }
     fn dealt(&self) -> impl Iterator<Item = Dealt<'_>> {
-        dealt_by(self.g, ObjectRef::new(self.o.id, self.o.zcc), false, &[]).into_iter()
+        dealt_by(self.g, ObjectRef::new(self.o.id, self.o.zcc), false, self.cx.fresh).into_iter()
     }
     fn fits(&self, key: Atom, v: &Val) -> bool {
         let Ask { g, o, f, cx, c, then, controller, .. } = *self;
@@ -394,7 +396,7 @@ impl Ask<'_> {
             k::notCastFromHand => !v.t() || if o.zone == k::stack || !cx.any_zone { !o.cast.as_ref().is_some_and(|x| x.from == k::hand) } else { o.zone != k::hand },
             k::ownerPlayer => v.is(o.owner),
             // "a creature … that dealt combat damage to you this turn".
-            k::combatDamagedYou => !v.t() || combat_hits(g, false, &[]).iter().any(|(p, was)| *p == controller && was.id == o.id && was.zcc == Some(o.zcc)),
+            k::combatDamagedYou => !v.t() || combat_hits(g, false, cx.fresh).iter().any(|(p, was)| *p == controller && was.id == o.id && was.zcc == Some(o.zcc)),
             // "Equipment attached to a creature you control".
             k::host => v.none() || o.attached_to.and_then(|h| self.g.get(h.id)).is_some_and(|h| matches_filter(self.g, h, v.node(), self.cx, None)),
             // CR 108.3: "a spell they don't own".
@@ -415,18 +417,34 @@ impl Ask<'_> {
                 if !v.t() {
                     return true;
                 }
-                let from = put_into_graveyard(g, false).iter().rev().find_map(|h| match &**h.e {
+                let from = happened(g, k::put_into_graveyard, false, cx.fresh).iter().rev().find_map(|h| match &**h.e {
                     GameEvent::Moved(m) if m.object == o.id => Some(m.from),
                     _ => None,
                 });
-                o.zone == k::graveyard && from.is_some_and(|z| v.is(k::anywhere) || v.is(z) || (v.is(k::not_battlefield) && z != k::battlefield))
+                // CR 701.17a: "that was milled this turn".
+                let milled = || g.history.iter().map(|h| &h.e).chain(cx.fresh).any(|e| matches!(&**e, GameEvent::Milled(m) if m.objects.contains(&o.id)));
+                let there = |z: Atom| match v.a() {
+                    k::anywhere => true,
+                    k::not_battlefield => z != k::battlefield,
+                    k::milled => z == k::library && milled(),
+                    from => from == z,
+                };
+                o.zone == k::graveyard && from.is_some_and(there)
             }
             // CR 701.60.
             k::suspected => (o.zone == k::battlefield && o.suspected.is_some()) == v.t(),
             k::renowned => (o.zone == k::battlefield && o.renowned) == v.t(),
             k::saddled => (o.zone == k::battlefield && o.saddled_turn == Some(g.turn)) == v.t(),
+            // CR 702.122b, 702.171c.
+            k::crewedSource => {
+                let crewed = |e: &GameEvent| {
+                    matches!(e, GameEvent::Did(d) if matches!(d.what, k::crews | k::saddles) && d.object == Some(o.id) && d.zcc == Some(o.zcc)
+                        && src.is_some_and(|s| d.other == Some(s.id) && d.other_zcc == Some(battlefield_zcc(g, s))))
+                };
+                !v.t() || g.history.iter().map(|h| &h.e).chain(cx.fresh).any(|e| crewed(e))
+            }
             k::controllerHitBySource => {
-                !v.t() || source(&|s| dealt_by(g, ObjectRef::new(s.id, s.zcc), false, &[]).iter().any(|d| d.combat && d.to == DamageRecipient::Player { player: controller }))
+                !v.t() || source(&|s| dealt_by(g, ObjectRef::new(s.id, s.zcc), false, cx.fresh).iter().any(|d| d.combat && d.to == DamageRecipient::Player { player: controller }))
             }
             k::controller => match v.a() {
                 k::enchanted => source(&|s| s.attached_to_player == Some(controller)),
