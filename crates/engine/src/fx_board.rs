@@ -545,11 +545,16 @@ const CHARACTERISTIC: [Atom; 15] = [
     k::livePower,
     k::switchPT,
 ];
+/// Does this keyword do anything for a card that isn't on the battlefield (CR 113.6)?
+fn works_away(x: &Node) -> bool {
+    matches!(x.tag, k::flashback | k::harmonize | k::madness | k::miracle | k::foretell | k::sneak | k::dredge)
+        || x[k::abilities].nodes().any(|a| a[k::zone].word().is_some_and(|z| z != k::battlefield) || a[k::effect].node().tag == k::cast_option)
+}
 pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let listed_keywords = e[k::keywords].is_list();
     // CR 611.2c.
-    let flashback = listed_keywords && e[k::keywords].nodes().all(|x| x.tag == k::flashback);
+    let for_cards = listed_keywords && e[k::keywords].nodes().all(works_away);
     let spell_color = e[k::colors].is_list() && !e.has(k::power) && !e.has(k::types) && !e.has(k::keywords);
     let mut objects = a.objects(&e[k::what]);
     objects.retain(|id| {
@@ -557,7 +562,7 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
         // CR 400.7a.
         match o.zone {
             k::battlefield => true,
-            k::graveyard => flashback,
+            k::graveyard | k::hand | k::exile | k::library | k::command => for_cards,
             k::stack => spell_color || chars(a.g, o).types.iter().any(|t| PERMANENT_TYPES.contains(t)),
             _ => false,
         }
@@ -596,7 +601,16 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
     let chosen = a.cx().resolution.and_then(|r| r.chosen.clone()).unwrap_or_default();
     // CR 702.16a.
     let me = a.me();
-    let mut keywords = (listed_keywords || !lent.is_empty()).then(|| e[k::keywords].nodes().cloned().chain(lent).map(|x| with_granter(x, me)).collect::<Vec<_>>());
+    // "protection from each of that creature's colors": the ones it has, or had as it left (CR 608.2h).
+    let named = |x: &Node| -> Option<Node> {
+        let Some(of) = x[k::colorsOf].opt() else { return Some(x.clone()) };
+        let r = ref_refs(&a.cx(), of).first().copied()?;
+        let colors: Vec<&str> =
+            COLORS.into_iter().filter(|c| as_it_last_was(a.g, r).is_some_and(|o| chars(a.g, o).colors.has(*c))).filter_map(crate::qualities::color_name).map(|c| c.s()).collect();
+        (!colors.is_empty()).then(|| x.without(&[k::colorsOf]).with(k::text, colors.join(" and from ").as_str()))
+    };
+    let given: Vec<Node> = e[k::keywords].nodes().filter_map(named).collect();
+    let mut keywords = (listed_keywords || !lent.is_empty()).then(|| given.into_iter().chain(lent).map(|x| with_granter(x, me)).collect::<Vec<_>>());
     if let Some(l) = &keywords {
         let names = |x: &Node| matches!(x.tag, k::protection | k::hexproof_from) && x[k::text].t();
         if l.iter().any(|x| names(x) || x.tag == k::untargetable_by_opponents || (x.tag == k::untargetable && x[k::opponents].t())) {
@@ -638,8 +652,9 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
         for id in objects {
             let o = a.g.o(id);
             let up = |n: i32| Some(times * n);
-            let t = if e[k::double].is(k::both) { up(toughness(a.g, o)) } else { Some(0) };
-            let effect = ContinuousEffect { objects: vec![refer(o)], power: up(power(a.g, o)), toughness: t, ..base.clone() };
+            let t = if e[k::double].is(k::both) || e[k::double].is(k::toughness) { up(toughness(a.g, o)) } else { Some(0) };
+            let p = if e[k::double].is(k::toughness) { Some(0) } else { up(power(a.g, o)) };
+            let effect = ContinuousEffect { objects: vec![refer(o)], power: p, toughness: t, ..base.clone() };
             add_effect(a.g, effect);
         }
         return Ok(Done::Yes);
@@ -664,6 +679,7 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
         subtypes: types.as_ref().map(|_| if e[k::allCreatureTypes].t() { creature_types().to_vec() } else { e[k::subtypes].to_atoms() }),
         retain_types: types.as_ref().map(|_| e[k::allCreatureTypes].t() || e[k::retainTypes].t()),
         types,
+        lose_types: e[k::loseTypes].to_atoms(),
         supertypes: e[k::supertypes].to_atoms(),
         set_name: e[k::setName].word(),
         colors: words(k::colors, k::chosen, &some(combat_color)).map(|l| l.into_iter().flat_map(|w| if w == k::chosen_colors { chosen.colors.clone() } else { vec![w] }).collect()),
@@ -740,6 +756,7 @@ pub fn turn_trigger(a: &mut Act, e: &Node) -> R<Done> {
         turn: if yours { i32::MAX } else { last_turn_for(&e[k::until], a.g, you) },
         until_turn_of: yours.then_some(you),
         targets: bind.then(|| a.targets.clone()),
+        once: e[k::once].t(),
     };
     a.g.next_id += 1;
     a.g.turn_triggers.push(t);

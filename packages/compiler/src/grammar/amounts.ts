@@ -158,6 +158,8 @@ export function parseForEach(text: string, b: Binder): AmountExpr | null {
   }
   const moved = movedThisWay(t, b) ?? happenedAmount(t, b);
   if (moved) return moved;
+  // Scent of Jasmine: "You gain 2 life for each card revealed this way."
+  if (b.revealing && /^cards? revealed this way$/.test(t)) return { kind: 'revealed' } as unknown as AmountExpr;
   // _____ Goblin: "for each unique vowel on that sticker" (CR 123.6e).
   if (t === 'unique vowel on that sticker') return { kind: 'sticker_vowels' };
   // Bioengineered Future: "for each land that entered the battlefield under your control this turn".

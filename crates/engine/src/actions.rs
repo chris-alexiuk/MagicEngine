@@ -243,7 +243,7 @@ fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, auto: boo
         bail!("You can only {kind} a card from your hand.");
     }
     let face = face_of(g, o);
-    let Some(text) = exile_action_cost(face, kind) else {
+    let Some(text) = exile_action_cost(g, o, kind) else {
         let done = match kind {
             k::suspend => "suspended",
             k::plot => "ploted",
@@ -254,6 +254,7 @@ fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, auto: boo
     if !exile_action_timing(g, player, face, kind) {
         bail!("You can’t {kind} {} now.", face.name);
     }
+    let given = keywords_given(g, o).iter().find(|x| x.tag == k::foretell).map(|x| x[k::cost].a());
     let time = face.keywords.iter().find(|x| x.tag == k::suspend).map_or(0, |x| x[k::n].n());
     let cost = exile_action_mana(g, player, text, kind);
     let purpose = if kind == k::foretell { Purpose::Foretell } else { Purpose::Other };
@@ -264,7 +265,11 @@ fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, auto: boo
     let turn = g.turn;
     let o = g.om(id);
     match kind {
-        k::foretell => o.foretold = Some(turn),
+        k::foretell => {
+            o.foretold = Some(turn);
+            o.foretell_cost = given;
+            player_did(g, k::foretold, player, ev);
+        }
         k::plot => {
             o.plotted = Some(turn);
             did(g, k::plotted, id, None, ev);

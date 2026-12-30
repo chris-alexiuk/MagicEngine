@@ -87,7 +87,7 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
     if (/ plus the sacrificed /.test(m[3]!) && m[2] !== 'equal to') return false;
     // "… in your library" is the card's zone: peeled first.
     // Ensnaring Bridge: "with power greater than the number of cards in your hand" — a count, not the card's zone.
-    if (f[key] || (/ in (?:your|their|a) (?:library|graveyard|hand)$/.test(m[3]!) && m[3] !== 'the number of cards in your hand')) return false;
+    if (f[key] || (/ in (?:your|their|a) (?:library|graveyard|hand)$/.test(m[3]!) && !/^the number of cards in your (?:hand|graveyard)$/.test(m[3]!))) return false;
     if (m[3] === 'that damage' && !b.eventAmount) return false;
     const n = m[3] === 'that damage' ? ({ kind: 'event' } as const) : parseCount(m[3]!, b);
     if (!n) return false;
@@ -122,7 +122,7 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // Snow Fortress: "target creature without flying that's attacking you".
   [/ (?:(?:that's|that is|that are) )?attacking you$/, (f) => !f.combat && ((f.combat = 'attacking'), (f.attackingYou = true), true)],
   // Ordruun Mentor: "Whenever you attack a player, target creature that's attacking that player …".
-  [/ (?:that's|that are) attacking that player$/, (f, _m, b) => {
+  [/ (?:(?:that's|that are) )?attacking that player$/, (f, _m, b) => {
     const who = b.named['that player'] ?? (b.player?.ref === 'trigger_player' ? b.player : null);
     if (f.combat || !who || who.ref !== 'trigger_player') return false;
     f.combat = 'attacking';
@@ -219,6 +219,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // Extraplanar Lens: "a land with the same name as the exiled card".
   [/ with the same name as the exiled card$/, (f) => !f.sameNameAs && ((f.sameNameAs = { ref: 'exiled_with' }), true)],
   // Witch-king of Angmar: "a creature … that dealt combat damage to you this turn".
+  // Desdemona, Freedom's Edge.
+  [/ that's an artifact or that has mana value (\d+) or less$/, (f, m) => !f.anyOf && ((f.anyOf = [{ types: ['Artifact'] }, { manaValue: { op: 'le', n: Number(m[1]) } }]), true)],
   [/ that dealt combat damage to you this turn$/, (f) => !f.combatDamagedYou && ((f.combatDamagedYou = true), true)],
   // Agent of Treachery: "permanents you don't own" (CR 108.3: the other players own them).
   [/ you don't own$/, (f) => !f.owner && ((f.owner = 'opponent'), true)],
@@ -527,6 +529,19 @@ export function keywordIds(text: string, b: Binder): string[] | null {
   return kws && !kws.some((k) => k.text || k.cost || k.n !== undefined) ? kws.map((k) => k.id) : null;
 }
 
+/** "loses swampwalk", "loses protection from black", "lose protection, shroud, and ward": which keywords go — `landwalk:swamp`, `protection:black` where only that one does. */
+export function lostKeywords(text: string, b: Binder): string[] | null {
+  const out = keywordItems(text).map((item) => {
+    if (item === 'protection' || item === 'ward') return item;
+    const from = /^protection from (white|blue|black|red|green)$/.exec(item);
+    if (from) return `protection:${from[1]}`;
+    const kw = isQuoted(item) ? null : b.env.keywords.parseChunk(item, true);
+    if (kw?.id === 'landwalk' && kw.text) return `landwalk:${kw.text.toLowerCase()}`;
+    return kw && !kw.text && !kw.cost && kw.n === undefined ? kw.id : null;
+  });
+  return out.length && out.every((k) => k !== null) ? (out as string[]) : null;
+}
+
 /** Whether every item of the list is a keyword (a token's "with flying and haste", before its text is compiled). */
 export const namesKeywords = (text: string, b: Binder): boolean => namedKeywords(text, b) !== null;
 
@@ -547,7 +562,7 @@ export function parseKeywordList(text: string, b: Binder, use: 'printed' | 'gran
       const r = b.env.parseAbilities?.(capitalise(item), '\u0001', 'Creature');
       const exp = r && !r.unparsed.length && !r.manualKeywords.length && r.keywords.length === 1 && !r.abilities.length ? r.keywords[0]! : null;
       if (!exp || exp.id !== kw.id || !keywordSupported(exp)) return null;
-      const usable = (a: import('@mtg/schema').AbilityNode) => a.kind === 'triggered' || a.kind === 'activated' || grantableStatic(a) || (a.kind === 'static' && a.effect.type === 'as_enters');
+      const usable = (a: import('@mtg/schema').AbilityNode) => a.kind === 'triggered' || a.kind === 'activated' || grantableStatic(a) || (a.kind === 'static' && ['as_enters', 'cast_option'].includes(a.effect.type));
       if (use === 'granted' && !(exp.abilities ?? []).every(usable)) return null;
       kw = exp;
     }
@@ -870,6 +885,7 @@ function parseHeadPhrase(text: string, f: ObjectFilter): { plural: boolean; inva
     else if (w === 'untapped') f.tapped = false;
     // CR 708.2: Kadena: "Whenever a face-down creature you control enters".
     else if (w === 'face-down') f.faceDown = true;
+    else if (w === 'face-up') f.faceDown = false;
     else if (w === 'attacking') f.combat = 'attacking';
     // Vengeful Ancestor: "Whenever a goaded creature attacks" (CR 701.15)
     else if (w === 'goaded') f.goaded = true;
@@ -1172,12 +1188,14 @@ export function parseObjectRef(text: string, b: Binder, mode: RefMode = 'effect'
 
     const each = /^(?:each|all) (other )?(.+)$/i.exec(t);
     if (each) {
-      let pf = parseFilter(each[2]!, b);
+      // (What didn't work out leaves no target behind: "all creatures you control and all creatures target opponent controls".)
+      const tried = (words: string): ParsedFilter | null => attempt(b, (b) => parseFilter(words, b));
+      let pf = tried(each[2]!);
       // "all artifacts and enchantments [your opponents control]", "all artifacts, creatures, and enchantments":
       // anything that's any of them.
       // Triumphant Reckoning: "all artifact, enchantment, and planeswalker cards from your graveyard".
       const list = pf ? null : /^((?:[a-z-]+, )*[a-z-]+),? and ([a-z-]+s\b.*|[a-z-]+ (?:cards|permanents|spells)\b.*)$/.exec(each[2]!);
-      if (list && !/ and /.test(list[2]!)) pf = parseFilter(`${list[1]}, or ${list[2]}`.replace(/^(\w+), or /, '$1 or '), b);
+      if (list && !/ and /.test(list[2]!)) pf = tried(`${list[1]}, or ${list[2]}`.replace(/^(\w+), or /, '$1 or '));
       // "all creatures you don't control and all planeswalkers you don't control"
       const both = pf ? null : /^(.+?) and (?:all|each) (.+)$/.exec(each[2]!);
       if (both) {

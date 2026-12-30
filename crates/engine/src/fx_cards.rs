@@ -96,6 +96,20 @@ pub fn draw(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+/// "Draw a card and reveal it": the cards this resolution drew, still in hand (CR 701.20a).
+pub fn reveal_drawn(a: &mut Act) -> R<Done> {
+    let mut ids = a.cx().resolution.map_or(vec![], |r| r.drawn_ids.clone());
+    ids.retain(|id| a.zone_of(*id) == k::hand);
+    let refs = a.refs(&ids);
+    if let Some(first) = ids.first() {
+        let player = a.g.o(*first).owner;
+        a.ev.push(EvRevealed { player, objects: ids, ..d() });
+    }
+    if let Some(r) = a.res() {
+        r.created = refs;
+    }
+    Ok(Done::Yes)
+}
 /// CR 119.5.
 pub fn set_life(a: &mut Act, e: &Node) -> R<Done> {
     let players = a.players(&e[k::who]);
@@ -1292,21 +1306,29 @@ pub fn shuffle_zones(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// CR 701.20a.
 pub fn look_top(a: &mut Act, e: &Node) -> R<Done> {
-    let Some(p) = a.players(&e[k::who]).first().copied().filter(|_| a.fx.answer.is_none()) else { return Ok(Done::Yes) };
+    if a.fx.answer.is_some() {
+        return Ok(Done::Yes);
+    }
+    let players = a.players(&e[k::who]);
     let n = a.amount(&e[k::amount]);
-    let seen = first(&a.library(p), n);
-    let refs = a.refs(&seen);
+    // CR 101.4: "each player reveals the top card of their library": all of them.
+    let mut all: Vec<Oid> = Vec::new();
+    for p in &players {
+        let seen = first(&a.library(*p), n);
+        if e[k::reveal].t() && !seen.is_empty() && !e[k::quiet].t() {
+            a.ev.push(EvRevealed { player: *p, objects: seen.clone(), ..d() });
+        }
+        all.extend(seen);
+    }
+    let refs = a.refs(&all);
     if let Some(r) = a.res() {
         r.looked_at = refs;
     }
-    if seen.is_empty() || e[k::quiet].t() {
+    if all.is_empty() || e[k::quiet].t() || e[k::reveal].t() {
         return Ok(Done::Yes);
     }
-    if e[k::reveal].t() {
-        a.ev.push(EvRevealed { player: p, objects: seen, ..d() });
-        return Ok(Done::Yes);
-    }
-    ask(AskChooseObjects { player: a.controller, text: f!("Looking at the top of {}'s library.", a.g.p(p).name), seen, ..d() })
+    let text = if let [p] = players[..] { f!("Looking at the top of {}'s library.", a.g.p(p).name) } else { a!("Looking at the top of each library.") };
+    ask(AskChooseObjects { player: a.controller, text, seen: all, ..d() })
 }
 pub fn look_at_hand(a: &mut Act, e: &Node) -> R<Done> {
     let Some(p) = a.players(&e[k::who]).first().copied().filter(|_| a.fx.answer.is_none()) else { return Ok(Done::Yes) };

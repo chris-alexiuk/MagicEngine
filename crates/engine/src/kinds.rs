@@ -53,6 +53,12 @@ fn kinds_of(a: &Node, out: &mut Vec<Atom>) {
     when(e.has(k::control), a!("continuous:control"));
     when(add.t() || e.has(k::setTypes) || e.has(k::loseTypes), a!("continuous:types"));
     when(!e[k::keywords].l().is_empty() || e.has(k::abilitiesOf), a!("continuous:keywords"));
+    when(!e[k::keywords].l().is_empty() && gives_away(e[k::affected].node()), a!("continuous:away"));
+}
+/// "Each creature card in your graveyard has …": of cards that are neither on the battlefield nor on the stack.
+pub fn gives_away(affected: &Node) -> bool {
+    let away = |f: &Node| f[k::zone].word().is_some_and(|z| z != k::battlefield && z != k::stack);
+    affected.tag == k::all && (away(affected[k::filter].node()) || affected[k::filter][k::anyOf].nodes().any(away))
 }
 pub fn of_card(def: &CardDef) -> Vec<Atom> {
     fn any_player(v: &Val) -> bool {

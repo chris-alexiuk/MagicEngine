@@ -144,8 +144,10 @@ export interface KeywordInstance {
   player?: 'any' | 'opponent';
   /** What the keyword means, compiled from its definition in CR 702 (prowess → a triggered ability). */
   abilities?: AbilityNode[];
-  /** Granted flashback: "The flashback cost is equal to its mana cost." (Snapcaster Mage) */
+  /** Given to a card: "The flashback cost is equal to its mana cost." (Snapcaster Mage) — wherever its abilities say {0}. */
   costIsManaCost?: true;
+  /** Aminatou, Veil Piercer: "… reduced by {4}". */
+  costLess?: number;
   /** Protection granted by an Aura: "This effect doesn't remove this Aura." / "… doesn't remove Auras." (CR 702.16d) */
   keeps?: 'source' | 'auras' | /** Benevolent Blessing: "Auras and Equipment you control that are already attached to it". */ 'yours';
   /** `untargetable` (Shanna, Sisay's Legacy; Dense Foliage): only by spells, or only by abilities; only those "your
@@ -155,6 +157,8 @@ export interface KeywordInstance {
   /** Bound by the engine as a quality keyword is granted: the player "you" means, and the object that granted it. */
   you?: string;
   grantedBy?: string;
+  /** Protection given "from each of that creature's colors": which object's; the engine says which colors as it's given. */
+  colorsOf?: Ref;
   /** Its abilities speak of the object that gives it (`{ ref: 'granter' }`): bound by the engine as it's given. */
   granter?: true;
 }
@@ -723,6 +727,8 @@ export type Ref =
   | { ref: 'granter' }
   /** CR 702.95: soulbond's "each of those creatures" — the source and the creature it's paired with (none if unpaired). */
   | { ref: 'pair' }
+  /** Joint Assault: the creature that one is paired with (none if unpaired). */
+  | { ref: 'paired_with'; of: Ref }
   /** Coat of Arms: "… that shares at least one creature type with it" — each object a static effect applies to, in turn. */
   | { ref: 'affected' }
   /** Archfiend of Despair: "each opponent loses life equal to the life that player lost this turn" — each of them in turn. */
@@ -866,6 +872,8 @@ export type AmountExpr = (
   | { kind: 'kicks' }
   /** "for each time its replicate cost was paid" (CR 702.56a, 702.157a). */
   | { kind: 'paid_times'; cost: string }
+  /** Embiggen: "for each supertype, card type, and subtype it has" (CR 205). */
+  | { kind: 'type_words'; of: Ref }
   /** CR 700.8: the creatures in your party (up to one each of Cleric, Rogue, Warrior and Wizard). */
   | { kind: 'party' }
   /** CR 305.6 (domain): the number of basic land types among lands you control. */
@@ -1853,11 +1861,11 @@ export const CORE_NODES = {
     'proliferate', 'connive', 'amass', 'exile_top', 'class_level', 'exile_on_leave', 'unless_does', 'get_designation', 'manual',
     'players_do', 'emblem', 'standing_rule', 'copy_spell', 'manifest', 'grant_rebound', 'resolves_elsewhere', 'becomes_plotted', 'radiation', 'cast_free', 'play_free', 'play_exiled', 'cast_among_free', 'choose_among', 'for_each', 'choose_counter', 'paradigm', 'double_mana', 'cast_copy_of', 'look_sort', 'name_and_dig', 'tainted_pact', 'repeat_may', 'hideaway', 'put_lki_counters', 'cascade', 'ripple', 'discover', 'suspend_tick', 'madness_cast',
     'remove_counters', 'choose_opponent', 'opponents_may', 'become_renowned', 'day_night', 'become_saddled', 'fight', 'fight_distinct', 'scroll_rack', 'plot', 'move_chosen', 'choose_from_hand', 'bolster', 'reorder_top', 'dig', 'increase_speed', 'shuffle', 'populate', 'flip_coin', 'look_at_hand', 'tap_or_untap', 'extra_turn', 'choose_value', 'goad', 'suspect', 'solve', 'soulbond_pair', 'game_result', 'process', 'kinship', 'reveal_choose', 'fateseal', 'extirpate', 'meld',
-    'become_prepared', 'become_unprepared', 'end_turn', 'reveal_random', 'shuffle_zones', 'extra_land', 'clash', 'piles', 'mana_trigger_this_turn', 'look_at_top', 'look_face_down', 'turn_face_up', 'reselect_attack', 'put_counters', 'ninjutsu', 'move_counters', 'myriad', 'encore', 'miracle_cast',
+    'become_prepared', 'become_unprepared', 'end_turn', 'reveal_random', 'reveal_drawn', 'shuffle_zones', 'extra_land', 'clash', 'piles', 'mana_trigger_this_turn', 'look_at_top', 'look_face_down', 'turn_face_up', 'reselect_attack', 'put_counters', 'ninjutsu', 'move_counters', 'myriad', 'encore', 'miracle_cast',
     'harness', 'haunt', 'ring_tempts', 'venture', 'take_initiative', 'reveal_until', 'give_gift', 'become_copy', 'extra_combat', 'phase_out', 'phase_out_proliferated', 'return_from_each_graveyard', 'chain_copy', 'lock_untap', 'unlock', 'must_block', 'unattach', 'end_aura', 'remove_from_combat', 'prevent_chosen_source', 'cant_block_attacker', 'untap_chosen', 'craft_return', 'damage_unpreventable', 'roll_die', 'vote', 'repeat', 'process_steps', 'repeat_process', 'flip', 'prohibit_casting', 'retarget', 'player_effect', 'choose_one', 'blight', 'forage', 'reflexive', 'next_spell', 'double_counters', 'swap_graveyard', 'next_draw_instead', 'sylvan_library', 'cast_from_hand', 'reveal_top', 'wheel', 'each_deals', 'keep_choose', 'turn_trigger', 'cast_paid', 'reanimate_attach', 'sacrifice_linked', 'delayed_leave', 'airbend', 'tempting_offer', 'exchange_with_card', 'exile_chosen', 'control_player', 'adapt', 'adapt_freely', 'end_combat', 'secret_numbers', 'note_mana', 'encode', 'name_sticker',
   ],
   conditions: [
-    'made_aura',
+    'made_aura', 'exploited',
     'greatest_power', 'kicked', 'cast_by_you', 'self_tapped', 'your_turn', 'count', 'life', 'hand', 'graveyard', 'this_turn', 'happened', 'spells_last_turn',
     'counters', 'is', 'has_attached', 'monstrous', 'harnessed', 'and', 'opponents', 'monarch', 'class_level', 'paid', 'arrived_since_upkeep', 'renowned', 'day_night', 'saddled', 'max_speed', 'solved', 'paired', 'has_designation', 'compare_stats', 'won_flip', 'cast_this_way', 'first_step', 'step', 'prepared', 'won_clash', 'ring_bearer', 'chose_other_ring_bearer', 'completed_dungeon', 'initiative',
     'top_card', 'poison', 'different_powers', 'total_power', 'entered_this_turn', 'or', 'amount', 'combat_damage_by', 'discarded_this_turn', 'votes', 'opponent_has_more', 'attacked_with', 'was_type', 'was_attacking', 'had_keyword', 'not', 'early_turn', 'distinct_names', 'unique_name', 'greatest_mv', 'first_combat', 'cast_in_main_phase', 'cast_off_sorcery_timing', 'chosen_word', 'most_of', 'lki_was', 'cast_named_before', 'same_name', 'ability_resolutions', 'attacking_you', 'controlled_it', 'spent_colors', 'attack_power', 'activated_times', 'tribute_paid', 'meld_pair', 'most_common_color', 'controlled_at_cast', 'kicked_with',
@@ -1878,7 +1886,7 @@ export const CORE_NODES = {
   ],
   costs: ['exert_self', 'tap_self', 'sacrifice_self', 'pay_life', 'discard_self', 'sacrifice', 'discard', 'exile_self', 'pay_energy', 'crew', 'exile_cards', 'remove_counters_self', 'station', 'return_unblocked', 'tap_creatures', 'craft', 'collect_evidence', 'return_permanents', 'reveal_from_hand', 'behold', 'blight', 'forage', 'exile_self_hand', 'discard_hand', 'exile_self_battlefield', 'put_counters_self', 'mill', 'return_self', 'remove_counters', 'process', 'exile_top', 'unattach_self', 'gain_life_others'],
   /** Counted amounts (AmountExpr kinds). */
-  amounts: ['count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among'],
+  amounts: ['count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words'],
   /** Keyword abilities (CR 702) the engine applies. Others are recorded but resolved by players. */
   keywords: [
     'flying', 'first_strike', 'double_strike', 'deathtouch', 'defender', 'flash', 'haste', 'hexproof', 'hexproof_from',
@@ -1931,7 +1939,7 @@ export function keywordSupported(kw: KeywordInstance): boolean {
   if (kw.id === 'enchant') return Boolean(kw.filter || kw.player);
   // CR 702.16a / 702.11d: protection and hexproof from qualities the engine can tell apart.
   if (kw.id === 'protection' || kw.id === 'hexproof_from') return Boolean(kw.text && qualitiesRead(kw.text));
-  if (kw.id === 'flashback' && kw.costIsManaCost) return true;
+  if (kw.costIsManaCost && ['flashback', 'madness', 'miracle', 'foretell', 'harmonize', 'sneak'].includes(kw.id)) return true;
   // CR 702.33c: "Kicker {1}{U} and/or {B}" — two kicker costs.
   if (kw.id === 'kicker' && kw.cost && /^(\{[^}]+\})+ and\/or (\{[^}]+\})+$/.test(kw.cost)) return true;
   if (['flashback', 'kicker', 'multikicker', 'morph', 'megamorph', 'disguise', 'foretell', 'plot', 'madness', 'bestow', 'mutate', 'sneak', 'miracle', 'emerge', 'harmonize', 'escalate', 'splice'].includes(kw.id)) return Boolean(kw.cost && /^(\{[^}]+\})+$/.test(kw.cost));

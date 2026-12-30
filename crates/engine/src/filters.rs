@@ -49,7 +49,7 @@ pub fn filter_zones(f: Option<&Node>) -> Vec<Atom> {
     vec![k::battlefield]
 }
 /// CR 702.14: a filter's "swampwalk" is `landwalk:swamp`.
-fn keyword_is(x: &Node, word: Atom) -> bool {
+pub fn keyword_is(x: &Node, word: Atom) -> bool {
     x.tag == word || (x.tag == k::landwalk && word.s().strip_prefix("landwalk:").is_some_and(|w| x[k::text].a().s().to_lowercase() == w))
 }
 /// CR 509.1g: what it blocks and what blocks it.

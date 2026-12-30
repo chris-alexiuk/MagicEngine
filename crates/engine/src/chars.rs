@@ -91,8 +91,12 @@ pub struct Active {
     e: Option<Node>,
     /// Which objects by name, if it names any: no other needs to ask.
     only: Option<Vec<Oid>>,
+    /// Subtypes that go as it takes new types.
+    drops: Vec<Atom>,
     /// Gives something to spells.
     spells: bool,
+    /// Gives something to cards in hands, graveyards, exile, …
+    away: bool,
     pt: bool,
     set: Option<Atom>,
     /// The power and toughness are counted for each object it affects.
@@ -123,7 +127,9 @@ impl Active {
             to,
             e: None,
             only: None,
+            drops: vec![],
             spells: false,
+            away: false,
             pt: false,
             set: None,
             pt_each: false,
@@ -394,7 +400,10 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
     match affected.tag {
         k::self_ => x.only = Some(vec![source.id]),
         k::attached => x.only = Some(source.attached_to.iter().map(|r| r.id).collect()),
-        k::all => x.spells = affected[k::filter][k::zone].is(k::stack),
+        k::all => {
+            x.spells = affected[k::filter][k::zone].is(k::stack);
+            x.away = crate::kinds::gives_away(affected);
+        }
         _ => {}
     }
     x
@@ -440,6 +449,14 @@ fn resolved_effect(e: &Arc<ContinuousEffect>) -> Active {
             retain: e.retain_types == Some(true),
             lose: None,
         });
+    }
+    // "… and isn't an artifact"; with new types, "that's no longer an Equipment".
+    if !e.lose_types.is_empty() {
+        match &mut x.types {
+            Some(t) => t.subtypes.retain(|s| !e.lose_types.contains(s)),
+            None => x.types = Some(TypeChange { types: vec![], subtypes: vec![], supertypes: vec![], retain: true, lose: Some(e.lose_types.to_vec()) }),
+        }
+        x.drops = e.lose_types.to_vec();
     }
     x.name = e.set_name;
     x.colors = e.colors.clone();
@@ -542,6 +559,77 @@ fn spell_grants(g: &Game) -> &[&Active] {
     kept
 }
 
+/// What static abilities give to cards that are neither on the battlefield nor on the stack.
+fn away_grants(g: &Game) -> &[&Active] {
+    if let Some(l) = g.memo.with(|m| m.away_grants) {
+        return l;
+    }
+    let all = g.keep(static_effects(g));
+    let list: Vec<&'static Active> = all.iter().filter(|e| e.away && !e.keywords.is_empty()).map(|e| unsafe { forever(e) }).collect();
+    let kept = g.keep(list);
+    // SAFETY: in the arena.
+    g.memo.with(|m| m.away_grants = Some(unsafe { forever(&kept[..]) }));
+    kept
+}
+/// Can anything give a card that isn't on the battlefield a keyword now?
+pub fn given_away_now(g: &Game) -> bool {
+    in_game(g, a!("continuous:away")) || g.effects.iter().any(|e| !e.keywords.is_empty() && !e.objects.is_empty())
+}
+/// The keywords such a card is given: "each creature card in your graveyard has unearth {2}{B}" (CR 113.6b), "target instant card in your graveyard gains
+/// flashback until end of turn" (CR 611.2c).
+fn given_away(g: &Game, o: &GameObject, c: &Chars) -> Vec<Node> {
+    let mut out: Vec<Node> = Vec::new();
+    if in_game(g, a!("continuous:away")) {
+        for e in away_grants(g).iter().filter(|e| e.applies(g, o, c)) {
+            out.extend(e.keywords.iter().cloned());
+        }
+    }
+    let me = ObjectRef::new(o.id, o.zcc);
+    for e in g.effects.iter().filter(|e| !e.keywords.is_empty() && e.objects.contains(&me)) {
+        out.extend(e.keywords.iter().cloned());
+    }
+    out.into_iter().map(|x| at_its_cost(g, o, x)).collect()
+}
+/// "The scavenge cost is equal to its mana cost" (`costLess`: "reduced by {4}"): what it costs for this card. One without a mana cost can't pay it (CR 118.6).
+pub fn at_its_cost(g: &Game, o: &GameObject, x: Node) -> Node {
+    if !x[k::costIsManaCost].t() {
+        return x;
+    }
+    let mana = face_of(g, o).mana_cost;
+    if !mana_text(mana) {
+        return x.without(&[k::cost, k::abilities]);
+    }
+    let mut less = x[k::costLess].n();
+    let symbols = mana.s()[1..mana.s().len() - 1].split("}{").filter_map(|s| match s.parse::<i32>() {
+        Ok(n) => {
+            let left = (n - less).max(0);
+            less = (less - n).max(0);
+            (left > 0).then(|| f!("{{{left}}}"))
+        }
+        _ => Some(f!("{{{s}}}")),
+    });
+    let text = symbols.map(|s| s.s()).collect::<String>();
+    let cost = Atom::new(if text.is_empty() { "{0}" } else { &text });
+    let paid = |c: &Node| if c.has(k::mana) { c.with(k::mana, cost) } else { c.clone() };
+    let each = |a: &Node| {
+        if a.tag == k::static_ {
+            let e = a[k::effect].node();
+            return a.with(k::effect, e.with(k::cost, paid(e[k::cost].node())));
+        }
+        if a.has(k::cost) { a.with(k::cost, paid(a[k::cost].node())) } else { a.clone() }
+    };
+    let x = x.with(k::cost, cost);
+    if x.has(k::abilities) { x.with(k::abilities, x[k::abilities].nodes().map(each).collect::<Vec<_>>()) } else { x }
+}
+/// The keywords it has only because something gives them to it, where it is no permanent.
+pub fn keywords_given<'a>(g: &'a Game, o: &'a GameObject) -> Vec<&'a Node> {
+    if !given_away_now(g) || as_printed(g, o) {
+        return vec![];
+    }
+    let own = &face_of(g, o).keywords;
+    chars(g, o).keywords.iter().filter(|x| !own.iter().any(|p| p.is(x))).collect()
+}
+
 // --- characteristics ------------------------------------------------------------------------------------------
 
 /// CR 613.1, 613.7: what an object is now, with everything that applies to it.
@@ -573,8 +661,8 @@ pub fn chars<'a>(g: &'a Game, o: &'a GameObject) -> &'a Chars {
     c
 }
 /// Off the battlefield and the stack, with nothing about it or at work that changes what it is.
-fn away_as_printed(g: &Game, o: &GameObject) -> bool {
-    o.cast.is_none() && no_counters(o) && !in_game(g, a!("continuous:elsewhere"))
+fn away_as_printed(g: &Game, o: &GameObject, printed: &Chars) -> bool {
+    o.cast.is_none() && no_counters(o) && !in_game(g, a!("continuous:elsewhere")) && (!given_away_now(g) || given_away(g, o, printed).is_empty())
 }
 fn no_counters(o: &GameObject) -> bool {
     o.counters.values().all(|n| *n == 0)
@@ -637,7 +725,7 @@ fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>
             // CR 205.1a: subtypes that go with a type it keeps stay, unless new ones of that kind are given.
             let kept = c.subtypes.without(|s| {
                 let Some(kind) = subtype_kind(s) else { return true };
-                !t.types.iter().any(|x| subtypes_of_type(*x) == Some(kind)) || t.subtypes.iter().any(|n| subtype_kind(*n) == Some(kind))
+                e.drops.contains(&s) || !t.types.iter().any(|x| subtypes_of_type(*x) == Some(kind)) || t.subtypes.iter().any(|n| subtype_kind(*n) == Some(kind))
             });
             c.types = t.types.as_slice().into();
             c.subtypes = kept.plus(t.subtypes.iter().copied());
@@ -725,7 +813,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     let ix = face.index();
     let on_board = o.zone == k::battlefield;
     if !on_board && o.zone != k::stack {
-        if let Some(away) = ix.away.as_ref().filter(|_| away_as_printed(g, o)) {
+        if let Some(away) = ix.away.as_ref().filter(|c| away_as_printed(g, o, c)) {
             return Ok(away);
         }
     }
@@ -755,6 +843,13 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         apply_own_cda(g, o, &mut c);
         more_types_elsewhere(g, o, &mut c);
         with_counters(&mut c, o);
+        if given_away_now(g) {
+            for x in given_away(g, o, &c) {
+                if !c.keywords.iter().any(|p| p.is(&x)) {
+                    c.keywords.push(x);
+                }
+            }
+        }
         return Err(c);
     };
     let near = fx.near(o.id);
@@ -785,7 +880,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
             c.keywords.clear();
         }
         if !e.lose_keywords.is_empty() {
-            c.keywords.retain(|x| !e.lose_keywords.contains(&x.tag));
+            c.keywords = c.keywords.iter().filter_map(|x| after_losing(x, &e.lose_keywords)).collect();
         }
         c.keywords.extend(e.keywords.iter().cloned());
         if let Some((of, except)) = &e.borrows {
@@ -1205,6 +1300,25 @@ pub fn abilities_of<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
     out.extend(keyword_abilities(&chars(g, o).keywords).cloned());
     g.keep(out)
 }
+/// What is left of a keyword as it "loses swampwalk", or "loses protection from black" but not from red (CR 613.1f, 702.16g–h).
+fn after_losing(x: &Node, lost: &[Atom]) -> Option<Node> {
+    // CR 702.11e.
+    if lost.iter().any(|w| keyword_is(x, *w) || (*w == k::hexproof && x.tag == k::hexproof_from)) {
+        return None;
+    }
+    let gone = |q: &str| lost.iter().any(|w| w.s().strip_prefix("protection:") == Some(q));
+    if x.tag != k::protection || !x[k::text].t() || !lost.iter().any(|w| w.s().starts_with("protection:")) {
+        return Some(x.clone());
+    }
+    let from = split_qualities(x[k::text].a());
+    let each: Vec<&str> =
+        from.iter().flat_map(|q| if matches!(q.s(), "each color" | "all colors") { vec!["white", "blue", "black", "red", "green"] } else { vec![q.s()] }).collect();
+    let left: Vec<&str> = each.iter().copied().filter(|q| !gone(q)).collect();
+    if left.len() == each.len() {
+        return Some(x.clone());
+    }
+    (!left.is_empty()).then(|| x.with(k::text, left.join(" and from ").as_str()))
+}
 /// CR 702: what its keywords stand for.
 pub fn keyword_abilities(keywords: &[Node]) -> impl Iterator<Item = &Node> {
     keywords.iter().flat_map(|x| x[k::abilities].nodes())
@@ -1280,7 +1394,7 @@ pub fn as_printed(g: &Game, o: &GameObject) -> bool {
     if o.zone == k::battlefield {
         ix.plain.as_ref().is_some_and(|x| std::ptr::eq(x, chars(g, o))) && !lost_abilities(g).contains(&o.id)
     } else {
-        o.last.is_none() && ix.away.is_some() && away_as_printed(g, o)
+        o.last.is_none() && ix.away.as_ref().is_some_and(|c| away_as_printed(g, o, c))
     }
 }
 /// Its activated abilities that work where it is and that the engine runs (mana abilities are asked for apart).
@@ -1546,27 +1660,6 @@ pub fn colors_among(g: &Game, controller: Pid, filter: &Node, source: Option<&Ga
         chars(g, o).colors.iter().for_each(|c| out.note(*c));
     }
     COLORS.into_iter().filter(|c| out.contains(c)).collect()
-}
-/// CR 611.2c: a keyword given to it where it is no permanent (a card in hand with flash).
-pub fn granted_keyword_off(g: &Game, o: &GameObject, id: Atom) -> Option<Node> {
-    for e in g.effects.iter() {
-        if let Some(x) = e.keywords.iter().find(|x| x.tag == id) {
-            if e.objects.iter().any(|r| r.id == o.id && r.zcc == o.zcc) {
-                return Some(x.clone());
-            }
-        }
-    }
-    if !in_game(g, a!("continuous:keywords")) {
-        return None;
-    }
-    statics_of(g, k::continuous).iter().find_map(|(src, a)| {
-        let e = a[k::effect].node();
-        if src.zone != k::battlefield || e.has(k::condition) || e[k::affected].node().tag != k::all {
-            return None;
-        }
-        let x = e[k::keywords].nodes().find(|x| x.tag == id)?;
-        matches_filter(g, o, e[k::affected][k::filter].node(), &Fx::new(src.controller, Some(src)), None).then(|| x.clone())
-    })
 }
 /// CR 702.29f, 702.49d: "cycling" is also plainscycling; "ninjutsu" also commander ninjutsu.
 pub fn ability_of_keyword(text: Atom, keyword: Atom) -> bool {

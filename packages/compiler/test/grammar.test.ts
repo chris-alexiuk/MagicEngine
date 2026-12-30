@@ -2164,7 +2164,7 @@ describe('slice 174', () => {
     expect(parse("Enchanted creature has protection from black. This effect doesn't remove ~.", 'Enchantment — Aura', 'Black Ward').abilities[0]).toMatchObject({ effect: { keywords: [{ id: 'protection', text: 'black', keeps: 'source' }] } });
     expect(parse("Enchanted creature gets +2/+2 and has protection from each color. This effect doesn't remove Auras.", 'Enchantment — Aura', 'Spectra Ward').abilities[0]).toMatchObject({ effect: { keywords: [{ id: 'protection', text: 'each color', keeps: 'auras' }] } });
     expect(parse('Wraiths you control have protection from Ring-bearers.', 'Legendary Creature — Wraith Noble', 'Lord of the Nazgûl').unparsed).toEqual([]);
-    expect(parse('{T}: Choose target permanent you control. Creatures you control gain protection from each of that permanent\'s colors until end of turn.', 'Creature — Human Cleric', 'Samite Elder').unparsed.length).toBe(1);
+    expect(parse('{T}: Choose target permanent you control. Creatures you control gain protection from each of that permanent\'s colors until end of turn.', 'Creature — Human Cleric', 'Samite Elder').unparsed).toEqual([]);
   });
 });
 

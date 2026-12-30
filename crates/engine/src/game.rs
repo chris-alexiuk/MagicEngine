@@ -176,6 +176,7 @@ pub(crate) struct Kept {
     pub gathering: bool,
     pub settled: Option<bool>,
     pub spell_grants: Option<&'static [&'static chars::Active]>,
+    pub away_grants: Option<&'static [&'static chars::Active]>,
     pub flags: [Option<bool>; 8],
     pub elsewhere: Option<&'static Vec<chars::Elsewhere>>,
     pub conditions: Table<(usize, Oid, i32), (Node, bool)>,
@@ -217,6 +218,7 @@ impl Kept {
         self.effects = None;
         self.settled = None;
         self.spell_grants = None;
+        self.away_grants = None;
         self.flags = [None; 8];
         self.elsewhere = None;
         self.conditions.clear();

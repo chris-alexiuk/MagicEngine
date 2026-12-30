@@ -8,7 +8,7 @@ import { manaSpend } from './mana-spend.js';
 import { parseCombatRule } from './combat.js';
 import { ofCard, parseCopyExcept } from './copies.js';
 import { parseCondition } from './conditions.js';
-import { keywordIds, PRONOUNS, parseFilter, parseKeywordList, parseObjectRef, parsePlayerRef, parseRecipients } from './nouns.js';
+import { keywordIds, PRONOUNS, parseFilter, parseKeywordList, parseObjectRef, parsePlayerRef, parseRecipients, lostKeywords } from './nouns.js';
 import { quotedLivePT, setAsideQuotes } from './quoted.js';
 import { ACTION_DEFINITIONS, RULES_ACTIONS } from '../action-definitions.js';
 import { GETS_DESIGNATION } from '../designations.js';
@@ -600,10 +600,11 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
   text = text.replace(/\bYou may discard up to (\w+) cards\. If you do, draw that many cards\./, 'Discard up to $1 cards, then draw that many cards.');
   // Odric, Lunarch Marshal: "creatures you control gain first strike until end of turn if a creature you control has first
   // strike. The same is true for flying, deathtouch, …, and vigilance." — one check for each keyword, as it resolves.
-  const sameFor = /^([Cc]reatures you control) gain ([a-z ]+) until end of turn if a creature you control has \2\. The same is true for ([a-z ,]+)\.$/.exec(text.trim());
+  const sameFor = /^([Cc]reatures you control) gain ([a-z ]+) until end of turn if a creature (you control|card in your graveyard) has \2\. The same is true for ([a-z ,]+)\.$/.exec(text.trim());
   if (sameFor) {
-    const kws = [sameFor[2]!, ...sameFor[3]!.split(/, (?:and )?| and /)];
-    text = kws.map((k) => `If you control a creature with ${k}, creatures you control gain ${k} until end of turn.`).join(' ');
+    const kws = [sameFor[2]!, ...sameFor[4]!.split(/, (?:and )?| and /)];
+    const one = (k: string) => (sameFor[3] === 'you control' ? `you control a creature with ${k}` : `there is a creature card with ${k} in your graveyard`);
+    text = kws.map((k) => `If ${one(k)}, creatures you control gain ${k} until end of turn.`).join(' ');
   }
   // Liliana's Triumph: "If you control a Liliana planeswalker, each opponent also discards a card." — "also" adds nothing.
   text = text.replace(/(\bIf [^,.]+, (?:each opponent|each player|you|that player|target opponent|target player)) also (?=[a-z])/g, '$1 ');
@@ -1084,6 +1085,8 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         let cond = turnTrig[2]!;
         let effect = more ? `${turnTrig[4]!}. ${sentences[i + 1]!}` : turnTrig[4]!;
         if (more) i++;
+        // Human Torch: "Whenever Human Torch attacks, … until end of turn, whenever he deals combat damage …"
+        if (!b.it || b.it.ref === 'self') cond = cond.replace(/^(?:he|she|it)(?= )/, '~');
         if (b.player?.ref === 'target' && / to that player$/.test(cond)) cond = cond.replace(/ to that player$/, ` to TARGETPLAYER${b.player.index}`);
         if (b.it?.ref === 'target') {
           cond = cond.replace(/^(?:that creature|that permanent|it)(?= )/, `TARGETREF${b.it.index}`);
@@ -8002,7 +8005,7 @@ function parseRestriction(c: string, b: Binder): EffectNode[] | null {
   const loseHave = /^(.+?) loses? ([a-z ,]+?) and can't have(?: or gain)? ([a-z ,]+?) until end of turn$/.exec(c);
   if (loseHave) {
     const r = attempt(b, (b) => {
-      const lost = keywordIds(loseHave[2]!, b);
+      const lost = lostKeywords(loseHave[2]!, b);
       const banned = keywordIds(loseHave[3]!.replace(/ or /g, ' and '), b);
       const what = lost && banned ? parseObjectRef(loseHave[1]!, b) : null;
       return what && lost && banned ? [{ type: 'modify', what: what.ref, loseKeywords: lost, cantHave: banned, until: 'eot' }] : null;
@@ -8022,14 +8025,14 @@ function parseRestriction(c: string, b: Binder): EffectNode[] | null {
   // Elder Land Wurm: "When this creature blocks, it loses defender." — "it" being this creature.
   const loseForGood = /^~ loses ([a-z ]+)$/.exec(c) ?? (b.it?.ref === 'self' || (!b.it && b.itIsSource) ? /^[Ii]t loses ([a-z ]+)$/.exec(c) : null);
   if (loseForGood && !/^all abilities$/.test(loseForGood[1]!)) {
-    const lost = keywordIds(loseForGood[1]!, b);
+    const lost = lostKeywords(loseForGood[1]!, b);
     if (lost) return [{ type: 'modify', what: { ref: 'self' }, loseKeywords: lost, until: 'game' }];
   }
   // Mu Yanling, Sky Dancer: "Until your next turn, up to one target creature gets -2/-0 and loses flying."
   const lose = /^(.+?) loses? ([a-z ,]+?) until end of turn$/.exec(c);
   if (lose && !/^all abilities$/.test(lose[2]!)) {
     const r = attempt(b, (b) => {
-      const lost = keywordIds(lose[2]!, b);
+      const lost = lostKeywords(lose[2]!, b);
       const what = lost ? parseObjectRef(lose[1]!, b) : null;
       return what && lost ? [{ type: 'modify', what: what.ref, loseKeywords: lost, until: 'eot' }] : null;
     });

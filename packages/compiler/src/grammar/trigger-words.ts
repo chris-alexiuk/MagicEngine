@@ -186,6 +186,7 @@ const DOES: Record<string, Did> = {
 const PLAYER_DOES: [RegExp, Did][] = [
   [/^(?:face|faces) a dilemma$/, 'faced_dilemma'],
   [/^(?:give|gives) a gift$/, 'gave_gift'],
+  [/^(?:foretell|foretells) a card$/, 'foretold'],
   [/^(?:pay|pays) life$/, 'paid_life'],
   [/^(?:shuffle your|shuffles their) library$/, 'shuffled'],
   [/^(?:lose|loses) the game$/, 'lost_game'],
@@ -218,8 +219,27 @@ const KEYWORD_ACTIONS: TriggerReader[] = [
     /^~ (crews a Vehicle|saddles a Mount|saddles a Mount or crews a Vehicle)$/,
     (m, b) => {
       const what = m[1] === 'crews a Vehicle' ? ['crews'] : m[1] === 'saddles a Mount' ? ['saddles'] : ['saddles', 'crews'];
+      if (what.length === 2) b.named['that permanent'] = IT;
       if (what.length === 1) b.named[what[0] === 'crews' ? 'that vehicle' : 'that mount'] = b.named[what[0] === 'crews' ? 'that Vehicle' : 'that Mount'] = IT;
       return make('did', { what, subject: SELF, with: all({}) });
+    },
+  ],
+  // Righteous Indignation, Seifer, Balamb Rival (CR 509.3).
+  [
+    /^a creature blocks an? ((?:white|blue|black|red|green)(?: or (?:white|blue|black|red|green))? creature)$/,
+    (m, b) => {
+      const pf = parseFilter(m[1]!, b);
+      b.named['the blocking creature'] = IT;
+      // Once for each it blocks (CR 509.3d): what blocks is "it".
+      return pf && make('becomes_blocked', { subject: all(pf.filter), by: { types: ['Creature'] } }, IT);
+    },
+  ],
+  [
+    /^a creature attacking one of your opponents becomes blocked by (two|three) or more creatures$/,
+    (m, b) => {
+      b.named['that attacking creature'] = IT;
+      const blockers = { type: 'amount', amount: { kind: 'blockers', of: IT }, op: 'ge', n: m[1] === 'two' ? 2 : 3 };
+      return make('becomes_blocked', { subject: all({ types: ['Creature'], attackingOpponent: true }), while: blockers }, IT);
     },
   ],
   [/^~ enlists a creature$/, () => make('did', { what: 'enlisted', subject: SELF })],
@@ -501,6 +521,7 @@ const EVENTS: TriggerReader[] = [
     /^(?:a player attacks|one or more creatures attack) one of your opponents$/,
     (_m, b) => {
       b.named['that opponent'] = THEY;
+      b.named['those creatures'] = { ref: 'all', filter: { types: ['Creature'], combat: 'attacking', attackingPlayerRef: THEY } } as Ref;
       b.named['that attacking player'] = b.named['the attacking player'] = { ref: 'active_player' } as Ref;
       return make('you_attack', { anyone: true, atOpponents: true, perPlayer: true }, SELF, THEY);
     },

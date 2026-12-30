@@ -705,7 +705,7 @@ pub fn dredge_options(g: &Game, player: Pid) -> Vec<Oid> {
     in_zone(g, k::graveyard, player).filter(|o| dredge_of(g, o).is_some_and(|n| library >= n)).map(|o| o.id).collect()
 }
 fn dredge_of(g: &Game, o: &GameObject) -> Option<i32> {
-    face_of(g, o).keywords.iter().find(|x| x.tag == k::dredge)?[k::n].num()
+    chars(g, o).keywords.iter().find(|x| x.tag == k::dredge)?[k::n].num()
 }
 pub fn draw_or_dredge(g: &mut Game, player: Pid, dredge: Option<Oid>, ev: &mut Events) -> R {
     let Some(id) = dredge else { return draw_card(g, player, ev) };

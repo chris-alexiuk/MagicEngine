@@ -166,7 +166,8 @@ pub fn player_protected_from(g: &Game, player: Pid, source: &GameObject) -> bool
             return true;
         }
     }
-    rules(g, player, k::protection).any(|(holder, e)| e[k::quality].t() && by(holder, e[k::quality].a()))
+    let for_now = |e: &PlayerEffect| e.filter.as_ref().is_some_and(|f| matches_filter(g, source, f, &Fx::new(player, None).anywhere(), None));
+    effects_on(g, player, k::protection).any(for_now) || rules(g, player, k::protection).any(|(holder, e)| e[k::quality].t() && by(holder, e[k::quality].a()))
 }
 /// CR 119.7, 119.8.
 pub fn cant_lose_life(g: &Game, player: Pid) -> bool {

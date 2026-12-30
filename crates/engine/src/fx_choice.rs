@@ -1479,11 +1479,18 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
     let mut candidates = whole.clone();
     candidates.retain(|id| filter.as_ref().is_none_or(|f| such(a.g, *id, f)) && (each.is_empty() || each.iter().any(|f| such(a.g, *id, f))));
     let count = candidates.len() as i32;
-    let all = if each.is_empty() { count } else { count.min(each.len() as i32) };
+    // "With different powers": each power among them is a kind, and one of each may be chosen.
+    let powers = if e[k::distinctPowers].t() { uniq(candidates.iter().map(|id| power(a.g, a.g.o(*id)))) } else { vec![] };
+    let sorts = each.len() + powers.len();
+    let all = if sorts == 0 { count } else { count.min(sorts as i32) };
     let max = if e.has(k::amount) { a.amount(&e[k::amount]).clamp(0, all) } else { all };
     let min = if e[k::optional].t() || !e.has(k::amount) || !each.is_empty() { 0 } else { max };
-    let kinds: Map<Oid, Vec<i32>> =
-        if each.is_empty() { d() } else { candidates.iter().map(|id| (*id, (0..each.len()).filter(|i| such(a.g, *id, &each[*i])).map(|i| i as i32).collect())).collect() };
+    let kinds: Map<Oid, Vec<i32>> = if sorts == 0 {
+        d()
+    } else {
+        let fits = |id: &Oid, i: usize| if each.is_empty() { powers[i] == power(a.g, a.g.o(*id)) } else { such(a.g, *id, &each[i]) };
+        candidates.iter().map(|id| (*id, (0..sorts).filter(|i| fits(id, *i)).map(|i| i as i32).collect())).collect()
+    };
     let by_power = |a: &Act, l: &[Oid]| TotalMv { max: a.signed(&e[k::totalPower]), of: l.iter().map(|id| (*id, power(a.g, a.g.o(*id)))).collect() };
     let limit = if e.has(k::totalPower) { Some(by_power(a, &candidates)) } else { e.has(k::totalMV).then(|| a.total_mv(&e[k::totalMV], &candidates)) };
     let within = limit.as_ref().map(|t| f!(" with total {} {} or less", if e.has(k::totalPower) { "power" } else { "mana value" }, t.max));
@@ -1505,7 +1512,15 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
             } else {
                 format!("up to {max}")
             };
-            let text = e[k::text].word().unwrap_or_else(|| if max == 1 { a!("Choose one.") } else { f!("Choose {many}{}.", within.unwrap_or_default()) });
+            let text = e[k::text].word().unwrap_or_else(|| {
+                if !powers.is_empty() {
+                    a!("Choose any number with different powers.")
+                } else if max == 1 {
+                    a!("Choose one.")
+                } else {
+                    f!("Choose {many}{}.", within.unwrap_or_default())
+                }
+            });
             return ask(AskChooseObjects {
                 player,
                 candidates,
@@ -1523,8 +1538,8 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
         if (l.len() as i32) < min || l.len() as i32 > max || !all_of(&l, &candidates) {
             bail!("Choose among those.");
         }
-        if !each.is_empty() && !each_assignable(&|id, i| kinds.get(id).is_some_and(|l| l.contains(&(i as i32))), each.len(), &l, &mut vec![]) {
-            bail!("Choose at most one of each kind.");
+        if sorts > 0 && !each_assignable(&|id, i| kinds.get(id).is_some_and(|l| l.contains(&(i as i32))), sorts, &l, &mut vec![]) {
+            bail!("{}", if powers.is_empty() { "Choose at most one of each kind." } else { "Choose creatures with different powers." });
         }
         if limit.as_ref().is_some_and(|t| l.iter().map(|id| t.of.n(*id)).sum::<i32>() > t.max) {
             bail!("Choose some{}.", within.unwrap_or_default());

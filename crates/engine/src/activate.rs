@@ -438,8 +438,8 @@ fn is_cycling(text: Atom) -> bool {
 // --- special actions that cost mana (CR 116.2) -------------------------------------------------------------------
 
 /// What foretelling, plotting or suspending the card costs; none if it can't be.
-pub fn exile_action_cost(face: &FaceDef, kind: Atom) -> Option<Atom> {
-    let x = face.keywords.iter().find(|x| x.tag == kind && x[k::cost].word().is_some_and(mana_text) && (kind != k::suspend || x[k::n].t()))?;
+pub fn exile_action_cost(g: &Game, o: &GameObject, kind: Atom) -> Option<Atom> {
+    let x = chars(g, o).keywords.iter().find(|x| x.tag == kind && x[k::cost].word().is_some_and(mana_text) && (kind != k::suspend || x[k::n].t()))?;
     Some(if kind == k::foretell { a!("{2}") } else { x[k::cost].a() })
 }
 /// CR 601.2f.

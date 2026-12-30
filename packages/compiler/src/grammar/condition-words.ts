@@ -1,7 +1,7 @@
 import type { AmountExpr, ConditionNode, ObjectFilter, Ref } from '@mtg/schema';
 import { movedThisWay, parseCount } from './amounts.js';
 import type { Binder } from './binder.js';
-import { parseFilter, parseObjectRef, parsePlayerRef } from './nouns.js';
+import { keywordIds, parseFilter, parseObjectRef, parsePlayerRef } from './nouns.js';
 import { parseAmount } from './words.js';
 
 /**
@@ -411,6 +411,16 @@ const ASKED: Reader[] = [
   ],
   // "you control no permanents other than ~".
   [/^you control no permanents other than ~$/, () => node('count', { who: 'you', filter: { other: true }, max: 0 })],
+  // Bleeding Effect; Mirkwood Trapper.
+  [
+    /^there is an? (.+? card) with ([a-z ]+) in your graveyard$/,
+    (m, b) => {
+      const f = filterOf(m[1]!, b);
+      const [kw] = keywordIds(m[2]!, b) ?? [];
+      return f && kw ? node('graveyard', { filter: { ...f, keywords: [kw] }, min: 1 }) : null;
+    },
+  ],
+  [/^they aren't attacking you$/, () => node('count', { who: 'all', filter: { types: ['Creature'], combat: 'attacking', attackingYou: true }, max: 0 })],
   [/^there are no cards in your hand$/, () => node('hand', { op: 'eq', n: 0 })],
   // "you have 200 or more cards in your library".
   [

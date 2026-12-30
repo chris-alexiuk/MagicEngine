@@ -165,6 +165,7 @@ retarget
 return_chosen
 return_from_each_graveyard
 reveal_choose
+reveal_drawn
 reveal_random
 reveal_top
 reveal_top_card

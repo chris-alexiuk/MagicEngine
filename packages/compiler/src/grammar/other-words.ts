@@ -15,6 +15,8 @@ import { faceDownLine } from './face-down.js';
 import { countersLine, thatManyLine } from './counters.js';
 import { COST_LINES } from './costs.js';
 import { ATTACH_LINES } from './attaching.js';
+import { GIVEN_LINES } from './given.js';
+import { THIS_TURN_LINES } from './this-turn.js';
 
 /**
  * Lines that say what other lines say, in other words: each is rewritten as one or more lines the grammar knows, or, where no
@@ -25,7 +27,8 @@ export type OtherWords = readonly [RegExp, (m: RegExpExecArray, name: string, en
 /** A line, and what is to be added to what it's read as. */
 export interface Said {
   line: string;
-  add: (a: AbilityNode) => void;
+  /** `false`: it isn't what the line said after all. */
+  add: (a: AbilityNode) => void | false;
 }
 const during = (a: AbilityNode, more: ConditionNode): void => {
   if (a.kind !== 'triggered') return;
@@ -63,6 +66,10 @@ export const OTHER_WORDS: OtherWords[] = [
   COST_LINES,
   // What an Equipment can be attached to (attaching.ts).
   ...ATTACH_LINES,
+  // Keywords given for a cost that is the card's own (given.ts).
+  ...GIVEN_LINES,
+  // What lasts for the turn (this-turn.ts).
+  ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).
   [/^(?:You may|If) .*(?:\brather than pay|\bas though it had flash (?:by|if)).*\.$/s, (m, _name, env) => env && alternativeCostLine(m[0]!, env)],
   // Ghyrson Starn: "… deals exactly 1 damage to a permanent or player, ~ deals 2 damage to that permanent or player": one of the two.
@@ -317,6 +324,17 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   [/\bPut each of those cards into your hand\b/g, 'Put those cards into your hand'],
   // Sadistic Sacrament: "Search target player's library for up to three cards, exile them, then that player shuffles."
   [/^(Search target (?:player|opponent)'s library for [^.,]+), exile them, then that player shuffles\./, '$1 and exile them. Then that player shuffles.'],
+  // What lasts until end of turn, said of what the sentence before did (this-turn.ts).
+  [/\bthat Mount or Vehicle\b/g, 'that permanent'],
+  [/\b([Pp]ut an? \S+ counter on [^.,]+?),? and (they|that creature) (gains? [^.]+ until end of turn)\./g, (_m, put, who, gains) => `${put}. ${cap(who!)} ${gains}.`],
+  [/\b(creatures you control|[Tt]hat creature|[Ii]t) also (gains?|gets?) /g, '$1 $2 '],
+  [/, and (those tokens gain haste until end of turn)\./g, (_m, said) => `. ${cap(said!)}.`],
+  [/\bThat Dragon\b/g, 'That creature'],
+  [/\bloses 2 life for each 1 life they gained\b/g, 'loses twice that much life'],
+  [/\b(Put that card onto the battlefield) and the rest /g, '$1. Put the rest '],
+  [/\bUntil end of turn, you may (play|cast) (that card|those cards)\b/g, 'You may $1 $2 this turn'],
+  [/\bUntil end of turn, you may play lands and cast spells from among cards exiled this way without/g, 'You may play those cards this turn without'],
+  [/\b([Rr]ed|[Ww]hite|[Bb]lue|[Bb]lack|[Gg]reen) creatures and (white|blue|black|red|green) creatures you control\b/g, (_m, x, y) => `${x} or ${y} creatures you control`],
   [/\b(the number of \w+ counters on) her\. Then if she has (\w+ or more \w+ counters) on her, sacrifice her\./g, '$1 it. Then if it has $2 on it, sacrifice it.'],
 ];
 

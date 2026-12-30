@@ -316,6 +316,12 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
                 g.day_night.is_some_and(|x| c[k::is].is(x))
             }
         }
+        // CR 702.110b: that object was sacrificed as the source exploited it.
+        k::exploited => {
+            let those: Vec<Oid> = ref_refs(cx, c[k::of].node()).iter().map(|r| r.id).collect();
+            let by = source.map(|s| s.id);
+            g.history.iter().any(|h| matches!(&*h.e, GameEvent::Sacrificed(x) if x.exploited_by.is_some() && x.exploited_by == by && those.contains(&x.object)))
+        }
         // CR 702.95b.
         k::paired => yes(source.is_some_and(|s| paired_partner(g, s).is_some())),
         // CR 719.3b.

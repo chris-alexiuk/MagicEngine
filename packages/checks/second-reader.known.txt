@@ -406,6 +406,7 @@ Item Shopkeep [it attacks alone] triggered 0, should 1
 Ivory Tower [a round of turns] none: gain
 Izzet Staticaster [ability 0] damage: says 1, was 3
 Jace's Mindseeker [cast] draw: says 0, was 1
+Jasmine Seer [ability 0] none: gain
 Jaws of Defeat [my colossus comes and goes] none: lose
 Jaws of Defeat [my creature] none: lose
 Jaws of Defeat [my spells in their turn] none: lose
@@ -659,6 +660,7 @@ Sanguinary Priest [I sacrifice others] gain: says 0, was 1
 Sanguinary Priest [I sacrifice] gain: says 0, was 1
 Sanguinary Priest [my colossus comes and goes] gain: says 0, was 1
 Sanguinary Priest [my creature dies] gain: says 0, was 1
+Scent of Jasmine [cast] none: gain
 Search for Glory [cast] none: gain
 Seize the Soul [cast] tokens: says 2, was 1; exile: says 0, was 1
 Selfless Cathar [ability 0] pump: says 22, was 20

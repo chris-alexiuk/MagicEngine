@@ -1143,7 +1143,7 @@ export class ParserRegistry {
           const read = made.map((one): ParseResult => {
             if (typeof one !== 'string' && !('line' in one)) return { abilities: [one], keywords: [], unparsed: [], manualKeywords: [] };
             const r = this.parse(putQuotesBack(typeof one === 'string' ? one : one.line, quotes), ctx);
-            if (typeof one !== 'string') [...r.abilities, ...r.keywords.flatMap((k) => k.abilities ?? [])].forEach(one.add);
+            if (typeof one !== 'string' && [...r.abilities, ...r.keywords.flatMap((k) => k.abilities ?? [])].some((a) => one.add(a) === false)) return { abilities: [], keywords: [], unparsed: [line], manualKeywords: [] };
             return r;
           });
           if (read.some((r) => r.unparsed.length || r.manualKeywords.length || !(r.abilities.length || r.keywords.length))) continue;

@@ -473,7 +473,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             if wrong || (t[k::firstEachTurn].t() && !x.first_loss) { none() } else { one(TriggerInfo { amount: Some(-x.delta), ..of_player(x.player) }) }
         }
         (k::gain_life, GameEvent::Life(x)) if x.delta > 0 => {
-            let wrong = if t[k::who].is(k::opponent) { x.player == you } else { x.player != you };
+            let who = &t[k::who];
+            let wrong = if who.is(k::any) { false } else { who.is(k::opponent) == (x.player == you) };
             if wrong || (t[k::firstEachTurn].t() && !x.first_gain) { none() } else { one(TriggerInfo { amount: Some(x.delta), ..of_player(x.player) }) }
         }
         // CR 701.6a.
@@ -1706,7 +1707,7 @@ fn collect_exile_keywords(g: &mut Game, batch: &mut [Arc<GameEvent>]) {
             GameEvent::Drew(x) if x.nth == Some(1) => {
                 let Some(o) = g.get(x.object).filter(|o| o.zone == k::hand) else { continue };
                 let Some(f) = g.card(o.card).map(|c| &c.faces[0]) else { continue };
-                if !f.keywords.iter().any(|x| x.tag == k::miracle && x[k::cost].word().is_some_and(mana_text)) {
+                if !chars(g, o).keywords.iter().any(|x| x.tag == k::miracle && x[k::cost].word().is_some_and(mana_text)) {
                     continue;
                 }
                 let t = own(o, "Miracle", node! { type_: k::drew }, k::miracle_cast, f.name);

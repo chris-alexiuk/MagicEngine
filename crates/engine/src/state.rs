@@ -51,6 +51,8 @@ pub struct TurnTrigger {
     pub turn: i32,
     pub until_turn_of: Option<Pid>,
     pub targets: Option<Vec<Vec<TargetRef>>>,
+    /// CR 603.7b: "When … this turn": it triggers only the next time.
+    pub once: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -343,6 +345,8 @@ pub struct GameObject {
     pub activated_once: OptMap<i64, bool>,
     /// CR 702.143a: foretold (exiled face down from hand) on this turn.
     pub foretold: Option<i32>,
+    /// What it was foretold for, if foretell isn't its own ("its foretell cost is equal to its mana cost reduced by {2}").
+    pub foretell_cost: Option<Atom>,
     /// CR 406.3a: exiled face down; only this player may look at it (hideaway, CR 702.75a) — '' for no one (Necropotence).
     pub hidden_for: Option<Pid>,
     /// CR 702.170a: plotted on this turn.
@@ -1415,6 +1419,8 @@ pub struct ContinuousEffect {
     pub types: Option<Vec<Atom>>,
     pub subtypes: Option<Vec<Atom>>,
     pub retain_types: Option<bool>,
+    /// "… and isn't an artifact": these go, and the rest stays.
+    pub lose_types: OptVec<Atom>,
     /// "becomes a legendary …": added to its own.
     pub supertypes: OptVec<Atom>,
     /// Layer 3: "… creature named Vitu-Ghazi".

@@ -57,7 +57,7 @@ impl Move {
 }
 /// CR 702.35a.
 fn has_madness(g: &Game, o: &GameObject) -> bool {
-    face_of(g, o).keywords.iter().any(|x| x.tag == k::madness && x[k::cost].word().is_some_and(mana_text))
+    chars(g, o).keywords.iter().any(|x| x.tag == k::madness && x[k::cost].word().is_some_and(mana_text))
 }
 /// "If … would be put into a graveyard, exile it instead", with what comes with that.
 fn exile_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Atom) -> Replacement<Move> {

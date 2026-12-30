@@ -213,6 +213,8 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
                 .filter_map(|r| g.at(r))
                 .collect()
         }
+        // CR 702.95: the creature it's paired with.
+        k::paired_with => ref_objects(cx, r[k::of].node()).into_iter().filter_map(|o| paired_partner(g, o)).collect(),
         k::created => at_all(g, created(cx).iter().copied()),
         k::picked => res.map_or(vec![], |r| at_all(g, r.picked.iter().copied())),
         k::looked_at => res.map_or(vec![], |r| at_all(g, r.looked_at.iter().copied())),
@@ -373,6 +375,8 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
         }
         k::controller_of => controllers_of(cx, r[k::of].node(), false),
         k::owner_of => controllers_of(cx, r[k::of].node(), true),
+        // CR 508.5: the player it attacks, not one whose planeswalker it does.
+        k::attacked_by => ref_recipients(cx, r).into_iter().filter_map(|x| if let DamageRecipient::Player { player } = x { Some(player) } else { None }).collect(),
         _ => vec![],
     }
 }
@@ -690,6 +694,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         },
         k::convoked => how_cast(cx, e[k::of].opt()).map_or(0, |h| len(h.convoked.len())),
         k::sacrificed_to_cast => how_cast(cx, e[k::of].opt()).map_or(0, |h| h.sacrificed.or0()),
+        // Embiggen: "for each supertype, card type, and subtype it has" (a changeling has every creature type).
+        k::type_words => ref_objects(cx, e[k::of].node()).first().map_or(0, |o| {
+            let c = chars(g, o);
+            len(c.supertypes.len() + c.types.len() + c.subtypes.len())
+        }),
         k::sum => e[k::parts].l().iter().map(|p| amount_of(cx, p)).sum(),
         k::max => e[k::parts].l().iter().map(|p| amount_of(cx, p)).max().unwrap_or(0),
         // CR 106.4.

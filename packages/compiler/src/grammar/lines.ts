@@ -437,12 +437,13 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
   }
   if (/^[Ff]orage$/.test(item)) return { type: 'forage' };
   // "Reveal a Pirate card from your hand"; CR 701.4a: "behold a Dragon".
-  const reveal = /^[Rr]eveal (a|an) (.+? card) from your hand$/.exec(item);
+  // The Martyrs: "Reveal X white cards from your hand" — X is said as the ability is activated (CR 601.2b).
+  const reveal = /^[Rr]eveal (a|an) (.+? card) from your hand$/.exec(item) ?? /^[Rr]eveal (X) (.+? cards) from your hand$/.exec(item);
   if (reveal && b) {
     const pf = parseFilter(`${reveal[2]} in your hand`, b);
-    if (!pf || pf.plural) return null;
+    if (!pf || pf.plural !== (reveal[1] === 'X')) return null;
     const { zone: _z, owner: _o, ...filter } = pf.filter;
-    return { type: 'reveal_from_hand', amount: 1, filter };
+    return { type: 'reveal_from_hand', amount: reveal[1] === 'X' ? 'X' : 1, filter };
   }
   // Champions of the Perfect: "behold an Elf and exile it".
   const behold = /^[Bb]ehold (a|an) (.+?)( and exile it)?$/.exec(item);
@@ -1005,12 +1006,12 @@ export const activatedRule: GrammarRule = {
     }
     // "Remove any number of … counters" is X only for mana abilities so far; "Sacrifice X Squirrels" is announced (CR 107.3a).
     // Sphinx of the Revelation: "Pay X {E}" — announced too.
-    if (cost.other?.some((c) => c.amount === 'X' && c.type !== 'sacrifice' && c.type !== 'pay_energy' && c.type !== 'tap_creatures' && !c.xAnnounced)) return null;
+    if (cost.other?.some((c) => c.amount === 'X' && c.type !== 'sacrifice' && c.type !== 'pay_energy' && c.type !== 'tap_creatures' && c.type !== 'reveal_from_hand' && !c.xAnnounced)) return null;
     const b = new Binder(env);
     b.it = { ref: 'self' };
     // "{X}, {T}: Tap target creature with power X or less."; "−X: Return target creature card with mana value X …".
     // Ruthless Technomancer: "Sacrifice X artifacts: Return target creature card with power X or less …" — X announced first.
-    b.xAllowed = /\{X\}/.test(cost.mana ?? '') || cost.loyaltyX === -1 || Boolean(cost.other?.some((c) => (c.filter as ObjectFilter | undefined)?.manaValue?.n === 'X' || ((c.type === 'sacrifice' || c.type === 'pay_energy' || c.type === 'tap_creatures' || c.xAnnounced) && c.amount === 'X')));
+    b.xAllowed = /\{X\}/.test(cost.mana ?? '') || cost.loyaltyX === -1 || Boolean(cost.other?.some((c) => (c.filter as ObjectFilter | undefined)?.manaValue?.n === 'X' || ((c.type === 'reveal_from_hand' || c.type === 'sacrifice' || c.type === 'pay_energy' || c.type === 'tap_creatures' || c.xAnnounced) && c.amount === 'X')));
     // Shadowheart: "Sacrifice another creature: Draw X cards, where X is that creature's power." — the one sacrificed
     // (its power as it was, CR 608.2h).
     const sacCost = cost.other?.find((c) => c.type === 'sacrifice' && c.amount === 1 && ((c.filter as ObjectFilter | undefined)?.types ?? []).includes('Creature'));
@@ -2309,9 +2310,9 @@ function triggerPhrase(word: string, text: string, b: Binder): ParsedTrigger | n
     return { trigger: { type: 'gain_life', who: 'you', ...(life[2] ? { firstEachTurn: true } : {}), ...(yours ? { while: duringTurn(true) } : {}) }, it: { ref: 'self' }, player: { ref: 'you' } };
   }
   // Kavu Predator, Punishing Fire: "Whenever an opponent gains life" — that player, and how much.
-  if (t === 'an opponent gains life') {
+  if (t === 'an opponent gains life' || t === 'a player gains life') {
     b.eventAmount = true;
-    return { trigger: { type: 'gain_life', who: 'opponent' }, it: { ref: 'self' }, player: { ref: 'trigger_player' } };
+    return { trigger: { type: 'gain_life', who: t.startsWith('a ') ? 'any' : 'opponent' }, it: { ref: 'self' }, player: { ref: 'trigger_player' } };
   }
   // "Whenever you draw your second card each turn"
   // Alandra: "your fifth card each turn"; Tamiyo, Inquisitive Student: "When you draw your third card in a turn"; King T'Challa:
@@ -5095,7 +5096,7 @@ export const chapterRule: GrammarRule = {
     const b = new Binder(env);
     b.it = { ref: 'self' };
     // Summon: Bahamut: "IV — Mega Flare — This creature deals …" — a name for the chapter, with no rules meaning (CR 207.2c).
-    const named = /^([A-Z][A-Za-z' ]*?) — (.+)$/s.exec(m[2]!);
+    const named = /^([A-Z][A-Za-z' ]*?!?) — (.+)$/s.exec(m[2]!);
     const body = named && !/^Choose\b/.test(named[1]!) ? named[2]! : m[2]!;
     const program = parseProgram(body.replace(/^\w/, (c) => c.toUpperCase()), b);
     if (!program) return null;

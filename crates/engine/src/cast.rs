@@ -97,6 +97,35 @@ macro_rules! option {
         node! { type_: k::cast_option, id: $id, kind: k::$kind, cost: $cost $(, $key: $v)* }
     };
 }
+/// The other cost a keyword with a cost gives, its own or as it was given to the card.
+fn keyword_option(x: &Node) -> Option<Node> {
+    let cost = node! { mana: keyword_mana(x)? };
+    Some(match x.tag {
+        // CR 702.143a, 702.170d, 702.35a.
+        k::foretell => option!(k::foretell, alternative, cost, zone: k::exile),
+        k::plot => option!(k::plot, alternative, Node::default(), zone: k::exile),
+        k::madness => option!(k::madness, alternative, cost, zone: k::exile),
+        // CR 702.103a.
+        k::bestow => option!(k::bestow, alternative, cost),
+        // CR 702.140a.
+        k::mutate => option!(k::mutate, alternative, cost),
+        // CR 702.94a.
+        k::miracle => option!(k::miracle, alternative, cost, duringResolution: true),
+        // CR 702.119a.
+        k::emerge => {
+            let one = node! { type_: k::sacrifice, filter: node! { types: vec![k::Creature] }, amount: 1 };
+            option!(k::emerge, alternative, cost.with(k::other, vec![one]), reduceBySacrificed: true)
+        }
+        // CR 702.180a.
+        k::harmonize => {
+            let tap = node! { type_: k::tap_creatures, amount: 1, upTo: true, filter: node! { types: vec![k::Creature], controller: k::you } };
+            option!(k::harmonize, alternative, cost.with(k::other, vec![tap]), zone: k::graveyard, exileOnLeave: true, reduceByTappedPower: true)
+        }
+        // CR 702.190a.
+        k::sneak => option!(k::sneak, alternative, cost.with(k::other, vec![node! { type_: k::return_unblocked }])),
+        _ => return None,
+    })
+}
 /// The other costs a face has of its own.
 pub fn cast_options(face: &FaceDef) -> &[Node] {
     face.index().options.get_or_init(|| {
@@ -105,35 +134,7 @@ pub fn cast_options(face: &FaceDef) -> &[Node] {
         for e in statics(face, k::additional_cost_choice) {
             out.extend(e[k::options].nodes().enumerate().map(|(i, c)| option!(f!("choice{}", i + 1), additional, c, required: true)));
         }
-        for x in &face.keywords {
-            let Some(mana) = keyword_mana(x) else { continue };
-            let cost = node! { mana: mana };
-            out.push(match x.tag {
-                // CR 702.143a, 702.170d, 702.35a.
-                k::foretell => option!(k::foretell, alternative, cost, zone: k::exile),
-                k::plot => option!(k::plot, alternative, Node::default(), zone: k::exile),
-                k::madness => option!(k::madness, alternative, cost, zone: k::exile),
-                // CR 702.103a.
-                k::bestow => option!(k::bestow, alternative, cost),
-                // CR 702.140a.
-                k::mutate => option!(k::mutate, alternative, cost),
-                // CR 702.94a.
-                k::miracle => option!(k::miracle, alternative, cost, duringResolution: true),
-                // CR 702.119a.
-                k::emerge => {
-                    let one = node! { type_: k::sacrifice, filter: node! { types: vec![k::Creature] }, amount: 1 };
-                    option!(k::emerge, alternative, cost.with(k::other, vec![one]), reduceBySacrificed: true)
-                }
-                // CR 702.180a.
-                k::harmonize => {
-                    let tap = node! { type_: k::tap_creatures, amount: 1, upTo: true, filter: node! { types: vec![k::Creature], controller: k::you } };
-                    option!(k::harmonize, alternative, cost.with(k::other, vec![tap]), zone: k::graveyard, exileOnLeave: true, reduceByTappedPower: true)
-                }
-                // CR 702.190a.
-                k::sneak => option!(k::sneak, alternative, cost.with(k::other, vec![node! { type_: k::return_unblocked }])),
-                _ => continue,
-            });
-        }
+        out.extend(face.keywords.iter().filter_map(keyword_option));
         // CR 702.37a.
         for x in face.keywords.iter().filter(|x| FACE_DOWN_KEYWORDS.contains(&x.tag) && keyword_mana(x).is_some()) {
             out.push(option!(x.tag, alternative, node! { mana: "{3}" }));
@@ -145,6 +146,7 @@ pub fn cast_options(face: &FaceDef) -> &[Node] {
 pub fn options_given(g: &Game) -> bool {
     [k::grant_escape, k::grant_retrace, k::spell_keyword, k::play_pass, a!("rule:free_from_hand"), a!("rule:free_cast")].iter().any(|x| in_game(g, *x))
         || !g.player_effects.is_empty()
+        || given_away_now(g)
 }
 /// All the other costs it can be cast for, those other cards give it among them.
 pub fn cast_options_for(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<Node> {
@@ -174,7 +176,7 @@ pub fn cast_options_for(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -
 fn options_there(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<Node> {
     let mut base = cast_options(face).to_vec();
     let split = o.zone == k::hand && g.card(o.card).is_some_and(|c| c.layout == k::split);
-    if face.types.has(k::Land) || (!options_given(g) && !(o.zone == k::exile && o.plotted.is_some()) && !split) {
+    if face.types.has(k::Land) || (!options_given(g) && !(o.zone == k::exile && (o.plotted.is_some() || o.foretell_cost.is_some())) && !split) {
         return base;
     }
     let has = |l: &[Node], id: Atom| l.iter().any(|x| x[k::id].is(id));
@@ -204,6 +206,19 @@ fn options_there(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<N
             }
         }
     }
+    // What it was given where it is: harmonize, or a cost from its graveyard.
+    for x in keywords_given(g, o) {
+        let lent = x[k::abilities].nodes().filter(|a| a.tag == k::static_ && a[k::effect].node().tag == k::cast_option).map(|a| a[k::effect].node().clone());
+        for option in keyword_option(x).into_iter().chain(lent).collect::<Vec<_>>() {
+            if !has(&base, option[k::id].a()) {
+                base.push(option);
+            }
+        }
+    }
+    // CR 702.143a: it was given foretell in hand, and is foretold for that cost.
+    if let Some(cost) = o.foretell_cost.filter(|_| o.zone == k::exile && o.foretold.is_some() && !has(&base, k::foretell)) {
+        base.push(option!(k::foretell, alternative, node! { mana: cost }, zone: k::exile));
+    }
     // CR 702.170d.
     if o.zone == k::exile && o.plotted.is_some() && !has(&base, k::plot) {
         base.push(option!(k::plot, alternative, Node::default(), zone: k::exile));
@@ -227,7 +242,7 @@ fn options_there(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<N
 }
 /// CR 117.1a: nothing about this card could let it be cast outside its player's main phase.
 fn never_fast(g: &Game, def: &CardDef) -> bool {
-    if !g.next_spell.is_empty() || !g.player_effects.is_empty() || in_game(g, a!("rule:flash")) || in_game(g, k::spell_keyword) {
+    if !g.next_spell.is_empty() || !g.player_effects.is_empty() || in_game(g, a!("rule:flash")) || in_game(g, k::spell_keyword) || given_away_now(g) {
         return false;
     }
     fn speaks(v: &Val) -> bool {
@@ -264,8 +279,8 @@ pub fn flashback_cost_of(g: &Game, o: &GameObject, face: &FaceDef) -> Option<Ato
             return Some(c);
         }
     }
-    let x = granted_keyword_off(g, o, k::flashback)?;
-    if x[k::costIsManaCost].t() { Some(face.mana_cost).filter(|c| mana_text(*c)) } else { keyword_mana(&x) }
+    let x = keywords_given(g, o).into_iter().find(|x| x.tag == k::flashback)?;
+    if x[k::costIsManaCost].t() { Some(face.mana_cost).filter(|c| mana_text(*c)) } else { keyword_mana(x) }
 }
 
 // --- casting ----------------------------------------------------------------------------------------------------------
