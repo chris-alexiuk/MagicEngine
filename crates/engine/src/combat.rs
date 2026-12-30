@@ -46,7 +46,8 @@ fn can_attack(g: &Game, o: &GameObject) -> bool {
         // CR 508.1a.
         && !o.tapped
         && !has_type(g, o, k::Battle)
-        && can_use_tap_abilities(g, o)
+        && (can_use_tap_abilities(g, o) || has_rule(g, o, k::attacks_as_haste) || defending_players(g).iter().any(|p| player_rule(g, *p, k::attacked_as_haste) > 0))
+        && g.in_extra.as_ref().and_then(|x| x.only.as_ref()).is_none_or(|x| matches_filter(g, o, &x.filter, &Fx::new(x.controller, None), None))
         // CR 702.3b.
         && (!has_keyword(g, o, k::defender) || has_rule(g, o, k::can_attack_with_defender) || attacks_back(g, o))
         && !has_rule(g, o, k::cant_attack)
@@ -93,6 +94,10 @@ pub fn can_exert(g: &Game, o: &GameObject) -> bool {
         k::triggered => a[k::trigger].node().tag == k::exerted && a[k::trigger][k::option].t() && again(a[k::trigger].node()),
         _ => false,
     })
+}
+/// Zilortha: "Lethal damage dealt to creatures you control is determined by their power rather than their toughness." (CR 704.5g)
+pub fn lethal_stat(g: &Game, o: &GameObject) -> i32 {
+    if has_rule(g, o, k::lethal_by_power) { power(g, o).max(1) } else { toughness(g, o) }
 }
 /// CR 510.1a.
 fn combat_damage_of(g: &Game, o: &GameObject) -> i32 {
@@ -178,6 +183,17 @@ fn other_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<S
         let back = matches!(target, AttackTarget::Player { player } if g.p(player).attacked_last_turn.contains(&o.controller));
         if !back {
             return Some(format!("{} has defender: it can attack only players who attacked you during their last turn.", name()));
+        }
+    }
+    // Frenzied Saddlebrute: "can attack your opponents and planeswalkers your opponents control as though … had haste".
+    if !can_use_tap_abilities(g, o) && !has_rule(g, o, k::attacks_as_haste) {
+        let at = match target {
+            AttackTarget::Player { player } => Some(player),
+            AttackTarget::Planeswalker { object } => g.get(object).map(|w| w.controller),
+            AttackTarget::Battle { .. } => None,
+        };
+        if !at.is_some_and(|p| player_rule(g, p, k::attacked_as_haste) > 0) {
+            return Some(format!("{} came under your control this turn: it can’t attack that yet.", name()));
         }
     }
     // CR 508.1c.
@@ -839,7 +855,7 @@ fn dealers_for_current_step(g: &Game) -> Vec<Oid> {
 }
 /// CR 702.19b, 702.2c.
 fn lethal_for(g: &Game, blocker: &GameObject, source: &GameObject) -> i32 {
-    if has_keyword(g, source, k::deathtouch) { 1 } else { (toughness(g, blocker) - blocker.damage).max(0) }
+    if has_keyword(g, source, k::deathtouch) { 1 } else { (lethal_stat(g, blocker) - blocker.damage).max(0) }
 }
 fn target_recipient(g: &Game, target: AttackTarget) -> Option<DamageRecipient> {
     match target {
@@ -1064,7 +1080,7 @@ fn deal_combat_damage(g: &mut Game, plan: Vec<PlannedDamage>, ev: &mut Events) -
 pub fn damage_before_excess(g: &Game, source: &GameObject, o: &GameObject) -> i32 {
     let mut cap = i32::MAX;
     if is_creature(g, o) {
-        let left = (toughness(g, o) - o.damage).max(0);
+        let left = (lethal_stat(g, o) - o.damage).max(0);
         cap = if has_keyword(g, source, k::deathtouch) { left.min(1) } else { left };
     }
     for (t, counter) in [(k::Planeswalker, k::loyalty), (k::Battle, k::defense)] {

@@ -1319,7 +1319,7 @@ pub fn forage(a: &mut Act) -> R<Done> {
     a.ev.push(EvForaged { player: p });
     Ok(Done::Yes)
 }
-/// Mordenkainen: "Exchange your hand and library" (CR 701.12).
+/// Mordenkainen: "Exchange your hand and library" (CR 701.12f).
 pub fn exchange_zones(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let zones: Vec<Atom> = e[k::zones].atoms().collect();
@@ -1959,7 +1959,7 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
                 must_find,
                 text: describe_search(e, count),
                 same_land_type: e[k::sameLandType].t(),
-                distinct_names: e[k::distinctNames].t(),
+                distinct_names: e[k::distinct].is(k::name),
                 kinds: kinds.unwrap_or_default(),
             });
         };
@@ -2008,8 +2008,11 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
                 return Ok(Done::Yes);
             }
         }
-        if e[k::distinctNames].t() && !distinct(&chosen.iter().map(|id| name_of(a.g, a.g.o(*id))).collect::<Vec<_>>()) {
+        if e[k::distinct].is(k::name) && !distinct(&chosen.iter().map(|id| name_of(a.g, a.g.o(*id))).collect::<Vec<_>>()) {
             bail!("The cards must have different names.");
+        }
+        if e[k::distinct].is(k::power) && uniq(chosen.iter().map(|id| power(a.g, a.g.o(*id)))).len() != chosen.len() {
+            bail!("The cards must have different powers.");
         }
         if let Some(x) = divide.filter(|_| !chosen.is_empty()) {
             let chooser = a.players(&x[k::chooser]).first().copied();
@@ -2362,7 +2365,7 @@ pub fn return_chosen(a: &mut Act, e: &Node) -> R<Done> {
     let min = if e[k::optional].t() { 0 } else { max };
     let total = e.has(k::totalMV).then(|| a.total_mv(&e[k::totalMV], &candidates));
     let to = e[k::to].a();
-    let names = e[k::distinctNames].t();
+    let names = e[k::distinct].is(k::name);
     let chosen = if count == max && min == max && total.is_none() {
         candidates
     } else if e[k::random].t() {

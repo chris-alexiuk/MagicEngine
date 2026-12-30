@@ -31,6 +31,7 @@ import { LISTED } from './listed.js';
 import { RANDOM } from './random.js';
 import { PLAYED } from './played.js';
 import { RARER } from './rarer.js';
+import { FEWER } from './fewer.js';
 import { SELDOM } from './seldom.js';
 import { ONTO } from './onto-board.js';
 import { REPEATS } from './repeats.js';
@@ -763,7 +764,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
 }
 
 /** The readers by subject, in the order they are tried. */
-const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM];
+const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM, FEWER];
 const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {

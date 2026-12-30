@@ -64,7 +64,18 @@ pub fn ref_entries<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a Arc<StackEntry>> {
         // "Counter all abilities your opponents control." (Not the one that says so.)
         k::stack_abilities => {
             let own = cx.resolution.and_then(|r| r.entry.id);
-            g.stack.iter().filter(|s| s.kind == k::ability && s.id != own && (!r[k::who].is(k::opponents) || s.controller != cx.controller)).collect()
+            let whose = |s: &&Arc<StackEntry>| match r[k::who].a() {
+                k::opponents => s.controller != cx.controller,
+                k::you => s.controller == cx.controller,
+                _ => true,
+            };
+            g.stack.iter().filter(|s| s.kind == k::ability && s.id != own).filter(whose).collect()
+        }
+        // Ulalek, Fused Atrocity: "copy all spells you control".
+        k::all if r[k::filter][k::zone].is(k::stack) => {
+            let f = r[k::filter].node();
+            let such = |s: &&Arc<StackEntry>| s.kind == k::spell && s.object.and_then(|id| g.get(id)).is_some_and(|o| matches_filter(g, o, f, &cx.fx().anywhere(), None));
+            g.stack.iter().filter(such).collect()
         }
         _ => vec![],
     }
@@ -552,6 +563,8 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "unspent_mana",
     "attackers_this_turn",
     "distinct_mana_values",
+    "spells_cast_this_game",
+    "starting_life",
     "drawn_this_turn",
     "tapped_this_way",
     "counters_among",
@@ -604,9 +617,8 @@ pub fn amount_of(cx: &Cx, a: &Val) -> i32 {
     }
 }
 /// CR 608.2h: a power, toughness, mana value or number of colors, as it last was if the object is gone.
-fn stat_of(cx: &Cx, r: &Node, stat: Atom) -> i32 {
+fn stat_of(cx: &Cx, r: &Node, x: ObjectRef, stat: Atom) -> i32 {
     let g = cx.g;
-    let Some(x) = ref_refs(cx, r).first().copied() else { return 0 };
     let o = g.get(x.id);
     let gone = o.is_none_or(|o| o.zcc != x.zcc);
     if stat == k::mana_value && gone {
@@ -740,7 +752,9 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             }
             len(players.iter().flat_map(|p| in_zone(g, zone, *p)).filter(fits).count())
         }
-        k::stat => stat_of(cx, e[k::of].node(), e[k::stat].a()),
+        // Vulpine Harvester: "their total power".
+        k::stat if e[k::all].t() => ref_refs(cx, e[k::of].node()).into_iter().map(|x| max(0, stat_of(cx, e[k::of].node(), x, e[k::stat].a()))).sum(),
+        k::stat => ref_refs(cx, e[k::of].node()).first().map_or(0, |x| stat_of(cx, e[k::of].node(), *x, e[k::stat].a())),
         // "… if no mana was spent to cast them": on all of them.
         k::mana_spent if e[k::of].node().tag == k::created => ref_objects(cx, e[k::of].node()).iter().map(|o| o.cast.as_ref().map_or(0, |c| c.mana_spent.or0())).sum(),
         k::mana_spent => match (how_cast(cx, e[k::of].opt()), cx.trigger.and_then(|t| t.mana_spent)) {
@@ -806,6 +820,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         // CR 702.73a.
         k::creature_types_among => len(uniq(fitting(true).iter().flat_map(|o| creature_types_of(chars(g, o)).into_owned())).len()),
+        k::spells_cast_this_game => first(k::player).map_or(0, |p| g.p(p).casts.or0()),
+        k::starting_life => g.config.starting_life,
         k::spells_cast_this_turn => {
             let Some(p) = first(k::player) else { return 0 };
             // CR 608.2h.
@@ -1149,7 +1165,8 @@ pub fn cost_lki(l: &CostLki, cost: Atom) -> Option<&Vec<LkiStats>> {
 fn counters_on(cx: &Cx, e: &Node) -> i32 {
     let g = cx.g;
     let of = e[k::of].node();
-    let kind = e[k::counter].word();
+    let chosen = || cx.resolution.and_then(|r| r.counter_kind);
+    let kind = if e[k::counter].is(k::chosen) { chosen() } else { e[k::counter].word() };
     let player = if of.tag == k::target { cx.targets.get(index_of(of) as usize).and_then(|l| l.first()) } else { None };
     if matches!(of.tag, k::players | k::trigger_player | k::controller_of | k::owner_of | k::each_player) {
         return ref_players(cx, of).iter().map(|p| g.p(*p)).map(|ps| kind.map_or(0, |c| if c == k::poison { ps.poison } else { ps.counters.n(c) })).sum();
@@ -1290,6 +1307,11 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     if f.has(k::anyOf) {
         let each: Vec<Node> = f[k::anyOf].nodes().map(|x| bind_filter(cx, x)).collect();
         f = f.with(k::anyOf, each);
+    }
+    // Harsh Mercy: "creatures that aren't of a type chosen this way".
+    if let Some(x) = f[k::except].opt() {
+        let x = bind_filter(cx, x);
+        f = f.with(k::except, x);
     }
     // "Creatures that player controls", "cards they own": the players its words mean here.
     for (key, to) in [(k::controlledBy, k::controllerPlayer), (k::ownedBy, k::ownerPlayer)] {

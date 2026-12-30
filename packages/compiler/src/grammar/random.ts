@@ -404,7 +404,7 @@ export const RANDOM: Reader[] = [
     /^Put any number of (.+? cards) with different powers from among them into your hand\. Put the rest on the bottom of your library in a random order\.$/,
     (m, b) => {
       const filter = b.cards?.ref === 'looked_at' ? cards(m[1]!, b) : null;
-      return filter && [choose(LOOKED, { filter, amount: 99, optional: true, distinctPowers: true, then: [move(CREATED, 'hand')] }), REST_BELOW];
+      return filter && [choose(LOOKED, { filter, amount: 99, optional: true, distinct: 'power', then: [move(CREATED, 'hand')] }), REST_BELOW];
     },
   ],
   // Muse Vortex.

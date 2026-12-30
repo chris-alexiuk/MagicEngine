@@ -127,7 +127,7 @@ pub fn companion_problem(g: &Game, player: Pid, key: Atom) -> Option<String> {
     let about: Vec<&GameObject> = deck.iter().copied().filter(|o| c[k::filter].opt().is_none_or(|f| fits(o, f))).collect();
     let types = |o: &GameObject| chars(g, o).types.clone();
     let ok = c[k::all].opt().is_none_or(|f| about.iter().all(|o| fits(o, f)))
-        && (!c[k::distinctNames].t() || distinct(&about.iter().map(|o| face0_name(g, o)).collect::<Vec<_>>()))
+        && (!c[k::distinct].is(k::name) || distinct(&about.iter().map(|o| face0_name(g, o)).collect::<Vec<_>>()))
         && (c[k::by].none() || about.first().is_none_or(|first| types(first).iter().any(|t| about.iter().all(|o| types(o).has(*t)))))
         // CR 100.2a, 903.5a: sixty cards, and in Commander exactly a hundred.
         && (c[k::min].none() || (g.config.format != k::commander && deck.len() as i32 >= 60 + c[k::min].n()));

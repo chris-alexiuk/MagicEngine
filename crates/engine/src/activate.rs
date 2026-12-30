@@ -264,7 +264,12 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
     busy.extend(cost[k::tap].t().then_some(id));
     busy.extend(goes.then_some(id).iter().chain(&costs.sacrifice).filter(|x| mana_uses_it_up(g, **x)));
     busy.extend(&costs.crew);
-    let bendable = cost[k::waterbend].n();
+    let bendable = if cost[k::waterbend].is(k::X) { c.x } else { cost[k::waterbend].n() };
+    // CR 107.3a: waterbend {X} is that much generic mana, once X is known.
+    if cost[k::waterbend].is(k::X) {
+        mana.generic += c.x * mana.x;
+        mana.x = 0;
+    }
     // CR 601.2f: "abilities cost {1} more" gives one without a mana cost some to pay.
     let has_mana = cost[k::mana].t() || mana.generic > 0;
     // CR 701.67a.

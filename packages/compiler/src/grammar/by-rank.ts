@@ -40,7 +40,7 @@ export function companionCondition(asks: string): EffectNode | null {
   const kind = /^Each creature card in your starting deck is an? (.+) card$/.exec(asks);
   if (kind) return deck({ filter: { types: ['Creature'] }, all: { subtypes: kinds(kind[1]!) } });
   if (asks === 'No card in your starting deck has more than one of the same mana symbol in its mana cost') return deck({ all: { repeatedSymbol: false } });
-  if (asks === 'Each nonland card in your starting deck has a different name') return deck({ filter: NONLAND, distinctNames: true });
+  if (asks === 'Each nonland card in your starting deck has a different name') return deck({ filter: NONLAND, distinct: 'name' });
   if (asks === 'Each nonland card in your starting deck shares a card type') return deck({ filter: NONLAND, by: 'card_type' });
   return null;
 }

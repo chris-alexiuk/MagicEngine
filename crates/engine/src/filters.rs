@@ -78,6 +78,7 @@ fn as_last_known(now: &Chars, then: &LastKnown) -> Chars {
         keywords: then.keywords.iter().map(|id| now.keywords.iter().find(|x| x.tag == *id).cloned().unwrap_or_else(|| keyword(*id))).collect(),
         power: then.power,
         toughness: then.toughness,
+        base_power: Some(then.base_power.unwrap_or(then.power)),
         ..now.clone()
     }
 }
@@ -438,12 +439,15 @@ impl Ask<'_> {
                     k::anywhere => true,
                     k::not_battlefield => z != k::battlefield,
                     k::milled => z == k::library && milled(),
+                    // CR 701.9a, 702.29a: cycling a card discards it.
+                    k::discarded => z == k::hand && discards(g, false, cx.fresh).iter().any(|x| x.0.id == o.id),
                     from => from == z,
                 };
                 o.zone == k::graveyard && from.is_some_and(there)
             }
             // CR 701.60.
             k::suspected => (o.zone == k::battlefield && o.suspected.is_some()) == v.t(),
+            k::dealtDamage => (o.zone == k::battlefield && o.dealt_damage) == v.t(),
             k::renowned => (o.zone == k::battlefield && o.renowned) == v.t(),
             k::saddled => (o.zone == k::battlefield && o.saddled_turn == Some(g.turn)) == v.t(),
             k::turnedUpThisTurn => {
@@ -534,6 +538,7 @@ impl Ask<'_> {
             k::powerBelowSource => !v.t() || source(&|s| c.power < power(g, s)),
             k::powerAboveSource => !v.t() || source(&|s| c.power > power(g, s)),
             k::powerAboveBase => !v.t() || c.power > c.base_power.unwrap_or(c.power),
+            k::powerNotBase => !v.t() || c.power != c.base_power.unwrap_or(c.power),
             k::toughnessAbovePower => !v.t() || c.toughness > c.power,
             k::powerEqualsToughness => !v.t() || c.toughness == c.power,
             // CR 208.4b.
@@ -673,7 +678,13 @@ impl Ask<'_> {
                 Val::Str(id) => Oid::from(*id) != o.id,
                 v => !v.atoms().any(|id| Oid::from(id) == o.id),
             },
-            k::among => v.none() || v.atoms().any(|id| Oid::from(id) == o.id),
+            k::among => {
+                v.none()
+                    || v.atoms().any(|x| match x.s().split_once('@') {
+                        Some((id, zcc)) => Oid::new(id) == o.id && zcc.parse() == Ok(o.zcc),
+                        None => Oid::from(x) == o.id,
+                    })
+            }
             // Words about somebody or something else: `bind_filter` says who is meant and takes them away. One that is still here was never asked, and
             // nothing can be said to match it.
             k::controlledBy
@@ -736,7 +747,10 @@ impl Ask<'_> {
     }
     fn like_any(&self, f: &Node, alike: impl Fn(&Chars, &Chars) -> bool) -> bool {
         let cx = Fx { any_zone: false, last_controller: None, look_back: false, mv: None, ..*self.cx };
-        self.g.board().any(|x| x.id != self.o.id && matches_filter(self.g, x, f, &cx, None) && alike(self.c, chars(self.g, x)))
+        // Volo: "or a creature card in your graveyard".
+        let yards = f[k::anyOf].nodes().any(|x| x[k::zone].is(k::graveyard));
+        let there = yards.then(|| self.g.objects.values().map(|x| &**x).filter(|x| x.zone == k::graveyard)).into_iter().flatten();
+        self.g.board().chain(there).any(|x| x.id != self.o.id && matches_filter(self.g, x, f, &cx, None) && alike(self.c, chars(self.g, x)))
     }
     fn first_cast(&self, how: &Node) -> bool {
         let from = how[k::fromZone].word();

@@ -601,9 +601,13 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         }
     }
     // CR 715.3d.
-    if let Some(only) = if plain && from_exile { permitted_face(g, player, o) } else { None } {
+    if let Some(only) = if plain && (from_exile || o.zone == k::graveyard) { permitted_face(g, player, o) } else { None } {
         if face_index as i32 != only {
-            bail!("{name} can’t be cast from exile — only {} can.", def.faces.get(only as usize).map_or("the other half", |f| f.name.s()));
+            bail!(
+                "{name} can’t be cast from {} — only {} can.",
+                if from_exile { "exile" } else { "a graveyard" },
+                def.faces.get(only as usize).map_or("the other half", |f| f.name.s())
+            );
         }
     }
     // CR 712.11, 709.3, 715.3.
@@ -1275,6 +1279,8 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     g.stack.push(Arc::new(entry));
     // CR 700.14.
     ev.push(EvCast { player, object: id, nth: Some(0), mana_before: Some(0), mana_spent: Some(spent_now) });
+    let before = g.p(player).casts.or0();
+    g.pm(player).casts = Some(before + 1);
     if way.modes.as_ref().is_some_and(|m| !m.is_empty()) {
         player_did(g, k::faced_dilemma, player, ev);
     }

@@ -571,7 +571,7 @@ fn extra_phase_step(g: &mut Game, next: Option<Atom>) -> Option<Atom> {
             g.in_extra = Some(InExtra { beginning: true, then: was.or(next).unwrap_or(k::end), ..d() });
             return Some(k::untap);
         }
-        g.in_extra = Some(InExtra { main: queued.main, then: was.or(next).unwrap_or(k::end), ..d() });
+        g.in_extra = Some(InExtra { main: queued.main, only: queued.only, then: was.or(next).unwrap_or(k::end), ..d() });
         // CR 603.7.
         if let Some(b) = queued.begin {
             let text = f!("{}: at the beginning of that combat", b.source_name);
@@ -825,6 +825,10 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
         g.in_order = Some(player);
     }
     g.extra_turn = extra.as_ref().map(|x| x.id);
+    if extra.as_ref().is_some_and(|x| x.no_untap) {
+        let sk = g.pm(player).skip_next.get_or_insert_default();
+        sk.untap = Some(sk.untap.or0() + 1);
+    }
     if extra.is_some_and(|x| x.unpreventable) {
         g.unpreventable_turn = Some(g.turn);
     }
@@ -1327,7 +1331,7 @@ fn permanents_done(g: &Game, f: &mut Found) {
             // CR 704.5f, 704.5g, 702.12b, 704.5h.
             if t <= 0 {
                 f.to_graveyard.push(id);
-            } else if (o.damage >= t || o.deathtouched) && !has_keyword(g, o, k::indestructible) {
+            } else if (o.deathtouched || o.damage > 0 && o.damage >= lethal_stat(g, o)) && !has_keyword(g, o, k::indestructible) {
                 f.to_destroy.push(id);
             }
         }

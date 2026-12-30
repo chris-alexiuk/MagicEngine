@@ -740,6 +740,11 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             one(TriggerInfo { object: o.and_then(refer), ..of_player(x.player) })
         }
         (k::put_into_graveyard, GameEvent::Moved(m)) if m.to == k::graveyard => put_into(c, t, m),
+        // Myth Unbound (CR 903.9a, 903.9b).
+        (k::put_into_command, GameEvent::Moved(m)) if m.to == k::command && m.from != k::command => {
+            let it = g.get(m.object).filter(|o| matches_filter(g, o, t[k::filter].node(), &c.fx().anywhere(), None));
+            it.map(about).into_iter().collect()
+        }
         // CR 701.30.
         (k::clashed, GameEvent::Clashed(x)) if x.player == you && !(t[k::won].t() && !x.won) => one(of_player(you)),
         // CR 602.2.
@@ -1708,7 +1713,14 @@ fn collect_dungeon_triggers(g: &mut Game, batch: &[Arc<GameEvent>]) {
         if let GameEvent::RoomEntered(x) = &**e {
             let found = g.card(x.card).and_then(|c| rooms_of(c).into_iter().find(|r| r.name == x.room).map(|r| (f!("{}: {}", c.name, r.name), r.ability)));
             if let Some((name, ability)) = found {
-                nobody(g, x.player, dungeon_source(x.player), name, &ability);
+                // Hama Pashar: "Room abilities of dungeons you own trigger an additional time."
+                let more = statics_of(g, k::trigger_extra).iter().filter(|(s, a)| {
+                    let e = a[k::effect].node();
+                    s.controller == x.player && s.zone == k::battlefield && e[k::cause][k::event].is(k::room) && static_condition_holds(g, e, s)
+                });
+                for _ in 0..=more.count() {
+                    nobody(g, x.player, dungeon_source(x.player), name, &ability);
+                }
             }
         }
         let Some(holder) = g.initiative else { continue };

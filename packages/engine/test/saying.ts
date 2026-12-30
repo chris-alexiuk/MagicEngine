@@ -2,7 +2,7 @@ import { expect } from 'vitest';
 import { chars, type Action, type GameState } from '../src/index.js';
 import { act, give } from './helpers.js';
 import { settle, vanilla } from './cedh.js';
-import { DISCARD, game as table_, onTop, pickNamed, yes, zone, type Kinds } from './printed.js';
+import { DISCARD, game as table_, onTop, pickNamed, use, yes, zone, type Kinds } from './printed.js';
 import { field, fight, hand, player, until } from './scenes.js';
 
 /** For tests of cards further down the list: a spell cast and all that follows, a creature killed, an attack to its end. */
@@ -44,3 +44,13 @@ export const chapter = (g: GameState, name: string, n: number, replies: Kinds = 
 /** Killed, by whoever may act. */
 export const dies = (g: GameState, id: string, replies: Kinds = {}) => say(g, 'Slay', aim(id), replies, 'hand', g.priority!).g;
 export const attack = (g: GameState, attacks: [string, object][], blocks: [string, string][] = [], replies: Kinds = {}) => fight(g, attacks, blocks, { ...DISCARD, ...replies });
+export type P = { player: string; candidates: string[]; options: string[]; max: number; min: number; count: number };
+export const objects = (f: (p: P, g: GameState) => string[]): Kinds => ({ choose_objects: (p, g) => ({ kind: 'choose_objects', objects: f(p as unknown as P, g) }) as never });
+export const option = (f: (p: P) => string): Kinds => ({ choose_option: (p) => ({ kind: 'choose_option', choice: f(p as unknown as P) }) as never });
+/** The first of what may be sacrificed or discarded. */
+export const firsts: Kinds = {
+  sacrifice: (p) => ({ kind: 'sacrifice', objects: (p as unknown as P).candidates.slice(0, (p as unknown as P).count) }) as never,
+  discard: (p, g) => ({ kind: 'discard', objects: g.zones.hand[(p as unknown as P).player]!.slice(0, (p as unknown as P).count) }) as never,
+};
+/** One of its abilities, and everything that follows. */
+export const activate = (g: GameState, id: string, says: RegExp, more: object = {}, replies: Kinds = {}, who = 'alice') => settle(use(g, who, id, says, more), { copy_targets: { kind: 'copy_targets' } as never, ...replies });

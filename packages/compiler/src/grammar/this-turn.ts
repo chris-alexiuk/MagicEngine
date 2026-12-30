@@ -400,7 +400,7 @@ export const THIS_TURN: Reader[] = [
       b.it = CREATED;
       b.named = { ...b.named, 'those creatures': CREATED };
       const then = effectsOf(`Those creatures ${m[2]!.replace(/^gains /, 'gain ').replace(/^gets /, 'get ').replace(/ and gains /, ' and gain ')}`, b);
-      return filter && then && [{ type: 'choose_among', from: all(filter), amount: 9999, optional: true, distinctPowers: true } as EffectNode, ...then];
+      return filter && then && [{ type: 'choose_among', from: all(filter), amount: 9999, optional: true, distinct: 'power' } as EffectNode, ...then];
     },
   ],
   // Barreling Attack: "When that creature becomes blocked this turn, it gets +1/+1 … for each creature blocking it."

@@ -88,7 +88,7 @@ export const RARER: Reader[] = [
   [
     /^Choose any number of artifact tokens and\/or creature tokens you control with different names\. For each of them, create a token that's a copy of it\.$/,
     () => [
-      choose(all({ controller: 'you', token: true, types: ['Artifact', 'Creature'] }), { optional: true, distinctNames: true, then: [node('create_token', { amount: 1, copyOf: CREATED, who: YOU })] }),
+      choose(all({ controller: 'you', token: true, types: ['Artifact', 'Creature'] }), { optional: true, distinct: 'name', then: [node('create_token', { amount: 1, copyOf: CREATED, who: YOU })] }),
     ],
   ],
   // Behemoth of Vault 0: what's destroyed is what the ability was aimed at.

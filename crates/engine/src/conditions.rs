@@ -29,6 +29,7 @@ pub const CONDITION_TYPES: &[&str] = &[
     "paid",
     "arrived_since_upkeep",
     "renowned",
+    "crewed_by",
     "day_night",
     "saddled",
     "max_speed",
@@ -528,6 +529,15 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
                 && !in_zone(g, k::graveyard, you).any(|x| face_of(g, x).types.has(k::Creature) && name_of(g, x) == name)
         }
         k::distinct_names => cmp(len(uniq(mine().filter(|o| o.face_down.is_none() && matches_filter(g, o, f, &fx, None)).map(|o| name_of(g, o))).len()), c),
+        // Adrestia: "if an Assassin crewed it this turn" — as it was, if it's gone (CR 608.2h).
+        k::crewed_by => cx.source.is_some_and(|s| {
+            let zcc = battlefield_zcc(g, s);
+            let like = |o: &GameObject| matches_filter(g, o, c[k::filter].node(), &Fx::new(you, Some(s)).anywhere(), None);
+            g.history.iter().map(|h| &h.e).chain(cx.fresh).any(|e| {
+                matches!(&**e, GameEvent::Did(d) if matches!(d.what, k::crews | k::saddles) && d.other == Some(s.id) && d.other_zcc == Some(zcc)
+                    && d.object.zip(d.zcc).and_then(|(id, z)| as_it_last_was(g, ObjectRef::new(id, z))).is_some_and(like))
+            })
+        }),
         k::early_turn => g.active == you && me.map_or(0, |p| p.turns_begun.or0()) <= c[k::max].n(),
         k::this_turn => this_turn(c, cx),
         k::spells_last_turn => {
@@ -568,6 +578,7 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         _ => false,
     }
 }
+/// (What it can be asked: `WAS_FILTER` in the schema.)
 fn lki_fits(s: &LkiStats, f: &Node) -> bool {
     let any = |key: Atom, l: &Vec<Atom>| f[key].none() || f[key].atoms().any(|t| l.contains(&t));
     let all = |key: Atom, l: &Vec<Atom>| f[key].atoms().all(|t| l.contains(&t));
@@ -584,6 +595,8 @@ fn lki_fits(s: &LkiStats, f: &Node) -> bool {
         && no(k::notColors, &s.colors)
         && (!f[k::colorless].t() || s.colors.is_empty())
         && (!f[k::multicolored].t() || s.colors.len() > 1)
+        && (f[k::token].none() || f[k::token].t() == s.token)
+        && (f[k::commander].none() || f[k::commander].t() == s.commander)
 }
 fn life_condition(c: &Node, cx: &Cx) -> bool {
     let g = cx.g;
@@ -711,11 +724,20 @@ fn is_condition(c: &Node, cx: &Cx) -> bool {
     let f = c[k::filter].node();
     let was = c[k::was].t();
     let o = ref_objects(cx, of).first().copied();
+    // Shirei: "if Shirei is still on the battlefield" — not another object it became since (CR 400.7).
+    if of.tag == k::self_
+        && !was
+        && f[k::zone].is(k::battlefield)
+        && !cx.source.is_some_and(|s| g.get(s.id).is_some_and(|o| o.zone == k::battlefield && o.zcc == battlefield_zcc(g, s)))
+    {
+        return false;
+    }
     // CR 704.5d: a token that is gone is remembered by its size (and only a token goes).
     if let (None, true, k::trigger_object, Some(r)) = (o, was, of.tag, cx.trigger.and_then(|t| t.object)) {
         let ok = |v: i32, c: &Val| c.none() || compare(v, c[k::op].a(), c[k::n].n());
         return g.lk(r.id).is_some_and(|l| {
-            f.fields.iter().all(|(x, _)| matches!(*x, k::power | k::toughness | k::token))
+            f.fields.iter().all(|(x, _)| matches!(*x, k::power | k::toughness | k::token | k::powerNotBase))
+                && (!f[k::powerNotBase].t() || l.base_power.is_some())
                 && (f[k::token].none() || f[k::token].t())
                 && ok(l.power, &f[k::power])
                 && ok(l.toughness, &f[k::toughness])

@@ -1739,6 +1739,7 @@ pub fn lki_stats(g: &Game, o: &GameObject) -> LkiStats {
         supertypes: c.supertypes.to_vec(),
         colors: c.colors.to_vec(),
         token: o.token,
+        commander: o.commander,
         creature_types: if c.types.has(k::Creature) || c.has_keyword(k::changeling) { creature_types_of(c).to_vec() } else { vec![] },
     }
 }

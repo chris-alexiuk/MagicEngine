@@ -11,7 +11,7 @@ import { cap, CREATED, effectsOf, move, YOU, type Reader } from './whole.js';
  * "put one of them onto the battlefield tapped and the other into your hand", "If you control an Assassin, put it into your hand", "then shuffle".
  * `effects.ts` reads the usual ones as a whole; what gets here has something more to it.
  */
-type Found = { filter: ObjectFilter; filters?: ObjectFilter[]; amount: AmountExpr | number; upTo?: true; distinctNames?: true; totalMV?: number; least?: number };
+type Found = { filter: ObjectFilter; filters?: ObjectFilter[]; amount: AmountExpr | number; upTo?: true; distinct?: 'name'; totalMV?: number; least?: number };
 
 const all = (filter: object): Ref => ({ ref: 'all', filter }) as Ref;
 const bare = (f: ObjectFilter): ObjectFilter => (({ zone: _z, owner: _o, ...rest }) => rest)(f);
@@ -111,7 +111,7 @@ function lookFor(words: string, where: string | undefined, b: Binder): Found | n
   const out: Partial<Found> = {};
   const different = / (?:that (?:each )?have|with) different names\b/.exec(what);
   if (different) {
-    out.distinctNames = true;
+    out.distinct = 'name';
     what = what.replace(different[0], '').replace(/ that each have mana value/, ' with mana value');
   }
   const k = kind(what, b);

@@ -437,6 +437,18 @@ const REST: TriggerReader[] = [
   ],
   // Zidane, Tantalus Thief.
   [/^an opponent gains control of a permanent from you$/, () => make('control_gained', { who: 'opponent', from: 'you' }, IT, THEY)],
+  // Myth Unbound (CR 903.9).
+  [/^your commander is put into the command zone from anywhere$/, () => make('put_into_command', { filter: { commander: true, owner: 'you' } }, IT, YOU)],
+  // Volo, Guide to Monsters.
+  [
+    /^you cast a creature spell that doesn't share a creature type with a creature you control or a creature card in your graveyard$/,
+    () => {
+      const kin = { anyOf: [{ types: ['Creature'], controller: 'you' }, { types: ['Creature'], zone: 'graveyard', owner: 'you' }] };
+      return make('cast', { who: 'you', filter: { types: ['Creature'], except: { sharesTypeWithAny: kin } } }, IT, YOU);
+    },
+  ],
+  // Lolth, Spider Queen: said the other way round.
+  [/^an opponent is dealt combat damage by (one or more .+? you control)$/, (m, _b, parse) => parse(`${m[1]} deal combat damage to an opponent`)],
   // Neerdiv, Devious Diver.
   [
     /^you cast a spell from your graveyard or activate an ability of a card in your graveyard$/,

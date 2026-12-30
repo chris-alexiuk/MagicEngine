@@ -246,6 +246,16 @@ pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &
         if e[k::keyword].word().is_some_and(|w| !ability_of_keyword(ability[k::text].a(), w)) {
             continue;
         }
+        // Tezzeret, Betrayer of Flesh: "The first activated ability of an artifact you activate each turn" — mana abilities are such too (CR 605.1a).
+        if e[k::firstEachTurn].t() {
+            let like = |x: &EvAbilityActivated| {
+                x.player == player
+                    && g.get(x.source).is_some_and(|s| matches_filter(g, as_it_last_was(g, ObjectRef::new(s.id, s.zcc)).unwrap_or(s), e[k::filter].node(), &fx.anywhere(), None))
+            };
+            if g.history.iter().any(|h| matches!(&*h.e, GameEvent::AbilityActivated(x) if like(x))) {
+                continue;
+            }
+        }
         let n = amount_of(&Cx::of(g, src), &e[k::amount]);
         if e[k::more].t() {
             mana.generic += n;

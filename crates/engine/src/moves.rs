@@ -435,6 +435,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
         zcc: o.zcc,
         power: c.power,
         toughness: c.toughness,
+        base_power: c.base_power.filter(|b| *b != c.power),
         // CR 202.3.
         mv: mana_value_of(g, o),
         name: Some(c.name).filter(|n| g.card(o.card).is_none_or(|d| d.faces[0].name != *n)),
@@ -962,7 +963,8 @@ fn own_change(g: &mut Game, id: Oid, e: &Node) -> Option<EnterChange> {
                 if let Some(i) = i {
                     g.zones.battlefield.remove(i);
                 }
-                let holds = eval_condition(unless, &Cx::of(g, g.o(id)));
+                // Slumbering Trudge: "If X is 2 or less, it enters tapped." (CR 107.3m)
+                let holds = eval_condition(unless, &Cx { x: g.o(id).x.or0(), ..Cx::of(g, g.o(id)) });
                 if let Some(i) = i {
                     g.zones.battlefield.insert(i, id);
                 }
@@ -998,7 +1000,7 @@ fn own_change(g: &mut Game, id: Oid, e: &Node) -> Option<EnterChange> {
         // CR 614.1c, 122.6.
         k::enters_with_counters => {
             let o = g.o(id);
-            let cx = Cx::of(g, o);
+            let cx = Cx { x: o.x.or0(), ..Cx::of(g, o) };
             if e[k::condition].opt().is_some_and(|c| !eval_condition(c, &cx)) {
                 return None;
             }

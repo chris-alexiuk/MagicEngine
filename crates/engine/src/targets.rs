@@ -146,6 +146,8 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
         k::attached => Some(a.source.and_then(|s| s.attached_to)),
         // Toralf: "any target other than that permanent".
         k::trigger_object => Some(a.trigger.and_then(|t| t.object)),
+        // Pawpatch Recruit: "other than that creature".
+        k::trigger_targeted => Some(a.trigger.and_then(|t| t.targeted)),
         k::granter => Some(granter_of(other)),
         _ => None,
     };
@@ -166,6 +168,18 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
     }
     for key in [k::power, k::toughness, k::manaValue] {
         let n = &f[key][k::n];
+        // Puca's Mischief: "with equal or lesser mana value" — than the target before it; anything, while that isn't chosen (CR 601.2c).
+        if n[k::of].node().tag == k::target {
+            let before = first_prior(a, n[k::of][k::index].n()).and_then(|t| if let Target::Object { object } = t { g.get(*object) } else { None });
+            let Some(o) = before else {
+                f = f.without(&[key]);
+                continue;
+            };
+            let targets = vec![vec![TargetRef::Object { id: o.id, zcc: o.zcc }]];
+            let c = f[key].node().with(k::n, amount_of(&Cx { targets: &targets, ..a.cx() }, &n.node().with(k::of, node! { ref_: k::target, index: 0 }).v()));
+            f = f.with(key, c);
+            continue;
+        }
         let n = if n.is(k::X) { a.x } else { n.opt().map(|_| amount_of(&a.cx(), n)) };
         if let Some(n) = n {
             let c = f[key].node().with(k::n, n);
@@ -591,6 +605,7 @@ fn related(spec: &Node) -> bool {
         || spec[k::maxTotalMV].some()
         || spec[k::distinctNames].t()
         || spec[k::maxTotalPower].some()
+        || spec[k::equalToughness].t()
 }
 fn max_total(a: &Aim, spec: &Node) -> Option<i32> {
     spec[k::maxTotalMV].some().then(|| if spec[k::maxTotalMV].is(k::X) { a.x.or0() } else { spec[k::maxTotalMV].n() })
@@ -604,6 +619,7 @@ fn relation_of(a: &Aim, spec: &Node) -> TargetsRelation {
         max_total_mv: max_total(a, spec),
         distinct_names: spec[k::distinctNames].t(),
         max_total_power: spec[k::maxTotalPower].num(),
+        equal_toughness: spec[k::equalToughness].t(),
     }
 }
 /// Its card types, or its permanent types only (CR 110.4: kindred isn't one).
@@ -626,6 +642,9 @@ pub fn targets_related(a: &Aim, spec: &Node, list: &[Target]) -> bool {
         return false;
     }
     if spec[k::maxTotalPower].num().is_some_and(|n| os.iter().map(|o| power(g, o)).sum::<i32>() > n) {
+        return false;
+    }
+    if spec[k::equalToughness].t() && uniq(os.iter().map(|o| toughness(g, o))).len() > 1 {
         return false;
     }
     // CR 108.4a.
@@ -755,6 +774,8 @@ pub fn choose_targets(a: &Aim, specs: &[Node], chosen: Option<&Vec<Vec<Target>>>
                 "share a card type".into()
             } else if spec[k::distinctNames].t() {
                 "have different names".into()
+            } else if spec[k::equalToughness].t() {
+                "have equal toughness".into()
             } else if let Some(n) = spec[k::maxTotalPower].num() {
                 format!("have total power {n} or less")
             } else {

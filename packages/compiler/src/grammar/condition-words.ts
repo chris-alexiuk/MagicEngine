@@ -283,6 +283,32 @@ const inGraveyard = (b: Binder): true => {
 const ASKED: Reader[] = [
   // Jenson Carthalion.
   [/^that spell (?:was|is) all colors$/, (_m, _b, _parse, around) => (around.it ? is(around.it, { zone: 'stack', allColors: ['W', 'U', 'B', 'R', 'G'] }, { was: true }) : null)],
+  // Jared Carthalion.
+  [/^that card (?:was|is) all colors$/, (_m, b, _parse, around) => {
+    const it = b.named['that card'] ?? b.card ?? around.it ?? b.it;
+    return it ? is(it, { allColors: ['W', 'U', 'B', 'R', 'G'] }, { toHand: true }) : null;
+  }],
+  // Jason Bright, Glowing Prophet.
+  [/^its power was different from its base power$/, (_m, b, _parse, around) => (around.it ?? b.it ? is((around.it ?? b.it)!, { powerNotBase: true }, { was: true }) : null)],
+  // Alania, Divergent Storm: each kind counted by itself, this spell among them.
+  [
+    /^it's the first (instant) or the first (sorcery) or the first (\w+) spell other than ~ you've cast this turn$/,
+    (m, b, _parse, around) => {
+      const it = around.it ?? b.it;
+      const first = (filter: ObjectFilter) => ({ type: 'and', all: [is(it!, { zone: 'stack', ...filter }), { type: 'amount', amount: { kind: 'spells_cast_this_turn', filter }, op: 'le', n: 1 }] });
+      const kinds: ObjectFilter[] = [{ types: ['Instant'] }, { types: ['Sorcery'] }, { subtypes: [m[3]!], other: true }];
+      return it ? ({ type: 'or', any: kinds.map(first) } as unknown as ConditionNode) : null;
+    },
+  ],
+  // Lolth, Spider Queen.
+  [
+    /^that player lost less than (\d+) life this turn$/,
+    (m, b) => (b.player ? ({ type: 'amount', amount: { kind: 'life_this_turn', who: 'a_player', stat: 'lost', player: b.player }, op: 'lt', n: Number(m[1]) } as unknown as ConditionNode) : null),
+  ],
+  // Adrestia.
+  [/^an? (\w+) crewed it this turn$/, (m) => ({ type: 'crewed_by', filter: { subtypes: [m[1]!] } }) as unknown as ConditionNode],
+  // Palladia-Mors, the Ruiner; Ratonhnhaké꞉ton.
+  [/^(?:~|it) hasn't dealt damage yet$/, () => is({ ref: 'self' }, { dealtDamage: false })],
   // Breena, the Demagogue.
   [
     /^that opponent has more life than another of your opponents$/,

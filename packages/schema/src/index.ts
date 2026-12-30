@@ -316,7 +316,7 @@ export interface Cost {
    * CR 701.67a: "Waterbend {3}" — that much of the mana cost's generic mana may be paid by tapping untapped artifacts and
    * creatures you control instead (CR 701.67b: only the waterbend cost's).
    */
-  waterbend?: number;
+  waterbend?: number | 'X';
 }
 
 /** Open node: `type` selects the handler in the engine's registries. */
@@ -396,6 +396,8 @@ export interface TargetSpec {
   sameOwner?: true;
   /** Agadeem's Awakening: "any number of target creature cards that each have a different mana value". */
   distinctManaValues?: true;
+  /** V.A.T.S.: "any number of target creatures with equal toughness". */
+  equalToughness?: true;
   /** Flames of Rebirth: "any number of target creature cards with total mana value 6 or less" (X: the X announced). */
   maxTotalMV?: number | 'X';
   /** Behold the Sinister Six!: "up to six target creature cards with different names". */
@@ -533,6 +535,10 @@ export interface ObjectFilter {
   drawnThisWay?: true;
   /** Kutzil: "with power greater than its base power" (CR 208.4b: base power is set by layers 7a–7b). */
   powerAboveBase?: true;
+  /** Jason Bright: "its power was different from its base power". */
+  powerNotBase?: true;
+  /** Palladia-Mors, the Ruiner: "if it hasn't dealt damage yet" (since it became this object). */
+  dealtDamage?: boolean;
   /** Symmetry Matrix: "with power equal to its toughness". */
   powerEqualsToughness?: true;
   /** Rapid Augmenter: "with base power 1" (CR 208.4b). */
@@ -674,7 +680,7 @@ export interface ObjectFilter {
   /** Trailblazer's Torch: `combatWithSource` is about what the source is attached to ("each creature blocking it"). */
   combatWithAttached?: true;
   /** Brought Back: a card in a graveyard "that was put there from the battlefield this turn" (or from a library, or anywhere). */
-  putThereThisTurn?: 'battlefield' | 'library' | 'anywhere' | /** Tato Farmer: "that was milled this turn" (CR 701.17a). */ 'milled' | /** Banon: "from anywhere other than the battlefield". */ 'not_battlefield';
+  putThereThisTurn?: 'battlefield' | 'library' | 'anywhere' | /** Tato Farmer: "that was milled this turn" (CR 701.17a). */ 'milled' | /** Shadow of the Grave: "that you cycled or discarded this turn". */ 'discarded' | /** Banon: "from anywhere other than the battlefield". */ 'not_battlefield';
   /** Nelly Borca: "all suspected creatures" (true); "if it's not suspected" (false) (CR 701.60). */
   suspected?: boolean;
   /** Relentless Assault: it was declared as an attacker this turn (as this object, CR 400.7). */
@@ -875,7 +881,7 @@ export type AmountExpr = (
   /** `least`: the fewest any one of those players has (Shelldock Isle: "a library has twenty or fewer cards in it"). */
   | { kind: 'cards'; zone: 'hand' | 'graveyard' | 'library' | 'exile'; who: 'you' | 'opponents' | 'each'; filter?: ObjectFilter; player?: Ref; least?: true }
   /** An object's power, toughness or mana value (last known if it left, CR 608.2h). */
-  | { kind: 'stat'; stat: 'power' | 'toughness' | 'mana_value' | 'colors' | /** Omnath, Locus of All (CR 107.4). */ 'colored_symbols'; of: Ref }
+  | { kind: 'stat'; stat: 'power' | 'toughness' | 'mana_value' | 'colors' | /** Omnath, Locus of All (CR 107.4). */ 'colored_symbols'; of: Ref; /** "Their total power". */ all?: true }
   /** Cemetery Prowler: "for each card type they share with cards exiled with this creature". */
   | { kind: 'types_in_common'; of: Ref; with: Ref }
   /** "the amount of mana spent to cast that spell" (CR 601.2h). */
@@ -969,6 +975,10 @@ export type AmountExpr = (
   | { kind: 'distinct_mana_values'; filter: ObjectFilter }
   /** Golden Ratio: "for each different power among creatures you control" (on the battlefield). */
   | { kind: 'distinct_powers'; filter: ObjectFilter }
+  /** Once Upon a Time: how many spells they have cast this game. */
+  | { kind: 'spells_cast_this_game'; player?: Ref }
+  /** Shadow of Mortality (CR 103.4). */
+  | { kind: 'starting_life' }
   /** Littjara Kinseekers: "three or more creatures that share a creature type" — the most of them with one type in common. */
   | { kind: 'most_sharing_type'; filter: ObjectFilter }
   /** Fists of Flame: "for each card you've drawn this turn" */
@@ -1096,6 +1106,10 @@ export const RULE_FLAGS = [
   /** "This spell can't be copied." (CR 707.10) */
   'cant_be_copied',
   /** Urza, Planeswalker: "You may activate the loyalty abilities of ~ twice each turn rather than only once." (CR 606.3) */
+  /** Instill Energy: "can attack as though it had haste" (CR 508.1a). */
+  'attacks_as_haste',
+  /** Zilortha: "Lethal damage dealt to creatures you control is determined by their power rather than their toughness." (CR 704.5g) */
+  'lethal_by_power',
   'loyalty_twice',
 ] as const;
 export type RuleFlag = (typeof RULE_FLAGS)[number];
@@ -1245,7 +1259,7 @@ export interface StaticPreventionNode extends EffectNode {
 export interface TriggerExtraNode extends EffectNode {
   type: 'trigger_extra';
   /** The event that must have caused it to trigger, and the object involved ("an artifact or creature entering"). */
-  cause?: { event: 'enters' | 'leaves' | 'enters_or_leaves' | 'enters_or_dies' | 'dies' | 'attacks' | 'cast_copy' | 'draw' | 'gain_life' | 'combat_damage_player'; filter?: ObjectFilter };
+  cause?: { event: 'enters' | 'leaves' | 'enters_or_leaves' | 'enters_or_dies' | 'dies' | 'attacks' | 'cast_copy' | 'draw' | 'gain_life' | /** Hama Pashar (CR 309.4c). */ 'room' | 'combat_damage_player'; filter?: ObjectFilter };
   /** Whose triggered ability ("of a Shaman or another Wizard you control"), relative to this effect's source. */
   source?: ObjectFilter;
   /** "of equipped creature" */
@@ -1879,6 +1893,10 @@ export const PLAYER_RULES = [
   /** Enhanced Surveillance (CR 701.25): how many more. */
   'surveil_more',
   /** The Valeyard (CR 701.55). */
+  /** Frenzied Saddlebrute: creatures can attack this player, and their planeswalkers, as though they had haste. */
+  'attacked_as_haste',
+  /** Edgar, King of Figaro (CR 705.3). */
+  'first_flips_won',
   'faces_choice_again',
   /** Illusion of Choice (CR 701.38). */
   'chooses_votes',
@@ -1968,7 +1986,7 @@ export const CORE_NODES = {
     'made_aura', 'ignored', 'exploited',
     'extra_turn', 'greatest_power', 'kicked', 'cast_by_you', 'self_tapped', 'your_turn', 'count', 'life', 'hand', 'graveyard', 'this_turn', 'happened', 'spells_last_turn',
     'counters', 'is', 'has_attached', 'monstrous', 'harnessed', 'and', 'opponents', 'monarch', 'class_level', 'paid', 'arrived_since_upkeep', 'renowned', 'day_night', 'saddled', 'max_speed', 'extra_turn', 'solved', 'paired', 'has_designation', 'compare_stats', 'won_flip', 'cast_this_way', 'first_step', 'step', 'prepared', 'won_clash', 'ring_bearer', 'chose_other_ring_bearer', 'completed_dungeon', 'initiative',
-    'top_card', 'poison', 'different_powers', 'total_power', 'entered_this_turn', 'or', 'amount', 'combat_damage_by', 'discarded_this_turn', 'votes', 'opponent_has_more', 'attacked_with', 'was_type', 'was_attacking', 'had_keyword', 'not', 'early_turn', 'distinct_names', 'unique_name', 'greatest_mv', 'first_combat', 'cast_in_main_phase', 'cast_off_sorcery_timing', 'chosen_word', 'most_of', 'lki_was', 'cast_named_before', 'same_name', 'ability_resolutions', 'attacking_you', 'controlled_it', 'spent_colors', 'attack_power', 'activated_times', 'tribute_paid', 'meld_pair', 'most_common_color', 'controlled_at_cast', 'kicked_with',
+    'top_card', 'poison', 'different_powers', 'total_power', 'entered_this_turn', 'or', 'amount', 'combat_damage_by', 'discarded_this_turn', 'votes', 'opponent_has_more', 'attacked_with', 'was_type', 'was_attacking', 'had_keyword', 'not', 'early_turn', 'crewed_by', 'distinct_names', 'unique_name', 'greatest_mv', 'first_combat', 'cast_in_main_phase', 'cast_off_sorcery_timing', 'chosen_word', 'most_of', 'lki_was', 'cast_named_before', 'same_name', 'ability_resolutions', 'attacking_you', 'controlled_it', 'spent_colors', 'attack_power', 'activated_times', 'tribute_paid', 'meld_pair', 'most_common_color', 'controlled_at_cast', 'kicked_with',
     'as_player', 'damaged', 'came_from', 'revealed', 'cards_above', 'alike', 'attacked_last_turn', 'just',
   ],
   statics: [
@@ -1980,14 +1998,14 @@ export const CORE_NODES = {
   triggers: [
     'enters', 'dies', 'leaves', 'attacks', 'blocks', 'becomes_blocked', 'deals_combat_damage', 'phase', 'cast', 'gain_life', 'draw', 'damage_prevented',
     'becomes_target', 'deals_damage', 'dealt_damage', 'player_dealt_damage', 'lose_life', 'chapter', 'becomes_level',
-    'player_attacked', 'mutates', 'turned_face_up', 'last_counter_removed', 'day_night_changed', 'either', 'becomes_tapped', 'state', 'activate', 'exerted', 'clashed', 'put_into_graveyard',
+    'player_attacked', 'mutates', 'turned_face_up', 'last_counter_removed', 'day_night_changed', 'either', 'becomes_tapped', 'state', 'activate', 'exerted', 'clashed', 'put_into_graveyard', 'put_into_command',
     'you_attack', 'unblocked', 'combat_damage_batch', 'leave_graveyard', 'discard', 'scry', 'counters_put', 'sacrificed',
     'did', 'becomes_attached',
     'becomes_monstrous', 'copies', 'ring_tempted', 'room', 'dungeon_completed', 'crime', 'expend', 'transforms', 'unlock_door', 'fully_unlocked', 'die_rolled', 'reflexive', 'mana_spent', 'tapped_for_mana', 'land_played', 'searched', 'counters_spell', 'spell_countered', 'proliferated', 'control_gained', 'explores', 'coin_flipped', 'unattached', 'milled', 'became_monarch', 'counters_removed',
   ],
   costs: ['exert_self', 'tap_self', 'sacrifice_self', 'pay_life', 'discard_self', 'sacrifice', 'discard', 'exile_self', 'pay_energy', 'crew', 'exile_cards', 'remove_counters_self', 'station', 'return_unblocked', 'tap_creatures', 'craft', 'collect_evidence', 'return_permanents', 'reveal_from_hand', 'behold', 'blight', 'forage', 'exile_self_hand', 'discard_hand', 'exile_self_battlefield', 'put_counters_self', 'mill', 'return_self', 'remove_counters', 'process', 'exile_top', 'unattach_self', 'gain_life_others'],
   /** Counted amounts (AmountExpr kinds). */
-  amounts: ['power_of_two', 'count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'types_in_common', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words', 'ring_tempted'],
+  amounts: ['spells_cast_this_game', 'starting_life', 'power_of_two', 'count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'types_in_common', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words', 'ring_tempted'],
   /** Keyword abilities (CR 702) the engine applies. Others are recorded but resolved by players. */
   keywords: [
     'flying', 'first_strike', 'double_strike', 'deathtouch', 'defender', 'flash', 'haste', 'hexproof', 'hexproof_from',
@@ -2049,6 +2067,9 @@ export function keywordSupported(kw: KeywordInstance): boolean {
   return true;
 }
 
+/** What `lki_was` can ask of something as it was when it was sacrificed, discarded or exiled (`lki_fits` in the engine). */
+export const WAS_FILTER: readonly string[] = ['types', 'allTypes', 'notTypes', 'subtypes', 'allSubtypes', 'notSubtypes', 'supertypes', 'notSupertypes', 'colors', 'notColors', 'colorless', 'multicolored', 'token', 'commander'];
+
 /**
  * What of a face's compiled abilities the engine wouldn't carry out, though the line was read — each counts as a line
  * players resolve by hand (the card isn't fully automatic):
@@ -2056,6 +2077,7 @@ export function keywordSupported(kw: KeywordInstance): boolean {
  *   - a token it makes with text that wasn't compiled (CR 111.4), or a keyword the engine can't run;
  *   - a keyword it gives something, or that a copy it makes has, that the engine can't run — whichever part of the
  *     grammar built it: a bare `{ id: 'banding' }` would sit in the card's data and do nothing;
+ *   - a question about what something was that the engine doesn't remember (`WAS_FILTER`);
  *   - one sentence of an ability the engine otherwise carries out, left to the player (`byHand`).
  */
 export function manualModes(face: FaceDef): string[] {
@@ -2065,6 +2087,8 @@ export function manualModes(face: FaceDef): string[] {
   const walk = (v: unknown): void => {
     if (!v || typeof v !== 'object') return;
     if (Array.isArray(v)) return v.forEach(walk);
+    const { type, filter, of } = v as { type?: string; filter?: object; of?: unknown };
+    if (type === 'lki_was') for (const x of [...Object.keys(filter ?? {}).filter((f) => !WAS_FILTER.includes(f)), ...(of ? ['of'] : [])]) idle.push(`What it was: ${x}`);
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
       // (A keyword on it that the engine can't run counts too: Errand of Duty's Knight "with banding".)
       const token = k === 'token' && x && typeof x === 'object' ? (x as { name?: string; unparsed?: string[]; manualKeywords?: string[]; abilities?: unknown }) : null;

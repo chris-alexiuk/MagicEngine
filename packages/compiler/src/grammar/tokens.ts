@@ -60,14 +60,15 @@ export interface ParsedToken {
  * "a tapped 2/2 black Zombie creature token". CR 111.4: an unnamed token is named
  * after its subtypes plus "Token".
  */
-export function parseTokenPhrase(text: string, b: Binder): ParsedToken | null {
+export function parseTokenPhrase(text: string, b: Binder, called = ''): ParsedToken | null {
   // Dark Depths: "Marit Lage, a legendary 20/20 black Avatar creature token with flying and indestructible" — the name first.
   // Tamiyo, Compleated Sage: "Tamiyo's Notebook, a legendary colorless Book artifact token" — the card's short name is "~".
   // Nissa, Sage Animist: "Ashaya, the Awoken World, a legendary 4/4 …".
-  const named = /^((?:~'s )?[A-Z][^,]+(?:, the [A-Z][^,]+)?), (a legendary .+ token(?: with .+)?)$/.exec(text.trim());
+  const named = /^((?:~'s )?[A-Z][^,]+(?:, the [A-Z][^,]+)?|~(?: [A-Z]\w+)?), (a legendary .+ token(?: with .+)?)$/.exec(text.trim());
   if (named) {
-    const inner = parseTokenPhrase(named[2]!, b);
-    const name = named[1]!.replace(/^~/, b.env.faceName.split(',')[0]!);
+    // (Marit Lage's Slumber: the token has the name the card is called after.)
+    const name = /^~(?!')/.test(named[1]!) ? named[1]!.replace('~', b.env.faceName.split(/'s |, | /)[0]!) : named[1]!.replace(/^~/, b.env.faceName.split(',')[0]!);
+    const inner = parseTokenPhrase(named[2]!, b, name);
     return inner && inner.amount === 1 ? { ...inner, face: { ...inner.face, name } } : null;
   }
   // CR 111.4: "named X" gives it that name instead.
@@ -137,7 +138,7 @@ export function parseTokenPhrase(text: string, b: Binder): ParsedToken | null {
   // CR 306.5a: "a blue Jace planeswalker token with 0 loyalty, …" — a planeswalker token says the loyalty it enters with.
   const loyal = types.includes('Planeswalker') && m[7] ? /^(\d+) loyalty(?:,? (?:and )?(.+))?$/.exec(m[7]) : null;
   if (types.includes('Planeswalker') && !loyal) return null;
-  const extra = loyal ? (loyal[2] ? withText(loyal[2], b) : { text: '', quoted: [] }) : m[7] ? withText(m[7], b) : { text: '', quoted: [] };
+  const extra = loyal ? (loyal[2] ? withText(loyal[2], b, called) : { text: '', quoted: [] }) : m[7] ? withText(m[7], b, called) : { text: '', quoted: [] };
   if (!extra) return null;
   // Wrenn and Seven: "a green Treefolk creature token with reach and "This token's power and toughness are each equal to
   // the number of lands you control."" — no stated size; it's defined by the ability (CR 604.3).
@@ -169,14 +170,15 @@ export function parseTokenPhrase(text: string, b: Binder): ParsedToken | null {
 }
 
 /** What a "with …" clause adds to a token: keywords on one line, each quoted ability on its own. */
-function withText(text: string, b: Binder): { text: string; quoted: string[] } | null {
+function withText(text: string, b: Binder, called = ''): { text: string; quoted: string[] } | null {
   const items = text.split(/,\s*(?:and\s+)?|\s+and\s+/).filter(Boolean);
   const words = items.filter((i) => !isQuoted(i));
   // Tamiyo's Notebook: 'with "Spells you cast cost {2} less to cast" and "{T}: Draw a card."' — a quote in a list has no
   // period of its own; as a line of the token's text it ends with one.
   const quoted = items
     .filter(isQuoted)
-    .map((i) => quotedText(i, b))
+    // The Sentry, Golden Guardian: "The Void attacks each combat if able" — it speaks of itself by name (CR 201.5).
+    .map((i) => (called ? (quotedText(i, b)?.replaceAll(called, 'this token').replace(/^t/, 'T') ?? null) : quotedText(i, b)))
     .map((t) => t && closedQuote(t))
     .map((t) => (t && !/[.:!]['’"]?$/.test(t) ? `${t}.` : t))
     // CR 606.4: a loyalty ability quoted in running text has its cost in brackets ("[−1]: Surveil 1."); on the token it is

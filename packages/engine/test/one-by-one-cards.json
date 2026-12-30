@@ -17139,5 +17139,1112 @@
 "mana_cost": "{1}{U}",
 "oracle_text": "Draw a card.\nFlashback {2}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
 "cmc": 2
+},
+{
+"name": "Adrestia",
+"type_line": "Legendary Artifact — Vehicle",
+"mana_cost": "{3}",
+"oracle_text": "Islandwalk (This creature can't be blocked as long as defending player controls an Island.)\nWhenever Adrestia attacks, if an Assassin crewed it this turn, draw a card. Adrestia becomes an Assassin in addition to its other types until end of turn.\nCrew 1",
+"power": "4",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Alania, Divergent Storm",
+"type_line": "Legendary Creature — Otter Wizard",
+"mana_cost": "{3}{U}{R}",
+"oracle_text": "Whenever you cast a spell, if it's the first instant spell, the first sorcery spell, or the first Otter spell other than Alania you've cast this turn, you may have target opponent draw a card. If you do, copy that spell. You may choose new targets for the copy.",
+"power": "3",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Anchor to Reality",
+"type_line": "Sorcery",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "As an additional cost to cast this spell, sacrifice an artifact or creature.\nSearch your library for an Equipment or Vehicle card, put that card onto the battlefield, then shuffle. If it has mana value less than the sacrificed permanent's mana value, scry 2.",
+"cmc": 4
+},
+{
+"name": "Angel's Trumpet",
+"type_line": "Artifact",
+"mana_cost": "{3}",
+"oracle_text": "All creatures have vigilance.\nAt the beginning of each player's end step, tap all untapped creatures that player controls that didn't attack this turn. This artifact deals damage to the player equal to the number of creatures tapped this way.",
+"cmc": 3
+},
+{
+"name": "Angelic Aberration",
+"type_line": "Creature — Eldrazi Angel",
+"mana_cost": "{5}{W}",
+"oracle_text": "Devoid (This card has no color.)\nFlying, vigilance\nWhen this creature enters, sacrifice any number of creatures each with base power or toughness 1 or less. Create that many 4/4 colorless Eldrazi Angel creature tokens with flying and vigilance.",
+"power": "4",
+"toughness": "4",
+"cmc": 6
+},
+{
+"name": "Animation Module",
+"type_line": "Artifact",
+"mana_cost": "{1}",
+"oracle_text": "Whenever one or more +1/+1 counters are put on a permanent you control, you may pay {1}. If you do, create a 1/1 colorless Servo artifact creature token.\n{3}, {T}: Choose a counter on target permanent or player. Give that permanent or player another counter of that kind.",
+"cmc": 1
+},
+{
+"name": "Arlinn, the Pack's Hope // Arlinn, the Moon's Fury",
+"layout": "transform",
+"cmc": 4,
+"type_line": "Legendary Planeswalker — Arlinn // Legendary Planeswalker — Arlinn",
+"card_faces": [
+{
+"name": "Arlinn, the Pack's Hope",
+"type_line": "Legendary Planeswalker — Arlinn",
+"mana_cost": "{2}{R}{G}",
+"oracle_text": "Daybound (If a player casts no spells during their own turn, it becomes night next turn.)\n+1: Until your next turn, you may cast creature spells as though they had flash, and each creature you control enters with an additional +1/+1 counter on it.\n−3: Create two 2/2 green Wolf creature tokens.",
+"loyalty": "4"
+},
+{
+"name": "Arlinn, the Moon's Fury",
+"type_line": "Legendary Planeswalker — Arlinn",
+"mana_cost": "",
+"oracle_text": "Nightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)\n+2: Add {R}{G}.\n0: Until end of turn, Arlinn becomes a 5/5 Werewolf creature with trample, indestructible, and haste.",
+"loyalty": "4",
+"colors": [
+"R",
+"G"
+]
+}
+]
+},
+{
+"name": "Astral Drift",
+"type_line": "Enchantment",
+"mana_cost": "{2}{W}",
+"oracle_text": "Whenever you cycle this card or cycle another card while this enchantment is on the battlefield, you may exile target creature. If you do, return that card to the battlefield under its owner's control at the beginning of the next end step.\nCycling {2}{W} ({2}{W}, Discard this card: Draw a card.)",
+"cmc": 3
+},
+{
+"name": "Atemsis, All-Seeing",
+"type_line": "Legendary Creature — Sphinx",
+"mana_cost": "{3}{U}{U}{U}",
+"oracle_text": "Flying\n{2}{U}, {T}: Draw two cards, then discard a card.\nWhenever Atemsis deals damage to an opponent, you may reveal your hand. If cards with at least six different mana values are revealed this way, that player loses the game.",
+"power": "4",
+"toughness": "5",
+"cmc": 6
+},
+{
+"name": "Aven Courier",
+"type_line": "Creature — Bird Advisor",
+"mana_cost": "{1}{U}",
+"oracle_text": "Flying\nWhenever this creature attacks, choose a counter on a permanent you control. Put a counter of that kind on target permanent you control if it doesn't have a counter of that kind on it.",
+"power": "1",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Awaken the Erstwhile",
+"type_line": "Sorcery",
+"mana_cost": "{3}{B}{B}",
+"oracle_text": "Each player discards all the cards in their hand, then creates that many 2/2 black Zombie creature tokens.",
+"cmc": 5
+},
+{
+"name": "Azog, Moria's Ruin",
+"type_line": "Legendary Creature — Goblin Soldier",
+"mana_cost": "{2}{B}",
+"oracle_text": "When Azog enters, destroy up to one other target creature. Its controller amasses Goblins X, where X is that creature's power. If you controlled that creature, draw a card. (To amass Goblins X, that player puts X +1/+1 counters on an Army they control. It's also a Goblin. If they don't control an Army, they create a 0/0 black Goblin Army creature token first.)",
+"power": "1",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Azor's Gateway // Sanctum of the Sun",
+"layout": "transform",
+"cmc": 2,
+"type_line": "Legendary Artifact // Legendary Land",
+"card_faces": [
+{
+"name": "Azor's Gateway",
+"type_line": "Legendary Artifact",
+"mana_cost": "{2}",
+"oracle_text": "{1}, {T}: Draw a card, then exile a card from your hand. If cards with five or more different mana values are exiled with Azor's Gateway, you gain 5 life, untap Azor's Gateway, and transform it."
+},
+{
+"name": "Sanctum of the Sun",
+"type_line": "Legendary Land",
+"mana_cost": "",
+"oracle_text": "(Transforms from Azor's Gateway.)\n{T}: Add X mana of any one color, where X is your life total.",
+"colors": []
+}
+]
+},
+{
+"name": "Azra Oddsmaker",
+"type_line": "Creature — Azra Warrior",
+"mana_cost": "{1}{B}{R}",
+"oracle_text": "At the beginning of combat on your turn, you may discard a card. If you do, choose a creature. Whenever that creature deals combat damage to a player this turn, you draw two cards.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Balthor the Defiled",
+"type_line": "Legendary Creature — Zombie Dwarf",
+"mana_cost": "{2}{B}{B}",
+"oracle_text": "Minion creatures get +1/+1.\n{B}{B}{B}, Exile Balthor: Each player returns all black and all red creature cards from their graveyard to the battlefield.",
+"power": "2",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Black Panther, Wakandan King",
+"type_line": "Legendary Creature — Human Noble Hero",
+"mana_cost": "{G}{W}",
+"oracle_text": "First strike\nSurvey the Realm — Whenever Black Panther or another creature you control enters, put a +1/+1 counter on target land you control.\nMine Vibranium — {3}: Move all +1/+1 counters from target land you control onto target creature. If one or more +1/+1 counters are moved this way, you gain that much life and draw a card.",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Bloodlord of Vaasgoth",
+"type_line": "Creature — Vampire Warrior",
+"mana_cost": "{3}{B}{B}",
+"oracle_text": "Bloodthirst 3 (If an opponent was dealt damage this turn, this creature enters with three +1/+1 counters on it.)\nFlying\nWhenever you cast a Vampire creature spell, it gains bloodthirst 3.",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Breeches, the Blastmaker",
+"type_line": "Legendary Creature — Goblin Pirate",
+"mana_cost": "{1}{U}{R}",
+"oracle_text": "Menace\nWhenever you cast your second spell each turn, you may sacrifice an artifact. If you do, flip a coin. When you win the flip, copy that spell. You may choose new targets for the copy. When you lose the flip, Breeches deals damage equal to that spell's mana value to any target.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Bringer of the Last Gift",
+"type_line": "Creature — Vampire Demon",
+"mana_cost": "{6}{B}{B}",
+"oracle_text": "Flying\nWhen this creature enters, if you cast it, each player sacrifices all other creatures they control. Then each player returns all creature cards from their graveyard that weren't put there this way to the battlefield.",
+"power": "6",
+"toughness": "6",
+"cmc": 8
+},
+{
+"name": "Bumi, Unleashed",
+"type_line": "Legendary Creature — Human Noble Ally",
+"mana_cost": "{3}{R}{G}",
+"oracle_text": "Trample\nWhen Bumi enters, earthbend 4.\nWhenever Bumi deals combat damage to a player, untap all lands you control. After this phase, there is an additional combat phase. Only land creatures can attack during that combat phase.",
+"power": "5",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Call of the Death-Dweller",
+"type_line": "Sorcery",
+"mana_cost": "{2}{B}",
+"oracle_text": "Return up to two target creature cards with total mana value 3 or less from your graveyard to the battlefield. Put a deathtouch counter on either of them. Then put a menace counter on either of them.",
+"cmc": 3
+},
+{
+"name": "Call the Spirit Dragons",
+"type_line": "Enchantment",
+"mana_cost": "{W}{U}{B}{R}{G}",
+"oracle_text": "Dragons you control have indestructible.\nAt the beginning of your upkeep, for each color, put a +1/+1 counter on a Dragon you control of that color. If you put +1/+1 counters on five Dragons this way, you win the game.",
+"cmc": 5
+},
+{
+"name": "Celeborn the Wise",
+"type_line": "Legendary Creature — Elf Noble",
+"mana_cost": "{3}{G}",
+"oracle_text": "Whenever you attack with one or more Elves, scry 1.\nWhenever you scry, Celeborn gets +1/+1 until end of turn for each card looked at while scrying this way.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Clockspinning",
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Buyback {3} (You may pay an additional {3} as you cast this spell. If you do, put this card into your hand as it resolves.)\nChoose a counter on target permanent or suspended card. Remove that counter from that permanent or card or put another of those counters on it.",
+"cmc": 1
+},
+{
+"name": "Coalition Victory",
+"type_line": "Sorcery",
+"mana_cost": "{3}{W}{U}{B}{R}{G}",
+"oracle_text": "You win the game if you control a land of each basic land type and a creature of each color.",
+"cmc": 8
+},
+{
+"name": "Conqueror's Galleon // Conqueror's Foothold",
+"layout": "transform",
+"cmc": 4,
+"type_line": "Artifact — Vehicle // Land",
+"card_faces": [
+{
+"name": "Conqueror's Galleon",
+"type_line": "Artifact — Vehicle",
+"mana_cost": "{4}",
+"oracle_text": "When this Vehicle attacks, exile it at end of combat, then return it to the battlefield transformed under your control.\nCrew 4 (Tap any number of creatures you control with total power 4 or more: This Vehicle becomes an artifact creature until end of turn.)",
+"power": "2",
+"toughness": "10"
+},
+{
+"name": "Conqueror's Foothold",
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "(Transforms from Conqueror's Galleon.)\n{T}: Add {C}.\n{2}, {T}: Draw a card, then discard a card.\n{4}, {T}: Draw a card.\n{6}, {T}: Return target card from your graveyard to your hand.",
+"colors": []
+}
+]
+},
+{
+"name": "Contaminated Drink",
+"type_line": "Instant",
+"mana_cost": "{X}{U}{B}",
+"oracle_text": "Draw X cards, then you get half X rad counters, rounded up.",
+"cmc": 2
+},
+{
+"name": "Coveted Falcon",
+"type_line": "Artifact Creature — Bird",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "Flying\nWhenever this creature attacks, gain control of target permanent you own but don't control.\nDisguise {1}{U}\nWhen this creature is turned face up, target opponent gains control of any number of target permanents you control. Draw a card for each one they gained control of this way.",
+"power": "1",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Disa the Restless",
+"type_line": "Legendary Creature — Human Scout",
+"mana_cost": "{2}{B}{R}{G}",
+"oracle_text": "Whenever a Lhurgoyf permanent card is put into your graveyard from anywhere other than the battlefield, put it onto the battlefield.\nWhenever one or more creatures you control deal combat damage to a player, create a Tarmogoyf token.",
+"power": "5",
+"toughness": "6",
+"cmc": 5
+},
+{
+"name": "Doom Reigns Supreme",
+"type_line": "Enchantment — Plan",
+"mana_cost": "{1}{B}",
+"oracle_text": "Whenever a Villain you control enters, each opponent loses 1 life and you gain 1 life. Put a plan counter on this enchantment.\nWhen the fifth plan counter is put on this enchantment, sacrifice it. When you do, target opponent exiles the top five cards of their library. You may cast up to two spells from among the exiled cards without paying their mana costs.",
+"cmc": 2
+},
+{
+"name": "Dream Cache",
+"type_line": "Sorcery",
+"mana_cost": "{2}{U}",
+"oracle_text": "Draw three cards, then put two cards from your hand both on top of your library or both on the bottom of your library.",
+"cmc": 3
+},
+{
+"name": "Duneblast",
+"type_line": "Sorcery",
+"mana_cost": "{4}{W}{B}{G}",
+"oracle_text": "Choose up to one creature. Destroy the rest.",
+"cmc": 7
+},
+{
+"name": "Dungeon Delver",
+"type_line": "Legendary Enchantment — Background",
+"mana_cost": "{1}{U}",
+"oracle_text": "Commander creatures you own have \"Room abilities of dungeons you own trigger an additional time.\"",
+"cmc": 2
+},
+{
+"name": "Dyadrine, Synthesis Amalgam",
+"type_line": "Legendary Artifact Creature — Construct",
+"mana_cost": "{X}{G}{W}",
+"oracle_text": "Trample\nDyadrine enters with a number of +1/+1 counters on it equal to the amount of mana spent to cast it.\nWhenever you attack, you may remove a +1/+1 counter from each of two creatures you control. If you do, draw a card and create a 2/2 colorless Robot artifact creature token.",
+"power": "0",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Edgar, King of Figaro",
+"type_line": "Legendary Creature — Human Artificer Noble",
+"mana_cost": "{4}{U}{U}",
+"oracle_text": "When Edgar enters, draw a card for each artifact you control.\nTwo-Headed Coin — The first time you flip one or more coins each turn, those coins come up heads and you win those flips.",
+"power": "4",
+"toughness": "5",
+"cmc": 6
+},
+{
+"name": "Everything Comes to Dust",
+"type_line": "Sorcery",
+"mana_cost": "{7}{W}{W}{W}",
+"oracle_text": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nExile all creatures except those that share a creature type with a creature that convoked this spell, all artifacts, and all enchantments.",
+"cmc": 10
+},
+{
+"name": "Experiment Twelve",
+"type_line": "Creature — Elf Lizard Warrior",
+"mana_cost": "{3}{G}",
+"oracle_text": "Trample\nWhenever this creature or another creature you control is turned face up, put +1/+1 counters on that creature equal to its power.\nDisguise {4}{G} (You may cast this card face down for {3} as a 2/2 creature with ward {2}. Turn it face up any time for its disguise cost.)",
+"power": "4",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Extract Brain",
+"type_line": "Sorcery",
+"mana_cost": "{X}{U}{B}",
+"oracle_text": "Target opponent chooses X cards from their hand. Look at those cards. You may cast a spell from among them without paying its mana cost.",
+"cmc": 2
+},
+{
+"name": "Fae Offering",
+"type_line": "Enchantment",
+"mana_cost": "{2}{G}",
+"oracle_text": "At the beginning of each end step, if you've cast both a creature spell and a noncreature spell this turn, create a Clue token, a Food token, and a Treasure token.",
+"cmc": 3
+},
+{
+"name": "Faerie Slumber Party",
+"type_line": "Sorcery",
+"mana_cost": "{4}{U}{U}",
+"oracle_text": "Return all creatures to their owners' hands. For each opponent who controlled a creature returned this way, you create two 1/1 blue Faerie creature tokens with flying and \"This token can block only creatures with flying.\"",
+"cmc": 6
+},
+{
+"name": "Fear, Fire, Foes!",
+"type_line": "Sorcery",
+"mana_cost": "{X}{R}",
+"oracle_text": "Damage can't be prevented this turn. Fear, Fire, Foes! deals X damage to target creature and 1 damage to each other creature with the same controller.",
+"cmc": 1
+},
+{
+"name": "Fishing Gear",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{3}",
+"oracle_text": "Whenever equipped creature deals combat damage to a player, exile the top card of that player's library. If it's a permanent card, you may put it onto the battlefield under your control. If you don't, create a 1/1 blue Fish creature token.\nEquip {2}",
+"cmc": 3
+},
+{
+"name": "Frenzied Saddlebrute",
+"type_line": "Creature — Orc Warrior",
+"mana_cost": "{4}{R}",
+"oracle_text": "Haste\nAll creatures can attack your opponents and planeswalkers your opponents control as though those creatures had haste.",
+"power": "5",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Furygale Flocking",
+"type_line": "Sorcery",
+"mana_cost": "{8}{R}{R}",
+"oracle_text": "This spell costs {1} less to cast for each instant and sorcery card in your graveyard.\nFor each opponent, create two 3/3 blue and red Elemental creature tokens with flying that attack that opponent this turn if able. They gain haste until end of turn.",
+"cmc": 10
+},
+{
+"name": "Garnet, Princess of Alexandria",
+"type_line": "Legendary Creature — Human Noble Cleric",
+"mana_cost": "{G}{W}",
+"oracle_text": "Lifelink\nWhenever Garnet attacks, you may remove a lore counter from each of any number of Sagas you control. Put a +1/+1 counter on Garnet for each lore counter removed this way.",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Gollum, Scheming Guide",
+"type_line": "Legendary Creature — Halfling Horror",
+"mana_cost": "{1}{B}",
+"oracle_text": "Whenever Gollum attacks, look at the top two cards of your library, put them back in any order, then choose land or nonland. An opponent guesses whether the top card of your library is the chosen kind. Reveal that card. If they guessed right, remove Gollum from combat. Otherwise, you draw a card and Gollum can't be blocked this turn.",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Hama Pashar, Ruin Seeker",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{1}{W}{U}",
+"oracle_text": "Room abilities of dungeons you own trigger an additional time.",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Harsh Mercy",
+"type_line": "Sorcery",
+"mana_cost": "{2}{W}",
+"oracle_text": "Each player chooses a creature type. Destroy all creatures that aren't of a type chosen this way. They can't be regenerated.",
+"cmc": 3
+},
+{
+"name": "Haunted One",
+"type_line": "Legendary Enchantment — Background",
+"mana_cost": "{2}{B}",
+"oracle_text": "Commander creatures you own have \"Whenever this creature becomes tapped, it and other creatures you control that share a creature type with it each get +2/+0 and gain undying until end of turn.\" (When a creature with undying dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+"cmc": 3
+},
+{
+"name": "Hexavus",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{6}",
+"oracle_text": "Flying\nThis creature enters with six +1/+1 counters on it.\n{1}, Remove a +1/+1 counter from this creature: Put a flying counter on another target creature.\n{1}, Remove a counter from another creature you control: Put a +1/+1 counter on this creature.",
+"power": "0",
+"toughness": "0",
+"cmc": 6
+},
+{
+"name": "Hildibrand Manderville // Gentleman's Rise",
+"layout": "adventure",
+"cmc": 2,
+"type_line": "Legendary Creature — Human Detective // Instant — Adventure",
+"card_faces": [
+{
+"name": "Hildibrand Manderville",
+"type_line": "Legendary Creature — Human Detective",
+"mana_cost": "{1}{W}",
+"oracle_text": "Creature tokens you control get +1/+1.\nWhen Hildibrand Manderville dies, you may cast it from your graveyard as an Adventure until the end of your next turn.",
+"power": "2",
+"toughness": "2"
+},
+{
+"name": "Gentleman's Rise",
+"type_line": "Instant — Adventure",
+"mana_cost": "{2}{B}",
+"oracle_text": "Create a 2/2 black Zombie creature token. (Then exile this card. You may cast the creature later from exile.)"
+}
+]
+},
+{
+"name": "Instill Energy",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{G}",
+"oracle_text": "Enchant creature\nEnchanted creature can attack as though it had haste.\n{0}: Untap enchanted creature. Activate only during your turn and only once each turn.",
+"cmc": 1
+},
+{
+"name": "Iroh, Tea Master",
+"type_line": "Legendary Creature — Human Citizen Ally",
+"mana_cost": "{1}{R}{W}",
+"oracle_text": "When Iroh enters, create a Food token.\nAt the beginning of combat on your turn, you may have target opponent gain control of target permanent you control. When you do, create a 1/1 white Ally creature token. Put a +1/+1 counter on that token for each permanent you own that your opponents control.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Jace's Machinations",
+"type_line": "Instant",
+"mana_cost": "{2}{U}",
+"oracle_text": "Until end of turn, you may activate loyalty abilities of Jace planeswalkers you control on any player's turn any time you could cast an instant.\nEmpower Jace 8. (Put eight loyalty counters on a Jace token you control. If you don't control one, first create a blue Jace planeswalker token with \"[−1]: Surveil 1\" and \"[−3]: Draw a card.\")",
+"cmc": 3
+},
+{
+"name": "Jacob Frye",
+"type_line": "Legendary Creature — Human Assassin",
+"mana_cost": "{2}{B}",
+"oracle_text": "Partner with Evie Frye (When this creature enters, target player may put Evie into their hand from their library, then shuffle.)\nWhenever one or more Assassins you control deal combat damage to a player, exile up to one target Assassin card or card with freerunning from your graveyard. If you do, copy it. You may cast the copy.",
+"power": "3",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Jadelight Spelunker",
+"type_line": "Creature — Merfolk Scout",
+"mana_cost": "{X}{G}",
+"oracle_text": "When this creature enters, it explores X times. (To have it explore, reveal the top card of your library. Put that card into your hand if it's a land. Otherwise, put a +1/+1 counter on that creature, then put the card back or put it into your graveyard.)",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Jared Carthalion",
+"type_line": "Legendary Planeswalker — Jared",
+"mana_cost": "{W}{U}{B}{R}{G}",
+"oracle_text": "+1: Create a 3/3 Kavu creature token with trample that's all colors.\n−3: Choose up to two target creatures. For each of them, put a number of +1/+1 counters on it equal to the number of colors it is.\n−6: Return target multicolored card from your graveyard to your hand. If that card was all colors, draw a card and create two Treasure tokens.\nJared Carthalion can be your commander.",
+"loyalty": "5",
+"cmc": 5
+},
+{
+"name": "Jason Bright, Glowing Prophet",
+"type_line": "Legendary Creature — Zombie Mutant Advisor",
+"mana_cost": "{2}{U}",
+"oracle_text": "Whenever a Zombie or Mutant you control dies, if its power was different from its base power, draw a card.\nCome Fly With Me — {2}, Sacrifice a creature: Put a +1/+1 counter on target creature you control. It gains flying until end of turn.",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Jeska, Thrice Reborn",
+"type_line": "Legendary Planeswalker — Jeska",
+"mana_cost": "{2}{R}",
+"oracle_text": "Jeska enters with a loyalty counter on her for each time you've cast a commander from the command zone this game.\n0: Choose target creature. Until your next turn, if that creature would deal combat damage to one of your opponents, it deals triple that damage to that player instead.\n−X: Jeska deals X damage to each of up to three targets.\nJeska, Thrice Reborn can be your commander.\nPartner",
+"loyalty": "0",
+"cmc": 3
+},
+{
+"name": "Jhoira's Timebug",
+"type_line": "Artifact Creature — Insect",
+"mana_cost": "{2}",
+"oracle_text": "{T}: Choose target permanent you control or suspended card you own. If that permanent or card has a time counter on it, you may remove a time counter from it or put another time counter on it.",
+"power": "1",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Karakyk Guardian",
+"type_line": "Creature — Dragon",
+"mana_cost": "{3}{G}{U}{R}",
+"oracle_text": "Flying, vigilance, trample\nThis creature has hexproof as long as it hasn't dealt damage yet. (It can't be the target of spells or abilities your opponents control.)",
+"power": "6",
+"toughness": "5",
+"cmc": 6
+},
+{
+"name": "Katara, Water Tribe's Hope",
+"type_line": "Legendary Creature — Human Warrior Ally",
+"mana_cost": "{2}{W}{U}{U}",
+"oracle_text": "Vigilance\nWhen Katara enters, create a 1/1 white Ally creature token.\nWaterbend {X}: Creatures you control have base power and toughness X/X until end of turn. X can't be 0. Activate only during your turn. (While paying a waterbend cost, you can tap your artifacts and creatures to help. Each one pays for {1}.)",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Last Night Together",
+"type_line": "Sorcery",
+"mana_cost": "{3}{R}{G}",
+"oracle_text": "Choose two target creatures. Untap them. Put two +1/+1 counters on each of them. They gain vigilance, indestructible, and haste until end of turn. After this main phase, there is an additional combat phase. Only the chosen creatures can attack during that combat phase.",
+"cmc": 5
+},
+{
+"name": "Lluwen, Imperfect Naturalist",
+"type_line": "Legendary Creature — Elf Druid",
+"mana_cost": "{B/G}{B/G}",
+"oracle_text": "When Lluwen enters, mill four cards, then you may put a creature or land card from among the milled cards on top of your library.\n{2}{B/G}{B/G}{B/G}, {T}, Discard a land card: Create a 1/1 black and green Worm creature token for each land card in your graveyard.",
+"power": "1",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Localized Destruction",
+"type_line": "Sorcery",
+"mana_cost": "{3}{W}{W}",
+"oracle_text": "You get {E} (an energy counter), then you may pay one or more {E}. If you do, each creature you control with power equal to the amount of {E} paid this way gains indestructible until end of turn.\nDestroy all creatures.",
+"cmc": 5
+},
+{
+"name": "Lolth, Spider Queen",
+"type_line": "Legendary Planeswalker — Lolth",
+"mana_cost": "{3}{B}{B}",
+"oracle_text": "Whenever a creature you control dies, put a loyalty counter on Lolth.\n0: You draw a card and you lose 1 life.\n−3: Create two 2/1 black Spider creature tokens with reach and menace.\n−8: You get an emblem with \"Whenever an opponent is dealt combat damage by one or more creatures you control, if that player lost less than 8 life this turn, they lose life equal to the difference.\"",
+"loyalty": "4",
+"cmc": 5
+},
+{
+"name": "Marit Lage's Slumber",
+"type_line": "Legendary Snow Enchantment",
+"mana_cost": "{1}{U}",
+"oracle_text": "Whenever Marit Lage's Slumber or another snow permanent you control enters, scry 1.\nAt the beginning of your upkeep, if you control ten or more snow permanents, sacrifice Marit Lage's Slumber. If you do, create Marit Lage, a legendary 20/20 black Avatar creature token with flying and indestructible.",
+"cmc": 2
+},
+{
+"name": "Master of Predicaments",
+"type_line": "Creature — Sphinx",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "Flying\nWhenever this creature deals combat damage to a player, choose a card in your hand. That player guesses whether the card's mana value is greater than 4. If the player guessed wrong, you may cast the card without paying its mana cost.",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Mosswood Dreadknight // Dread Whispers",
+"layout": "adventure",
+"cmc": 2,
+"type_line": "Creature — Human Knight // Sorcery — Adventure",
+"card_faces": [
+{
+"name": "Mosswood Dreadknight",
+"type_line": "Creature — Human Knight",
+"mana_cost": "{1}{G}",
+"oracle_text": "Trample\nWhen this creature dies, you may cast it from your graveyard as an Adventure until the end of your next turn.",
+"power": "3",
+"toughness": "2"
+},
+{
+"name": "Dread Whispers",
+"type_line": "Sorcery — Adventure",
+"mana_cost": "{1}{B}",
+"oracle_text": "You draw a card and you lose 1 life. (Then exile this card. You may cast the creature later from exile.)"
+}
+]
+},
+{
+"name": "Myth Unbound",
+"type_line": "Enchantment",
+"mana_cost": "{2}{G}",
+"oracle_text": "Your commander costs {1} less to cast for each time it's been cast from the command zone this game.\nWhenever your commander is put into the command zone from anywhere, draw a card.",
+"cmc": 3
+},
+{
+"name": "Omarthis, Ghostfire Initiate",
+"type_line": "Legendary Creature — Spirit Snake",
+"mana_cost": "{X}{X}",
+"oracle_text": "Omarthis enters with X +1/+1 counters on it.\nWhenever you put one or more +1/+1 counters on another colorless creature, you may put a +1/+1 counter on Omarthis.\nWhen Omarthis dies, manifest a number of cards from the top of your library equal to the number of counters on it.",
+"power": "0",
+"toughness": "0",
+"cmc": 0
+},
+{
+"name": "Once Upon a Time",
+"type_line": "Instant",
+"mana_cost": "{1}{G}",
+"oracle_text": "If this spell is the first spell you've cast this game, you may cast it without paying its mana cost.\nLook at the top five cards of your library. You may reveal a creature or land card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+"cmc": 2
+},
+{
+"name": "Palladia-Mors, the Ruiner",
+"type_line": "Legendary Creature — Elder Dragon",
+"mana_cost": "{3}{R}{G}{W}",
+"oracle_text": "Flying, vigilance, trample\nPalladia-Mors has hexproof as long as it hasn't dealt damage yet.",
+"power": "6",
+"toughness": "6",
+"cmc": 6
+},
+{
+"name": "Pawpatch Recruit",
+"type_line": "Creature — Rabbit Warrior",
+"mana_cost": "{G}",
+"oracle_text": "Offspring {2} (You may pay an additional {2} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)\nTrample\nWhenever a creature you control becomes the target of a spell or ability an opponent controls, put a +1/+1 counter on target creature you control other than that creature.",
+"power": "2",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Plasma Caster",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{1}{R}",
+"oracle_text": "Equipped creature gets +1/+1.\nWhenever equipped creature attacks, you get {E}{E} (two energy counters).\nPay {E}{E}: Choose target creature that's blocking equipped creature. Flip a coin. If you win the flip, exile the chosen creature. Otherwise, this Equipment deals 1 damage to it.\nEquip {2}",
+"cmc": 2
+},
+{
+"name": "Printlifter Ooze",
+"type_line": "Creature — Ooze",
+"mana_cost": "{1}{G}",
+"oracle_text": "Deathtouch\nWhenever this creature or another creature you control is turned face up, create a 0/0 green Ooze creature token with trample. The token enters with X +1/+1 counters on it, where X is the number of other creatures you control.\nDisguise {3}{G}",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Progenitor Exarch",
+"type_line": "Creature — Phyrexian Cat Cleric",
+"mana_cost": "{X}{X}{W}",
+"oracle_text": "When this creature enters, incubate 3 X times. (To incubate 3, create an Incubator token with three +1/+1 counters on it and \"{2}: Transform this token.\" It transforms into a 0/0 Phyrexian artifact creature.)\n{T}: Transform target Incubator token you control.",
+"power": "1",
+"toughness": "2",
+"cmc": 1
+},
+{
+"name": "Prototype Portal",
+"type_line": "Artifact",
+"mana_cost": "{4}",
+"oracle_text": "Imprint — When this artifact enters, you may exile an artifact card from your hand.\n{X}, {T}: Create a token that's a copy of the exiled card. X is the mana value of that card.",
+"cmc": 4
+},
+{
+"name": "Puca's Mischief",
+"type_line": "Enchantment",
+"mana_cost": "{3}{U}",
+"oracle_text": "At the beginning of your upkeep, you may exchange control of target nonland permanent you control and target nonland permanent an opponent controls with equal or lesser mana value.",
+"cmc": 4
+},
+{
+"name": "Pull from Eternity",
+"type_line": "Instant",
+"mana_cost": "{W}",
+"oracle_text": "Put target face-up exiled card into its owner's graveyard.",
+"cmc": 1
+},
+{
+"name": "Quakebringer",
+"type_line": "Creature — Giant Berserker",
+"mana_cost": "{3}{R}{R}",
+"oracle_text": "Your opponents can't gain life.\nAt the beginning of your upkeep, Quakebringer deals 2 damage to each opponent. This ability triggers only if Quakebringer is on the battlefield or if Quakebringer is in your graveyard and you control a Giant.\nForetell {2}{R}{R}",
+"power": "5",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Rampaging War Mammoth",
+"type_line": "Creature — Elephant",
+"mana_cost": "{5}{R}{R}",
+"oracle_text": "Trample\nCycling {X}{2}{R} ({X}{2}{R}, Discard this card: Draw a card.)\nWhen you cycle this card, destroy up to X target artifacts.",
+"power": "9",
+"toughness": "7",
+"cmc": 7
+},
+{
+"name": "Ratonhnhaké꞉ton",
+"type_line": "Legendary Creature — Human Assassin",
+"mana_cost": "{W}{U}{B}",
+"oracle_text": "As long as Ratonhnhaké꞉ton hasn't dealt damage yet, it has hexproof and can't be blocked.\nWhenever Ratonhnhaké꞉ton deals combat damage to a player, create a 1/1 black Assassin creature token with menace. When you do, return target Equipment card from your graveyard to the battlefield, then attach it to that token.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Risk Factor",
+"type_line": "Instant",
+"mana_cost": "{2}{R}",
+"oracle_text": "Target opponent may have Risk Factor deal 4 damage to them. If that player doesn't, you draw three cards.\nJump-start (You may cast this card from your graveyard by discarding a card in addition to paying its other costs. Then exile this card.)",
+"cmc": 3
+},
+{
+"name": "Sandman, Shifting Scoundrel",
+"type_line": "Legendary Creature — Sand Elemental Villain",
+"mana_cost": "{1}{G}{G}",
+"oracle_text": "Sandman's power and toughness are each equal to the number of lands you control.\nSandman can't be blocked by creatures with power 2 or less.\n{3}{G}{G}: Return this card and target land card from your graveyard to the battlefield tapped.",
+"power": "*",
+"toughness": "*",
+"cmc": 3
+},
+{
+"name": "Savor the Moment",
+"type_line": "Sorcery",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "Take an extra turn after this one. Skip the untap step of that turn.",
+"cmc": 3
+},
+{
+"name": "Scrounging Bandar",
+"type_line": "Creature — Cat Monkey",
+"mana_cost": "{1}{G}",
+"oracle_text": "This creature enters with two +1/+1 counters on it.\nAt the beginning of your upkeep, you may move any number of +1/+1 counters from this creature onto another target creature.",
+"power": "0",
+"toughness": "0",
+"cmc": 2
+},
+{
+"name": "Seasons Past",
+"type_line": "Sorcery",
+"mana_cost": "{4}{G}{G}",
+"oracle_text": "Return any number of cards with different mana values from your graveyard to your hand. Put Seasons Past on the bottom of its owner's library.",
+"cmc": 6
+},
+{
+"name": "Senu, Keen-Eyed Protector",
+"type_line": "Legendary Creature — Bird Scout",
+"mana_cost": "{1}{W}",
+"oracle_text": "Flying, vigilance\n{T}, Exile Senu: You gain 2 life and scry 2.\nWhen a legendary creature you control attacks and isn't blocked, if this card is exiled, put it onto the battlefield attacking.",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Shadow of Mortality",
+"type_line": "Creature — Avatar",
+"mana_cost": "{13}{B}{B}",
+"oracle_text": "If your life total is less than your starting life total, this spell costs {X} less to cast, where X is the difference.",
+"power": "7",
+"toughness": "7",
+"cmc": 15
+},
+{
+"name": "Shadow of the Grave",
+"type_line": "Instant",
+"mana_cost": "{1}{B}",
+"oracle_text": "Return to your hand all cards in your graveyard that you cycled or discarded this turn.",
+"cmc": 2
+},
+{
+"name": "Shirei, Shizo's Caretaker",
+"type_line": "Legendary Creature — Spirit",
+"mana_cost": "{4}{B}",
+"oracle_text": "Whenever a creature with power 1 or less is put into your graveyard from the battlefield, you may return that card to the battlefield at the beginning of the next end step if Shirei is still on the battlefield.",
+"power": "2",
+"toughness": "2",
+"cmc": 5
+},
+{
+"name": "Sinkhole Surveyor",
+"type_line": "Creature — Bird Scout",
+"mana_cost": "{1}{B}",
+"oracle_text": "Flying\nWhenever this creature attacks, you lose 1 life and this creature endures 1. (Put a +1/+1 counter on it or create a 1/1 white Spirit creature token.)",
+"power": "1",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Slimefoot and Squee",
+"type_line": "Legendary Creature — Fungus Goblin",
+"mana_cost": "{B}{R}{G}",
+"oracle_text": "Whenever Slimefoot and Squee enters or attacks, create a 1/1 green Saproling creature token.\n{1}{B}{R}{G}, Sacrifice a Saproling: Return this card and up to one other target creature card from your graveyard to the battlefield. Activate only as a sorcery.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Slumbering Trudge",
+"type_line": "Creature — Plant Beast",
+"mana_cost": "{X}{G}",
+"oracle_text": "This creature enters with a number of stun counters on it equal to three minus X. If X is 2 or less, it enters tapped. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
+"power": "6",
+"toughness": "6",
+"cmc": 1
+},
+{
+"name": "Soul Foundry",
+"type_line": "Artifact",
+"mana_cost": "{4}",
+"oracle_text": "Imprint — When this artifact enters, you may exile a creature card from your hand.\n{X}, {T}: Create a token that's a copy of the exiled card. X is the mana value of that card.",
+"cmc": 4
+},
+{
+"name": "Stick Together",
+"type_line": "Sorcery",
+"mana_cost": "{3}{W}{W}",
+"oracle_text": "Each player chooses a party from among creatures they control, then sacrifices the rest. (To choose a party, choose up to one each of Cleric, Rogue, Warrior, and Wizard.)",
+"cmc": 5
+},
+{
+"name": "Summon: Valefor",
+"type_line": "Enchantment Creature — Saga Drake",
+"mana_cost": "{4}{U}",
+"oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after IV.)\nI — Sonic Wings — Each opponent chooses a creature with the greatest mana value among creatures they control. Return those creatures to their owners' hands.\nII, III, IV — Tap up to one target creature and put a stun counter on it.\nFlying",
+"power": "5",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Swift Reconfiguration",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{W}",
+"oracle_text": "Flash\nEnchant creature or Vehicle\nEnchanted permanent is a Vehicle artifact with crew 5 and it loses all other card types. (It's not a creature unless it's crewed.)",
+"cmc": 1
+},
+{
+"name": "Tainted Sigil",
+"type_line": "Artifact",
+"mana_cost": "{1}{W}{B}",
+"oracle_text": "{T}, Sacrifice this artifact: You gain life equal to the total life lost by all players this turn. (Damage causes loss of life.)",
+"cmc": 3
+},
+{
+"name": "Tangle Wire",
+"type_line": "Artifact",
+"mana_cost": "{3}",
+"oracle_text": "Fading 4 (This artifact enters with four fade counters on it. At the beginning of your upkeep, remove a fade counter from it. If you can't, sacrifice it.)\nAt the beginning of each player's upkeep, that player taps an untapped artifact, creature, or land they control for each fade counter on this artifact.",
+"cmc": 3
+},
+{
+"name": "Tarmogoyf Nest",
+"type_line": "Kindred Enchantment — Lhurgoyf Aura",
+"mana_cost": "{2}{G}",
+"oracle_text": "Enchant land\nEnchanted land has \"{1}{G}, {T}: Create a Tarmogoyf token.\" (It's a {1}{G} Lhurgoyf creature with \"Tarmogoyf's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1.\")",
+"cmc": 3
+},
+{
+"name": "Tellah, Great Sage",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{3}{U}{R}",
+"oracle_text": "Whenever you cast a noncreature spell, create a 1/1 colorless Hero creature token. If four or more mana was spent to cast that spell, draw two cards. If eight or more mana was spent to cast that spell, sacrifice Tellah and it deals that much damage to each opponent.",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Tevesh Szat, Doom of Fools",
+"type_line": "Legendary Planeswalker — Szat",
+"mana_cost": "{4}{B}",
+"oracle_text": "+2: Create two 0/1 black Thrull creature tokens.\n+1: You may sacrifice another creature or planeswalker. If you do, draw two cards, then draw another card if the sacrificed permanent was a commander.\n−10: Gain control of all commanders. Put all commanders from the command zone onto the battlefield under your control.\nTevesh Szat, Doom of Fools can be your commander.\nPartner",
+"loyalty": "4",
+"cmc": 5
+},
+{
+"name": "Tezzeret, Betrayer of Flesh",
+"type_line": "Legendary Planeswalker — Tezzeret",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "The first activated ability of an artifact you activate each turn costs {2} less to activate.\n+1: Draw two cards. Then discard two cards unless you discard an artifact card.\n−2: Target artifact becomes an artifact creature. If it isn't a Vehicle, it has base power and toughness 4/4.\n−6: You get an emblem with \"Whenever an artifact you control becomes tapped, draw a card.\"",
+"loyalty": "4",
+"cmc": 4
+},
+{
+"name": "The Flood of Mars",
+"type_line": "Creature — Alien Zombie Horror",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "Islandwalk (This creature can't be blocked as long as defending player controls an Island.)\nWater Always Wins — Whenever this creature attacks, put a flood counter on another target creature or land. If it's a creature, it becomes a copy of this creature. If it's a land, it becomes an Island in addition to its other types.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "The Notary Hobbits",
+"type_line": "Legendary Creature — Halfling Advisor",
+"mana_cost": "{3}{G}{G}",
+"oracle_text": "When The Notary Hobbits enter, if they're not a token, create two tokens that are copies of them, except the tokens aren't legendary.\n{T}: Add {C} for each Halfling you control.",
+"power": "1",
+"toughness": "1",
+"cmc": 5
+},
+{
+"name": "The Sentry, Golden Guardian",
+"type_line": "Legendary Creature — Human Hero",
+"mana_cost": "{3}{W}",
+"oracle_text": "Flying, vigilance, indestructible\nWhen The Sentry enters, target opponent creates The Void, a legendary 5/5 black Horror Villain creature token with flying, indestructible, and \"The Void attacks each combat if able.\"",
+"power": "5",
+"toughness": "5",
+"cmc": 4
+},
+{
+"name": "This Is How It Ends",
+"type_line": "Instant",
+"mana_cost": "{3}{B}",
+"oracle_text": "Target creature's owner shuffles it into their library, then faces a villainous choice — They lose 5 life, or they shuffle another creature they own into their library.",
+"cmc": 4
+},
+{
+"name": "Threats Undetected",
+"type_line": "Sorcery",
+"mana_cost": "{2}{G}",
+"oracle_text": "Search your library for up to four creature cards with different powers and reveal them. An opponent chooses two of those cards. Shuffle the chosen cards into your library and put the rest into your hand.",
+"cmc": 3
+},
+{
+"name": "Tithe",
+"type_line": "Instant",
+"mana_cost": "{W}",
+"oracle_text": "Search your library for a Plains card. If target opponent controls more lands than you, you may search your library for an additional Plains card. Reveal those cards, put them into your hand, then shuffle.",
+"cmc": 1
+},
+{
+"name": "Tom, Bert, and William",
+"type_line": "Legendary Creature — Troll",
+"mana_cost": "{3}{B}{G}",
+"oracle_text": "{1}, Sacrifice another creature: Draw cards equal to the sacrificed creature's power, then discard a card.\nWhen Tom, Bert, and William die, if they were a creature, return them to the battlefield. They're an artifact. (They're no longer a creature.)",
+"power": "5",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Triple Triad",
+"type_line": "Enchantment",
+"mana_cost": "{3}{R}{R}{R}",
+"oracle_text": "At the beginning of your upkeep, each player exiles the top card of their library. Until end of turn, you may play the card you own exiled this way and each other card exiled this way with lesser mana value than it without paying their mana costs.",
+"cmc": 6
+},
+{
+"name": "Ulalek, Fused Atrocity",
+"type_line": "Legendary Creature — Eldrazi",
+"mana_cost": "{C/W}{C/U}{C/B}{C/R}{C/G}",
+"oracle_text": "Devoid (This card has no color.)\nWhenever you cast an Eldrazi spell, you may pay {C}{C}. If you do, copy all spells you control, then copy all other activated and triggered abilities you control. You may choose new targets for the copies. (Mana abilities can't be copied.)",
+"power": "2",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "V.A.T.S.",
+"type_line": "Instant",
+"mana_cost": "{2}{B}{B}",
+"oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nChoose any number of target creatures with equal toughness. Destroy the chosen creatures.",
+"cmc": 4
+},
+{
+"name": "Volo, Guide to Monsters",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{2}{G}{U}",
+"oracle_text": "Whenever you cast a creature spell that doesn't share a creature type with a creature you control or a creature card in your graveyard, copy that spell. (A copy of a creature spell becomes a token.)",
+"power": "3",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Vulpine Harvester",
+"type_line": "Creature — Phyrexian Fox",
+"mana_cost": "{3}{W}",
+"oracle_text": "Whenever one or more Phyrexians you control attack, return target artifact card from your graveyard to the battlefield if its mana value is less than or equal to their total power.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Watery Grasp",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{U}",
+"oracle_text": "Enchant creature\nEnchanted creature doesn't untap during its controller's untap step.\nWaterbend {5}: Enchanted creature's owner shuffles it into their library. (While paying a waterbend cost, you can tap your artifacts and creatures to help. Each one pays for {1}.)",
+"cmc": 1
+},
+{
+"name": "Wicked Slumber",
+"type_line": "Instant",
+"mana_cost": "{3}{U}",
+"oracle_text": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nTap up to two target creatures. Put a stun counter on either of them. Then put a stun counter on either of them. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
+"cmc": 4
+},
+{
+"name": "Winding Way",
+"type_line": "Sorcery",
+"mana_cost": "{1}{G}",
+"oracle_text": "Choose creature or land. Reveal the top four cards of your library. Put all cards of the chosen type revealed this way into your hand and the rest into your graveyard.",
+"cmc": 2
+},
+{
+"name": "Xavier Sal, Infested Captain",
+"type_line": "Legendary Creature — Human Fungus Pirate",
+"mana_cost": "{B}{G}{U}",
+"oracle_text": "{T}, Remove a counter from another permanent you control: Populate. Activate only as a sorcery. (Create a token that's a copy of a creature token you control.)\n{T}, Sacrifice another creature: Proliferate. Activate only as a sorcery. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Yidris, Maelstrom Wielder",
+"type_line": "Legendary Creature — Ogre Wizard",
+"mana_cost": "{U}{B}{R}{G}",
+"oracle_text": "Trample\nWhenever Yidris deals combat damage to a player, as you cast spells from your hand this turn, they gain cascade. (When you cast the spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)",
+"power": "5",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Yorion, Sky Nomad",
+"type_line": "Legendary Creature — Bird Serpent",
+"mana_cost": "{3}{W/U}{W/U}",
+"oracle_text": "Companion — Your starting deck contains at least twenty cards more than the minimum deck size. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\nFlying\nWhen Yorion enters, exile any number of other nonland permanents you own and control. Return those cards to the battlefield at the beginning of the next end step.",
+"power": "4",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Zilortha, Strength Incarnate",
+"type_line": "Legendary Creature — Dinosaur",
+"mana_cost": "{3}{R}{G}",
+"oracle_text": "Trample\nLethal damage dealt to creatures you control is determined by their power rather than their toughness.",
+"power": "7",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Zoraline, Cosmos Caller",
+"type_line": "Legendary Creature — Bat Cleric",
+"mana_cost": "{1}{W}{B}",
+"oracle_text": "Flying, vigilance\nWhenever a Bat you control attacks, you gain 1 life.\nWhenever Zoraline enters or attacks, you may pay {W}{B} and 2 life. When you do, return target nonland permanent card with mana value 3 or less from your graveyard to the battlefield with a finality counter on it.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Lluwen, Exchange Student // Pest Friend",
+"layout": "prepare",
+"cmc": 4,
+"type_line": "Legendary Creature — Elf Druid // Sorcery",
+"card_faces": [
+{
+"name": "Lluwen, Exchange Student",
+"type_line": "Legendary Creature — Elf Druid",
+"mana_cost": "{2}{B}{G}",
+"oracle_text": "Lluwen enters prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)\nExile a creature card from your graveyard: Lluwen becomes prepared. Activate only as a sorcery.",
+"power": "3",
+"toughness": "4"
+},
+{
+"name": "Pest Friend",
+"type_line": "Sorcery",
+"mana_cost": "{B/G}",
+"oracle_text": "Create a 1/1 black and green Pest creature token with \"Whenever this token attacks, you gain 1 life.\""
+}
+]
 }
 ]

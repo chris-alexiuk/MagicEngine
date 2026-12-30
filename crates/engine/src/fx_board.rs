@@ -352,6 +352,8 @@ pub fn tap(a: &mut Act, e: &Node, tapped: bool) -> R<Done> {
         if tapped && !a.g.o(id).tapped {
             if let Some(r) = a.res() {
                 r.tapped.push(now);
+                // Angel's Trumpet: "the number of creatures tapped this way".
+                r.tapped_this_way = Some(r.tapped_this_way.or0() + 1);
             }
         }
         set_tapped_by(a.g, id, tapped, Some(a.controller), a.ev);
@@ -515,6 +517,12 @@ pub fn add_counters(a: &mut Act, e: &Node) -> R<Done> {
             r.chosen_object = Some(chosen);
         }
         return Ok(Done::Yes);
+    }
+    // Animation Module: "Give that permanent or player another counter of that kind."
+    if e[k::what].node().tag == k::target {
+        for p in a.players(&e[k::what]) {
+            put_player_counters(a.g, a.controller, p, counter, n, a.ev);
+        }
     }
     // CR 122.1: a card in exile can have counters too (Ecstatic Beauty).
     for id in a.objects(&e[k::what]) {
@@ -875,29 +883,35 @@ pub fn to_target(v: &Val) -> bool {
         _ => false,
     }
 }
+/// A lasting rule or trigger says "those" of what they are now: they are listed in it.
+pub fn with_those(v: &Val, among: &dyn Fn(&Val) -> Val, name: &Val) -> Val {
+    match v {
+        Val::List(l) => l.iter().map(|v| with_those(v, among, name)).collect::<Vec<_>>().into(),
+        Val::Node(n) => {
+            let yes = Val::Bool(true);
+            let field = |(key, v): &(Atom, Val)| match *key {
+                k::those => (k::among, among(v)),
+                k::chosenName if *v == yes && name.t() => (k::name, name.clone()),
+                key => (key, with_those(v, among, name)),
+            };
+            Node::new(n.fields.iter().map(field).collect()).into()
+        }
+        v => v.clone(),
+    }
+}
+/// What that is about: a permanent only for as long as it is one (CR 400.7), a card wherever it goes.
+pub fn these(a: &Act, v: &Val) -> Val {
+    let one = |id: Oid| if a.on_board(id) { f!("{id}@{}", a.g.o(id).zcc) } else { f!("{id}") };
+    a.objects(v).into_iter().map(one).collect::<Vec<Atom>>().into()
+}
 /// CR 603.7: a triggered ability for a while.
 pub fn turn_trigger(a: &mut Act, e: &Node) -> R<Done> {
     let Some(src) = a.src().cloned() else { return Ok(Done::Yes) };
-    fn fix(v: &Val, among: &dyn Fn(&Val) -> Val, name: &Val) -> Val {
-        match v {
-            Val::List(l) => l.iter().map(|v| fix(v, among, name)).collect::<Vec<_>>().into(),
-            Val::Node(n) => {
-                let yes = Val::Bool(true);
-                let field = |(key, v): &(Atom, Val)| match *key {
-                    k::those => (k::among, among(v)),
-                    k::chosenName if *v == yes && name.t() => (k::name, name.clone()),
-                    key => (key, fix(v, among, name)),
-                };
-                Node::new(n.fields.iter().map(field).collect()).into()
-            }
-            v => v.clone(),
-        }
-    }
     // "… this way": the cards this has moved. "When you cast it this turn": that card.
     let onto: Vec<Oid> = a.cx().resolution.map_or(vec![], |r| r.moved_onto.iter().map(|r| r.id).collect());
-    let among = |v: &Val| if v.opt().is_some_and(|v| v.has(k::ref_)) { listed(&a.objects(v)) } else { listed(&onto) };
+    let among = |v: &Val| if v.opt().is_some_and(|v| v.has(k::ref_)) { these(a, v) } else { listed(&onto) };
     let name: Val = src.chosen.as_ref().and_then(|c| c.card_name).into();
-    let ability = fix(&e[k::ability], &among, &name).node().clone();
+    let ability = with_those(&e[k::ability], &among, &name).node().clone();
     let bind = to_target(&ability.v()) && ability[k::targets].l().is_empty();
     let you = a.controller;
     let yours = e[k::until].is(k::your_next_turn);
@@ -1277,13 +1291,18 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
     for (copy, attacking) in copies.iter().flat_map(|c| attacking.iter().map(move |at| (c, *at))) {
         for p in &players {
             let mut opts = TokenOptions { tapped: e[k::tapped].t(), attach_to, attacking, ..d() };
+            // Printlifter Ooze: "The token enters with X +1/+1 counters on it" (CR 614.12).
+            let enter_with = fx_cards::counters_of(a, &e[k::counters]);
             let event = Some(adds.at(*p));
             created.extend(match (copy, &face) {
                 (Some((of, whose)), _) => {
                     opts.counters = copy_enters_with(a, except.as_ref(), *of, *p, *whose);
                     create_token_copies(a.g, *p, *of, n, a.ev, &opts, event)?
                 }
-                (None, Some(face)) => create_tokens(a.g, *p, face, n, a.ev, &opts, event)?,
+                (None, Some(face)) => {
+                    opts = TokenOptions { counters: enter_with, replace: true, ..opts };
+                    create_tokens(a.g, *p, face, n, a.ev, &opts, event)?
+                }
                 _ => vec![],
             });
         }
@@ -1440,7 +1459,8 @@ pub fn move_counters(a: &mut Act, e: &Node) -> R<Done> {
     if e[k::amount].is(k::any) {
         let Some(to) = to.first().copied() else { return Ok(Done::Yes) };
         loop {
-            let kinds = kinds_on(a, from);
+            let mut kinds = kinds_on(a, from);
+            kinds.retain(|c| !counter.some() || *c == counter);
             if kinds.is_empty() {
                 return Ok(Done::Yes);
             }
@@ -1498,9 +1518,19 @@ pub fn move_counters(a: &mut Act, e: &Node) -> R<Done> {
             a.add_counters(picked[0], counter, 1);
         }
     }
-    let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 }.min(a.g.o(from).counters.n(counter));
+    let there = a.g.o(from).counters.n(counter);
+    let n = if e[k::amount].is(k::all) {
+        there
+    } else if e.has(k::amount) {
+        a.amount(&e[k::amount]).min(there)
+    } else {
+        1
+    };
     take(a, from, counter, n);
     a.add_counters(to[0], counter, n);
+    if let Some(r) = a.res() {
+        r.counters_removed = Some(n);
+    }
     Ok(Done::Yes)
 }
 fn note_removed(a: &mut Act, n: i32) {

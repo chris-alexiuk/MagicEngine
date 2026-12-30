@@ -302,7 +302,8 @@ pub fn exile_on_leave_permission(g: &Game, player: Pid, o: &GameObject) -> bool 
 }
 /// CR 715.3d: only this face, if every permission says the same one.
 pub fn permitted_face(g: &Game, player: Pid, o: &GameObject) -> Option<i32> {
-    if o.zone != k::exile {
+    // Mosswood Dreadknight: from a graveyard too, if nothing else lets them cast it there.
+    if o.zone != k::exile && (o.zone != k::graveyard || graveyard_permission(g, player, o).is_some()) {
         return None;
     }
     let first = given(g, player, o).next()?.face?;

@@ -3,20 +3,10 @@ import { chars, legalActions, type Action, type GameState } from '../src/index.j
 import { act, give } from './helpers.js';
 import { settle } from './cedh.js';
 import { no, onTop, tokens, use, yes, zone, type Kinds } from './printed.js';
-import { aim, at, attack, card, counters, dies, drew, energy, game, has, left, named, obj, owner, refused, say, zones } from './saying.js';
+import { activate, aim, at, attack, card, counters, dies, drew, energy, firsts, game, has, left, named, obj, objects, option, owner, refused, say, zones, type P } from './saying.js';
 import { calm, field, hand, life, mana, pay, pick, player, size, to, until, wear } from './scenes.js';
 
 /** The next of the list of cards by how much they are played (grammar/seldom.ts). */
-type P = { player: string; candidates: string[]; options: string[]; max: number; min: number; count: number };
-const objects = (f: (p: P, g: GameState) => string[]): Kinds => ({ choose_objects: (p, g) => ({ kind: 'choose_objects', objects: f(p as unknown as P, g) }) as never });
-const option = (f: (p: P) => string): Kinds => ({ choose_option: (p) => ({ kind: 'choose_option', choice: f(p as unknown as P) }) as never });
-/** The first of what may be sacrificed or discarded. */
-const firsts: Kinds = {
-  sacrifice: (p) => ({ kind: 'sacrifice', objects: (p as unknown as P).candidates.slice(0, (p as unknown as P).count) }) as never,
-  discard: (p, g) => ({ kind: 'discard', objects: g.zones.hand[(p as unknown as P).player]!.slice(0, (p as unknown as P).count) }) as never,
-};
-const activate = (g: GameState, id: string, says: RegExp, more: object = {}, replies: Kinds = {}, who = 'alice') => settle(use(g, who, id, says, more), { copy_targets: { kind: 'copy_targets' } as never, ...replies });
-
 describe('time travel (CR 701.56)', () => {
   it('adds to some and takes from others: permanents with time counters, and suspended cards you own', () => {
     const slow = card('Slow Rite', 'Sorcery', '{5}', 'Suspend 3—{1}\nYou gain 7 life.');

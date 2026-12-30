@@ -754,7 +754,7 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
     const k = parseAmount(gifts[4]!);
     const opp = parsePlayerRef('target opponent', b);
     if (typeof n !== 'number' || typeof k !== 'number' || !opp || k >= n || gifts[5] === gifts[6]) return null;
-    return [{ type: 'search', filter: { zone: 'library', owner: 'you' }, amount: n, to: 'hand', ...(gifts[1] ? { upTo: true } : {}), ...(gifts[3] ? { distinctNames: true } : {}), divide: { chooser: opp, count: k, chosenTo: gifts[5], restTo: gifts[6] } }];
+    return [{ type: 'search', filter: { zone: 'library', owner: 'you' }, amount: n, to: 'hand', ...(gifts[1] ? { upTo: true } : {}), ...(gifts[3] ? { distinct: 'name' as const } : {}), divide: { chooser: opp, count: k, chosenTo: gifts[5], restTo: gifts[6] } }];
   }
   // Final Parting: "Search your library for two cards. Put one into your hand and the other into your graveyard. Then shuffle."
   // Jarad's Orders: "Search your library for up to two creature cards and reveal them. Put one into your hand and the other …"
@@ -6743,7 +6743,7 @@ const VERBS: Record<string, VerbHandler> = {
       if (total === null) return null;
       // "it" afterwards: the returned card.
       b.it = { ref: 'created' };
-      return [{ type: 'return_chosen', filter, amount: any ? 'all' : n, to: chosenReturn[4] === 'your hand' ? 'hand' : 'battlefield', ...(chosenReturn[5] ? { tapped: true } : {}), ...(chosenReturn[1]!.startsWith('up to ') || any ? { optional: true } : {}), ...(total !== undefined ? { totalMV: total } : {}), ...(differentNames ? { distinctNames: true } : {}), ...(extraCounter ? { counters: { [extraCounter[1]!]: 1 } } : {}) }];
+      return [{ type: 'return_chosen', filter, amount: any ? 'all' : n, to: chosenReturn[4] === 'your hand' ? 'hand' : 'battlefield', ...(chosenReturn[5] ? { tapped: true } : {}), ...(chosenReturn[1]!.startsWith('up to ') || any ? { optional: true } : {}), ...(total !== undefined ? { totalMV: total } : {}), ...(differentNames ? { distinct: 'name' as const } : {}), ...(extraCounter ? { counters: { [extraCounter[1]!]: 1 } } : {}) }];
     }
     const hand = /^(.+?) to (its owner's|their owners'|their owner's|your|its owners') hands?$/.exec(args);
     if (hand) {
@@ -6925,7 +6925,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (theirs) node.who = who;
     if (q[2] || anyNumber) node.upTo = true;
     if (totalMV) node.totalMV = parseAmount(totalMV[1]!) as number | 'X';
-    if (differentNames) node.distinctNames = true;
+    if (differentNames) node.distinct = 'name';
     if (m[3]) node.tapped = true;
     // Neoform: "put that card onto the battlefield with an additional +1/+1 counter on it" (CR 614.1c).
     if (m[4]) {

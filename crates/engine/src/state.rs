@@ -151,6 +151,8 @@ pub struct PlayerState {
     pub drew_from_empty_library: bool,
     /// How many turns this player has begun ("if it's your first, second, or third turn of the game").
     pub turns_begun: Option<i32>,
+    /// How many spells they have cast this game (Once Upon a Time).
+    pub casts: Option<i32>,
     /// Laboratory Maniac: "you win the game instead" — the game ends as state-based actions are next checked (CR 104.2b).
     pub won_by_effect: Option<bool>,
     pub lost: bool,
@@ -360,6 +362,8 @@ pub struct GameObject {
     pub saddled_turn: Option<i32>,
     /// CR 702.112b: it became renowned.
     pub renowned: Flag,
+    /// It has dealt damage since it became this object.
+    pub dealt_damage: Flag,
     /// CR 719.3b: a Case that became solved.
     pub solved: Flag,
     /// CR 702.95b: the creature it's paired with (soulbond), as that object.
@@ -645,6 +649,7 @@ pub struct TargetsRelation {
     pub max_total_mv: Option<i32>,
     pub distinct_names: Flag,
     pub max_total_power: Option<i32>,
+    pub equal_toughness: Flag,
 }
 
 // js: tag=kind
@@ -1535,6 +1540,7 @@ pub struct LkiStats {
     pub supertypes: OptVec<Atom>,
     pub colors: OptVec<Atom>,
     pub token: Flag,
+    pub commander: Flag,
     /// Its creature types (every one, with changeling — CR 702.73a).
     pub creature_types: OptVec<Atom>,
 }
@@ -1946,6 +1952,8 @@ pub struct LastKnown {
     pub owner: Option<Pid>,
     pub power: i32,
     pub toughness: i32,
+    /// Its base power, if that was another number (CR 208.4b).
+    pub base_power: Option<i32>,
     pub mv: i32,
     pub name: Option<Atom>,
     pub tapped: Flag,
@@ -2036,6 +2044,8 @@ pub struct ExtraTurn {
     pub id: Atom,
     pub player: Pid,
     pub unpreventable: Flag,
+    /// Savor the Moment: "Skip the untap step of that turn."
+    pub no_untap: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2764,6 +2774,13 @@ pub struct ExtraPhase {
     pub phase: Option<Atom>,
     pub main: bool,
     pub begin: Option<ExtraPhaseBegin>,
+    pub only: Option<OnlyThese>,
+}
+/// Last Night Together: "Only the chosen creatures can attack during that combat phase."
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OnlyThese {
+    pub filter: Node,
+    pub controller: Pid,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2774,6 +2791,7 @@ pub struct InExtra {
     pub main: bool,
     pub then: Atom,
     pub main_now: Flag,
+    pub only: Option<OnlyThese>,
 }
 
 /// What happened this turn, kept once: each event a "this turn" question can be about, with what it was about as it then was (CR 603.10a: what left the

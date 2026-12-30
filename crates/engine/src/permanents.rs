@@ -563,14 +563,12 @@ fn put_token(g: &mut Game, face: Option<&Node>, copy: Option<CardFace>, controll
     o.sick = true;
     o.tapped = opts.tapped;
     note_fleeting(g, id);
-    if copy.is_some() {
-        // CR 614.1c, 122.6.
-        for (counter, n) in &opts.counters {
-            if opts.replace {
-                put_counters(g, id, controller, *counter, *n, None);
-            } else if !counter_blocked(g, g.o(id), *counter) && *n > 0 {
-                g.om(id).counters.add(*counter, *n);
-            }
+    // CR 614.1c, 122.6.
+    for (counter, n) in &opts.counters {
+        if opts.replace {
+            put_counters(g, id, controller, *counter, *n, None);
+        } else if !counter_blocked(g, g.o(id), *counter) && *n > 0 {
+            g.om(id).counters.add(*counter, *n);
         }
     }
     // CR 306.5b, 707.2, 614.1a.

@@ -456,6 +456,7 @@ pub fn extra_turn(a: &mut Act, e: &Node) -> R<Done> {
     for p in a.players(&e[k::who]) {
         for _ in 0..n {
             let id = give_extra_turn(a.g, p);
+            a.g.extra_turns[0].no_untap = e[k::skip].is(k::untap);
             if let Some(r) = a.res() {
                 r.extra_turn = Some(id);
             }
@@ -622,7 +623,15 @@ pub fn flip_coin(a: &mut Act, e: &Node) -> R<Done> {
             a.memo.remove(k::coins);
             said == labels[0]
         } else {
-            let wins = (0..coins).filter(|_| a.g.random() < 0.5).count() as i32;
+            // Edgar, King of Figaro: "The first time you flip one or more coins each turn, those coins come up heads and you win those flips."
+            let sure = a.memo.has(k::sure) || {
+                let flips = |e: &Arc<GameEvent>| matches!(&**e, GameEvent::CoinFlip(f) if f.player == player);
+                flipped == 0 && player_rule(a.g, player, k::first_flips_won) > 0 && !a.g.history.iter().map(|h| &h.e).chain(a.ev.fresh()).any(flips)
+            };
+            if sure && !e[k::untilLose].t() {
+                a.memo.set(k::sure, true.into());
+            }
+            let wins = (0..coins).filter(|_| a.g.random() < 0.5 || sure).count() as i32;
             if wins > 0 && wins < coins {
                 a.memo.set(k::coins, coins.into());
                 a.memo.set(k::flipped, flipped.into());
@@ -848,7 +857,9 @@ pub fn extra_combat(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Yes);
     }
     let begin = e.has(k::begin).then(|| ExtraPhaseBegin { effects: e[k::begin].to_nodes(), controller: a.controller, source: a.me(), source_name: a.source_name() });
-    a.g.extra_phases.push(ExtraPhase { phase: e[k::phase].word(), main: e[k::main].t(), begin });
+    let only = e[k::only].opt().map(|f| fx_board::with_those(&f.clone().v(), &|v| fx_board::these(a, v), &Val::Undef).node().clone());
+    let only = only.map(|f| OnlyThese { filter: a.filter(&f.v()), controller: a.controller });
+    a.g.extra_phases.push(ExtraPhase { phase: e[k::phase].word(), main: e[k::main].t(), begin, only });
     Ok(Done::Yes)
 }
 /// CR 702.174.
@@ -1338,6 +1349,9 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
             None => x.clone(),
         })
         .collect();
+    // Jeska: "if that creature would deal combat damage".
+    let abilities: Vec<Node> =
+        if stands { abilities.iter().map(|x| fx_board::with_those(&x.v(), &|v| fx_board::these(a, v), &Val::Undef).node().clone()).collect() } else { abilities };
     // Will, Scion of Peace: "Spells you cast this turn … cost {X} less to cast, where X is …" — counted once, now.
     let abilities = if stands && e.has(k::amount) { bind_x(&abilities, a.amount(&e[k::amount])) } else { abilities };
     let face = node! {
@@ -1614,6 +1628,10 @@ pub fn if_(a: &mut Act, e: &Node) -> R<Done> {
     // CR 608.2c.
     Ok(Done::Expand(if a.holds(e[k::cond].node()) { e[k::effects].to_nodes() } else { e[k::else_].to_nodes() }))
 }
+/// "With different powers", "with different mana values".
+fn stat_of(g: &Game, id: Oid, kind: Atom) -> i32 {
+    if kind == k::power { power(g, g.o(id)) } else { mana_value_of(g, g.o(id)) }
+}
 /// "Choose … from among them": cards or permanents, and what is done with those chosen (`created`).
 pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
     let chooser = if e.has(k::chooser) { a.players(&e[k::chooser]).first().copied() } else { Some(a.controller) };
@@ -1628,7 +1646,8 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
     candidates.retain(|id| filter.as_ref().is_none_or(|f| such(a.g, *id, f)) && (each.is_empty() || each.iter().any(|f| such(a.g, *id, f))));
     let count = candidates.len() as i32;
     // "With different powers": each power among them is a kind, and one of each may be chosen.
-    let powers = if e[k::distinctPowers].t() { uniq(candidates.iter().map(|id| power(a.g, a.g.o(*id)))) } else { vec![] };
+    let kind = e[k::distinct].a();
+    let powers = if matches!(kind, k::power | k::mana_value) { uniq(candidates.iter().map(|id| stat_of(a.g, *id, kind))) } else { vec![] };
     let sorts = each.len() + powers.len();
     let all = if sorts == 0 { count } else { count.min(sorts as i32) };
     let max = if e.has(k::amount) { a.amount(&e[k::amount]).clamp(0, all) } else { all };
@@ -1636,7 +1655,7 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
     let kinds: Map<Oid, Vec<i32>> = if sorts == 0 {
         d()
     } else {
-        let fits = |id: &Oid, i: usize| if each.is_empty() { powers[i] == power(a.g, a.g.o(*id)) } else { such(a.g, *id, &each[i]) };
+        let fits = |id: &Oid, i: usize| if each.is_empty() { powers[i] == stat_of(a.g, *id, kind) } else { such(a.g, *id, &each[i]) };
         candidates.iter().map(|id| (*id, (0..sorts).filter(|i| fits(id, *i)).map(|i| i as i32).collect())).collect()
     };
     let by_power = |a: &Act, l: &[Oid]| TotalMv { max: a.signed(&e[k::totalPower]), of: l.iter().map(|id| (*id, power(a.g, a.g.o(*id)))).collect() };
@@ -1662,7 +1681,7 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
             };
             let text = e[k::text].word().unwrap_or_else(|| {
                 if !powers.is_empty() {
-                    a!("Choose any number with different powers.")
+                    f!("Choose any number with different {}.", if kind == k::power { "powers" } else { "mana values" })
                 } else if max == 1 {
                     a!("Choose one.")
                 } else {
@@ -1679,7 +1698,7 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
                 seen: if hidden { whole } else { vec![] },
                 kinds,
                 total_mv: limit,
-                distinct_names: e[k::distinctNames].t(),
+                distinct_names: e[k::distinct].is(k::name),
                 ..d()
             });
         };
@@ -1687,12 +1706,12 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
             bail!("Choose among those.");
         }
         if sorts > 0 && !each_assignable(&|id, i| kinds.get(id).is_some_and(|l| l.contains(&(i as i32))), sorts, &l, &mut vec![]) {
-            bail!("{}", if powers.is_empty() { "Choose at most one of each kind." } else { "Choose creatures with different powers." });
+            bail!("{}", if powers.is_empty() { "Choose at most one of each kind." } else { "Those must all be different." });
         }
         if limit.as_ref().is_some_and(|t| l.iter().map(|id| t.of.n(*id)).sum::<i32>() > t.max) {
             bail!("Choose some{}.", within.unwrap_or_default());
         }
-        if e[k::distinctNames].t() && uniq(l.iter().map(|id| name_of(a.g, a.g.o(*id)))).len() != l.len() {
+        if e[k::distinct].is(k::name) && uniq(l.iter().map(|id| name_of(a.g, a.g.o(*id)))).len() != l.len() {
             bail!("Choose cards with different names.");
         }
         l

@@ -191,6 +191,7 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
             | GameEvent::Did(_)
             | GameEvent::Life(_)
             | GameEvent::Crime(_)
+            | GameEvent::CoinFlip(_)
             | GameEvent::Searched(_)
             | GameEvent::AbilityActivated(_) => list.push(plain(e)),
             _ => {}

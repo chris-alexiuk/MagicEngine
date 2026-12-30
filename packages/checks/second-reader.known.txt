@@ -17,6 +17,7 @@ Akroan Horse [it blocks a flyer] triggered 1, should 0
 Akroan Horse [it blocks] triggered 1, should 0
 Akroan Horse [my spells in their turn] triggered 1, should 0
 Angel of Flight Alabaster [a round of turns] triggered 0, should 1
+Angelic Aberration [cast] none: tokens
 Anthroplasm [ability 0] none: +1/+1
 Appa, Aang's Companion [it attacks alone] triggered 0, should 1
 Arachnogenesis [cast] none: tokens
@@ -452,6 +453,7 @@ Lightning Reaver [my spells in their turn] none: damage
 Liliana's Indignation [cast] none: lose
 Liliana's Standard Bearer [cast] none: draw
 Liliana, the Last Hope [ability 2] none: tokens
+Localized Destruction [cast] dies: says 21, was 18
 Lord of Shatterskull Pass [a round of turns] triggered 0, should 1
 Lord of Shatterskull Pass [it attacks alone] triggered 0, should 1
 Lord of Shatterskull Pass [it attacks and is blocked] triggered 0, should 1
@@ -712,6 +714,7 @@ Sunflare Shaman [ability 0] none: damage
 Surge of Brilliance [cast] none: draw
 Swarm of Bloodflies [it blocks a flyer] +1/+1: says 1, was 0
 Syr Faren, the Hengehammer [it attacks alone] triggered 0, should 1
+Tainted Sigil [ability 0] none: gain
 Take Heart [cast] none: gain
 Tam's Resistance [cast] tokens: says 0, was 1
 Taniwha [a round of turns] triggered 0, should 1

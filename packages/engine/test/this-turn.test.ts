@@ -99,7 +99,7 @@ describe('base power and toughness', () => {
     const [zealot, bear, twin, ogre] = [field(g, 'Sigardian Zealot'), field(g, 'Bear'), field(g, 'Bear'), field(g, 'Ogre')];
     const x = size(g, zealot)[0]!;
     g = settle(g, calm, (y) => y.pending?.kind === 'choose_objects');
-    expect(() => act(g, { type: 'choose', player: 'alice', answer: { kind: 'choose_objects', objects: [bear, twin] } } as Action)).toThrow(/different powers/);
+    expect(() => act(g, { type: 'choose', player: 'alice', answer: { kind: 'choose_objects', objects: [bear, twin] } } as Action)).toThrow(/be different/);
     g = settle(act(g, { type: 'choose', player: 'alice', answer: { kind: 'choose_objects', objects: [bear, ogre] } } as Action), calm, (y) => !y.pending && !y.stack.length);
     expect([size(g, bear), size(g, twin), size(g, ogre)]).toEqual([[2 + x, 2 + x], [2, 2], [3 + x, 3 + x]]);
   });

@@ -15,10 +15,10 @@ const how = (what: string, more: object = {}): AmountExpr => ({ kind: 'moved_thi
 /** The things an effect speaks of as "you may do this or that": what is said of each, for a player asked to choose. */
 const discardOrSacrifice = (who: Ref, what: ObjectFilter = {}): EffectNode[][] => [[node('discard', { amount: 1, who })], [node('sacrifice_choice', { who, filter: what, amount: 1 })]];
 /** CR 702.62b, 701.56a: a suspended card its owner may hurry or hold up. */
-const TIMED = all({ anyOf: [{ controller: 'you', counter: 'time' }, { zone: 'exile', owner: 'you', suspended: true }] } as unknown as ObjectFilter);
+const timed = (): Ref => all({ anyOf: [{ controller: 'you', counter: 'time' }, { zone: 'exile', owner: 'you', suspended: true }] } as unknown as ObjectFilter);
 const timeTravel = (): EffectNode[] => [
-  choose(TIMED, { optional: true, mark: true, text: 'Add a time counter to any number of these.', then: [node('add_counters', { what: CREATED, counter: 'time', amount: 1 })] }),
-  choose(TIMED, { optional: true, filter: { notPicked: true }, text: 'Remove a time counter from any number of these.', then: [node('remove_counters', { what: CREATED, counter: 'time', amount: 1 })] }),
+  choose(timed(), { optional: true, mark: true, text: 'Add a time counter to any number of these.', then: [node('add_counters', { what: CREATED, counter: 'time', amount: 1 })] }),
+  choose(timed(), { optional: true, filter: { notPicked: true }, text: 'Remove a time counter from any number of these.', then: [node('remove_counters', { what: CREATED, counter: 'time', amount: 1 })] }),
 ];
 
 export const SELDOM: Reader[] = [

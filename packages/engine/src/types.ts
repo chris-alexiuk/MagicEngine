@@ -110,6 +110,8 @@ export interface PlayerState {
   drewFromEmptyLibrary: boolean;
   /** How many turns this player has begun ("if it's your first, second, or third turn of the game"). */
   turnsBegun?: number;
+  /** How many spells they have cast this game. */
+  casts?: number;
   /** Laboratory Maniac: "you win the game instead" — the game ends as state-based actions are next checked (CR 104.2b). */
   wonByEffect?: boolean;
   lost: boolean;
@@ -217,6 +219,8 @@ export interface GameObject {
   saddledTurn?: number;
   /** CR 702.112b: it became renowned. */
   renowned?: true;
+  /** It has dealt damage since it became this object. */
+  dealtDamage?: true;
   /** CR 719.3b: a Case that became solved. */
   solved?: true;
   /** CR 702.95b: the creature it's paired with (soulbond), as that object. */
@@ -1332,9 +1336,9 @@ export interface GameState {
   /** Everything that ceases to exist where it doesn't belong: tokens, copies of spells and of prepare spells (see `fleeting`). */
   fleeting?: ObjectId[];
   /** CR 500.8: additional combat phases to come after the current phase (each maybe followed by a main phase). */
-  extraPhases?: { main: boolean; begin?: { effects: EffectNode[]; controller: PlayerId; source: ObjectRef; sourceName: string } }[];
+  extraPhases?: { main: boolean; only?: { filter: ObjectFilter; controller: PlayerId }; begin?: { effects: EffectNode[]; controller: PlayerId; source: ObjectRef; sourceName: string } }[];
   /** The phases being added now: whether a main phase follows this combat, and the step the turn goes back to. */
-  inExtra?: { main: boolean; then: Step; mainNow?: true; /** CR 500.10: only the one step of that phase. */ alone?: true };
+  inExtra?: { main: boolean; only?: { filter: ObjectFilter; controller: PlayerId }; then: Step; mainNow?: true; /** CR 500.10: only the one step of that phase. */ alone?: true };
   /** The previous turn's log ("if you lost life last turn"). */
   lastTurnLog?: TurnLog;
   /** What happened this turn and the turn before: each event a question can be about, with what it was about (history.ts). */

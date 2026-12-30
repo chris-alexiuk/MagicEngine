@@ -461,11 +461,11 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
   // O'aka: "Remove a counter from a nonland permanent you control"; Hopeful Initiate: "Remove two +1/+1 counters from among
   // creatures you control"; Tekuthal: "Remove three counters from among other artifacts, creatures, and planeswalkers you
   // control" (CR 118.3: any counters, of any kind unless one is named).
-  const removeFrom = /^[Rr]emove (a|an|one|two|three|four|five|six|X) (?:(\S+) )?counters? from (a|an|among) (.+? you control)$/.exec(item);
+  const removeFrom = /^[Rr]emove (a|an|one|two|three|four|five|six|X) (?:(\S+) )?counters? from (a|an|another|among) (.+? you control)$/.exec(item);
   if (removeFrom && b && !/^(?:counters?)$/.test(removeFrom[2] ?? '')) {
     const amount = parseAmount(removeFrom[1]!.replace(/^an$/, 'a'));
     const among = removeFrom[3] === 'among';
-    const other = /^other /.test(removeFrom[4]!);
+    const other = removeFrom[3] === 'another' || /^other /.test(removeFrom[4]!);
     const pf = parseFilter(removeFrom[4]!.replace(/^other /, '').replace(/, and /g, ', or ').replace(/ and (?=\w+ you control$)/, ' or '), b);
     if ((typeof amount !== 'number' && (amount !== 'X' || !among)) || !pf || pf.plural !== among || pf.filter.zone || pf.filter.controller !== 'you') return null;
     if (other) pf.filter.other = true;
@@ -531,11 +531,12 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
   text = text.replace(/\b([Ss])acrifice an? (\w+) you control with mana value X other than ~$/, '$1acrifice another $2 with mana value X');
   for (const item of text.split(/,\s*(?=[^\sa-z])/)) {
     // CR 701.67a: "Waterbend {3}" — mana, each generic of which may be paid by tapping an artifact or creature.
-    const waterbend = /^[Ww]aterbend ((?:\{\d+\})+)$/.exec(item);
+    const waterbend = /^[Ww]aterbend ((?:\{\d+\})+|\{X\})$/.exec(item);
     if (waterbend) {
       if (cost.waterbend) return null;
       mana += waterbend[1]!;
-      cost.waterbend = [...waterbend[1]!.matchAll(/\{(\d+)\}/g)].reduce((n, m) => n + Number(m[1]), 0);
+      // Katara, Water Tribe's Hope: "Waterbend {X}".
+      cost.waterbend = waterbend[1] === '{X}' ? 'X' : [...waterbend[1]!.matchAll(/\{(\d+)\}/g)].reduce((n, m) => n + Number(m[1]), 0);
       continue;
     }
     if (item === '{T}') cost.tap = true;
@@ -754,8 +755,8 @@ export const activatedRule: GrammarRule = {
     if (cost.other?.some((c) => c.type === 'remove_counters_self' && c.amount === 'all')) effectText = effectText.replace(/\bdeals that much damage to ([^.]+)\./, 'deals damage to $1 equal to the number of counters removed this way.');
     if (/\b[Ss]acrifice one or more /.test(line.slice(0, colon))) node.xMin = 1;
     // Lair of the Hydra: "X can't be 0." — announced as 1 or more (CR 107.3, 601.2b).
-    if (/ X can't be 0\.$/.test(effectText) && (/\{X\}/.test(cost.mana ?? '') || cost.other?.some((c) => c.amount === 'X'))) {
-      effectText = effectText.replace(/ X can't be 0\.$/, '');
+    if (/ X can't be 0\.(?=$| Activate only )/.test(effectText) && (/\{X\}/.test(cost.mana ?? '') || cost.other?.some((c) => c.amount === 'X'))) {
+      effectText = effectText.replace(/ X can't be 0\.(?=$| Activate only )/, '');
       node.xMin = 1;
     }
     for (let changed = true; changed; ) {
@@ -2767,6 +2768,9 @@ export const triggeredRule: GrammarRule = {
         if (r.trig.trigger.type === 'becomes_monstrous') for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'event' }));
         // The Rollercrusher Ride, Lost in the Maze: the X it was cast with (CR 107.3m).
         if (r.trig.trigger.type === 'enters' && (r.trig.trigger as { subject?: Ref }).subject?.ref === 'self' && /\{X\}/.test(env.manaCost ?? ''))
+          for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'x' }));
+        // Rampaging War Mammoth: the X its cycling cost was paid with (CR 107.3k).
+        if (r.trig.trigger.type === 'activate' && (r.trig.trigger as { self?: true; keyword?: string }).self && (r.trig.trigger as { keyword?: string }).keyword === 'cycling')
           for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'x' }));
         // A triggered ability has no X announced for "X target …" (CR 601.2b).
         if (hasCountX(r.program)) return null;
