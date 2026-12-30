@@ -754,7 +754,7 @@ export interface Resolution {
   moves?: { id: ObjectId; effect: string; from: ZoneName; to: ZoneName; types: string[]; subtypes?: string[]; controller: PlayerId; token?: true; mv?: number }[];
   /** Fangs of Kalonia, Spectacular Showdown: the permanents this resolution put counters on ("each creature that had a +1/+1
    * counter put on it this way"). */
-  countersPut?: { id: ObjectId; zcc: number; counter: string }[];
+  countersPut?: { id: ObjectId; zcc: number; counter: string; n: number }[];
   /** CR 705: the result of this resolution's coin flip. */
   flipWon?: boolean;
   /** Ral Zarek: "for each coin that comes up heads" — the flips won (and lost) as this resolves (CR 705.2). */
@@ -800,6 +800,8 @@ export interface TargetPrompt {
   attachedToTarget?: number;
   /** Puca's Mischief: "with equal or lesser mana value" — which candidates go with each choice for that earlier target. */
   goesWith?: { target: number; allowed: Record<ObjectId, ObjectId[]> };
+  /** CR 601.2d: this much damage, or so many counters, is divided among those chosen (`divide` says how; evenly if it isn't said). */
+  divide?: number;
   candidates: Target[];
 }
 
@@ -1409,6 +1411,7 @@ export interface TurnLog {
   cycled?: { player: PlayerId; source: ObjectId; entry: string }[];
   /** Whispering Snitch: the players who've surveilled this turn. */
   surveilled?: PlayerId[];
+  scried?: PlayerId[];
   /** Forge Anew: the players who activated an equip ability this turn. */
   equipped?: PlayerId[];
   /** Active players who have drawn in this turn's draw step ("except the first one you draw in each of your draw steps"). */

@@ -124,14 +124,23 @@ pub fn goaders(g: &Game, o: &GameObject) -> Vec<Pid> {
 fn sent_at(g: &Game, o: &GameObject) -> Vec<Vec<Pid>> {
     let now = o.attacks_player.as_ref().filter(|a| a.turn >= g.turn && !g.p(a.player).lost).map(|a| vec![a.player]);
     let each_combat = chars(g, o).combat.iter().filter_map(|r| {
+        let whom = &r[k::attacking];
+        if whom.is_list() {
+            return Some(whom.atoms().filter(|p| g.players.get(*p).is_some_and(|p| !p.lost)).collect());
+        }
         let by = g.get(Oid::read(&r[k::from])).unwrap_or(o);
-        r[k::attacking].opt().map(|of| ref_players(&Cx::of(g, by), of))
+        whom.opt().map(|of| ref_players(&Cx::of(g, by), of))
     });
     now.into_iter().chain(each_combat).filter(|l| !l.is_empty()).collect()
 }
 /// CR 508.1d.
 pub fn must_attack(g: &Game, o: &GameObject) -> bool {
-    has_rule(g, o, k::attacks_each_combat) || !goaders(g, o).is_empty() || !sent_at(g, o).is_empty()
+    has_rule(g, o, k::attacks_each_combat) || !goaders(g, o).is_empty() || sent_at(g, o).iter().any(|l| l.iter().any(|p| could_attack(g, o, *p)))
+}
+/// CR 702.141a, 508.1d: that player, not a planeswalker of theirs. (One it can't attack without paying needn't be.)
+fn could_attack(g: &Game, o: &GameObject, player: Pid) -> bool {
+    let at = AttackTarget::Player { player };
+    attack_targets(g).contains(&at) && other_restriction(g, o, at).is_none() && attack_tax(g, &[AttackDecl { attacker: o.id, target: at }]).is_empty()
 }
 /// Why it can't attack that.
 pub fn attack_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<String> {
@@ -143,14 +152,9 @@ pub fn attack_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Opt
             return Some(format!("{} is goaded: it attacks a player other than the one who goaded it, if able.", name_of(g, o)));
         }
     }
-    // CR 702.141a, 508.1d: that player, not a planeswalker of theirs. (One it can't attack without paying needn't be.)
     for one_of in sent_at(g, o) {
-        let able = |player: &Pid| {
-            let must = AttackTarget::Player { player: *player };
-            attack_targets(g).contains(&must) && other_restriction(g, o, must).is_none() && attack_tax(g, &[AttackDecl { attacker: o.id, target: must }]).is_empty()
-        };
         let there = matches!(target, AttackTarget::Player { player } if one_of.contains(&player));
-        if let Some(p) = one_of.iter().find(|p| able(p)).filter(|_| !there) {
+        if let Some(p) = one_of.iter().find(|p| could_attack(g, o, **p)).filter(|_| !there) {
             return Some(format!("{} attacks {} if able.", name_of(g, o), player_name(g, *p)));
         }
     }
@@ -519,7 +523,12 @@ pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events)
 
 /// CR 509.1a.
 fn can_block_at_all(g: &Game, o: &GameObject, player: Pid) -> bool {
-    o.zone == k::battlefield && o.controller == player && is_creature(g, o) && !o.tapped && !has_type(g, o, k::Battle) && !has_rule(g, o, k::cant_block)
+    o.zone == k::battlefield
+        && o.controller == player
+        && is_creature(g, o)
+        && (!o.tapped || has_rule(g, o, k::block_while_tapped))
+        && !has_type(g, o, k::Battle)
+        && !has_rule(g, o, k::cant_block)
 }
 /// Why this creature can't block that one (CR 509.1b).
 pub fn evasion_problem(g: &Game, blocker: &GameObject, attacker: &GameObject) -> Option<String> {
@@ -592,7 +601,11 @@ pub fn evasion_problem(g: &Game, blocker: &GameObject, attacker: &GameObject) ->
     for r in &ca.combat {
         let by = r[k::cantBeBlockedBy].opt();
         let source = if by.is_some_and(|f| f[k::powerAboveSource].t()) { attacker } else { from(r).unwrap_or(attacker) };
-        let fits = |f: &Node| matches_filter(g, blocker, f, &Fx::new(attacker.controller, Some(source)), None);
+        let fits = |f: &Node| {
+            // Azure Fleet Admiral: "creatures the monarch controls".
+            let bound = f.has(k::controlledBy).then(|| bind_filter(&Cx::of(g, source), f));
+            matches_filter(g, blocker, bound.as_ref().unwrap_or(f), &Fx::new(attacker.controller, Some(source)), None)
+        };
         if by.is_some_and(fits) || r[k::blockableOnlyBy].opt().is_some_and(|f| !fits(f)) {
             return Some(format!("{name} can’t be blocked by {}.", name_of(g, blocker)));
         }
@@ -727,7 +740,14 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     let attackers: Vec<&GameObject> = attacking_creatures(g).into_iter().filter(|o| attacked_by(g, o) == Some(player)).collect();
     let potential: Vec<&GameObject> = g.board().filter(|o| can_block_at_all(g, o, player) && block_tax(g, &[o.id]).is_empty()).collect();
     let able = |b: &GameObject, a: &GameObject| evasion_problem(g, b, a).is_none();
-    let requires = |a: &GameObject, kind: Atom| chars(g, a).combat.iter().any(|r| r[k::mustBeBlocked].is(kind));
+    let requires = |a: &GameObject, kind: Atom| {
+        let must = |r: &Node| r[k::mustBeBlocked].is(kind) || (kind == k::one && r[k::mustBeBlocked].is(k::exactly_one));
+        chars(g, a).combat.iter().any(must)
+    };
+    // Nacatl War-Pride: "must be blocked by exactly one creature if able".
+    if let Some(a) = attackers.iter().find(|a| requires(a, k::exactly_one) && count(a.id) > 1 && blocker_limits(g, a).0 <= 1) {
+        return Some(format!("{} must be blocked by exactly one creature.", name_of(g, a)));
+    }
     let reachable = |a: &GameObject| potential.iter().filter(|b| able(b, a)).count() >= blocker_limits(g, a).0;
     let room = |a: &GameObject| count(a.id) < blocker_limits(g, a).1;
     let lures: Vec<&GameObject> = attackers.iter().copied().filter(|a| requires(a, k::all) && reachable(a)).collect();

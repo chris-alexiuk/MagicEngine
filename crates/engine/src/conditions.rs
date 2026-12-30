@@ -435,6 +435,8 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             let who = ref_players(cx, c[k::who].node());
             if c[k::all].t() { !who.is_empty() && who.iter().all(ask) } else { who.iter().any(ask) }
         }
+        // "If that player is you".
+        k::player_is_you => ref_players(cx, c[k::who].node()).contains(&cx.controller),
         k::damaged => damaged(c, cx),
         // CR 400.7: where the permanent came from, as a card or as the spell it was.
         k::came_from => ref_objects(cx, c[k::of].node()).into_iter().chain(as_left(cx, c[k::of].node())).any(|o| {
@@ -692,18 +694,23 @@ fn this_turn(c: &Node, cx: &Cx) -> bool {
         k::you_cycled => len(log.cycled.iter().filter(|x| x.player == you).count()) >= min,
         k::you_played_land => g.players.get(you).is_some_and(|p| p.lands_played_this_turn > 0),
         k::entered_yours => {
-            let types = f.map_or(&Val::Undef, |f| &f[k::types]);
             let whose = if c[k::opponents].t() { live_players(g).into_iter().filter(|p| *p != you).collect() } else { vec![you] };
-            whose.iter().filter_map(|p| log.entered.get(*p)).flatten().filter_map(|id| g.get(*id)).any(|o| {
-                let have = if o.zone == k::battlefield { &chars(g, o).types } else { &face_of(g, o).types };
-                types.l().is_empty() || types.atoms().any(|t| have.has(t))
-            })
+            let any = node! {};
+            whose.iter().any(|p| entered_in(g, log, *p, f.unwrap_or(&any), source, fresh) > 0)
         }
         k::warped => casts(g, last, fresh).iter().any(|s| s.warped),
         k::you_committed_crime => crimes(g, last).contains(&you),
         k::self_dealt_damage_to_opponent => dealt().iter().any(|x| to_other(x.to, you) && own(x)),
         k::self_dealt_combat_damage => dealt().iter().any(|x| x.combat && matches!(x.to, DamageRecipient::Player { .. }) && own(x)),
         k::opponent_searched => searched_own(g, last).iter().any(|p| *p != you),
+        k::you_scried => log.scried.contains(&you),
+        k::you_surveilled => log.surveilled.contains(&you),
+        // "If a source you controlled dealt 5 or more damage this turn": one source, all of its damage.
+        k::your_source_dealt => {
+            let all = dealt();
+            let mine = |x: &&Dealt| x.was.is_some_and(|w| w.controller == you);
+            all.iter().filter(mine).any(|x| all.iter().filter(mine).filter(|y| (y.source, y.zcc) == (x.source, x.zcc)).map(|y| y.amount).sum::<i32>() >= min)
+        }
         // CR 700.11.
         k::you_descended => descended(g, you, last) > 0,
         _ => false,
@@ -786,6 +793,11 @@ fn damaged(c: &Node, cx: &Cx) -> bool {
         })
         .collect();
     let much = |d: &&&Dealt| if c[k::excess].t() { d.excess } else { d.amount };
+    // "If a player was dealt 6 or more combat damage": all of it one player's.
+    if let Some(l) = players.as_ref().filter(|l| l.len() > 1) {
+        let took = |p: &Pid| hits.iter().filter(|d| d.to == DamageRecipient::Player { player: *p }).map(|d| much(&d)).sum::<i32>();
+        return l.iter().any(|p| took(p) >= c[k::min].n_or(1));
+    }
     hits.iter().map(|d| much(&d)).sum::<i32>() >= c[k::min].n_or(1)
 }
 /// CR 301.5, 303.4.

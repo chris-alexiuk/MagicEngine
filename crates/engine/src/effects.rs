@@ -161,6 +161,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::choose_object => fx_choice::choose_object(a, e),
         k::choose_one => fx_choice::choose_one(a, e),
         k::choose_opponent => fx_choice::choose_opponent(a, e),
+        k::bid_life => fx_choice::bid_life(a, e),
         k::choose_value => fx_choice::choose_value(a, e),
         k::clash => fx_cards::clash(a, e),
         k::class_level => fx_board::class_level(a, e),
@@ -271,6 +272,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::opponents_may => fx_choice::opponents_may(a, e),
         k::paradigm => fx_spells::paradigm(a, e),
         k::double_mana => double_mana(a),
+        k::lose_mana => lose_mana(a, e),
         k::phase_out => fx_board::phase_out(a, e),
         k::haunt => fx_cards::haunt(a, e),
         k::phase_out_proliferated => fx_board::phase_out_proliferated(a),
@@ -508,6 +510,15 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
         mana,
         &RestrictedMana { spend: e[k::spend].opt().cloned(), keep: e[k::keep].word(), source, on_spent, haste, rider, commander_counters: e[k::spentCommanderCounters].t(), ..d() },
     );
+    Ok(Done::Yes)
+}
+/// "Loses all unspent mana" (CR 106.4).
+fn lose_mana(a: &mut Act, e: &Node) -> R<Done> {
+    for p in a.players(&e[k::who]) {
+        let ps = a.g.pm(p);
+        ps.pool = d();
+        ps.restricted = d();
+    }
     Ok(Done::Yes)
 }
 /// Doubling Cube: "Double the amount of each type of unspent mana you have." (as much again, with nothing said about how it is spent)

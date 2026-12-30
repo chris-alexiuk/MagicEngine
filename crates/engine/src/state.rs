@@ -689,6 +689,8 @@ pub struct TargetPrompt {
     pub attached_to_target: Option<i32>,
     /// Puca's Mischief: "with equal or lesser mana value" — than that earlier target's.
     pub goes_with: Option<GoesWith>,
+    /// CR 601.2d: this much damage, or so many counters, is divided among those chosen (`divide`: how; evenly if it isn't said).
+    pub divide: Option<i32>,
     pub candidates: Vec<Target>,
 }
 
@@ -1676,6 +1678,7 @@ pub struct CountersPut {
     pub id: Oid,
     pub zcc: i32,
     pub counter: Atom,
+    pub n: i32,
 }
 
 /// A spell or ability partway through resolving, waiting on a player's choice.
@@ -1937,6 +1940,8 @@ pub struct CastBan {
     pub activate_non_mana: Flag,
     /// Irencrag Feat: only once they've cast this many spells this turn.
     pub after: Option<i32>,
+    /// Azor, the Lawbringer: "during that player's next turn" — not before it.
+    pub first_turn: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2744,6 +2749,7 @@ pub struct TurnLog {
     pub cycled: OptVec<Cycled>,
     /// Whispering Snitch: the players who've surveilled this turn.
     pub surveilled: OptVec<Pid>,
+    pub scried: OptVec<Pid>,
     /// Forge Anew: the players who activated an equip ability this turn.
     pub equipped: OptVec<Pid>,
     /// Moonlit Meditation: the players who have created a token this turn.

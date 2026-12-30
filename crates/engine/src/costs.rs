@@ -221,12 +221,17 @@ pub fn help_with(g: &Game, player: Pid, spell: &GameObject, keywords: &[Atom], c
     take(&choices.delve, k::delve, &|o| o.id != spell.id && yard.contains(&o.id), cost)
 }
 /// CR 601.2h.
-pub fn pay_helpers(g: &mut Game, choices: &CostChoices, ev: &mut Events) -> R {
+pub fn pay_helpers(g: &mut Game, spell: Oid, choices: &CostChoices, ev: &mut Events) -> R {
     for id in choices.convoke.iter().chain(&choices.improvise) {
         set_tapped(g, *id, true, ev);
     }
     for id in &choices.delve {
         move_object(g, *id, k::exile, ev, d())?;
+        // CR 607.2q, 702.66a: "exiled with" the permanent it becomes.
+        let with = ObjectRef::new(spell, linked_zcc(g, g.o(spell)));
+        if g.get(*id).is_some_and(|o| o.zone == k::exile) {
+            g.om(*id).exiled_by = Some(with);
+        }
     }
     Ok(())
 }
@@ -291,7 +296,7 @@ fn bans(g: &Game, e: &Node, source: &GameObject, player: Pid) -> bool {
     }
 }
 fn any_prohibitions(g: &Game) -> bool {
-    g.cast_bans.iter().any(|b| b.last_turn >= g.turn) || !statics_of(g, k::cast_prohibition).is_empty()
+    g.cast_bans.iter().any(|b| b.now(g.turn)) || !statics_of(g, k::cast_prohibition).is_empty()
 }
 pub fn in_combat_steps(step: Atom) -> bool {
     matches!(step, k::beginning_of_combat | k::declare_attackers | k::declare_blockers | k::combat_damage | k::end_of_combat)
@@ -305,7 +310,7 @@ pub fn cast_prohibition(g: &Game, player: Pid, face: &FaceDef, spell: &GameObjec
     if !any_prohibitions(g) {
         return None;
     }
-    for ban in g.cast_bans.iter().filter(|b| b.last_turn >= g.turn && b.players.contains(&player) && !b.activate_non_mana) {
+    for ban in g.cast_bans.iter().filter(|b| b.now(g.turn) && b.players.contains(&player) && !b.activate_non_mana) {
         if !ban.from_zones.is_empty() && !ban.from_zones.contains(&spell.zone) || ban.after.is_some_and(|n| spells_cast_by(g, player) < n) {
             continue;
         }
@@ -357,7 +362,7 @@ pub fn activation_prohibited(g: &Game, player: Pid, source: &GameObject, mana: b
     if !any_prohibitions(g) {
         return false;
     }
-    if !mana && g.cast_bans.iter().any(|b| b.activate_non_mana && b.last_turn >= g.turn && b.players.contains(&player)) {
+    if !mana && g.cast_bans.iter().any(|b| b.activate_non_mana && b.now(g.turn) && b.players.contains(&player)) {
         return true;
     }
     activation_bans(g, player, source).any(|(src, e)| {

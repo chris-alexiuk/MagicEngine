@@ -142,7 +142,7 @@ export function parseTokenPhrase(text: string, b: Binder, called = ''): ParsedTo
   if (!extra) return null;
   // Wrenn and Seven: "a green Treefolk creature token with reach and "This token's power and toughness are each equal to
   // the number of lands you control."" — no stated size; it's defined by the ability (CR 604.3).
-  const cda = isCreature && !m[3] && /^This (?:token|creature)'s power and toughness are each equal to /m.test(extra.text);
+  const cda = isCreature && !m[3] && /^This (?:token|creature)'s power (?:and toughness are each|is) equal to /m.test(extra.text);
   // Creature tokens state P/T; others don't — but a Vehicle does (CR 301.7: Mu Yanling's "3/2 colorless Vehicle artifact token
   // with crew 1").
   const vehicle = !isCreature && subtypes.includes('Vehicle') && Boolean(m[3]);

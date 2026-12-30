@@ -723,6 +723,13 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
         if f[k::otherThan].t() {
             f = a.filter(&f.v()).without(&[k::otherThan]);
         }
+        // "Creatures target player controls can't block this turn": also those that player comes to control.
+        for (key, to) in [(k::controlledBy, k::controllerPlayer), (k::ownedBy, k::ownerPlayer)] {
+            if f.has(key) {
+                let whose = a.players(&f[key]);
+                f = f.without(&[key]).with(to, whose);
+            }
+        }
         let fixed = !has_ref(&f.v(), None) && !speaks(&f.v(), &|s| s.contains("chosen"));
         live = fixed.then_some(f);
     }
@@ -826,7 +833,10 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
         combat: e[k::combat].opt().map(|c| {
             // The Black Gate: "creatures the player with the most life or tied for most life controls".
             let by = c[k::cantBeBlockedBy].opt().filter(|f| f.has(k::controlledBy)).map(|f| a.filter(&f.clone().v()));
-            bind_combat(&by.map_or_else(|| c.clone(), |f| c.with(k::cantBeBlockedBy, f)), you, combat_color)
+            let c = by.map_or_else(|| c.clone(), |f| c.with(k::cantBeBlockedBy, f));
+            // "Until your next turn, each creature they control attacks the other chosen player": whoever that is now.
+            let c = if c.has(k::attacking) { c.with(k::attacking, a.players(&c[k::attacking])) } else { c };
+            bind_combat(&c, you, combat_color)
         }),
         subtypes: types.as_ref().map(|_| if e[k::allCreatureTypes].t() { creature_types().to_vec() } else { e[k::subtypes].to_atoms() }),
         retain_types: types.as_ref().map(|_| e[k::allCreatureTypes].t() || e[k::retainTypes].t()),
@@ -1268,8 +1278,11 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
     }
     // CR 707.2.
     let mut copies: Vec<Option<(CardFace, Pid)>> = vec![None];
+    // Parallel Evolution: "for each creature token on the battlefield, its controller creates a token that's a copy of that creature".
+    let own = mentions(&e[k::copyOf], k::each_player);
     if e.has(k::copyOf) {
-        copies = ref_copiables(&a.cx(), e[k::copyOf].node(), e[k::ofCard].t()).into_iter().map(Some).collect();
+        let of = |each_player: Option<Pid>| ref_copiables(&Cx { each_player, ..a.cx() }, e[k::copyOf].node(), e[k::ofCard].t());
+        copies = if own { players.iter().flat_map(|p| of(Some(*p))).map(Some).collect() } else { of(a.cx().each_player).into_iter().map(Some).collect() };
         copies.truncate(if e[k::copyEach].t() { usize::MAX } else { 1 });
         for c in copies.iter_mut().flatten() {
             c.0 = with_exceptions(a.g, c.0, except.as_ref());
@@ -1289,7 +1302,7 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
         attacking = a.yours_alive().into_iter().map(|p| Some(Attacking { with: a.source, at: Some(AttackTarget::Player { player: p }) })).collect();
     }
     for (copy, attacking) in copies.iter().flat_map(|c| attacking.iter().map(move |at| (c, *at))) {
-        for p in &players {
+        for p in players.iter().filter(|p| !own || copy.as_ref().is_some_and(|c| c.1 == **p)) {
             let mut opts = TokenOptions { tapped: e[k::tapped].t(), attach_to, attacking, ..d() };
             // Printlifter Ooze: "The token enters with X +1/+1 counters on it" (CR 614.12).
             let enter_with = fx_cards::counters_of(a, &e[k::counters]);

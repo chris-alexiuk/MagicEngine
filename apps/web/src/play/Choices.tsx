@@ -171,6 +171,46 @@ export function ModePicker({
 // Targets: one prompt at a time, candidates from the engine only.
 // ---------------------------------------------------------------------------
 
+/** Damage or counters divided among targets, at least 1 each (CR 601.2d): as even as it goes until the player says otherwise. */
+function DividePicker({ g, targets, total, doneLabel, onDone, onBack }: { g: GameState; targets: Target[]; total: number; doneLabel: string; onDone: (divide: number[]) => void; onBack: () => void }) {
+  const n = targets.length;
+  const [list, setList] = useState<number[]>(() => targets.map((_, i) => Math.floor(total / n) + (i < total % n ? 1 : 0)));
+  const used = list.reduce((a, b) => a + b, 0);
+  const set = (i: number, v: number) => setList(list.map((x, j) => (j === i ? v : x)));
+  return (
+    <div className="flow-step">
+      <p className="flow-title">
+        Divide {total} among them
+        <span className={used === total ? 'muted' : 'warn-text'}> · {used} given</span>
+      </p>
+      <ul className="damage-rows">
+        {targets.map((t, i) => {
+          const name = targetLabel(g, t);
+          return (
+            <li key={JSON.stringify(t)} className="dmg-row">
+              <span className="dmg-name">{name}</span>
+              <span className="stepper">
+                <button type="button" className="step-btn" disabled={list[i]! <= 1} onClick={() => set(i, list[i]! - 1)} aria-label={`One less to ${name}`}>
+                  −
+                </button>
+                <span className="row-count">{list[i]}</span>
+                <button type="button" className="step-btn" disabled={used >= total} onClick={() => set(i, list[i]! + 1)} aria-label={`One more to ${name}`}>
+                  +
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <Confirm ok={used === total} label={doneLabel} onClick={() => onDone(list)}>
+        <button type="button" className="ghost" onClick={onBack}>
+          Back
+        </button>
+      </Confirm>
+    </div>
+  );
+}
+
 export function TargetPicker({
   g,
   view,
@@ -186,12 +226,14 @@ export function TargetPicker({
   prompts: TargetPrompt[];
   defaults?: Target[][];
   setPick: SetPick;
-  onDone: (targets: Target[][]) => void;
+  /** `divide`: how much each target gets of what is divided among them (CR 601.2d), where that was asked. */
+  onDone: (targets: Target[][], divide?: number[]) => void;
   onCancel?: () => void;
   doneLabel?: string;
 }) {
   const [picked, setPicked] = useState<Target[][]>(() => prompts.map(() => []));
   const [at, setAt] = useState(0);
+  const [dividing, setDividing] = useState(false);
   const pr = prompts[at];
   const candidates = useMemo(() => (pr ? liveCandidates(g, prompts, picked, at) : []), [g, prompts, picked, at, pr]);
   const [lo, hi] = pr ? promptRange(pr) : [0, 0];
@@ -214,7 +256,11 @@ export function TargetPicker({
 
   if (!pr) return null;
   const last = at === prompts.length - 1;
-  const next = () => (last ? onDone(picked) : setAt(at + 1));
+  // CR 601.2d: with two or more targets, how much each of them gets.
+  const split = prompts.findIndex((p, i) => p.divide !== undefined && (picked[i]?.length ?? 0) > 1);
+  const next = () => (!last ? setAt(at + 1) : split >= 0 ? setDividing(true) : onDone(picked));
+  if (dividing && split >= 0)
+    return <DividePicker g={g} targets={picked[split]!} total={prompts[split]!.divide!} doneLabel={doneLabel} onDone={(divide) => onDone(picked, divide)} onBack={() => setDividing(false)} />;
   const players = candidates.filter((t) => t.kind === 'player');
   // Cards on the table are picked there; only the ones elsewhere (graveyards, exile) get tiles here.
   const objects = candidates.filter((t) => t.kind === 'object' && !['battlefield', 'hand', 'stack', 'command'].includes(g.objects[t.object]?.zone ?? ''));
@@ -311,11 +357,13 @@ export function ActionFlow({ g, view, action, setPick, onCommit, onCancel }: { g
   }, [g, action, menu, modes]);
 
   // CR 601.2h: with its modes and targets chosen, what pays its costs — or, with nothing to decide there, it is done.
-  const finish = (targets?: Target[][]) => {
+  const finish = (targets?: Target[][], divide?: number[]) => {
     let out: Choosing = action;
     if (targeting(action)) {
       const chosen: Targeting = { ...action, ...(menu && modes ? { modes } : {}) };
       if (targets) chosen.targets = targets;
+      if (divide) chosen.divide = divide;
+      else if (targets) delete chosen.divide;
       else if (prompts && 'list' in prompts && !prompts.list.length) delete chosen.targets;
       out = chosen;
     }
@@ -1230,7 +1278,7 @@ function TriggerPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pla
     );
   // The chosen modes' prompts (in printed order), then the ability's own.
   const prompts = [...[...(modes ?? [])].sort((a, b) => a - b).flatMap((m) => p.modes?.options[m]?.prompts ?? []), ...p.prompts];
-  const done = (targets: Target[][]) => answer({ kind: 'trigger_targets', ...(p.modes ? { modes: [...(modes ?? [])].sort((a, b) => a - b) } : {}), targets });
+  const done = (targets: Target[][], divide?: number[]) => answer({ kind: 'trigger_targets', ...(p.modes ? { modes: [...(modes ?? [])].sort((a, b) => a - b) } : {}), targets, ...(divide ? { divide } : {}) });
   if (!prompts.length)
     return (
       <div>

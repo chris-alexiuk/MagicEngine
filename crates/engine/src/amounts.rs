@@ -240,7 +240,8 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         k::picked => res.map_or(vec![], |r| at_all(g, r.picked.iter().copied())),
         k::library_top => {
             let whose = r[k::of].opt().map_or(vec![cx.controller], |x| ref_players(cx, x));
-            whose.into_iter().filter_map(|p| g.get(*zone_list(g, k::library, p).first()?)).collect()
+            let end = |l: &[Oid]| if r[k::bottom].t() { l.last().copied() } else { l.first().copied() };
+            whose.into_iter().filter_map(|p| g.get(end(zone_list(g, k::library, p))?)).collect()
         }
         k::ring_bearer => g.board().filter(|o| o.ring_bearer == Some(cx.controller)).collect(),
         k::looked_at => res.map_or(vec![], |r| at_all(g, r.looked_at.iter().copied())),
@@ -373,6 +374,7 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
                             .any(|a| a.target == AttackTarget::Player { player: p } && by.iter().any(|r| r.id == a.attacker && a.was.and_then(|w| w.zcc) == Some(r.zcc)))
                     })
                     && (r[k::poisonAtLeast].none() || g.p(p).poison >= r[k::poisonAtLeast].n())
+                    && (!r[k::monarch].t() || g.monarch.flatten() == Some(p))
                     && r[k::controlsSome].opt().is_none_or(|f| controlled_count(cx, p, f) > 0)
                     && r[k::controlsMore].opt().is_none_or(|f| controlled_count(cx, p, f) > controlled_count(cx, of, f))
             });
@@ -586,6 +588,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "distinct_powers",
     "most_sharing_type",
     "ability_resolutions",
+    "counters_put_this_way",
     "countered_this_way",
     "devoured",
     "accepted_this_way",
@@ -640,6 +643,8 @@ fn stat_of(cx: &Cx, r: &Node, x: ObjectRef, stat: Atom) -> i32 {
         k::power => power(g, o),
         // CR 208.4b.
         k::base_power => chars(g, o).base_power.unwrap_or(power(g, o)),
+        // CR 702.164b.
+        k::toxic => chars(g, o).keywords.iter().filter(|x| x.tag == k::toxic).map(|x| x[k::n].n()).sum(),
         _ => toughness(g, o),
     };
     if let Some(o) = o.filter(|o| o.zcc == x.zcc && o.zone == k::battlefield) {
@@ -744,6 +749,9 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             let zone = e[k::zone].a();
             if e[k::least].t() && zone != k::exile {
                 return players.iter().map(|p| len(zone_list(g, zone, *p).len())).min().unwrap_or(0);
+            }
+            if e[k::most].t() && zone != k::exile {
+                return players.iter().map(|p| len(zone_list(g, zone, *p).len())).max().unwrap_or(0);
             }
             let named = f.has(k::sameNameAs).then(|| bind_filter(cx, f));
             let f = named.as_ref().unwrap_or(f);
@@ -873,6 +881,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         k::distinct_powers => len(uniq(fitting(false).iter().map(|o| power(g, o))).len()),
         k::discarded_this_turn => first(k::player).map_or(0, |p| len(discards(g, false, cx.fresh).iter().filter(|d| d.1 == p).count())),
+        k::counters_put_this_way => res.map_or(0, |r| r.counters_put.iter().map(|c| c.n).sum()),
         k::ability_resolutions => g.resolving.as_ref().and_then(|r| r.ability_count).or0(),
         k::countered_this_way => res.map_or(0, |r| r.countered.or0()),
         // CR 702.82b.
@@ -1424,6 +1433,11 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     if f.has(k::sharesCreatureTypeWith) {
         let o = ref_as_last(cx, f[k::sharesCreatureTypeWith].node());
         f = f.with(k::sharesCreatureTypes, o.map_or(vec![], |o| creature_types_of(chars(g, o)).into_owned()));
+    }
+    // Ride Down: "creatures that were blocked by that creature" (CR 509.1g).
+    if let Some(p) = f[k::combatPartner].opt().filter(|p| p[k::those].node().tag.some()) {
+        let ids: Vec<Oid> = ref_objects(cx, p[k::those].node()).iter().map(|o| o.id).collect();
+        f = f.with(k::combatPartner, p.without(&[k::those]).with(k::among, ids));
     }
     // "All other creatures", "each permanent not chosen this way".
     if f[k::notPicked].t() {

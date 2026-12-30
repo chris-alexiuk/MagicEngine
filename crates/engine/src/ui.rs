@@ -102,12 +102,26 @@ pub fn choice_prompts(g: &Game, a: &Action, modes: Option<&[i32]>) -> R<Vec<Targ
         Action::Activate(a) => said(&a.modes),
         _ => None,
     };
-    let specs = match &r.permanent {
-        Some(l) => l.clone(),
-        None if r.programs.is_empty() => vec![],
-        None => flatten(&r.programs, modes.or(own.as_deref()), Some(&|c| r.holds(g, c)), r.all_modes)?.specs.to_vec(),
+    let (specs, effects) = match &r.permanent {
+        Some(l) => (l.clone(), vec![]),
+        None if r.programs.is_empty() => (vec![], vec![]),
+        None => {
+            let p = flatten(&r.programs, modes.or(own.as_deref()), Some(&|c| r.holds(g, c)), r.all_modes)?;
+            (p.specs.to_vec(), p.effects.to_vec())
+        }
     };
-    Ok(if specs.is_empty() { vec![] } else { target_prompts(&r.aim(g), &specs) })
+    if specs.is_empty() {
+        return Ok(vec![]);
+    }
+    let aim = r.aim(g);
+    let mut out = target_prompts(&aim, &specs);
+    if let Some((i, total)) = divided_cap(&effects, r.x, &|v| amount_of(&aim.cx(), v)) {
+        if let Some(p) = out.get_mut(i as usize).filter(|_| total > 0) {
+            p.count = p.count.min(total);
+            p.divide = Some(total);
+        }
+    }
+    Ok(out)
 }
 
 const COUNT_WORDS: [&str; 11] = ["no", "a", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];

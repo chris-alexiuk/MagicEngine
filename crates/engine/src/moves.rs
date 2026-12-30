@@ -865,6 +865,10 @@ pub fn set_tapped_by(g: &mut Game, id: Oid, tapped: bool, by: Option<Pid>, ev: &
     if g.o(id).tapped == tapped {
         return;
     }
+    // Frozen in Ice: "can't become untapped" (CR 101.2).
+    if !tapped && has_rule(g, g.o(id), k::cant_become_untapped) {
+        return;
+    }
     let o = g.om(id);
     // CR 122.1d.
     if !tapped && o.counters.n(k::stun) > 0 {

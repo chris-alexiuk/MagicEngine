@@ -750,7 +750,7 @@ pub fn life_unpayable(g: &Game, mana: bool) -> bool {
 fn sacrifice_banned(g: &Game, o: &GameObject) -> bool {
     cost_bans(g).any(|(s, e)| e[k::filter].opt().is_some_and(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)), None)))
 }
-fn sacrifices_for(g: &Game, player: Pid, c: &Node, o: &GameObject) -> Vec<Oid> {
+pub fn sacrifices_for(g: &Game, player: Pid, c: &Node, o: &GameObject) -> Vec<Oid> {
     let mut l = sacrifice_candidates(g, player, c, o);
     l.retain(|id| !sacrifice_banned(g, g.o(*id)));
     l
@@ -1072,7 +1072,7 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
     (out != CostLki::default()).then_some(out)
 }
 /// CR 607.2a, 400.7: the permanent (or spell) that "the exiled card" will be asked of.
-fn linked_zcc(g: &Game, o: &GameObject) -> i32 {
+pub fn linked_zcc(g: &Game, o: &GameObject) -> i32 {
     if o.zone == k::battlefield {
         return o.zcc;
     }

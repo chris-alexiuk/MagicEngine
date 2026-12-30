@@ -1542,8 +1542,8 @@ export function normaliseSelf(line: string, ctx: ParseContext): string {
   const ofName = legendary ? firstName(ctx.faceName) : undefined;
   // "Rosie Cotton of South Lane" → "Rosie Cotton"; "Tor Wauki the Younger" → "Tor Wauki".
   const beforeOf = legendary && !ctx.faceName.includes(',') ? /^([A-Z][\p{L}'’-]+ [A-Z][\p{L}'’-]+) (?:of|the) [A-Z]/u.exec(ctx.faceName)?.[1] : undefined;
-  // "Captain Kathryn Janeway" → "Captain Janeway".
-  const ranked = legendary ? /^([A-Z][a-z]+) [A-Z][\p{L}'’-]+ ([A-Z][\p{L}'’-]+)$/u.exec(shortName(ctx.faceName)) : null;
+  // "Captain Kathryn Janeway" → "Captain Janeway"; "Dr. Beverly Crusher" → "Dr. Crusher".
+  const ranked = legendary ? /^([A-Z][a-z]+\.?) [A-Z][\p{L}'’-]+ ([A-Z][\p{L}'’-]+)$/u.exec(shortName(ctx.faceName)) : null;
   const names = new Set([ctx.faceName, ctx.cardName, shortName(ctx.faceName), ...(ranked ? [`${ranked[1]} ${ranked[2]}`] : []), ...(ofName ? [ofName] : []), ...(beforeOf ? [beforeOf] : [])].filter((n) => n.length > 1));
   // Longest first so "Kinnan, Bonder Prodigy" is replaced before "Kinnan".
   // (Not inside another card's name: Nissa Revane's "a card named Nissa's Chosen", Kookus's "a creature named Keeper of Kookus",

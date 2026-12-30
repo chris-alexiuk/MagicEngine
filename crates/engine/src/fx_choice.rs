@@ -246,6 +246,12 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+impl CastBan {
+    /// Is it at work this turn?
+    pub fn now(&self, turn: i32) -> bool {
+        self.last_turn >= turn && self.first_turn.is_none_or(|t| t <= turn)
+    }
+}
 /// CR 101.2, 611.2c.
 pub fn prohibit_casting(a: &mut Act, e: &Node) -> R<Done> {
     let players = a.players(&e[k::who]);
@@ -257,8 +263,15 @@ pub fn prohibit_casting(a: &mut Act, e: &Node) -> R<Done> {
     let filter = e[k::filter].opt().map(|f| if f.has(k::sameNameAs) { a.filter(&e[k::filter]) } else { f.clone() });
     let last_turn = last_turn_for(&e[k::until], a.g, controller);
     a.g.cast_bans.retain(|b| b.last_turn >= turn);
+    if e[k::until].is(k::their_next_turn) {
+        for p in players {
+            let then = last_turn_of(a.g, p, true);
+            a.g.cast_bans.push(CastBan { players: vec![p], controller, last_turn: then, first_turn: Some(then), filter: filter.clone(), ..d() });
+        }
+        return Ok(Done::Yes);
+    }
     let after = e[k::amount].num().map(|n| n + players.iter().map(|p| spells_cast_by(a.g, *p)).sum::<i32>());
-    a.g.cast_bans.push(CastBan { players, controller, last_turn, filter, from_zones: e[k::fromZones].to_atoms(), activate_non_mana: e[k::activate].is(k::non_mana), after });
+    a.g.cast_bans.push(CastBan { players, controller, last_turn, filter, from_zones: e[k::fromZones].to_atoms(), activate_non_mana: e[k::activate].is(k::non_mana), after, ..d() });
     Ok(Done::Yes)
 }
 /// "…, repeat this process" (CR 608.2c): `effects` are the process; `repeat_process` among them begins it again, and `done` ends it.
@@ -796,6 +809,63 @@ pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
     r.chosen_opponent = Some(chosen);
     r.chosen_before.push(chosen);
     Ok(Done::Yes)
+}
+
+/// "Each player may bid life. … In turn order, each player may top the high bid. The bidding ends if the high bid stands. The high bidder
+/// loses life equal to the high bid …": who won is then the player chosen (`chosen_opponent`). `amount`: your first bid (`any`: your choice).
+pub fn bid_life(a: &mut Act, e: &Node) -> R<Done> {
+    if !a.resolving {
+        return Ok(Done::Yes);
+    }
+    let you = a.controller;
+    let who = a.players(&e[k::who]);
+    let mut others = vec![you];
+    let mut p = next_player(a.g, you);
+    while p != you && others.len() <= a.g.order.len() {
+        if who.contains(&p) {
+            others.note(p);
+        }
+        p = next_player(a.g, p);
+    }
+    // (Any number may be bid, more than a life total too; numbers past anyone's life by this much make no difference.)
+    let enough = live_players(a.g).iter().map(|p| a.g.p(*p).life).max().or0().max(0) + 20;
+    let numbers = |from: i32| (from..=enough.max(from)).map(|n| f!("{n}"));
+    let mut high = match a.memo.get(k::bid).and_then(Val::num) {
+        Some(n) => n,
+        None if !e[k::amount].is(k::any) => a.amount(&e[k::amount]),
+        None => match a.said() {
+            Some(x) if numbers(0).any(|n| n == x) => x.s().parse().unwrap(),
+            Some(_) => bail!("Choose one of the numbers."),
+            None => return a.ask_option(you, numbers(0).collect(), "Bid how much life?"),
+        },
+    };
+    let mut by = a.memo.get(k::by).and_then(Val::word).unwrap_or(you);
+    let mut at = a.memo.get(k::next).and_then(Val::word).unwrap_or(you);
+    loop {
+        let i = others.iter().position(|p| *p == at).unwrap_or(0);
+        let next = others[(i + 1) % others.len()];
+        if next == by {
+            break;
+        }
+        match a.said() {
+            None => {
+                a.memo.set(k::bid, high.into());
+                a.memo.set(k::by, by.into());
+                a.memo.set(k::next, at.into());
+                return a.ask_option(next, [k::pass].into_iter().chain(numbers(high + 1)).collect(), f!("{} has bid {high} life. Bid more, or pass?", a.g.p(by).name));
+            }
+            Some(k::pass) => {}
+            Some(x) if numbers(high + 1).any(|n| n == x) => {
+                high = x.s().parse().unwrap();
+                by = next;
+            }
+            Some(_) => bail!("Bid more, or pass."),
+        }
+        at = next;
+    }
+    a.res().unwrap().chosen_opponent = Some(by);
+    let lost = node! { type_: k::lose_life, amount: high, who: node! { ref_: k::chosen_opponent } };
+    Ok(Done::Expand([vec![lost], e[k::effects].to_nodes()].concat()))
 }
 
 /// CR 122.1.

@@ -170,7 +170,7 @@ impl Act<'_> {
         let zcc = o.zcc;
         self.ev.push(EvCounters { object: id, counter, delta: n, by: Some(you), ..d() });
         if let Some(r) = self.res() {
-            r.counters_put.push(CountersPut { id, zcc, counter });
+            r.counters_put.push(CountersPut { id, zcc, counter, n });
         }
     }
     /// CR 608.2h: discard it, and remember what it was.

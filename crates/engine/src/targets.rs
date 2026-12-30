@@ -68,10 +68,15 @@ fn player_who_ok(a: &Aim, who: &Node, player: Pid) -> bool {
         let stat = |p: Pid| match more[k::stat].a() {
             k::life => g.p(p).life,
             k::hand => zone_list(g, k::hand, p).len() as i32,
-            k::creatures => g.board().filter(|o| o.controller == p && o.phased_out.is_none() && chars(g, o).types.has(k::Creature)).count() as i32,
+            what @ (k::creatures | k::lands) => {
+                let kind = if what == k::lands { k::Land } else { k::Creature };
+                g.board().filter(|o| o.controller == p && o.phased_out.is_none() && chars(g, o).types.has(kind)).count() as i32
+            }
             _ => in_zone(g, k::graveyard, p).filter(|o| face_of(g, o).types.has(k::Creature)).count() as i32,
         };
-        let diff = stat(player) - stat(a.controller);
+        // Oath of Druids: than whoever the ability is about has.
+        let whose = if more[k::than].is(k::trigger_player) { a.trigger.and_then(|t| t.player).unwrap_or(a.controller) } else { a.controller };
+        let diff = stat(player) - stat(whose);
         if (if more[k::fewer].t() { -diff } else { diff }) < more[k::by].n_or(1).max(1) {
             return false;
         }
@@ -234,7 +239,8 @@ fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
         return false;
     }
     if o.zone != k::battlefield {
-        return true;
+        // Ground Seal: "Cards in graveyards can't be the targets of spells or abilities."
+        return o.zone != k::graveyard || !in_game(g, a!("continuous:away")) || !chars(g, o).keywords.iter().any(|x| x.tag == k::untargetable && untargetable_by(a, x));
     }
     let c = chars(g, o);
     let theirs = o.controller != a.controller;
@@ -471,6 +477,7 @@ pub fn target_prompts(a: &Aim, specs: &[Node]) -> Vec<TargetPrompt> {
                 controlled_by_target: controlled_by_target(f).or_else(|| owned_by_target(f)),
                 attached_to_target: (f[k::attachedToRef].node().tag == k::target).then(|| f[k::attachedToRef][k::index].n()),
                 goes_with: compared_to_target(f).map(|n| goes_with(a, specs, spec, n)),
+                divide: None,
                 candidates,
             }
         })
@@ -569,11 +576,14 @@ fn fill_targets(a: &Aim, specs: &[Node], out: &mut Vec<Vec<Target>>) -> bool {
         let f = s[k::filter].node();
         another(s) || [controlled_by_target(f), owned_by_target(f)].contains(&Some(i as i32)) || (f.has(k::attachedToRef) && f[k::attachedToRef][k::index].n() == i as i32)
     };
-    if !single || !specs[i + 1..].iter().any(hangs) {
+    if !specs[i + 1..].iter().any(hangs) {
         return false;
     }
-    for t in candidates.into_iter().filter(|t| *t != pick[0]) {
-        out.push(vec![t]);
+    // "Up to two target creatures you control … another target creature": fewer of them, if the other has to be one of these.
+    let need = targets_required(&Aim { prior: Some(out), ..*a }, spec, &candidates);
+    let alone = candidates.iter().filter(|t| if single { **t != pick[0] } else { need <= 1 }).map(|t| vec![*t]);
+    for l in alone.chain((need <= 0 && !pick.is_empty()).then(Vec::new)).collect::<Vec<_>>() {
+        out.push(l);
         if fill_targets(a, specs, out) {
             return true;
         }

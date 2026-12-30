@@ -90,7 +90,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   [/ with (mana value|power|toughness) (less than or equal to|less than|greater than or equal to|greater than|equal to) (the number of .+|(?:~|this creature)'s (?:power|toughness)|the amount of mana spent to cast (?:~|this creature)|that damage|\w+ plus the sacrificed (?:creature|artifact|permanent)'s mana value|your devotion to \w+(?: and \w+)?|(?:that|the|the other) result|the amount of life you (?:lost|gained) this turn)$/, (f, m, b) => {
     const key = m[1] === 'mana value' ? 'manaValue' : (m[1] as 'power' | 'toughness');
     // Grim Servant: "with mana value less than or equal to your devotion to black".
-    if (key !== 'manaValue' && !/^the number of | result$/.test(m[3]!)) return false;
+    // The Master, Mesmerist: "target creature an opponent controls with power less than or equal to ~'s power".
+    if (key !== 'manaValue' && !/^the number of | result$/.test(m[3]!) && !(m[2] === 'less than or equal to' && /^(?:~|this creature)'s power$/.test(m[3]!))) return false;
     if (/ plus the sacrificed /.test(m[3]!) && m[2] !== 'equal to') return false;
     // "… in your library" is the card's zone: peeled first.
     // Ensnaring Bridge: "with power greater than the number of cards in your hand" — a count, not the card's zone.

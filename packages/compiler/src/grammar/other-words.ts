@@ -28,6 +28,9 @@ import { RARER_LINES, RARER_REWORDED } from './rarer.js';
 import { FEWER_LINES, FEWER_REWORDED } from './fewer.js';
 import { PAYING_LINES, PAYING_REWORDED } from './paying.js';
 import { SCARCE_LINES, SCARCE_REWORDED } from './scarce.js';
+import { LESSER_LINES, LESSER_REWORDED } from './lesser.js';
+import { SPARSE_LINES, SPARSE_REWORDED } from './sparse.js';
+import { STRAY_LINES } from './stray.js';
 import { SELDOM_LINES, SELDOM_REWORDED } from './seldom.js';
 
 /**
@@ -99,6 +102,9 @@ export const OTHER_WORDS: OtherWords[] = [
   ...SCARCE_LINES,
   // Costs in other words (paying.ts).
   ...PAYING_LINES,
+  ...SPARSE_LINES,
+  ...LESSER_LINES,
+  ...STRAY_LINES,
   // What lasts for the turn (this-turn.ts).
   ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).
@@ -397,6 +403,8 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   ...FEWER_REWORDED,
   ...SCARCE_REWORDED,
   ...PAYING_REWORDED,
+  ...SPARSE_REWORDED,
+  ...LESSER_REWORDED,
   // Squirming Emergence.
   [/\b([Rr])eturn to the battlefield (target [^.]+? card) in your graveyard( with [^.]+)?\./, '$1eturn $2$3 from your graveyard to the battlefield.'],
   // Viashino Heretic.

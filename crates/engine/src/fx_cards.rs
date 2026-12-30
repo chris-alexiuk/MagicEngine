@@ -444,6 +444,7 @@ fn look_at_top(a: &mut Act, n: i32, scry: bool, reorder: bool, owner: Option<Pid
     }
     let (top, away) = (top.len() as i32, away.len() as i32);
     if scry {
+        a.g.turn_log.scried.note(you);
         a.ev.push(EvScried { player: you, top, bottom: away });
     } else {
         let first = !a.g.turn_log.surveilled.contains(&you);
@@ -606,6 +607,8 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Yes);
     }
     let moved_onto = std::cell::RefCell::new(Vec::<ObjectRef>::new());
+    // "Put the bottom card of your library into your graveyard. If it's a creature card, …": that card, wherever it went.
+    let named = to == k::graveyard && e[k::what][k::ref_].is(k::library_top);
     let onto = &moved_onto;
     // CR 608.2c.
     let mut plan: Vec<PlannedMove> = Vec::new();
@@ -716,7 +719,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             let counters = counters.clone();
             let then = move |g: &mut Game, _: Option<&Move>, ev: &mut Events| -> R {
                 let exiled = to == k::exile && g.get(id).is_some_and(|o| o.zone == k::exile);
-                if exiled {
+                if exiled || (named && g.get(id).is_some()) {
                     onto.borrow_mut().push(refer(g.o(id)));
                 }
                 // CR 406.3: nobody may look at it, unless the effect lets them.
@@ -753,7 +756,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
     move_together(a.g, plan, a.ev)?;
     let onto = moved_onto.into_inner();
     let whom = if to == k::battlefield { attacking_whom(a, e, &onto.iter().map(|r| r.id).collect::<Vec<_>>()) } else { Done::Yes };
-    if let Some(r) = a.res().filter(|_| matches!(to, k::battlefield | k::exile)) {
+    if let Some(r) = a.res().filter(|_| named || matches!(to, k::battlefield | k::exile)) {
         r.moved_onto = onto;
     }
     Ok(whom)

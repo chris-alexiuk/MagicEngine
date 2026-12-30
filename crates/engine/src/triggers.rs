@@ -49,6 +49,8 @@ impl<'a> Check<'a> {
         let is = |r: ObjectRef| r.id == o.id && (r.zcc == o.zcc || r.zcc == battlefield_zcc(g, o));
         match s[k::ref_].a() {
             k::self_ => o.id == self.source.id,
+            // Donna Noble: "~ or a creature it's paired with" (CR 702.95).
+            k::pair => o.id == self.source.id || paired_partner(g, self.source).is_some_and(|p| p.id == o.id),
             k::target => matches!(self.targets.get(s[k::index].n() as usize).and_then(|l| l.first()), Some(TargetRef::Object { id, zcc }) if is(ObjectRef::new(*id, *zcc))),
             // CR 603.10a.
             k::attached => {
@@ -562,15 +564,18 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 return one(TriggerInfo { amount: Some(hit.len() as i32), player: g.get(x.source).map(|s| s.controller), players: hit, ..d() });
             }
             if whom == k::you {
-                let mut by: Vec<(Pid, i32)> = Vec::new();
+                let mut by: Vec<(Pid, i32, Vec<ObjectRef>)> = Vec::new();
                 for y in l.iter().filter_map(|y| damage(y)) {
-                    let Some(p) = g.get(y.source).map(|s| s.controller) else { continue };
-                    match by.iter_mut().find(|b| b.0 == p) {
-                        Some(b) => b.1 += y.amount,
-                        None => by.push((p, y.amount)),
-                    }
+                    let Some(s) = g.get(y.source) else { continue };
+                    let at = by.iter().position(|b| b.0 == s.controller).unwrap_or_else(|| {
+                        by.push((s.controller, 0, vec![]));
+                        by.len() - 1
+                    });
+                    by[at].1 += y.amount;
+                    // (Tamiyo: "tap those creatures".)
+                    refer(s).into_iter().for_each(|r| by[at].2.note(r));
                 }
-                return by.into_iter().map(|(p, n)| TriggerInfo { amount: Some(n), ..of_player(p) }).collect();
+                return by.into_iter().map(|(p, n, those)| TriggerInfo { amount: Some(n), created: those, ..of_player(p) }).collect();
             }
             // "You may sacrifice one of them."
             let by = uniq(l.iter().filter_map(|y| damage(y)).map(|y| y.source)).into_iter().filter_map(|id| g.get(id).and_then(refer)).collect();
@@ -862,7 +867,8 @@ fn deals(c: &Check, t: &Node, x: &EvDamage) -> Vec<TriggerInfo> {
             let hit = if to == k::creature { creature(hurt_object(x)) } else { hurt_object(x).and_then(|id| g.get(id)) };
             let much = |n: i32| (!t[k::atLeast].is_num() || n >= t[k::atLeast].n()) && (!t[k::atMost].is_num() || n <= t[k::atMost].n());
             if let Some(hit) = hit.filter(|h| much(x.amount) && t[k::hitFilter].opt().is_none_or(|f| matches_filter(g, h, f, &c.fx(), None))) {
-                let (who, of) = if t[k::tellsSource].t() { (src.controller, src) } else { (hit.controller, hit) };
+                let (who, of) = (if t[k::tellsSource].t() && !t[k::tellsSource].is(k::hit_player) { src } else { hit }, if t[k::tellsSource].t() { src } else { hit });
+                let who = who.controller;
                 out.push(TriggerInfo { amount: Some(x.amount), player: Some(who), ..about(of) });
             }
         }
@@ -924,7 +930,11 @@ fn you_attack(c: &Check, t: &Node, x: &EvAttacksDeclared) -> Vec<TriggerInfo> {
     if l.is_empty() {
         return vec![];
     }
-    // CR 508.3e.
+    // CR 508.3e. ("A player or planeswalker": once for each that is attacked.)
+    if t[k::perPlayer].is(k::planeswalkers) {
+        let such = uniq(l.iter().map(|a| a.target)).into_iter().filter(|t| !matches!(t, AttackTarget::Battle { .. }));
+        return such.map(|t| TriggerInfo { created: l.iter().filter(|a| a.target == t).filter_map(|a| g.get(a.attacker).and_then(refer)).collect(), player: attacked(g, t), ..d() }).collect();
+    }
     if t[k::perPlayer].t() {
         let at = |a: &&AttackDecl| if matches!(a.target, AttackTarget::Player { .. }) || t[k::atOpponents].is(k::opponents_side) { attacked(g, a.target) } else { None };
         let these = |p: Pid| l.iter().filter(|a| at(a) == Some(p)).map(|a| a.attacker).collect::<Vec<_>>();
@@ -2024,7 +2034,7 @@ fn available(aim: &Aim, s: &Node, c: &[Target]) -> i32 {
     c.iter().map(|t| c.iter().filter(|u| owner(u) == owner(t)).count()).max().unwrap_or(0) as i32
 }
 /// CR 603.3c–d.
-fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option<(Option<Vec<i32>>, Vec<Vec<Target>>)>) -> R {
+fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option<AnsTriggerTargets>) -> R {
     let ability = t.ability.clone();
     let trigger = ability[k::trigger].node();
     if let Some(targets) = &t.bound_targets {
@@ -2052,8 +2062,8 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
     let cx = Cx { trigger: Some(&t.info), x, ..Cx::new(g, t.controller, source) };
     let specs = ability[k::targets].to_nodes();
     let modes = ability[k::modes].opt();
-    let (chosen, picked) = match answer {
-        Some(a) => a,
+    let (chosen, picked, divide) = match answer {
+        Some(a) => (said(&a.modes), a.targets, said(&a.divide)),
         None => {
             // CR 700.2b.
             let used = used_modes(g, Some(t.source), &ability);
@@ -2087,14 +2097,24 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
                 if let Some((i, total)) = cap {
                     if let Some(p) = prompts.get_mut(i as usize) {
                         p.count = p.count.min(total);
+                        p.divide = Some(total);
                     }
                 }
+                let of_mode = |o: &Node| {
+                    let mut l = target_prompts(&aim, &o[k::targets].to_nodes());
+                    let split = divided_cap(&o[k::effects].to_nodes(), 0, &|v| amount_of(&cx, v)).and_then(|(i, total)| Some((l.get_mut(i as usize)?, total)));
+                    if let Some((p, total)) = split {
+                        p.count = p.count.min(total);
+                        p.divide = Some(total);
+                    }
+                    l
+                };
                 let modes = modes.map(|m| AskModes {
                     min: m[k::min].n(),
                     max: m[k::max].n(),
                     repeat: m[k::repeat].t(),
                     used,
-                    options: options.iter().map(|o| AskModesOption { text: o[k::text].a(), prompts: target_prompts(&aim, &o[k::targets].to_nodes()) }).collect(),
+                    options: options.iter().map(|o| AskModesOption { text: o[k::text].a(), prompts: of_mode(o) }).collect(),
                 });
                 // CR 601.2c: "… of that player's choice".
                 let by = specs.iter().find_map(|s| s[k::chosenBy].opt()).and_then(|r| ref_players(&cx, r).first().copied());
@@ -2102,12 +2122,12 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
                 g.pending = Some(ask.into());
                 return Ok(());
             }
-            (None, candidates)
+            (None, candidates, None)
         }
     };
     let program = flatten(std::slice::from_ref(&ability), chosen.as_deref(), None, false)?;
     let targets = choose_targets(&aim, &program.specs, Some(&picked))?;
-    let division = division_for(&program.effects, &targets, 0, None, &|v| amount_of(&Cx { targets: &targets, ..cx }, v))?;
+    let division = division_for(&program.effects, &targets, 0, divide.as_ref(), &|v| amount_of(&Cx { targets: &targets, ..cx }, v))?;
     let x = enters_x(g, &ability, source, &t.info);
     record_modes(g, t.source, &ability, chosen.as_deref())?;
     push_ability(g, &t, program, targets, x, division, ability[k::condition].opt().cloned(), ev);
@@ -2138,7 +2158,7 @@ pub fn answer_trigger_targets(g: &mut Game, player: Pid, a: &AnsTriggerTargets, 
         }
     }
     g.pending = None;
-    put_on_stack(g, t, ev, Some((said(&a.modes), a.targets.clone())))
+    put_on_stack(g, t, ev, Some(a.clone()))
 }
 /// The newest object on the stack has targets (CR 115.1), which can be a crime (CR 700.13).
 pub fn announce_targets(g: &mut Game, ev: &mut Events) {
