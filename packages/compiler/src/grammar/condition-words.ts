@@ -368,6 +368,12 @@ const ASKED: Reader[] = [
   }],
   // Kitsune Mystic: "this creature is enchanted by two or more Auras".
   [/^~ is enchanted by (\w+) or more Auras$/, (m) => (num(m[1]!) ? node('count', { who: 'all', filter: { subtypes: ['Aura'], attachedTo: 'self' }, min: num(m[1]!) }) : null)],
+  // Dawn Evangel, Bride's Gown (attaching.ts).
+  [
+    /^an (Aura|Equipment) you controlled was attached to it$/,
+    (m) => amount({ kind: 'count_of', of: { ref: 'attachments_of', of: { ref: 'trigger_object' }, filter: { subtypes: [m[1]!], controller: 'you' } } } as never, 'ge', 1),
+  ],
+  [/^an Equipment named (.+) is attached to a creature you control$/, (m) => node('count', { who: 'all', filter: { subtypes: ['Equipment'], name: m[1]!, host: { types: ['Creature'], controller: 'you' } }, min: 1 })],
   // Nezumi Graverobber: "Exile target card from an opponent's graveyard. If no cards are in that graveyard, …".
   [/^no cards are in that graveyard$/, (_m, b) => (b.targets.length === 1 && b.targets[0]!.filter?.zone === 'graveyard' ? asPlayer({ ref: 'owner_of', of: { ref: 'target', index: 0 } }, node('graveyard', { op: 'eq', n: 0 })) : null)],
   // CR 404.2: a graveyard is in order.

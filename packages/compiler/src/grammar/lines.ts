@@ -528,6 +528,9 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
     if (item === '{T}') cost.tap = true;
     else if (item === '{Q}') cost.untap = true;
     else if (MANA_RUN.test(item)) mana += item;
+    // "Sacrifice Blazing Torch", "Unattach Heartseeker", in an ability it gives (quoted.ts).
+    else if (/^(?:sacrifice|unattach|exile|tap) §$/i.test(item))
+      (cost.other ??= []).push({ type: { s: 'sacrifice_self', u: 'unattach_self', e: 'exile_self_battlefield', t: 'tap_self' }[item[0]!.toLowerCase()]!, granter: true });
     else if (/^[Ss]acrifice ~$/.test(item)) (cost.other ??= []).push({ type: 'sacrifice_self' });
     // Sunforger: "{R}{W}, Unattach this Equipment" (CR 701.3d).
     else if (/^[Uu]nattach ~$/.test(item) && /\bEquipment\b/.test(b?.env.typeLine ?? '')) (cost.other ??= []).push({ type: 'unattach_self' });
@@ -566,8 +569,8 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
       (cost.other ??= []).push({ type: 'remove_counters_self', counter: /^[Rr]emove X (\S+)/.exec(item)![1]!.replace(/−/g, '-'), amount: 'X', xAnnounced: true });
     }
     // Molten Hydra: "Remove all +1/+1 counters from this creature" — however many (CR 118.3).
-    else if (/^[Rr]emove all (\S+) counters from ~$/.test(item)) {
-      (cost.other ??= []).push({ type: 'remove_counters_self', counter: /^[Rr]emove all (\S+)/.exec(item)![1]!.replace(/−/g, '-'), amount: 'all' });
+    else if (/^[Rr]emove all (\S+) counters from [~§]$/.test(item)) {
+      (cost.other ??= []).push({ type: 'remove_counters_self', counter: /^[Rr]emove all (\S+)/.exec(item)![1]!.replace(/−/g, '-'), amount: 'all', ...(item.endsWith('§') ? { granter: true } : {}) });
     }
     // Storage lands: "Remove any number of storage counters from ~" (the number is X for the ability).
     else if (/^[Rr]emove any number of (\S+) counters from ~$/.test(item)) {
@@ -1814,16 +1817,14 @@ function triggerPhrase(word: string, text: string, b: Binder): ParsedTrigger | n
     if (one && two) return { trigger: { type: 'either', of: [one.trigger, two.trigger] }, it: { ref: 'trigger_object' }, player: null };
   }
   // Acquisition Octopus, Thassa's Emissary: "Whenever this creature or equipped creature deals combat damage to a player"
-  // — either object's event; "it" could be either (Ogre-Head Helm's "sacrifice it" is the Equipment), so it isn't read.
+  // — either object's event; "it" is the one it happened to (Ogre-Head Helm's ruling: the equipped creature is sacrificed, not the Helm).
   const selfOrAttached = /^~ or (equipped|enchanted) creature (deals combat damage to a player|attacks|becomes blocked)$/.exec(t);
   if (selfOrAttached) {
     const one = parseTrigger(word, `~ ${selfOrAttached[2]}`, b);
     const two = one ? parseTrigger(word, `${selfOrAttached[1]} creature ${selfOrAttached[2]}`, b) : null;
     if (!one || !two) return null;
-    // Simian Sling: "Whenever this creature or equipped creature becomes blocked, it deals 1 damage to defending player." —
-    // the creature that became blocked.
-    if (selfOrAttached[2] === 'becomes blocked') b.itOnField = true;
-    return { trigger: { type: 'either', of: [one.trigger, two.trigger] }, it: selfOrAttached[2] === 'becomes blocked' ? { ref: 'trigger_object' } : null, player: one.player ?? two.player };
+    b.itOnField = true;
+    return { trigger: { type: 'either', of: [one.trigger, two.trigger] }, it: { ref: 'trigger_object' }, player: one.player ?? two.player };
   }
   // "When ~ enters or attacks", "Whenever ~ attacks or blocks", "When ~ enters or dies",
   // "When ~ enters and whenever it attacks": one ability with two trigger events (CR 603.2).
@@ -2698,6 +2699,8 @@ export const triggeredRule: GrammarRule = {
         effectText = effectText.replace(/^\w/, (c) => c.toUpperCase());
         // Genesis Hydra: "When you cast this spell, reveal the top X cards …" — the X it was cast with (CR 107.3b).
         if (trig.trigger.type === 'cast' && (trig.trigger as { self?: boolean }).self && /\{X\}/.test(env.manaCost ?? '')) b.xAllowed = true;
+        // Thieving Skydiver: "gain control of target artifact with mana value X or less" — the X it was cast, or kicked, with (CR 107.3m).
+        if (trig.trigger.type === 'enters' && (trig.trigger as { subject?: Ref }).subject?.ref === 'self' && (/\{X\}/.test(env.manaCost ?? '') || /\bkicked\b/.test(body))) b.xAllowed = true;
         // Karmic Justice: "target permanent that opponent controls" — "that player".
         const host = (trig.trigger as { subject?: { filter?: ObjectFilter } }).subject?.filter?.damagedBy === 'attached' && / by enchanted creature this turn /.test(body);
         // Vampiric Embrace: "that creature" is the enchanted one, the other being dead.
@@ -3538,7 +3541,7 @@ function parseContinuous(body: string, b: Binder): ContinuousEffectNode | null {
     return inner && expr ? (bindX([inner], expr)[0] as ContinuousEffectNode) : null;
   }
   // Layer 2 (CR 613.1b): "You control enchanted creature." (Control Magic).
-  const control = /^You control (enchanted (?:creature|permanent|artifact|land|planeswalker|enchantment))$/.exec(body);
+  const control = /^You control (enchanted (?:creature|permanent|artifact|land|planeswalker|enchantment|Equipment))$/.exec(body);
   if (control) return { type: 'continuous', affected: { ref: 'attached' }, control: 'you' };
   // Layer 7a (CR 604.3): "~'s power and toughness are each equal to the number of creatures you control."
   const cda = /^~'s (power and toughness are each|power is|toughness is) equal to (.+?)(?: and its toughness is equal to (.+))?$/.exec(body);
@@ -5973,6 +5976,8 @@ export const triggerExtraRule: GrammarRule = {
     if (of) {
       if (of[1] === 'equipped creature') return make({ sourceAttached: true, permanent: true });
       if (of[1] === 'a permanent you control') return make({ source: { controller: 'you' }, permanent: true });
+      // Cloud, Midgar Mercenary.
+      if (of[1] === '~ or an Equipment attached to it') return make({ source: { anyOf: [{ isSource: true }, { subtypes: ['Equipment'], attachedTo: 'self' }] } as ObjectFilter, permanent: true });
       // Echoes of Eternity: "a colorless spell you control or another colorless permanent you control" — cast triggers too.
       if (of[1] === 'a colorless spell you control or another colorless permanent you control') {
         return make({ source: { controller: 'you', colorless: true, anyOf: [{ zone: 'stack' }, { zone: 'battlefield', other: true }] } });

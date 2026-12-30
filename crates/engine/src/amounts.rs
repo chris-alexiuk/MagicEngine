@@ -149,6 +149,30 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         k::chosen_object => still(cx, res.and_then(|r| r.chosen_object)),
         k::affected => cx.affected.into_iter().collect(),
         k::attached => at_all(g, attached_ref(cx)),
+        k::granter => at_all(g, granter_of(r)),
+        // "Each Aura you controlled that was attached to it": as they were, and wherever they are now if that is the next place they went.
+        k::attachments_of => {
+            let f = bind_filter(cx, r[k::filter].node());
+            let mut out: Vec<&GameObject> = Vec::new();
+            for x in ref_refs(cx, r[k::of].node()) {
+                // (What a trigger is about may be named as the object it became.)
+                let there: Vec<ObjectRef> = match g.at(x).filter(|o| o.zone == k::battlefield) {
+                    Some(o) => attached_here(g, o).map(|a| ObjectRef::new(a.id, a.zcc)).collect(),
+                    None => g.lk_at(x.id, x.zcc).or_else(|| g.lk_at(x.id, x.zcc - 1)).map_or(vec![], |l| l.attached.to_vec()),
+                };
+                for a in there {
+                    let was = as_it_last_was(g, a).filter(|o| matches_filter(g, o, &f, &cx.fx(), None));
+                    let now = g.get(a.id).filter(|o| o.zcc == a.zcc || (o.zcc == a.zcc + 1 && o.zone != k::battlefield));
+                    out.extend(was.and(now));
+                }
+            }
+            out
+        }
+        // "The creature it's attached to", or was as it left (CR 608.2h).
+        k::host_of => {
+            let host = |x: ObjectRef| g.at(x).filter(|o| o.zone == k::battlefield).or_else(|| as_it_last_was(g, x)).and_then(|o| o.attached_to);
+            at_all(g, ref_refs(cx, r[k::of].node()).into_iter().filter_map(host))
+        }
         k::all => {
             let f = r[k::filter].node();
             let mut ids: Vec<Oid> = Vec::new();
@@ -247,6 +271,7 @@ pub fn ref_refs(cx: &Cx, r: &Node) -> Vec<ObjectRef> {
         k::self_ if cx.source.is_some() => cx.source.map(|s| ObjectRef::new(s.id, cx.source_zcc.unwrap_or(s.zcc))).into_iter().collect(),
         k::chosen_object => cx.resolution.and_then(|r| r.chosen_object).into_iter().collect(),
         k::attached => attached_ref(cx).into_iter().collect(),
+        k::granter => granter_of(r).into_iter().collect(),
         _ => ref_objects(cx, r).iter().map(|o| ObjectRef::new(o.id, o.zcc)).collect(),
     }
 }
@@ -778,7 +803,9 @@ fn count(cx: &Cx, e: &Node) -> i32 {
                 let name = as_it_last_was(g, ObjectRef::new(d.source, d.zcc.unwrap_or(-1))).or(source).map(|s| chars(g, s).name);
                 d.source != o.id && name == Some(chars(g, o).name)
             };
-            dealt_to(g, o).iter().filter(|d| !e[k::byOthersNamed].t() || named(d)).map(|d| d.amount).sum()
+            let whose = e[k::sourcesOf].opt().map(|r| ref_players(cx, r));
+            let theirs = |d: &Dealt| whose.as_ref().is_none_or(|l| d.was.is_some_and(|w| l.contains(&w.controller)));
+            dealt_to(g, o).iter().filter(|d| (!e[k::byOthersNamed].t() || named(d)) && theirs(d)).map(|d| d.amount).sum()
         }
         // CR 709.5.
         k::unlocked_doors => g.board().filter(|o| o.controller == you).flat_map(|o| o.unlocked.into_iter().flatten()).filter(|u| *u).count() as i32,
@@ -1035,6 +1062,8 @@ fn counters_on(cx: &Cx, e: &Node) -> i32 {
         Some(o) => Some(&o.counters),
         // CR 603.10a.
         None if of.tag == k::trigger_object && lki.is_some() => lki.map(|l| &l.counters),
+        // Gutter Grime's Oozes: once it's gone there is nothing to count (an ability on the stack still knows, CR 608.2h).
+        None if of.tag == k::granter && cx.resolution.is_none() => None,
         // CR 704.5d: a token that is gone.
         None => ref_refs(cx, of).first().and_then(|r| g.lk(r.id).filter(|l| l.zcc == r.zcc || (lki.is_some() && l.zcc == r.zcc - 1))).map(|l| &l.counters),
     };
@@ -1216,6 +1245,10 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     if f.has(k::couldEnchant) {
         let o = first(&f[k::couldEnchant]).map_or(d(), |o| o.id);
         f = f.without(&[k::couldEnchant]).with(k::attachableTo, o);
+    }
+    if f.has(k::hostFor) {
+        let o = first(&f[k::hostFor]).map_or(d(), |o| o.id);
+        f = f.with(k::hostFor, o);
     }
     if f.has(k::sharesCreatureTypeWith) {
         let o = ref_as_last(cx, f[k::sharesCreatureTypeWith].node());

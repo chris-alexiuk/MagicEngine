@@ -370,7 +370,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             if !c.subject(subject, what, d()) || !c.subject(&t[k::to], to, d()) {
                 return none();
             }
-            one(TriggerInfo { player: Some(what.controller), ..about(if what.id == c.source.id { to } else { what }) })
+            one(TriggerInfo { player: Some(what.controller), targeted: Some(ObjectRef::new(to.id, to.zcc)), ..about(if what.id == c.source.id { to } else { what }) })
         }
         // CR 701.26a.
         (k::becomes_tapped, GameEvent::Tapped(x)) if x.tapped != t[k::untapped].t() => {
@@ -1444,7 +1444,7 @@ fn trigger_extras<'a>(g: &'a Game, left: &[(&'a GameObject, &'a EvMoved)]) -> Ve
     }
     let mut out: Vec<Extra> = statics_of(g, k::trigger_extra)
         .iter()
-        .filter(|(s, _)| s.zone == k::battlefield)
+        .filter(|(s, a)| s.zone == k::battlefield && static_condition_holds(g, a[k::effect].node(), s))
         .map(|(s, a)| Extra { node: a[k::effect].node(), source: s, controller: s.controller })
         .collect();
     for (o, m) in left {
@@ -1937,8 +1937,10 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
         return Ok(());
     }
     let source = ability_source(g, t.source.id);
-    let aim = Aim { trigger: Some(&t.info), ..Aim::new(g, t.controller, source).ability() };
-    let cx = Cx { trigger: Some(&t.info), ..Cx::new(g, t.controller, source) };
+    // CR 107.3m: "target artifact with mana value X or less".
+    let x = enters_x(g, &ability, source, &t.info);
+    let aim = Aim { trigger: Some(&t.info), x: Some(x), ..Aim::new(g, t.controller, source).ability() };
+    let cx = Cx { trigger: Some(&t.info), x, ..Cx::new(g, t.controller, source) };
     let specs = ability[k::targets].to_nodes();
     let modes = ability[k::modes].opt();
     let (chosen, picked) = match answer {

@@ -1143,12 +1143,13 @@ export class ParserRegistry {
           const read = made.map((one): ParseResult => {
             if (typeof one !== 'string' && !('line' in one)) return { abilities: [one], keywords: [], unparsed: [], manualKeywords: [] };
             const r = this.parse(putQuotesBack(typeof one === 'string' ? one : one.line, quotes), ctx);
-            if (typeof one !== 'string') r.abilities.forEach(one.add);
+            if (typeof one !== 'string') [...r.abilities, ...r.keywords.flatMap((k) => k.abilities ?? [])].forEach(one.add);
             return r;
           });
           if (read.some((r) => r.unparsed.length || r.manualKeywords.length || !(r.abilities.length || r.keywords.length))) continue;
           // A static ability an instant or sorcery can't have is no reading of it.
-          for (const a of read.flatMap((r) => r.abilities)) result.abilities.push({ ...a, text: line });
+          // (One that says itself which part of the line it is keeps that: a Licid's two.)
+          for (const a of read.flatMap((r) => r.abilities)) result.abilities.push({ ...a, text: made.includes(a) && a.text ? a.text : line });
           result.keywords.push(...read.flatMap((r) => r.keywords));
           // What was kept of it as an ability to do by hand goes.
           // … as does what could be read of how it enters as a copy.
@@ -1462,7 +1463,7 @@ export function stripAbilityWord(line: string): string {
 }
 
 const SELF_NOUNS =
-  'creature|land|artifact|enchantment|planeswalker|battle|spell|card|permanent|aura|equipment|vehicle|token|saga|class|case|room|siege|spacecraft|planet';
+  'creature|land|artifact|enchantment|planeswalker|battle|spell|card|permanent|aura|equipment|vehicle|token|saga|class|case|room|siege|spacecraft|planet|fortification';
 
 const TITLES = new Set(['The', 'Lord', 'Lady', 'Captain', 'King', 'Queen', 'General', 'Sir', 'Saint', 'Mother', 'Father', 'Doctor', 'Professor', 'Agent', 'Ambassador', 'Prince', 'Princess', 'Grand', 'High', 'Old', 'Young', 'Great', 'Elder', 'Master', 'Commander', 'Baron', 'Count', 'Duke', 'Sister', 'Brother', 'Uncle', 'Aunt', 'Mister', 'Miss', 'Admiral', 'Chief', 'Emperor', 'Empress']);
 function firstName(name: string): string | undefined {
@@ -1506,6 +1507,8 @@ export function normaliseSelf(line: string, ctx: ParseContext): string {
   // (A pair: "Whenever Aang and La attack, …")
   // "this creature", "this Aura", "this Equipment" (the subtype words are capitalised).
   out = out.replace(new RegExp(`\\b[Tt]his (?:${SELF_NOUNS})\\b`, 'gi'), '~');
+  // CR 301.6: a Fortification is attached to a land as an Equipment is to a creature; "enchanted land" is said of what something is attached to.
+  if (/\bFortification\b/.test(ctx.typeLine)) out = out.replace(/\b([Ff])ortified land\b/g, (_m, f: string) => `${f === 'F' ? 'E' : 'e'}nchanted land`);
   // Falcon and Redwing: a pair's name takes plural verbs ("Whenever ~ deal combat damage", "~ attack") — the same as "deals".
   if (/ (?:and|&) /.test(ctx.faceName)) out = out.replace(/(^|[ ,(])~ (deal|attack|enter|die|block|leave|get|gain|have|become)(?=[ ,])/g, (_m, pre: string, verb: string) => `${pre}~ ${verb === 'have' ? 'has' : `${verb}s`}`).replace(/(~ (?:enters|attacks|blocks)) or (attack|block|die)\b/g, '$1 or $2s');
   // Blood for the Blood God!: "… Exile Blood for the Blood God!" — the name's "!" ended the sentence.

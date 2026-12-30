@@ -50,6 +50,18 @@ const READINGS: Reading[] = [
   // The commander-spell cycle with flashback, Majestic Genesis, Cloudkill; Tangleweave Armor (wherever they are).
   [/^the greatest mana value of a commander you own on the battlefield or in the command zone$/, () => commanders(['battlefield', 'command'])],
   [/^the greatest mana value among your commanders$/, () => commanders(HIDDEN)],
+  // Tetsuo, Imperial Champion; Curse of Surveillance.
+  [
+    /^the greatest (power|toughness|mana value) among (Equipment|Auras) attached to (it|~)$/,
+    (m, b) => (m[3] === '~' || !b.it || b.it.ref === 'self' ? greatest(statOf(m[1]!), { subtypes: [m[2] === 'Auras' ? 'Aura' : 'Equipment'], attachedTo: 'self' } as ObjectFilter) : null),
+  ],
+  [
+    /^the number of (Curses|Auras) attached to (you|enchanted player|that player)$/,
+    (m, b) => {
+      const who = m[2] === 'you' ? ({ ref: 'you' } as Ref) : m[2] === 'enchanted player' ? ({ ref: 'enchanted_player' } as Ref) : (b.player ?? null);
+      return who && ({ kind: 'count', filter: { subtypes: [m[1] === 'Curses' ? 'Curse' : 'Aura'], attachedToPlayerRef: who } } as AmountExpr);
+    },
+  ],
   // Freelance Muscle: "the greatest power and/or toughness among other creatures you control".
   [
     /^the greatest power and\/or toughness among (.+)$/,

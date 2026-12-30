@@ -35,6 +35,7 @@ pub const COST_TYPES: &[&str] = &[
     "process",
     "exile_top",
     "gain_life_others",
+    "tap_self",
 ];
 /// "You may have an opponent gain 3 life", "you may have each other player gain 5 life": who does.
 pub fn others_gaining(g: &Game, player: Pid, c: &Node) -> Vec<Pid> {
@@ -537,7 +538,6 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
     let mut next = 0;
     let mut at_random = 0;
     let ps = g.p(player);
-    let name = || name_of(g, o);
     let here = o.zone == k::battlefield && o.controller == player;
     let library = || zone_list(g, k::library, player).len() as i32;
     for c in cost[k::other].nodes() {
@@ -556,7 +556,16 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
             }
             continue;
         }
+        // "Sacrifice Blazing Torch", "Unattach Heartseeker": what gave it the ability (CR 701.21a: only its controller sacrifices it).
+        let other = granter_of(c).map(|r| g.at(r));
+        let (o, here) = match other {
+            Some(Some(x)) => (x, x.zone == k::battlefield && (c.tag != k::sacrifice_self || x.controller == player)),
+            Some(None) => (o, false),
+            None => (o, here),
+        };
+        let name = || name_of(g, o);
         match c.tag {
+            k::tap_self if !here || o.tapped => bail!("{} isn’t untapped.", name()),
             k::sacrifice_self if !here || has_rule(g, o, k::cant_be_sacrificed) => bail!("You can’t sacrifice {}.", name()),
             // CR 701.43a.
             k::unattach_self if !here || o.attached_to.is_none() => bail!("{} isn’t attached to anything.", name()),
@@ -768,7 +777,7 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
         // CR 702.184a.
         tapped: stats([k::station, k::tap_creatures].iter().flat_map(|t| of(*t, None)).collect()),
         attack_target: of(k::return_unblocked, None).first().and_then(|o| Some(g.combat.as_ref()?.attackers.get(o.id)?.target)),
-        counters_removed: all.map(|c| source.counters.n(c[k::counter].a())),
+        counters_removed: all.map(|c| granter_of(c).and_then(|r| g.at(r)).unwrap_or(source).counters.n(c[k::counter].a())),
         // CR 400.7: the object each becomes.
         exiled_cards: of(k::exile_cards, None).iter().map(|o| ObjectRef::new(o.id, o.zcc + 1)).collect(),
         ..d()
@@ -809,7 +818,9 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
         };
         let n = cost_n(c).max(0);
         let kind = c[k::counter].a();
+        let id = granter_of(c).map_or(id, |r| r.id);
         match c.tag {
+            k::tap_self => set_tapped(g, id, true, ev),
             k::sacrifice => chosen.into_iter().try_for_each(|x| sacrifice(g, x, ev))?,
             // CR 701.9a.
             k::discard => chosen.into_iter().try_for_each(|x| discard_card(g, x, ev))?,

@@ -55,6 +55,17 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   }],
   // Obelisk of Undoing: "target permanent you both own and control".
   [/ you both own and control$/, (f) => !f.controller && !f.owner && ((f.controller = 'you'), (f.owner = 'you'), true)],
+  // Daybreak Coronet: "Enchant creature with another Aura attached to it".
+  [/ with another (Aura|Equipment) attached to (?:it|them)$/, (f, m) => !f.withAttached && ((f.withAttached = { subtypes: [m[1]!], other: true }), true)],
+  // Dire Blunderbuss, in the ability it gives: "an artifact other than Dire Blunderbuss".
+  [/ other than §$/, (f) => !f.otherThan && ((f.otherThan = { ref: 'granter' }), true)],
+  // Bilbo's kind: "a permanent other than that creature or this Equipment".
+  [/ other than that creature or ~$/, (f, _m, b) => /\bEquipment\b/.test(b.env.typeLine ?? '') && !f.otherThan && ((f.otherThan = { ref: 'together', of: [{ ref: 'attached' }, { ref: 'self' }] }), true)],
+  // Konda's Banner.
+  [/ that share a (color|creature type) with equipped creature$/, (f, m) => {
+    if (m[1] === 'color') return !f.sharesColorWithSource && ((f.sharesColorWithSource = 'attached'), true);
+    return !f.sharesCreatureTypeWith && ((f.sharesCreatureTypeWith = { ref: 'attached' }), true);
+  }],
   // Kassandra, Eagle Bearer: "a creature you control with a legendary Equipment attached to it".
   [/ with (?:an?|one or more) ([a-z]+ (?:Equipment|Aura)) attached to (?:it|them)$/, (f, m, b) => {
     const pf = !f.withAttached ? parseFilter(m[1]!, b.clone()) : null;
@@ -94,7 +105,7 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // Combat with the source: "target creature blocking or blocked by this creature", "target creature blocking it",
   // "target creature it's blocking" (Knight of Dusk, Urborg Panther, Goblin Snowman).
   [/ blocking or (?:being )?blocked by (~|this creature|it)$/, (f, m, b) => !f.combatWithSource && (m[1] !== 'it' || !b.it || b.it.ref === 'self') && ((f.combatWithSource = 'either'), true)],
-  [/ blocking (~|this creature|it)$/, (f, m, b) => !f.combatWithSource && (m[1] !== 'it' || !b.it || b.it.ref === 'self') && ((f.combatWithSource = 'blocking'), true)],
+  [/(?: that's)? blocking (~|this creature|it)$/, (f, m, b) => !f.combatWithSource && (m[1] !== 'it' || !b.it || b.it.ref === 'self') && ((f.combatWithSource = 'blocking'), true)],
   // Trailblazer's Torch: "Whenever equipped creature becomes blocked, it deals 2 damage to each creature blocking it." —
   // the equipped creature.
   [/ blocking (?:it|equipped creature|enchanted creature)$/, (f, m, b) => !f.combatWithSource && (m[0] !== ' blocking it' || b.it?.ref === 'attached') && ((f.combatWithSource = 'blocking'), (f.combatWithAttached = true), true)],
@@ -977,6 +988,8 @@ export function parseObjectRef(text: string, b: Binder, mode: RefMode = 'effect'
     // Pernicious Deed: "each artifact, creature, and enchantment with mana value X or less" — each one of any of those types.
     const t = text.trim().replace(/^each ((?:(?:artifact|creature|enchantment|land|planeswalker|battle), )+)and (artifact|creature|enchantment|land|planeswalker|battle)\b/, 'each $1or $2');
     if (t === '~') return set(b, { ref: { ref: 'self' }, plural: false, targeted: false });
+    // The object that gave it the ability this is part of (quoted.ts).
+    if (t === '§') return set(b, { ref: { ref: 'granter' }, plural: false, targeted: false });
     // A "this turn" ability's reference to what its creator targeted (see the sentence loop in effects.ts).
     const outer = /^TARGETREF(\d+)$/.exec(t);
     if (outer) return set(b, { ref: { ref: 'target', index: Number(outer[1]) }, plural: false, targeted: false });
@@ -1069,7 +1082,7 @@ export function parseObjectRef(text: string, b: Binder, mode: RefMode = 'effect'
       const anyNumber = /^any number of (other )?target (.+)$/i.exec(t);
       if (anyNumber) {
         const pf = parseFilter(anyNumber[2]!, b);
-        if (!pf || !pf.plural) return null;
+        if (!pf || !(pf.plural || pf.invariant)) return null;
         if (anyNumber[1]) pf.filter.other = true;
         const spec: TargetSpec = { what: 'object', filter: pf.filter, text: t.replace(/^\w/, (c) => c.toLowerCase()), count: 100, upTo: true };
         return set(b, { ref: b.addTarget(spec), plural: true, targeted: true });

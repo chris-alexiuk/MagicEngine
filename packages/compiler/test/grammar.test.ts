@@ -492,14 +492,14 @@ describe('quoted abilities (CR 113.1a)', () => {
     });
   });
 
-  it('granted static abilities are read, those about more than the object itself as its holders’; the card’s own name inside the quotes stays unread', () => {
+  it('granted static abilities are read, those about more than the object itself as its holders’; the card’s own name inside the quotes is what gives it', () => {
     expect(one('Creatures you control have "This creature can\'t block."', 'Enchantment')).toMatchObject({
       effect: { keywords: [{ id: 'ability', abilities: [{ kind: 'static', effect: { rules: ['cant_block'] } }] }] },
     });
     const holders = { ref: 'all', filter: { controller: 'you', types: ['Creature'] } };
     expect(one('Creatures you control have "Other creatures you control get +1/+1."', 'Enchantment')).toMatchObject({ holders, effect: { affected: { ref: 'all', filter: { other: true } }, power: 1 } });
     expect(one('Creatures you control have "This creature gets +1/+1 as long as you control a Swamp."', 'Enchantment')).toMatchObject({ holders, effect: { affected: { ref: 'self' }, condition: { type: 'count' } } });
-    expect(parse('Creatures you control have "{T}: Sacrifice Bomb Totem."', 'Enchantment', 'Bomb Totem').unparsed).toHaveLength(1);
+    expect(one('Creatures you control have "{T}: Sacrifice Bomb Totem."', 'Enchantment', 'Bomb Totem')).toMatchObject({ effect: { keywords: [{ id: 'ability', abilities: [{ kind: 'activated' }] }] } });
   });
 
   it('tokens: "with "…"", "named …", and "It has …" afterwards', () => {

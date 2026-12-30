@@ -39,6 +39,20 @@ export function putQuotesBack(line: string, quotes: readonly string[]): string {
 /** Words inside the quotes that name the card granting the ability rather than the one that has it. */
 const SOURCE_WORDS = /\bthis (?:equipment|aura|vehicle|saga|class|case|room|siege|spell|card|enchantment)\b/i;
 
+/** What stands in a quoted ability for the object that gives it: "Sacrifice Blazing Torch", "Return this Equipment to its owner's hand". */
+export const GRANTER = '§';
+/** A quoted text with GRANTER for the card's own name; `name`: what stood there. Null if the name is said of other cards ("a card named …"). */
+export function withGranter(said: string, b: Binder): { text: string; name?: string } | null {
+  const names = [b.env.cardName, b.env.faceName].filter((n) => n && n.length > 1);
+  const short = names.filter((n) => n.includes(',')).map((n) => n.split(',')[0]!);
+  const name = [...names, ...short].sort((x, y) => y.length - x.length).find((n) => said.includes(n));
+  const text = name ? said.replaceAll(name, GRANTER) : said;
+  return new RegExp(`\\b(?:named|a|an) ${GRANTER}`).test(text) ? null : { text, ...(name ? { name } : {}) };
+}
+/** Its texts with the granting card's name in them again. */
+export const named = <T>(x: T, name: string): T =>
+  (typeof x === 'string' ? x.replaceAll(GRANTER, name) : Array.isArray(x) ? x.map((y) => named(y, name)) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, named(v, name)])) : x) as T;
+
 export function isQuoted(item: string): boolean {
   return QUOTED.test(item.trim());
 }
@@ -62,9 +76,14 @@ export function parseQuotedAbility(item: string, b: Binder, printed: boolean): K
   // quoted ability one level down.
   // Chandra, Torch of Defiance: an emblem "with 'Whenever you cast a spell, this emblem deals 5 damage to any target.'" — itself
   // (read as the object that has the ability, like "this creature").
-  const text = (/[.:]['’]?$/.test(quoted) ? quoted : `${quoted}.`).replace(/(^|\s)'([^']+?[.,])'(?=\s|$|[.,])/g, '$1"$2"').replace(/\bthis emblem\b/g, 'this creature');
-  const names = [b.env.cardName, b.env.faceName].filter((n) => n && n.length > 1);
-  if (names.some((n) => text.includes(n)) || SOURCE_WORDS.test(text)) return null;
+  const said = (/[.:]['’]?$/.test(quoted) ? quoted : `${quoted}.`).replace(/(^|\s)'([^']+?[.,])'(?=\s|$|[.,])/g, '$1"$2"').replace(/\bthis emblem\b/g, 'this creature');
+  const given = withGranter(said, b);
+  if (!given) return null;
+  // "This Equipment", said by what isn't one: the Equipment it's from. Razor Boomerang, Toralf's Hammer: "Unattach Razor Boomerang: It deals 1
+  // damage …" — the Equipment does, whoever's ability it is.
+  const text = given.text.replace(printed ? /$^/ : /\b[Tt]his (?:Equipment|Aura)\b/g, GRANTER).replace(/(\b(?:Unattach|Sacrifice) §: )It deals/, '$1§ deals');
+  if (SOURCE_WORDS.test(text)) return null;
+  const granter = text.includes(GRANTER);
   // Way of the Wildspeaker: 'Planeswalkers you control have "[−4]: Create a 4/4 green Beast creature token with
   // trample."' — a loyalty ability, its cost in brackets where it isn't printed on a planeswalker (CR 606.4).
   const loyalty = /^\[([+−-]?(?:\d+|X))\]: /.exec(text);
@@ -76,7 +95,8 @@ export function parseQuotedAbility(item: string, b: Binder, printed: boolean): K
   // Granted: triggered and activated abilities, and static abilities about the object itself with no
   // condition ("This creature can't block.") — the engine applies those with the grant (layer 6).
   if (!printed && !r.abilities.every((a) => a.kind === 'triggered' || a.kind === 'activated' || grantableStatic(a))) return null;
-  return { id: 'ability', text, abilities: r.abilities };
+  if (!granter) return { id: 'ability', text, abilities: r.abilities };
+  return { id: 'ability', text: said, granter: true, abilities: named(r.abilities, given.name ?? b.env.faceName ?? b.env.cardName) };
 }
 
 /** A static ability that only changes the object that has it: rule flags, keywords, combat rules, +N/+N. */

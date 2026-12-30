@@ -1449,6 +1449,8 @@ pub struct ContinuousEffect {
     pub while_present: Option<WhilePresent>,
     /// CR 702.99c: for as long as this card remains exiled (the card encoded on the creature this is about).
     pub while_exiled: Option<ObjectRef>,
+    /// "for as long as that Aura is attached to it": what is attached to the one object this is about.
+    pub while_attached: Option<ObjectRef>,
     /// Promise of Loyalty: "for as long as it has a vow counter on it" — each object for as long as it has one (CR 611.2b).
     pub while_counter: Option<Atom>,
     /// "until your next turn": it ends as this player's next turn begins.
@@ -1876,6 +1878,8 @@ pub struct LastKnown {
     pub keywords: OptVec<Atom>,
     pub enchanted_player: Option<Pid>,
     pub attached_to: Option<ObjectRef>,
+    /// What was attached to it.
+    pub attached: OptVec<ObjectRef>,
     pub copy_of: Option<CardFace>,
     pub copy: CardFace,
     pub text_box: Option<Nullable<CardFace>>,

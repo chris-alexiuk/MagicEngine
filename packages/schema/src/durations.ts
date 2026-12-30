@@ -115,5 +115,5 @@ export const DOABLE: readonly string[] = ['discard', 'exchange_control', 'mill',
  */
 export const CONDITIONAL_STATICS: readonly string[] = [
   'continuous', 'enters_with_counters', 'cast_option', 'cost_modifier', 'cast_restriction', 'prevent_damage', 'player_rule', 'top_permission', 'attack_tax',
-  'cast_prohibition', 'exile_play', 'replace_quantity', 'redirect_damage', 'draw_replacement', 'grant_retrace', 'spell_cost_floor', 'enter_counters_others',
+  'cast_prohibition', 'exile_play', 'replace_quantity', 'redirect_damage', 'draw_replacement', 'grant_retrace', 'spell_cost_floor', 'enter_counters_others', 'trigger_extra',
 ];

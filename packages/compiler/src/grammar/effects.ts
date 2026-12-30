@@ -7864,7 +7864,7 @@ function parseDamage(c: string, b: Binder): EffectNode[] | null {
   // Crackle with Power: "~ deals five times X damage to each of up to X targets."
   // Let the Galaxy Burn: "~ deals X plus 2 damage to each creature …".
   // Ingris Stingerquill: "Whenever a creature you control attacks, that creature deals 1 damage to each opponent."
-  const m = /^(~|[Ii]t|[Tt]hat creature|[Ee]nchanted creature|[Ee]quipped creature) deals ((?:twice|(?:three|four|five) times) X|X plus \d+|\S+) damage to (.+)$/.exec(c);
+  const m = /^(~|§|[Ii]t|[Tt]hat creature|[Ee]nchanted creature|[Ee]quipped creature) deals ((?:twice|(?:three|four|five) times) X|X plus \d+|\S+) damage to (.+)$/.exec(c);
   if (!m) return null;
   return attempt(b, (b) => {
     // Enslave: "At the beginning of your upkeep, enchanted creature deals 1 damage to its owner." — the creature it's attached to.
@@ -7872,11 +7872,13 @@ function parseDamage(c: string, b: Binder): EffectNode[] | null {
       if (!/\b(?:Aura|Equipment)\b/.test(b.env.typeLine ?? '')) return null;
       b.it = { ref: 'attached' };
     }
+    // Blazing Torch, in the ability it gives.
+    if (m[1] === '§') b.it = { ref: 'granter' };
     const fromIt = m[1] !== '~' && b.it?.ref === 'trigger_object' && b.itOnField && !b.itIsSource;
     if (/^that creature$/i.test(m[1]!) && !fromIt) return null;
     // Super State: "Whenever enchanted creature deals combat damage to an opponent, it deals that much damage to each other
     // opponent." — the enchanted creature is the source.
-    const fromAttached = m[1] !== '~' && b.it?.ref === 'attached';
+    const fromAttached = m[1] !== '~' && (b.it?.ref === 'attached' || b.it?.ref === 'granter') ? b.it : null;
     if (m[1] !== '~' && b.it?.ref !== 'self' && !(b.itIsSource && b.it?.ref === 'trigger_object') && !fromIt && !fromAttached) return null;
     const timesX = /^(twice|three times|four times|five times) X$/.exec(m[2]!);
     const plusX = /^X plus (\d+)$/.exec(m[2]!);
@@ -7888,7 +7890,7 @@ function parseDamage(c: string, b: Binder): EffectNode[] | null {
     // Stuffy Doll: "~ deals 1 damage to itself."
     const first = m[3] === 'itself' && m[1] === '~' ? [{ ref: 'self' } as Ref] : parseRecipients(second ? second[1]! : m[3]!, b);
     if (!first) return null;
-    for (const to of first) out.push({ type: 'deal_damage', amount, to, ...(fromIt ? { from: { ref: 'trigger_object' } } : fromAttached ? { from: { ref: 'attached' } } : {}) });
+    for (const to of first) out.push({ type: 'deal_damage', amount, to, ...(fromIt ? { from: { ref: 'trigger_object' } } : fromAttached ? { from: fromAttached } : {}) });
     b.dealtDamage = true;
     // "If a creature dealt damage this way would die this turn, …"
     if (first.length === 1) b.damaged = first[0]!;
@@ -7899,7 +7901,7 @@ function parseDamage(c: string, b: Binder): EffectNode[] | null {
       // Sunflare Shaman: "~ deals X damage to any target and X damage to itself".
       const rest = amount2 !== null ? (second[3] === 'itself' && m[1] === '~' ? [{ ref: 'self' } as Ref] : parseRecipients(second[3]!, b)) : null;
       if (!rest || amount2 === null) return null;
-      for (const to of rest) out.push({ type: 'deal_damage', amount: amount2, to, ...(fromIt ? { from: { ref: 'trigger_object' } } : fromAttached ? { from: { ref: 'attached' } } : {}) });
+      for (const to of rest) out.push({ type: 'deal_damage', amount: amount2, to, ...(fromIt ? { from: { ref: 'trigger_object' } } : fromAttached ? { from: fromAttached } : {}) });
     }
     return out;
   });

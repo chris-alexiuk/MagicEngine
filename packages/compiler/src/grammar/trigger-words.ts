@@ -346,13 +346,20 @@ const EVENTS: TriggerReader[] = [
   ],
   // Stonebinder's Familiar: "one or more cards are put into exile during your turn".
   [/^one or more cards are put into exile$/, (_m, _b, parse) => parse('one or more cards are put into exile from anywhere')],
+  // Mirror Shield: "a creature with deathtouch blocks or becomes blocked by ~".
+  [/^(an? creature with [a-z ]+) blocks or becomes blocked by ~$/, (m, _b, parse) => parse(`~ blocks or becomes blocked by ${m[1]}`)],
   // CR 701.3: "this Equipment becomes attached to a creature", "an Aura becomes attached to ~".
   [
     /^(.+?) becomes attached to (.+)$/,
     (m, b) => {
       const what = about(m[1]!, b);
-      const to = what && about(m[2]!, b);
+      // Eriette, the Beguiler: "… with mana value less than or equal to that Aura's mana value".
+      const mv = (ref: string): object => ({ kind: 'stat', stat: 'mana_value', of: { ref } });
+      const words = m[2]!.replace(/ with mana value less than or equal to that Aura's mana value$/, '');
+      const small = words === m[2] ? {} : { while: { type: 'amount', amount: mv('trigger_targeted'), op: 'le', n: mv('trigger_object') } };
+      const to = what && about(words, b);
       if (!to) return null;
+      if (words !== m[2]) return make('becomes_attached', { subject: what!.subject, to: to.subject, ...small }, IT);
       // "This Equipment becomes attached to a creature, … that creature": what it is attached to now.
       if (what.subject === SELF) b.named['that creature'] = b.named['that permanent'] = IT;
       return make('becomes_attached', { subject: what.subject, to: to.subject }, what.subject === SELF ? SELF : null);

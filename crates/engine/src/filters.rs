@@ -115,6 +115,10 @@ pub fn as_it_last_was(g: &Game, r: ObjectRef) -> Option<&GameObject> {
         ..base.clone()
     }))
 }
+/// The source, or what it is attached to.
+fn of_source<'a>(g: &'a Game, s: &'a GameObject, attached: bool) -> Option<&'a GameObject> {
+    if attached { host_of(g, Some(s)).and_then(|r| g.at(r)) } else { Some(s) }
+}
 /// CR 608.2h: what a permanent was that has just left (it is one object on).
 fn just_left<'a>(g: &'a Game, s: &GameObject) -> Option<&'a LastKnown> {
     if s.zone == k::battlefield || s.zone == k::stack { None } else { g.lk_at(s.id, s.zcc - 1) }
@@ -319,8 +323,16 @@ impl Ask<'_> {
             _ => self.attacks().is_some() || self.blocks(),
         }
     }
+    /// What is attached to it, or was as it left (CR 603.10a).
+    fn worn(&self) -> Vec<&GameObject> {
+        let last = self.then.or_else(|| self.o.last.as_ref().and_then(|_| self.g.lk_at(self.o.id, self.o.zcc)));
+        match last {
+            Some(l) => l.attached.iter().filter_map(|r| as_it_last_was(self.g, *r)).collect(),
+            None => attached_here(self.g, self.o).collect(),
+        }
+    }
     fn auras(&self) -> impl Iterator<Item = &GameObject> {
-        attached_here(self.g, self.o).filter(|a| chars(self.g, a).subtypes.has(k::Aura))
+        self.worn().into_iter().filter(|a| chars(self.g, a).subtypes.has(k::Aura))
     }
     fn dealt(&self) -> impl Iterator<Item = Dealt<'_>> {
         dealt_by(self.g, ObjectRef::new(self.o.id, self.o.zcc), false, &[]).into_iter()
@@ -500,7 +512,13 @@ impl Ask<'_> {
             // Muraganda Petroglyphs, Fang-Druid Summoner
             k::noAbilities => !v.t() || self.no_abilities(),
             // Sovereigns of Lost Alara: "an Aura card that could enchant that creature" (`couldEnchant`, bound).
-            k::attachableTo => v.none() || g.get(Oid::from(v.a())).is_some_and(|t| can_attach(g, o, t)),
+            k::attachableTo => {
+                v.none() || g.get(Oid::from(v.a())).is_some_and(|t| could_attach_as(g, o, if o.zone == k::battlefield { o.controller } else { cx.controller }, None, Ok(t)))
+            }
+            // Infectious Rage: "a creature … this Aura can enchant" (`hostFor`, bound).
+            k::hostFor => {
+                v.none() || g.get(Oid::from(v.a())).is_some_and(|a| could_attach_as(g, a, if a.zone == k::battlefield { a.controller } else { cx.controller }, None, Ok(o)))
+            }
             // CR 708.2.
             k::faceDown => v.none() || then.map_or(o.face_down, |t| t.face_down).is_some() == v.t(),
             // CR 107.3.
@@ -520,11 +538,11 @@ impl Ask<'_> {
             k::modified => !v.t() || then.map_or_else(|| is_modified(g, o), |t| t.modified == Some(true)),
             k::attached => !v.t() || o.attached_to.is_some_and(|r| g.at(r).is_some()),
             k::enchanted => v.none() || self.auras().next().is_some() == v.t(),
-            k::equipped => !v.t() || attached_here(g, o).any(|a| chars(g, a).subtypes.has(k::Equipment)),
+            k::equipped => !v.t() || self.worn().into_iter().any(|a| chars(g, a).subtypes.has(k::Equipment)),
             k::withAttached => {
                 v.none() || {
                     let cx = Fx { any_zone: false, ..*cx };
-                    attached_here(g, o).any(|a| matches_filter(g, a, v.node(), &cx, None))
+                    self.worn().into_iter().any(|a| matches_filter(g, a, v.node(), &cx, None))
                 }
             }
             k::attachedToObject => v.none() || o.attached_to.is_some_and(|r| r.id == v[k::id].a().into() && r.zcc == v[k::zcc].n()),
@@ -537,7 +555,12 @@ impl Ask<'_> {
                 _ => src.and_then(|s| s.attached_to).and_then(|r| g.get(r.id)).is_some_and(|h| attached(o.attached_to, h)),
             },
             k::attachedToType => !v.t() || o.attached_to.and_then(|r| g.at(r)).is_some_and(|h| h.zone == k::battlefield && chars(g, h).types.has(v.a())),
-            k::sharesColorWithSource => !v.t() || source(&|s| chars(g, s).colors.iter().any(|x| c.colors.has(*x))),
+            k::sharesColorWithSource => {
+                !v.t()
+                    || source(&|s| {
+                        of_source(g, s, v.is(k::attached)).is_some_and(|s| if s.id == o.id { !c.colors.is_empty() } else { chars(g, s).colors.iter().any(|x| c.colors.has(*x)) })
+                    })
+            }
             // CR 614.12, 205.2a: what was chosen as it entered.
             k::chosenType => {
                 !v.t()
@@ -563,7 +586,15 @@ impl Ask<'_> {
             k::enteredUnderYou => !v.t() || (o.zone == k::battlefield && g.turn_log.entered.get(cx.controller).is_some_and(|l| l.contains(&o.id))),
             k::sharesTypeWithCommander => !v.t() || shares_type_with_commander(g, c, cx.controller),
             k::enchantedByYou => !v.t() || self.auras().any(|a| a.controller == cx.controller),
-            k::sharesCreatureTypeWith => v.none() || f.has(k::sharesCreatureTypes) || (v.node().tag == k::self_ && source(&|s| shares_creature_type(c, chars(g, s)))),
+            k::sharesCreatureTypeWith => {
+                v.none()
+                    || f.has(k::sharesCreatureTypes)
+                    || source(&|s| {
+                        of_source(g, s, v.node().tag == k::attached).is_some_and(|s| {
+                            matches!(v.node().tag, k::self_ | k::attached) && if s.id == o.id { shares_creature_type(c, c) } else { shares_creature_type(c, chars(g, s)) }
+                        })
+                    })
+            }
             k::sharesCreatureTypes => v.none() || any(&c.subtypes) || creature_types_of(c).iter().any(|t| v.lists(*t)),
             k::sameName => v.none() || v.is(name_of(g, o)) || v.lists(name_of(g, o)),
             // (What the source exiled is known wherever it's asked: a trigger, a rule about casting, a count.)

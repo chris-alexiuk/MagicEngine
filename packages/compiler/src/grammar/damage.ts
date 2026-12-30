@@ -317,6 +317,21 @@ const withRider = (node: EffectNode | null, text: string | undefined, b: Binder)
 };
 
 export const DAMAGE: Reader[] = [
+  // Toralf, God of Fury (CR 120.10).
+  [
+    /^~ deals damage equal to the excess to any target( other than that permanent)?\.$/,
+    (m, b) => {
+      const filter = { types: ['Creature', 'Planeswalker', 'Battle'], ...(m[1] ? { otherThan: { ref: 'trigger_object' } } : {}) };
+      return [{ type: 'deal_damage', amount: { kind: 'event' }, to: b.addTarget({ what: 'any', filter, text: 'any other target' } as never) } as unknown as EffectNode];
+    },
+  ],
+  // Grothama, All-Devouring.
+  [
+    /^Each player draws cards equal to the amount of damage dealt to ~ this turn by sources they controlled\.$/,
+    () => [
+      { type: 'draw', who: { ref: 'players', who: 'each' }, amount: { kind: 'damage_taken', of: { ref: 'self' }, sourcesOf: { ref: 'each_player' } } } as unknown as EffectNode,
+    ],
+  ],
   // "The next time a source of your choice would deal damage to you this turn, prevent that damage."; "… that damage is dealt to target
   // creature instead."; "The next time target creature would deal damage this turn, it deals double that damage instead."
   [

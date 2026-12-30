@@ -524,6 +524,8 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             if c.has(k::exactly) { level == c[k::exactly].n() } else { level >= c[k::min].n_or(1) }
         }
         // CR 725.
+        // A Licid: "You may pay {W} to end this effect." (CR 116.2c)
+        k::made_aura => cx.source.is_some_and(|s| cx.g.effects.iter().any(|e| e.controller == cx.controller && made_aura(e, ObjectRef::new(s.id, s.zcc)))),
         k::monarch => {
             let who = g.monarch.flatten();
             if c[k::none].t() {

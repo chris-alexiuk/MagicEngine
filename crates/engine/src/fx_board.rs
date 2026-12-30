@@ -34,7 +34,7 @@ pub fn deal_damage(a: &mut Act, e: &Node) -> R<Done> {
     };
     let Some(source) = source else { return Ok(Done::Yes) };
     // CR 400.7j.
-    if from.is_some() && source.zone != k::battlefield && !a.cx().resolution.is_some_and(|r| r.moves.iter().any(|m| m.id == source.id)) {
+    if from.is_some_and(|r| r.tag != k::granter) && source.zone != k::battlefield && !a.cx().resolution.is_some_and(|r| r.moves.iter().any(|m| m.id == source.id)) {
         return Ok(Done::Yes);
     }
     // CR 107.1b.
@@ -595,7 +595,8 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
     }
     let chosen = a.cx().resolution.and_then(|r| r.chosen.clone()).unwrap_or_default();
     // CR 702.16a.
-    let mut keywords = (listed_keywords || !lent.is_empty()).then(|| e[k::keywords].nodes().cloned().chain(lent).collect::<Vec<_>>());
+    let me = a.me();
+    let mut keywords = (listed_keywords || !lent.is_empty()).then(|| e[k::keywords].nodes().cloned().chain(lent).map(|x| with_granter(x, me)).collect::<Vec<_>>());
     if let Some(l) = &keywords {
         let names = |x: &Node| matches!(x.tag, k::protection | k::hexproof_from) && x[k::text].t();
         if l.iter().any(|x| names(x) || x.tag == k::untargetable_by_opponents || (x.tag == k::untargetable && x[k::opponents].t())) {
@@ -678,7 +679,24 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
         switch_pt: e[k::switchPT].t(),
         ..base
     };
+    if e[k::becomesAura].t() {
+        for id in objects_changed(&effect) {
+            a.g.om(id).became_aura = true;
+        }
+    }
     add_effect(a.g, effect);
+    Ok(Done::Yes)
+}
+fn objects_changed(e: &ContinuousEffect) -> Vec<Oid> {
+    e.objects.iter().map(|r| r.id).collect()
+}
+/// CR 116.2c: a Licid is no longer an Aura (and so becomes unattached, CR 704.5p).
+pub fn end_aura(a: &mut Act) -> R<Done> {
+    let Some(me) = a.source.filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
+    let you = a.controller;
+    let r = refer(a.g.o(me));
+    a.g.effects.retain(|e| !(e.controller == you && made_aura(e, r)));
+    a.g.om(me).became_aura = false;
     Ok(Done::Yes)
 }
 /// CR 603.7: a triggered ability for a while.
@@ -801,60 +819,144 @@ pub fn suspect(a: &mut Act, e: &Node) -> R<Done> {
 
 // --- attaching (CR 701.3) ---------------------------------------------------------------------------------------------------
 
+/// "For as long as this Equipment remains attached to it": which (`None`: it isn't, so nothing starts, CR 611.2b).
+fn while_attached(a: &Act, e: &Node, to: &[ObjectRef]) -> Option<Option<ObjectRef>> {
+    if !e.has(k::whileAttached) {
+        return Some(None);
+    }
+    let by = a.objects(&e[k::whileAttached]).first().map(|id| a.g.o(*id))?;
+    (by.zone == k::battlefield && by.attached_to.is_some_and(|h| to.contains(&h))).then(|| Some(refer(by)))
+}
+/// Could it move there: is that somewhere else, that it may be attached to?
+fn could_move(a: &Act, id: Oid, to: Oid) -> bool {
+    let (o, t) = (a.g.o(id), a.g.o(to));
+    id != to && can_attach(a.g, o, t) && o.attached_to != Some(refer(t))
+}
 pub fn attach(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     if e.has(k::chooseWhat) {
-        let Some(to) = a.objects(&e[k::to]).first().copied().filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
+        let host = a.objects(&e[k::to]).first().copied().filter(|id| a.on_board(*id));
+        // Ardenn: "any number of Auras and Equipment you control to target permanent or player".
+        let player = if host.is_none() { a.players(&e[k::to]).first().copied() } else { None };
+        if host.is_none() && player.is_none() {
+            return Ok(Done::Yes);
+        }
+        let any = e[k::any].t();
         let f = a.filter(&e[k::chooseWhat]);
         let mut candidates = a.board(&f);
-        candidates.retain(|id| *id != to && can_attach(a.g, a.g.o(*id), a.g.o(to)));
+        if e.has(k::among) {
+            let those = a.objects(&e[k::among]);
+            candidates.retain(|id| those.contains(id));
+        }
+        candidates.retain(|id| match (host, player) {
+            (Some(to), _) if any => could_move(a, *id, to),
+            (Some(to), _) => *id != to && can_attach(a.g, a.g.o(*id), a.g.o(to)),
+            (_, Some(p)) => can_enchant_player(a.g, a.g.o(*id), p) && a.g.o(*id).attached_to_player != Some(p),
+            _ => false,
+        });
         if candidates.is_empty() {
             return Ok(Done::Yes);
         }
+        let (min, max) = if any { (0, candidates.len()) } else { (1, 1) };
         let Some(picked) = a.picked() else {
-            let text = f!("Choose an Equipment to attach to {}.", name_of(a.g, a.g.o(to)));
-            return ask(AskChooseObjects { player: you, candidates, min: 1, max: 1, text, source_name: Some(a.source_name()), ..d() });
+            let to = host.map_or(player.map_or(a!(""), |p| a.g.p(p).name), |to| name_of(a.g, a.g.o(to)));
+            let text = f!("Choose {} to attach to {to}.", if any { "any number of them" } else { "an Equipment" });
+            return ask(AskChooseObjects { player: you, candidates, min, max: max as i32, text, source_name: Some(a.source_name()), ..d() });
         };
-        if picked.len() != 1 || !candidates.contains(&picked[0]) {
+        if picked.len() < min as usize || picked.len() > max || !all_of(&picked, &candidates) {
             bail!("Choose one of those Equipment.");
         }
-        crate::attach(a.g, picked[0], to, a.ev);
+        for id in &picked {
+            attach_to(a, *id, host, player);
+        }
+        // Unexpected Request: "If you do, unattach it at the beginning of the next end step."
+        if e[k::mark].t() {
+            let those = a.refs(&picked);
+            if let Some(r) = a.res() {
+                r.created = those;
+            }
+        }
         return Ok(Done::Yes);
     }
     let what = a.objects(&e[k::what]);
     if e.has(k::choose) {
-        let Some(what) = what.first().copied().filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
+        let what: Vec<Oid> = what.into_iter().filter(|id| a.on_board(*id)).collect();
+        let Some(first) = what.first().copied() else { return Ok(Done::Yes) };
         let f = a.filter(&e[k::choose]);
         let mut candidates = a.board(&f);
-        candidates.retain(|id| *id != what && can_attach(a.g, a.g.o(what), a.g.o(*id)));
+        // CR 701.3a: "to another creature", "to another permanent with the same controller", "… of that type".
+        let host = a.g.o(first).attached_to.and_then(|r| a.g.at(r)).cloned();
+        let like = |t: &GameObject| match (e[k::another].word(), &host) {
+            (Some(k::controller), Some(h)) => t.controller == h.controller,
+            (Some(k::type_), Some(h)) => [k::Creature, k::Land].iter().any(|x| [h, t].iter().all(|o| chars(a.g, o).types.has(*x))),
+            (Some(_), None) => false,
+            _ => true,
+        };
+        let another = e.has(k::another);
+        let fits = |x: Oid, id: Oid| if another { could_move(a, x, id) } else { x != id && can_attach(a.g, a.g.o(x), a.g.o(id)) };
+        candidates.retain(|id| what.iter().all(|x| fits(*x, *id)) && like(a.g.o(*id)));
+        // Kudzu: "That land's controller may attach this Aura to a land of their choice."
+        let you = if e.has(k::chooser) { a.players(&e[k::chooser]).first().copied() } else { Some(you) };
+        let Some(you) = you else { return Ok(Done::Yes) };
         if candidates.is_empty() {
             return Ok(Done::Yes);
         }
         let min = !e[k::optional].t() as i32;
         let Some(picked) = a.picked() else {
-            let text = f!("Choose a creature to attach {} to.", name_of(a.g, a.g.o(what)));
+            let text = if what.len() > 1 { a!("Choose what to attach them to.") } else { f!("Choose what to attach {} to.", name_of(a.g, a.g.o(first))) };
             return ask(AskChooseObjects { player: you, candidates, min, max: 1, text, source_name: Some(a.source_name()), ..d() });
         };
         if (picked.len() as i32) < min || picked.len() > 1 || !all_of(&picked, &candidates) {
             bail!("Choose one of those creatures.");
         }
-        if let Some(to) = picked.first() {
-            crate::attach(a.g, what, *to, a.ev);
+        for to in picked {
+            for id in &what {
+                attach_to(a, *id, Some(to), None);
+            }
         }
         return Ok(Done::Yes);
     }
-    let Some(to) = a.objects(&e[k::to]).first().copied() else { return Ok(Done::Yes) };
+    let host = a.objects(&e[k::to]).first().copied();
+    let player = if host.is_none() { a.players(&e[k::to]).first().copied() } else { None };
     // CR 701.3a.
     if e[k::all].t() {
+        let there = |a: &Act, id: Oid| host.is_some_and(|h| a.g.o(id).attached_to == Some(refer(a.g.o(h))));
+        let mut became = false;
         for id in what {
-            if id != to && a.on_board(id) && a.on_board(to) {
-                crate::attach(a.g, id, to, a.ev);
+            if Some(id) != host && a.on_board(id) && host.is_none_or(|to| a.on_board(to)) {
+                let was = there(a, id);
+                attach_to(a, id, host, player);
+                became |= !was && there(a, id);
+            }
+        }
+        // "When one or more Equipment become attached to that creature this way, that creature …".
+        if e[k::mark].t() {
+            let to = host.filter(|_| became).map(|h| refer(a.g.o(h)));
+            if let Some(r) = a.res() {
+                r.created = to.into_iter().collect();
             }
         }
     } else if let Some(id) = what.first() {
-        crate::attach(a.g, *id, to, a.ev);
+        attach_to(a, *id, host, player);
     }
     Ok(Done::Yes)
+}
+/// CR 701.3a, 303.4: to a permanent, or an Aura to a player.
+fn attach_to(a: &mut Act, id: Oid, host: Option<Oid>, player: Option<Pid>) {
+    if let Some(to) = host {
+        if crate::attach(a.g, id, to, a.ev) {
+            a.g.om(id).attached_to_player = None;
+        }
+        return;
+    }
+    let Some(p) = player.filter(|p| a.on_board(id) && a.g.o(id).attached_to_player != Some(*p) && can_enchant_player(a.g, a.g.o(id), *p)) else { return };
+    unattach_now(a.g, id, a.ev);
+    a.g.clock += 1;
+    let timestamp = a.g.clock;
+    let o = a.g.om(id);
+    o.attached_to_player = Some(p);
+    o.timestamp = timestamp;
+    a.ev.push(EvAttached { object: id, to: Oid::from(p), player: true });
 }
 /// CR 702.151a.
 pub fn unattach(a: &mut Act, e: &Node) -> R<Done> {
@@ -923,7 +1025,9 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let n = a.amount(&e[k::amount]);
     // CR 107.3.
+    let me = a.me();
     let face = e[k::token].opt().map(|t| {
+        let t = &with_granter(t.clone(), me);
         if !e.has(k::size) {
             return t.clone();
         }
@@ -1091,8 +1195,10 @@ pub fn become_prepared(a: &mut Act, e: &Node, prepared: bool) -> R<Done> {
 }
 /// CR 603.10a: the counters it had.
 fn lki_counters(a: &Act) -> Vec<(Atom, i32)> {
-    let lki = a.trigger.as_ref().and_then(|t| t.lki.as_ref());
-    lki.map_or(vec![], |l| l.counters.iter().map(|(c, n)| (c, *n)).filter(|x| x.1 > 0).collect())
+    let lki = a.trigger.as_ref().and_then(|t| t.lki.as_ref()).map(|l| &l.counters);
+    // Zack Fair, sacrificed for this: those it had.
+    let of_source = || a.source.zip(a.source_zcc).filter(|(id, z)| a.g.get(*id).is_none_or(|o| o.zcc != *z)).and_then(|(id, z)| a.g.lk_at(id, z)).map(|l| &l.counters);
+    lki.or_else(of_source).map_or(vec![], |l| l.iter().map(|(c, n)| (c, *n)).filter(|x| x.1 > 0).collect())
 }
 pub fn put_counters(a: &mut Act, onto: Vec<Oid>) -> R<Done> {
     for id in onto {
@@ -1607,9 +1713,11 @@ pub fn become_copy(a: &mut Act, e: &Node) -> R<Done> {
     if never_starts(e, a.controller, a.src(), a.source_zcc) {
         return Ok(Done::Yes);
     }
-    let how = e.has(k::until).then(|| ContinuousEffect { source: a.me(), controller: a.controller, ..lasting(e, a.g, a.controller, a.src(), k::eot) });
+    let how = (e.has(k::until) || e.has(k::whileAttached)).then(|| ContinuousEffect { source: a.me(), controller: a.controller, ..lasting(e, a.g, a.controller, a.src(), k::eot) });
     for id in a.here(&e[k::what]) {
-        become_copy_of(a.g, id, to, how.clone());
+        let Some(while_attached) = while_attached(a, e, &[refer(a.g.o(id))]) else { continue };
+        let how = how.clone().map(|h| ContinuousEffect { while_attached, until: if while_attached.is_some() { k::game } else { h.until }, ..h });
+        become_copy_of(a.g, id, to, how);
     }
     Ok(Done::Yes)
 }
@@ -2145,7 +2253,8 @@ pub fn gain_control(a: &mut Act, e: &Node) -> R<Done> {
     }
     // CR 611.2a, 611.2b.
     let Some(to) = to.filter(|_| !never_starts(e, you, a.src(), a.source_zcc)) else { return Ok(Done::Yes) };
-    let effect = ContinuousEffect { source: a.me(), controller: you, objects: refs, control: Some(to), ..lasting(e, a.g, you, a.src(), k::game) };
+    let Some(while_attached) = while_attached(a, e, &refs) else { return Ok(Done::Yes) };
+    let effect = ContinuousEffect { source: a.me(), controller: you, objects: refs, control: Some(to), while_attached, ..lasting(e, a.g, you, a.src(), k::game) };
     add_effect(a.g, effect);
     apply_control_effects(a.g, a.ev)?;
     Ok(Done::Yes)

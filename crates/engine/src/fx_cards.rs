@@ -581,11 +581,12 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 continue;
             }
             // CR 303.4f, 301.5c.
-            let face = face_of(a.g, o);
+            let other_side = e[k::transformed].t().then_some(1);
+            let face = other_side.and_then(|_| a.g.card(o.card)?.faces.get(1)).map(|f| &**f).unwrap_or_else(|| face_of(a.g, o));
             if e.has(k::attachTo)
                 && face.subtypes.has(k::Aura)
-                && !attach_to.is_some_and(|h| can_attach(a.g, o, a.g.o(h)))
-                && !attach_to_player.is_some_and(|p| can_enchant_player(a.g, o, p))
+                && !attach_to.is_some_and(|h| could_attach_as(a.g, o, controller, other_side, Ok(a.g.o(h))))
+                && !attach_to_player.is_some_and(|p| could_attach_as(a.g, o, controller, other_side, Err(p)))
             {
                 continue;
             }

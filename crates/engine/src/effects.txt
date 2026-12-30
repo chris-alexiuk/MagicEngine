@@ -55,6 +55,7 @@ each_deals
 emblem
 encode
 encore
+end_aura
 end_combat
 end_turn
 exchange_control

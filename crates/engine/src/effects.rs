@@ -334,6 +334,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::flip => fx_board::flip(a, e),
         k::turn_trigger => fx_board::turn_trigger(a, e),
         k::unattach => fx_board::unattach(a, e),
+        k::end_aura => fx_board::end_aura(a),
         k::unless_does => fx_choice::unless_does(a, e),
         k::unless_pays => fx_choice::unless_pays(a, e),
         k::join_forces => fx_choice::join_forces(a, e),

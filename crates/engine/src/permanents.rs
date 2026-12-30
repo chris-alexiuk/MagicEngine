@@ -212,12 +212,33 @@ pub fn can_attach(g: &Game, attachment: &GameObject, target: &GameObject) -> boo
         return filter.is_some_and(|f| f[k::zone].is(target.zone) && matches_filter(g, target, f, &fx, None));
     }
     // (Whatever became one: "Clues you control are Equipment in addition to their other types".)
-    if chars(g, attachment).subtypes.has(k::Equipment) {
+    let subtypes = &chars(g, attachment).subtypes;
+    // CR 301.6.
+    if subtypes.has(k::Fortification) {
+        return chars(g, target).types.has(k::Land) && !is_creature(g, attachment) && !safe(target);
+    }
+    if subtypes.has(k::Equipment) {
+        // Konda's Banner: "can be attached only to a legendary creature" (CR 701.3a).
+        if statics(face, k::attach_only).any(|e| !matches_filter(g, target, e[k::filter].node(), &fx, None)) {
+            return false;
+        }
         // CR 301.5c, 702.151b, 702.16d.
         return is_creature(g, target) && (!is_creature(g, attachment) || face.keywords.iter().any(|x| x.tag == k::reconfigure)) && !safe(target);
     }
     // CR 702.16c.
-    face.subtypes.has(k::Aura) && enchants(g, attachment).and_then(|x| x[k::filter].opt()).is_some_and(|f| matches_filter(g, target, f, &fx, None)) && !safe(target)
+    subtypes.has(k::Aura) && enchants(g, attachment).and_then(|x| x[k::filter].opt()).is_some_and(|f| matches_filter(g, target, f, &fx, None)) && !safe(target)
+}
+/// The effect that made this an Aura (a Licid's).
+pub fn made_aura(e: &ContinuousEffect, r: ObjectRef) -> bool {
+    e.objects.contains(&r) && e.subtypes.as_ref().is_some_and(|l| l.contains(&k::Aura)) && e.keywords.iter().any(|x| x.tag == k::enchant)
+}
+/// CR 303.4f: a card about to enter under this player's control, with this face up: could it be attached there?
+pub fn could_attach_as(g: &Game, o: &GameObject, player: Pid, face: Option<i32>, target: Result<&GameObject, Pid>) -> bool {
+    let as_it_will = GameObject { controller: player, face: face.unwrap_or(o.face), ..o.clone() };
+    match target {
+        Ok(t) => can_attach(g, &as_it_will, t),
+        Err(p) => can_enchant_player(g, &as_it_will, p),
+    }
 }
 /// CR 303.4a: what an Aura spell targets.
 pub fn aura_target_spec(face: &FaceDef) -> Option<Node> {

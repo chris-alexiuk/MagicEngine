@@ -375,6 +375,14 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     if cost[k::other].nodes().any(|c| c.tag == k::discard_self) && g.o(id).zone == k::graveyard {
         lki.get_or_insert_default().discarded_self = Some(ObjectRef::new(id, g.o(id).zcc));
     }
+    // CR 116.2c: a special action doesn't use the stack.
+    if ability[k::special].t() {
+        for e in &program.effects {
+            run_effect(g, e, &mut Doing::new(player, Some(id)), ev)?;
+        }
+        give_priority(g, player);
+        return Ok(());
+    }
     // CR 602.2.
     let entry = f!("a{}", g.next_id);
     g.next_id += 1;

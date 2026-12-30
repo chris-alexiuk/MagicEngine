@@ -351,7 +351,8 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
             card_type: None,
             chosen_card_type: chosen.and_then(|c| c.card_type),
         };
-        x.keywords = bind_quality_keywords(e[k::keywords].to_nodes(), &bind);
+        let me = ObjectRef::new(source.id, source.zcc);
+        x.keywords = bind_quality_keywords(e[k::keywords].nodes().map(|x| with_granter(x.clone(), me)).collect(), &bind);
     }
     if let Some(of) = e[k::abilitiesOf].opt() {
         x.borrows = Some((of.clone(), e[k::except].a()));
@@ -1802,6 +1803,29 @@ pub struct Bind {
     pub card_type: Option<Atom>,
     pub chosen_card_type: Option<Atom>,
 }
+/// What a granted ability, or a token's, says of the object that gave it ("Sacrifice Blazing Torch"): that object.
+pub fn with_granter(x: Node, by: ObjectRef) -> Node {
+    fn fix(v: &Val, by: &Val) -> Val {
+        match v {
+            Val::List(l) => l.iter().map(|v| fix(v, by)).collect::<Vec<_>>().into(),
+            Val::Node(n) => {
+                let named = n[k::ref_].is(k::granter) || n[k::granter].t();
+                let n = Node::new(n.fields.iter().map(|(key, v)| (*key, fix(v, by))).collect());
+                (if named { n.with(k::granterIs, by.clone()) } else { n }).into()
+            }
+            v => v.clone(),
+        }
+    }
+    if !x[k::granter].t() {
+        return x;
+    }
+    fix(&x.v(), &vec![Val::from(by.id), Val::from(by.zcc)].into()).node().clone()
+}
+/// The object a part of an ability means by the name of what gave it.
+pub fn granter_of(x: &Node) -> Option<ObjectRef> {
+    let l = x[k::granterIs].l();
+    (l.len() == 2).then(|| ObjectRef::new(Oid::from(l[0].a()), l[1].n()))
+}
 /// CR 702.16a: a keyword that names a choice ("from the chosen color") says what was chosen from when it is given.
 pub fn bind_quality_keywords(keywords: Vec<Node>, bind: &Bind) -> Vec<Node> {
     let by_you = |x: &Node| x.tag == k::untargetable_by_opponents || (x.tag == k::untargetable && x[k::opponents].t());
@@ -1921,7 +1945,8 @@ pub fn has_protection_from(g: &Game, o: &GameObject, source: &GameObject) -> boo
 /// CR 702.16c–d: may it stay attached? (Some protection says it doesn't remove Auras.)
 pub fn protected_from_attachment(g: &Game, o: &GameObject, attachment: &GameObject) -> bool {
     let aura = face_of(g, attachment).subtypes.has(k::Aura);
-    let keep = |x: &Node| aura && (x[k::keeps].is(k::auras) || (x[k::keeps].is(k::source) && x[k::grantedBy].word().map(Oid::from) == Some(attachment.id)));
+    let yours = |x: &Node| x[k::keeps].is(k::yours) && x[k::you].word().is_some_and(|p| p == attachment.controller) && attachment.attached_to == Some(ObjectRef::new(o.id, o.zcc));
+    let keep = |x: &Node| yours(x) || aura && (x[k::keeps].is(k::auras) || (x[k::keeps].is(k::source) && x[k::grantedBy].word().map(Oid::from) == Some(attachment.id)));
     has_quality_keyword(g, o, k::protection, attachment, keep, false)
 }
 /// CR 702.11d.

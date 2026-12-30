@@ -414,13 +414,14 @@ pub fn zone_list_mut(g: &mut Game, zone: Atom, owner: Pid) -> &mut Vec<Oid> {
         z => panic!("no list for {z}"),
     }
 }
-/// CR 603.10a: enchanted, equipped.
-fn attachment_kinds(g: &Game, o: &GameObject) -> (bool, bool) {
-    let mut out = (false, false);
+/// CR 603.10a: enchanted, equipped, and by what.
+fn attachment_kinds(g: &Game, o: &GameObject) -> (bool, bool, Vec<ObjectRef>) {
+    let mut out = (false, false, vec![]);
     for a in g.board().filter(|a| a.id != o.id && a.attached_to == Some(ObjectRef::new(o.id, o.zcc))) {
         let sub = &chars(g, a).subtypes;
         out.0 |= sub.has(k::Aura);
         out.1 |= sub.has(k::Equipment);
+        out.2.push(ObjectRef::new(a.id, a.zcc));
     }
     out
 }
@@ -429,7 +430,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
     let c = chars(g, o);
     let printed = &face_of(g, o).keywords;
     let granted = c.keywords.iter().filter(|x| !printed.iter().any(|p| p.is(x))).flat_map(|x| x[k::abilities].nodes()).filter(|a| a.tag == k::triggered).cloned().collect();
-    let (enchanted, equipped) = attachment_kinds(g, o);
+    let (enchanted, equipped, attached) = attachment_kinds(g, o);
     LastKnown {
         zcc: o.zcc,
         power: c.power,
@@ -451,6 +452,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
         keywords: uniq(c.keywords.iter().map(|x| x.tag)),
         enchanted_player: o.attached_to_player,
         attached_to: o.attached_to,
+        attached,
         copy_of: o.copy_of,
         copy: copiable(o),
         text_box: o.text_box,

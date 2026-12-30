@@ -6828,5 +6828,573 @@
 "power": "2",
 "toughness": "2",
 "cmc": 2
+},
+{
+"name": "Accursed Witch // Infectious Curse",
+"layout": "transform",
+"cmc": 4,
+"type_line": "Creature — Human Shaman // Enchantment — Aura Curse",
+"card_faces": [
+{
+"name": "Accursed Witch",
+"type_line": "Creature — Human Shaman",
+"mana_cost": "{3}{B}",
+"oracle_text": "Spells your opponents cast that target this creature cost {1} less to cast.\nWhen this creature dies, return it to the battlefield transformed under your control attached to target opponent.",
+"power": "4",
+"toughness": "2"
+},
+{
+"name": "Infectious Curse",
+"type_line": "Enchantment — Aura Curse",
+"mana_cost": "",
+"oracle_text": "Enchant player\nSpells you cast that target enchanted player cost {1} less to cast.\nAt the beginning of enchanted player's upkeep, that player loses 1 life and you gain 1 life.",
+"colors": [
+"B"
+]
+}
+]
+},
+{
+"name": "Ajani's Chosen",
+"type_line": "Creature — Cat Soldier",
+"mana_cost": "{2}{W}{W}",
+"oracle_text": "Whenever an enchantment you control enters, create a 2/2 white Cat creature token. If that enchantment is an Aura, you may attach it to the token.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Ardenn, Intrepid Archaeologist",
+"type_line": "Legendary Creature — Kor Scout",
+"mana_cost": "{2}{W}",
+"oracle_text": "At the beginning of combat on your turn, you may attach any number of Auras and Equipment you control to target permanent or player.\nPartner (You can have two commanders if both have partner.)",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Artificer's Hex",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{B}",
+"oracle_text": "Enchant Equipment\nAt the beginning of your upkeep, if enchanted Equipment is attached to a creature, destroy that creature.",
+"cmc": 1
+},
+{
+"name": "Aura Graft",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Gain control of target Aura that's attached to a permanent. Attach it to another permanent it can enchant.",
+"cmc": 2
+},
+{
+"name": "Bark of Doran",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{1}{W}",
+"oracle_text": "Equipped creature gets +0/+1.\nAs long as equipped creature's toughness is greater than its power, it assigns combat damage equal to its toughness rather than its power.\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)",
+"cmc": 2
+},
+{
+"name": "Become Brutes",
+"type_line": "Sorcery",
+"mana_cost": "{1}{R}",
+"oracle_text": "One or two target creatures each gain haste until end of turn. For each of those creatures, create a Monster Role token attached to it. (If you control another Role on it, put that one into the graveyard. Enchanted creature gets +1/+1 and has trample.)",
+"cmc": 2
+},
+{
+"name": "Benevolent Blessing",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{1}{W}",
+"oracle_text": "Flash\nEnchant creature\nAs this Aura enters, choose a color.\nEnchanted creature has protection from the chosen color. This effect doesn't remove Auras and Equipment you control that are already attached to it.",
+"cmc": 2
+},
+{
+"name": "Blade of Shared Souls",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{2}{U}",
+"oracle_text": "For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel creature token, then attach this to it.)\nWhenever this Equipment becomes attached to a creature, for as long as this Equipment remains attached to it, you may have that creature become a copy of another target creature you control.\nEquip {2}",
+"cmc": 3
+},
+{
+"name": "Blazing Torch",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{1}",
+"oracle_text": "Equipped creature can't be blocked by Vampires or Zombies.\nEquipped creature has \"{T}, Sacrifice Blazing Torch: Blazing Torch deals 2 damage to any target.\"\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)",
+"cmc": 1
+},
+{
+"name": "Breath of Fury",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{2}{R}{R}",
+"oracle_text": "Enchant creature you control\nWhen enchanted creature deals combat damage to a player, sacrifice it and attach this Aura to a creature you control. If you do, untap all creatures you control and after this phase, there is an additional combat phase.",
+"cmc": 4
+},
+{
+"name": "Bruna, Light of Alabaster",
+"type_line": "Legendary Creature — Angel",
+"mana_cost": "{3}{W}{W}{U}",
+"oracle_text": "Flying, vigilance\nWhenever Bruna attacks or blocks, you may attach to it any number of Auras on the battlefield and you may put onto the battlefield attached to it any number of Aura cards that could enchant it from your graveyard and/or hand.",
+"power": "5",
+"toughness": "5",
+"cmc": 6
+},
+{
+"name": "Calming Licid",
+"type_line": "Creature — Licid",
+"mana_cost": "{2}{W}",
+"oracle_text": "{W}, {T}: This creature loses this ability and becomes an Aura enchantment with enchant creature. Attach it to target creature. You may pay {W} to end this effect.\nEnchanted creature can't attack.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Cass, Hand of Vengeance",
+"type_line": "Legendary Creature — Human Ranger",
+"mana_cost": "{2}{R}{W}",
+"oracle_text": "Vigilance\nWhenever Cass or another creature you control dies, if it was enchanted or equipped, return any number of Aura cards that were attached to it from your graveyard to the battlefield attached to target creature, then attach any number of Equipment that were attached to it to that creature.",
+"power": "4",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Cloud, Midgar Mercenary",
+"type_line": "Legendary Creature — Human Soldier Mercenary",
+"mana_cost": "{W}{W}",
+"oracle_text": "When Cloud enters, search your library for an Equipment card, reveal it, put it into your hand, then shuffle.\nAs long as Cloud is equipped, if a triggered ability of Cloud or an Equipment attached to it triggers, that ability triggers an additional time.",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Cloudform",
+"type_line": "Enchantment",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "When this enchantment enters, it becomes an Aura with enchant creature. Manifest the top card of your library and attach this enchantment to it. (To manifest a card, put it onto the battlefield face down as a 2/2 creature. Turn it face up any time for its mana cost if it's a creature card.)\nEnchanted creature has flying and hexproof.",
+"cmc": 3
+},
+{
+"name": "Crown of the Ages",
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "{4}, {T}: Attach target Aura attached to a creature to another creature.",
+"cmc": 2
+},
+{
+"name": "Curse of Misfortunes",
+"type_line": "Enchantment — Aura Curse",
+"mana_cost": "{4}{B}",
+"oracle_text": "Enchant player\nAt the beginning of your upkeep, you may search your library for a Curse card that doesn't have the same name as a Curse attached to enchanted player, put it onto the battlefield attached to that player, then shuffle.",
+"cmc": 5
+},
+{
+"name": "Danitha, Benalia's Hope",
+"type_line": "Legendary Creature — Human Knight",
+"mana_cost": "{4}{W}",
+"oracle_text": "First strike, vigilance, lifelink\nWhen Danitha enters, you may put an Aura or Equipment card from your hand or graveyard onto the battlefield attached to Danitha.",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Darksteel Garrison",
+"type_line": "Artifact — Fortification",
+"mana_cost": "{2}",
+"oracle_text": "Fortified land has indestructible.\nWhenever fortified land becomes tapped, target creature gets +1/+1 until end of turn.\nFortify {3} ({3}: Attach to target land you control. Fortify only as a sorcery. This card enters unattached and stays on the battlefield if the land leaves.)",
+"cmc": 2
+},
+{
+"name": "Daybreak Coronet",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{W}{W}",
+"oracle_text": "Enchant creature with another Aura attached to it\nEnchanted creature gets +3/+3 and has first strike, vigilance, and lifelink. (Damage dealt by the creature also causes its controller to gain that much life.)",
+"cmc": 2
+},
+{
+"name": "Dire Flail // Dire Blunderbuss",
+"layout": "transform",
+"cmc": 1,
+"type_line": "Artifact — Equipment // Artifact — Equipment",
+"card_faces": [
+{
+"name": "Dire Flail",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{R}",
+"oracle_text": "Equipped creature gets +2/+0.\nEquip {1}\nCraft with artifact {3}{R}{R} ({3}{R}{R}, Exile this artifact, Exile another artifact you control or an artifact card from your graveyard: Return this card transformed under its owner's control. Craft only as a sorcery.)"
+},
+{
+"name": "Dire Blunderbuss",
+"type_line": "Artifact — Equipment",
+"mana_cost": "",
+"oracle_text": "Equipped creature gets +3/+0 and has \"Whenever this creature attacks, you may sacrifice an artifact other than Dire Blunderbuss. When you do, this creature deals damage equal to its power to target creature.\"\nEquip {1}",
+"colors": [
+"R"
+]
+}
+]
+},
+{
+"name": "Enchantment Alteration",
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Attach target Aura attached to a creature or land to another permanent of that type.",
+"cmc": 1
+},
+{
+"name": "Eriette, the Beguiler",
+"type_line": "Legendary Creature — Human Warlock",
+"mana_cost": "{1}{W}{U}{B}",
+"oracle_text": "Lifelink\nWhenever an Aura you control becomes attached to a nonland permanent an opponent controls with mana value less than or equal to that Aura's mana value, gain control of that permanent for as long as that Aura is attached to it.",
+"power": "4",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Evershrike",
+"type_line": "Creature — Elemental Spirit",
+"mana_cost": "{3}{W/B}{W/B}",
+"oracle_text": "Flying\nThis creature gets +2/+2 for each Aura attached to it.\n{X}{W/B}{W/B}: Return this card from your graveyard to the battlefield. You may put an Aura card with mana value X or less from your hand onto the battlefield attached to it. If you don't, exile this creature.",
+"power": "2",
+"toughness": "2",
+"cmc": 5
+},
+{
+"name": "Fishing Pole",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{1}",
+"oracle_text": "Equipped creature has \"{1}, {T}, Tap Fishing Pole: Put a bait counter on Fishing Pole.\"\nWhenever equipped creature becomes untapped, remove a bait counter from this Equipment. If you do, create a 1/1 blue Fish creature token.\nEquip {2} ({2}: Attach to target creature you control. Equip only as a sorcery.)",
+"cmc": 1
+},
+{
+"name": "Fumble",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Return target creature to its owner's hand. Gain control of all Auras and Equipment that were attached to it, then attach them to another creature.",
+"cmc": 2
+},
+{
+"name": "Glamer Spinners",
+"type_line": "Creature — Faerie Wizard",
+"mana_cost": "{4}{W/U}",
+"oracle_text": "Flash\nFlying\nWhen this creature enters, attach all Auras enchanting target permanent to another permanent with the same controller.",
+"power": "2",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Grifter's Blade",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{3}",
+"oracle_text": "Flash\nAs this Equipment enters, choose a creature you control it could be attached to. If you do, it enters attached to that creature.\nEquipped creature gets +1/+1.\nEquip {1}",
+"cmc": 3
+},
+{
+"name": "Grothama, All-Devouring",
+"type_line": "Legendary Creature — Wurm",
+"mana_cost": "{3}{G}{G}",
+"oracle_text": "Other creatures have \"Whenever this creature attacks, you may have it fight Grothama, All-Devouring.\"\nWhen Grothama leaves the battlefield, each player draws cards equal to the amount of damage dealt to Grothama this turn by sources they controlled.",
+"power": "10",
+"toughness": "8",
+"cmc": 5
+},
+{
+"name": "Gutter Grime",
+"type_line": "Enchantment",
+"mana_cost": "{4}{G}",
+"oracle_text": "Whenever a nontoken creature you control dies, put a slime counter on this enchantment, then create a green Ooze creature token with \"This token's power and toughness are each equal to the number of slime counters on Gutter Grime.\"",
+"cmc": 5
+},
+{
+"name": "Hankyu",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{1}",
+"oracle_text": "Equipped creature has \"{T}: Put an aim counter on Hankyu\" and \"{T}, Remove all aim counters from Hankyu: This creature deals damage to any target equal to the number of aim counters removed this way.\"\nEquip {4} ({4}: Attach to target creature you control. Equip only as a sorcery.)",
+"cmc": 1
+},
+{
+"name": "Hateful Eidolon",
+"type_line": "Enchantment Creature — Spirit",
+"mana_cost": "{B}",
+"oracle_text": "Lifelink\nWhenever an enchanted creature dies, draw a card for each Aura you controlled that was attached to it.",
+"power": "1",
+"toughness": "2",
+"cmc": 1
+},
+{
+"name": "Heartseeker",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{4}",
+"oracle_text": "Equipped creature gets +2/+1 and has \"{T}, Unattach Heartseeker: Destroy target creature.\"\nEquip {5} ({5}: Attach to target creature you control. Equip only as a sorcery.)",
+"cmc": 4
+},
+{
+"name": "Heliod's Punishment",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{1}{W}",
+"oracle_text": "Enchant creature\nThis Aura enters with four task counters on it.\nEnchanted creature can't attack or block. It loses all abilities and has \"{T}: Remove a task counter from Heliod's Punishment. Then if it has no task counters on it, destroy Heliod's Punishment.\"",
+"cmc": 2
+},
+{
+"name": "Infectious Rage",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{1}{R}",
+"oracle_text": "Enchant creature\nEnchanted creature gets +2/-1.\nWhen enchanted creature dies, choose a creature at random this Aura can enchant. Return this card to the battlefield attached to that creature.",
+"cmc": 2
+},
+{
+"name": "Iridescent Drake",
+"type_line": "Creature — Drake",
+"mana_cost": "{3}{U}",
+"oracle_text": "Flying\nWhen this creature enters, put target Aura card from a graveyard onto the battlefield under your control attached to this creature.",
+"power": "2",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Konda's Banner",
+"type_line": "Legendary Artifact — Equipment",
+"mana_cost": "{2}",
+"oracle_text": "Konda's Banner can be attached only to a legendary creature.\nCreatures that share a color with equipped creature get +1/+1.\nCreatures that share a creature type with equipped creature get +1/+1.\nEquip {2}",
+"cmc": 2
+},
+{
+"name": "Kudzu",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{1}{G}{G}",
+"oracle_text": "Enchant land\nWhen enchanted land becomes tapped, destroy it. That land's controller may attach this Aura to a land of their choice.",
+"cmc": 3
+},
+{
+"name": "Light-Paws, Emperor's Voice",
+"type_line": "Legendary Creature — Fox Advisor",
+"mana_cost": "{1}{W}",
+"oracle_text": "Whenever an Aura you control enters, if you cast it, you may search your library for an Aura card with mana value less than or equal to that Aura and with a different name than each Aura you control, put that card onto the battlefield attached to Light-Paws, then shuffle.",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Lynde, Cheerful Tormentor",
+"type_line": "Legendary Creature — Human Warlock",
+"mana_cost": "{1}{U}{B}{R}",
+"oracle_text": "Deathtouch\nWhenever a Curse is put into your graveyard from the battlefield, return it to the battlefield attached to you at the beginning of the next end step.\nAt the beginning of your upkeep, you may attach a Curse attached to you to one of your opponents. If you do, draw two cards.",
+"power": "2",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Murderous Spoils",
+"type_line": "Instant",
+"mana_cost": "{5}{B}",
+"oracle_text": "Destroy target nonblack creature. It can't be regenerated. You gain control of all Equipment that were attached to it. (This effect lasts indefinitely.)",
+"cmc": 6
+},
+{
+"name": "Nettlevine Blight",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{4}{B}{B}",
+"oracle_text": "Enchant creature or land\nEnchanted permanent has \"At the beginning of your end step, sacrifice this permanent and attach Nettlevine Blight to a creature or land you control.\"",
+"cmc": 6
+},
+{
+"name": "Next of Kin",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{2}{G}",
+"oracle_text": "Enchant creature\nWhen enchanted creature dies, you may put a creature card you own with lesser mana value from your hand or from the command zone onto the battlefield. If you do, return this card to the battlefield attached to that creature at the beginning of the next end step.",
+"cmc": 3
+},
+{
+"name": "Nomad Mythmaker",
+"type_line": "Creature — Human Nomad Cleric",
+"mana_cost": "{2}{W}",
+"oracle_text": "{W}, {T}: Put target Aura card from a graveyard onto the battlefield under your control attached to a creature you control.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Ogre-Head Helm",
+"type_line": "Artifact Creature — Equipment Ogre",
+"mana_cost": "{1}{R}",
+"oracle_text": "Equipped creature gets +2/+2.\nWhenever this creature or equipped creature deals combat damage to a player, you may sacrifice it. If you do, discard your hand, then draw three cards.\nReconfigure {3} ({3}: Attach to target creature you control; or unattach from a creature. Reconfigure only as a sorcery. While attached, this isn't a creature.)",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Radiant Grace // Radiant Restraints",
+"layout": "transform",
+"cmc": 1,
+"type_line": "Enchantment — Aura // Enchantment — Aura Curse",
+"card_faces": [
+{
+"name": "Radiant Grace",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{W}",
+"oracle_text": "Enchant creature\nEnchanted creature gets +1/+0 and has vigilance.\nWhen enchanted creature dies, return this card to the battlefield transformed under your control attached to target opponent."
+},
+{
+"name": "Radiant Restraints",
+"type_line": "Enchantment — Aura Curse",
+"mana_cost": "",
+"oracle_text": "Enchant player\nCreatures enchanted player controls enter tapped.",
+"colors": [
+"W"
+]
+}
+]
+},
+{
+"name": "Rakdos Riteknife",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{2}",
+"oracle_text": "Equipped creature gets +1/+0 for each blood counter on this Equipment and has \"{T}, Sacrifice a creature: Put a blood counter on Rakdos Riteknife.\"\n{B}{R}, Sacrifice this Equipment: Target player sacrifices a permanent of their choice for each blood counter on this Equipment.\nEquip {2}",
+"cmc": 2
+},
+{
+"name": "Reckless Crew",
+"type_line": "Sorcery",
+"mana_cost": "{3}{R}",
+"oracle_text": "Create X 2/1 red Dwarf Berserker creature tokens, where X is the number of Vehicles you control plus the number of Equipment you control. For each of those tokens, you may attach an Equipment you control to it.",
+"cmc": 4
+},
+{
+"name": "Reef Worm",
+"type_line": "Creature — Worm",
+"mana_cost": "{3}{U}",
+"oracle_text": "When this creature dies, create a 3/3 blue Fish creature token with \"When this token dies, create a 6/6 blue Whale creature token with 'When this token dies, create a 9/9 blue Kraken creature token.'\"",
+"power": "0",
+"toughness": "1",
+"cmc": 4
+},
+{
+"name": "Rhuk, Hexgold Nabber",
+"type_line": "Legendary Creature — Goblin Rebel",
+"mana_cost": "{2}{R}",
+"oracle_text": "Trample, haste\nWhenever an equipped creature you control other than Rhuk attacks or dies, you may attach all Equipment attached to that creature to Rhuk.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Shifting Shadow",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{2}{R}",
+"oracle_text": "Enchant creature\nEnchanted creature has haste and \"At the beginning of your upkeep, destroy this creature. Reveal cards from the top of your library until you reveal a creature card. Put that card onto the battlefield and attach Shifting Shadow to it, then put all other cards revealed this way on the bottom of your library in a random order.\"",
+"cmc": 3
+},
+{
+"name": "Thieving Skydiver",
+"type_line": "Creature — Merfolk Rogue",
+"mana_cost": "{1}{U}",
+"oracle_text": "Kicker {X}. X can't be 0. (You may pay an additional {X} as you cast this spell.)\nFlying\nWhen this creature enters, if it was kicked, gain control of target artifact with mana value X or less. If that artifact is an Equipment, attach it to this creature.",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Thorin, Mountain-king",
+"type_line": "Legendary Creature — Dwarf Noble",
+"mana_cost": "{3}{R}",
+"oracle_text": "Trample\nWhen Thorin enters, attach any number of target Equipment you control to target creature you control. When one or more Equipment become attached to that creature this way, that creature deals damage equal to its power to up to one target creature.",
+"power": "3",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Toralf, God of Fury // Toralf's Hammer",
+"layout": "modal_dfc",
+"cmc": 4,
+"type_line": "Legendary Creature — God // Legendary Artifact — Equipment",
+"card_faces": [
+{
+"name": "Toralf, God of Fury",
+"type_line": "Legendary Creature — God",
+"mana_cost": "{2}{R}{R}",
+"oracle_text": "Trample\nWhenever a creature or planeswalker an opponent controls is dealt excess noncombat damage, Toralf deals damage equal to the excess to any target other than that permanent.",
+"power": "5",
+"toughness": "4"
+},
+{
+"name": "Toralf's Hammer",
+"type_line": "Legendary Artifact — Equipment",
+"mana_cost": "{1}{R}",
+"oracle_text": "Equipped creature has \"{1}{R}, {T}, Unattach Toralf's Hammer: It deals 3 damage to any target. Return Toralf's Hammer to its owner's hand.\"\nEquipped creature gets +3/+0 as long as it's legendary.\nEquip {1}{R}"
+}
+]
+},
+{
+"name": "Twisted Sewer-Witch",
+"type_line": "Creature — Human Warlock",
+"mana_cost": "{3}{B}{B}",
+"oracle_text": "When this creature enters, create a 1/1 black Rat creature token with \"This creature can't block.\" Then for each Rat you control, create a Wicked Role token attached to that Rat. (If you control another Role on it, put that one into the graveyard. Enchanted creature gets +1/+1. When this token is put into a graveyard, each opponent loses 1 life.)",
+"power": "3",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Umbra Mystic",
+"type_line": "Creature — Human Wizard",
+"mana_cost": "{2}{W}",
+"oracle_text": "Auras attached to permanents you control have umbra armor. (If an enchanted permanent you control would be destroyed, instead remove all damage from it and destroy an Aura attached to it.)",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Unexpected Request",
+"type_line": "Sorcery",
+"mana_cost": "{2}{R}",
+"oracle_text": "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn. You may attach an Equipment you control to that creature. If you do, unattach it at the beginning of the next end step.",
+"cmc": 3
+},
+{
+"name": "Unforge",
+"type_line": "Instant",
+"mana_cost": "{2}{R}",
+"oracle_text": "Destroy target Equipment. If that Equipment was attached to a creature, Unforge deals 2 damage to that creature.",
+"cmc": 3
+},
+{
+"name": "Zack Fair",
+"type_line": "Legendary Creature — Human Soldier",
+"mana_cost": "{W}",
+"oracle_text": "Zack Fair enters with a +1/+1 counter on it.\n{1}, Sacrifice Zack Fair: Target creature you control gains indestructible until end of turn. Put Zack Fair's counters on that creature and attach an Equipment that was attached to Zack Fair to that creature.",
+"power": "0",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Animal Friend",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{1}{G}",
+"oracle_text": "Enchant creature\nEnchanted creature has \"Whenever this creature attacks, create a 1/1 green Squirrel creature token. Put a +1/+1 counter on that token for each Aura and Equipment attached to this creature other than Animal Friend.\"",
+"cmc": 2
+},
+{
+"name": "Carry Away",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{U}{U}",
+"oracle_text": "Enchant Equipment\nWhen this Aura enters, unattach enchanted Equipment.\nYou control enchanted Equipment.",
+"cmc": 2
+},
+{
+"name": "Mirror Shield",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{2}",
+"oracle_text": "Equipped creature gets +0/+2 and has hexproof and \"Whenever a creature with deathtouch blocks or becomes blocked by this creature, destroy that creature.\"\nEquip {2} ({2}: Attach to target creature you control. Equip only as a sorcery.)",
+"cmc": 2
+},
+{
+"name": "Smoke Spirits' Aid",
+"type_line": "Sorcery",
+"mana_cost": "{X}{R}",
+"oracle_text": "For each of up to X target creatures, create a red Aura enchantment token named Smoke Blessing attached to that creature. Those tokens have enchant creature and \"When enchanted creature dies, it deals 1 damage to its controller and you create a Treasure token.\"",
+"cmc": 1
+},
+{
+"name": "Sunfire Torch",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{R}",
+"oracle_text": "Equipped creature gets +1/+0 and has \"Whenever this creature attacks, you may sacrifice Sunfire Torch. When you do, this creature deals 2 damage to any target.\"\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)",
+"cmc": 1
 }
 ]

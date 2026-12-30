@@ -1,7 +1,7 @@
 import type { Amount, Color, FaceDef } from '@mtg/schema';
 import type { Binder } from './binder.js';
 import { namesKeywords } from './nouns.js';
-import { isQuoted, quotedText } from './quoted.js';
+import { GRANTER, isQuoted, named, quotedText, withGranter } from './quoted.js';
 import { COLOR_WORDS, parseAmount, subtypeOf, TYPE_NOUNS } from './words.js';
 
 /** CR 111.10: predefined tokens, by the name effects use ("a Treasure token"). */
@@ -177,7 +177,9 @@ function withText(text: string, b: Binder): { text: string; quoted: string[] } |
     .map((t) => (t && !/[.:!]['’"]?$/.test(t) ? `${t}.` : t))
     // CR 606.4: a loyalty ability quoted in running text has its cost in brackets ("[−1]: Surveil 1."); on the token it is
     // written as on a card ("−1: Surveil 1.").
-    .map((t) => t?.replace(/^\[([+−-]?\d+)\]: /, '$1: ') ?? null);
+    .map((t) => t?.replace(/^\[([+−-]?\d+)\]: /, '$1: ') ?? null)
+    // Settlement: "Enchanted land has '{T}: Add one mana of any color.'" — a quote inside the quote.
+    .map((t) => t?.replace(/(^|\s)'([^']+?[.,])'(?=\s|$|[.,])/g, '$1"$2"') ?? null);
   if (quoted.some((t) => t === null)) return null;
   if (words.length && !namesKeywords(words.join(', '), b)) return null;
   const lines = [...(words.length ? [words.join(', ').replace(/^\w/, (c) => c.toUpperCase())] : []), ...(quoted as string[])];
@@ -195,7 +197,10 @@ export function addTokenText(face: FaceDef, text: string, b: Binder): FaceDef | 
 
 function tokenFace(b: Binder, name: string, typeLine: string, text: string, colors: Color[], pt?: [string, string]): FaceDef {
   const [left, right = ''] = typeLine.split(' — ');
-  const parsed = b.env.parseAbilities?.(text, name, typeLine) ?? { keywords: [], abilities: [], unparsed: text ? text.split('\n') : [], manualKeywords: [] };
+  // Gutter Grime: "… equal to the number of slime counters on Gutter Grime" — the enchantment, not the token.
+  const given = b.env.cardName && text.includes(b.env.faceName || b.env.cardName) && !name.includes(b.env.cardName) ? withGranter(text, b) : null;
+  const read = b.env.parseAbilities?.(given?.text ?? text, name, typeLine);
+  const parsed = (read && given ? named(read, given.name!) : read) ?? { keywords: [], abilities: [], unparsed: text ? text.split('\n') : [], manualKeywords: [] };
   const face: FaceDef = {
     name,
     manaCost: '',
@@ -209,6 +214,7 @@ function tokenFace(b: Binder, name: string, typeLine: string, text: string, colo
     abilities: parsed.abilities,
     unparsed: parsed.unparsed,
   };
+  if (given?.text.includes(GRANTER)) face.granter = true;
   if (parsed.manualKeywords.length) face.manualKeywords = parsed.manualKeywords;
   if (pt) {
     face.power = pt[0];

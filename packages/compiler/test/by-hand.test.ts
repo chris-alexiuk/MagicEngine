@@ -41,7 +41,7 @@ describe('one sentence left to the player', () => {
   it('not a sentence that says how another is carried out', () => {
     // "The token has …", "This cost is reduced …": the engine would have done the other sentence wrongly.
     for (const text of [
-      'Create a white Aura enchantment token named Mask attached to another target permanent. The token has enchant permanent and umbra armor.',
+      'Create a white Aura enchantment token named Mask attached to another target permanent. The token has enchant permanent and an opinion.',
       'Add seven {R}. This mana can\'t be spent to cast creature spells.',
       'Target opponent discards a card. Repeat this process if the sum of the digits of that card\'s mana value is odd.',
     ]) {

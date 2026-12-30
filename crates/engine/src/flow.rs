@@ -1061,7 +1061,7 @@ fn end_standing(g: &mut Game, over: impl Fn(&Stands) -> bool) {
 
 /// CR 611.2b: effects that last as long as something is so.
 pub fn prune_durations(g: &mut Game, ev: &mut Events) -> R<bool> {
-    if !g.effects.iter().any(|e| e.while_tapped.is_some() || e.while_present.is_some() || e.while_exiled.is_some() || e.while_counter.is_some()) {
+    if !g.effects.iter().any(|e| e.while_tapped.is_some() || e.while_present.is_some() || e.while_exiled.is_some() || e.while_attached.is_some() || e.while_counter.is_some()) {
         return Ok(false);
     }
     let there = |g: &Game, r: ObjectRef| g.at(r).filter(|o| o.zone == k::battlefield).map(|o| o.id);
@@ -1077,6 +1077,7 @@ pub fn prune_durations(g: &mut Game, ev: &mut Events) -> R<bool> {
     let lasts = |e: &ContinuousEffect| {
         e.while_tapped.is_none_or(|r| there(g, r).is_some_and(|id| g.o(id).tapped))
             && e.while_present.as_ref().is_none_or(|r| there(g, ObjectRef::new(r.id, r.zcc)).is_some_and(|id| r.player.is_none_or(|p| g.o(id).controller == p)))
+            && e.while_attached.is_none_or(|r| there(g, r).is_some_and(|id| g.o(id).attached_to.is_some_and(|to| e.objects.contains(&to) && there(g, to).is_some())))
             && e.while_exiled.is_none_or(|r| g.at(r).is_some_and(|o| o.zone == k::exile))
             && (e.while_counter.is_none() || !e.objects.is_empty())
     };
@@ -1295,7 +1296,7 @@ fn permanents_done(g: &Game, f: &mut Found) {
             if !stays() {
                 f.to_graveyard.note(id);
             }
-        } else if !aura && !face.subtypes.has(k::Fortification) && !stays() {
+        } else if !aura && !stays() {
             // CR 704.5n, 704.5p.
             f.unattach.push(id);
         }

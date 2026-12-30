@@ -664,7 +664,9 @@ pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
     let any = e[k::anyPlayer].t();
     let live = live_players(a.g);
     let most = live.iter().map(|p| a.g.p(*p).life).max().unwrap_or(0);
-    let of: Vec<Pid> = live.into_iter().filter(|p| (any || *p != you) && (!e[k::mostLife].t() || a.g.p(*p).life == most)).collect();
+    // Maddening Hex: "another one of your opponents".
+    let except = if e.has(k::except) { a.players(&e[k::except]) } else { vec![] };
+    let of: Vec<Pid> = live.into_iter().filter(|p| (any || *p != you) && (!e[k::mostLife].t() || a.g.p(*p).life == most) && !except.contains(p)).collect();
     if of.is_empty() || !a.resolving {
         return Ok(Done::Yes);
     }

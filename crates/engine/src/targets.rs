@@ -136,8 +136,16 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
             f = f.with(k::attackingPlayer, p);
         }
     }
-    if f[k::otherThan].node().tag == k::attached {
-        f = f.without(&[k::otherThan]).with(k::notObject, a.source.and_then(|s| s.attached_to).map_or(Oid::new(""), |r| r.id));
+    let other = f[k::otherThan].node();
+    let than = match other.tag {
+        k::attached => Some(a.source.and_then(|s| s.attached_to)),
+        // Toralf: "any target other than that permanent".
+        k::trigger_object => Some(a.trigger.and_then(|t| t.object)),
+        k::granter => Some(granter_of(other)),
+        _ => None,
+    };
+    if let Some(r) = than {
+        f = f.without(&[k::otherThan]).with(k::notObject, r.map_or(Oid::new(""), |r| r.id));
     }
     if f.has(k::attachedToRef) {
         let r = f[k::attachedToRef].node().clone();

@@ -14,6 +14,7 @@ import { alternativeCostLine } from './alternative-costs.js';
 import { faceDownLine } from './face-down.js';
 import { countersLine, thatManyLine } from './counters.js';
 import { COST_LINES } from './costs.js';
+import { ATTACH_LINES } from './attaching.js';
 
 /**
  * Lines that say what other lines say, in other words: each is rewritten as one or more lines the grammar knows, or, where no
@@ -60,6 +61,8 @@ export const OTHER_WORDS: OtherWords[] = [
   [/^You may look at .*face-down .* any time\.$/, (m, _name, env) => env && faceDownLine(m[0]!, env)],
   // What spells and abilities cost more or less (costs.ts).
   COST_LINES,
+  // What an Equipment can be attached to (attaching.ts).
+  ...ATTACH_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).
   [/^(?:You may|If) .*(?:\brather than pay|\bas though it had flash (?:by|if)).*\.$/s, (m, _name, env) => env && alternativeCostLine(m[0]!, env)],
   // Ghyrson Starn: "… deals exactly 1 damage to a permanent or player, ~ deals 2 damage to that permanent or player": one of the two.
