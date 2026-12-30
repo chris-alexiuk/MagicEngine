@@ -240,6 +240,8 @@ pub struct CastInfo {
     pub spent: OptMap<Atom, i32>,
     /// What made each mana spent on it (only in a game with a card that asks).
     pub mana_from: OptVec<ManaMaker>,
+    /// CR 608.2h: what its costs took away, for the permanent it becomes.
+    pub cost_lki: Option<CostLki>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -475,6 +477,8 @@ pub struct GameObject {
     pub exerted_turn: Option<i32>,
     /// CR 607.2a: the permanent whose ability exiled this card (for "the exiled card").
     pub exiled_by: Option<ObjectRef>,
+    /// When it last transformed or converted, as the number the next ability would have been given then (CR 701.27f).
+    pub turned: Option<i32>,
     /// CR 702.55b: the creature this card, in exile, haunts.
     pub haunts: Option<ObjectRef>,
     /// CR 614.12: what was chosen as it entered ("As ~ enters, choose a color").
@@ -1550,6 +1554,8 @@ pub struct CostLki {
     pub moved_self: Option<ObjectRef>,
     /// The creature tapped for a station ability.
     pub tapped: OptVec<LkiStats>,
+    /// Scarlet Spider: "the mana value of the returned creature" (web-slinging, CR 702.188a).
+    pub returned: OptVec<LkiStats>,
     /// Jeweled Amulet: the types of mana spent on it (only for an ability that asks).
     pub mana_types: OptVec<Atom>,
     /// What the creature returned for ninjutsu or sneak was attacking (CR 702.49c, 702.190b).
@@ -1614,6 +1620,8 @@ pub struct PendingTrigger {
     pub cause_attacked: Flag,
     /// Targets fixed in advance (a delayed trigger affects what its creator did, CR 603.7c).
     pub bound_targets: Option<Vec<Vec<TargetRef>>>,
+    /// A delayed one: when it was made, as the number it was given then (CR 701.27f).
+    pub since: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1718,6 +1726,8 @@ pub struct Resolution {
     pub life_lost: Option<i32>,
     /// Myr Battlesphere: how many permanents "you may tap X untapped Myr" tapped.
     pub tapped_this_way: Option<i32>,
+    /// "Creatures tapped this way": which.
+    pub tapped: OptVec<ObjectRef>,
     /// Damage this resolution's effects dealt ("You gain life equal to the damage dealt this way").
     pub damage_dealt: Option<i32>,
     /// The permanents this resolution dealt damage to (Underworld Fires: "a permanent dealt damage this way").
@@ -1900,6 +1910,8 @@ pub struct CastBan {
     pub last_turn: i32,
     pub from_zones: OptVec<Atom>,
     pub activate_non_mana: Flag,
+    /// Irencrag Feat: only once they've cast this many spells this turn.
+    pub after: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2027,6 +2039,9 @@ pub struct ExtraTurn {
 pub struct Controlled {
     pub player: Pid,
     pub by: Pid,
+    /// Only for this combat phase; `by` was making the player's decisions before it.
+    pub combat: Flag,
+    pub before: Option<Pid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2034,6 +2049,8 @@ pub struct ControlNext {
     pub player: Pid,
     pub by: Pid,
     pub extra_turn: Flag,
+    /// "During their next combat phase."
+    pub combat: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2719,6 +2736,8 @@ pub struct TurnLog {
     pub graveyard_casts: OptVec<Atom>,
     /// Darksteel Monolith: the once-each-turn free-cast permissions used this turn (source id:zcc).
     pub free_once: OptVec<Atom>,
+    /// CR 116.2d: who ignores the effect of which permanent's static ability until end of turn.
+    pub ignoring: OptVec<Atom>,
     /// Alliance-style "if this is the second time this ability has resolved this turn": resolutions so far, by ability (source id:zcc:text).
     pub ability_resolutions: OptMap<Atom, i32>,
     /// Dragon Whelp: how many times each ability has been activated this turn (by source and text).
@@ -2778,6 +2797,8 @@ pub struct Was {
     pub types: Vec<Atom>,
     pub subtypes: Vec<Atom>,
     pub supertypes: Vec<Atom>,
+    /// What it was called, of something that left the battlefield ("a creature not named …").
+    pub name: Option<Atom>,
     /// Its card types as printed on the face it showed (a land that was a creature is still printed a Land).
     pub printed: Vec<Atom>,
     /// Which object it was (CR 400.7: one that changes zones is a new object) — kept where a question tells one from another: a spell cast, a source of
@@ -2986,6 +3007,8 @@ pub struct StackEntry {
     pub text: Option<Atom>,
     pub manual: Flag,
     pub trigger: Option<TriggerInfo>,
+    /// For a delayed triggered ability: when it was made, as the number it was given then (CR 701.27f).
+    pub since: Option<i32>,
 }
 
 /// What a spell or an ability does, with its modes chosen.

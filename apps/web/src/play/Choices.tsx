@@ -1384,7 +1384,7 @@ function AsEntersPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pl
     </>
   );
   if (p.options?.length) {
-    const label = (o: string) => (p.choice === 'player' || p.choice === 'enchant' || p.choice === 'protector' ? (g.players[o]?.name ?? o) : p.choice === 'color' ? ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' } as Record<string, string>)[o] ?? o : o);
+    const label = (o: string) => (p.choice === 'player' || p.choice === 'enchant' || p.choice === 'protector' || p.choice === 'controller' ? (g.players[o]?.name ?? o) : p.choice === 'color' ? ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' } as Record<string, string>)[o] ?? o : o);
     return <OptionsPanel title={p.sourceName} text={p.text} options={p.options} label={label} onChoose={(choice) => answer({ kind: 'as_enters', choice })} />;
   }
   switch (p.choice) {

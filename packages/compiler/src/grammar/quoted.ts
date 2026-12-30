@@ -65,6 +65,10 @@ export function quotedText(item: string, b: Binder): string | null {
   return m ? (b.env.quotes?.[Number(m[1])] ?? null) : null;
 }
 
+/** A quote inside a quote, as a quote. */
+export const innerQuotes = (t: string): string => t.replace(/(^|\s)'([^']+?[.,])'(?=\s|$|[.,])/g, '$1"$2"');
+/** Toggo's Rock: 'Equipped creature has '{1}, {T}, Sacrifice Rock: … any target'" — one that ends the text without its period. */
+export const closedQuote = (t: string): string => t.replace(/ '([^']+[^.,:'])'$/, ` "$1."`);
 /**
  * Compiles a quoted ability. `printed`: it becomes part of the object's own text (a token's, a
  * copy's), so any kind of ability is fine. Otherwise it's granted by a continuous effect: triggered and
@@ -78,7 +82,8 @@ export function parseQuotedAbility(item: string, b: Binder, printed: boolean): K
   // quoted ability one level down.
   // Chandra, Torch of Defiance: an emblem "with 'Whenever you cast a spell, this emblem deals 5 damage to any target.'" — itself
   // (read as the object that has the ability, like "this creature").
-  const said = (/[.:]['’]?$/.test(quoted) ? quoted : `${quoted}.`).replace(/(^|\s)'([^']+?[.,])'(?=\s|$|[.,])/g, '$1"$2"').replace(/\bthis emblem\b/g, 'this creature');
+  const whole = closedQuote(quoted);
+  const said = innerQuotes(/[.:]["'’]?$/.test(whole) ? whole : `${whole}.`).replace(/\bthis emblem\b/g, 'this creature');
   const given = withGranter(said, b);
   if (!given) return null;
   // "This Equipment", said by what isn't one: the Equipment it's from. Razor Boomerang, Toralf's Hammer: "Unattach Razor Boomerang: It deals 1

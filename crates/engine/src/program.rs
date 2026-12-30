@@ -137,7 +137,9 @@ pub fn activated_abilities<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
     if o.zone == k::battlefield && any_stops_abilities(g) {
         let rules = &chars(g, o).rules;
         if rules.contains(&k::cant_activate) || rules.contains(&k::cant_activate_nonmana) {
-            return &[];
+            // CR 116.2d: a special action isn't an activated ability.
+            let special: Vec<Node> = usable_abilities(g, o, program_runs).iter().filter(|a| a[k::special].t()).cloned().collect();
+            return if special.is_empty() { &[] } else { g.keep(special) };
         }
     }
     usable_abilities(g, o, program_runs)

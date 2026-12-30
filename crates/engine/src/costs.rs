@@ -179,16 +179,8 @@ pub fn helper_keywords(g: &Game, player: Pid, spell: &GameObject, face: &FaceDef
             out.note(w);
         }
     }
-    for (src, a) in statics_of(g, k::spell_keyword) {
-        let e = a[k::effect].node();
-        let w = e[k::keyword].a();
-        if src.controller == player
-            && helps(w)
-            && e[k::from].word().is_none_or(|z| z == spell.zone)
-            && matches_filter(g, spell, e[k::filter].node(), &Fx::new(player, Some(src)).anywhere(), None)
-        {
-            out.note(w);
-        }
+    for w in crate::spell_keywords(g, player, spell).into_iter().map(|e| e[k::keyword].a()).filter(|w| helps(*w)) {
+        out.note(w);
     }
     out
 }
@@ -286,6 +278,9 @@ fn helpers_but(g: &Game, player: Pid, spell: &GameObject, keywords: &[Atom], cos
 // --- what can't be done (CR 101.2) -----------------------------------------------------------------------------------
 
 fn bans(g: &Game, e: &Node, source: &GameObject, player: Pid) -> bool {
+    if ignores(g, player, source) {
+        return false;
+    }
     match e[k::who].a() {
         k::you => player == source.controller,
         k::opponents => player != source.controller,
@@ -303,11 +298,15 @@ pub fn in_combat_steps(step: Atom) -> bool {
 }
 /// Why this player can't cast the spell, if something says so.
 pub fn cast_prohibition(g: &Game, player: Pid, face: &FaceDef, spell: &GameObject) -> Option<String> {
+    // Haakon, Stromgald Scourge: "from your graveyard, but not from anywhere else".
+    if statics(face, k::cast_restriction).any(|r| r[k::zone].word().is_some_and(|z| z != spell.zone)) {
+        return Some(format!("{} can’t be cast from there.", face.name));
+    }
     if !any_prohibitions(g) {
         return None;
     }
     for ban in g.cast_bans.iter().filter(|b| b.last_turn >= g.turn && b.players.contains(&player) && !b.activate_non_mana) {
-        if !ban.from_zones.is_empty() && !ban.from_zones.contains(&spell.zone) {
+        if !ban.from_zones.is_empty() && !ban.from_zones.contains(&spell.zone) || ban.after.is_some_and(|n| spells_cast_by(g, player) < n) {
             continue;
         }
         if ban.filter.as_ref().is_none_or(|f| matches_filter(g, spell, f, &Fx::new(ban.controller, None).anywhere(), None)) {

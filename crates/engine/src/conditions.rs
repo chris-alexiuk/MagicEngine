@@ -551,6 +551,7 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         }
         // CR 725.
         // A Licid: "You may pay {W} to end this effect." (CR 116.2c)
+        k::ignored => cx.source.is_some_and(|s| ref_players(cx, c[k::who].node()).iter().any(|p| ignores(cx.g, *p, s))),
         k::made_aura => cx.source.is_some_and(|s| cx.g.effects.iter().any(|e| e.controller == cx.controller && made_aura(e, ObjectRef::new(s.id, s.zcc)))),
         k::monarch => {
             let who = g.monarch.flatten();

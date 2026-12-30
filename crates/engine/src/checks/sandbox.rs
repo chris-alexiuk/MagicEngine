@@ -1243,6 +1243,8 @@ impl Sandbox {
             let straight = why.replace('’', "'");
             if straight.contains("has no mana cost, so it can't be cast this way") {
                 out.notes.push("has no mana cost: it is not cast from a hand".into());
+            } else if straight.ends_with("can't be cast from there.") {
+                out.notes.push("its text says where it is cast from, and that is not a hand".into());
             } else if straight.trim_end_matches('.').ends_with("can't be cast now") {
                 out.notes.push("no board meets its condition to be cast".into());
             } else if why.starts_with("Choose ") {

@@ -52,14 +52,30 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   b.inEffect = true;
   try {
     const read = parseText(text, b);
-    if (read || within > 1) return read;
+    if (within > 1) return read;
+    if (read) return stillThose(read);
     byTables = true;
-    return attempt(b, (b) => parseText(text, b));
+    const again = attempt(b, (b) => parseText(text, b));
+    return again && stillThose(again);
   } finally {
     b.inEffect = was;
     within -= 1;
     if (!within) byTables = false;
   }
+}
+/**
+ * "Gain control of all creatures target opponent controls until end of turn. Untap those creatures. They gain haste …": once
+ * they are yours, nothing "that opponent controls" is one of them — they are what was gained.
+ */
+function stillThose(effects: EffectNode[]): EffectNode[] {
+  const theirs = (r: Ref | undefined): boolean => r?.ref === 'all' && (Boolean(r.filter.controlledBy) || ['opponent', 'not_you'].includes(String(r.filter.controller)));
+  let gained = '';
+  return effects.map((e) => {
+    const what = e.what as Ref | undefined;
+    if (e.type === 'gain_control' && !e.to && theirs(what)) gained = JSON.stringify(what);
+    else if (gained && JSON.stringify(what) === gained) return { ...e, what: { ref: 'created' } } as EffectNode;
+    return e;
+  });
 }
 function parseText(text: string, b: Binder): EffectNode[] | null {
   // "Look at the top card of your library. You may cast it without paying its mana cost." — that card, never this one.
@@ -5800,13 +5816,14 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
     return each[0] && each[1] ? [...each[0], ...each[1]] : null;
   }
   // Saheeli: "The next spell you cast this turn has affinity for artifacts."; Dark Apostle: "The next noncreature spell you cast this turn has cascade."
-  const nextHas = /^[Tt]he next (?:(.+?) )?spell you cast this turn has (affinity for artifacts|undaunted|cascade)$/.exec(s);
+  const nextHas = /^[Tt]he next (?:(.+?) )?spell you cast this turn has (affinity for artifacts|undaunted|cascade|storm)$/.exec(s);
   if (nextHas) {
     const plain = parseSentence(`The next ${nextHas[1] ? `${nextHas[1]} ` : ''}spell you cast this turn can't be countered`, b);
     const { uncounterable: _u, ...rest } = (plain?.[0] ?? {}) as EffectNode;
     if (!plain) return null;
     const per = nextHas[2] === 'undaunted' ? { kind: 'players', who: 'opponents' } : { kind: 'count', filter: { controller: 'you', types: ['Artifact'] } };
-    return [{ ...rest, ...(nextHas[2] === 'cascade' ? { keywords: [CASCADE] } : { reduceBy: per }) } as EffectNode];
+    const storm = nextHas[2] === 'storm' ? parseKeywordList('storm', b, 'printed') : null;
+    return [{ ...rest, ...(storm ? { keywords: storm } : nextHas[2] === 'cascade' ? { keywords: [CASCADE] } : { reduceBy: per }) } as EffectNode];
   }
   const next = /^[Tt]he next (?:(.+?) )?spell you cast this turn (can't be countered|can be cast as though it had flash|has (?:improvise|convoke|delve)|costs \{(\d+|X)\} less to cast(?:, where X is (.+?)(?: as this ability resolves)?)?)$/.exec(s);
   if (next) {

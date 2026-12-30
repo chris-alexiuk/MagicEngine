@@ -448,7 +448,10 @@ fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) ->
     let how: Vec<Node> = pass.iter().flat_map(|p| p.0[k::rider].to_nodes()).filter(|e| e.tag == k::spell_enter_counters).collect();
     let tapped = how.iter().any(|e| e[k::tapped].t());
     let counters = how.iter().filter(|e| e.has(k::counter)).map(|e| (e[k::counter].a(), e[k::amount].n_or(1))).collect();
+    let with = g.o(id).exiled_by;
     move_object(g, id, k::battlefield, ev, MoveOptions { controller: Some(player), face: Some(index), tapped, counters, ..d() })?;
+    // "Whenever a player plays a card exiled with ~."
+    g.om(id).exiled_by = with;
     if let Some((pass, source)) = pass {
         let it = ObjectRef::new(id, g.o(id).zcc);
         played_by(g, player, it, &pass, source);

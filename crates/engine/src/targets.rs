@@ -124,7 +124,12 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
     if f.has(k::controlledBy) {
         let index = controlled_by_target(&f);
         let trigger_player = f[k::controlledBy].node().tag == k::trigger_player;
+        let others = f[k::controlledBy].node().clone();
         f = f.without(&[k::controlledBy]);
+        // "Target permanent another player controls", said to the one whose permanent entered.
+        if others.tag == k::players {
+            f = f.with(k::controllerPlayer, ref_players(&a.cx(), &others));
+        }
         if if trigger_player { a.trigger.is_some() } else { index.is_some() && a.prior.is_some() } {
             let p = index.map_or_else(|| a.trigger.and_then(|t| t.player), |i| player_of(g, first_prior(a, i)));
             f = f.with(k::controllerPlayer, p.unwrap_or(NOBODY));
@@ -144,6 +149,10 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
         k::granter => Some(granter_of(other)),
         _ => None,
     };
+    // "… that shares a card type with it".
+    if f.has(k::sharesCardTypeWith) || f.has(k::sharesCreatureTypeWith) {
+        f = bind_filter(&a.cx(), &f);
+    }
     if let Some(r) = than {
         f = f.without(&[k::otherThan]).with(k::notObject, r.map_or(Oid::new(""), |r| r.id));
     }
@@ -597,6 +606,11 @@ fn relation_of(a: &Aim, spec: &Node) -> TargetsRelation {
         max_total_power: spec[k::maxTotalPower].num(),
     }
 }
+/// Its card types, or its permanent types only (CR 110.4: kindred isn't one).
+fn types_shared(g: &Game, spec: &Node, o: &GameObject) -> Vec<Atom> {
+    let permanent = spec[k::shareCardType].is(k::permanent);
+    chars(g, o).types.iter().copied().filter(|t| !permanent || *t != k::Kindred).collect()
+}
 pub fn targets_related(a: &Aim, spec: &Node, list: &[Target]) -> bool {
     let g = a.g;
     let objects: Option<Vec<&GameObject>> = list.iter().map(|t| if let Target::Object { object } = t { g.get(*object) } else { None }).collect();
@@ -623,7 +637,7 @@ pub fn targets_related(a: &Aim, spec: &Node, list: &[Target]) -> bool {
         if spec[k::shareCreatureType].t() && !shared(os.iter().map(|o| creature_types_of(chars(g, o)).into_owned()).collect()) {
             return false;
         }
-        if spec[k::shareCardType].t() && !shared(os.iter().map(|o| chars(g, o).types.to_vec()).collect()) {
+        if spec[k::shareCardType].t() && !shared(os.iter().map(|o| types_shared(g, spec, o)).collect()) {
             return false;
         }
     }
@@ -653,7 +667,7 @@ pub fn related_pick(a: &Aim, spec: &Node, candidates: &[Target], n: i32) -> Vec<
     let types_of = |t: &Target| -> Vec<Atom> {
         let Target::Object { object } = t else { return vec![] };
         let Some(o) = a.g.get(*object) else { return vec![] };
-        if spec[k::shareCreatureType].t() { creature_types_of(chars(a.g, o)).into_owned() } else { chars(a.g, o).types.to_vec() }
+        if spec[k::shareCreatureType].t() { creature_types_of(chars(a.g, o)).into_owned() } else { types_shared(a.g, spec, o) }
     };
     let mut best: Vec<Target> = Vec::new();
     for t in uniq(candidates.iter().flat_map(types_of)) {

@@ -567,6 +567,8 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
         prototyped: was.prototyped && resolved,
         x: opts.x,
         cast,
+        // "Whenever a player plays a card exiled with ~." (Of a land: where it is played.)
+        exiled_by: was.exiled_by.filter(|_| from == k::exile && to == k::stack),
         ..d()
     };
     run_also(g, id, &mv.also, When::Now, ev)?;
@@ -1058,8 +1060,17 @@ fn own_rules(g: &mut Game, id: Oid) -> Vec<Replacement<Enter>> {
         todo.extend(f.index().all.iter().enumerate().filter(|(_, a)| a.tag == k::static_).map(|(i, a)| (f!("own:{i}"), a.clone())));
     }
     // CR 614.12: what it is given by others counts too.
-    for (i, x) in chars(g, o).keywords.iter().enumerate().filter(|(_, x)| !face.is_some_and(|f| f.keywords.iter().any(|p| p.tag == x.tag))) {
-        let as_enters = |a: &&Node| a.tag == k::static_ && a[k::effect].node().tag == k::as_enters;
+    // (Those it has printed come first, and are among its own; each other one is one more: CR 702.43b, 702.136b.)
+    let mut printed: Map<Atom, i32> = d();
+    for x in face.iter().flat_map(|f| f.keywords.iter()) {
+        *printed.at(x.tag) += 1;
+    }
+    for (i, x) in chars(g, o).keywords.iter().enumerate() {
+        if printed.n(x.tag) > 0 {
+            *printed.at(x.tag) -= 1;
+            continue;
+        }
+        let as_enters = |a: &&Node| a.tag == k::static_ && matches!(a[k::effect].node().tag, k::as_enters | k::enters_with_counters);
         todo.extend(x[k::abilities].nodes().enumerate().filter(|(_, a)| as_enters(a)).map(|(j, a)| (f!("granted:{i}:{j}"), a.clone())));
     }
     todo.into_iter().filter_map(|(key, a)| Some(own_change(g, id, a[k::effect].node())?.on(key, a[k::text].a()))).collect()
@@ -1302,6 +1313,10 @@ pub fn draw_now(g: &mut Game, player: Pid, ev: &mut Events) -> R {
     let first_card = in_draw_step && log.draw_step_cards.or0() == 0;
     if in_draw_step {
         log.draw_step_cards = Some(log.draw_step_cards.or0() + 1);
+    }
+    // Keranos, Primitive Etchings.
+    if nth == 1 && player_rule(g, player, k::reveals_first_draw) > 0 {
+        ev.push(EvRevealed { player, objects: vec![top], ..d() });
     }
     ev.push(EvDrew { player, object: top, nth: Some(nth), first_in_draw_step: first_card, ..d() });
     Ok(())

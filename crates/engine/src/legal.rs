@@ -242,8 +242,10 @@ impl<'a> Lister<'a> {
                 mana_abilities(g, o).iter().enumerate().for_each(|(i, ab)| self.mana_ability(o, ab, i));
             }
             let all = activated_abilities(g, o);
-            if !all.is_empty() && (mine || all.iter().any(|a| a[k::anyPlayer].t())) && !activation_prohibited(g, player, o, false) {
-                all.iter().enumerate().filter(|(_, ab)| mine || ab[k::anyPlayer].t()).for_each(|(i, ab)| self.activation(o, ab, i));
+            if !all.is_empty() && (mine || all.iter().any(|a| a[k::anyPlayer].t())) {
+                // CR 116.2d: a special action isn't activating an ability.
+                let banned = activation_prohibited(g, player, o, false);
+                all.iter().enumerate().filter(|(_, ab)| (mine || ab[k::anyPlayer].t()) && (!banned || ab[k::special].t())).for_each(|(i, ab)| self.activation(o, ab, i));
             }
             if mine {
                 for (i, line) in face_of(g, o).unparsed.iter().enumerate().filter(|(_, l)| l.s().contains(": ")) {
@@ -407,7 +409,7 @@ impl<'a> Lister<'a> {
             for n in (least.max(0) as usize..list.len()).rev() {
                 out.push(instead(i, list[..n].to_vec()));
             }
-            if list.len() != 1 {
+            if list.is_empty() {
                 continue;
             }
             let fits = |t: &&Target| match t {
@@ -416,9 +418,11 @@ impl<'a> Lister<'a> {
                 }
                 _ => false,
             };
-            let others: Vec<&Target> = pr.candidates.iter().filter(|c| **c != list[0]).collect();
+            let others: Vec<&Target> = pr.candidates.iter().filter(|c| !list.contains(c)).collect();
             let (first, last): (Vec<&Target>, Vec<&Target>) = if way.need_flash_target { others.into_iter().partition(fits) } else { (others, vec![]) };
-            out.extend(first.into_iter().chain(last).take(12).map(|t| instead(i, vec![*t])));
+            // (This Town Ain't Big Enough: one of up to two, or one in place of another.)
+            let least = least.max(1) as usize;
+            out.extend(first.into_iter().chain(last).take(12).map(|t| instead(i, [&[*t], &list[1..least.min(list.len())]].concat())));
         }
         out
     }

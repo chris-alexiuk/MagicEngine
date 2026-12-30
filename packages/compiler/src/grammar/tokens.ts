@@ -1,7 +1,7 @@
 import type { Amount, Color, FaceDef } from '@mtg/schema';
 import type { Binder } from './binder.js';
 import { namesKeywords } from './nouns.js';
-import { GRANTER, isQuoted, named, quotedText, withGranter } from './quoted.js';
+import { closedQuote, GRANTER, innerQuotes, isQuoted, named, quotedText, withGranter } from './quoted.js';
 import { COLOR_WORDS, parseAmount, subtypeOf, TYPE_NOUNS } from './words.js';
 
 /** CR 111.10: predefined tokens, by the name effects use ("a Treasure token"). */
@@ -63,7 +63,8 @@ export interface ParsedToken {
 export function parseTokenPhrase(text: string, b: Binder): ParsedToken | null {
   // Dark Depths: "Marit Lage, a legendary 20/20 black Avatar creature token with flying and indestructible" — the name first.
   // Tamiyo, Compleated Sage: "Tamiyo's Notebook, a legendary colorless Book artifact token" — the card's short name is "~".
-  const named = /^((?:~'s )?[A-Z][^,]+), (a legendary .+ token(?: with .+)?)$/.exec(text.trim());
+  // Nissa, Sage Animist: "Ashaya, the Awoken World, a legendary 4/4 …".
+  const named = /^((?:~'s )?[A-Z][^,]+(?:, the [A-Z][^,]+)?), (a legendary .+ token(?: with .+)?)$/.exec(text.trim());
   if (named) {
     const inner = parseTokenPhrase(named[2]!, b);
     const name = named[1]!.replace(/^~/, b.env.faceName.split(',')[0]!);
@@ -176,12 +177,13 @@ function withText(text: string, b: Binder): { text: string; quoted: string[] } |
   const quoted = items
     .filter(isQuoted)
     .map((i) => quotedText(i, b))
+    .map((t) => t && closedQuote(t))
     .map((t) => (t && !/[.:!]['’"]?$/.test(t) ? `${t}.` : t))
     // CR 606.4: a loyalty ability quoted in running text has its cost in brackets ("[−1]: Surveil 1."); on the token it is
     // written as on a card ("−1: Surveil 1.").
     .map((t) => t?.replace(/^\[([+−-]?\d+)\]: /, '$1: ') ?? null)
     // Settlement: "Enchanted land has '{T}: Add one mana of any color.'" — a quote inside the quote.
-    .map((t) => t?.replace(/(^|\s)'([^']+?[.,])'(?=\s|$|[.,])/g, '$1"$2"') ?? null);
+    .map((t) => (t ? innerQuotes(t) : null));
   if (quoted.some((t) => t === null)) return null;
   if (words.length && !namesKeywords(words.join(', '), b)) return null;
   const lines = [...(words.length ? [words.join(', ').replace(/^\w/, (c) => c.toUpperCase())] : []), ...(quoted as string[])];

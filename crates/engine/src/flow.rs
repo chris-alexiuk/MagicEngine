@@ -395,6 +395,12 @@ fn enter_as_it_is(g: &mut Game, entry: &Arc<StackEntry>, id: Oid, ev: &mut Event
     // CR 702.190b.
     let sneaked = g.o(id).cast.as_ref().is_some_and(|c| c.paid.contains(&k::sneak));
     let at = entry.cost_lki.as_ref().and_then(|l| l.attack_target).filter(|_| sneaked);
+    // Scarlet Spider: "he enters with X +1/+1 counters on him, where X is the mana value of the returned creature".
+    if entry.cost_lki.is_some() {
+        if let Some(c) = g.om(id).cast.as_mut() {
+            c.cost_lki = entry.cost_lki.clone();
+        }
+    }
     move_object(g, id, k::battlefield, ev, MoveOptions { tapped: at.is_some(), ..under(entry.x) })?;
     if let Some(target) = at {
         let o = g.o(id);
@@ -425,7 +431,9 @@ fn to_graveyard_after_resolving(g: &mut Game, id: Oid, ev: &mut Events) -> R {
     // CR 702.27a.
     let to_hand = printed_statics(face, k::resolve_to_hand).iter().any(|a| eval_condition(a[k::effect][k::condition].node(), &Cx::of(g, o)));
     // CR 702.88a.
-    let rebound = !to_hand && o.cast.as_ref().is_some_and(|c| c.from == k::hand) && (o.rebound_granted == Some(o.zcc) || !printed_statics(face, k::rebound).is_empty());
+    let rebound = !to_hand
+        && o.cast.as_ref().is_some_and(|c| c.from == k::hand)
+        && (o.rebound_granted == Some(o.zcc) || !printed_statics(face, k::rebound).is_empty() || has_keyword(g, o, k::rebound));
     if rebound {
         move_object(g, id, k::exile, ev, d())?;
         let o = g.o(id);
@@ -651,6 +659,7 @@ pub fn end_step(g: &mut Game, ev: &mut Events) -> R {
     empty_mana_pools(g, step == k::end_of_combat);
     // CR 511.3.
     if step == k::end_of_combat {
+        control_as_combat_ends(g);
         g.player_effects.retain(|e| !e.end_of_combat);
         g.turn_triggers.retain(|t| !t.end_of_combat);
         end_standing(g, |s| s.end_of_combat);
@@ -867,6 +876,11 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
             l.drain(..l.len() - 1);
         }
         l.push(clock);
+    }
+    if step == k::beginning_of_combat {
+        control_as_combat_begins(g);
+    } else if !in_combat_steps(step) {
+        control_as_combat_ends(g);
     }
     let count = |n: &mut Option<i32>| *n = Some(n.or0() + 1);
     if step == k::beginning_of_combat {
@@ -1614,17 +1628,34 @@ pub fn give_extra_turn(g: &mut Game, player: Pid) -> Atom {
     g.extra_turns.insert(0, ExtraTurn { id, player, ..d() });
     id
 }
+fn control_waiting(g: &mut Game, player: Pid, combat: bool) -> Vec<ControlNext> {
+    let (waiting, rest) = std::mem::take(&mut g.control_next).into_iter().partition(|c| c.player == player && c.combat == combat);
+    g.control_next = rest;
+    waiting
+}
+/// CR 723.1, 723.1a: "You control target opponent during their next combat phase."
+fn control_as_combat_begins(g: &mut Game) {
+    let player = g.active;
+    if let Some(last) = control_waiting(g, player, true).pop() {
+        let before = g.controlled.as_ref().filter(|c| c.player == player).map(|c| c.by);
+        g.controlled = Some(Controlled { player, by: last.by, combat: true, before });
+    }
+}
+fn control_as_combat_ends(g: &mut Game) {
+    if let Some(c) = g.controlled.take_if(|c| c.combat) {
+        g.controlled = c.before.map(|by| Controlled { player: c.player, by, ..d() });
+    }
+}
 /// CR 723.1.
 fn control_as_turn_begins(g: &mut Game, player: Pid) {
     g.controlled = None;
     if g.control_next.is_empty() {
         return;
     }
-    let (waiting, rest): (Vec<ControlNext>, Vec<ControlNext>) = std::mem::take(&mut g.control_next).into_iter().partition(|c| c.player == player);
-    g.control_next = rest;
+    let waiting = control_waiting(g, player, false);
     // CR 723.1a.
     let Some(last) = waiting.last() else { return };
-    g.controlled = Some(Controlled { player, by: last.by });
+    g.controlled = Some(Controlled { player, by: last.by, ..d() });
     for _ in waiting.iter().filter(|c| c.extra_turn) {
         give_extra_turn(g, player);
     }
@@ -1645,7 +1676,9 @@ fn transform_bound(g: &mut Game, ev: &mut Events) {
         let turns = (g.day_night == Some(k::night) && o.face == 0 && bound(g, o, k::daybound)) || (g.day_night == Some(k::day) && o.face == 1 && bound(g, o, k::nightbound));
         if turns && !has_rule(g, o, k::cant_transform) {
             let face = 1 - o.face;
+            let now = g.next_id;
             g.om(id).face = face;
+            g.om(id).turned = Some(now);
             ev.push(EvTransformed { object: id, face });
         }
     }

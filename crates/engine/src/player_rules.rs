@@ -11,10 +11,19 @@ fn rules_for(who: &Val, source: &GameObject, player: Pid) -> bool {
         _ => player != source.controller,
     }
 }
+pub fn ignoring_key(source: &GameObject, player: Pid) -> Atom {
+    f!("{}:{}:{player}", source.id, source.zcc)
+}
+/// CR 116.2d: does this player ignore what this says, this turn?
+pub fn ignores(g: &Game, player: Pid, source: &GameObject) -> bool {
+    !g.turn_log.ignoring.is_empty() && g.turn_log.ignoring.contains(&ignoring_key(source, player))
+}
 /// The player rules of this kind at work for this player, with what they are on.
 fn rules<'a>(g: &'a Game, player: Pid, rule: Atom) -> impl Iterator<Item = (&'a GameObject, &'a Node)> {
     let all: Working = if g.cards.has_rule(rule) { statics_of(g, k::player_rule) } else { &[] };
-    all.iter().map(|(s, a)| (*s, a[k::effect].node())).filter(move |(s, e)| e[k::rule].is(rule) && rules_for(&e[k::who], s, player) && static_condition_holds(g, e, s))
+    all.iter()
+        .map(|(s, a)| (*s, a[k::effect].node()))
+        .filter(move |(s, e)| e[k::rule].is(rule) && rules_for(&e[k::who], s, player) && static_condition_holds(g, e, s) && !ignores(g, player, s))
 }
 fn fits(g: &Game, e: &Node, card: &GameObject, player: Pid, source: &GameObject) -> bool {
     e[k::filter].opt().is_none_or(|f| matches_filter(g, card, f, &Fx::new(player, Some(source)).anywhere(), None))

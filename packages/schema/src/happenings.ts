@@ -25,7 +25,7 @@ export type HappeningKind = (typeof HAPPENINGS)[number];
  * sacrificed, created or turned it), `owner` whose graveyard or hand it went to. The grammar reads no question whose filter
  * asks for more, and the engine answers none.
  */
-export const HAPPENED_FILTER: readonly string[] = ['types', 'notTypes', 'subtypes', 'notSubtypes', 'supertypes', 'token', 'controller', 'owner'];
+export const HAPPENED_FILTER: readonly string[] = ['types', 'notTypes', 'subtypes', 'notSubtypes', 'supertypes', 'notName', 'token', 'controller', 'owner'];
 
 /**
  * What the `did` trigger knows of: things the rules have a word for (CR 701, 702), done by a permanent or by a player, that no other

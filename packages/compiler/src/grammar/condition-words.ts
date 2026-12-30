@@ -515,9 +515,17 @@ const ASKED: Reader[] = [
       return n && (m[3] === 'you control' || b.player) ? amount({ kind: 'domain', ...(m[3] === 'you control' ? {} : { player: b.player! }) } as AmountExpr, 'ge', n) : null;
     },
   ],
+  // Nightkin Ambusher.
+  [
+    /^that player has (an?|\w+ or more) (rad|experience|energy) counters?$/,
+    (m, b) => {
+      const n = /^an?$/.test(m[1]!) ? 1 : num(m[1]!.replace(/ or more$/, ''));
+      return n && b.player && b.player.ref !== 'you' ? amount({ kind: 'counters', of: b.player, counter: m[2]! } as unknown as AmountExpr, 'ge', n) : null;
+    },
+  ],
   // Profane Procession.
   [
-    /^there are (\w+) or more (\w+ )?cards exiled with ~$/,
+    /^(?=there are |.+ have been )(?:there are )?(\w+) or more (\w+ )?cards (?:have been )?exiled with ~$/,
     (m, b) => {
       const exiled = parseCount('the number of cards exiled with ~', b.clone()) as { filter?: ObjectFilter } | null;
       const kind = m[2] ? cardsLike(`${m[2]}card`, b) : {};

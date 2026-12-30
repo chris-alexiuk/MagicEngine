@@ -152,6 +152,11 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 }
                 AskAsEnters { text: f!("Choose an opponent to protect {name}."), options, ..ask }
             }
+            // CR 110.2, 614.1c: "enters under the control of an opponent of your choice".
+            k::controller => {
+                let options = live_players(g).into_iter().filter(|p| *p != you).collect();
+                AskAsEnters { text: f!("Choose the opponent {} enters under the control of.", ask.source_name), options, ..ask }
+            }
             k::number => AskAsEnters { text: a!("Choose a number."), options: given, ..ask },
             // CR 205.3i.
             k::land_type => AskAsEnters { text: a!("Choose a basic land type."), options: BASIC_TYPES.to_vec(), ..ask },
@@ -258,12 +263,20 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 } else {
                     others(f, false)
                 };
-                if candidates.is_empty() {
+                // "You may exile two creature cards from graveyards": the one it copies, and then the other.
+                let two = node[k::exile].t();
+                let copied = next.hosts.first().map(|r| r.id);
+                let candidates: Vec<Oid> = candidates.into_iter().filter(|x| Some(*x) != copied).collect();
+                if candidates.len() < if two && copied.is_none() { 2 } else { 1 } {
                     g.as_enters.remove(0);
                     as_itself(g, id, node, ev)?;
                     continue;
                 }
-                let text = if choice == k::exchange_text {
+                let text = if two && copied.is_none() {
+                    f!("Choose the first of two creature cards to exile, the one {name} enters as a copy of, or nothing.")
+                } else if two {
+                    f!("Choose the other creature card to exile: {name} enters with +1/+1 counters equal to its power.")
+                } else if choice == k::exchange_text {
                     f!("Choose whose text box {name} exchanges its own for, or nothing.")
                 } else {
                     let by_hand = node[k::copyByHand].to_atoms();
@@ -397,6 +410,20 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
         },
         k::copy => match a.copy.flatten() {
             None => as_itself(g, id, node, ev)?,
+            Some(x) if p.candidates.contains(&x) && node[k::exile].t() => {
+                let Some(first) = next.hosts.first().copied() else {
+                    let chosen = ObjectRef::new(x, g.o(x).zcc);
+                    g.as_enters[0].hosts.push(chosen);
+                    g.pending = None;
+                    return Ok(());
+                };
+                for card in [first.id, x] {
+                    move_object(g, card, k::exile, ev, d())?;
+                }
+                let n = power(g, g.o(x));
+                enter_as_copy(g, id, first.id, node, ev)?;
+                enter_counters(g, id, player, a!("+1/+1"), n, ev);
+            }
             Some(x) if p.candidates.contains(&x) => enter_as_copy(g, id, x, node, ev)?,
             Some(_) => bail!("Choose one of the permanents it can copy."),
         },
@@ -426,6 +453,15 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             let Some(who) = a.choice.filter(|x| p.options.contains(x)) else { bail!("Choose an opponent.") };
             g.om(id).protector = Some(who);
             ev.push(EvChosen { object: id, choice: who });
+        }
+        k::controller => {
+            let Some(who) = a.choice.filter(|x| p.options.contains(x)) else { bail!("Choose an opponent.") };
+            let o = g.om(id);
+            o.controller = who;
+            o.base_controller = Some(who);
+            // (It never entered under anybody else's.)
+            g.turn_log.entered.at(player).retain(|x| *x != id);
+            g.turn_log.entered.at(who).push(id);
         }
         k::counter_kind => {
             let Some(counter) = a.choice.filter(|x| p.options.contains(x)) else { bail!("Choose {}.", p.options.iter().map(|w| w.s()).collect::<Vec<_>>().join(" or ")) };

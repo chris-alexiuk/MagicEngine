@@ -41,7 +41,7 @@ impl<'a> Check<'a> {
     }
     /// The filter asked of a card in any zone, with no "this" to it.
     fn card_fits(&self, o: &GameObject, f: &Val) -> bool {
-        f.opt().is_none_or(|f| matches_filter(self.g, o, f, &Fx::new(self.controller, None).anywhere(), None))
+        f.opt().is_none_or(|f| matches_filter(self.g, o, f, &Fx::new(self.controller, Some(self.source)).anywhere(), None))
     }
     fn subject(&self, s: &Val, o: &GameObject, look: Look) -> bool {
         let s = s.node();
@@ -411,11 +411,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         }
         // CR 702.63a.
         (k::last_counter_removed, GameEvent::Counters(x)) if x.delta < 0 && x.object == c.source.id && t[k::counter].is(x.counter) => {
-            if c.source.counters.n(x.counter) == 0 {
-                one(about(c.source))
-            } else {
-                none()
-            }
+            if c.source.counters.n(x.counter) == 0 && !(t[k::byYou].t() && x.by != Some(you)) { one(about(c.source)) } else { none() }
         }
         // CR 708.8.
         (k::turned_face_up, GameEvent::TurnedFaceUp(EvTurnedFaceUp { object, by, x })) => {
@@ -519,7 +515,13 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 k::enchanted => c.source.attached_to_player != Some(x.player),
                 _ => x.player != you,
             };
-            if wrong || (t[k::nth].t() && x.nth != t[k::nth].num()) || (t[k::exceptFirstInDrawStep].t() && x.first_in_draw_step) { none() } else { one(of_player(x.player)) }
+            // "Whenever you reveal a land card this way."
+            let other = t[k::filter].opt().is_some() && g.get(x.object).is_none_or(|o| !c.card_fits(o, &t[k::filter]));
+            if wrong || other || (t[k::nth].t() && x.nth != t[k::nth].num()) || (t[k::exceptFirstInDrawStep].t() && x.first_in_draw_step) {
+                none()
+            } else {
+                one(of_player(x.player))
+            }
         }
         (k::you_attack, GameEvent::AttacksDeclared(x)) if !x.attacks.is_empty() => you_attack(c, t, x),
         // CR 509.3g.
@@ -653,12 +655,13 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         // CR 701.37, 701.37c.
         (k::becomes_monstrous, GameEvent::BecameMonstrous(x)) if x.object == c.source.id => one(TriggerInfo { amount: Some(x.amount), ..about(c.source) }),
         // CR 701.22, 701.25.
-        (k::scry, GameEvent::Scried(_) | GameEvent::Surveilled(_) | GameEvent::Foraged(_)) => {
+        (k::scry, GameEvent::Scried(_) | GameEvent::Surveilled(_) | GameEvent::Foraged(_) | GameEvent::EvidenceCollected(_)) => {
             // Elvish Mariner: "the number of cards looked at while scrying this way".
             let (player, kind, first, looked) = match e {
                 GameEvent::Scried(x) => (x.player, k::scry, false, Some(x.top + x.bottom)),
                 GameEvent::Surveilled(x) => (x.player, k::surveil, x.first, None),
                 GameEvent::Foraged(x) => (x.player, k::forage, false, None),
+                GameEvent::EvidenceCollected(x) => (x.player, k::collect_evidence, false, None),
                 _ => unreachable!(),
             };
             if player != you || !t[k::kinds].lists(kind) || (t[k::firstEachTurn].t() && !first) { none() } else { one(TriggerInfo { amount: looked, ..of_player(player) }) }
@@ -1056,7 +1059,14 @@ fn casts_it(c: &Check, t: &Node, x: &EvCast) -> Vec<TriggerInfo> {
     let targets = entry.filter(|_| t[k::targets].t()).into_iter().flat_map(|e| e.targets.iter().flatten());
     let created = targets.filter_map(|t| if let TargetRef::Object { id, zcc } = t { Some(ObjectRef::new(*id, *zcc)) } else { None });
     let created = uniq(created.filter(|r| g.at(*r).is_some_and(|o| o.zone == k::battlefield)));
+    // "Draw that many cards", "put that many +1/+1 counters": how many targets it has (CR 115.9a: each time something was
+    // chosen), or how many such things it targets (CR 115.9b).
+    let such = entry.zip(t[k::targets].opt()).map(|(e, f)| {
+        let all: Vec<&TargetRef> = e.targets.iter().flatten().filter(|x| fits_target(g, f, x, you, c.source)).collect();
+        if f[k::any].t() { all.len() } else { uniq(all).len() }
+    });
     vec![TriggerInfo {
+        amount: such.map(|n| n as i32),
         created,
         targeted,
         player: Some(x.player),
@@ -1121,6 +1131,7 @@ fn quiet(e: &GameEvent) -> bool {
             | Unattached(_)
             | Monarch(_)
             | Explored(_)
+            | EvidenceCollected(_)
             | Did(_)
     )
 }
@@ -1142,8 +1153,10 @@ fn about_host(t: &Node) -> bool {
 /// CR 603.6d: what something enters as is chosen first; what happens as it enters waits for that.
 fn copy_choice_pending(g: &Game) -> bool {
     g.as_enters.iter().any(|e| {
-        matches!(e.node[k::choice].a(), k::copy | k::exchange_text | k::read_ahead | k::discard_or_leave | k::sacrifice_or_leave | k::tribute | k::counter_kind | k::do_)
-            && g.at(ObjectRef::new(e.object, e.zcc)).is_some_and(|o| o.zone == k::battlefield)
+        matches!(
+            e.node[k::choice].a(),
+            k::copy | k::exchange_text | k::read_ahead | k::discard_or_leave | k::sacrifice_or_leave | k::tribute | k::counter_kind | k::controller | k::do_
+        ) && g.at(ObjectRef::new(e.object, e.zcc)).is_some_and(|o| o.zone == k::battlefield)
     })
 }
 /// An object whose abilities may trigger.
@@ -1771,7 +1784,8 @@ fn collect_turn_triggers(g: &mut Game, batch: &[Arc<GameEvent>]) {
                 batch
             };
             for info in match_trigger(t.ability[k::trigger].node(), &Check { g, event, source, controller: t.controller, left: false, batch, targets }) {
-                if t.ability[k::condition].opt().is_some_and(|c| !eval_condition(c, &Cx { targets, ..trigger_context(g, t.controller, source, &info, Some(&t.ability)) })) {
+                let holds = |c: &Val| c.opt().is_none_or(|c| eval_condition(c, &Cx { targets, ..trigger_context(g, t.controller, source, &info, Some(&t.ability)) }));
+                if !holds(&t.ability[k::trigger][k::while_]) || !holds(&t.ability[k::condition]) {
                     continue;
                 }
                 // CR 603.7b: "When you next attack this turn": only that once.
@@ -1788,6 +1802,7 @@ fn collect_turn_triggers(g: &mut Game, batch: &[Arc<GameEvent>]) {
                     ability: t.ability.clone(),
                     info,
                     bound_targets: t.targets.clone(),
+                    since: made_number(t.id),
                     ..d()
                 });
             }
@@ -1815,6 +1830,7 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
         ability: ability(x.text.s(), trigger, x.effects),
         info,
         bound_targets: Some(targets),
+        since: made_number(x.id),
         ..d()
     };
     for e in batch {
@@ -1923,6 +1939,7 @@ fn push_ability(
         trigger: Some(t.info.clone()),
         division,
         condition,
+        since: t.since,
         ..d()
     };
     g.stack.push(Arc::new(entry));
@@ -1941,6 +1958,10 @@ fn push_ability(
     if of_final_chapter(g, t.source, text) {
         did(g, k::final_chapter, t.source.id, None, ev);
     }
+}
+/// The number in the id an ability was given ("a12", "tt7"): they go up as the game goes on.
+pub fn made_number(id: Atom) -> Option<i32> {
+    id.s().trim_start_matches(|c: char| !c.is_ascii_digit()).parse().ok()
 }
 /// CR 714.2d: is this the ability of a Saga's final chapter?
 pub fn of_final_chapter(g: &Game, saga: ObjectRef, text: Atom) -> bool {
@@ -2035,7 +2056,9 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
                     used,
                     options: options.iter().map(|o| AskModesOption { text: o[k::text].a(), prompts: target_prompts(&aim, &o[k::targets].to_nodes()) }).collect(),
                 });
-                let ask = AskTriggerTargets { player: t.controller, trigger: t.id, source_name: t.source_name, text: ability[k::text].a(), prompts, modes };
+                // CR 601.2c: "… of that player's choice".
+                let by = specs.iter().find_map(|s| s[k::chosenBy].opt()).and_then(|r| ref_players(&cx, r).first().copied());
+                let ask = AskTriggerTargets { player: by.unwrap_or(t.controller), trigger: t.id, source_name: t.source_name, text: ability[k::text].a(), prompts, modes };
                 g.pending = Some(ask.into());
                 return Ok(());
             }
@@ -2103,5 +2126,26 @@ pub fn announce(g: &Game, entry: &StackEntry, ev: &mut Events) {
     }
     for player in uniq(entry.targets.iter().flatten().filter_map(|t| if let TargetRef::Player { player } = t { Some(*player) } else { None })) {
         say_did(g, EvDid { what: k::targeted, player, by: Some(me), other: entry.object, entry: entry.id, ..d() }, ev);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    /// What `match_trigger` asks about is worth nothing if nobody tells it: each such event is one that is heard.
+    #[test]
+    fn every_event_asked_about_is_heard() {
+        let code = include_str!("triggers.rs");
+        let between = |from: &str, to: &str| {
+            let rest = &code[code.find(from).unwrap()..];
+            &rest[..rest.find(to).unwrap()]
+        };
+        let word = |s: &str| s.chars().take_while(|c| c.is_alphanumeric()).collect::<String>();
+        let asked: BTreeSet<String> = between("fn match_trigger", "/// Events nothing triggers on.").split("GameEvent::").skip(1).map(word).collect();
+        let heard = between("/// Events nothing triggers on.", "/// CR 603.6c, 603.10a.");
+        let heard: BTreeSet<String> = heard.split(|c: char| !c.is_alphanumeric()).map(String::from).collect();
+        assert!(asked.len() > 40);
+        assert_eq!(asked.difference(&heard).collect::<Vec<_>>(), Vec::<&String>::new());
     }
 }

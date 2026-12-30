@@ -485,6 +485,8 @@ impl Ask<'_> {
             k::sourceAttachedTo | k::attachedToSource => !v.t() || source(&|s| attached(s.attached_to, o)),
             k::notCombat => v.none() || !((!v.is(k::blocking) && self.attacks().is_some()) || (!v.is(k::attacking) && self.blocks())),
             k::combat => v.none() || (self.in_combat(v.a()) && self.combat_as_asked()),
+            // Seifer, Balamb Rival: "a creature attacking one of your opponents", with no other word of combat.
+            k::attackingOpponent | k::attackingYou | k::attackingYouOrYours | k::attackingAlone | k::attackingPlayer => f.has(k::combat) || self.combat_as_asked(),
             // CR 509.1g.
             k::combatPartner => {
                 v.none() || {
@@ -577,7 +579,7 @@ impl Ask<'_> {
             }
             // CR 607.2a.
             k::exiledBy => o.zone == k::exile && o.exiled_by.is_some_and(|r| r.id == v[k::id].a().into() && r.zcc == v[k::zcc].n()),
-            k::exiledWithSource => !v.t() || (o.zone == k::exile && source(&|s| o.exiled_by == Some(ObjectRef::new(s.id, battlefield_zcc(g, s))))),
+            k::exiledWithSource => !v.t() || ((o.zone == k::exile || v.is(k::was)) && source(&|s| o.exiled_by == Some(ObjectRef::new(s.id, battlefield_zcc(g, s))))),
             k::sharesCardTypeWithExiled => {
                 !v.t()
                     || source(&|s| {
@@ -798,6 +800,10 @@ pub fn mana_spent_from(cast: &CastInfo, f: &Node, src: Option<&GameObject>) -> i
 
 /// CR 601.2c: does this target fit "targets you or a permanent you control"?
 pub fn fits_target(g: &Game, spec: &Node, target: &TargetRef, controller: Pid, holder: &GameObject) -> bool {
+    // "With one or more targets", whatever they are.
+    if spec[k::any].t() {
+        return true;
+    }
     match target {
         TargetRef::Player { player } => match spec[k::players].a() {
             k::each => true,

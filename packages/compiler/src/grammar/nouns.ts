@@ -472,8 +472,19 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
     return true;
   }],
   [/ with lesser mana value$/, (f, _m, b) => b.it?.ref === 'trigger_object' && !f.manaValue && ((f.manaValue = { op: 'lt', n: { kind: 'stat', stat: 'mana_value', of: { ref: 'trigger_object' } } }), true)],
+  // Colfenor, the Last Yew: "with lesser toughness".
+  [/ with lesser (power|toughness)$/, (f, m, b) => b.it?.ref === 'trigger_object' && !f[m[1] as 'power'] && ((f[m[1] as 'power'] = { op: 'lt', n: { kind: 'stat', stat: m[1] as 'power', of: { ref: 'trigger_object' } } }), true)],
   // Kodama of the East Tree: "a permanent card with equal or lesser mana value".
-  [/ with equal or lesser mana value$/, (f, _m, b) => b.it?.ref === 'trigger_object' && !f.manaValue && ((f.manaValue = { op: 'le', n: { kind: 'stat', stat: 'mana_value', of: { ref: 'trigger_object' } } }), true)],
+  // Body Launderer: "with equal or lesser power".
+  [
+    / with equal or lesser (mana value|power|toughness)$/,
+    (f, m, b) => {
+      const key = m[1] === 'mana value' ? 'manaValue' : (m[1] as 'power');
+      if (b.it?.ref !== 'trigger_object' || f[key]) return false;
+      f[key] = { op: 'le', n: { kind: 'stat', stat: m[1] === 'mana value' ? 'mana_value' : (m[1] as 'power'), of: { ref: 'trigger_object' } } };
+      return true;
+    },
+  ],
   // "with a +1/+1 counter on it", "with +1/+1 counters on them", "with a counter on it"
   // Heartless Act: "target creature with no counters on it"; Hindervines: "creatures with no +1/+1 counters on them" — none
   // (of that kind).

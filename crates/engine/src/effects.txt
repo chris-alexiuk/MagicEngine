@@ -35,6 +35,7 @@ choose_opponent
 choose_value
 clash
 class_level
+collect_evidence
 connive
 control_player
 copy_spell
@@ -97,6 +98,7 @@ harness
 haunt
 hideaway
 if
+ignore_this
 increase_speed
 incubate
 join_forces
@@ -137,6 +139,7 @@ paradigm
 phase_out
 phase_out_proliferated
 piles
+planeswalk
 play_exiled
 play_free
 player_counters_lost

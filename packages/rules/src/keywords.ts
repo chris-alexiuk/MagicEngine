@@ -116,7 +116,8 @@ export function extractKeywordDefinitions(doc: RulesDoc): Record<string, Keyword
   for (const [id, rule] of Object.entries(doc.rules)) {
     if (!/^702\.\d+[a-z]$/.test(id)) continue;
     // Drop parentheticals ("(See rule 509, “Declare Blockers Step.”)", "(as in “mountaincycling”)").
-    const text = rule.text.replace(/’/g, "'").replace(/\s*\([^()]*\)/g, '');
+    // Drop where to read on, too (More Than Meets the Eye: "See rule 701.28, “Convert.”").
+    const text = rule.text.replace(/’/g, "'").replace(/\s*\([^()]*\)/g, '').replace(/\bSee rule [\d.]+[a-z]?, “[^”]+”/g, '');
     // “Afterlife N” means “…” — or, unquoted, Ward [cost] means “…”.
     const m = /(?:“([^”]+)”|\b(Ward \[cost\])) means (“.+)$/.exec(text);
     if (!m) continue;

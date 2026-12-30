@@ -94,6 +94,7 @@ fn moved_was(g: &Game, e: &EvMoved) -> Was {
         types: there.map_or_else(|| printed.clone(), |l| l.types.clone()),
         subtypes: if left { there.map_or(vec![], |l| l.subtypes.clone()) } else { of(|f| &f.subtypes) },
         supertypes: there.map_or_else(|| of(|f| &f.supertypes), |l| l.supertypes.clone()),
+        name: there.and_then(|l| l.name).or_else(|| face.filter(|_| left).map(|f| f.name)),
         printed,
         ..d()
     }
@@ -295,6 +296,7 @@ pub fn was_matches(was: &Was, filter: Option<&Node>, you: Pid, card: bool) -> bo
         k::allSubtypes => v.atoms().all(|t| was.subtypes.contains(&t)),
         k::notSubtypes => !any(v, &was.subtypes),
         k::supertypes => v.atoms().all(|t| was.supertypes.contains(&t)),
+        k::notName => was.name != v.word(),
         k::token => v.t() == was.token,
         k::controller => whose(v, Some(was.controller)),
         k::owner => whose(v, was.owner),
@@ -391,6 +393,9 @@ pub fn casts<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<
             })
         })
         .collect()
+}
+pub fn spells_cast_by(g: &Game, player: Pid) -> i32 {
+    casts(g, false, &[]).iter().filter(|c| c.player == player).count() as i32
 }
 /// Did the spell fit the filter as it was cast?
 pub fn cast_matches(g: &Game, c: &CastSpell, filter: Option<&Node>, cx: &Fx) -> bool {

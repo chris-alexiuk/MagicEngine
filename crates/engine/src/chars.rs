@@ -718,6 +718,7 @@ fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>
         let t = e.types.as_ref().unwrap();
         if let Some(lose) = &t.lose {
             c.types = c.types.without(|x| lose.contains(&x));
+            c.supertypes = c.supertypes.without(|x| lose.contains(&x));
         }
         if t.retain {
             c.types = c.types.plus(t.types.iter().copied());
@@ -899,7 +900,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         c.combat.extend(e.combat.clone());
     }
     up_to(None, &mut c);
-    let granted = apply_granted_statics(&mut c);
+    let granted = apply_granted_statics(g, o, &mut c);
     // CR 613.4a–b.
     for layer in [a!("7a"), a!("7b")] {
         for (i, e) in fx.of(&fx.set, &near) {
@@ -1009,7 +1010,7 @@ static SUSPECT: LazyLock<Node> = LazyLock::new(|| {
     node! { id: k::ability, text: text, abilities: vec![node! { kind: k::static_, text: text, effect: effect }] }
 });
 /// The static abilities it was given ("… has 'This creature can't block.'"): what they do to it itself.
-fn apply_granted_statics(c: &mut Chars) -> (i32, i32) {
+fn apply_granted_statics(g: &Game, o: &GameObject, c: &mut Chars) -> (i32, i32) {
     let mut pt = (0, 0);
     let mut seen: Vec<usize> = Vec::new();
     let mut i = 0;
@@ -1017,13 +1018,16 @@ fn apply_granted_statics(c: &mut Chars) -> (i32, i32) {
         let x = c.keywords[i].clone();
         i += 1;
         // (Those that aren't only about itself are at work like any printed one: `board_of`.)
-        if x.tag != k::ability || x[k::holds].t() || seen.contains(&x.addr()) {
+        // Henzie: blitz it was given, with what that says of a permanent whose blitz cost was paid (CR 702.152a).
+        let given_blitz = x.tag == k::blitz && !face_of(g, o).keywords.iter().any(|y| y.tag == k::blitz);
+        if !(x.tag == k::ability || given_blitz) || x[k::holds].t() || seen.contains(&x.addr()) {
             continue;
         }
         seen.push(x.addr());
         for a in x[k::abilities].nodes() {
             let e = a[k::effect].node();
-            if a.tag != k::static_ || a.has(k::gate) || e.tag != k::continuous || e[k::affected].node().tag != k::self_ || e.has(k::condition) {
+            let holds = e[k::condition].opt().is_none_or(|w| w.tag == k::paid && eval_condition(w, &Cx::of(g, o)));
+            if a.tag != k::static_ || a.has(k::gate) || e.tag != k::continuous || e[k::affected].node().tag != k::self_ || !holds {
                 continue;
             }
             e[k::rules].atoms().for_each(|r| c.rule(r));

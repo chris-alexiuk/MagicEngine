@@ -50,7 +50,7 @@ fn destroy_rules(g: &Game, id: Oid, no_regen: bool, h: &Destroy) -> Vec<Replacem
     }
     // CR 702.89a.
     for aura in g.board().filter(|a| a.attached_to == Some(ObjectRef::new(id, o.zcc))) {
-        if !face_of(g, aura).keywords.iter().any(|x| matches!(x.tag, k::umbra_armor | k::totem_armor)) {
+        if ![k::umbra_armor, k::totem_armor].iter().any(|w| has_keyword(g, aura, *w)) {
             continue;
         }
         let it = aura.id;

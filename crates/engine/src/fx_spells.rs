@@ -604,7 +604,9 @@ fn play_it(a: &mut Act, id: Oid) -> R {
     let you = a.controller;
     a.g.pm(you).lands_played_this_turn += 1;
     let from = Some(a.zone_of(id));
+    let with = a.g.o(id).exiled_by;
     a.onto_board(id, MoveOptions { controller: Some(you), ..d() })?;
+    a.g.om(id).exiled_by = with;
     a.ev.push(EvLandPlayed { player: you, object: id, from });
     Ok(())
 }
@@ -863,6 +865,24 @@ pub fn reveal_until_cast(a: &mut Act, qualifies: impl Fn(&Game, &GameObject) -> 
         }
     }
     let hit = a.memo.get(k::hit).filter(|v| v.t()).map(Oid::read);
+    // Averna, the Chaos Bloom: after the last card is exiled, before the choice to cast.
+    if !to_hand && !a.memo.has(k::land) {
+        let mut lands = oids(a.memo.get(k::exiled));
+        lands.retain(|id| a.zone_of(*id) == k::exile && face_of(a.g, a.g.o(*id)).types.has(k::Land));
+        if player_rule(a.g, you, k::cascade_land) > 0 && !lands.is_empty() {
+            let Some(l) = a.picked() else {
+                let text = a!("You may put a land card from among the exiled cards onto the battlefield tapped.");
+                return ask(AskChooseObjects { player: you, candidates: lands, min: 0, max: 1, text, source_name: Some(a.source_name()), ..d() });
+            };
+            if l.len() > 1 || !all_of(&l, &lands) {
+                bail!("Choose one of those land cards, or none.");
+            }
+            for id in l {
+                a.onto_board(id, MoveOptions { controller: Some(you), tapped: true, ..d() })?;
+            }
+        }
+        a.memo.set(k::land, true.into());
+    }
     if let Some(id) = hit.filter(|id| a.zone_of(*id) == k::exile && !a.memo.has(k::castFree)) {
         let halves = castable_halves(a.g, a.g.o(id), |x| qualifies(a.g, x));
         if let Some(asked) = offer_half(a, id, halves)? {

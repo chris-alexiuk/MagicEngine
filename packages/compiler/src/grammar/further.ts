@@ -142,7 +142,7 @@ export const FURTHER: Reader[] = [
   ],
   // Life of the Party (CR 701.15).
   [
-    /^(.+?creates? a token that's a copy of it\.) The tokens are goaded for the rest of the game\.$/s,
+    /^(.+?creates? (?:a token that's a copy of it|(?:an?|two|three) [^."]+ tokens?(?: with [a-z, ]+)?)\.) The tokens are goaded for the rest of the game\.$/s,
     (m, b) => {
       const first = effectsOf(m[1], b);
       return first?.length ? [...first, node('goad', { what: CREATED, until: 'game' })] : null;

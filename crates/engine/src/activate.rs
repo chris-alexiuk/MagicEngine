@@ -125,7 +125,7 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
     let name = name_of(g, o);
     let Some(ability) = ability else { bail!("{name} has no such ability.") };
     // CR 101.2.
-    if activation_prohibited(g, player, o, false) {
+    if !ability[k::special].t() && activation_prohibited(g, player, o, false) {
         bail!("You can’t activate {name}’s abilities now.");
     }
     let (key, copies) = uses_of(g, o, index, ability, all);

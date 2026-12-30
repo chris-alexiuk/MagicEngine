@@ -238,7 +238,8 @@ pub fn prohibit_casting(a: &mut Act, e: &Node) -> R<Done> {
     let filter = e[k::filter].opt().map(|f| if f.has(k::sameNameAs) { a.filter(&e[k::filter]) } else { f.clone() });
     let last_turn = last_turn_for(&e[k::until], a.g, controller);
     a.g.cast_bans.retain(|b| b.last_turn >= turn);
-    a.g.cast_bans.push(CastBan { players, controller, last_turn, filter, from_zones: e[k::fromZones].to_atoms(), activate_non_mana: e[k::activate].is(k::non_mana) });
+    let after = e[k::amount].num().map(|n| n + players.iter().map(|p| spells_cast_by(a.g, *p)).sum::<i32>());
+    a.g.cast_bans.push(CastBan { players, controller, last_turn, filter, from_zones: e[k::fromZones].to_atoms(), activate_non_mana: e[k::activate].is(k::non_mana), after });
     Ok(Done::Yes)
 }
 /// "…, repeat this process" (CR 608.2c): `effects` are the process; `repeat_process` among them begins it again, and `done` ends it.
@@ -348,7 +349,10 @@ pub fn reflexive(a: &mut Act, e: &Node) -> R<Done> {
         }
         ability = bind_x(&[ability], n).remove(0);
     }
-    let t = PendingTrigger { controller: a.controller, source: a.me(), source_name: a.source_name(), ability, info, ..d() };
+    // Behemoth of Vault 0: "… equal to target nonland permanent's mana value. When you do, destroy that permanent."
+    let bind = ability[k::targets].l().is_empty() && ability[k::modes].none() && fx_board::to_target(&ability[k::effects]);
+    let bound_targets = bind.then(|| a.targets.clone());
+    let t = PendingTrigger { controller: a.controller, source: a.me(), source_name: a.source_name(), ability, info, bound_targets, ..d() };
     a.g.trigger(t);
     Ok(Done::Yes)
 }
@@ -410,6 +414,14 @@ pub fn secret_numbers(a: &mut Act) -> R<Done> {
 }
 /// CR 104.2a.
 pub fn game_result(a: &mut Act, e: &Node) -> R<Done> {
+    // CR 104.4c.
+    if e[k::result].is(k::draw) {
+        a.g.winner = None;
+        a.g.over = true;
+        a.g.priority = None;
+        a.ev.push(EvGameOver { winner: None });
+        return Ok(Done::Yes);
+    }
     for p in a.players(&e[k::who]) {
         if e[k::result].is(k::lose) {
             if !cant_lose(a.g, p) {
@@ -474,7 +486,7 @@ pub fn control_player(a: &mut Act, e: &Node) -> R<Done> {
     let by = a.controller;
     let extra_turn = e[k::then].nodes().any(|x| x.tag == k::extra_turn);
     for player in a.players(&e[k::who]) {
-        a.g.control_next.push(ControlNext { player, by, extra_turn });
+        a.g.control_next.push(ControlNext { player, by, extra_turn, combat: e[k::until].is(k::eoc) });
     }
     Ok(Done::Yes)
 }
@@ -716,7 +728,10 @@ pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let any = e[k::anyPlayer].t();
     let live = live_players(a.g);
-    let most = live.iter().map(|p| a.g.p(*p).life).max().unwrap_or(0);
+    // "An opponent with the most life among your opponents", or the player with the most.
+    let counted = |p: &&Pid| !e[k::mostLife].is(k::opponents) || **p != you;
+    let lives = live.iter().filter(counted).map(|p| a.g.p(*p).life);
+    let most = if e[k::mostLife].is(k::least) { lives.min() } else { lives.max() }.unwrap_or(0);
     // Maddening Hex: "another one of your opponents".
     let mut except = if e.has(k::except) { a.players(&e[k::except]) } else { vec![] };
     // Gluntch: "Choose a second player …" — not one chosen before.
@@ -1029,7 +1044,8 @@ pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
     if life != 0 {
         lose_paid(a, payer, life);
     }
-    Ok(Done::Expand(vec![]))
+    // "If they do, …" (Don't Make a Sound).
+    Ok(Done::Expand(e[k::then].to_nodes()))
 }
 /// Join forces: "Starting with you, each player may pay any amount of mana." What follows has all of it as X.
 pub fn join_forces(a: &mut Act, e: &Node) -> R<Done> {
@@ -1108,7 +1124,9 @@ pub fn unless_does(a: &mut Act, e: &Node) -> R<Done> {
         let about = a.cx().affected.map_or(String::new(), |id| format!("{}: ", name_of(a.g, id)));
         return ask_pay(a, payer, Atom::new(&what), f!("{about}{what}, or else: {or}"), None);
     };
-    Ok(Done::Expand(if answer.pay { action } else { effects }))
+    // Protection Racket: "If they do, exile that card. Otherwise, …"
+    let paid = || action.iter().cloned().chain(e[k::then].nodes().cloned()).collect();
+    Ok(Done::Expand(if answer.pay { paid() } else { effects }))
 }
 pub fn repeat_may(a: &mut Act, e: &Node) -> R<Done> {
     let effects = e[k::effects].to_nodes();

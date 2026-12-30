@@ -176,6 +176,17 @@ pub fn cast_options_for(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -
     }
     base
 }
+/// "The first … spell you cast each turn has casualty 2", "spells you cast from your hand have cascade": what says so of this spell.
+pub fn spell_keywords<'a>(g: &'a Game, player: Pid, o: &GameObject) -> Vec<&'a Node> {
+    let says = |(src, a): &(&'a GameObject, &'a Node)| {
+        let e = a[k::effect].node();
+        src.controller == player
+            && e[k::from].word().is_none_or(|z| z == o.zone)
+            && static_condition_holds(g, e, src)
+            && matches_filter(g, o, &bind_filter(&Cx::of(g, src), e[k::filter].node()), &Fx::new(player, Some(src)).anywhere(), None)
+    };
+    statics_of(g, k::spell_keyword).iter().copied().filter(says).map(|(_, a)| a[k::effect].node()).collect()
+}
 fn options_there(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<Node> {
     let mut base = cast_options(face).to_vec();
     let split = o.zone == k::hand && g.card(o.card).is_some_and(|c| c.layout == k::split);
@@ -198,11 +209,7 @@ fn options_there(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<N
             base.push(option!(k::retrace, alternative, node! { other: vec![land] }, zone: k::graveyard, withManaCost: true));
         }
     }
-    for (src, a) in statics_of(g, k::spell_keyword) {
-        let e = a[k::effect].node();
-        if !e.has(k::keywords) || e[k::from].word().is_some_and(|z| z != o.zone) || !fits(src, e) {
-            continue;
-        }
+    for e in spell_keywords(g, player, o).into_iter().filter(|e| e.has(k::keywords)) {
         let own: Vec<Node> = e[k::keywords].to_nodes().into_iter().map(|x| at_its_cost(g, o, x)).collect();
         for x in keyword_abilities(&own).filter(|x| x.tag == k::static_).map(|x| x[k::effect].node()) {
             if x.tag == k::cast_option && !has(&base, x[k::id].a()) {
@@ -765,6 +772,11 @@ pub fn commander_tax(g: &Game, id: Oid, face: &FaceDef) -> (i32, i32) {
 /// What is paid besides mana, as printed.
 pub fn printed_cost_parts(g: &Game, way: &CastWay) -> Vec<Node> {
     let mut out = additional_costs(&way.cast_face);
+    // "Sacrifice half the lands you control, rounded up."
+    if let Some(o) = g.get(way.id) {
+        let counted = |c: Node| if matches!(c[k::amount], Val::Node(_)) { c.with(k::amount, amount_of(&Cx::new(g, way.player, Some(o)), &c[k::amount])) } else { c };
+        out = out.into_iter().map(counted).collect();
+    }
     if way.from_command {
         let (_, life) = commander_tax(g, way.id, &way.cast_face);
         out.extend((life > 0).then(|| node! { type_: k::pay_life, amount: life }));
@@ -1122,13 +1134,11 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let was_commander = o.commander && o.owner == player;
     let mut given: Vec<Node> = g.next_spell.iter().zip(&next_used).filter(|(_, used)| **used).flat_map(|(n, _)| n.gives.iter().cloned()).collect();
     // Hatchery Sliver, Djinn Illuminatus: "each … spell you cast has replicate": what triggers as it's cast is the spell's own.
-    for (src, a) in statics_of(g, k::spell_keyword).iter().filter(|(s, _)| s.controller == player) {
-        let e = a[k::effect].node();
-        let triggers = |x: &&Node| x[k::abilities].nodes().any(|a| a.tag == k::triggered);
-        let own = |x: &&Node| !face_of(g, o).keywords.iter().any(|y| y.tag == x.tag);
-        if e[k::keywords].nodes().any(|x| triggers(&x)) && matches_filter(g, o, e[k::filter].node(), &Fx::new(player, Some(src)).anywhere(), None) {
-            given.extend(e[k::keywords].nodes().filter(triggers).filter(own).map(|x| at_its_cost(g, o, x.clone())));
-        }
+    for e in spell_keywords(g, player, o) {
+        let has = |x: &Node, t: Atom| x[k::abilities].nodes().any(|a| a.tag == t);
+        // (Of cascade or storm it has one more, CR 702.85c; a cost it may pay by itself isn't there twice.)
+        let own = |x: &&Node| has(x, k::static_) && face_of(g, o).keywords.iter().any(|y| y.tag == x.tag);
+        given.extend(e[k::keywords].nodes().filter(|x| has(x, k::triggered) && !own(x)).map(|x| at_its_cost(g, o, x.clone())));
     }
     let mut i = 0;
     g.next_spell.retain(|n| {

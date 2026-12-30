@@ -2958,7 +2958,7 @@ export const continuousRule: GrammarRule = {
       }
       // "~ gets +2/+2 as long as there are seven or more cards in your graveyard." (the condition last)
       // Scrapdiver Serpent: "can't be blocked as long as defending player controls an artifact" — a combat rule of its own.
-      const trailing = /can't be blocked as long as defending player controls /.test(rest) ? null : /^(.+?) as long as (.+)$/.exec(rest);
+      const trailing = /can't be blocked as long as defending player (?:controls|has|is) /.test(rest) ? null : /^(.+?) as long as (.+)$/.exec(rest);
       if (trailing && !/^As long as /i.test(rest)) {
         const cond = attempt(b, (b) => {
           // "~ has first strike as long as it's attacking": "it" is the subject.
@@ -5313,7 +5313,7 @@ export const castOptionRule: GrammarRule = {
       return { kind: 'static', text: original, effect: { type: 'cast_option', id: 'alt', kind: 'alternative', cost, zone: 'graveyard', withManaCost: true, ...(condition ? { condition } : {}) } as CastOptionNode };
     }
     // "As long as you discarded this card this turn, you may cast it from your graveyard by paying …" (mayhem).
-    const byPaying = /^(?:As long as (.+?), )?[Yy]ou may cast (?:~|it)( transformed)?( from your graveyard| from your hand)? by paying (.+?) rather than (?:paying )?its mana cost$/.exec(t);
+    const byPaying = /^(?:As long as (.+?), )?[Yy]ou may cast (?:~|it)( transformed| converted)?( from your graveyard| from your hand)? by paying (.+?) rather than (?:paying )?its mana cost$/.exec(t);
     if (byPaying) {
       const condition = byPaying[1] ? parseCondition(byPaying[1], b) : undefined;
       if (byPaying[1] && !condition) return null;

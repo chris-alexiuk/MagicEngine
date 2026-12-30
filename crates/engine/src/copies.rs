@@ -42,6 +42,8 @@ fn apply_except(face: &Node, x: &Node) -> Node {
         }
     }
     let mut keywords = f[k::keywords].to_nodes();
+    // Mirage Phalanx: "… and loses soulbond".
+    keywords.retain(|w| !x[k::withoutKeywords].lists(w.tag));
     let mut abilities = f[k::abilities].to_nodes();
     for w in x[k::keywords].nodes() {
         if w.tag == k::ability && w.has(k::abilities) {

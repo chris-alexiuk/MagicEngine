@@ -1,5 +1,6 @@
 import type { CombatRules } from '@mtg/schema';
 import type { Binder } from './binder.js';
+import { parseCondition } from './conditions.js';
 import { parseFilter } from './nouns.js';
 import { parseAmount } from './words.js';
 
@@ -62,6 +63,14 @@ export function parseCombatRule(predicate: string, b: Binder): CombatRules | nul
   if (walkLike) {
     const pf = parseFilter(walkLike[1]!, b);
     return pf && !pf.plural && !pf.filter.zone && !pf.filter.controller ? { unblockableIfDefenderControls: pf.filter } : null;
+  }
+  // Nightkin Ambusher; Chained Throatseeker, Crown-Hunter Hireling, Vantress Gargoyle: what is asked of that player.
+  const asked = /^(can't be blocked as long as|can't attack unless) defending player ((?:has|is) .+)$/.exec(p);
+  if (asked) {
+    const c = b.clone();
+    c.player = { ref: 'trigger_player' };
+    const cond = parseCondition(`that player ${asked[2]}`, c);
+    return cond && (/attack/.test(asked[1]!) ? { attackOnlyIfDefender: cond } : { unblockableIfDefender: cond });
   }
   // "can't attack unless defending player controls an Island" (CR 508.1c)
   const unless = /^can't attack unless defending player controls (?:a|an) (.+)$/.exec(p);

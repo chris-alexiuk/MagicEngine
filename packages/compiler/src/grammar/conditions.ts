@@ -1470,6 +1470,13 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
     const n = parseAmount(orFewer[1]!);
     return typeof n === 'number' ? { type: 'counters', of: { ref: 'self' }, counter: orFewer[2]!, max: n } : null;
   }
+  // Ayara's Oathsworn: "Then if it has exactly four +1/+1 counters on it".
+  const exactlyOn = /^(?:~|it) has exactly (\w+) (\S+) counters? on (?:it|him|her)$/.exec(t);
+  if (exactlyOn) {
+    const n = parseAmount(exactlyOn[1]!);
+    const of: Ref = /^it /.test(t) ? (b.it ?? { ref: 'self' }) : { ref: 'self' };
+    return typeof n === 'number' ? { type: 'counters', of, counter: exactlyOn[2]!, min: n, max: n } : null;
+  }
   // Runaway Steam-Kin: "if this creature has fewer than three +1/+1 counters on it".
   const fewer = /^(?:~|it) has fewer than (\w+) (\S+) counters on (?:it|him|her)$/.exec(t);
   if (fewer) {

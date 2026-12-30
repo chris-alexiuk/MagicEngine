@@ -69,6 +69,10 @@ pub fn deal_damage(a: &mut Act, e: &Node) -> R<Done> {
         if let Some(player) = o.map(|o| o.controller).filter(|_| e[k::excessToController].t() && n > before && (e[k::excessAlways].t() || has_keyword(a.g, &source, k::trample))) {
             dealt += deal_damage_from(a.g, &source, to, before, false, a.ev, sure)?;
             dealt += deal_damage_from(a.g, &source, DamageRecipient::Player { player }, n - before, false, a.ev, sure)?;
+            // "If excess damage would be dealt to that creature this way, instead …"
+            if let Some(r) = a.res() {
+                r.excess = Some(r.excess.or0() + n - before);
+            }
             continue;
         }
         let done = deal_damage_from(a.g, &source, to, n, false, a.ev, sure)?;
@@ -327,6 +331,12 @@ pub fn reselect_attack(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 701.26a, 701.26b.
 pub fn tap(a: &mut Act, e: &Node, tapped: bool) -> R<Done> {
     for id in a.here(&e[k::what]) {
+        let now = refer(a.g.o(id));
+        if tapped && !a.g.o(id).tapped {
+            if let Some(r) = a.res() {
+                r.tapped.push(now);
+            }
+        }
         set_tapped_by(a.g, id, tapped, Some(a.controller), a.ev);
     }
     Ok(Done::Yes)
@@ -542,6 +552,10 @@ pub fn bolster(a: &mut Act, e: &Node) -> R<Done> {
     };
     let n = a.amount(&e[k::amount]);
     a.add_counters(pick, a!("+1/+1"), n);
+    let chosen = a.refs(&[pick]);
+    if let Some(r) = a.res() {
+        r.created = chosen;
+    }
     Ok(Done::Yes)
 }
 /// CR 701.46a.
@@ -618,6 +632,10 @@ fn has_ref(v: &Val, r: Option<Atom>) -> bool {
 }
 fn bind_combat(combat: &Node, controller: Pid, color: Option<Atom>) -> Node {
     let mut out = if combat[k::cantAttackYou].t() { combat.with(k::cantAttackPlayer, controller) } else { combat.clone() };
+    // Whose effect it is: "goaded", "can't block creatures you control".
+    if out[k::goaded].t() || out[k::cantBlockOf][k::controller].is(k::you) {
+        out = out.with(k::by, controller);
+    }
     if out[k::cantBeBlockedBy][k::colors].lists(k::chosen) {
         let colors: Vec<Atom> = color.filter(|c| *c != k::colorless).into_iter().collect();
         out = out.with(k::cantBeBlockedBy, out[k::cantBeBlockedBy].node().with(k::colors, colors));
@@ -816,6 +834,22 @@ pub fn end_aura(a: &mut Act) -> R<Done> {
     a.g.om(me).became_aura = false;
     Ok(Done::Yes)
 }
+/// CR 116.2d: "… for that player to ignore this effect until end of turn."
+pub fn ignore_this(a: &mut Act) -> R<Done> {
+    if let Some(o) = a.source.and_then(|id| a.g.get(id)) {
+        let key = ignoring_key(o, a.controller);
+        a.g.turn_log.ignoring.push(key);
+    }
+    Ok(Done::Yes)
+}
+/// Is it about a target? (One of what makes the ability, if it has none of its own: CR 603.7c.)
+pub fn to_target(v: &Val) -> bool {
+    match v {
+        Val::List(l) => l.iter().any(to_target),
+        Val::Node(n) => n[k::ref_].is(k::target) || n[k::to].is(k::target) || n.fields.iter().any(|(_, v)| to_target(v)),
+        _ => false,
+    }
+}
 /// CR 603.7: a triggered ability for a while.
 pub fn turn_trigger(a: &mut Act, e: &Node) -> R<Done> {
     let Some(src) = a.src().cloned() else { return Ok(Done::Yes) };
@@ -839,13 +873,6 @@ pub fn turn_trigger(a: &mut Act, e: &Node) -> R<Done> {
     let among = |v: &Val| if v.opt().is_some_and(|v| v.has(k::ref_)) { listed(&a.objects(v)) } else { listed(&onto) };
     let name: Val = src.chosen.as_ref().and_then(|c| c.card_name).into();
     let ability = fix(&e[k::ability], &among, &name).node().clone();
-    fn to_target(v: &Val) -> bool {
-        match v {
-            Val::List(l) => l.iter().any(to_target),
-            Val::Node(n) => n[k::ref_].is(k::target) || n[k::to].is(k::target) || n.fields.iter().any(|(_, v)| to_target(v)),
-            _ => false,
-        }
-    }
     let bind = to_target(&ability.v()) && ability[k::targets].l().is_empty();
     let you = a.controller;
     let yours = e[k::until].is(k::your_next_turn);
@@ -1108,8 +1135,15 @@ pub fn unattach(a: &mut Act, e: &Node) -> R<Done> {
 // --- turning over (CR 701.27) -------------------------------------------------------------------------------------------------
 
 pub fn transform(a: &mut Act, e: &Node) -> R<Done> {
+    let mut turned = false;
     for id in a.here(&e[k::what]) {
         let o = a.g.o(id);
+        // CR 701.27f, 701.28e: its own ability turns it over only if nothing has since that ability was made.
+        let made = a.cx().resolution.map(|r| &r.entry).filter(|x| x.kind == k::ability && x.source.is_some_and(|s| s.id == id));
+        let made = made.and_then(|x| x.since.or_else(|| made_number(x.id?)));
+        if o.turned.zip(made).is_some_and(|(turned, made)| made < turned) {
+            continue;
+        }
         // CR 701.27a, 701.27c, 712.4c.
         let Some(def) = a.g.card(o.card).filter(|c| matches!(c.layout, k::transform | k::modal_dfc) && c.faces.len() == 2) else { continue };
         // CR 702.145b.
@@ -1125,11 +1159,20 @@ pub fn transform(a: &mut Act, e: &Node) -> R<Done> {
         }
         let controller = o.controller;
         let then: Vec<Node> = statics(face, k::as_transforms).flat_map(|x| x[k::effects].to_nodes()).collect();
+        // What has happened so far had what it was then trigger, not what it becomes (CR 603.2).
+        collect_triggers(a.g, a.ev);
+        let now = a.g.next_id;
         a.g.om(id).face = next;
+        a.g.om(id).turned = Some(now);
         a.ev.push(EvTransformed { object: id, face: next });
+        turned = true;
         for x in then {
             run_effect(a.g, &x, &mut Doing::new(controller, Some(id)), a.ev)?;
         }
+    }
+    // "Convert it. If you do, …"
+    if turned && e.has(k::then) {
+        return Ok(Done::Expand(e[k::then].to_nodes()));
     }
     Ok(Done::Yes)
 }
@@ -2429,6 +2472,13 @@ pub fn gain_control(a: &mut Act, e: &Node) -> R<Done> {
     // CR 611.2a, 611.2b.
     let Some(to) = to.filter(|_| !never_starts(e, you, a.src(), a.source_zcc)) else { return Ok(Done::Yes) };
     let Some(while_attached) = while_attached(a, e, &refs) else { return Ok(Done::Yes) };
+    // "Untap those creatures": what was gained.
+    if e[k::what][k::ref_].is(k::all) {
+        let gained = refs.clone();
+        if let Some(r) = a.res() {
+            r.created = gained;
+        }
+    }
     let effect = ContinuousEffect { source: a.me(), controller: you, objects: refs, control: Some(to), while_attached, ..lasting(e, a.g, you, a.src(), k::game) };
     add_effect(a.g, effect);
     apply_control_effects(a.g, a.ev)?;

@@ -364,6 +364,8 @@ pub fn feasible(a: &mut Act, e: &Node, chooser: Pid) -> bool {
         k::mill => zone_list(a.g, k::library, chooser).len() as i32 >= a.amount(&e[k::amount]),
         // CR 701.68b.
         k::blight => !blight_candidates(a.g, chooser).is_empty(),
+        // CR 701.59b.
+        k::collect_evidence => zone_list(a.g, k::graveyard, chooser).iter().map(|id| mana_value_of(a.g, a.g.o(*id))).sum::<i32>() >= a.amount(&e[k::amount]),
         k::forage => !food_candidates(a.g, chooser).is_empty() || zone_list(a.g, k::graveyard, chooser).len() >= 3,
         k::return_chosen => {
             let fx = Fx { controller: chooser, ..a.cx().fx().anywhere() };

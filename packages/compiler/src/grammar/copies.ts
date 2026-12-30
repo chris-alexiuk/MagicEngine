@@ -1,6 +1,6 @@
 import type { Color, CopyExcept, ObjectFilter, Ref } from '@mtg/schema';
 import type { Binder } from './binder.js';
-import { parseFilter, parseKeywordList } from './nouns.js';
+import { keywordIds, parseFilter, parseKeywordList } from './nouns.js';
 import { COLOR_WORDS, SUPERTYPE_WORDS, subtypeOf, TYPE_NOUNS } from './words.js';
 
 /**
@@ -141,6 +141,11 @@ export function parseCopyExcept(text: string, b: Binder): CopyExcept | null {
       out.supertypes = ['Legendary'];
       continue;
     }
+    // Taskmaster: "he's a legendary Human Mercenary Villain creature".
+    if (/^it's a legendary (?=[A-Z]).* creature$/.test(p)) {
+      out.supertypes = ['Legendary'];
+      p = p.replace(/^it's a legendary /, "it's a ");
+    }
     if (/^it isn't legendary$/.test(p)) {
       out.nonlegendary = true;
       continue;
@@ -219,6 +224,13 @@ export function parseCopyExcept(text: string, b: Binder): CopyExcept | null {
       if (subtypes.length && out.setTypes.includes('Creature')) out.setCreatureTypes = subtypes;
       else if (subtypes.length) out.addSubtypes = subtypes;
       if (retyped[6] && !withKeywords(retyped[6], out, b)) return null;
+      continue;
+    }
+    // Mirage Phalanx: "it has haste and loses soulbond".
+    const without = /^it (?:loses|doesn't have) ([a-z ]+)$/.exec(p);
+    const lost = without && !/^all /.test(without[1]!) ? keywordIds(without[1]!, b) : null;
+    if (lost?.length) {
+      out.withoutKeywords = lost;
       continue;
     }
     // Imposter Mech, Espers to Magicite: "… and it loses all other card types" — the types it was just given are its only ones.

@@ -291,7 +291,7 @@ export interface GameObject {
    */
   /** `giftTo`: the opponent promised the gift (CR 702.174a). */
   /** hasteUntil: the permanent it becomes has haste through this turn (Arena of Glory's mana; MAX for good). */
-  cast?: { by: PlayerId; from: ZoneName; kicked?: true; kicks?: number; /** "Kicker A and/or B": the kicker costs paid. */ kickedWith?: string[]; colors?: number; copy?: true; paid?: string[]; suspended?: true; giftTo?: PlayerId; uncounterable?: true; mainPhase?: true; manaSpent?: number; hasteUntil?: number; enterCounters?: Record<string, number>; phyrexianLife?: number; offSorceryTiming?: true; convoked?: ObjectRef[]; sacrificed?: number; /** Subtypes among permanents its caster controlled as it was cast (only for cards that ask). */ controlledAtCast?: string[]; spent?: Partial<Record<'W' | 'U' | 'B' | 'R' | 'G' | 'C', number>> };
+  cast?: { by: PlayerId; from: ZoneName; kicked?: true; kicks?: number; /** "Kicker A and/or B": the kicker costs paid. */ kickedWith?: string[]; colors?: number; copy?: true; paid?: string[]; suspended?: true; giftTo?: PlayerId; uncounterable?: true; mainPhase?: true; manaSpent?: number; hasteUntil?: number; enterCounters?: Record<string, number>; phyrexianLife?: number; offSorceryTiming?: true; convoked?: ObjectRef[]; sacrificed?: number; /** Subtypes among permanents its caster controlled as it was cast (only for cards that ask). */ controlledAtCast?: string[]; spent?: Partial<Record<'W' | 'U' | 'B' | 'R' | 'G' | 'C', number>>; /** CR 608.2h: what its costs took away, for the permanent it becomes. */ costLKI?: CostLKI };
   /** CR 707.10: a copy of a spell (it ceases to exist off the stack, CR 704.5e). */
   spellCopy?: true;
   /** CR 722.3a: a permanent with a prepare spell that is prepared. */
@@ -338,6 +338,8 @@ export interface GameObject {
   exertedTurn?: number;
   /** CR 607.2a: the permanent whose ability exiled this card (for "the exiled card"). */
   exiledBy?: ObjectRef;
+  /** When it last transformed or converted, as the number the next ability would have been given then (CR 701.27f). */
+  turned?: number;
   /** CR 702.55b: the creature this card, in exile, haunts. */
   haunts?: ObjectRef;
   /** CR 614.12: what was chosen as it entered ("As ~ enters, choose a color"). */
@@ -497,6 +499,8 @@ export type StackEntry =
       /** True for abilities the engine can't run. */
       manual?: true;
       trigger?: TriggerInfo;
+      /** For a delayed triggered ability: when it was made, as the number it was given then (CR 701.27f). */
+      since?: number;
     });
 
 /** A continuous effect from a resolved spell or ability (CR 611.2), locked to the objects it affected (CR 611.2c). */
@@ -663,6 +667,8 @@ export interface PendingTrigger {
   info: TriggerInfo;
   /** Targets fixed in advance (a delayed trigger affects what its creator did, CR 603.7c). */
   boundTargets?: TargetRef[][];
+  /** A delayed one: when it was made, as the number it was given then (CR 701.27f). */
+  since?: number;
 }
 
 /** A spell or ability partway through resolving, waiting on a player's choice. */
@@ -1278,7 +1284,7 @@ export interface GameState {
   drawStep?: PlayerId[];
   playerEffects?: { player: PlayerId; rule: PlayerRule; lastTurn: number; filter?: ObjectFilter; amount?: number; timestamp?: number }[];
   /** CR 101.2: "Target player can't cast spells this turn", "Until your next turn, your opponents can't cast …". */
-  castBans?: { players: PlayerId[]; filter?: ObjectFilter; controller: PlayerId; lastTurn: number; fromZones?: string[]; /** Abeyance: "can't activate abilities that aren't mana abilities" — activations, not casting. */ activateNonMana?: true }[];
+  castBans?: { players: PlayerId[]; filter?: ObjectFilter; controller: PlayerId; lastTurn: number; fromZones?: string[]; /** Abeyance: "can't activate abilities that aren't mana abilities" — activations, not casting. */ activateNonMana?: true; /** Irencrag Feat: once they've cast this many spells this turn. */ after?: number }[];
   /** CR 610.3: objects exiled "until ~ leaves the battlefield", and the permanent they wait on. */
   /** `monarch`: Palace Jailer's "until an opponent becomes the monarch" (the monarch when it was exiled, then as it changes). */
   exiledUntil?: { source: ObjectRef; object: ObjectRef; monarch?: { controller: PlayerId; was: PlayerId | null }; /** Kitesail Freebooter: back to its owner's hand (the zone it came from, CR 610.3). */ returnTo?: 'hand' }[];
@@ -1308,8 +1314,8 @@ export interface GameState {
   extraTurn?: string;
   inOrder?: PlayerId;
   /** CR 723.1: who controls whom this turn, and whose next turn somebody will control (`extraTurn`: "After that turn, that player takes an extra turn."). */
-  controlled?: { player: PlayerId; by: PlayerId };
-  controlNext?: { player: PlayerId; by: PlayerId; extraTurn?: true }[];
+  controlled?: { player: PlayerId; by: PlayerId; /** Only for this combat phase; `before`: who decided for them until it began. */ combat?: true; before?: PlayerId };
+  controlNext?: { player: PlayerId; by: PlayerId; extraTurn?: true; /** "During their next combat phase." */ combat?: true }[];
   /** CR 731.1: the game's day/night designation, once it has one. */
   dayNight?: 'day' | 'night';
   /** Events whose triggers wait for a copy choice (CR 707.5). */
@@ -1418,6 +1424,8 @@ export interface TurnLog {
   graveyardCasts?: string[];
   /** Darksteel Monolith: the once-each-turn free-cast permissions used this turn (source id:zcc). */
   freeOnce?: string[];
+  /** CR 116.2d: who ignores the effect of which permanent's static ability until end of turn. */
+  ignoring?: string[];
   /** Alliance-style "if this is the second time this ability has resolved this turn": resolutions so far, by ability (source id:zcc:text). */
   abilityResolutions?: Record<string, number>;
   /** Dragon Whelp: how many times each ability has been activated this turn (by source and text). */
@@ -1436,6 +1444,8 @@ export interface Was {
   types: string[];
   subtypes: string[];
   supertypes: string[];
+  /** What it was called, of something that left the battlefield. */
+  name?: string;
   /** Its card types as printed on the face it showed (a land that was a creature is still printed a Land). */
   printed: string[];
   /**

@@ -94,8 +94,10 @@ pub fn unblocked_attackers(g: &Game, player: Pid) -> Vec<Oid> {
 pub fn tap_cost_candidates(g: &Game, player: Pid, source: &GameObject, c: &Node) -> Vec<Oid> {
     ids(mine(g, player).filter(|o| o.id != source.id && o.tapped == c[k::untap].t() && fits(g, o, &c[k::filter], player, Some(source))))
 }
-pub fn crew_power(g: &Game, o: &GameObject) -> i32 {
-    power(g, o) + if has_rule(g, o, k::crews_plus_2) { 2 } else { 0 }
+/// How much of a crew or a saddle cost it is (`saddling`: that of a Mount).
+pub fn crew_power(g: &Game, o: &GameObject, saddling: bool) -> i32 {
+    let by_toughness = has_rule(g, o, if saddling { k::saddles_by_toughness } else { k::crews_by_toughness });
+    (if by_toughness { toughness(g, o) } else { power(g, o) }) + if has_rule(g, o, k::crews_plus_2) { 2 } else { 0 }
 }
 /// CR 702.122a.
 pub fn crew_candidates(g: &Game, player: Pid, vehicle: &GameObject) -> Vec<Oid> {
@@ -331,6 +333,8 @@ pub struct CostAsk {
     pub what: (String, String),
     /// CR 701.9b.
     pub random: bool,
+    /// CR 702.171a.
+    pub saddling: bool,
 }
 impl CostAsk {
     pub fn chosen(&self, c: &CostChoices) -> Vec<Oid> {
@@ -367,7 +371,20 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
         let at = used[i].1;
         used[i].1 = at + if min == max { max.max(0) as usize } else { list.of(choices).len().saturating_sub(at) };
         let what = list.what();
-        out.push(CostAsk { part: part.clone(), list, at, min, max, candidates, total: None, refusal, verb, what: (what.0.into(), what.1.into()), random: false });
+        out.push(CostAsk {
+            part: part.clone(),
+            list,
+            at,
+            min,
+            max,
+            candidates,
+            total: None,
+            refusal,
+            verb,
+            what: (what.0.into(), what.1.into()),
+            random: false,
+            saddling: has_keyword(g, o, k::saddle),
+        });
         out.len() - 1
     };
     let mut nouns: Vec<(usize, (String, String))> = Vec::new();
@@ -414,6 +431,12 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
                 let candidates = if o.zone == k::battlefield { craft_candidates(g, player, o, c) } else { vec![] };
                 let i = add(c, Exile, n, if any { ANY } else { n }, candidates, "exile", format!("Choose {n}{} material(s) to craft with.", if any { " or more" } else { "" }));
                 nouns.push((i, text("material", "materials")));
+            }
+            // The Capitoline Triad: "any number of … with total mana value 30 or greater".
+            k::exile_cards if c.has(k::totalMV) => {
+                let n = c[k::totalMV].n();
+                let i = add(c, Exile, 0, ANY, exile_cost_candidates(g, player, o, c), "exile", "Choose cards in your graveyard to exile.".into());
+                totals.push((i, (n, false, format!("Exile cards with total mana value {n} or greater."))));
             }
             k::exile_cards => {
                 let from = c[k::from].a();
@@ -513,7 +536,7 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
     out
 }
 pub fn cost_weight(g: &Game, ask: &CostAsk, id: Oid) -> i32 {
-    g.get(id).map_or(0, |o| if ask.total.as_ref().is_some_and(|t| t.1) { crew_power(g, o) } else { mana_value_of(g, o) })
+    g.get(id).map_or(0, |o| if ask.total.as_ref().is_some_and(|t| t.1) { crew_power(g, o, ask.saddling) } else { mana_value_of(g, o) })
 }
 /// CR 118.3.
 fn check_ask(g: &Game, ask: &CostAsk, choices: &CostChoices) -> R {
@@ -679,8 +702,11 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
         match c.tag {
             k::sacrifice => take(sparing(sacrifices_for(g, player, c, source)), n, &mut out.sacrifice)?,
             k::discard => take(discard_candidates(g, player, source, &c[k::filter]), n, &mut out.discard)?,
-            k::collect_evidence => {
+            _ if c.tag == k::collect_evidence || c.has(k::totalMV) => {
+                let such = c.has(k::totalMV).then(|| exile_cost_candidates(g, player, source, c));
+                let n = if such.is_some() { c[k::totalMV].n() } else { n };
                 let mut l = yard(&out);
+                l.retain(|id| such.as_ref().is_none_or(|s| s.contains(id)));
                 l.sort_by_key(|id| -mana_value_of(g, g.o(*id)));
                 let mut total = 0;
                 for id in l {
@@ -768,7 +794,8 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
             }
             k::crew => {
                 let mut l = crew_candidates(g, player, source);
-                l.sort_by_key(|id| -crew_power(g, g.o(*id)));
+                let saddling = has_keyword(g, source, k::saddle);
+                l.sort_by_key(|id| -crew_power(g, g.o(*id), saddling));
                 let need = c[k::power].n();
                 let mut total = 0;
                 for id in l {
@@ -776,7 +803,7 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
                         break;
                     }
                     out.crew.push(id);
-                    total += crew_power(g, g.o(id));
+                    total += crew_power(g, g.o(id), saddling);
                 }
                 if total < need {
                     return None;
@@ -800,8 +827,17 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
         discarded: stats(of(k::discard, None)),
         exiled: stats(of(k::exile_cards, Some(k::battlefield))),
         revealed: stats(of(k::reveal_from_hand, None)),
+        returned: stats(of(k::return_permanents, None)),
         // CR 702.184a.
-        tapped: stats([k::station, k::tap_creatures].iter().flat_map(|t| of(*t, None)).collect()),
+        tapped: [k::station, k::tap_creatures]
+            .iter()
+            .flat_map(|t| of(*t, None).into_iter().map(move |o| (*t, o)))
+            .map(|(t, o)| {
+                let s = lki_stats(g, o);
+                // Tapestry Warden (CR 702.184a).
+                if t == k::station && has_rule(g, o, k::stations_by_toughness) { LkiStats { power: s.toughness, ..s } } else { s }
+            })
+            .collect(),
         attack_target: of(k::return_unblocked, None).first().and_then(|o| Some(g.combat.as_ref()?.attackers.get(o.id)?.target)),
         counters_removed: all.map(|c| granter_of(c).and_then(|r| g.at(r)).unwrap_or(source).counters.n(c[k::counter].a())),
         // CR 400.7: the object each becomes.

@@ -328,6 +328,8 @@ export function parseForEach(text: string, b: Binder): AmountExpr | null {
   // CR 700.8: "for each creature in your party"
   if (t === 'creature in your party') return { kind: 'party' };
   if (t === "spell you've cast this turn") return { kind: 'spells_cast_this_turn' };
+  // Surge of Brilliance.
+  if (t === "spell you've cast this turn from anywhere other than your hand") return { kind: 'spells_cast_this_turn', notFromHand: true } as AmountExpr;
   // Outlaw Stitcher: "for each spell you've cast this turn other than the first" — one fewer.
   if (t === "spell you've cast this turn other than the first") return { kind: 'spells_cast_this_turn', plus: -1 };
   // Hollow One: "for each card you've cycled or discarded this turn" — cycling discards the card (CR 702.29a), so each is one

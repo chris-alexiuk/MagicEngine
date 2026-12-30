@@ -107,20 +107,26 @@ fn combat_damage_of(g: &Game, o: &GameObject) -> i32 {
 /// CR 701.15.
 pub fn goaders(g: &Game, o: &GameObject) -> Vec<Pid> {
     let mut out = o.goaded_by.clone();
-    for r in chars(g, o).combat.iter().filter(|r| r[k::goaded].t() && r[k::from].t()) {
-        if let Some(by) = g.get(Oid::read(&r[k::from])) {
-            out.note(by.controller);
+    for r in chars(g, o).combat.iter().filter(|r| r[k::goaded].t()) {
+        if let Some(by) = r[k::by].word().or_else(|| Some(g.get(Oid::read(&r[k::from]))?.controller)) {
+            out.note(by);
         }
     }
     out
 }
-/// The player it has to attack (CR 702.141a; "attacks that player this combat if able"), if any.
-fn sent_at(g: &Game, o: &GameObject) -> Option<Pid> {
-    o.attacks_player.as_ref().filter(|a| a.turn >= g.turn && !g.p(a.player).lost).map(|a| a.player)
+/// Whom it has to attack, if able (CR 702.141a; "attacks that player this combat if able", "attacks an opponent with the
+/// most life … each combat if able": one of these).
+fn sent_at(g: &Game, o: &GameObject) -> Vec<Vec<Pid>> {
+    let now = o.attacks_player.as_ref().filter(|a| a.turn >= g.turn && !g.p(a.player).lost).map(|a| vec![a.player]);
+    let each_combat = chars(g, o).combat.iter().filter_map(|r| {
+        let by = g.get(Oid::read(&r[k::from])).unwrap_or(o);
+        r[k::attacking].opt().map(|of| ref_players(&Cx::of(g, by), of))
+    });
+    now.into_iter().chain(each_combat).filter(|l| !l.is_empty()).collect()
 }
 /// CR 508.1d.
 pub fn must_attack(g: &Game, o: &GameObject) -> bool {
-    has_rule(g, o, k::attacks_each_combat) || !goaders(g, o).is_empty() || sent_at(g, o).is_some()
+    has_rule(g, o, k::attacks_each_combat) || !goaders(g, o).is_empty() || !sent_at(g, o).is_empty()
 }
 /// Why it can't attack that.
 pub fn attack_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<String> {
@@ -133,9 +139,14 @@ pub fn attack_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Opt
         }
     }
     // CR 702.141a, 508.1d: that player, not a planeswalker of theirs. (One it can't attack without paying needn't be.)
-    if let Some(must) = sent_at(g, o).map(|player| AttackTarget::Player { player }).filter(|t| *t != target) {
-        if attack_targets(g).contains(&must) && other_restriction(g, o, must).is_none() && attack_tax(g, &[AttackDecl { attacker: o.id, target: must }]).is_empty() {
-            return Some(format!("{} attacks {} if able.", name_of(g, o), defender_of(g, must).map_or(a!(""), |p| player_name(g, p))));
+    for one_of in sent_at(g, o) {
+        let able = |player: &Pid| {
+            let must = AttackTarget::Player { player: *player };
+            attack_targets(g).contains(&must) && other_restriction(g, o, must).is_none() && attack_tax(g, &[AttackDecl { attacker: o.id, target: must }]).is_empty()
+        };
+        let there = matches!(target, AttackTarget::Player { player } if one_of.contains(&player));
+        if let Some(p) = one_of.iter().find(|p| able(p)).filter(|_| !there) {
+            return Some(format!("{} attacks {} if able.", name_of(g, o), player_name(g, *p)));
         }
     }
     other_restriction(g, o, target)
@@ -150,7 +161,9 @@ fn at_controller(g: &Game, target: AttackTarget, player: Pid, walkers: bool) -> 
 }
 /// What an attack tax guards: its controller, with their planeswalkers or without; or only such planeswalkers.
 fn guarded(g: &Game, target: AttackTarget, src: &GameObject, e: &Node) -> bool {
-    let Some(f) = e[k::planeswalkers].opt() else { return at_controller(g, target, src.controller, e[k::planeswalkers].t()) };
+    // Call for Aid: "You can't attack that player": the one chosen, not the one whose rule it is.
+    let player = if e[k::who].is(k::chosen) { src.chosen.as_ref().and_then(|c| c.player).unwrap_or(NOBODY) } else { src.controller };
+    let Some(f) = e[k::planeswalkers].opt() else { return at_controller(g, target, player, e[k::planeswalkers].t()) };
     matches!(target, AttackTarget::Planeswalker { object } if g.get(object).is_some_and(|w| matches_filter(g, w, f, &Fx::new(src.controller, Some(src)), None)))
 }
 fn other_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<String> {
@@ -212,12 +225,23 @@ fn other_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<S
             return Some(format!("{} can’t attack unless that player controls a {}.", name(), what(f)));
         }
     }
+    // "… unless defending player is poisoned": asked with that player as "that player".
+    for c in combat.iter().filter_map(|r| r[k::attackOnlyIfDefender].opt()) {
+        if !defender.is_some_and(|d| so_of_player(g, o, d, c)) {
+            return Some(format!("{} can’t attack that player now.", name()));
+        }
+    }
     for f in combat.iter().filter_map(|r| r[k::attackNotIfDefenderControls].opt()) {
         if controls(f) {
             return Some(format!("{} can’t attack while that player controls a {} like that.", name(), what(f)));
         }
     }
     None
+}
+/// Is this so, with that player as "that player"?
+fn so_of_player(g: &Game, source: &GameObject, player: Pid, c: &Node) -> bool {
+    let info = TriggerInfo { player: Some(player), ..d() };
+    eval_condition(c, &Cx { trigger: Some(&info), ..Cx::of(g, source) })
 }
 /// CR 508.1g, 509.1d.
 fn tax_cost(g: &Game, e: &Node, src: &GameObject, of: Oid) -> Option<String> {
@@ -544,6 +568,9 @@ pub fn evasion_problem(g: &Game, blocker: &GameObject, attacker: &GameObject) ->
             return Some(format!("{name} can’t be blocked while you control that."));
         }
     }
+    if ca.combat.iter().filter_map(|r| r[k::unblockableIfDefender].opt()).any(|c| so_of_player(g, attacker, blocker.controller, c)) {
+        return Some(format!("{name} can’t be blocked by {} now.", player_name(g, blocker.controller)));
+    }
     // CR 509.1b.
     let from = |r: &Node| if r[k::from].t() { g.get(Oid::read(&r[k::from])) } else { None };
     for r in &ca.combat {
@@ -557,7 +584,8 @@ pub fn evasion_problem(g: &Game, blocker: &GameObject, attacker: &GameObject) ->
     for r in &cb.combat {
         let only = r[k::canBlockOnly].opt().is_some_and(|f| !matches_filter(g, attacker, f, &Fx::new(blocker.controller, Some(blocker)), None));
         let src = from(r).unwrap_or(blocker);
-        if only || r[k::cantBlockOf].opt().is_some_and(|f| matches_filter(g, attacker, f, &Fx::new(src.controller, Some(src)), None)) {
+        let you = r[k::by].word().unwrap_or(src.controller);
+        if only || r[k::cantBlockOf].opt().is_some_and(|f| matches_filter(g, attacker, f, &Fx::new(you, Some(src)), None)) {
             return Some(format!("{} can’t block {name}.", name_of(g, blocker)));
         }
     }

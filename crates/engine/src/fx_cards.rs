@@ -243,10 +243,12 @@ pub fn discard(a: &mut Act, e: &Node) -> R<Done> {
         }
         return Ok(Done::Yes);
     }
-    let n = a.amount(&e[k::amount]);
+    // "… then discards half the cards in their hand": a number for each of them.
+    let each = a.per_player(&e[k::amount], &players);
+    let mine = |p: Pid| players.iter().position(|x| *x == p).map_or(0, |i| each[i]);
     // CR 701.9b.
     if e[k::random].t() {
-        for p in players {
+        for (p, n) in players.iter().copied().zip(each.iter().copied()) {
             let mut hand = a.hand(p);
             let mut picked = Vec::new();
             while (picked.len() as i32) < n && !hand.is_empty() {
@@ -272,7 +274,7 @@ pub fn discard(a: &mut Act, e: &Node) -> R<Done> {
             let fits: Vec<Oid> =
                 in_zone(a.g, k::hand, p).filter(|o| drawn.as_ref().is_none_or(|l| l.contains(&o.id)) && matches_filter(a.g, o, &f, &fx, None)).map(|o| o.id).collect();
             let count = fits.len() as i32;
-            let most = if any { count } else { n.min(count) };
+            let most = if any { count } else { each[i].min(count) };
             let min = if any { 0 } else { most };
             let mut chosen = fits.clone();
             if count > most || (any && count > 0) {
@@ -298,7 +300,7 @@ pub fn discard(a: &mut Act, e: &Node) -> R<Done> {
     if let Some(ChoiceAnswer::Discard(x)) = a.fx.answer.take() {
         let p = a.memo.get(k::asking).map_or(d(), Val::a);
         let hand = a.hand(p);
-        let need = n.min(hand.len() as i32);
+        let need = mine(p).min(hand.len() as i32);
         if x.objects.len() as i32 != need || !all_of(&x.objects, &hand) {
             bail!("Choose {need} card(s) from your hand to discard.");
         }
@@ -308,7 +310,7 @@ pub fn discard(a: &mut Act, e: &Node) -> R<Done> {
         note_discarded(a, p, x.objects.len());
         done.push(p);
     }
-    for p in players {
+    for (p, n) in players.iter().copied().zip(each.iter().copied()) {
         if done.contains(&p) {
             continue;
         }
@@ -432,6 +434,13 @@ fn look_at_top(a: &mut Act, n: i32, scry: bool, reorder: bool, owner: Option<Pid
     // CR 701.29a.
     if fateseal {
         return Ok(Done::Yes);
+    }
+    // Starving Revenant: "for each card you put on top of your library".
+    if !scry {
+        let kept = top.iter().map(|id| MovedWas { id: *id, effect: k::surveil, from: k::library, to: k::library, controller: you, ..d() }).collect::<Vec<_>>();
+        if let Some(r) = a.res() {
+            r.moves.extend(kept);
+        }
     }
     let (top, away) = (top.len() as i32, away.len() as i32);
     if scry {
@@ -1049,15 +1058,14 @@ pub fn choose_from_hand(a: &mut Act, e: &Node) -> R<Done> {
         match then {
             k::exile => {
                 a.move_to(id, k::exile)?;
+                // CR 607.2a.
+                a.exiled_by_this(id);
                 if while_here {
                     if a.zone_of(id) == k::exile {
                         let object = refer(a.g.o(id));
                         a.g.exiled_until.push(ExiledUntil { source: here.unwrap(), object, return_to: Some(k::hand), ..d() });
                     }
-                    continue;
                 }
-                // CR 607.2a.
-                a.exiled_by_this(id);
             }
             k::battlefield => {
                 a.onto_board(id, MoveOptions { controller: Some(you), tapped: e[k::tapped].t(), ..d() })?;
@@ -1309,6 +1317,50 @@ pub fn forage(a: &mut Act) -> R<Done> {
     a.ev.push(EvForaged { player: p });
     Ok(Done::Yes)
 }
+/// CR 701.59a: any number of cards from your graveyard with total mana value N or greater, exiled.
+pub fn collect_evidence(a: &mut Act, e: &Node) -> R<Done> {
+    let p = a.controller;
+    let n = a.amount(&e[k::amount]);
+    let yard = a.yard(p);
+    let worth = |a: &Act, l: &[Oid]| l.iter().map(|id| mana_value_of(a.g, a.g.o(*id))).sum::<i32>();
+    if worth(a, &yard) < n {
+        return Ok(Done::Yes);
+    }
+    let mut picks = oids(a.memo.get(k::picks));
+    let asked = a.picked();
+    let first = asked.is_none() && picks.is_empty();
+    let left: Vec<Oid> = yard.into_iter().filter(|id| !picks.contains(id)).collect();
+    if let Some(l) = asked {
+        if !all_of(&l, &left) || !distinct(&l) {
+            bail!("Choose cards in your graveyard.");
+        }
+        picks.extend(l);
+    }
+    let short = n - worth(a, &picks);
+    if !first && picks.is_empty() && short > 0 {
+        bail!("Choose cards with total mana value {n} or greater.");
+    }
+    if first || short > 0 {
+        let left: Vec<Oid> = left.into_iter().filter(|id| !picks.contains(id)).collect();
+        // The fewest cards that could be enough.
+        let mut values: Vec<i32> = left.iter().map(|id| mana_value_of(a.g, a.g.o(*id))).collect();
+        values.sort_by_key(|v| -v);
+        let (mut sum, mut min) = (0, 0);
+        while sum < short {
+            sum += values[min];
+            min += 1;
+        }
+        a.memo.set(k::picks, picks.into());
+        let text = f!("Collect evidence: choose cards with total mana value {short} or greater.");
+        let max = left.len() as i32;
+        return ask(AskChooseObjects { player: p, candidates: left, min: min as i32, max, text, source_name: Some(a.source_name()), ..d() });
+    }
+    for id in picks {
+        a.move_to(id, k::exile)?;
+    }
+    a.ev.push(EvEvidenceCollected { player: p });
+    Ok(Done::Yes)
+}
 /// CR 702.99a.
 pub fn encode(a: &mut Act) -> R<Done> {
     let you = a.controller;
@@ -1517,10 +1569,14 @@ pub fn piles(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 /// CR 701.30a, 701.30b.
-pub fn clash(a: &mut Act) -> R<Done> {
+pub fn clash(a: &mut Act, e: &Node) -> R<Done> {
     let me = a.controller;
     let opponent = match a.memo.get(k::opponent) {
         Some(p) => p.a(),
+        None if e.has(k::who) => match a.players(&e[k::who])[..] {
+            [p, ..] => p,
+            _ => return Ok(Done::Yes),
+        },
         None => match an_opponent(a, "Choose an opponent to clash with.", "Choose an opponent to clash with.")? {
             Ok(p) => p,
             Err(done) => return Ok(done),
@@ -1963,7 +2019,8 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
             if chosen.len() as i32 > onto {
                 a.memo.set(k::found, listed(&chosen));
                 let what = if onto == 1 { "the card".to_string() } else { format!("{onto} cards") };
-                let text = f!("Choose {what} to put onto the battlefield{} (the rest go into your hand).", if x[k::tapped].t() { " tapped" } else { "" });
+                let rest = if e[k::to].is(k::battlefield) { "enter under your control" } else { "go into your hand" };
+                let text = f!("Choose {what} to put onto the battlefield{} (the rest {rest}).", if x[k::tapped].t() { " tapped" } else { "" });
                 return ask(AskChooseObjects { player, candidates: chosen, min: onto, max: onto, text, ..d() });
             }
         }
@@ -1979,9 +2036,13 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
         } else {
             first(&chosen, onto)
         };
+        // Rootweaver Druid: "one of those cards onto the battlefield tapped under your control and the rest … under their control".
+        let under = if x.has(k::under) { a.players(&x[k::under]).first().copied().unwrap_or(player) } else { player };
         for id in chosen {
             if picked.contains(&id) {
-                a.onto_board(id, MoveOptions { controller: Some(player), tapped: x[k::tapped].t(), ..d() })?;
+                a.onto_board(id, MoveOptions { controller: Some(under), tapped: x[k::tapped].t(), ..d() })?;
+            } else if e[k::to].is(k::battlefield) {
+                a.onto_board(id, MoveOptions { controller: Some(player), tapped: e[k::tapped].t(), ..d() })?;
             } else {
                 a.move_to(id, k::hand)?;
             }

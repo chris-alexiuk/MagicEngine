@@ -166,6 +166,7 @@ Dark Suspicions [a round of turns] none: lose
 Dark Temper [cast] damage: says 2, was 0
 Dauthi Ghoul [it is destroyed] +1/+1: says 1, was 0
 Dauthi Ghoul [it is stung] +1/+1: says 1, was 0
+Deadly Cover-Up [cast] none: draw
 Deadpool, Trading Card [a round of turns] triggered 0, should 1
 Deekah, Fractal Theorist [Food, Clue, Treasure and Blood] none: +1/+1
 Deekah, Fractal Theorist [I discard] none: +1/+1
@@ -708,6 +709,7 @@ Stymied Hopes [cast] tap: says 0, was 1
 Sudden Spinnerets [cast] pump: says 4, was 0
 Sundering Growth [cast] tokens: says 0, was 1
 Sunflare Shaman [ability 0] none: damage
+Surge of Brilliance [cast] none: draw
 Swarm of Bloodflies [it blocks a flyer] +1/+1: says 1, was 0
 Syr Faren, the Hengehammer [it attacks alone] triggered 0, should 1
 Take Heart [cast] none: gain

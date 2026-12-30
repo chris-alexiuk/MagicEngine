@@ -128,6 +128,11 @@ pub fn ref_copiables(cx: &Cx, r: &Node, card: bool) -> Vec<(CardFace, Pid)> {
         k::target => target_refs(cx, index_of(r)).filter_map(|t| copiable_then(g, t).or_else(|| g.get(t.id).filter(|o| found_now(cx, o)).map(one))).collect(),
         k::attached => attached_ref(cx).and_then(|r| copiable_then(g, r)).into_iter().collect(),
         k::created => created(cx).iter().filter_map(|r| copiable_then(g, *r)).collect(),
+        // "For each artifact destroyed this way, create a token that's a copy of it": as it last was.
+        k::destroyed_this_way => {
+            let gone = moved_this_way(cx, &node! { how: "destroyed" });
+            gone.iter().filter_map(|m| g.lk(m.id).map(|l| (l.copy, l.controller.unwrap_or_default()))).collect()
+        }
         // "a copy of the sacrificed creature" — as it was sacrificed, to pay for this or by it.
         k::sacrificed => {
             let r = cx.resolution;
@@ -158,6 +163,7 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         // CR 400.7j.
         k::chosen_object => still(cx, res.and_then(|r| r.chosen_object)),
         k::affected => cx.affected.into_iter().collect(),
+        k::tapped_this_way => on_board(res.map_or(&[], |r| &r.tapped)),
         k::attached => at_all(g, attached_ref(cx)),
         k::granter => at_all(g, granter_of(r)),
         // "Each Aura you controlled that was attached to it": as they were, and wherever they are now if that is the next place they went.
@@ -350,6 +356,11 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
                     && (r[k::poisonAtLeast].none() || g.p(p).poison >= r[k::poisonAtLeast].n())
                     && r[k::controlsSome].opt().is_none_or(|f| controlled_count(cx, p, f) > 0)
             });
+            if r.has(k::mostLife) {
+                let lives = all.iter().map(|p| g.p(*p).life);
+                let best = if r[k::mostLife].is(k::least) { lives.min() } else { lives.max() };
+                all.retain(|p| Some(g.p(*p).life) == best);
+            }
             // "For each player who chose fame", "for each money vote": once for each time they said it.
             if let Some(w) = r[k::said].word() {
                 let times = |p: &Pid| cx.resolution.and_then(|x| x.said.get(*p)).map_or(0, |l| l.iter().filter(|s| **s == w).count());
@@ -945,7 +956,12 @@ fn count(cx: &Cx, e: &Node) -> i32 {
                 k::toughness => toughness(g, o),
                 _ => mana_value_of(g, o),
             };
-            from.iter().flat_map(|p| in_zone(g, zone, *p)).filter(|o| matches_filter(g, o, f, &fx, None)).map(v).max().unwrap_or(0).max(0)
+            let all = from.iter().flat_map(|p| in_zone(g, zone, *p)).filter(|o| matches_filter(g, o, f, &fx, None)).map(v);
+            // "The least power among creatures on the battlefield."
+            if e[k::least].t() {
+                return all.min().unwrap_or(0);
+            }
+            all.max().unwrap_or(0).max(0)
         }
         // CR 701.38.
         k::votes => res.map_or(0, |r| r.votes.n(e[k::option].a())),
@@ -981,6 +997,9 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             ref_objects(cx, e[k::of].node()).first().map_or(0, |o| len(chars(g, o).types.iter().filter(|t| theirs.contains(t)).count()))
         }
         k::card_types => {
+            if e[k::of].some() {
+                return len(uniq(ref_objects(cx, e[k::of].node()).iter().flat_map(|o| chars(g, o).types.iter().copied())).len());
+            }
             if e[k::filter].some() {
                 return len(uniq(fitting(true).iter().flat_map(|o| chars(g, o).types.iter().copied())).len());
             }
@@ -1036,7 +1055,12 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         // CR 608.2h.
         k::cost_lki => {
             let cost = e[k::cost].a();
-            let lki = [res.and_then(|r| r.entry.cost_lki.as_ref()), res.and_then(|r| r.lki_this_way.as_ref()), cx.trigger.and_then(|t| t.lki_this_way.as_ref())];
+            let lki = [
+                res.and_then(|r| r.entry.cost_lki.as_ref()),
+                res.and_then(|r| r.lki_this_way.as_ref()),
+                cx.trigger.and_then(|t| t.lki_this_way.as_ref()),
+                how_cast(cx, None).and_then(|h| h.cost_lki.as_ref()),
+            ];
             let list = lki.into_iter().flatten().filter_map(|l| cost_lki(l, cost)).find(|l| !l.is_empty());
             list.map_or(0, |l| {
                 l.iter()
@@ -1094,6 +1118,7 @@ pub fn cost_lki(l: &CostLki, cost: Atom) -> Option<&Vec<LkiStats>> {
         k::exiled => &l.exiled,
         k::tapped => &l.tapped,
         k::revealed => &l.revealed,
+        k::returned => &l.returned,
         _ => return None,
     })
 }
@@ -1139,6 +1164,9 @@ fn players_who(cx: &Cx, e: &Node) -> i32 {
     let you = cx.controller;
     if e[k::lostGame].t() {
         return len(g.order.iter().filter(|p| g.p(**p).lost).count());
+    }
+    if e.has(k::mostLife) {
+        return len(ref_players(cx, &node! { ref_: k::players, who: e[k::who].clone(), mostLife: e[k::mostLife].clone() }).len());
     }
     let hand = |p: Pid| len(zone_list(g, k::hand, p).len());
     let lands = |p: Pid| {
