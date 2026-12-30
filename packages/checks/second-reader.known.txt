@@ -36,6 +36,7 @@ Asmodeus the Archfiend [ability 0] draw: says 7, was 0; exile: says 0, was 7
 Asmodeus the Archfiend [ability 1] none: lose
 Atreus, Impulsive Son [ability 0] none: draw
 Aura Finesse [cast] pump: says 0, was 2
+Avengers Assemble! [static] p1's Sandbox Shapeshifter is 4/4, should be 2/2; p1's Sandbox Shapeshifter is 3/3, should be 1/1
 Avenging Huntbonder [it attacks alone] triggered 0, should 1
 Awe Strike [cast] none: gain
 Back to Nature [cast] dies: says 5, was 3
@@ -394,6 +395,7 @@ Hornet Harasser [it is destroyed] pump: says 4, was 0
 Hungering Hydra [it attacks and is blocked] none: +1/+1
 Hungering Hydra [it blocks] none: +1/+1
 Hush [cast] dies: says 5, was 3
+Illicit Auction [cast] none: lose
 Incendiary Sabotage [cast] damage: says 63, was 60
 Incendiary [I sacrifice] none: damage
 Incendiary [it attacks and is blocked] none: damage
@@ -431,6 +433,8 @@ Kaervek the Merciless [they gain life] none: damage
 Kaervek the Merciless [they lose life] none: damage
 Kaito, Bane of Nightmares [ability 1] none: draw
 Karn, Gilded Guardian [cast] none: draw
+Kasmina, Enigma Sage [ability 2] draw: says 0, was 1
+Kathril, Aspect Warper [cast] none: +1/+1
 Kazarov, Sengir Pureblood [it blocks] +1/+1: says 1, was 0
 Keeper of Secrets [a spell from my graveyard] none: damage
 Keldon Warcaller [a round of turns] triggered 0, should 1
@@ -566,6 +570,7 @@ Ovika, Enigma Goliath [their creature dies] none: tokens
 Ovika, Enigma Goliath [they are stung] none: tokens
 Ovika, Enigma Goliath [they mill] none: tokens
 Ovika, Enigma Goliath [tokens] none: tokens
+Pain's Reward [cast] none: lose
 Parting Thoughts [cast] none: draw, lose
 Patrician's Scorn [cast] dies: says 5, was 3
 Peace and Quiet [cast] dies: says 2, was 1

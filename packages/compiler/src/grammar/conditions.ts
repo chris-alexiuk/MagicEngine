@@ -859,7 +859,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   if (moreHand) return { type: 'hand', than: moreHand[2] === 'each' ? 'each_opponent' : 'an_opponent', op: moreHand[1] === 'more' ? 'gt' : 'lt' };
   // Sandstone Oracle: "choose an opponent. If that player has more cards in hand than you, draw cards equal to the
   // difference."; Balance of Power: "If target opponent has more cards in hand than you, …"
-  const moreThanYou = /^(that player|that opponent|target opponent|target player) has more cards in hand than you$/.exec(t);
+  const moreThanYou = /^(that player|that opponent|target opponent|target player|defending player) has more cards in hand than you$/.exec(t);
   if (moreThanYou) {
     const who = parsePlayerRef(moreThanYou[1]!, b);
     if (!who || who.ref === 'you' || who.ref === 'players') return null;
@@ -1101,10 +1101,23 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
     // CR 700.11
     'you descended this turn': 'you_descended',
     "you've descended this turn": 'you_descended',
+    "you've surveilled this turn": 'you_surveilled',
     // Archive Trap: "If an opponent searched their library this turn" (CR 701.23).
     'an opponent searched their library this turn': 'opponent_searched',
   };
   if (events[t]) return { type: 'this_turn', event: events[t] };
+  if (t === "you've scried or surveilled this turn") return { type: 'or', any: ['you_scried', 'you_surveilled'].map((event) => ({ type: 'this_turn', event })) };
+  // Dragon Cultist: "if a source you controlled dealt 5 or more damage this turn".
+  const source = /^a source you controlled dealt (\d+) or more damage this turn$/.exec(t);
+  if (source) return { type: 'this_turn', event: 'your_source_dealt', min: Number(source[1]) };
+  // Sidequest: Play Blitzball: "if a player was dealt 6 or more combat damage this turn".
+  const hurt = /^a player was dealt (\d+) or more combat damage this turn$/.exec(t);
+  if (hurt) return { type: 'damaged', to: { ref: 'players', who: 'each' }, combat: true, min: Number(hurt[1]) };
+  // The Ghoul: "If that player is you".
+  if (t === 'that player is you' && b.player) return { type: 'player_is_you', who: b.player };
+  // Avengers Assemble!: "if you attacked with a Hero this turn".
+  const withOne = /^you attacked with an? ([A-Z][\w-]*) this turn$/.exec(t);
+  if (withOne && subtypeOf(withOne[1]!)) return { type: 'attacked_with', n: 1, subtype: subtypeOf(withOne[1]!)! };
   // CR 700.8: "if you have a full party" — four creatures, one each of Cleric, Rogue, Warrior and Wizard.
   if (t === 'you have a full party') return { type: 'amount', amount: { kind: 'party' }, op: 'ge', n: 4 };
   if (t === "you don't have a full party") return { type: 'amount', amount: { kind: 'party' }, op: 'le', n: 3 };

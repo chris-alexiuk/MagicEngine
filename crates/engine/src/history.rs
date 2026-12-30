@@ -533,6 +533,19 @@ pub fn in_blocks(g: &Game, o: &GameObject, blocked: bool) -> bool {
         h.was.as_ref().is_some_and(|w| w.id == o.id && w.zcc == Some(zcc)) && (blocked || !b.put) && b.blocks.iter().any(|x| o.id == if blocked { x.attacker } else { x.blocker })
     })
 }
+/// "… that blocked or was blocked by a Zombie this turn": by one that was such then.
+pub fn blocked_with(g: &Game, o: &GameObject, f: &Node, you: Pid) -> bool {
+    let zcc = battlefield_zcc(g, o);
+    let all = happenings(g, false, &[], |e| matches!(e, GameEvent::BlocksDeclared(_)));
+    all.iter().any(|h| {
+        let GameEvent::BlocksDeclared(b) = &*h.e else { return false };
+        // CR 400.7.
+        let here = || all.iter().any(|x| x.e == h.e && x.was.as_ref().is_some_and(|w| w.id == o.id && w.zcc == Some(zcc)));
+        // CR 509.4: one put onto the battlefield blocking never "blocked", though what it blocks was blocked by it.
+        let other = |w: &Was| b.blocks.iter().any(|x| (x.attacker == o.id && x.blocker == w.id) || (!b.put && x.blocker == o.id && x.attacker == w.id));
+        h.was.as_deref().is_some_and(|w| other(w) && was_matches(w, Some(f), you, false)) && here()
+    })
+}
 /// Each attacker once.
 pub fn attackers(list: Vec<Attack>) -> Vec<Attack> {
     let mut seen = Vec::new();

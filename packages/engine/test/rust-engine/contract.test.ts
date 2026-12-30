@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { CORE_NODES, DOABLE, DURATIONS, LASTING_EFFECTS, NODE_FIELDS, SUBTYPES } from '@mtg/schema';
 import { describe, expect, it } from 'vitest';
+import { CARD } from '../printed.js';
 
 // The compiler and the rules engine in Rust (crates/engine) share the card language. A word of it that the engine's
 // source never names is one it can't be reading: a card that uses it would do less than it says.
@@ -43,6 +44,28 @@ describe('the card language, in the Rust engine', () => {
     const names = [...new Set(Object.values(NODE_FIELDS).flat())];
     expect(names.length).toBeGreaterThan(400);
     expect(names.filter((name) => !named.has(name))).toEqual([]);
+  });
+
+  it('knows every word of a filter: one it passes over would let anything through', () => {
+    // Where a filter is read: each word asked of an object (filters.rs), or put in other words first (`bind_filter`).
+    const at = (file: string) => readFileSync(new URL(file, dir), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    const amounts = at('amounts.rs');
+    const start = amounts.indexOf('pub fn bind_filter');
+    const read = new Set([...`${at('filters.rs')}${amounts.slice(start, amounts.indexOf('\n}\n', start))}`.matchAll(/k::([A-Za-z0-9]+)_?\b/g)].map((m) => m[1]!));
+    const used = new Map<string, string>();
+    const look = (x: unknown, name: string, inFilter = false): void => {
+      if (Array.isArray(x)) return x.forEach((y) => look(y, name, inFilter));
+      if (!x || typeof x !== 'object') return;
+      for (const [k, v] of Object.entries(x)) {
+        if (inFilter) used.set(k, name);
+        look(v, name, k === 'filter' || (inFilter && ['anyOf', 'except', 'host', 'withAttached', 'combatPartner'].includes(k)));
+      }
+    };
+    for (const c of Object.values(CARD)) look(c.faces, c.name);
+    expect(used.size).toBeGreaterThan(80);
+    // (Asked by the discard itself: Sindbad's "discard the card drawn this way if …".)
+    used.delete('drawnThisWay');
+    expect([...used].filter(([k]) => !read.has(k)).map(([k, name]) => `${k} (${name})`)).toEqual([]);
   });
 
   /** What carries out this kind of effect: the function `run_effect` hands it to. */

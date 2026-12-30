@@ -10,7 +10,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { NODE_FIELDS, nodeFields, type CardDB } from '@mtg/schema';
+import { LASTING_EFFECTS, NODE_FIELDS, nodeFields, UNTIL_WORDS, type CardDB } from '@mtg/schema';
 import { reparseDB } from '../src/index.js';
 
 const args = process.argv.slice(2).filter((a) => a !== '--');
@@ -41,6 +41,19 @@ if (args.includes('--write')) {
   process.exit(0);
 }
 
+// How long: only words the handler of that effect knows.
+const lasts = new Set<string>();
+const durations = (x: unknown, name: string, key = ''): void => {
+  if (Array.isArray(x)) return x.forEach((y) => durations(y, name, key));
+  if (!x || typeof x !== 'object') return;
+  const n = x as Record<string, unknown>;
+  const kind = typeof n.type === 'string' ? n.type : key;
+  const known: readonly string[] | undefined = LASTING_EFFECTS[kind] ?? UNTIL_WORDS[kind];
+  if (typeof n.until === 'string' && !known?.includes(n.until)) lasts.add(`${kind} until ${n.until} — ${name}`);
+  for (const [k, v] of Object.entries(n)) durations(v, name, k);
+};
+for (const card of [...db.cards, ...db.tokens]) durations([card.faces], card.name);
+
 const undeclared: string[] = [];
 for (const [type, fields] of used) {
   for (const [f, cards] of fields) if (!NODE_FIELDS[type]?.includes(f)) undeclared.push(`${type}.${f} — ${cards.length} card${cards.length === 1 ? '' : 's'} (${[...new Set(cards)].slice(0, 3).join('; ')})`);
@@ -51,5 +64,9 @@ if (unused.length) console.log(`declared and no longer used by any card (remove 
 if (undeclared.length) {
   console.error(`parameters the compiler writes that NODE_FIELDS doesn't declare:\n  ${undeclared.sort().join('\n  ')}`);
   console.error('Declare each in packages/schema/src/node-fields.ts — after asking whether a filter, an amount or a condition would say the same thing.');
+  process.exit(1);
+}
+if (lasts.size) {
+  console.error(`durations the engine's handler of that effect doesn't know (schema UNTIL_WORDS):\n  ${[...lasts].sort().join('\n  ')}`);
   process.exit(1);
 }

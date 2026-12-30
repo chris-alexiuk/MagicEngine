@@ -957,9 +957,12 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     Err(c)
 }
 fn on_stack(g: &Game, o: &GameObject, face: &FaceDef, mut c: Chars) -> Chars {
+    // CR 113.6: an instant's or sorcery's abilities function there ("If this spell was kicked, it has split second").
+    let works = c.types.has(k::Instant) || c.types.has(k::Sorcery);
     for a in printed_statics(face, k::continuous) {
         let e = a[k::effect].node();
-        if e[k::affected].node().tag != k::self_ || e[k::rules].l().is_empty() {
+        let given = works && e[k::keywords].is_list();
+        if e[k::affected].node().tag != k::self_ || (e[k::rules].l().is_empty() && !given) {
             continue;
         }
         if let Some(cond) = e[k::condition].opt() {
@@ -975,6 +978,10 @@ fn on_stack(g: &Game, o: &GameObject, face: &FaceDef, mut c: Chars) -> Chars {
             }
         }
         e[k::rules].atoms().for_each(|r| c.rule(r));
+        if given {
+            let new: Vec<Node> = e[k::keywords].nodes().filter(|x| stacks(x) || !c.has_keyword(x.tag)).cloned().collect();
+            c.keywords.extend(new);
+        }
     }
     more_types_elsewhere(g, o, &mut c);
     // CR 613.1f: keywords given to spells.

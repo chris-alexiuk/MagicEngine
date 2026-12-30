@@ -291,7 +291,10 @@ fn can_be_dealt(g: &Game, o: &GameObject) -> bool {
 /// Is this damage what the shield is about?
 fn shielded(g: &Game, p: &PreventionShield, d: &DamageAbout, there: Option<&GameObject>) -> bool {
     let source = d.source;
-    if (p.turn != g.turn && p.until_turn_of.is_none()) || (p.combat && !d.combat) || !(p.amount.is(k::all) || p.amount.n() > 0) {
+    if p.while_there.is_some_and(|r| !g.at(r).is_some_and(|o| o.zone == k::battlefield)) {
+        return false;
+    }
+    if (p.turn != g.turn && p.until_turn_of.is_none() && p.while_there.is_none()) || (p.combat && !d.combat) || !(p.amount.is(k::all) || p.amount.n() > 0) {
         return false;
     }
     let fx = Fx::new(p.controller.unwrap_or(source.controller), None).anywhere();

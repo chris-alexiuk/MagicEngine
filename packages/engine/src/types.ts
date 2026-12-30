@@ -639,6 +639,10 @@ export interface PreventionShield {
   allBut?: number;
   /** Morningtide's Light: "Until your next turn, prevent all damage …" — it lasts until that player's next turn begins. */
   untilTurnOf?: PlayerId;
+  /** "For as long as ~ remains on the battlefield." */
+  whileThere?: ObjectRef;
+  /** "This combat" (CR 511.3). */
+  endOfCombat?: true;
   /**
    * CR 615.5: "For each 1 damage prevented this way, …" (Inkshield), "If damage is prevented this way, ~ deals that much
    * damage to that source's controller" (Deflecting Palm) — done right after, with the amount prevented.
@@ -754,7 +758,7 @@ export interface Resolution {
   moves?: { id: ObjectId; effect: string; from: ZoneName; to: ZoneName; types: string[]; subtypes?: string[]; controller: PlayerId; token?: true; mv?: number }[];
   /** Fangs of Kalonia, Spectacular Showdown: the permanents this resolution put counters on ("each creature that had a +1/+1
    * counter put on it this way"). */
-  countersPut?: { id: ObjectId; zcc: number; counter: string }[];
+  countersPut?: { id: ObjectId; zcc: number; counter: string; n: number }[];
   /** CR 705: the result of this resolution's coin flip. */
   flipWon?: boolean;
   /** Ral Zarek: "for each coin that comes up heads" — the flips won (and lost) as this resolves (CR 705.2). */
@@ -800,6 +804,8 @@ export interface TargetPrompt {
   attachedToTarget?: number;
   /** Puca's Mischief: "with equal or lesser mana value" — which candidates go with each choice for that earlier target. */
   goesWith?: { target: number; allowed: Record<ObjectId, ObjectId[]> };
+  /** CR 601.2d: this much damage, or so many counters, is divided among those chosen (`divide` says how; evenly if it isn't said). */
+  divide?: number;
   candidates: Target[];
 }
 
@@ -1115,7 +1121,7 @@ export type GameEvent =
   | { type: 'day_night'; to: 'day' | 'night'; from?: 'day' | 'night' }
   /** CR 702.179: a player's speed changed; CR 702.131: a player got the city's blessing. */
   | { type: 'speed'; player: PlayerId; speed: number }
-  | { type: 'coin_flip'; player: PlayerId; won: boolean }
+  | { type: 'coin_flip'; player: PlayerId; won: boolean; /** CR 705.2: heads (`won`) or tails, and nobody wins or loses. */ sides?: true }
   /** CR 701.43: a creature was exerted as it attacked. */
   | { type: 'exerted'; object: ObjectId; player: PlayerId }
   /** CR 702.140d: a mutating creature spell merged with this creature. */
@@ -1409,6 +1415,7 @@ export interface TurnLog {
   cycled?: { player: PlayerId; source: ObjectId; entry: string }[];
   /** Whispering Snitch: the players who've surveilled this turn. */
   surveilled?: PlayerId[];
+  scried?: PlayerId[];
   /** Forge Anew: the players who activated an equip ability this turn. */
   equipped?: PlayerId[];
   /** Active players who have drawn in this turn's draw step ("except the first one you draw in each of your draw steps"). */

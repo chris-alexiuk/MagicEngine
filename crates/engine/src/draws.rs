@@ -161,7 +161,8 @@ pub fn owed_draws(g: &mut Game, ev: &mut Events) -> R<bool> {
         let effects = entry.program.as_ref().map_or(vec![], |p| p.effects.clone());
         let cast_spells = entry.object.and_then(|id| g.get(id)).map(|o| ObjectRef::new(o.id, o.zcc)).into_iter().collect::<Vec<_>>();
         let entry = StackEntry { object: None, ..entry };
-        g.resolving = Some(Box::new(Resolution { entry: Arc::new(entry), effects, cast_spells, ..d() }));
+        let targets = entry.targets.clone();
+        g.resolving = Some(Box::new(Resolution { entry: Arc::new(entry), effects, cast_spells, targets, ..d() }));
         continue_resolution(g, ev, None)?;
         if g.pending.is_some() || g.over {
             return Ok(true);

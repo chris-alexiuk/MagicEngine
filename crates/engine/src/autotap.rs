@@ -227,6 +227,9 @@ fn dear_modes(g: &Game, player: Pid, o: &GameObject, ab: &Node, now: &[&Node], p
     if !other.iter().all(|c| c.tag == k::sacrifice_self || (c.tag == k::pay_life && c[k::amount].is_num()) || shows(&c)) || (!tap && !sacrifices) {
         return nothing;
     }
+    if sacrifices && keeps_from_sacrifice(g, o) {
+        return nothing;
+    }
     if cost.has(k::mana) || other.iter().any(|c| shows(&c)) || adds.next().is_some() || add[k::produced].t() {
         return None;
     }
@@ -733,7 +736,8 @@ fn tries(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, done: &[(Oid,
                 l
             });
             let plain = |c: &&Node| c.tag == k::sacrifice_self || pays_life(c) || (show.is_some_and(|s| s.is(c)) && shows.as_ref().is_some_and(|l| !l.is_empty()));
-            if !other.iter().all(plain) || !(cost.has(k::tap) || other.iter().any(|c| c.tag == k::sacrifice_self)) {
+            let sacrifices = other.iter().any(|c| c.tag == k::sacrifice_self);
+            if !other.iter().all(plain) || !(cost.has(k::tap) || sacrifices) || (sacrifices && keeps_from_sacrifice(g, o)) {
                 continue;
             }
             if life > 0 && (g.p(player).life <= life || cant_lose_life(g, player) || player_rule(g, player, k::life_cant_change) > 0) {

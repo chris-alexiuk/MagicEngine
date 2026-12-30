@@ -261,7 +261,7 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             source: entry.object.or(entry.source.map(|s| s.id)),
             targets: r.targets.clone(),
             x: entry.x,
-            trigger: entry.trigger.clone().filter(|_| entry.kind == k::ability),
+            trigger: entry.trigger.clone().filter(|_| matches!(entry.kind, k::ability | k::owed_draws)),
             answer: answer.take(),
             memo: std::mem::take(&mut r.memo),
             resolving: true,
@@ -660,6 +660,7 @@ pub fn end_step(g: &mut Game, ev: &mut Events) -> R {
     // CR 511.3.
     if step == k::end_of_combat {
         control_as_combat_ends(g);
+        g.prevention.retain(|p| !p.end_of_combat);
         g.player_effects.retain(|e| !e.end_of_combat);
         g.turn_triggers.retain(|t| !t.end_of_combat);
         end_standing(g, |s| s.end_of_combat);
@@ -1113,7 +1114,7 @@ fn turn_effects_end(g: &mut Game, ev: &mut Events) -> R {
     let there = |r: &ObjectRef| objects.get(r.id).is_some_and(|o| o.zcc == r.zcc);
     s.effects.retain(|e| e.until != k::eot && e.through_turn.is_none_or(|t| t > turn) && (e.filter.is_some() || e.objects.iter().any(there)));
     // CR 514.2.
-    g.prevention.retain(|p| p.until_turn_of.is_some());
+    s.prevention.retain(|p| p.until_turn_of.is_some() || p.while_there.as_ref().is_some_and(there));
     end_standing(g, |s| s.until == k::eot || s.through_turn.is_some_and(|t| t <= turn));
     apply_control_effects(g, ev)
 }

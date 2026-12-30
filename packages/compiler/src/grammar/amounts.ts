@@ -60,6 +60,8 @@ function objects(text: string, b: Binder, plural: boolean): AmountExpr | null {
     const player = parsePlayerRef(theirExile[1]!, b);
     return player ? { kind: 'cards', zone: 'exile', who: 'each', player } : null;
   }
+  // Alrund; Niko Defies Destiny: "each foretold card you own in exile" (CR 702.143a).
+  if (t === `foretold card${plural ? 's' : ''} you own in exile`) return { kind: 'cards', zone: 'exile', who: 'you', filter: { foretold: true } as ObjectFilter };
   const theirs = /^(.+) in (?:(target player|target opponent|that player|the chosen player|defending player|its controller)'s|their) (hand|graveyard|library)$/.exec(t);
   if (theirs) {
     const head = theirs[1]!;
@@ -527,6 +529,9 @@ function known(text: string, b: Binder): AmountExpr | null {
   if (enteredThisTurn) {
     const pf = parseFilter(enteredThisTurn[1]!, b);
     if (pf && pf.plural && !pf.filter.zone && !pf.filter.controller) return { kind: 'entered_this_turn', filter: pf.filter };
+    // Cloudspire Coordinator: "the number of Mounts and/or Vehicles that entered …".
+    const kinds = /^([A-Z][a-z]+)s and\/or ([A-Z][a-z]+)s$/.exec(enteredThisTurn[1]!);
+    if (kinds && isSubtype(kinds[1]!) && isSubtype(kinds[2]!)) return { kind: 'entered_this_turn', filter: { subtypes: [kinds[1]!, kinds[2]!] } };
   }
   // Chandra's Incinerator: "the total amount of noncombat damage dealt to your opponents this turn".
   // Notorious Throng: "the damage dealt to your opponents this turn"; Simulacrum: "the damage dealt to you this turn".

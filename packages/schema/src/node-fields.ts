@@ -12,6 +12,25 @@ import type { CardDef } from './index.js';
  * objects, HOW MANY, and WHEN — and filters, amounts and conditions already say those, for every kind of node at once.
  * A new parameter that only one card uses is usually one of them in disguise.
  */
+/**
+ * The words for how long something lasts that each kind of effect is written with (`play`: the permission of an `exile_top`).
+ * Each of them works out its own, so a word one of them doesn't know would mean "this turn" there; the pool is checked
+ * against this (scripts/node-fields.ts). Add a word here once the handler of that effect knows it.
+ */
+export const UNTIL_WORDS: Readonly<Record<string, readonly string[]>> = {
+  attacks_player: ['eot', 'eoc', 'end_of_your_next_turn'],
+  become_copy: ['eot', 'your_next_turn'],
+  choose_from_hand: ['source_leaves'],
+  control_player: ['eoc'],
+  delayed: ['next_turn'],
+  exile_chosen: ['source_leaves'],
+  goad: ['game'],
+  grant_play: ['eot', 'exiled', 'next_turn', 'your_next_turn', 'next_end_step', 'controlled', 'here', 'another'],
+  move: ['source_leaves', 'opponent_monarch'],
+  phase_out: ['source_leaves'],
+  play: ['eot', 'exiled', 'next_turn', 'your_next_turn', 'during_next_turn', 'next_end_step'],
+  prevent: ['eoc', 'your_next_turn', 'source_present'],
+};
 export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ability_cost_reduction: ['amount', 'byOpponents', 'byYou', 'condition', 'exceptMana', 'filter', 'firstEachTurn', 'keyword', 'loyalty', 'minOne', 'more', 'targets'],
   ability_resolutions: ['max', 'n'],
@@ -60,6 +79,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   becomes_target: ['by', 'firstEachTurn', 'spellSubtypes', 'spellTypes', 'subject', 'targetedBy'],
   begin_on_battlefield: ['counter', 'exileFromHand', 'notStarting'],
   behold: ['amount', 'exile', 'filter'],
+  bid_life: ['amount', 'effects', 'who'],
   blight: ['amount', 'who'],
   blocks: ['batch', 'blocked', 'min', 'orBlocked', 'other', 'subject'],
   bolster: ['amount'],
@@ -155,6 +175,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   does_instead: ['action', 'effects', 'filter', 'min', 'who'],
   double_counters: ['counter', 'what', 'who'],
   double_mana: [],
+  lose_mana: ['who'],
   draw: ['amount', 'exceptFirstInDrawStep', 'filter', 'nth', 'upTo', 'while', 'who'],
   draw_replacement: ['condition', 'effects', 'emptyWin', 'exceptFirst', 'firstEachTurn', 'optional', 'steal', 'who'],
   dungeon_completed: [],
@@ -218,7 +239,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   first_step: ['step'],
   flash_if: ['condition', 'maxX', 'targets'],
   flip: ['what'],
-  flip_coin: ['times', 'untilLose', 'who'],
+  flip_coin: ['sides', 'times', 'untilLose', 'who'],
   for_each: ['effects', 'objects', 'players'],
   forage: [],
   friend_or_foe: ['foes', 'friends'],
@@ -338,6 +359,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   player_effect: ['amount', 'filter', 'rule', 'until', 'who'],
   player_rule: ['abilitiesOf', 'amount', 'colors', 'condition', 'filter', 'fromZone', 'oncePerTurn', 'quality', 'rule', 'who'],
   players_do: ['effects', 'players'],
+  player_is_you: ['who'],
   plot: ['what'],
   poison: ['min', 'n', 'op', 'player', 'who'],
   populate: ['attacking', 'tapped'],

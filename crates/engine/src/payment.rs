@@ -342,6 +342,10 @@ pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &
     let loyal = ability[k::cost][k::loyalty].some();
     for (src, a) in statics_of(g, k::ability_cost_reduction) {
         let e = a[k::effect].node();
+        // (Another cost altogether: `with_free_cycling`.)
+        if e[k::amount].is(k::free) {
+            continue;
+        }
         // CR 606.1.
         if loyal != e[k::loyalty].t() && !(loyal && e[k::more].t() && !e.has(k::keyword)) {
             continue;
@@ -747,10 +751,14 @@ fn cost_bans(g: &Game) -> impl Iterator<Item = (&GameObject, &Node)> {
 pub fn life_unpayable(g: &Game, mana: bool) -> bool {
     cost_bans(g).any(|(_, e)| e[k::life].t() && !(mana && e[k::exceptMana].t()))
 }
+/// It can't be the cost of its own ability: "You can't sacrifice Treasure tokens.", "Players can't sacrifice nonland permanents to activate abilities."
+pub fn keeps_from_sacrifice(g: &Game, o: &GameObject) -> bool {
+    has_rule(g, o, k::cant_be_sacrificed) || sacrifice_banned(g, o)
+}
 fn sacrifice_banned(g: &Game, o: &GameObject) -> bool {
     cost_bans(g).any(|(s, e)| e[k::filter].opt().is_some_and(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)), None)))
 }
-fn sacrifices_for(g: &Game, player: Pid, c: &Node, o: &GameObject) -> Vec<Oid> {
+pub fn sacrifices_for(g: &Game, player: Pid, c: &Node, o: &GameObject) -> Vec<Oid> {
     let mut l = sacrifice_candidates(g, player, c, o);
     l.retain(|id| !sacrifice_banned(g, g.o(*id)));
     l
@@ -800,7 +808,7 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
         let name = || name_of(g, o);
         match c.tag {
             k::tap_self if !here || o.tapped => bail!("{} isn’t untapped.", name()),
-            k::sacrifice_self if !here || has_rule(g, o, k::cant_be_sacrificed) || sacrifice_banned(g, o) => bail!("You can’t sacrifice {}.", name()),
+            k::sacrifice_self if !here || keeps_from_sacrifice(g, o) => bail!("You can’t sacrifice {}.", name()),
             // CR 701.43a.
             k::unattach_self if !here || o.attached_to.is_none() => bail!("{} isn’t attached to anything.", name()),
             k::exert_self if !here => bail!("You can’t exert {}.", name()),
@@ -1072,7 +1080,7 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
     (out != CostLki::default()).then_some(out)
 }
 /// CR 607.2a, 400.7: the permanent (or spell) that "the exiled card" will be asked of.
-fn linked_zcc(g: &Game, o: &GameObject) -> i32 {
+pub fn linked_zcc(g: &Game, o: &GameObject) -> i32 {
     if o.zone == k::battlefield {
         return o.zcc;
     }

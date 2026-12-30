@@ -589,6 +589,26 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
 
 // --- the plainest answers -------------------------------------------------------------------------------------------------
 
+/// `n` more blocks, by blockers from the `from`th on, with which nothing is wrong.
+fn fewest_blocks(g: &Game, who: Pid, p: &AskDeclareBlockers, from: usize, n: usize, found: &mut Vec<BlockDecl>, tries: &mut i32) -> bool {
+    if n == 0 {
+        *tries -= 1;
+        return block_problem(g, who, found).is_none();
+    }
+    for i in from..p.blockers.len() {
+        for a in p.attackers.iter().filter(|a| evasion_problem(g, g.o(p.blockers[i]), g.o(**a)).is_none()) {
+            if *tries <= 0 {
+                return false;
+            }
+            found.push(BlockDecl { blocker: p.blockers[i], attacker: *a });
+            if fewest_blocks(g, who, p, i + 1, n - 1, found, tries) {
+                return true;
+            }
+            found.pop();
+        }
+    }
+    false
+}
 /// The plainest answers to a question, the plainest first; not all of them need be allowed. (What a seat says that never
 /// acts: it keeps its hand, declines "may", blocks with nothing.)
 pub fn plain_answers(g: &Game, p: &PendingChoice) -> Vec<ChoiceAnswer> {
@@ -626,8 +646,16 @@ pub fn plain_answers(g: &Game, p: &PendingChoice) -> Vec<ChoiceAnswer> {
             }
             // A block it's forced to make (a lure): the first creature able to block each attacker.
             let n = p.attackers.len();
-            let blocks = p.blockers.iter().enumerate().filter(|_| n > 0).map(|(i, b)| BlockDecl { blocker: *b, attacker: p.attackers[i % n] }).collect();
-            one(AnsDeclareBlockers { blocks }.into())
+            let blocks: Vec<BlockDecl> = p.blockers.iter().enumerate().filter(|_| n > 0).map(|(i, b)| BlockDecl { blocker: *b, attacker: p.attackers[i % n] }).collect();
+            let who = p.defending.unwrap_or(me);
+            if block_problem(g, who, &blocks).is_none() {
+                return one(AnsDeclareBlockers { blocks }.into());
+            }
+            // Some are asked for by exactly one, or can be blocked by few: the fewest creatures that will do, among so many tries.
+            let mut found = Vec::new();
+            let mut tries = 4000;
+            let enough = (1..=p.blockers.len()).any(|n| fewest_blocks(g, who, p, 0, n, &mut found, &mut tries));
+            one(AnsDeclareBlockers { blocks: if enough { found } else { blocks } }.into())
         }
         PendingChoice::AssignCombatDamage(p) => one(AnsAssignCombatDamage { assignments: p.choices.iter().map(|c| (c.attacker, c.suggested.clone())).collect() }.into()),
         PendingChoice::TriggerTargets(p) => {

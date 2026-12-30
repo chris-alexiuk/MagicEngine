@@ -395,6 +395,9 @@ impl Ask<'_> {
                     .as_ref()
                     .is_some_and(|c| if blocks { c.blockers.get(o.id).is_some_and(|b| b.zcc == zcc) } else { c.attackers.get(o.id).is_some_and(|a| a.zcc == zcc && a.blocked) })
             }
+            k::blockedWith => v.none() || blocked_with(g, o, v.node(), cx.controller),
+            // CR 702.143a.
+            k::foretold => v.none() || (o.zone == k::exile && o.foretold.is_some()) == v.t(),
             k::blockedThisTurn => !v.t() || in_blocks(g, o, false),
             k::gotBlockedThisTurn => !v.t() || in_blocks(g, o, true),
             // CR 702.62b.
@@ -423,6 +426,8 @@ impl Ask<'_> {
                 v.is(whose) || v.lists(whose)
             }
             k::dealtDamageThisTurn => !v.t() || self.dealt().any(|d| d.amount > 0),
+            // CR 310.9: a battle's protector.
+            k::protectedBy => o.protector.is_some_and(|p| (p == cx.controller) != v.is(k::opponent)),
             // CR 701.15.
             k::goaded => !v.t() || !o.goaded_by.is_empty() || c.combat.iter().any(|r| r[k::goaded].t()),
             k::putThereThisTurn => {
@@ -564,7 +569,8 @@ impl Ask<'_> {
                 v.none() || g.get(Oid::from(v.a())).is_some_and(|a| could_attach_as(g, a, if a.zone == k::battlefield { a.controller } else { cx.controller }, None, Ok(o)))
             }
             // CR 708.2.
-            k::faceDown => v.none() || then.map_or(o.face_down, |t| t.face_down).is_some() == v.t(),
+            // (In exile, one that only some may look at.)
+            k::faceDown => v.none() || (then.map_or(o.face_down, |t| t.face_down).is_some() || (o.zone == k::exile && (o.hidden_for.is_some() || o.foretold.is_some()))) == v.t(),
             // CR 107.3.
             k::xInCost => v.none() || face_of(g, o).mana_cost.s().contains("{X}") == v.t(),
             // Bane's Contingency: "if that spell targets a commander you control".
@@ -700,6 +706,7 @@ impl Ask<'_> {
             | k::sharesPermanentTypeWith
             | k::couldEnchant
             | k::notPicked => v.none(),
+            k::those => !v.node().tag.some(),
             _ => true,
         }
     }

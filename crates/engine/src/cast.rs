@@ -99,6 +99,11 @@ macro_rules! option {
 }
 /// The other cost a keyword with a cost gives, its own or as it was given to the card.
 fn keyword_option(x: &Node) -> Option<Node> {
+    // CR 702.48a.
+    if x.tag == k::offering {
+        let one = node! { type_: k::sacrifice, filter: x[k::filter].node().clone(), amount: 1 };
+        return Some(option!(k::offering, additional, node! { other: vec![one] }, flash: true, reduceBySacrificed: true));
+    }
     let cost = node! { mana: keyword_mana(x)? };
     Some(match x.tag {
         // CR 702.143a, 702.170d, 702.35a.
@@ -257,7 +262,7 @@ fn never_fast(g: &Game, def: &CardDef) -> bool {
         return false;
     }
     fn speaks(v: &Val) -> bool {
-        let is = |t: &str| t.contains("flash") || t.contains("sneak");
+        let is = |t: &str| ["flash", "sneak", "offering"].iter().any(|x| t.contains(x));
         match v {
             Val::Str(s) => is(s.s()),
             Val::List(l) => l.iter().any(speaks),
@@ -954,10 +959,18 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     fold_x(cast_face, &mut cost, x);
     let spare = target_ids(targets);
     let mut costs = a.costs.clone();
+    let offering = way.added.iter().any(|a| a[k::reduceBySacrificed].t());
     if a.auto_costs {
         let parts = cast_cost_parts(g, way, x);
         match default_cost_choices(g, player, o, &parts, &spare) {
-            Some(c) => costs = c,
+            Some(mut c) => {
+                // What takes the most off.
+                if offering || way.alt_has(k::reduceBySacrificed) {
+                    let such = parts.iter().filter(|p| p.tag == k::sacrifice).flat_map(|p| sacrifices_for(g, player, p, o)).filter(|id| !spare.contains(id));
+                    c.sacrifice = such.max_by_key(|id| mana_value_of(g, g.o(*id))).map_or(c.sacrifice, |id| vec![id]);
+                }
+                costs = c
+            }
             None => {
                 check_other_costs(g, player, o, &node! { other: parts }, &d())?;
                 bail!("{name}’s costs can’t be paid now.");
@@ -969,6 +982,10 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
         if let Some(s) = costs.sacrifice.first().and_then(|id| g.get(*id)) {
             cost.generic = (cost.generic - mana_value_of(g, s)).max(0);
         }
+    }
+    // CR 702.48c.
+    if let Some(s) = costs.sacrifice.first().and_then(|id| g.get(*id)).filter(|_| offering) {
+        cost.reduce_by(&ManaCost::parse(face_of(g, s).mana_cost));
     }
     // CR 702.180a.
     if way.alt_has(k::reduceByTappedPower) {
@@ -1111,7 +1128,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let costs = with_random_discards(g, player, id, additional, costed.costs);
     // CR 601.2g.
     if costed.helping {
-        pay_helpers(g, &costs, ev)?;
+        pay_helpers(g, id, &costs, ev)?;
     }
     for b in &costed.bent {
         set_tapped(g, *b, true, ev);

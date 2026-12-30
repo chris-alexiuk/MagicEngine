@@ -679,6 +679,12 @@ export class ParserRegistry {
         result.keywords.push({ id: 'emerge', filter: { types: [capitalise(emerge[1]!)] }, cost: emerge[2]! } as KeywordInstance);
         continue;
       }
+      // CR 702.48a: "Snake offering".
+      const offering = /^(Artifact|Goblin|Fox|Moonfolk|Rat|Snake) offering$/.exec(line);
+      if (offering) {
+        result.keywords.push({ id: 'offering', filter: offering[1] === 'Artifact' ? { types: ['Artifact'] } : { subtypes: [offering[1]!] } } as KeywordInstance);
+        continue;
+      }
       // CR 702.177a: "Exhaust — [Cost]: [Effect]" means "[Cost]: [Effect]. Activate only once."
       // CR 702.193a: "Power-up — [Cost]: [Effect]" also costs less by its mana cost the turn it entered.
       const exhaust = /^(Exhaust|Power-up) — (.+)$/.exec(line);
@@ -1542,8 +1548,8 @@ export function normaliseSelf(line: string, ctx: ParseContext): string {
   const ofName = legendary ? firstName(ctx.faceName) : undefined;
   // "Rosie Cotton of South Lane" → "Rosie Cotton"; "Tor Wauki the Younger" → "Tor Wauki".
   const beforeOf = legendary && !ctx.faceName.includes(',') ? /^([A-Z][\p{L}'’-]+ [A-Z][\p{L}'’-]+) (?:of|the) [A-Z]/u.exec(ctx.faceName)?.[1] : undefined;
-  // "Captain Kathryn Janeway" → "Captain Janeway".
-  const ranked = legendary ? /^([A-Z][a-z]+) [A-Z][\p{L}'’-]+ ([A-Z][\p{L}'’-]+)$/u.exec(shortName(ctx.faceName)) : null;
+  // "Captain Kathryn Janeway" → "Captain Janeway"; "Dr. Beverly Crusher" → "Dr. Crusher".
+  const ranked = legendary ? /^([A-Z][a-z]+\.?) [A-Z][\p{L}'’-]+ ([A-Z][\p{L}'’-]+)$/u.exec(shortName(ctx.faceName)) : null;
   const names = new Set([ctx.faceName, ctx.cardName, shortName(ctx.faceName), ...(ranked ? [`${ranked[1]} ${ranked[2]}`] : []), ...(ofName ? [ofName] : []), ...(beforeOf ? [beforeOf] : [])].filter((n) => n.length > 1));
   // Longest first so "Kinnan, Bonder Prodigy" is replaced before "Kinnan".
   // (Not inside another card's name: Nissa Revane's "a card named Nissa's Chosen", Kookus's "a creature named Keeper of Kookus",

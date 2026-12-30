@@ -268,7 +268,7 @@ impl<'a> Lister<'a> {
     fn cast(&mut self, o: &GameObject, how: How, only: Option<&dyn Fn(&CastWay) -> bool>) {
         let g = self.g;
         // Most of what a player holds can't be paid for most of the time.
-        if let Some(purse) = self.purse.filter(|_| how.alt.is_none() && matches!(o.zone, k::hand | k::command)) {
+        if let Some(purse) = self.purse.filter(|_| how.alt.is_none() && !how.extras.contains(&k::offering) && matches!(o.zone, k::hand | k::command)) {
             let face = g.card(o.card).and_then(|c| c.faces.get(how.face));
             let least = face.and_then(|f| least_mana(f));
             if least.is_some_and(|n| n + if o.zone == k::command { face.map_or(0, |f| commander_tax(g, o.id, f).0) } else { 0 } > purse) {

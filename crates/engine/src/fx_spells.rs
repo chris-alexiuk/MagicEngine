@@ -946,6 +946,7 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
         k::exiled => i32::MAX,
         k::next_turn => last_turn_of(a.g, you, true),
         k::next_end_step => fx_cards::next_end_step_turn(a.g, you),
+        k::your_next_turn => last_turn_for(&e[k::until], a.g, you),
         k::controlled | k::here | k::another => i32::MAX,
         _ => a.g.turn,
     };

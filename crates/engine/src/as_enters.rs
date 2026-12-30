@@ -465,7 +465,8 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
         }
         k::counter_kind => {
             let Some(counter) = a.choice.filter(|x| p.options.contains(x)) else { bail!("Choose {}.", p.options.iter().map(|w| w.s()).collect::<Vec<_>>().join(" or ")) };
-            enter_counters(g, id, player, counter, 1, ev);
+            // Grimdancer: "two different counters", each pair an option.
+            counter.s().split(" and ").for_each(|c| enter_counters(g, id, player, Atom::new(c), 1, ev));
         }
         k::read_ahead => {
             // CR 702.155b.

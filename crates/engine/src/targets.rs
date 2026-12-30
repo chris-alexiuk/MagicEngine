@@ -68,10 +68,15 @@ fn player_who_ok(a: &Aim, who: &Node, player: Pid) -> bool {
         let stat = |p: Pid| match more[k::stat].a() {
             k::life => g.p(p).life,
             k::hand => zone_list(g, k::hand, p).len() as i32,
-            k::creatures => g.board().filter(|o| o.controller == p && o.phased_out.is_none() && chars(g, o).types.has(k::Creature)).count() as i32,
+            what @ (k::creatures | k::lands) => {
+                let kind = if what == k::lands { k::Land } else { k::Creature };
+                g.board().filter(|o| o.controller == p && o.phased_out.is_none() && chars(g, o).types.has(kind)).count() as i32
+            }
             _ => in_zone(g, k::graveyard, p).filter(|o| face_of(g, o).types.has(k::Creature)).count() as i32,
         };
-        let diff = stat(player) - stat(a.controller);
+        // Oath of Druids: than whoever the ability is about has.
+        let whose = if more[k::than].is(k::trigger_player) { a.trigger.and_then(|t| t.player).unwrap_or(a.controller) } else { a.controller };
+        let diff = stat(player) - stat(whose);
         if (if more[k::fewer].t() { -diff } else { diff }) < more[k::by].n_or(1).max(1) {
             return false;
         }
@@ -110,7 +115,7 @@ fn first_prior<'a>(a: &Aim<'a>, index: i32) -> Option<&'a Target> {
 /// "With equal or lesser mana value": than which earlier target's?
 fn compared_to_target(filter: &Node) -> Option<i32> {
     let of = |key: Atom| filter[key][k::n][k::of].node();
-    [k::power, k::toughness, k::manaValue].into_iter().map(of).find(|r| r.tag == k::target).map(|r| r[k::index].n())
+    [k::power, k::toughness, k::manaValue].into_iter().map(of).chain([filter[k::sharesCardTypeWith].node()]).find(|r| r.tag == k::target).map(|r| r[k::index].n())
 }
 /// What it can be with each choice for that one.
 fn goes_with(a: &Aim, specs: &[Node], spec: &Node, target: i32) -> GoesWith {
@@ -142,7 +147,7 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
         let others = f[k::controlledBy].node().clone();
         f = f.without(&[k::controlledBy]);
         // "Target permanent another player controls", said to the one whose permanent entered.
-        if others.tag == k::players {
+        if matches!(others.tag, k::players | k::beside) {
             f = f.with(k::controllerPlayer, ref_players(&a.cx(), &others));
         }
         if if trigger_player { a.trigger.is_some() } else { index.is_some() && a.prior.is_some() } {
@@ -166,6 +171,17 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
         k::granter => Some(granter_of(other)),
         _ => None,
     };
+    // Daring Thief: with the target before it; with anything, while that isn't chosen (CR 601.2c).
+    if f[k::sharesCardTypeWith].node().tag == k::target {
+        let before = first_prior(a, f[k::sharesCardTypeWith][k::index].n()).and_then(|t| if let Target::Object { object } = t { g.get(*object) } else { None });
+        f = match before {
+            None => f.without(&[k::sharesCardTypeWith]),
+            Some(o) => {
+                let targets = vec![vec![TargetRef::Object { id: o.id, zcc: o.zcc }]];
+                bind_filter(&Cx { targets: &targets, ..a.cx() }, &f.with(k::sharesCardTypeWith, node! { ref_: k::target, index: 0 }))
+            }
+        };
+    }
     // "… that shares a card type with it".
     // The Apprentice's Folly: "that doesn't have the same name as a token you control".
     if [k::sharesCardTypeWith, k::sharesCreatureTypeWith, k::sameNameAs, k::differentNameAs].iter().any(|x| f.has(*x)) {
@@ -234,7 +250,8 @@ fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
         return false;
     }
     if o.zone != k::battlefield {
-        return true;
+        // Ground Seal: "Cards in graveyards can't be the targets of spells or abilities."
+        return o.zone != k::graveyard || !in_game(g, a!("continuous:away")) || !chars(g, o).keywords.iter().any(|x| x.tag == k::untargetable && untargetable_by(a, x));
     }
     let c = chars(g, o);
     let theirs = o.controller != a.controller;
@@ -471,6 +488,7 @@ pub fn target_prompts(a: &Aim, specs: &[Node]) -> Vec<TargetPrompt> {
                 controlled_by_target: controlled_by_target(f).or_else(|| owned_by_target(f)),
                 attached_to_target: (f[k::attachedToRef].node().tag == k::target).then(|| f[k::attachedToRef][k::index].n()),
                 goes_with: compared_to_target(f).map(|n| goes_with(a, specs, spec, n)),
+                divide: None,
                 candidates,
             }
         })
@@ -567,13 +585,18 @@ fn fill_targets(a: &Aim, specs: &[Node], out: &mut Vec<Vec<Target>>) -> bool {
     out.truncate(i);
     let hangs = |s: &Node| {
         let f = s[k::filter].node();
-        another(s) || [controlled_by_target(f), owned_by_target(f)].contains(&Some(i as i32)) || (f.has(k::attachedToRef) && f[k::attachedToRef][k::index].n() == i as i32)
+        another(s)
+            || [controlled_by_target(f), owned_by_target(f), compared_to_target(f)].contains(&Some(i as i32))
+            || (f.has(k::attachedToRef) && f[k::attachedToRef][k::index].n() == i as i32)
     };
-    if !single || !specs[i + 1..].iter().any(hangs) {
+    if !specs[i + 1..].iter().any(hangs) {
         return false;
     }
-    for t in candidates.into_iter().filter(|t| *t != pick[0]) {
-        out.push(vec![t]);
+    // "Up to two target creatures you control … another target creature": fewer of them, if the other has to be one of these.
+    let need = targets_required(&Aim { prior: Some(out), ..*a }, spec, &candidates);
+    let alone = candidates.iter().filter(|t| if single { **t != pick[0] } else { need <= 1 }).map(|t| vec![*t]);
+    for l in alone.chain((need <= 0 && !pick.is_empty()).then(Vec::new)).collect::<Vec<_>>() {
+        out.push(l);
         if fill_targets(a, specs, out) {
             return true;
         }

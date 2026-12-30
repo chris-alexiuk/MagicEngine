@@ -53,15 +53,26 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   try {
     const read = parseText(text, b);
     if (within > 1) return read;
-    if (read) return stillThose(read);
+    if (read) return sided(text, stillThose(read));
     byTables = true;
     const again = attempt(b, (b) => parseText(text, b));
-    return again && stillThose(again);
+    return again && sided(text, stillThose(again));
   } finally {
     b.inEffect = was;
     within -= 1;
     if (!within) byTables = false;
   }
+}
+/** CR 705.2: a flip that is about heads and tails alone is won and lost by nobody. */
+function sided(text: string, effects: EffectNode[]): EffectNode[] {
+  if (!/\b(?:heads|tails)\b/.test(text)) return effects;
+  const mark = (x: unknown): unknown => {
+    if (Array.isArray(x)) return x.map(mark);
+    if (!x || typeof x !== 'object') return x;
+    const out = Object.fromEntries(Object.entries(x).map(([k, v]) => [k, mark(v)]));
+    return out.type === 'flip_coin' ? { ...out, sides: true } : out;
+  };
+  return mark(effects) as EffectNode[];
 }
 /**
  * "Gain control of all creatures target opponent controls until end of turn. Untap those creatures. They gain haste …": once
