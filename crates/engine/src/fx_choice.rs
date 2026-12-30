@@ -183,7 +183,13 @@ pub fn choose_one(a: &mut Act, e: &Node) -> R<Done> {
     let labels: Vec<Atom> = if e[k::piles].t() {
         let picked = a.objects(&node! { ref_: k::picked }.v());
         let rest: Vec<Oid> = a.objects(&e[k::piles]).into_iter().filter(|id| !picked.contains(id)).collect();
-        vec![f!("First pile: {}", names(a, picked)), f!("Second pile: {}", names(a, rest))]
+        // CR 700.3: what is in a face-down pile isn't known; how many cards are is.
+        let down = |l: Vec<Oid>| f!("Face-down pile: {} card{}", l.len(), if l.len() == 1 { "" } else { "s" });
+        match e[k::faceDown].a() {
+            k::first => vec![down(picked), f!("Face-up pile: {}", names(a, rest))],
+            k::second => vec![f!("Face-up pile: {}", names(a, picked)), down(rest)],
+            _ => vec![f!("First pile: {}", names(a, picked)), f!("Second pile: {}", names(a, rest))],
+        }
     } else {
         e[k::labels].atoms().collect()
     };
@@ -749,7 +755,8 @@ fn put_from_hands(a: &mut Act, put: &Node, opponents: &[Pid], from: usize, askin
 pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let any = e[k::anyPlayer].t();
-    let live = live_players(a.g);
+    // Boreas Charger: "an opponent who controls more lands than you".
+    let live = if e.has(k::among) { a.players(&e[k::among]) } else { live_players(a.g) };
     // "An opponent with the most life among your opponents", or the player with the most.
     let counted = |p: &&Pid| !e[k::mostLife].is(k::opponents) || **p != you;
     let lives = live.iter().filter(counted).map(|p| a.g.p(*p).life);
@@ -1628,6 +1635,10 @@ pub fn if_(a: &mut Act, e: &Node) -> R<Done> {
     // CR 608.2c.
     Ok(Done::Expand(if a.holds(e[k::cond].node()) { e[k::effects].to_nodes() } else { e[k::else_].to_nodes() }))
 }
+/// How many card types there are among these.
+pub fn types_among(g: &Game, l: &[Oid]) -> i32 {
+    uniq(l.iter().filter_map(|id| g.get(*id)).flat_map(|o| chars(g, o).types.iter().copied())).len() as i32
+}
 /// "With different powers", "with different mana values".
 fn stat_of(g: &Game, id: Oid, kind: Atom) -> i32 {
     if kind == k::power { power(g, g.o(id)) } else { mana_value_of(g, g.o(id)) }
@@ -1680,7 +1691,9 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
                 format!("up to {max}")
             };
             let text = e[k::text].word().unwrap_or_else(|| {
-                if !powers.is_empty() {
+                if e.has(k::typesAmong) {
+                    f!("Choose any number with {} or more card types among them.", e[k::typesAmong].n())
+                } else if !powers.is_empty() {
                     f!("Choose any number with different {}.", if kind == k::power { "powers" } else { "mana values" })
                 } else if max == 1 {
                     a!("Choose one.")
@@ -1688,8 +1701,10 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
                     f!("Choose {many}{}.", within.unwrap_or_default())
                 }
             });
+            let types = |id: &Oid| (*id, chars(a.g, a.g.o(*id)).types.to_vec());
             return ask(AskChooseObjects {
                 player,
+                types_among: e.has(k::typesAmong).then(|| TypesAmong { min: e[k::typesAmong].n(), of: candidates.iter().map(types).collect() }),
                 candidates,
                 min,
                 max,
@@ -1710,6 +1725,10 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
         }
         if limit.as_ref().is_some_and(|t| l.iter().map(|id| t.of.n(*id)).sum::<i32>() > t.max) {
             bail!("Choose some{}.", within.unwrap_or_default());
+        }
+        // Winter, Cynical Opportunist: "with four or more card types among them".
+        if !l.is_empty() && e.has(k::typesAmong) && types_among(a.g, &l) < e[k::typesAmong].n() {
+            bail!("Choose cards with {} or more card types among them.", e[k::typesAmong].n());
         }
         if e[k::distinct].is(k::name) && uniq(l.iter().map(|id| name_of(a.g, a.g.o(*id)))).len() != l.len() {
             bail!("Choose cards with different names.");

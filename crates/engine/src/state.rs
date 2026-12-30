@@ -660,6 +660,13 @@ pub enum Target {
     Ability { entry: Atom },
 }
 
+/// Which of a prompt's candidates may be chosen with each choice for an earlier one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GoesWith {
+    pub target: i32,
+    pub allowed: Map<Oid, Vec<Oid>>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TargetPrompt {
     pub text: Atom,
@@ -680,6 +687,8 @@ pub struct TargetPrompt {
     pub controlled_by_target: Option<i32>,
     /// Fiery Annihilation: "target Equipment attached to that creature" — only what's attached to that earlier target.
     pub attached_to_target: Option<i32>,
+    /// Puca's Mischief: "with equal or lesser mana value" — than that earlier target's.
+    pub goes_with: Option<GoesWith>,
     pub candidates: Vec<Target>,
 }
 
@@ -1264,6 +1273,13 @@ pub struct TotalMv {
     pub of: Map<Oid, i32>,
 }
 
+/// "With four or more card types among them": what types each of them has.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TypesAmong {
+    pub min: i32,
+    pub of: Map<Oid, Vec<Atom>>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AskSearch {
     pub player: Pid,
@@ -1310,6 +1326,8 @@ pub struct AskChooseObjects {
     pub total_mv: Option<TotalMv>,
     /// Eerie Ultimatum: "… with different names".
     pub distinct_names: Flag,
+    /// Winter, Cynical Opportunist: "… with four or more card types among them" (or none at all, where `min` is 0).
+    pub types_among: Option<TypesAmong>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2010,7 +2028,7 @@ pub struct MayPlay {
     pub exile_on_leave: Flag,
     pub face: Option<i32>,
     pub more: Option<i32>,
-    /// What goes with casting it this way (`cost`, `rider`, `whenCast`, `flash`): the same words as a `play_pass`.
+    /// What goes with casting it this way (`cost`, `rider`, `whenPlayed`, `flash`): the same words as a `play_pass`.
     pub pass: Option<Node>,
     /// What gave it, and how long that holds: "for as long as you control ~" (`controlled`), "for as long as ~ remains on the battlefield"
     /// (`here`), "until you exile another card with ~" (`another`).
@@ -2828,7 +2846,7 @@ pub struct Was {
     /// Which object it was (CR 400.7: one that changes zones is a new object) — kept where a question tells one from another: a spell cast, a source of
     /// damage, a creature that attacked, a card discarded (as the object it became).
     pub zcc: Option<i32>,
-    /// A source of damage: whether it was a commander (freerunning, CR 702.173a).
+    /// Whether it was a commander (freerunning, CR 702.173a; "if you attacked with a commander this turn").
     pub commander: Flag,
 }
 

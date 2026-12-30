@@ -112,8 +112,8 @@ pub struct Active {
     lose_keywords: Vec<Atom>,
     cant_have: Vec<Atom>,
     keywords: Vec<Node>,
-    /// "Has all activated abilities of …": whose, and which not.
-    borrows: Option<(Node, Atom)>,
+    /// "Has all activated abilities of …": whose, and which not; or which keywords of theirs (CR 702.1c).
+    borrows: Option<(Node, Atom, Vec<Atom>)>,
     rules: Vec<Atom>,
     combat: Option<Node>,
     switch_pt: bool,
@@ -361,7 +361,7 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
         x.keywords = bind_quality_keywords(e[k::keywords].nodes().map(|x| with_granter(x.clone(), me)).collect(), &bind);
     }
     if let Some(of) = e[k::abilitiesOf].opt() {
-        x.borrows = Some((of.clone(), e[k::except].a()));
+        x.borrows = Some((of.clone(), e[k::except].a(), e[k::only].to_atoms()));
     }
     x.rules = e[k::rules].to_atoms();
     if let Some(c) = e[k::combat].opt() {
@@ -892,9 +892,9 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
             c.keywords = c.keywords.iter().filter_map(|x| after_losing(x, &e.lose_keywords)).collect();
         }
         c.keywords.extend(e.keywords.iter().cloned());
-        if let Some((of, except)) = &e.borrows {
+        if let Some((of, except, only)) = &e.borrows {
             let To::Static { source, .. } = &e.to else { continue };
-            c.keywords.extend(borrowed(g, of, *except, g.o(*source)));
+            c.keywords.extend(borrowed(g, of, *except, only, g.o(*source)));
         }
         e.rules.iter().for_each(|r| c.rule(*r));
         c.combat.extend(e.combat.clone());
@@ -1562,7 +1562,29 @@ pub fn lent_abilities(g: &Game, o: &GameObject, except: Atom) -> Vec<Node> {
         .collect()
 }
 /// The abilities these objects lend: one that says the same as another comes once, unless it counts its uses.
-pub fn lent_by<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, except: Atom) -> Vec<Node> {
+/// CR 702.1c: "the same is true for" these keywords — each variant of them that one of these has.
+fn lent_keywords<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, only: &[Atom]) -> Vec<Node> {
+    let mut out: Vec<Node> = Vec::new();
+    for x in objects.into_iter().flat_map(|o| chars(g, o).keywords.iter()) {
+        // CR 702.11d, 702.19c.
+        let of = match x.tag {
+            k::hexproof_from => k::hexproof,
+            k::trample_over_planeswalkers => k::trample,
+            t => t,
+        };
+        // ("Protection from any color.")
+        let from_color =
+            of == k::protection && only.contains(&a!("protection:color")) && split_qualities(x[k::text].a()).iter().all(|q| COLORS.into_iter().any(|c| color_name(c) == Some(*q)));
+        if (from_color || only.contains(&of)) && !out.contains(x) {
+            out.push(x.clone());
+        }
+    }
+    out
+}
+pub fn lent_by<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, except: Atom, only: &[Atom]) -> Vec<Node> {
+    if !only.is_empty() {
+        return lent_keywords(g, objects, only);
+    }
     let mut had: Vec<Node> = Vec::new();
     let mut out = Vec::new();
     for x in objects.into_iter().flat_map(|o| lent_abilities(g, o, except)) {
@@ -1577,7 +1599,7 @@ pub fn lent_by<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, 
     }
     out
 }
-fn borrowed(g: &Game, of: &Node, except: Atom, source: &GameObject) -> Vec<Node> {
+fn borrowed(g: &Game, of: &Node, except: Atom, only: &[Atom], source: &GameObject) -> Vec<Node> {
     let key = (source.id, of.addr());
     let (cut, cuts) = g.memo.with(|m| {
         let cut = m.borrowing.contains(&key);
@@ -1604,7 +1626,7 @@ fn borrowed(g: &Game, of: &Node, except: Atom, source: &GameObject) -> Vec<Node>
     let named = if of.tag == k::all { None } else { Some(ref_objects(&Cx::of(g, source), of)) };
     let lenders: Vec<&GameObject> =
         if let Some(l) = named { l } else { ids.iter().map(|id| g.o(*id)).filter(|o| o.phased_out.is_none() && matches_filter(g, o, &filter, &fx, None)).collect() };
-    let out = lent_by(g, lenders, except);
+    let out = lent_by(g, lenders, except, only);
     let whole = g.memo.with(|m| {
         let whole = cuts == m.cuts || m.borrowing.len() == 1;
         m.borrowing.pop();

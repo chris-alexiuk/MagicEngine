@@ -288,6 +288,10 @@ pub fn live_candidates(g: &Game, prompts: &[TargetPrompt], picked: &[Vec<Target>
         let host = if let Some(Target::Object { object }) = first(n) { Some(*object) } else { None };
         out.retain(|t| matches!(t, Target::Object { object } if host.is_some() && g.get(*object).and_then(|o| o.attached_to).map(|r| r.id) == host));
     }
+    if let Some(w) = &pr.goes_with {
+        let with = if let Some(Target::Object { object }) = first(w.target) { w.allowed.get(*object) } else { None };
+        out.retain(|t| matches!(t, Target::Object { object } if with.is_some_and(|l| l.contains(object))));
+    }
     if pr.another {
         out.retain(|t| !picked[..i.min(picked.len())].iter().flatten().any(|u| u == t));
     }

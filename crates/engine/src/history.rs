@@ -38,6 +38,7 @@ fn as_it_is(g: &Game, o: &GameObject, c: &Chars, controller: Pid) -> Was {
         controller,
         owner: Some(o.owner),
         token: o.token,
+        commander: o.commander,
         types: c.types.to_vec(),
         subtypes,
         supertypes: c.supertypes.to_vec(),
@@ -90,6 +91,7 @@ fn moved_was(g: &Game, e: &EvMoved) -> Was {
         id: e.object,
         controller: e.controller,
         owner: g.get(e.object).map(|o| o.owner),
+        commander: g.get(e.object).is_some_and(|o| o.commander),
         token: e.token,
         types: there.map_or_else(|| printed.clone(), |l| l.types.clone()),
         subtypes: if left { there.map_or(vec![], |l| l.subtypes.clone()) } else { of(|f| &f.subtypes) },
@@ -147,7 +149,7 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
                 list.push(Happening { spell: spell.map(Arc::new), ..with(e, was) });
             }
             GameEvent::Damage(m) => list.push(match g.get(m.source) {
-                Some(s) => with(e, Was { commander: s.commander, ..as_it_is(g, s, chars(g, s), s.controller) }),
+                Some(s) => with(e, as_it_is(g, s, chars(g, s), s.controller)),
                 None => plain(e),
             }),
             // CR 506.2.
@@ -299,6 +301,7 @@ pub fn was_matches(was: &Was, filter: Option<&Node>, you: Pid, card: bool) -> bo
         k::supertypes => v.atoms().all(|t| was.supertypes.contains(&t)),
         k::notName => was.name != v.word(),
         k::token => v.t() == was.token,
+        k::commander => v.t() == was.commander,
         k::controller => whose(v, Some(was.controller)),
         k::owner => whose(v, was.owner),
         // A question this can't answer is no.

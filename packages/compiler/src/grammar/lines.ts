@@ -51,6 +51,7 @@ import { conditionSubject, parseCondition } from './conditions.js';
 import { parseCopyCandidates, parseCopyExcept, parseCopyExceptLoosely } from './copies.js';
 import { byHandOn, modifiersOn, nameChosen, parseCastBan, parseEffectText, parseManaSpend, readingModifiers, splitSentences, typeChosen } from './effects.js';
 import { keywordIds, parseFilter, parseKeywordList, parseObjectRef } from './nouns.js';
+import { asAnnounced, costItem } from './paying.js';
 import { COLOR_WORDS, isSubtype, NUMBER_WORDS, parseAmount, parsePT, subtypeOf, TYPE_NOUNS } from './words.js';
 import { DESIGNATION_RULE } from '../designations.js';
 
@@ -527,6 +528,8 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
   // artifact, creature, land, or planeswalker you control").
   // Glass-Cast Heart; Trenzalore Clocktower: two things in one item.
   text = text.replace(/^(.*\b[Ss]acrifice ~) and (\w+ [A-Z]\w+ tokens)$/, '$1, Sacrifice $2').replace(/^(.*\b[Rr]emove \w+ \S+ counters? from ~) and (exile|sacrifice) it$/, (_all, first: string, verb: string) => `${first}, ${verb === 'exile' ? 'Exile' : 'Sacrifice'} ~`);
+  // The Archimandrite: "three untapped Advisors, Artificers, and/or Monks you control" is one thing to tap.
+  text = text.replace(/\b([A-Z]\w+s), ([A-Z]\w+s),? and\/or ([A-Z]\w+s you control)/, '$1 or $2 or $3');
   // Sidisi, Regent of the Mire.
   text = text.replace(/\b([Ss])acrifice an? (\w+) you control with mana value X other than ~$/, '$1acrifice another $2 with mana value X');
   for (const item of text.split(/,\s*(?=[^\sa-z])/)) {
@@ -620,8 +623,9 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
     }
     else {
       const life = /^[Pp]ay (\d+) life$/.exec(item);
-      if (!life) return null;
-      (cost.other ??= []).push({ type: 'pay_life', amount: Number(life[1]) });
+      const more = life ? [{ type: 'pay_life', amount: Number(life[1]) }] : planeswalker ? null : costItem(item, b);
+      if (!more) return null;
+      (cost.other ??= []).push(...more);
     }
   }
   if (mana) cost.mana = mana;
@@ -720,6 +724,9 @@ const ACTIVATION_LIMITS: [RegExp, (a: ActivatedAbility) => void][] = [
   [/ Spend only green mana on X\.$/, (a) => (a.xColor = 'G')],
 ];
 
+/** The parts of a cost whose X is announced as the ability is activated (CR 107.3a). */
+const announced = (c: EffectNode): boolean => Boolean(c.xAnnounced) || ['sacrifice', 'pay_energy', 'tap_creatures', 'reveal_from_hand', 'discard', 'exile_cards', 'pay_life'].includes(c.type);
+
 /** "[Cost]: [Effect]." (CR 602.1). Mana abilities are handled by the mana rule. */
 export const activatedRule: GrammarRule = {
   id: 'activated',
@@ -753,7 +760,16 @@ export const activatedRule: GrammarRule = {
     // Relic Amulet: "Remove all charge counters from this artifact: It deals that much damage to target creature." — as many as
     // the cost removed.
     if (cost.other?.some((c) => c.type === 'remove_counters_self' && c.amount === 'all')) effectText = effectText.replace(/\bdeals that much damage to ([^.]+)\./, 'deals damage to $1 equal to the number of counters removed this way.');
-    if (/\b[Ss]acrifice one or more /.test(line.slice(0, colon))) node.xMin = 1;
+    if (/\b(?:[Ss]acrifice|[Rr]emove|[Ee]xile) one or more /.test(line.slice(0, colon)) && !/ with total mana value X$/.test(line.slice(0, colon))) node.xMin = 1;
+    effectText = asAnnounced(line.slice(0, colon), effectText);
+    if (cost.other?.some((c) => c.type === 'reveal_self')) node.zone = 'hand';
+    if (cost.other?.some((c) => c.type === 'put_self' && c.from === 'graveyard')) node.zone = 'graveyard';
+    // CR 702.57a–b: "Forecast — [Activated ability]" — from its owner's hand, during their upkeep step, and only once each turn.
+    if (/^Forecast — /.test(original)) {
+      if (node.zone !== 'hand') return null;
+      node.oncePerTurn = true;
+      andIf(node, { type: 'step', step: 'upkeep', yours: true } as ConditionNode);
+    }
     // Lair of the Hydra: "X can't be 0." — announced as 1 or more (CR 107.3, 601.2b).
     if (/ X can't be 0\.(?=$| Activate only )/.test(effectText) && (/\{X\}/.test(cost.mana ?? '') || cost.other?.some((c) => c.amount === 'X'))) {
       effectText = effectText.replace(/ X can't be 0\.(?=$| Activate only )/, '');
@@ -1041,12 +1057,12 @@ export const activatedRule: GrammarRule = {
     }
     // "Remove any number of … counters" is X only for mana abilities so far; "Sacrifice X Squirrels" is announced (CR 107.3a).
     // Sphinx of the Revelation: "Pay X {E}" — announced too.
-    if (cost.other?.some((c) => c.amount === 'X' && c.type !== 'sacrifice' && c.type !== 'pay_energy' && c.type !== 'tap_creatures' && c.type !== 'reveal_from_hand' && c.type !== 'discard' && !c.xAnnounced)) return null;
+    if (cost.other?.some((c) => c.amount === 'X' && !announced(c))) return null;
     const b = new Binder(env);
     b.it = { ref: 'self' };
     // "{X}, {T}: Tap target creature with power X or less."; "−X: Return target creature card with mana value X …".
     // Ruthless Technomancer: "Sacrifice X artifacts: Return target creature card with power X or less …" — X announced first.
-    b.xAllowed = /\{X\}/.test(cost.mana ?? '') || cost.loyaltyX === -1 || Boolean(cost.other?.some((c) => (c.filter as ObjectFilter | undefined)?.manaValue?.n === 'X' || ((c.type === 'reveal_from_hand' || c.type === 'sacrifice' || c.type === 'pay_energy' || c.type === 'tap_creatures' || c.type === 'discard' || c.xAnnounced) && c.amount === 'X')));
+    b.xAllowed = /\{X\}/.test(cost.mana ?? '') || cost.loyaltyX === -1 || Boolean(cost.other?.some((c) => (c.filter as ObjectFilter | undefined)?.manaValue?.n === 'X' || (announced(c) && c.amount === 'X') || c.totalMV === 'X'));
     // Shadowheart: "Sacrifice another creature: Draw X cards, where X is that creature's power." — the one sacrificed
     // (its power as it was, CR 608.2h).
     const sacCost = cost.other?.find((c) => c.type === 'sacrifice' && c.amount === 1 && ((c.filter as ObjectFilter | undefined)?.types ?? []).includes('Creature'));
@@ -5963,7 +5979,10 @@ export const additionalCostRule: GrammarRule = {
     const bend = /^waterbend \{(\d+|X)\}$/.exec(m[1]!);
     if (bend) return { kind: 'static', text: original, effect: { type: 'additional_mana', mana: `{${bend[1]}}`, waterbend: bend[1] === 'X' ? 'X' : Number(bend[1]) } } as StaticAbility;
     const b = new Binder(env);
-    const cost = choiceCost(m[1]!.replace(/^\w/, (c) => c.toUpperCase()), b);
+    const said = m[1]!.replace(/^\w/, (c) => c.toUpperCase());
+    // (An X in it is announced as the spell is cast, CR 601.2b: Nahiri's Sacrifice.)
+    const more = costItem(said, b);
+    const cost = choiceCost(said, b, true) ?? (more?.length === 1 ? more[0]! : null);
     if (cost) return { kind: 'static', text: original, effect: { type: 'additional_cost', cost } } as StaticAbility;
     // "sacrifice a creature or pay {3}", "sacrifice a creature, discard a card, or pay 4 life" (CR 118.8): one of them.
     const part = (s: string): Cost | null => {

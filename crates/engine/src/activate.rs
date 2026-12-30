@@ -144,7 +144,19 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
     let sorcery_speed = main_phase_now(g, player);
     // CR 107.3a, 601.2b.
     let base = ability[k::cost].node();
-    let cost = if base[k::other].nodes().any(|c| c[k::amount].is(k::X) || asks_card_of_x(c)) {
+    // Araumi: "exile cards from your graveyard equal to the number of opponents you have"; Tomb of Urami: "sacrifice all lands you
+    // control" — as many as that is now.
+    let counted = |c: &Node| c.tag != k::pay_life && matches!(c[k::amount], Val::Node(_)) || c.tag == k::sacrifice && c[k::amount].is(k::all);
+    let known = base[k::other].nodes().any(&counted).then(|| {
+        let parts = base[k::other].nodes().map(|c| match &c[k::amount] {
+            _ if !counted(c) => c.clone(),
+            v if v.is(k::all) => c.with(k::amount, sacrifice_candidates(g, player, c, o).len()).with(k::each, true),
+            v => c.with(k::amount, amount_of(&Cx::new(g, player, Some(o)), v)),
+        });
+        base.with(k::other, parts.collect::<Vec<_>>())
+    });
+    let base = known.as_ref().unwrap_or(base);
+    let cost = if base[k::other].nodes().any(|c| c[k::amount].is(k::X) || c[k::totalMV].is(k::X) || asks_card_of_x(c)) {
         base.with(k::other, base[k::other].nodes().map(|p| at_x(p, c.x)).collect::<Vec<_>>())
     } else {
         base.clone()
@@ -246,6 +258,9 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
             }
         }
     }
+    if let Some(all) = cost[k::other].nodes().find(|c| c.tag == k::sacrifice && c[k::each].t()) {
+        costs.sacrifice = sacrifice_candidates(g, player, all, o);
+    }
     // CR 602.2b, 601.2f.
     check_other_costs(g, player, o, cost, &costs)?;
     check_life_payable(g, player, o, &cost[k::other], false)?;
@@ -259,7 +274,7 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
     }
     let purpose = Purpose::Ability(id, paying(&way.ability));
     // CR 601.2g: what pays another part of the cost makes no mana for it.
-    let goes = cost[k::other].nodes().any(|c| matches!(c.tag, k::sacrifice_self | k::return_self | k::exile_self_battlefield));
+    let goes = cost[k::other].nodes().any(|c| matches!(c.tag, k::sacrifice_self | k::return_self | k::put_self | k::exile_self_battlefield));
     let mut busy: Vec<Oid> = Vec::new();
     busy.extend(cost[k::tap].t().then_some(id));
     busy.extend(goes.then_some(id).iter().chain(&costs.sacrifice).filter(|x| mana_uses_it_up(g, **x)));

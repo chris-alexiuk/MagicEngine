@@ -26,6 +26,8 @@ import { RANDOM_LINES } from './random.js';
 import { PLAYED_LINES, PLAYED_REWORDED } from './played.js';
 import { RARER_LINES, RARER_REWORDED } from './rarer.js';
 import { FEWER_LINES, FEWER_REWORDED } from './fewer.js';
+import { PAYING_LINES, PAYING_REWORDED } from './paying.js';
+import { SCARCE_LINES, SCARCE_REWORDED } from './scarce.js';
 import { SELDOM_LINES, SELDOM_REWORDED } from './seldom.js';
 
 /**
@@ -94,6 +96,9 @@ export const OTHER_WORDS: OtherWords[] = [
   ...RARER_LINES,
   ...SELDOM_LINES,
   ...FEWER_LINES,
+  ...SCARCE_LINES,
+  // Costs in other words (paying.ts).
+  ...PAYING_LINES,
   // What lasts for the turn (this-turn.ts).
   ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).
@@ -390,6 +395,8 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   ...RARER_REWORDED,
   ...SELDOM_REWORDED,
   ...FEWER_REWORDED,
+  ...SCARCE_REWORDED,
+  ...PAYING_REWORDED,
   // Squirming Emergence.
   [/\b([Rr])eturn to the battlefield (target [^.]+? card) in your graveyard( with [^.]+)?\./, '$1eturn $2$3 from your graveyard to the battlefield.'],
   // Viashino Heretic.

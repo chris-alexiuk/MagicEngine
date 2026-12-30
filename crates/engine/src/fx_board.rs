@@ -740,7 +740,7 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
             }
         }
     }
-    let lent = if e[k::abilitiesOf].t() { lent_by(a.g, a.objects(&e[k::abilitiesOf]).iter().map(|id| a.g.o(*id)), e[k::except].a()) } else { vec![] };
+    let lent = if e[k::abilitiesOf].t() { lent_by(a.g, a.objects(&e[k::abilitiesOf]).iter().map(|id| a.g.o(*id)), e[k::except].a(), &e[k::only].to_atoms()) } else { vec![] };
     // CR 611.2b.
     if never_starts(e, you, a.src(), a.source_zcc) {
         return Ok(Done::Yes);

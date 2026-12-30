@@ -182,9 +182,15 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
             *e = Arc::new(seen);
         }
     }
+    // A card drawn that has miracle is its player's to know until they reveal it (CR 702.94a), though what it set off is waiting already.
+    let mut triggers = g.triggers.clone();
+    if !triggers.iter().all(|t| followed(&t.source)) {
+        triggers.retain(|t| followed(&t.source));
+    }
     let s = GameState {
         delayed,
         stack,
+        triggers,
         objects,
         zones: Zones { library: d(), hand: d(), graveyard: z.graveyard.clone(), battlefield: z.battlefield.clone(), exile: z.exile.clone(), command: z.command.clone() },
         resolving,

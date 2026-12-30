@@ -374,6 +374,7 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
                     })
                     && (r[k::poisonAtLeast].none() || g.p(p).poison >= r[k::poisonAtLeast].n())
                     && r[k::controlsSome].opt().is_none_or(|f| controlled_count(cx, p, f) > 0)
+                    && r[k::controlsMore].opt().is_none_or(|f| controlled_count(cx, p, f) > controlled_count(cx, of, f))
             });
             if r.has(k::mostLife) {
                 let lives = all.iter().map(|p| g.p(*p).life);
@@ -754,6 +755,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         // Vulpine Harvester: "their total power".
         k::stat if e[k::all].t() => ref_refs(cx, e[k::of].node()).into_iter().map(|x| max(0, stat_of(cx, e[k::of].node(), x, e[k::stat].a()))).sum(),
+        // Namor the Sub-Mariner: "blue mana symbols in its mana cost" — a cost it keeps wherever it goes.
+        k::stat if e[k::color].some() => {
+            let cost = ref_refs(cx, e[k::of].node()).first().and_then(|r| g.get(r.id)).map(|o| face_of(g, o).mana_cost);
+            cost.map_or(0, |c| len(cost_symbols(c.s()).filter(|s| s.split('/').any(|x| x == e[k::color].a().s())).count()))
+        }
         k::stat => ref_refs(cx, e[k::of].node()).first().map_or(0, |x| stat_of(cx, e[k::of].node(), *x, e[k::stat].a())),
         // "… if no mana was spent to cast them": on all of them.
         k::mana_spent if e[k::of].node().tag == k::created => ref_objects(cx, e[k::of].node()).iter().map(|o| o.cast.as_ref().map_or(0, |c| c.mana_spent.or0())).sum(),
@@ -883,7 +889,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
                 _ => drawn(you),
             }
         }
-        k::tapped_this_way => res.map_or(0, |r| r.tapped_this_way.or0()),
+        // (Burn at the Stake: by its cost.)
+        k::tapped_this_way => res.map_or(0, |r| r.tapped_this_way.unwrap_or_else(|| r.entry.cost_lki.as_ref().map_or(0, |l| len(l.tapped.len())))),
         k::damage_this_way => res.map_or(0, |r| r.damage_dealt.or0()),
         k::source_damage_this_turn => cx.source.map_or(0, |s| dealt_by(g, ObjectRef::new(s.id, cx.source_zcc.unwrap_or(s.zcc)), false, cx.fresh).iter().map(|d| d.amount).sum()),
         k::damage_taken if e[k::most].t() => damage_dealt(g, false, cx.fresh).iter().map(|d| d.amount).max().unwrap_or(0),
@@ -1098,6 +1105,10 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             ];
             let list = lki.into_iter().flatten().filter_map(|l| cost_lki(l, cost)).find(|l| !l.is_empty());
             list.map_or(0, |l| {
+                // Baba Lysaga: "if there were three or more card types among the sacrificed permanents" (CR 205.2a).
+                if e[k::stat].is(k::types) {
+                    return len(uniq(l.iter().flat_map(|x| x.types.iter().copied())).len());
+                }
                 l.iter()
                     .map(|x| match e[k::stat].a() {
                         k::power => x.power,

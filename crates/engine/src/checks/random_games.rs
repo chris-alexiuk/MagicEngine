@@ -414,6 +414,11 @@ fn play_one(decks: &Decks, o: &Games, game: usize, t: &mut Tally, here: &mut (us
         if g.over || g.turn > 40 {
             break;
         }
+        // The Unbeatable Squirrel Girl doubles her Squirrels as often as there is mana for it: enough is enough.
+        if g.zones.battlefield.len() > 1500 {
+            t.count("too many permanents", 1);
+            break;
+        }
         *here = (step, "looking for something to do".into());
         let answer = dice.answer(&g);
         let asked = answer.is_some();

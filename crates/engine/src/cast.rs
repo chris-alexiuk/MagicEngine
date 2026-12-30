@@ -634,6 +634,8 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         && (cast_face.types.has(k::Instant)
             || cast_face.keywords.iter().any(|x| x.tag == k::flash)
             || flash_permission(g, player, o)
+            // Silver Scrutiny: "as though it had flash if X is 3 or less".
+            || statics(&cast_face, k::flash_if).any(|e| e.has(k::maxX) && x <= e[k::maxX].n())
             || pass.as_ref().is_some_and(|p| p[k::flash].t())
             || is_alt(k::sneak)
             || alt.iter().chain(&added).any(|a| a[k::flash].t()));
@@ -1017,6 +1019,7 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     };
     let any_sacrificed = settle(k::sacrifice, costs.sacrifice.len());
     let any_exiled = settle(k::exile_cards, costs.exile.len());
+    settle(k::tap_creatures, costs.crew.len());
     // CR 601.2f.
     for e in statics(cast_face, k::cost_modifier) {
         let less = if e[k::perSacrificed].t() { any_sacrificed } else { 0 } + if e[k::perExiled].t() { any_exiled } else { 0 };

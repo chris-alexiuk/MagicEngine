@@ -798,6 +798,8 @@ export interface TargetPrompt {
   controlledByTarget?: number;
   /** Fiery Annihilation: "target Equipment attached to that creature" — only what's attached to that earlier target. */
   attachedToTarget?: number;
+  /** Puca's Mischief: "with equal or lesser mana value" — which candidates go with each choice for that earlier target. */
+  goesWith?: { target: number; allowed: Record<ObjectId, ObjectId[]> };
   candidates: Target[];
 }
 
@@ -880,6 +882,8 @@ export type PendingChoice =
       kinds?: Record<ObjectId, number[]>;
       /** "… with total mana value N or less" (Lively Dirge): the chosen cards' mana values add up to `max` or less. */
       totalMV?: { max: number; of: Record<ObjectId, number> };
+      /** Winter, Cynical Opportunist: "… with four or more card types among them" (or none at all). */
+      typesAmong?: { min: number; of: Record<ObjectId, string[]> };
       /** Eerie Ultimatum: "… with different names". */
       distinctNames?: true;
     }

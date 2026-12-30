@@ -29,7 +29,9 @@ fn insteads(g: &Game, player: Pid, first: bool, applied: &[Atom]) -> Vec<Instead
             k::each => true,
             _ => s.controller == player,
         };
-        if !e.has(k::effects) || !theirs || (first && e[k::exceptFirst].t()) || applied.contains(&key) {
+        // Scion of Halaster: "the first time you would draw a card each turn".
+        let late = e[k::firstEachTurn].t() && g.turn_log.drawn.n(player) > 0;
+        if !e.has(k::effects) || !theirs || late || (first && e[k::exceptFirst].t()) || applied.contains(&key) {
             continue;
         }
         let entry = StackEntry {

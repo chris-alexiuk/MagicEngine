@@ -94,7 +94,8 @@ pub fn given_by(g: &Game, player: Pid, o: &GameObject) -> Option<ObjectRef> {
 pub fn played_by(g: &mut Game, player: Pid, it: ObjectRef, pass: &Node, source: Option<ObjectRef>) {
     let spell = g.o(it.id).zone == k::stack;
     let source_name = source.and_then(|s| g.get(s.id)).or(g.get(it.id)).map_or(Atom::NONE, |s| name_of(g, s));
-    for ability in [&pass[k::whenPlayed], if spell { &pass[k::whenCast] } else { &Val::Undef }].into_iter().filter_map(Val::opt) {
+    // ("When you cast a spell this way" isn't about a land.)
+    if let Some(ability) = pass[k::whenPlayed].opt().filter(|a| spell || a[k::trigger].node().tag != k::cast) {
         let mut t = PendingTrigger { controller: player, source: source.unwrap_or(it), source_name, ability: ability.clone(), ..d() };
         t.info.object = Some(it);
         g.trigger(t);

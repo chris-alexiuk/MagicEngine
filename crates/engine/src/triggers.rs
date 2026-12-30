@@ -337,6 +337,12 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 k::opponent => player != you,
                 _ => true,
             };
+            // Raphael, Tag Team Tough: "for the first time each turn".
+            let earlier =
+                |h: &&Arc<Happening>| damage(&h.e).is_some_and(|y| y.combat && y.source == x.source && hurt_player(y).is_some()) && !c.batch.iter().any(|b| Arc::ptr_eq(b, &h.e));
+            if t[k::firstEachTurn].t() && g.history.iter().any(|h| earlier(&h)) {
+                return none();
+            }
             if fits { one(TriggerInfo { player: Some(player), amount: Some(x.amount), ..about(src) }) } else { none() }
         }
         // CR 603.8.
@@ -922,7 +928,9 @@ fn you_attack(c: &Check, t: &Node, x: &EvAttacksDeclared) -> Vec<TriggerInfo> {
     if t[k::perPlayer].t() {
         let at = |a: &&AttackDecl| if matches!(a.target, AttackTarget::Player { .. }) || t[k::atOpponents].is(k::opponents_side) { attacked(g, a.target) } else { None };
         let these = |p: Pid| l.iter().filter(|a| at(a) == Some(p)).map(|a| a.attacker).collect::<Vec<_>>();
-        let such = uniq(l.iter().filter_map(at)).into_iter().map(|p| (p, these(p))).filter(|x| x.1.len() >= min);
+        // Archnemesis: "whenever you attack enchanted player".
+        let whom = |p: &Pid| !t[k::perPlayer].is(k::enchanted) || c.source.attached_to_player == Some(*p);
+        let such = uniq(l.iter().filter_map(at)).into_iter().filter(whom).map(|p| (p, these(p))).filter(|x| x.1.len() >= min);
         return such.map(|(p, by)| TriggerInfo { created: by.into_iter().filter_map(|id| g.get(id).and_then(refer)).collect(), ..of_player(p) }).collect();
     }
     if t[k::min].is_num() && (l.len() < min || (t[k::exactly].t() && l.len() != min)) {
@@ -1539,6 +1547,7 @@ fn caused_by(g: &Game, cause: &Node, event: &GameEvent, info: &TriggerInfo, x: &
             _ => false,
         },
         k::draw => matches!(event, GameEvent::Drew(_)),
+        k::turned_face_up => matches!(event, GameEvent::TurnedFaceUp(e) if fits(e.object, false, None)),
         k::gain_life => matches!(event, GameEvent::Life(e) if e.delta > 0 && e.player == x.controller),
         k::combat_damage_player => matches!(event, GameEvent::Damage(e) if e.combat && hurt_player(e).is_some() && fits(e.source, true, None)),
         _ => false,

@@ -36,6 +36,9 @@ pub const COST_TYPES: &[&str] = &[
     "exile_top",
     "gain_life_others",
     "tap_self",
+    "put_cards",
+    "put_self",
+    "reveal_self",
 ];
 /// "You may have an opponent gain 3 life", "you may have each other player gain 5 life": who does.
 pub fn others_gaining(g: &Game, player: Pid, c: &Node) -> Vec<Pid> {
@@ -153,7 +156,115 @@ pub fn exile_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) ->
     if c[k::from].is(k::battlefield) {
         return ids(mine(g, player).filter(|x| c[k::filter].none() || fits(g, x, &c[k::filter], player, Some(o))));
     }
-    in_hand_or(g, if c[k::from].is(k::hand) { k::hand } else { k::graveyard }, player, o, &c[k::filter])
+    // Nivmagus Elemental, Synthesis Pod: "exile a spell you control" (CR 112.1: an ability isn't one).
+    if c[k::from].is(k::stack) {
+        let f = c[k::filter].node().with(k::zone, k::stack);
+        let spells = g.stack.iter().filter(|e| e.kind == k::spell).filter_map(|e| g.get(e.object?));
+        return ids(spells.filter(|x| x.controller == player && matches_filter(g, x, &f, &Fx::new(player, Some(o)), None)));
+    }
+    if c[k::from].is(k::hand) {
+        return in_hand_or(g, k::hand, player, o, &c[k::filter]);
+    }
+    let whose = if c[k::anyone].t() { g.order.clone() } else { vec![player] };
+    let mut out: Vec<Oid> = whose.into_iter().flat_map(|p| in_hand_or(g, k::graveyard, p, o, &c[k::filter])).collect();
+    // CR 404.2: "the top creature card of your graveyard" — the last one put there.
+    if c[k::top].t() {
+        out = out.pop().into_iter().collect();
+    }
+    out
+}
+/// "Put a card from your hand on top of your library", "put a card exiled with this into its owner's graveyard", as a cost.
+pub fn put_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) -> Vec<Oid> {
+    if !c[k::from].is(k::exile) {
+        return in_hand_or(g, c[k::from].a(), player, o, &c[k::filter]);
+    }
+    let f = c[k::filter].node().with(k::zone, k::exile);
+    let fx = Fx::new(player, Some(o));
+    ids(g.order.iter().flat_map(|p| in_zone(g, k::exile, *p)).filter(|x| matches_filter(g, x, &f, &fx, None)))
+}
+/// Can these pay it together: "three cards with different names", "two creatures you control that share a creature type",
+/// "two creature cards from a single graveyard"?
+pub fn go_together(g: &Game, c: &Node, ids: &[Oid]) -> bool {
+    let all: Vec<&GameObject> = ids.iter().filter_map(|id| g.get(*id)).collect();
+    if c[k::distinct].t() && uniq(all.iter().map(|o| name_of(g, o))).len() != all.len() {
+        return false;
+    }
+    // Nethergoyf: "with four or more card types among them".
+    if c.has(k::typesAmong) && fx_choice::types_among(g, ids) < c[k::typesAmong].n() {
+        return false;
+    }
+    let Some(first) = all.first() else { return true };
+    let shared = |of: &dyn Fn(&GameObject) -> Vec<Atom>| of(first).into_iter().any(|x| all.iter().all(|o| of(o).contains(&x)));
+    match c[k::sharing].word() {
+        None => true,
+        // CR 201.2a.
+        Some(k::name) => shared(&|o| Some(name_of(g, o)).filter(|n| n.some()).into_iter().collect()),
+        Some(k::color) => shared(&|o| chars(g, o).colors.iter().copied().collect()),
+        Some(k::owner) => shared(&|o| vec![o.owner]),
+        Some(_) => match all.len() {
+            2 => shares_creature_type(chars(g, all[0]), chars(g, all[1])),
+            _ => all.iter().all(|a| shares_creature_type(chars(g, first), chars(g, a))),
+        },
+    }
+}
+/// The first `n` of these that go together.
+fn pick_together(g: &Game, c: &Node, from: &[Oid], n: usize, picked: &mut Vec<Oid>) -> bool {
+    if picked.len() == n {
+        return true;
+    }
+    for (i, id) in from.iter().enumerate() {
+        picked.push(*id);
+        if go_together(g, c, picked) && pick_together(g, c, &from[i + 1..], n, picked) {
+            return true;
+        }
+        picked.pop();
+    }
+    false
+}
+/// Something for each: "sacrifice a red creature, a green creature, and a white creature" — however they overlap.
+fn one_for_each(lists: &[Vec<Oid>]) -> Option<Vec<Oid>> {
+    fn place(at: usize, lists: &[Vec<Oid>], holds: &mut Vec<(Oid, usize)>, tried: &mut Vec<Oid>) -> bool {
+        for id in &lists[at] {
+            if tried.contains(id) {
+                continue;
+            }
+            tried.push(*id);
+            match holds.iter().position(|h| h.0 == *id) {
+                None => {
+                    holds.push((*id, at));
+                    return true;
+                }
+                Some(i) if place(holds[i].1, lists, holds, tried) => {
+                    let i = holds.iter().position(|h| h.0 == *id).unwrap_or(i);
+                    holds[i].1 = at;
+                    return true;
+                }
+                Some(_) => {}
+            }
+        }
+        false
+    }
+    let mut holds = Vec::new();
+    for at in 0..lists.len() {
+        if !place(at, lists, &mut holds, &mut Vec::new()) {
+            return None;
+        }
+    }
+    (0..lists.len()).map(|at| holds.iter().find(|h| h.1 == at).map(|h| h.0)).collect()
+}
+/// Cards whose mana values come to exactly this much, one of them at least.
+fn adding_up(g: &Game, from: &[Oid], n: i32) -> Option<Vec<Oid>> {
+    let mut ways: Vec<(i32, Vec<Oid>)> = Vec::new();
+    for id in from {
+        let mv = mana_value_of(g, g.o(*id));
+        let more: Vec<(i32, Vec<Oid>)> = ways.iter().map(|(t, l)| (t + mv, [&l[..], &[*id]].concat())).chain([(mv, vec![*id])]).filter(|(t, _)| *t <= n).collect();
+        for (t, l) in more {
+            if !ways.iter().any(|w| w.0 == t) {
+                ways.push((t, l));
+            }
+        }
+    }
+    ways.into_iter().find(|w| w.0 == n).map(|w| w.1)
 }
 pub fn process_cost_candidates(g: &Game, player: Pid) -> Vec<Oid> {
     ids(in_zone(g, k::exile, player).filter(|o| o.owner != player && g.players.has(o.owner)))
@@ -165,6 +276,7 @@ pub fn asks_card_of_x(c: &Node) -> bool {
 /// The cost with X as chosen.
 pub fn at_x(c: &Node, x: i32) -> Node {
     let part = if c[k::amount].is(k::X) { c.with(k::amount, x) } else { c.clone() };
+    let part = if part[k::totalMV].is(k::X) { part.with(k::totalMV, x) } else { part };
     if !asks_card_of_x(c) {
         return part;
     }
@@ -173,6 +285,17 @@ pub fn at_x(c: &Node, x: i32) -> Node {
 }
 /// The values X can have where a card chosen as a cost has mana value X.
 pub fn x_of_cards(g: &Game, player: Pid, o: &GameObject, parts: &[Node]) -> Option<Vec<i32>> {
+    // Fabrication Foundry: "exile one or more other artifacts you control with total mana value X".
+    if let Some(c) = parts.iter().find(|c| c[k::totalMV].is(k::X)) {
+        let mut sums: Vec<i32> = Vec::new();
+        for id in exile_cost_candidates(g, player, o, c) {
+            let mv = mana_value_of(g, g.o(id));
+            let more: Vec<i32> = sums.iter().map(|t| t + mv).chain([mv]).filter(|t| *t <= 100).collect();
+            sums = uniq(sums.into_iter().chain(more));
+        }
+        sums.sort();
+        return Some(sums);
+    }
     let c = parts.iter().find(|c| asks_card_of_x(c))?;
     let any = c.with(k::filter, c[k::filter].node().without(&[k::manaValue]));
     let found = match c.tag {
@@ -271,6 +394,13 @@ pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &
 }
 pub fn counter_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) -> Vec<Oid> {
     let kind = c[k::counter].word();
+    // Rift Elemental: "from a permanent you control or suspended card you own" (CR 702.62b).
+    if mentions(&c[k::filter], k::exile) {
+        let f = c[k::filter].node();
+        let fx = Fx::new(player, Some(o));
+        let there = mine(g, player).chain(in_zone(g, k::exile, player));
+        return ids(there.filter(|x| matches_filter(g, x, f, &fx, None) && x.counters.iter().any(|(x, n)| *n > 0 && kind.is_none_or(|w| x == w))));
+    }
     ids(mine(g, player).filter(|x| fits(g, x, &c[k::filter], player, Some(o)) && x.counters.iter().any(|(x, n)| *n > 0 && kind.is_none_or(|w| x == w))))
 }
 pub fn return_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) -> Vec<Oid> {
@@ -338,6 +468,8 @@ pub struct CostAsk {
     pub candidates: Vec<Oid>,
     /// What the chosen ones must come to: how much, of power (else of mana value), and what to say if they don't.
     pub total: Option<(i32, bool, String)>,
+    /// That much, and no more.
+    pub exactly: bool,
     pub refusal: String,
     pub verb: &'static str,
     pub what: (String, String),
@@ -389,6 +521,7 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
             max,
             candidates,
             total: None,
+            exactly: part[k::exactly].t(),
             refusal,
             verb,
             what: (what.0.into(), what.1.into()),
@@ -414,15 +547,32 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
         let n = cost_n(c);
         // (X of a mana ability's cost isn't announced: it is as many as are chosen.)
         let some = c[k::amount].is(k::any) || c[k::amount].is(k::X);
-        let (min, max) = if some { (0, ANY) } else { (n, n) };
+        let (min, max) = if some { (0, ANY) } else { (if c[k::upTo].t() { 0 } else { n }, n) };
+        // (Which ones may be chosen together.)
+        let which = match c[k::sharing].word() {
+            _ if c[k::distinct].t() => " with different names",
+            Some(k::name) => " with the same name",
+            Some(k::color) => " that share a color",
+            Some(k::owner) => " from a single graveyard",
+            Some(_) => " that share a creature type",
+            None => "",
+        };
         match c.tag {
             k::sacrifice => {
-                let i = add(c, Sacrifice, min, max, sacrifices_for(g, player, c, o), "sacrifice", format!("Choose {n} permanent(s) to sacrifice to pay the cost."));
+                let i = add(
+                    c,
+                    Sacrifice,
+                    min,
+                    max,
+                    sacrifices_for(g, player, c, o),
+                    "sacrifice",
+                    format!("Choose {}{n} permanent(s){which} to sacrifice to pay the cost.", if c[k::upTo].t() { "up to " } else { "" }),
+                );
                 nouns.push((i, noun_of(c, Sacrifice.what())));
             }
             k::discard => {
                 let candidates = discard_candidates(g, player, o, &c[k::filter]);
-                let i = add(c, Discard, n, n, candidates, "discard", format!("Choose {n} card(s) to discard to pay the cost."));
+                let i = add(c, Discard, n, n, candidates, "discard", format!("Choose {n} card(s){which} to discard to pay the cost."));
                 if c[k::random].t() {
                     randoms.push(i);
                     if !listed {
@@ -445,22 +595,46 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
             // The Capitoline Triad: "any number of … with total mana value 30 or greater".
             k::exile_cards if c.has(k::totalMV) => {
                 let n = c[k::totalMV].n();
-                let i = add(c, Exile, 0, ANY, exile_cost_candidates(g, player, o, c), "exile", "Choose cards in your graveyard to exile.".into());
-                totals.push((i, (n, false, format!("Exile cards with total mana value {n} or greater."))));
+                let (min, or_more) = if c[k::exactly].t() { (1, "") } else { (0, " or greater") };
+                let i = add(c, Exile, min, ANY, exile_cost_candidates(g, player, o, c), "exile", format!("Choose what to exile, with total mana value {n}{or_more}."));
+                totals.push((i, (n, false, format!("Exile cards with total mana value {n}{or_more}."))));
+                if c[k::from].is(k::battlefield) {
+                    nouns.push((i, noun_of(c, Sacrifice.what())));
+                }
             }
             k::exile_cards => {
                 let from = c[k::from].a();
                 let refusal = if from == k::battlefield {
                     format!("Choose {n} permanent(s) you control to exile.")
+                } else if from == k::stack {
+                    format!("Choose {n} spell(s) you control to exile.")
+                } else if c.has(k::typesAmong) {
+                    format!("Choose other cards in your graveyard to exile, with {} or more card types among them.", c[k::typesAmong].n())
                 } else {
-                    format!("Choose {n} other card(s) in your {} to exile.", if from == k::hand { "hand" } else { "graveyard" })
+                    let whose = if c[k::anyone].t() { "a" } else { "your" };
+                    format!("Choose {n} other card(s) in {whose} {}{which} to exile.", if from == k::hand { "hand" } else { "graveyard" })
                 };
                 let i = add(c, Exile, min, max, exile_cost_candidates(g, player, o, c), "exile", refusal);
                 if from == k::battlefield {
                     nouns.push((i, noun_of(c, Sacrifice.what())));
                 } else if from == k::hand {
                     nouns.push((i, text(Reveal.what().0, Reveal.what().1)));
+                } else if from == k::stack {
+                    nouns.push((i, text("spell you control", "spells you control")));
+                } else if c[k::anyone].t() {
+                    nouns.push((i, text("card in a graveyard", "cards in a graveyard")));
                 }
+            }
+            k::put_cards => {
+                let (one, many, verb) = match (c[k::from].a(), c[k::to].a()) {
+                    (k::exile, _) => ("card exiled with it", "cards exiled with it", "put into its owner's graveyard"),
+                    (k::hand, k::top) => ("card in your hand", "cards in your hand", "put on top of your library"),
+                    (k::hand, _) => ("card in your hand", "cards in your hand", "put on the bottom of your library"),
+                    (_, k::top) => ("card in your graveyard", "cards in your graveyard", "put on top of your library"),
+                    _ => ("card in your graveyard", "cards in your graveyard", "put on the bottom of your library"),
+                };
+                let i = add(c, Returned, n, n, put_cost_candidates(g, player, o, c), verb, format!("Choose {n} {} to {verb}.", if n == 1 { one } else { many }));
+                nouns.push((i, text(one, many)));
             }
             k::process => {
                 add(c, Processed, n, n, process_cost_candidates(g, player), "put into its owner's graveyard", format!("Choose {n} card(s) an opponent owns in exile."));
@@ -483,7 +657,7 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
                 let refusal = if behold {
                     format!("Choose {n} card(s) in your hand or permanent(s) you control to behold.")
                 } else {
-                    format!("Choose {} card(s) in your hand to reveal.", if some { "any number of".to_string() } else { n.to_string() })
+                    format!("Choose {} card(s) in your hand{which} to reveal.", if some { "any number of".to_string() } else { n.to_string() })
                 };
                 let i = add(c, Reveal, min, max, reveal_cost_candidates(g, player, o, c), if behold { "behold" } else { "reveal" }, refusal);
                 if behold {
@@ -503,7 +677,7 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
             k::tap_creatures => {
                 let (up, untap) = (c[k::upTo].t(), c[k::untap].t());
                 let refusal = format!(
-                    "Choose {}{n} {} permanent(s) you control to {}.",
+                    "Choose {}{n} {} permanent(s) you control{which} to {}.",
                     if up { "up to " } else { "" },
                     if untap { "tapped" } else { "untapped" },
                     if untap { "untap" } else { "tap" }
@@ -555,7 +729,11 @@ fn check_ask(g: &Game, ask: &CostAsk, choices: &CostChoices) -> R {
     if n < ask.min || n > ask.max || uniq(chosen.iter()).len() != chosen.len() || !chosen.iter().all(|id| ask.candidates.contains(id)) {
         bail!("{}", ask.refusal);
     }
+    if !go_together(g, &ask.part, &chosen) {
+        bail!("{}", ask.refusal);
+    }
     match &ask.total {
+        Some((need, _, short)) if ask.exactly && chosen.iter().map(|id| cost_weight(g, ask, *id)).sum::<i32>() != *need => bail!("{short}"),
         Some((need, _, short)) if chosen.iter().map(|id| cost_weight(g, ask, *id)).sum::<i32>() < *need => bail!("{short}"),
         _ => Ok(()),
     }
@@ -628,6 +806,8 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
             k::exert_self if !here => bail!("You can’t exert {}.", name()),
             k::exile_self_battlefield if !here => bail!("You can’t exile {}.", name()),
             k::return_self if !here => bail!("You can’t return {} to its owner's hand.", name()),
+            k::put_self if !here && !(c[k::from].is(o.zone) && o.owner == player) => bail!("{} isn’t there to put on the bottom of your library.", name()),
+            k::reveal_self if o.zone != k::hand || o.owner != player => bail!("{} isn’t in your hand.", name()),
             // CR 119.4, 119.8.
             k::pay_life => {
                 let life = life_cost(g, player, o, c);
@@ -707,9 +887,44 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
     }
     let ps = g.p(player);
     let yard = |out: &CostChoices| ids(in_zone(g, k::graveyard, player).filter(|x| x.id != source.id && !out.exile.contains(&x.id)));
+    // Several sacrifices, each of its own kind: what is given up for one can't be for another.
+    let kinds: Vec<&Node> = other.iter().filter(|c| c.tag == k::sacrifice).collect();
+    if kinds.len() > 1 {
+        let lists: Vec<Vec<Oid>> = kinds.iter().flat_map(|c| vec![sparing(sacrifices_for(g, player, c, source)); cost_n(c).max(0) as usize]).collect();
+        out.sacrifice = one_for_each(&lists)?;
+    }
     for c in other {
         let n = cost_n(c).max(0);
+        // "… with different names", "… that share a creature type".
+        if c[k::distinct].t() || c.has(k::sharing) {
+            let (from, to) = match c.tag {
+                k::sacrifice => (sparing(sacrifices_for(g, player, c, source)), &mut out.sacrifice),
+                k::discard => (discard_candidates(g, player, source, &c[k::filter]), &mut out.discard),
+                k::reveal_from_hand => (reveal_cost_candidates(g, player, source, c), &mut out.reveal),
+                k::tap_creatures => (sparing(tap_cost_candidates(g, player, source, c)), &mut out.crew),
+                _ => (exile_cost_candidates(g, player, source, c), &mut out.exile),
+            };
+            let mut picked = Vec::new();
+            if !pick_together(g, c, &from, n as usize, &mut picked) {
+                return None;
+            }
+            to.extend(picked);
+            continue;
+        }
         match c.tag {
+            k::sacrifice if kinds.len() > 1 || c[k::upTo].t() => {}
+            k::exile_cards if c.has(k::typesAmong) => {
+                let mut from = exile_cost_candidates(g, player, source, c);
+                let mut picked: Vec<Oid> = Vec::new();
+                while fx_choice::types_among(g, &picked) < c[k::typesAmong].n() {
+                    let more = |id: Oid| fx_choice::types_among(g, &[&picked[..], &[id]].concat());
+                    let best = (0..from.len()).rev().max_by_key(|i| more(from[*i])).filter(|i| more(from[*i]) > fx_choice::types_among(g, &picked))?;
+                    picked.push(from.remove(best));
+                }
+                out.exile.extend(picked);
+            }
+            k::exile_cards if c[k::exactly].t() => out.exile.extend(adding_up(g, &exile_cost_candidates(g, player, source, c), c[k::totalMV].n())?),
+            k::put_cards => take(put_cost_candidates(g, player, source, c), n, &mut out.returned)?,
             k::sacrifice => take(sparing(sacrifices_for(g, player, c, source)), n, &mut out.sacrifice)?,
             k::discard => take(discard_candidates(g, player, source, &c[k::filter]), n, &mut out.discard)?,
             _ if c.tag == k::collect_evidence || c.has(k::totalMV) => {
@@ -835,7 +1050,7 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
     let out = CostLki {
         sacrificed: stats(of(k::sacrifice, None)),
         discarded: stats(of(k::discard, None)),
-        exiled: stats(of(k::exile_cards, Some(k::battlefield))),
+        exiled: stats([k::battlefield, k::stack].iter().flat_map(|z| of(k::exile_cards, Some(*z))).collect()),
         revealed: stats(of(k::reveal_from_hand, None)),
         returned: stats(of(k::return_permanents, None)),
         // CR 702.184a.
@@ -931,6 +1146,19 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             }
             k::return_self => {
                 move_object(g, id, k::hand, ev, d())?;
+            }
+            k::put_self => {
+                move_object(g, id, k::library, ev, MoveOptions { position: Position::of(&c[k::to]), ..d() })?;
+            }
+            // CR 702.57a, 701.20a.
+            k::reveal_self => ev.push(EvRevealed { player, objects: vec![id], ..d() }),
+            // (Several on top: the first chosen ends up on top.)
+            k::put_cards => {
+                let (to, position) = if c[k::to].is(k::graveyard) { (k::graveyard, Position::None) } else { (k::library, Position::of(&c[k::to])) };
+                let chosen: Vec<Oid> = if position == Position::Top { chosen.into_iter().rev().collect() } else { chosen };
+                for x in chosen {
+                    move_object(g, x, to, ev, MoveOptions { position, ..d() })?;
+                }
             }
             // CR 701.9b.
             k::discard_hand => zone_list(g, k::hand, player).to_vec().into_iter().try_for_each(|x| discard_card(g, x, ev))?,
@@ -1323,11 +1551,12 @@ pub fn bonus_mana_choices(g: &Game, tapped: &GameObject, types: &[Atom]) -> Vec<
     }
     vec![]
 }
-fn only_adds_mana(a: &Node) -> bool {
-    a[k::effects].nodes().all(|e| e.tag == k::add_mana)
+/// CR 605.1b: it needs no target and could add mana as it resolves, whatever else it does (Overabundance).
+fn mana_trigger(a: &Node) -> bool {
+    a[k::effects].nodes().any(|e| e.tag == k::add_mana) && a[k::targets].l().is_empty()
 }
 pub fn mana_triggered(g: &Game, tapped: &GameObject) -> bool {
-    mana_triggers_of(g, tapped).iter().any(|(_, a)| only_adds_mana(a))
+    mana_triggers_of(g, tapped).iter().any(|(_, a)| mana_trigger(a))
 }
 pub fn mana_bonus_asks(g: &Game, tapped: &GameObject) -> bool {
     mana_triggers_of(g, tapped).iter().any(|(_, a)| a[k::trigger][k::producedColor].none() && a[k::effects].nodes().any(|e| e[k::produced].t() || bonus_choice(e)))
@@ -1346,13 +1575,13 @@ pub fn added_as_tapped(g: &Game, tapped: &GameObject, produced: &[Atom]) -> Opti
     let mut ways = vec![Added::default()];
     for (src, a) in mana_triggers_of(g, tapped) {
         let t = a[k::trigger].node();
-        if !wanted(t, Some(src)).is_none_or(|w| w.is_some_and(|c| produced.contains(&c))) || !only_adds_mana(a) {
+        if !wanted(t, Some(src)).is_none_or(|w| w.is_some_and(|c| produced.contains(&c))) || !mana_trigger(a) {
             continue;
         }
         if !t[k::its].t() && src.controller != tapped.controller {
             return None;
         }
-        for e in a[k::effects].nodes() {
+        for e in a[k::effects].nodes().filter(|e| e.tag == k::add_mana) {
             if e.fields.iter().any(|(x, _)| !matches!(*x, k::type_ | k::produced | k::options | k::anyColor | k::identity | k::text)) {
                 return None;
             }
@@ -1421,15 +1650,19 @@ fn tapped_for_mana(g: &mut Game, id: Oid, on: &Tapping, produced: &[Atom], ev: &
             continue;
         }
         let (by, its) = (s.controller, tapped.controller);
-        // CR 605.1b: one that does more than add mana uses the stack.
-        if !only_adds_mana(a) {
-            let info = TriggerInfo { object: Some(ObjectRef::new(id, tapped.zcc)), player: Some(its), ..d() };
+        let info = TriggerInfo { object: Some(ObjectRef::new(id, tapped.zcc)), player: Some(its), ..d() };
+        // CR 605.1b: one that adds no mana uses the stack.
+        if !mana_trigger(a) {
             let t = PendingTrigger { controller: by, source: ObjectRef::new(s.id, s.zcc), source_name: name_of(g, s), ability: a.clone(), info, ..d() };
             g.trigger(t);
             continue;
         }
         let controller = if t[k::its].t() { its } else { by };
         for e in a[k::effects].nodes() {
+            if e.tag != k::add_mana {
+                run_effect(g, e, &mut Doing { controller: by, source: Some(*src), trigger: Some(info.clone()), ..d() }, ev)?;
+                continue;
+            }
             let mut run = e.clone();
             if e[k::produced].t() {
                 let named = if made.len() > 1 { name().word() } else { None };

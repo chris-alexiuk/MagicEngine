@@ -1947,6 +1947,11 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
                 a.ev.push(EvSearched { player, owner });
                 return Ok(Done::Yes);
             }
+            // "With different powers": each power among them is a kind, and one of each may be chosen.
+            let powers = e[k::distinct].is(k::power).then(|| {
+                let all = uniq(candidates.iter().map(|id| power(a.g, a.g.o(*id))));
+                candidates.iter().map(|id| (*id, vec![all.iter().position(|p| *p == power(a.g, a.g.o(*id))).unwrap_or(0) as i32])).collect::<Map<Oid, Vec<i32>>>()
+            });
             let kinds = descriptions.as_ref().map(|l| {
                 let of = |id: Oid| (0..l.len()).filter(|i| fits(a, id, &l[*i], a.zone_of(id))).map(|i| i as i32).collect();
                 candidates.iter().map(|id| (*id, of(*id))).collect::<Map<Oid, Vec<i32>>>()
@@ -1960,7 +1965,7 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
                 text: describe_search(e, count),
                 same_land_type: e[k::sameLandType].t(),
                 distinct_names: e[k::distinct].is(k::name),
-                kinds: kinds.unwrap_or_default(),
+                kinds: kinds.or(powers).unwrap_or_default(),
             });
         };
         if zones.contains(&k::library) {
@@ -2182,8 +2187,12 @@ pub fn manifest(a: &mut Act, e: &Node) -> R<Done> {
         chosen.extend(if e.has(k::what) { a.objects(&e[k::what]) } else { first(&a.library(from), n) });
     }
     let how = if e[k::cloak].t() { k::cloak } else { k::manifest };
+    // Become Anonymous: "in a face-down pile, shuffle that pile".
+    if e.has(k::what) && chosen.len() > 1 {
+        shuffle(a.g, &mut chosen);
+    }
     for id in &chosen {
-        a.onto_board(*id, MoveOptions { controller: Some(by), face_down: Some(how), ..d() })?;
+        a.onto_board(*id, MoveOptions { controller: Some(by), face_down: Some(how), tapped: e[k::tapped].t(), ..d() })?;
     }
     chosen.retain(|id| a.on_board(*id));
     let made = a.refs(&chosen);

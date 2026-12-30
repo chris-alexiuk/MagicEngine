@@ -40,6 +40,7 @@ Avenging Huntbonder [it attacks alone] triggered 0, should 1
 Awe Strike [cast] none: gain
 Back to Nature [cast] dies: says 5, was 3
 Bazaar Krovod [it attacks alone] triggered 0, should 1
+Betrothed of Fire [ability 1] pump: says 20, was 18
 Bituminous Blast [cast] draw: says 0, was 1
 Bleed Dry [cast] pump: says 26, was 0
 Blessed Hippogriff // Tyr's Blessing [it attacks alone] triggered 0, should 1

@@ -256,7 +256,10 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             // CR 702.73a: a changeling is of that type.
             let kind = c[k::subtype].word();
             let with = attackers(attacks_made(g, false, cx.fresh));
-            len(with.iter().filter(|a| (c[k::anyone].t() || a.by == you) && kind.is_none_or(|t| a.was.is_some_and(|w| w.subtypes.contains(&t)))).count()) >= n
+            // Neriv: "during any turn you attacked with a commander".
+            let such = |w: &Was| kind.is_none_or(|t| w.subtypes.contains(&t)) && was_matches(w, c[k::filter].opt(), you, false);
+            let asked = kind.is_some() || c.has(k::filter);
+            len(with.iter().filter(|a| (c[k::anyone].t() || a.by == you) && (!asked || a.was.is_some_and(such))).count()) >= n
         }
         k::opponent_has_more => {
             let count = |p: Pid| len(g.board().filter(|o| o.controller == p && matches_filter(g, o, f, &Fx::new(p, source), None)).count());

@@ -45,7 +45,6 @@ interface Leave {
   generic?: number;
   exileOnLeave?: true | ObjectFilter;
   rider?: EffectNode[];
-  whenCast?: AbilityNode;
   whenPlayed?: AbilityNode;
   lookAt?: boolean;
   totalMV?: unknown;
@@ -279,12 +278,12 @@ function goesOn(sentence: string, l: Leave, b: Binder): boolean {
   // "When you cast a spell this way, its owner loses life equal to its mana value." (CR 603.12)
   m = /^When(?:ever)? you (cast a spell|play a card|cast it) this way, (.+)$/.exec(sentence);
   if (m) {
-    if (l.whenCast || l.whenPlayed) return false;
+    if (l.whenPlayed) return false;
     const c = new Binder(b.env);
     c.it = { ref: 'trigger_object' };
     const effects = effectsOf(`${m[2]}.`, c);
     if (!effects?.length) return false;
-    l[m[1] === 'play a card' ? 'whenPlayed' : 'whenCast'] = { kind: 'triggered', text: `${sentence}.`, trigger: { type: 'reflexive' }, effects, ...(c.targets.length ? { targets: c.targets } : {}) } as unknown as AbilityNode;
+    l.whenPlayed = { kind: 'triggered', text: `${sentence}.`, trigger: m[1] === 'play a card' ? { type: 'reflexive' } : { type: 'cast', who: 'you' }, effects, ...(c.targets.length ? { targets: c.targets } : {}) } as unknown as AbilityNode;
     return true;
   }
   m = /^If you (?:cast (a|an|it|that) ?(.*?)(?:spell|card)?(?: this way)?|do), (.+)$/.exec(sentence);
@@ -334,7 +333,6 @@ const beside = (l: Leave): object => ({
   ...(l.flash ? { flash: true } : {}),
   ...(l.generic ? { generic: l.generic } : {}),
   ...(l.rider ? { rider: l.rider } : {}),
-  ...(l.whenCast ? { whenCast: l.whenCast } : {}),
   ...(l.whenPlayed ? { whenPlayed: l.whenPlayed } : {}),
 });
 const passOf = (l: Leave): object => ({

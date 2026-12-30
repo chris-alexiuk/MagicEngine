@@ -107,6 +107,21 @@ fn player_of_object(o: &GameObject) -> Pid {
 fn first_prior<'a>(a: &Aim<'a>, index: i32) -> Option<&'a Target> {
     a.prior?.get(index as usize)?.first()
 }
+/// "With equal or lesser mana value": than which earlier target's?
+fn compared_to_target(filter: &Node) -> Option<i32> {
+    let of = |key: Atom| filter[key][k::n][k::of].node();
+    [k::power, k::toughness, k::manaValue].into_iter().map(of).find(|r| r.tag == k::target).map(|r| r[k::index].n())
+}
+/// What it can be with each choice for that one.
+fn goes_with(a: &Aim, specs: &[Node], spec: &Node, target: i32) -> GoesWith {
+    let ids = |l: Vec<Target>| -> Vec<Oid> { l.iter().filter_map(|t| if let Target::Object { object } = t { Some(*object) } else { None }).collect() };
+    let first = specs.get(target as usize).map_or(vec![], |s| ids(target_candidates(a, s)));
+    let allowed = |id: Oid| {
+        let prior: Vec<Vec<Target>> = (0..=target).map(|i| if i == target { vec![Target::Object { object: id }] } else { vec![] }).collect();
+        ids(target_candidates(&Aim { prior: Some(&prior), ..*a }, spec))
+    };
+    GoesWith { target, allowed: first.into_iter().map(|id| (id, allowed(id))).collect() }
+}
 /// The filter with what is known now read into it.
 fn counted_filter(a: &Aim, given: &Node) -> Node {
     let g = a.g;
@@ -152,7 +167,8 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
         _ => None,
     };
     // "… that shares a card type with it".
-    if f.has(k::sharesCardTypeWith) || f.has(k::sharesCreatureTypeWith) {
+    // The Apprentice's Folly: "that doesn't have the same name as a token you control".
+    if [k::sharesCardTypeWith, k::sharesCreatureTypeWith, k::sameNameAs, k::differentNameAs].iter().any(|x| f.has(*x)) {
         f = bind_filter(&a.cx(), &f);
     }
     if let Some(r) = than {
@@ -376,6 +392,10 @@ pub fn per_player_set(a: &Aim, spec: &Node) -> Vec<Pid> {
     if spec[k::perPlayer].none() {
         return vec![];
     }
+    // Geth's Summons: "each opponent who has three or more poison counters as you cast this spell".
+    if let Some(who) = spec[k::perPlayer].opt().filter(|r| r.tag == k::players && !a.resolving) {
+        return ref_players(&a.cx(), who);
+    }
     live_players(a.g).into_iter().filter(|p| spec[k::perPlayer].is(k::each) || *p != a.controller).collect()
 }
 fn whose_target(g: &Game, t: &Target) -> Option<Pid> {
@@ -450,6 +470,7 @@ pub fn target_prompts(a: &Aim, specs: &[Node]) -> Vec<TargetPrompt> {
                 related: related(spec).then(|| relation_of(a, spec)),
                 controlled_by_target: controlled_by_target(f).or_else(|| owned_by_target(f)),
                 attached_to_target: (f[k::attachedToRef].node().tag == k::target).then(|| f[k::attachedToRef][k::index].n()),
+                goes_with: compared_to_target(f).map(|n| goes_with(a, specs, spec, n)),
                 candidates,
             }
         })

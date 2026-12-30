@@ -445,6 +445,8 @@ function known(text: string, b: Binder): AmountExpr | null {
   if (t === 'the total life lost by your opponents this turn' || t === 'the total amount of life your opponents have lost this turn') return { kind: 'life_this_turn', who: 'opponents', stat: 'lost' };
   // White Lotus Tile, Skemfar Shadowsage: "the greatest number of creatures you control that have a creature type in common".
   if (/^the greatest number of creatures you control that have a creature type in common$/.test(t)) return { kind: 'most_sharing_type', filter: { types: ['Creature'], controller: 'you' } };
+  // What a cost said of itself, as paying.ts calls it: the X announced for it (CR 107.3a).
+  if (t === 'the announced number') return { kind: 'x' };
   // Molten Hydra, Torture Chamber: "the number of +1/+1 counters removed this way" (by the cost, or by the effect).
   if (/^the number of (?:\S+ )?counters removed this way$/.test(t)) return { kind: 'counters_removed' };
   // Ral Zarek, Guest Lecturer: "where X is the number of coins that came up heads" (CR 705.2).

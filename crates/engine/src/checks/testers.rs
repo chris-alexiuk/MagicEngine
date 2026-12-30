@@ -151,6 +151,13 @@ impl Tester {
             if !later.is_empty() && own.iter().any(enough) {
                 own.retain(enough);
             }
+            // … or one that something for the later one goes with.
+            for w in prompts.iter().filter(|q| least(q) > 0).filter_map(|q| q.goes_with.as_ref()).filter(|w| w.target == i as i32) {
+                let some = |t: &Target| matches!(t, Target::Object { object } if w.allowed.get(*object).is_some_and(|l| !l.is_empty()));
+                if own.iter().any(some) {
+                    own.retain(some);
+                }
+            }
             own = live_candidates(g, &[&prompts[..i], &[TargetPrompt { candidates: own, ..pr.clone() }]].concat(), &out, i);
             out.push(self.sample_prompt(g, pr, &own));
         }
@@ -329,6 +336,13 @@ impl Tester {
                 let pool = self.order(p.candidates.clone());
                 let mut objects = together(g, pool, &p.kinds, p.distinct_names, p.total_mv.as_ref());
                 objects.truncate(n.max(if p.kinds.is_empty() { min } else { 0 }));
+                // Too few types among them: all there are, or none.
+                if let Some(t) = &p.types_among {
+                    let enough = |l: &[Oid]| uniq(l.iter().filter_map(|id| t.of.get(*id)).flatten().copied()).len() as i32 >= t.min;
+                    if !enough(&objects) {
+                        objects = if enough(&p.candidates) { p.candidates.clone() } else { vec![] };
+                    }
+                }
                 AnsChooseObjects { objects }.into()
             }
             PendingChoice::AsEnters(p) => self.as_it_enters(g, p),

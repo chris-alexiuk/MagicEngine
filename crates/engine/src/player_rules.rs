@@ -135,8 +135,10 @@ pub fn max_hand_size(g: &Game, player: Pid) -> Option<i32> {
     if player_rule(g, player, k::no_max_hand_size) > 0 {
         return None;
     }
-    let set = rules(g, player, k::max_hand_size).map(|(s, e)| (s.timestamp, Some(e[k::amount].n_or(7)), 0));
-    let more = rules(g, player, k::hand_size_delta).map(|(s, e)| (s.timestamp, None, e[k::amount].n()));
+    // (Counted for whoever's rule it is — Winter, Misanthropic Guide: "seven minus the number of those card types".)
+    let n = |s: &GameObject, e: &Node| amount_of(&Cx::of(g, s), &e[k::amount]);
+    let set = rules(g, player, k::max_hand_size).map(|(s, e)| (s.timestamp, Some(n(s, e)), 0));
+    let more = rules(g, player, k::hand_size_delta).map(|(s, e)| (s.timestamp, None, n(s, e)));
     let by_effect = effects_on(g, player, k::hand_size_delta).map(|e| (e.timestamp.or0(), None, e.amount.or0()));
     let mut changes: Vec<(i32, Option<i32>, i32)> = set.chain(more).chain(by_effect).collect();
     changes.sort_by_key(|c| c.0);

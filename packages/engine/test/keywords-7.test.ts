@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { legalActions, power, type GameState } from '../src/index.js';
+import { legalActions, power, viewFor, type GameState } from '../src/index.js';
 import { act, give, makeCard, start, toStep } from './helpers.js';
 
 const card = (name: string, type_line: string, oracle_text: string, extra: Record<string, unknown> = {}) =>
@@ -9,6 +9,7 @@ const CARDS = [
   card('Myriad Lite', 'Creature — Elemental', 'Myriad', { power: '2', toughness: '2' }),
   card('Encore Lite', 'Creature — Pirate', 'Encore {2}', { power: '2', toughness: '2' }),
   card('Miracle Lite', 'Sorcery', 'You gain 5 life.\nMiracle {W}', { mana_cost: '{5}{W}', cmc: 6 }),
+  card('Looter', 'Sorcery', 'Draw a card, then discard a card.', { mana_cost: '{0}', cmc: 0 }),
   card('Emerge Lite', 'Creature — Eldrazi', 'Emerge {4}', { mana_cost: '{6}', cmc: 6, power: '5', toughness: '5' }),
   card('Enlister', 'Creature — Soldier', 'Enlist', { power: '2', toughness: '2' }),
   card('Grizzly', 'Creature — Bear', '', { power: '2', toughness: '2', mana_cost: '{3}', cmc: 3 }),
@@ -59,6 +60,19 @@ describe('keyword batch: myriad, encore, miracle, emerge, enlist', () => {
     g = act(g, { type: 'choose', player: 'alice', answer: { kind: 'declare_attackers', attacks: [{ attacker: token, target: { kind: 'player', player: 'bob' } }] } });
     g = settle(toStep(settle(g), 'end'));
     expect(g.objects[token]).toBeUndefined();
+  });
+
+  it('a miracle drawn is its player’s to know while something else is still being done (CR 702.94a)', () => {
+    let g = toStep(start({ extra: CARDS }), 'main1');
+    const loot = give(g, 'alice', 'Looter', 'hand');
+    const drawn = give(g, 'alice', 'Miracle Lite', 'library');
+    g.zones.library.alice = [drawn, ...g.zones.library.alice!.filter((x) => x !== drawn)];
+    (g as { turnLog: object }).turnLog = { ...g.turnLog, drawn: {} };
+    g = act(g, { type: 'cast', player: 'alice', object: loot });
+    g = act(g, { type: 'pass', player: 'alice' });
+    g = act(g, { type: 'pass', player: 'bob' });
+    expect([g.pending?.kind, g.zones.hand.alice!.includes(drawn), JSON.stringify(g.triggers).includes(drawn)]).toEqual(['discard', true, true]);
+    expect([JSON.stringify(viewFor(g, 'bob').triggers).includes(drawn), JSON.stringify(viewFor(g, 'alice').triggers).includes(drawn)]).toEqual([false, true]);
   });
 
   it('CR 702.94a: miracle — the first card drawn this turn may be cast for its miracle cost', () => {

@@ -113,6 +113,9 @@ impl ManaCost {
                 out.generic += sym.parse().unwrap_or(0); // CR 107.4b.
             } else if sym == "X" {
                 out.x += 1;
+            } else if sym == "P" {
+                // CR 107.4f with no color to it: 2 life, and nothing else (Sivitri, Dragon Master: "unless their controller pays 2 life").
+                out.phyrexian.push(vec![]);
             } else if sym == "S" {
                 out.snow += 1;
             } else if parts.len() == 1 && color_at(parts[0]).is_some() {

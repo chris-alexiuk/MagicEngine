@@ -25,6 +25,11 @@ export function liveCandidates(g: GameState, prompts: readonly TargetPrompt[], p
     const host = picked[pr.attachedToTarget]?.[0];
     out = out.filter((t) => t.kind === 'object' && host?.kind === 'object' && g.objects[t.object]?.attachedTo?.id === host.object);
   }
+  if (pr.goesWith) {
+    const host = picked[pr.goesWith.target]?.[0];
+    const allowed = host?.kind === 'object' ? (pr.goesWith.allowed[host.object] ?? []) : [];
+    out = out.filter((t) => t.kind === 'object' && allowed.includes(t.object));
+  }
   if (pr.another) {
     const earlier = picked.slice(0, i).flat();
     out = out.filter((t) => !earlier.some((u) => sameTarget(t, u)));

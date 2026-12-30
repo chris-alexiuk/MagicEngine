@@ -38,6 +38,12 @@ import { liveCandidates, pickOf, promptRange, type Pick } from './pick';
 
 type SetPick = (p: Pick | null) => void;
 
+/** What is wrong with choosing these together, if anything ("with total mana value 5 or less"). */
+function wrongTogether(p: { totalMV?: { max: number; of: Record<string, number> }; typesAmong?: { min: number; of: Record<string, string[]> } }, ids: readonly string[]): string | null {
+  if (p.totalMV && ids.reduce((n, id) => n + (p.totalMV!.of[id] ?? 0), 0) > p.totalMV.max) return `Total mana value must be ${p.totalMV.max} or less.`;
+  if (p.typesAmong && ids.length && new Set(ids.flatMap((id) => p.typesAmong!.of[id] ?? [])).size < p.typesAmong.min) return `Choose cards with ${p.typesAmong.min} or more card types among them.`;
+  return null;
+}
 /** Whether the engine would take this answer now (tried on a copy of the state, so nothing changes). */
 function accepts(g: GameState, player: PlayerId, answer: ChoiceAnswer): boolean {
   try {
@@ -1104,7 +1110,7 @@ export function ChoicePanel({ g, view, pending, me, answer, act, setPick }: { g:
           }
           setPick={setPick}
           onDone={(objects) => answer({ kind: 'search', objects })}
-          extraOk={(ids) => (p.totalMV && ids.reduce((n, id) => n + (p.totalMV!.of[id] ?? 0), 0) > p.totalMV.max ? `Total mana value must be ${p.totalMV.max} or less.` : null)}
+          extraOk={(ids) => wrongTogether(p, ids)}
         />
       );
     case 'sacrifice':
@@ -1124,7 +1130,7 @@ export function ChoicePanel({ g, view, pending, me, answer, act, setPick }: { g:
           title={<RulesText text={p.text} />}
           setPick={setPick}
           onDone={(objects) => answer({ kind: 'choose_objects', objects })}
-          extraOk={(ids) => (p.totalMV && ids.reduce((n, id) => n + (p.totalMV!.of[id] ?? 0), 0) > p.totalMV.max ? `Total mana value must be ${p.totalMV.max} or less.` : null)}
+          extraOk={(ids) => wrongTogether(p, ids)}
         >
           {(p.revealed?.length || p.seen?.length) ? (
             <>

@@ -564,6 +564,10 @@ describe('what triggers, and what it does', () => {
     const [cheap, dear, ours] = [field(g, 'Cat', 'bob'), field(g, 'Giant', 'bob'), field(g, 'Bear')];
     const swap = (x: string) => upkeep(g, { ...yes, trigger_targets: { kind: 'trigger_targets', targets: [[obj(ours)], [obj(x)]] } as never });
     expect(owner(swap(cheap), ours, cheap)).toEqual(['bob', 'alice']);
+    // Which of theirs go with each of yours is said as you're asked.
+    let asked: { goesWith?: { target: number; allowed: Record<string, string[]> } } = {};
+    upkeep(g, { ...yes, trigger_targets: ((p: { prompts: (typeof asked)[] }) => ((asked = p.prompts[1]!), { kind: 'trigger_targets', targets: [[obj(ours)], [obj(cheap)]] })) as never });
+    expect([asked.goesWith!.target, asked.goesWith!.allowed[ours]!.includes(cheap), asked.goesWith!.allowed[ours]!.includes(dear)]).toEqual([0, true, false]);
     refused(() => swap(dear));
   });
 

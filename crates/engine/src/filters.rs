@@ -658,7 +658,8 @@ impl Ask<'_> {
             k::sameNameAs => {
                 v.none()
                     || f.has(k::sameName)
-                    || matches!(v.node().tag, k::exiled_with | k::self_) && src.is_some_and(|s| ref_objects(&Cx::of(g, s), v.node()).iter().any(|x| name_of(g, x) == name_of(g, o)))
+                    || matches!(v.node().tag, k::exiled_with | k::self_ | k::all)
+                        && src.is_some_and(|s| ref_objects(&Cx::of(g, s), v.node()).iter().any(|x| name_of(g, x) == name_of(g, o)))
             }
             k::radianceOf => {
                 let r = &f[k::radiance];
@@ -681,7 +682,8 @@ impl Ask<'_> {
             k::among => {
                 v.none()
                     || v.atoms().any(|x| match x.s().split_once('@') {
-                        Some((id, zcc)) => Oid::new(id) == o.id && zcc.parse() == Ok(o.zcc),
+                        // (… or that permanent as it left: CR 603.10a.)
+                        Some((id, zcc)) => Oid::new(id) == o.id && zcc.parse().is_ok_and(|z: i32| o.zcc == z || (o.zone != k::battlefield && o.zcc == z + 1)),
                         None => Oid::from(x) == o.id,
                     })
             }
