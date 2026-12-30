@@ -1704,7 +1704,11 @@ function triggerPhrase(word: string, text: string, b: Binder): ParsedTrigger | n
     const pf = parseFilter(batchHits[1]!, b);
     if (!pf || !pf.plural) return null;
     const anyPlayers = batchHits[2] === 'one or more players';
-    if (!anyPlayers) b.eventAmount = true;
+    if (!anyPlayers) {
+      b.eventAmount = true;
+      // Heroes in a Half Shell: "a counter on each of those creatures" — those that dealt some of it.
+      b.named['those creatures'] = b.named['each of those creatures'] = { ref: 'created' };
+    }
     return {
       // To whom: "an opponent"; "one or more players" (one trigger for them all); "a player" otherwise (each of them).
       trigger: { type: 'combat_damage_batch', filter: pf.filter, ...(anyPlayers ? { to: 'any' } : batchHits[2] !== 'a player' ? { to: 'opponent' } : {}) },
@@ -2583,6 +2587,8 @@ function triggerPhrase(word: string, text: string, b: Binder): ParsedTrigger | n
     // Manaform Hellkite: "the amount of mana spent to cast that spell".
     b.named['that spell'] ??= { ref: 'trigger_object' };
     if (cast[3] === 'another') spell.filter.other = true;
+    // Burning Vengeance: "your graveyard" holds your own cards; one cast from another player's isn't meant.
+    if (from && who === 'you' && /^your /.test(from[1]!)) spell.filter.owner = 'you';
     return { trigger: { type: 'cast', who, filter: spell.filter, ...extra }, it: { ref: 'trigger_object' }, player: { ref: 'trigger_player' } };
   }
   return null;

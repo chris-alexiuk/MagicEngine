@@ -1044,7 +1044,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   }
   // Lux Artillery: "there are thirty or more counters among artifacts and creatures you control".
   // Tom Bombadil: "four or more lore counters among Sagas you control".
-  const countersAmong = /^there are (\w+) or more ((?!counters)\S+ )?counters among (.+)$/.exec(t);
+  const countersAmong = /^there are ([\w-]+) or more ((?!counters)\S+ )?counters among (.+)$/.exec(t);
   if (countersAmong) {
     const n = parseAmount(countersAmong[1]!);
     const amount = typeof n === 'number' ? parseCount(`the number of ${countersAmong[2] ?? ''}counters among ${countersAmong[3]!}`, b) : null;
@@ -1402,8 +1402,10 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   const onField = /^there are (\w+ or more) (.+?) on the battlefield$/.exec(t);
   if (onField) {
     const c = count(onField[1]!);
-    const pf = parseFilter(onField[2]!, b);
-    if (c && pf && pf.plural && !pf.filter.zone && !pf.filter.controller) return { type: 'count', who: 'all', filter: pf.filter, ...c };
+    // (Deathbringer Regent: "five or more other creatures".)
+    const pf = parseFilter(onField[2]!.replace(/^other /, ''), b);
+    const other = onField[2]!.startsWith('other ') ? { other: true as const } : {};
+    if (c && pf && pf.plural && !pf.filter.zone && !pf.filter.controller) return { type: 'count', who: 'all', filter: { ...pf.filter, ...other }, ...c };
   }
   // "If three or more creatures are attacking", "If exactly one creature is attacking", "If a white creature is attacking"
   const attacking = /^(a|an|exactly \w+|\w+ or more|\w+ or fewer) (.+?) (?:is|are) attacking$/.exec(t);

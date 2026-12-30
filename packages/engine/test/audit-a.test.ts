@@ -253,7 +253,8 @@ describe('audit A', () => {
     g = toStep(g, 'upkeep', 'bob');
     g = passRound(toStep(g, 'upkeep', 'alice'));
     g = toStep(g, 'upkeep', 'bob');
-    g = passRound(toStep(g, 'upkeep', 'alice'));
+    // The last counter coming off triggers the second ability: the cast (CR 702.62a).
+    g = passRound(passRound(toStep(g, 'upkeep', 'alice')));
     expect(g.pending).toMatchObject({ kind: 'cast_free', object: belief });
     g = act(g, { type: 'choose', player: 'alice', answer: { kind: 'cast_free', cast: true } });
     g = settle(g, (s) => {

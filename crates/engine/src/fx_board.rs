@@ -12,6 +12,19 @@ fn lifelink(a: &mut Act, source: &GameObject, dealt: i32) {
         apply_life_gain(a.g, source.controller, dealt, a.ev);
     }
 }
+/// Aurelia's Fury: "each creature dealt damage this way", "players dealt damage this way".
+fn note_damaged(a: &mut Act, to: DamageRecipient, n: i32) {
+    if n <= 0 {
+        return;
+    }
+    match to {
+        DamageRecipient::Player { player } => a.res().into_iter().for_each(|r| r.damaged_players.note(player)),
+        DamageRecipient::Permanent { object } => {
+            let hit = a.g.get(object).map(refer);
+            a.res().into_iter().for_each(|r| r.damaged_objects.extend(hit));
+        }
+    }
+}
 /// The targets as they were chosen, with what was divided among them; those no longer legal left out (CR 601.2d).
 fn divided(a: &Act, index: i32) -> Vec<(TargetRef, i32)> {
     let i = index as usize;
@@ -48,7 +61,12 @@ pub fn deal_damage(a: &mut Act, e: &Node) -> R<Done> {
                 TargetRef::Object { id, .. } if a.on_board(id) => DamageRecipient::Permanent { object: id },
                 _ => continue,
             };
-            dealt += deal_damage_from(a.g, &source, to, n, false, a.ev, false)?;
+            let done = deal_damage_from(a.g, &source, to, n, false, a.ev, false)?;
+            dealt += done;
+            note_damaged(a, to, done);
+        }
+        if let Some(r) = a.res() {
+            r.damage_dealt = Some(r.damage_dealt.or0() + dealt);
         }
         lifelink(a, &source, dealt);
         return Ok(Done::Yes);
@@ -77,9 +95,8 @@ pub fn deal_damage(a: &mut Act, e: &Node) -> R<Done> {
         }
         let done = deal_damage_from(a.g, &source, to, n, false, a.ev, sure)?;
         dealt += done;
-        let hit = if let DamageRecipient::Permanent { object } = to { a.g.get(object).map(refer).filter(|_| done > 0) } else { None };
+        note_damaged(a, to, done);
         if let Some(r) = a.res() {
-            r.damaged_objects.extend(hit);
             // CR 120.10.
             if done > before {
                 r.excess = Some(r.excess.or0() + done - before);
@@ -578,6 +595,14 @@ pub fn adapt_freely(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 /// CR 701.68a, 701.68b.
+/// Grub: "the blighted creature".
+fn blight_it(a: &mut Act, p: Pid, id: Oid, n: i32) {
+    crate::blight(a.g, p, id, n, a.ev);
+    let it = refer(a.g.o(id));
+    if let Some(r) = a.res() {
+        r.created = vec![it];
+    }
+}
 pub fn blight(a: &mut Act, e: &Node) -> R<Done> {
     let n = a.amount(&e[k::amount]);
     let mut done = a.memo.get(k::done).map_or(vec![], Val::to_atoms);
@@ -587,7 +612,7 @@ pub fn blight(a: &mut Act, e: &Node) -> R<Done> {
             if !blight_candidates(a.g, p).contains(&id) {
                 bail!("Choose a creature you control.");
             }
-            crate::blight(a.g, p, id, n, a.ev);
+            blight_it(a, p, id, n);
             done.push(p);
             a.memo.remove(k::asking);
         }
@@ -599,7 +624,7 @@ pub fn blight(a: &mut Act, e: &Node) -> R<Done> {
         let mine = blight_candidates(a.g, p);
         if mine.len() <= 1 {
             if let Some(id) = mine.first() {
-                crate::blight(a.g, p, *id, n, a.ev);
+                blight_it(a, p, *id, n);
             }
             done.push(p);
             continue;
@@ -1899,7 +1924,18 @@ pub fn become_copy(a: &mut Act, e: &Node) -> R<Done> {
     if except[k::keepThisAbility].t() {
         except = except.without(&[k::keepThisAbility]);
         let text = a.cx().resolution.filter(|r| r.entry.kind == k::ability).and_then(|r| r.entry.text);
-        let ability = a.src().zip(text).and_then(|(s, t)| face_of(a.g, s).abilities.iter().find(|x| x[k::text].is(t)).cloned());
+        // (Aurora Shifter: "When you do, … except it has this ability" — the whole of it, of which that is a part.)
+        fn keeps(v: &Val) -> bool {
+            match v {
+                Val::List(l) => l.iter().any(keeps),
+                Val::Node(n) => n.has(k::keepThisAbility) || n.fields.iter().any(|(_, v)| keeps(v)),
+                _ => false,
+            }
+        }
+        let ability = a.src().zip(text).and_then(|(s, t)| {
+            let all = &face_of(a.g, s).abilities;
+            all.iter().find(|x| x[k::text].is(t)).or_else(|| all.iter().find(|x| keeps(&x.v()))).cloned()
+        });
         if let Some(x) = ability {
             except = except.with(k::abilities, vec![x]);
         }

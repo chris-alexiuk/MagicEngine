@@ -3,48 +3,10 @@ import { chars, legalActions, type Action, type GameState } from '../src/index.j
 import { act, give } from './helpers.js';
 import { settle, vanilla } from './cedh.js';
 import { cast, DISCARD, game as table_, no, onTop, pickNamed, tokens, use, yes, zone, type Kinds } from './printed.js';
+import { aim, at, attack, card, chapter, counters, dies, drew, energy, enters, game, has, left, named, obj, owner, refused, say, spellOn, zones } from './saying.js';
 import { calm, field, fight, hand, life, mana, pay, pick, play, player, size, to, until, walker, wear } from './scenes.js';
 
 /** Still further down the list of cards by how much they are played (grammar/rarer.ts). */
-const card = vanilla;
-const game: typeof table_ = (names, opts) => table_([...names, SMASH, SLAY], opts);
-const named = (...names: string[]): Kinds => ({ choose_objects: pickNamed(...names) });
-const obj = (object: string) => ({ kind: 'object', object });
-const aim = (...ids: string[]) => ({ targets: ids.map((object) => [obj(object)]) });
-const at = (...ps: string[]) => ({ targets: ps.map((p) => [player(p)]) });
-const zones = (g: GameState, ...ids: string[]) => ids.map((id) => zone(g, id));
-const owner = (g: GameState, ...ids: string[]) => ids.map((id) => g.objects[id]!.controller);
-const refused = (f: () => unknown) => expect(f).toThrow();
-const has = (g: GameState, id: string, k: string) => chars(g, g.objects[id]!).keywords.some((x) => x.id === k);
-const counters = (g: GameState, id: string, kind = '+1/+1') => g.objects[id]!.counters[kind] ?? 0;
-const energy = (g: GameState, n: number, who = 'alice') => void ((g.players[who]!.counters ??= {}).energy = n);
-const left = (g: GameState, who = 'alice') => g.players[who]!.counters?.energy ?? 0;
-const COPIES: Kinds = { copy_targets: { kind: 'copy_targets' } as never };
-/** How many cards more a hand has after that. */
-const drew = (g: GameState, f: () => GameState, who = 'alice') => {
-  const n = hand(g, who);
-  return hand(f(), who) - n;
-};
-const SMASH = card('Smash', 'Instant', '{0}', 'Destroy target artifact.');
-const SLAY = card('Slay', 'Instant', '{0}', 'Destroy target creature.');
-/** The one spell on the stack. */
-const spellOn = (g: GameState) => (g.stack[0] as { object: string }).object;
-const enters = (more: object): Kinds => ({ as_enters: { kind: 'as_enters', ...more } as never });
-/** The spell, cast this way, and everything that follows. */
-const say = (g: GameState, name: string, more: object = {}, replies: Kinds = {}, from = 'hand', who = 'alice') => {
-  const id = give(g, who, name, from as never);
-  return { g: settle(act(g, { type: 'cast', player: who, object: id, ...more } as Action), { ...COPIES, ...replies }), id };
-};
-/** Its next chapter, as this player's main phase begins. */
-const chapter = (g: GameState, name: string, n: number, replies: Kinds = {}) => {
-  const id = field(g, name);
-  g.objects[id]!.counters.lore = n - 1;
-  return { g: until(until(g, 'bob', 'main1', replies), 'alice', 'main1', replies), id };
-};
-/** Killed, by whoever may act. */
-const dies = (g: GameState, id: string, replies: Kinds = {}) => say(g, 'Slay', aim(id), replies, 'hand', g.priority!).g;
-const attack = (g: GameState, attacks: [string, object][], blocks: [string, string][] = [], replies: Kinds = {}) => fight(g, attacks, blocks, { ...DISCARD, ...replies });
-
 describe('whose it is', () => {
   it('enters under an opponent’s control: Xantcha, Abby, Captive Audience (CR 110.2, 800.4a)', () => {
     const greeter = card('Greeter', 'Creature — Human', '{0}', 'Whenever another creature you control enters, you gain 1 life.');

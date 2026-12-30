@@ -435,6 +435,13 @@ const REST: TriggerReader[] = [
       return { ...r, trigger: { ...r.trigger, to: m[3], atLeast: n, atMost: n } as TriggerNode, it: m[3] === 'permanent' ? IT : r.it, player: m[3] === 'permanent' ? null : THEY };
     },
   ],
+  // Zidane, Tantalus Thief.
+  [/^an opponent gains control of a permanent from you$/, () => make('control_gained', { who: 'opponent', from: 'you' }, IT, THEY)],
+  // Neerdiv, Devious Diver.
+  [
+    /^you cast a spell from your graveyard or activate an ability of a card in your graveyard$/,
+    () => either([make('cast', { who: 'you', filter: { owner: 'you' }, from: 'graveyard' }), make('activate', { who: 'you', from: 'graveyard' })], IT, YOU),
+  ],
   [/^enchanted player loses the game$/, () => did('lost_game', { who: 'enchanted' }, SELF, { ref: 'enchanted_player' })],
   [/^(.+) becomes untapped during your untap step$/, (m, b, parse) => within(parse(`${m[1]} becomes untapped`), { type: 'and', all: [{ type: 'your_turn', value: true }, { type: 'step', step: 'untap' }] } as ConditionNode)],
   // "At the beginning of combat on each player's turn", "At the end of combat on your turn".

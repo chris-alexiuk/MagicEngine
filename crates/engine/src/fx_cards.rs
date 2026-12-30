@@ -1203,7 +1203,9 @@ pub fn dig(a: &mut Act, e: &Node) -> R<Done> {
                 f!("Choose {}{max} of the top {n} cards{under}.", if min == max { "" } else { "up to " })
             };
             let kinds = if each.is_some() { kinds_of(&candidates, kinds, &fits) } else { d() };
-            return ask(AskChooseObjects { player: chooser, candidates, min, max, text, seen: looked, total_mv: total, kinds, ..d() });
+            // "… back on top of your library in any order".
+            let ordered = to == k::top && max > 1;
+            return ask(AskChooseObjects { player: chooser, candidates, min, max, text, seen: looked, total_mv: total, kinds, ordered, ..d() });
         };
         a.memo.set(k::chosen, listed(&chosen));
         if e[k::reveal].t() && (!chosen.is_empty() || e.has(k::who)) {
@@ -1315,6 +1317,17 @@ pub fn forage(a: &mut Act) -> R<Done> {
         }
     }
     a.ev.push(EvForaged { player: p });
+    Ok(Done::Yes)
+}
+/// Mordenkainen: "Exchange your hand and library" (CR 701.12).
+pub fn exchange_zones(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let zones: Vec<Atom> = e[k::zones].atoms().collect();
+    let [x, y] = zones[..] else { return Ok(Done::Yes) };
+    let going = |a: &Act, from: Atom, to: Atom| zone_list(a.g, from, you).iter().map(|id| PlannedMove::new(*id, to)).collect::<Vec<_>>();
+    let mut plan = going(a, x, y);
+    plan.extend(going(a, y, x));
+    move_together(a.g, plan, a.ev)?;
     Ok(Done::Yes)
 }
 /// CR 701.59a: any number of cards from your graveyard with total mana value N or greater, exiled.
@@ -2175,6 +2188,10 @@ pub fn manifest(a: &mut Act, e: &Node) -> R<Done> {
         a.move_to(id, k::graveyard)?;
     }
     if let Some(r) = a.res() {
+        // Valgavoth's Onslaught: "on each of those creatures", however many times over.
+        if e[k::mark].t() {
+            r.picked.extend(made.iter().copied());
+        }
         r.created = made;
     }
     Ok(Done::Yes)

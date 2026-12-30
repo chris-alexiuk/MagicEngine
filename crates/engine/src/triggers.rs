@@ -584,7 +584,10 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             } else if t[k::each].t() {
                 if mine(m) { one(about(g.o(m.object))) } else { none() }
             } else {
-                c.first_of(|x| matches!(x, GameEvent::Moved(m) if mine(m))).map(|l| TriggerInfo { amount: Some(l.len() as i32), ..d() }).into_iter().collect()
+                // (Amzu: "the greatest mana value among those cards".)
+                let mv = |e: &GameEvent| if let GameEvent::Moved(m) = e { g.get(m.object).map(|o| mana_value_of(g, o)) } else { None };
+                let about = |l: Vec<&Arc<GameEvent>>| TriggerInfo { amount: Some(l.len() as i32), mv: l.iter().filter_map(|e| mv(e)).max(), ..d() };
+                c.first_of(|x| matches!(x, GameEvent::Moved(m) if mine(m))).map(about).into_iter().collect()
             }
         }
         // CR 701.9, 702.29d.
@@ -715,6 +718,10 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         (k::explores, GameEvent::Explored(x)) if !t[k::filter].t() || (!x.nothing && t[k::filter].node().has(k::types) == x.land) => {
             g.get(x.object).filter(|o| c.subject(subject, o, ANYWHERE)).map(about).into_iter().collect()
         }
+        // CR 110.2: "Whenever an opponent gains control of a permanent from you".
+        (k::control_gained, GameEvent::ControlChanged(x)) if !c.not_by(&t[k::who], x.controller) && !(t[k::from].t() && c.not_by(&t[k::from], x.from)) => {
+            g.get(x.object).filter(|o| c.card_fits(o, &t[k::filter])).map(|o| TriggerInfo { player: Some(x.controller), ..about(o) }).into_iter().collect()
+        }
         // CR 701.34.
         (k::proliferated, GameEvent::Proliferated(x)) if x.player == you => one(of_player(you)),
         // CR 725.1.
@@ -742,6 +749,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 || (t[k::loyalty].t() && !x.loyalty)
                 || (t[k::keyword].some() && !t[k::keyword].word().into_iter().chain(t[k::keyword].atoms()).any(|w| ability_of_keyword(x.text, w)))
                 || (t[k::withoutTap].t() && x.taps)
+                || (t[k::from].t() && t[k::from].word() != x.from)
                 || t[k::targets].opt().is_some_and(|f| !g.stack.iter().any(|s| s.id == Some(x.entry) && fits_targets(g, f, &s.targets, you, c.source)))
                 // CR 702.29c.
                 || (t[k::self_].t() && !me)
@@ -1025,7 +1033,9 @@ fn casts_it(c: &Check, t: &Node, x: &EvCast) -> Vec<TriggerInfo> {
         return none;
     }
     let from = how.map(|h| h.from);
-    if t[k::from].word().is_some_and(|z| from != Some(z)) || t[k::notFrom].word().is_some_and(|z| from == Some(z)) {
+    // Ghostly Pilferer: "from anywhere other than their hand" — another player's hand is somewhere else.
+    let own = spell.is_some_and(|s| s.owner == x.player);
+    if t[k::from].word().is_some_and(|z| from != Some(z)) || t[k::notFrom].word().is_some_and(|z| from == Some(z) && (own || z != k::hand)) {
         return none;
     }
     if t[k::self_].t() {
@@ -1132,6 +1142,7 @@ fn quiet(e: &GameEvent) -> bool {
             | Monarch(_)
             | Explored(_)
             | EvidenceCollected(_)
+            | ControlChanged(_)
             | Did(_)
     )
 }
@@ -1722,13 +1733,21 @@ fn collect_exile_keywords(g: &mut Game, batch: &mut [Arc<GameEvent>]) {
         ability: ability(text, trigger, vec![node! { type_: effect }]),
         ..d()
     };
+    let suspends = |g: &Game, o: &GameObject| o.suspended || g.card(o.card).is_some_and(|c| c.faces[0].keywords.iter().any(|x| x.tag == k::suspend));
+    let mut last: Vec<Oid> = Vec::new();
     for e in batch {
         match &**e {
+            // CR 702.62a: whatever removed it.
+            GameEvent::Counters(x) if x.counter == k::time && x.delta < 0 => {
+                let gone = g.get(x.object).filter(|o| o.zone == k::exile && o.counters.n(k::time) == 0 && suspends(g, o) && !last.contains(&o.id));
+                let Some(o) = gone else { continue };
+                last.push(o.id);
+                let t = own(o, "Suspend — cast it", node! { type_: k::last_counter_removed, counter: k::time }, k::suspend_cast, name_of(g, o));
+                g.trigger(t);
+            }
             GameEvent::Step(x) if x.step == k::upkeep => {
                 // CR 702.62b.
-                let due = |o: &&GameObject| {
-                    o.owner == g.active && o.counters.n(k::time) != 0 && (o.suspended || g.card(o.card).is_some_and(|c| c.faces[0].keywords.iter().any(|x| x.tag == k::suspend)))
-                };
+                let due = |o: &&GameObject| o.owner == g.active && o.counters.n(k::time) != 0 && suspends(g, o);
                 let found: Vec<PendingTrigger> = g
                     .zones
                     .exile

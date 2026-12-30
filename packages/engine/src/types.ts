@@ -731,6 +731,7 @@ export interface Resolution {
   damageDealt?: number;
   /** The permanents this resolution dealt damage to (Underworld Fires: "a permanent dealt damage this way"). */
   damagedObjects?: ObjectRef[];
+  damagedPlayers?: PlayerId[];
   /** Spells this resolution countered (Swift Silence: "for each spell countered this way"). */
   countered?: number;
   /** The permanents whose abilities this resolution countered (Trickbind). */
@@ -1087,7 +1088,7 @@ export type GameEvent =
       /** Not every player saw which card it was: a card drawn, put into a library, exiled face down (set as the history is kept). */
       hidden?: true;
     }
-  | { type: 'control_changed'; object: ObjectId; controller: PlayerId }
+  | { type: 'control_changed'; object: ObjectId; controller: PlayerId; from: PlayerId }
   | { type: 'prevented'; source: ObjectId; amount: number; to?: DamageRecipient }
   | { type: 'created'; object: ObjectId; controller: PlayerId }
   /** CR 702.139a: a player put their companion into their hand from outside the game. */
@@ -1194,7 +1195,7 @@ export type GameEvent =
   /** CR 509.1: every defending player has declared blockers (or had none to declare). */
   | { type: 'blockers_done' }
   /** `entry`: the ability on the stack; `loyalty`: a loyalty ability (CR 606). Mana abilities don't use the stack and aren't reported. */
-  | { type: 'ability_activated'; player: PlayerId; source: ObjectId; text: string; entry: string; loyalty?: true }
+  | { type: 'ability_activated'; player: PlayerId; source: ObjectId; text: string; entry: string; loyalty?: true; /** Where its source was, if not on the battlefield. */ from?: ZoneName }
   | { type: 'resolved'; entry: StackEntry }
   /** `firstGain`: the first time this player gained life this turn (set as the turn log records it). */
   | { type: 'life'; player: PlayerId; delta: number; life: number; firstGain?: true; firstLoss?: true }
@@ -1301,7 +1302,7 @@ export interface GameState {
   /** anyColor: "… and you may spend mana as though it were mana of any color to cast that spell" (CR 609.4b); 'type': "… of any type". */
   /** exileOnLeave: "If that spell would be put into a graveyard, exile it instead." (Dire Fleet Daredevil; CR 614.1a). */
   /** face: only that face may be cast — a card on an adventure, "but not as an Adventure" (CR 715.3d). */
-  mayPlay?: { object: ObjectRef; player: PlayerId; mode: 'play' | 'cast'; lastTurn: number; firstTurn?: number; untilEndStep?: true; free?: true; cost?: string; anyColor?: true | 'type'; exileOnLeave?: true; face?: number; /** Soul Partition: "costs {2} more to cast" this way. */ more?: number }[];
+  mayPlay?: { object: ObjectRef; player: PlayerId; mode: 'play' | 'cast'; lastTurn: number; firstTurn?: number; untilEndStep?: true; free?: true; cost?: string; anyColor?: true | 'type'; exileOnLeave?: true; face?: number; /** Soul Partition: "costs {2} more to cast" this way. */ more?: number; oneOf?: string; /** How many of those that go together are left to play. */ left?: number }[];
   /** Chainer, Nightmare Adept: "You may cast a creature spell from your graveyard this turn." — one spell, this turn. */
   graveyardGrants?: { player: PlayerId; filter: ObjectFilter; turn: number; key: string }[];
   /** CR 725: the player who is the monarch, once someone has become it. */

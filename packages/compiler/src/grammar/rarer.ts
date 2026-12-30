@@ -8,30 +8,30 @@ import type { OtherWords } from './other-words.js';
 import { cap, cards, CREATED, effectsOf, move, YOU, type Reader } from './whole.js';
 
 /** Still further down the list of cards by how much they are played (after played.ts): sentences few cards have, made of what there is. */
-const node = (type: string, more: object = {}): EffectNode => ({ type, ...more }) as EffectNode;
-const cond = (type: string, more: object = {}): ConditionNode => ({ type, ...more }) as unknown as ConditionNode;
-const rule = (effect: object, text = ''): AbilityNode => ({ kind: 'static', text, effect }) as unknown as AbilityNode;
-const amountIs = (amount: object, op: string, n: number | AmountExpr | 'X'): ConditionNode => cond('amount', { amount, op, n });
-const triggered = (text: string, trigger: object, effects: EffectNode[], more: object = {}): AbilityNode => ({ kind: 'triggered', text, trigger, effects, ...more }) as unknown as AbilityNode;
-const EACH: Ref = { ref: 'each_player' };
-const SELF: Ref = { ref: 'self' };
-const IT: Ref = { ref: 'trigger_object' };
-const MOVED: Ref = { ref: 'moved_onto' };
-const LOOKED: Ref = { ref: 'looked_at' };
-const OPPONENT: Ref = { ref: 'chosen_opponent' };
-const CREATURE: ObjectFilter = { types: ['Creature'] };
-const whoseIs = (of: Ref): Ref => ({ ref: 'controller_of', of });
-const mv = (of: Ref): AmountExpr => ({ kind: 'stat', stat: 'mana_value', of });
+export const node = (type: string, more: object = {}): EffectNode => ({ type, ...more }) as EffectNode;
+export const cond = (type: string, more: object = {}): ConditionNode => ({ type, ...more }) as unknown as ConditionNode;
+export const rule = (effect: object, text = ''): AbilityNode => ({ kind: 'static', text, effect }) as unknown as AbilityNode;
+export const amountIs = (amount: object, op: string, n: number | AmountExpr | 'X'): ConditionNode => cond('amount', { amount, op, n });
+export const triggered = (text: string, trigger: object, effects: EffectNode[], more: object = {}): AbilityNode => ({ kind: 'triggered', text, trigger, effects, ...more }) as unknown as AbilityNode;
+export const EACH: Ref = { ref: 'each_player' };
+export const SELF: Ref = { ref: 'self' };
+export const IT: Ref = { ref: 'trigger_object' };
+export const MOVED: Ref = { ref: 'moved_onto' };
+export const LOOKED: Ref = { ref: 'looked_at' };
+export const OPPONENT: Ref = { ref: 'chosen_opponent' };
+export const CREATURE: ObjectFilter = { types: ['Creature'] };
+export const whoseIs = (of: Ref): Ref => ({ ref: 'controller_of', of });
+export const mv = (of: Ref): AmountExpr => ({ kind: 'stat', stat: 'mana_value', of });
 /** The card revealed is still on top of the library. */
 const THERE: ConditionNode = amountIs({ kind: 'count_of', of: LOOKED, filter: { zone: 'library' } }, 'ge', 1);
 /** The target those words name, as chosen when the ability goes on the stack. */
-const target = (words: string, b: Binder): Ref | null => {
+export const target = (words: string, b: Binder): Ref | null => {
   const before = b.targets.length;
   const r = parseObjectRef(words, b)?.ref ?? null;
   return b.targets.length === before + 1 ? r : null;
 };
 /** What a text says after its first part, with "it", "that creature" and the like being this. */
-const about = (thing: Ref, text: string, b: Binder): EffectNode[] | null => {
+export const about = (thing: Ref, text: string, b: Binder): EffectNode[] | null => {
   const c = b.clone();
   c.it = c.card = thing;
   c.named = { ...c.named, 'that creature': thing, 'that card': thing, 'that permanent': thing, 'that token': thing };

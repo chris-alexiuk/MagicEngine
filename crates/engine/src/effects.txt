@@ -66,6 +66,7 @@ exchange_control
 exchange_life
 exchange_life_stat
 exchange_with_card
+exchange_zones
 exile_chosen
 exile_if_dies
 exile_on_leave
@@ -198,6 +199,7 @@ spell_enter_counters
 standing_rule
 surveil
 suspect
+suspend_cast
 suspend_tick
 swap_graveyard
 sylvan_library

@@ -8,7 +8,9 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let none = a!("Don't vote");
     let among = e[k::among].opt();
-    let options = e[k::options].to_atoms();
+    // Círdan: "each player secretly votes for a player".
+    let voted_players = e[k::players].t();
+    let options = if voted_players { live_players(a.g) } else { e[k::options].to_atoms() };
     let mut next = a.memo.get(k::next).map_or(0, Val::n);
     if !a.memo.has(k::ballots) {
         // "Each opponent chooses …" is the same thing, but no vote.
@@ -67,6 +69,7 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
             match a.said() {
                 None => None,
                 Some(c) => {
+                    let c = if voted_players { options.iter().copied().find(|p| a.g.p(*p).name == c).unwrap_or(c) } else { c };
                     if !options.contains(&c) && !(optional && c == none) {
                         bail!("Vote for one of the options.");
                     }
@@ -81,7 +84,7 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
                     r.said.at(b[k::player].a()).push(c);
                 }
                 let object = among.map(|_| Oid::from(c));
-                let choice = object.map_or(c, |id| name_of(a.g, a.g.o(id)));
+                let choice = object.map_or(if voted_players { a.g.p(c).name } else { c }, |id| name_of(a.g, a.g.o(id)));
                 let event = EvVoted { player: b[k::player].a(), choice, object };
                 if e[k::secret].t() { hidden.push(event.into()) } else { a.ev.push(event) }
             }
@@ -91,13 +94,17 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
     if let Some(now) = ballots.get(next as usize) {
         a.memo.set(k::next, next.into());
         a.memo.set(k::hidden, parse(&json(&hidden)).unwrap());
-        let player = now[k::player].a();
+        let voter = now[k::player].a();
         let optional = now[k::optional].t();
-        let extra = if next > 0 && ballots[next as usize - 1][k::player].is(player) { " (an additional vote)" } else { "" };
+        // Illusion of Choice: "You choose how each player votes this turn."
+        let player = live_players(a.g).into_iter().find(|p| !e.has(k::who) && player_rule(a.g, *p, k::chooses_votes) > 0).unwrap_or(voter);
+        let whose = if player == voter { String::new() } else { format!("For {}: ", a.g.p(voter).name) };
+        let extra = if next > 0 && ballots[next as usize - 1][k::player].is(voter) { " (an additional vote)" } else { "" };
         if among.is_some() {
-            return ask(AskChooseObjects { player, candidates, min: !optional as i32, max: 1, text: f!("Vote for one{extra}."), ..d() });
+            return ask(AskChooseObjects { player, candidates, min: !optional as i32, max: 1, text: f!("{whose}Vote for one{extra}."), ..d() });
         }
-        let text = f!("{} {}{extra}.", if e.has(k::who) { "Choose" } else { "Vote for" }, options.iter().map(|o| o.s()).collect::<Vec<_>>().join(" or "));
+        let options: Vec<Atom> = if voted_players { options.iter().map(|p| a.g.p(*p).name).collect() } else { options };
+        let text = f!("{whose}{} {}{extra}.", if e.has(k::who) { "Choose" } else { "Vote for" }, options.iter().map(|o| o.s()).collect::<Vec<_>>().join(" or "));
         return a.ask_option(player, options.into_iter().chain(optional.then_some(none)).collect(), text);
     }
     for x in hidden {
@@ -163,6 +170,12 @@ pub fn choose_one(a: &mut Act, e: &Node) -> R<Done> {
     } else {
         a.controller
     };
+    // The Valeyard: "they face that choice an additional time" (CR 701.55c: each on its own).
+    if e[k::villainous].t() {
+        let again = player_rule(a.g, you, k::faces_choice_again);
+        let once = e.without(&[k::villainous]);
+        return Ok(Done::Expand(vec![once; 1 + again.max(0) as usize]));
+    }
     let only = e[k::feasibleOnly].t();
     // Two piles: what was picked, and the rest of theirs (CR 700.3).
     let names =
@@ -1226,8 +1239,11 @@ pub fn delayed(a: &mut Act, e: &Node) -> R<Done> {
     // CR 400.7j.
     let (created, moved_onto) = a.cx().resolution.map_or(d(), |r| (r.created.clone(), r.moved_onto.clone()));
     let mut info = a.trigger.clone();
-    if info.is_some() || !created.is_empty() || !moved_onto.is_empty() {
+    // Synthetic Destiny: "until you reveal that many creature cards" — as many as now.
+    let amount = e.has(k::amount).then(|| a.amount(&e[k::amount]));
+    if info.is_some() || amount.is_some() || !created.is_empty() || !moved_onto.is_empty() {
         let i = info.get_or_insert_default();
+        i.amount = amount.or(i.amount);
         if let Some(r) = i.object.as_mut() {
             r.zcc = found.get(r.id).copied().unwrap_or(r.zcc);
         }

@@ -678,6 +678,9 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
     // "You may cast the copy", "… by paying {3} rather than paying its mana cost".
     let paid = e[k::pay].is(k::costs);
     let how = || CastNow { pay: paid, pass: e[k::pass].opt().cloned(), exile_on_leave: false, ..d() };
+    // Spelltwine: "Cast the copies if able": one who won't casts them as the game would.
+    let must = e[k::mandatory].t();
+    let willing = |a: &Act, id: Oid, x: AnsCastFree| if x.cast || !must { x } else { forced_cast(a, id).unwrap_or(x) };
     let offer =
         |a: &mut Act, id: Oid| ask_cast(a, id, f!("Copy {} and cast the copy{}?", name_of(a.g, a.g.o(id)), if paid { ", paying for it" } else { " without paying its mana cost" }));
     // CR 608.2g.
@@ -688,14 +691,14 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
                 return ask(AskChooseObjects {
                     player: you,
                     candidates: all,
-                    min: 0,
+                    min: if must { max } else { 0 },
                     max,
                     ordered: true,
                     text: a!("Choose the cards to copy, in the order you cast the copies."),
                     ..d()
                 });
             };
-            if !all_of(&l, &all) || (e.has(k::amount) && l.len() as i32 > a.amount(&e[k::amount])) {
+            if !all_of(&l, &all) || (must && l.len() < all.len()) || (e.has(k::amount) && l.len() as i32 > a.amount(&e[k::amount])) {
                 bail!("Choose among those cards.");
             }
             a.memo.set(k::order, listed(&l));
@@ -710,6 +713,7 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
                 a.memo.set(k::i, i.into());
                 return offer(a, order[i]);
             };
+            let x = willing(a, order[i], x);
             if x.cast {
                 let id = copy_of_card(a, order[i]);
                 cast_now(a, id, x, how())?;
@@ -719,6 +723,7 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
     }
     let Some(card) = all.first().copied() else { return Ok(Done::Yes) };
     let Some(x) = cast_answer(a) else { return offer(a, card) };
+    let x = willing(a, card, x);
     if x.cast {
         let id = copy_of_card(a, card);
         cast_now(a, id, x, how())?;
@@ -981,6 +986,7 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
         a.g.may_play.push(MayPlay {
             object,
             player,
+            left: e[k::one].num(),
             more: e[k::generic].num().filter(|n| *n != 0 && !(e[k::each].is(k::opponents) && player == you)),
             mode: if e[k::mode].is(k::play) { k::play } else { k::cast },
             last_turn,
@@ -1087,24 +1093,16 @@ pub fn cast_from_hand(a: &mut Act, e: &Node) -> R<Done> {
 fn itself_exiled(a: &Act) -> Option<Oid> {
     a.objects(&node! { ref_: k::self_ }.v()).first().copied().filter(|id| a.zone_of(*id) == k::exile)
 }
-/// CR 702.62a.
+/// CR 702.62a: "At the beginning of your upkeep, if this card is suspended, remove a time counter from it."
 pub fn suspend_tick(a: &mut Act) -> R<Done> {
-    let Some(id) = itself_exiled(a) else { return Ok(Done::Yes) };
-    if !a.memo.has(k::ticked) {
-        a.memo.set(k::ticked, true.into());
-        let n = a.g.o(id).counters.n(k::time);
-        if n <= 0 {
-            return Ok(Done::Yes);
-        }
-        a.g.om(id).counters.set(k::time, n - 1);
-        a.ev.push(EvCounters { object: id, counter: k::time, delta: -1, ..d() });
-        if n > 1 {
-            return Ok(Done::Yes);
-        }
-    }
-    if !castable_card(a.g, a.g.o(id)) {
-        return Ok(Done::Yes);
-    }
+    let Some(id) = itself_exiled(a).filter(|id| a.g.o(*id).counters.n(k::time) > 0) else { return Ok(Done::Yes) };
+    a.g.om(id).counters.add(k::time, -1);
+    a.ev.push(EvCounters { object: id, counter: k::time, delta: -1, ..d() });
+    Ok(Done::Yes)
+}
+/// CR 702.62a: "When the last time counter is removed from this card, if it's exiled, you may play it without paying its mana cost if able."
+pub fn suspend_cast(a: &mut Act) -> R<Done> {
+    let Some(id) = itself_exiled(a).filter(|id| castable_card(a.g, a.g.o(*id))) else { return Ok(Done::Yes) };
     let Some(x) = cast_answer(a) else { return ask_cast(a, id, f!("Cast {} without paying its mana cost?", name_of(a.g, a.g.o(id)))) };
     if x.cast {
         cast_now(a, id, x, CastNow { suspended: true, ..d() })?;

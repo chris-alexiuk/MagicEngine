@@ -82,6 +82,9 @@ const SIEGE: AbilityNode = {
   ],
 } as AbilityNode;
 
+/** "Backup 1", "Backup 1, backup 1, backup 1" (each is an ability of its own). */
+const BACKUP = /^Backup \d+(?:, backup \d+)*$/i;
+
 export class ParserRegistry {
   readonly keywords: KeywordRegistry;
   private readonly rules: GrammarRule[] = [];
@@ -1067,9 +1070,9 @@ export class ParserRegistry {
     // another creature, it also gains the non-backup abilities of this creature printed below this one until end of turn."
     for (const kw of result.keywords) {
       if (kw.id !== 'backup' || kw.n === undefined || kw.abilities?.length) continue;
-      const at = lines.findIndex((l) => /^Backup \d+$/i.test(l.trim()) && Number(/\d+/.exec(l)![0]) === kw.n);
+      const at = lines.findIndex((l) => BACKUP.test(l.trim()) && l.match(/\d+/g)!.some((n) => Number(n) === kw.n));
       if (at < 0) continue;
-      const below = lines.slice(at + 1).filter((l) => l !== '' && !/^Backup \d+$/i.test(l.trim()));
+      const below = lines.slice(at + 1).filter((l) => l !== '' && !BACKUP.test(l.trim()));
       const granted = below.length ? this.parse(below.join('\n'), ctx) : { keywords: [], abilities: [], unparsed: [], manualKeywords: [] };
       if (granted.unparsed.length || granted.manualKeywords.length) continue;
       const target = { ref: 'target' as const, index: 0 };
@@ -1087,7 +1090,7 @@ export class ParserRegistry {
         targets: [{ what: 'object', filter: { types: ['Creature'] }, text: 'target creature' }],
         effects: [{ type: 'add_counters', what: target, counter: '+1/+1', amount: kw.n }, ...gain],
       }];
-      result.manualKeywords = result.manualKeywords.filter((l) => !/^Backup \d+$/i.test(l.trim()));
+      result.manualKeywords = result.manualKeywords.filter((l) => !BACKUP.test(l.trim()));
     }
     // CR 702.96a–b: "Overload [cost]" — cast for that cost, the spell's "target"s read "each".
     for (const kw of result.keywords) {

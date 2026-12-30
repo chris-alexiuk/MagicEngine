@@ -107,7 +107,9 @@ def our(flt):
             elif v!='battlefield': o.add('z:'+str(v))
         elif k=='anyOf':
             for x in v: o|=our(x)
-        elif k=='counter': o.add('ctr:'+{'+1/+1':'P1P1','-1/-1':'M1M1'}.get(v,str(v).upper()))
+        elif k=='counter':
+            if isinstance(v,dict): v=v.get('counter')  # {counter, min}
+            o.add('ctr:'+{'+1/+1':'P1P1','-1/-1':'M1M1'}.get(v,str(v).upper()))
         elif k=='controlledBy': o.add('ctl:x')
         elif k=='ownedBy': o.add('ownby')
         elif k=='powerBelowSource': o.add('powerL?var')

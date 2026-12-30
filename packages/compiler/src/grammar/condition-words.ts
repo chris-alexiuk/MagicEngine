@@ -281,6 +281,8 @@ const inGraveyard = (b: Binder): true => {
   return true;
 };
 const ASKED: Reader[] = [
+  // Jenson Carthalion.
+  [/^that spell (?:was|is) all colors$/, (_m, _b, _parse, around) => (around.it ? is(around.it, { zone: 'stack', allColors: ['W', 'U', 'B', 'R', 'G'] }, { was: true }) : null)],
   // Breena, the Demagogue.
   [
     /^that opponent has more life than another of your opponents$/,

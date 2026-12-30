@@ -271,7 +271,7 @@ export const ODD: Reader[] = [
           return effects?.length && c.targets.length === b.targets.length ? effects : null;
         };
         const options = [read(one), read(two)];
-        if (options.every(Boolean)) return [{ type: 'for_each', players: each('opponents'), effects: [{ type: 'choose_one', chooser: EACH, labels: [cap(one), cap(two)], options: options as EffectNode[][] }] }];
+        if (options.every(Boolean)) return [{ type: 'for_each', players: each('opponents'), effects: [{ type: 'choose_one', villainous: true, chooser: EACH, labels: [cap(one), cap(two)], options: options as EffectNode[][] }] }];
       }
       return null;
     },
@@ -291,7 +291,7 @@ export const ODD: Reader[] = [
           return effects?.length && c.targets.length === b.targets.length ? effects : null;
         };
         const options = [read(one), read(two)];
-        if (options.every(Boolean)) return [{ type: 'choose_one', chooser: who, labels: [cap(one), cap(two)], options: options as EffectNode[][] }];
+        if (options.every(Boolean)) return [{ type: 'choose_one', villainous: true, chooser: who, labels: [cap(one), cap(two)], options: options as EffectNode[][] }];
       }
       return null;
     },

@@ -66,7 +66,7 @@ export function quotedText(item: string, b: Binder): string | null {
 }
 
 /** A quote inside a quote, as a quote. */
-export const innerQuotes = (t: string): string => t.replace(/(^|\s)'([^']+?[.,])'(?=\s|$|[.,])/g, '$1"$2"');
+export const innerQuotes = (t: string): string => t.replace(/(^|\s)'((?:[^']|(?<=\w)'(?=\w))+?[.,])'(?=\s|$|[.,])/g, '$1"$2"');
 /** Toggo's Rock: 'Equipped creature has '{1}, {T}, Sacrifice Rock: … any target'" — one that ends the text without its period. */
 export const closedQuote = (t: string): string => t.replace(/ '([^']+[^.,:'])'$/, ` "$1."`);
 /**

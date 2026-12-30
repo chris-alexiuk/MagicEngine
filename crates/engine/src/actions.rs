@@ -570,7 +570,7 @@ fn activate_manual(g: &mut Game, a: &ActActivateManual, ev: &mut Events) -> R {
     let on_stack =
         StackEntry { kind: k::ability, id: Some(entry), source: Some(ObjectRef::new(id, zcc)), source_name: Some(name), controller: player, text: Some(line), manual: true, ..d() };
     g.stack.push(Arc::new(on_stack));
-    ev.push(EvAbilityActivated { player, source: id, text: line, entry, loyalty: loyalty.is_some(), taps: line.s().contains("{T}") });
+    ev.push(EvAbilityActivated { player, source: id, text: line, entry, loyalty: loyalty.is_some(), taps: line.s().contains("{T}"), from: None });
     // CR 117.3c.
     give_priority(g, player);
     Ok(())

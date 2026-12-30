@@ -294,6 +294,10 @@ struct Ask<'a> {
 impl Ask<'_> {
     fn has_counter(&self, v: &Val) -> bool {
         let counters = self.then.map_or(&self.o.counters, |t| &t.counters);
+        // Runadi: "with three or more +1/+1 counters on them".
+        if let Some(some) = v.opt() {
+            return counters.n(some[k::counter].a()) >= some[k::min].n_or(1);
+        }
         if v.is(k::any) { counters.values().any(|n| *n > 0) } else { counters.n(v.a()) > 0 }
     }
     fn is_card_named(&self, n: Atom) -> bool {

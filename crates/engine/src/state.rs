@@ -1732,6 +1732,7 @@ pub struct Resolution {
     pub damage_dealt: Option<i32>,
     /// The permanents this resolution dealt damage to (Underworld Fires: "a permanent dealt damage this way").
     pub damaged_objects: OptVec<ObjectRef>,
+    pub damaged_players: OptVec<Pid>,
     /// Spells this resolution countered (Swift Silence: "for each spell countered this way").
     pub countered: Option<i32>,
     /// The permanents whose abilities this resolution countered (Trickbind).
@@ -1994,6 +1995,8 @@ pub struct MayPlay {
     pub life: Flag,
     /// "You may play one of those cards": the cards that go together; playing one is all of it.
     pub one_of: Option<Atom>,
+    /// "You may play up to two of those cards": how many of them are left to play (none said: one).
+    pub left: Option<i32>,
     pub cost: Option<Atom>,
     pub any_color: Option<Val>,
     pub exile_on_leave: Flag,
@@ -2129,6 +2132,7 @@ pub struct EvMoved {
 pub struct EvControlChanged {
     pub object: Oid,
     pub controller: Pid,
+    pub from: Pid,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2508,6 +2512,8 @@ pub struct EvAbilityActivated {
     pub loyalty: Flag,
     /// {T} is in its cost.
     pub taps: Flag,
+    /// Where its source was, if not on the battlefield.
+    pub from: Option<Atom>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

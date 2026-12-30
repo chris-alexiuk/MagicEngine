@@ -380,6 +380,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     if mentions(&ability[k::effects], k::activated_times) {
         g.turn_log.ability_activations.add(f!("{}:{}:{}", id, source.zcc, ability[k::text].a()), 1);
     }
+    let from = Some(g.o(id).zone).filter(|z| *z != k::battlefield);
     let mut lki = cost_lki_of(g, player, g.o(id), cost, &costs);
     if let Some(s) = spent.filter(|_| program.effects.iter().any(|e| e.tag == k::note_mana)) {
         lki.get_or_insert_default().mana_types = MANA.into_iter().filter(|m| s[*m] > 0).collect();
@@ -415,7 +416,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
         division,
         ..d()
     }));
-    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), taps: cost.has(k::tap) });
+    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), taps: cost.has(k::tap), from });
     if c.modes.as_ref().is_some_and(|m| !m.is_empty()) {
         player_did(g, k::faced_dilemma, player, ev);
     }

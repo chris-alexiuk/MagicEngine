@@ -1600,12 +1600,12 @@ pub fn apply_control_effects(g: &mut Game, ev: &mut Events) -> R {
             continue;
         }
         let o = g.om(id);
-        o.controller = controller;
+        let from = std::mem::replace(&mut o.controller, controller);
         // CR 302.6.
         o.sick = true;
         // CR 506.4.
         remove_from_combat(g, id);
-        ev.push(EvControlChanged { object: id, controller });
+        ev.push(EvControlChanged { object: id, controller, from });
     }
     for id in nobodys {
         if g.get(id).is_some_and(|o| o.zone == k::battlefield) {

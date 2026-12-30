@@ -161,6 +161,11 @@ export class Binder {
     const f = (spec.filter ?? {}) as Record<string, { n?: unknown } | undefined>;
     const counted = (['power', 'toughness', 'manaValue'] as const).map((k) => f[k]?.n).filter((n) => typeof n === 'object');
     if (counted.some((n) => !targetCountable(n))) this.unsupported = true;
+    // "Whenever a creature you control dies, … another target card from your graveyard": another than that creature's.
+    if (spec.filter?.other && spec.filter.zone === 'graveyard' && this.it?.ref === 'trigger_object') {
+      const { other: _other, ...filter } = spec.filter;
+      spec.filter = { ...filter, otherThan: { ref: 'trigger_object' } };
+    }
     this.targets.push(spec);
     return { ref: 'target', index: this.targets.length - 1 };
   }
@@ -193,6 +198,8 @@ function targetCountable(n: unknown): boolean {
   const json = JSON.stringify(n);
   // Scrap Trawler: "with lesser mana value" than the object the trigger is about — known as targets are chosen.
   if (e.kind === 'stat' && e.of?.ref === 'trigger_object' && json === JSON.stringify({ kind: 'stat', stat: (n as { stat: string }).stat, of: { ref: 'trigger_object' } })) return true;
+  // Puca's Covenant: "the number of counters on that creature" — as it last was.
+  if (json === JSON.stringify({ kind: 'counters', of: { ref: 'trigger_object' } })) return true;
   if (/"ref":"(?!self"|you")/.test(json)) return false;
   // Celestine: "where X is the amount of life you gained this turn" — the game's state, known as targets are chosen.
   // (Elvish Mariner: "up to X target nonland permanents, where X is the number of cards looked at" — the event's number, known as it triggers.)

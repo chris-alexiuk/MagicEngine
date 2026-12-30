@@ -227,9 +227,14 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         k::paired_with => ref_objects(cx, r[k::of].node()).into_iter().filter_map(|o| paired_partner(g, o)).collect(),
         k::created => at_all(g, created(cx).iter().copied()),
         k::picked => res.map_or(vec![], |r| at_all(g, r.picked.iter().copied())),
-        k::library_top => zone_list(g, k::library, cx.controller).first().and_then(|id| g.get(*id)).into_iter().collect(),
+        k::library_top => {
+            let whose = r[k::of].opt().map_or(vec![cx.controller], |x| ref_players(cx, x));
+            whose.into_iter().filter_map(|p| g.get(*zone_list(g, k::library, p).first()?)).collect()
+        }
         k::ring_bearer => g.board().filter(|o| o.ring_bearer == Some(cx.controller)).collect(),
         k::looked_at => res.map_or(vec![], |r| at_all(g, r.looked_at.iter().copied())),
+        // Aurelia's Fury: "Tap each creature dealt damage this way."
+        k::damaged_this_way => res.map_or(vec![], |r| at_all(g, r.damaged_objects.iter().copied())),
         k::was_attached => at_all(g, res.and_then(|r| r.was_attached)),
         k::cast_this_way => res.map_or(vec![], |r| at_all(g, r.cast_spells.iter().copied())),
         // "each creature card exiled this way": those of them that are like this.
@@ -250,6 +255,8 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         }
         k::spell_copies => res.map_or(vec![], |r| at_all(g, r.copies.iter().copied())),
         // CR 701.38.
+        // "Each creature with one or more votes".
+        k::voted if r[k::any].t() => res.map_or(vec![], |r| r.votes.iter().filter(|(_, n)| **n > 0).filter_map(|(id, _)| g.get(Oid::from(id))).collect()),
         k::voted => res.map_or(vec![], |r| at_all(g, r.voted.iter().copied())),
         k::milled_this_way => in_zone_now(moved_this_way(cx, &node! { how: "milled" }), Some(k::graveyard)),
         k::sacrificed_this_way => in_zone_now(moved_this_way(cx, &node! { how: "sacrificed" }), None),
@@ -326,6 +333,7 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
         k::you => live(Some(cx.controller)),
         k::together => uniq(r[k::of].nodes().flat_map(|x| ref_players(cx, x))),
         k::each_player => live(cx.each_player),
+        k::damaged_this_way => cx.resolution.map_or(vec![], |r| r.damaged_players.iter().flat_map(|p| live(Some(*p))).collect()),
         k::players => {
             let not = r[k::except].opt().map_or(vec![], |x| ref_players(cx, x));
             let of = r[k::opponentsOf].opt().map_or(cx.controller, |x| ref_players(cx, x).first().copied().unwrap_or(NOBODY));
@@ -557,6 +565,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "discarded_this_turn",
     "distinct_names",
     "flips_won",
+    "ring_tempted",
     "speed",
     "drawn_this_way",
     "creature_types_among",
@@ -964,7 +973,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             all.max().unwrap_or(0).max(0)
         }
         // CR 701.38.
-        k::votes => res.map_or(0, |r| r.votes.n(e[k::option].a())),
+        // (For a player, or for the object this is about.)
+        k::votes => {
+            let whom = e[k::of].opt().and_then(|r| ref_players(cx, r).first().copied().or_else(|| Some(ref_objects(cx, r).first()?.id.a())));
+            res.map_or(0, |r| r.votes.n(whom.unwrap_or(e[k::option].a())))
+        }
         // CR 706.2.
         k::die_result if e[k::other].t() => res.and_then(|r| r.die_other).or0(),
         k::die_result if e.has(k::each) => {
@@ -1014,11 +1027,17 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             len(uniq(whose.flat_map(|p| in_zone(g, k::graveyard, *p)).flat_map(|o| face_of(g, o).types.iter().copied())).len())
         }
         k::x => cx.x * if e.has(k::doubledAtLeast) && cx.x >= e[k::doubledAtLeast].n() { 2 } else { 1 },
-        k::event => cx.trigger.map_or(0, |t| if e[k::stat].is(k::power) { t.power.or0() } else { t.amount.or0() }),
+        k::event => cx.trigger.map_or(0, |t| match e[k::stat].a() {
+            k::power => t.power.or0(),
+            k::mana_value => t.mv.or0(),
+            _ => t.amount.or0(),
+        }),
         // CR 400.7.
         k::attacks_this_turn => ref_objects(cx, e[k::of].node()).first().map_or(0, |o| len(attacks_by(g, ObjectRef::new(o.id, o.zcc), cx.fresh).len())),
         // (A mana ability doesn't resolve like this: what it cost is its X.)
         k::counters_removed => res.map_or(cx.x, |r| r.counters_removed.or_else(|| r.entry.cost_lki.as_ref()?.counters_removed).or0()),
+        // CR 701.54: "the Ring has tempted you four or more times this game".
+        k::ring_tempted => g.players.get(you).map_or(0, |p| p.ring_tempted.or0()),
         // CR 702.179a.
         k::speed => g.players.get(you).map_or(0, |p| p.speed.or0()),
         k::flips_won => res.map_or(0, |r| if e[k::lost].t() { r.flips_lost.or0() } else { r.flips_won.or0() }),
@@ -1095,7 +1114,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         // CR 903.8: Myth Unbound: "for each time it's been cast from the command zone this game".
         k::commander_casts if e.has(k::of) => ref_refs(cx, e[k::of].node()).first().map_or(0, |r| g.commander_casts.n(r.id)),
-        k::commander_casts => g.commander_casts.iter().filter(|(id, _)| g.get(*id).is_some_and(|o| o.owner == you)).map(|(_, n)| *n).sum(),
+        k::commander_casts => {
+            // Commander's Insight: "each time they've cast a commander".
+            let whose = if e.has(k::who) { first(k::who).unwrap_or(NOBODY) } else { you };
+            g.commander_casts.iter().filter(|(id, _)| g.get(*id).is_some_and(|o| o.owner == whose)).map(|(_, n)| *n).sum()
+        }
         // CR 702.40a: storm.
         k::cast_before => {
             let all = casts(g, false, &[]);
@@ -1161,7 +1184,8 @@ fn counters_on(cx: &Cx, e: &Node) -> i32 {
 }
 fn players_who(cx: &Cx, e: &Node) -> i32 {
     let g = cx.g;
-    let you = cx.controller;
+    // Belbe: "the active player adds {C}{C} for each of your opponents who lost life this turn".
+    let you = e[k::opponentsOf].opt().and_then(|r| ref_players(cx, r).first().copied()).unwrap_or(cx.controller);
     if e[k::lostGame].t() {
         return len(g.order.iter().filter(|p| g.p(**p).lost).count());
     }

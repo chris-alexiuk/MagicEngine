@@ -263,6 +263,15 @@ export function parseCopyExcept(text: string, b: Binder): CopyExcept | null {
       out.keepThisAbility = true;
       continue;
     }
+    // Aurora Shifter: "except it has this ability and "Whenever this creature deals …"".
+    const thisAnd = /^it has this ability and (.+)$/.exec(p);
+    if (thisAnd) {
+      const kws = parseKeywordList(thisAnd[1]!, b, 'printed');
+      if (!kws?.length) return null;
+      (out.keywords ??= []).push(...kws);
+      out.keepThisAbility = true;
+      continue;
+    }
     // Sakashima of a Thousand Faces: "except it has Sakashima's other abilities".
     if (/^it has ~'s other abilities$/.test(p)) {
       out.keepOtherAbilities = true;

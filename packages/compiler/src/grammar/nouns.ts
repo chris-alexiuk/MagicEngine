@@ -490,6 +490,14 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // (of that kind).
   [/ with no counters on (?:it|them)$/, (f) => !f.notCounter && !f.counter && ((f.notCounter = 'any'), true)],
   [/ with no (\S+) counters on (?:it|them)$/, (f, m) => !f.notCounter && !f.counter && ((f.notCounter = m[1]!.replace(/−/g, '-')), true)],
+  // Runadi, Behemoth Caller.
+  [
+    / with (two|three|four|five|six|seven|eight|nine|ten) or more (\S+) counters on (?:it|them)$/,
+    (f, m) => {
+      const n = parseAmount(m[1]!);
+      return !f.counter && typeof n === 'number' && ((f.counter = { counter: m[2]!.replace(/−/g, '-'), min: n }), true);
+    },
+  ],
   [/ with (?:a|an|one or more) (\S+) counters? on (?:it|them)$/, (f, m) => !f.counter && ((f.counter = m[1]!.replace(/−/g, '-')), true)],
   [/ with (?!a |an |no )(\S+) counters on (?:it|them)$/, (f, m) => !f.counter && ((f.counter = m[1]!.replace(/−/g, '-')), true)],
   [/ with (?:a counter|counters) on (?:it|them)$/, (f) => !f.counter && ((f.counter = 'any'), true)],

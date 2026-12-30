@@ -16,6 +16,9 @@ export function parseAmount(word: string): Amount | null {
   const w = word.trim();
   if (w === 'X') return 'X';
   if (/^\d+$/.test(w)) return Number(w);
+  // "twenty-five".
+  const [tens, one] = w.toLowerCase().split('-').map((x) => NUMBER_WORDS[x]);
+  if (/^\w+ty-\w+$/i.test(w) && tens && one && one < 10) return tens + one;
   return NUMBER_WORDS[w.toLowerCase()] ?? null;
 }
 

@@ -331,8 +331,13 @@ fn by_top_rule(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool {
 /// "You may play one of those cards": once one of them is played, the others can't be.
 pub fn one_was_played(g: &mut Game, player: Pid, id: Oid) {
     let Some(o) = g.get(id) else { return };
-    let Some(group) = given(g, player, o).find_map(|p| p.one_of) else { return };
-    g.may_play.retain(|p| p.one_of != Some(group));
+    let Some((group, left)) = given(g, player, o).find_map(|p| Some((p.one_of?, p.left.unwrap_or(1)))) else { return };
+    if left <= 1 {
+        g.may_play.retain(|p| p.one_of != Some(group));
+    }
+    for p in g.may_play.iter_mut().filter(|p| p.one_of == Some(group)) {
+        p.left = Some(left - 1);
+    }
 }
 /// Can it be cast from there only for life ("pay life equal to its mana value rather than pay its mana cost")?
 pub fn life_only(g: &Game, player: Pid, o: &GameObject) -> bool {
