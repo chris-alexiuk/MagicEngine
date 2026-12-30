@@ -316,7 +316,10 @@ impl Room {
         }
         let Some(id) = SEATS.into_iter().find(|s| !self.r.seats.iter().any(|x| x.id == *s)) else { return refuse(409, "This table is full.") };
         let token = new_token();
-        let seat = Seat { id: id.into(), name: text(name, 40, "Your name")?, deck_name: text(&deck.name, 80, "The deck’s name")?, commanders: deck.commanders, companion: deck.companion, cards: deck.cards, skins: deck.skins, key: key_of(&token) };
+        let seat =
+            Seat {
+                id: id.into(), name: text(name, 40, "Your name")?, deck_name: text(&deck.name, 80, "The deck’s name")?, commanders: deck.commanders, companion: deck.companion, cards: deck.cards, skins: deck.skins, key: key_of(&token)
+            };
         self.shared.store.add(&self.r.code, &[Entry::Seat { seat: &seat }])?;
         self.r.seats.push(seat);
         self.r.seats.sort_by(|a, b| a.id.cmp(&b.id));
