@@ -217,6 +217,8 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::grant_graveyard_cast => fx_spells::grant_graveyard_cast(a, e),
         k::grant_play => fx_spells::grant_play(a, e),
         k::grant_rebound => fx_spells::grant_rebound(a, e),
+        k::resolves_elsewhere => fx_spells::resolves_elsewhere(a, e),
+        k::becomes_plotted => fx_spells::becomes_plotted(a, e),
         k::harness => fx_board::harness(a),
         k::hideaway => fx_cards::hideaway(a, e),
         k::if_ => fx_choice::if_(a, e),

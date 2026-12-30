@@ -301,6 +301,8 @@ struct Tokens {
     player: Pid,
     lots: Vec<TokenLot>,
     already: Vec<Atom>,
+    /// Jinnie Fay: which effects offering several kinds have had their say.
+    swapped: Vec<Atom>,
 }
 impl Tokens {
     fn counts(&self) -> Vec<(String, i32)> {
@@ -326,6 +328,8 @@ struct TokenEffect {
     key: Atom,
     label: String,
     node: Node,
+    /// "… that many tokens that are copies of enchanted permanent."
+    copy: Option<(Node, CardFace)>,
 }
 /// CR 111.1, 616.1: the effects on tokens this player would create.
 fn token_effects(g: &Game, player: Pid) -> Vec<TokenEffect> {
@@ -337,7 +341,18 @@ fn token_effects(g: &Game, player: Pid) -> Vec<TokenEffect> {
             }
     });
     let each = in_force(g, k::token_one_of_each).filter(|(s, ..)| s.controller == player);
-    changes.chain(each).map(|(s, e, text, key)| TokenEffect { key, label: says(g, s, text), node: e.clone() }).collect()
+    let made = g.turn_log.made_tokens.contains(&player);
+    let copy = |s: &GameObject, e: &Node| {
+        let of = ref_copiables(&Cx::of(g, s), e[k::extra][k::copyOf].opt()?, false).first().map(|x| x.0)?;
+        let face = g.card(of.card)?.raw[k::faces].l().get(of.face as usize)?.opt()?.clone();
+        Some((face, of))
+    };
+    changes
+        .chain(each)
+        // "The first time you would create one or more tokens each turn".
+        .filter(|(_, e, ..)| !e[k::firstEachTurn].t() || !made)
+        .map(|(s, e, text, key)| TokenEffect { key, label: says(g, s, text), node: e.clone(), copy: copy(s, e) })
+        .collect()
 }
 fn token_rules(effects: &[TokenEffect], h: &Tokens) -> Vec<Replacement<Tokens>> {
     let (mut each, mut added, mut changed, mut swapped) = (vec![], vec![], vec![], vec![]);
@@ -370,9 +385,29 @@ fn token_rules(effects: &[TokenEffect], h: &Tokens) -> Vec<Replacement<Tokens>> 
                 }));
             }
             k::swap => {
-                if e.has(k::extra) {
-                    let one = move |l: &TokenLot| vec![if l.fits(filter.as_ref()) { TokenLot { face: extra[k::token].node().clone(), copy: None, ..*l } } else { l.clone() }];
-                    swapped.push(Replacement::new(x.key, x.label.clone(), move |t: &Tokens| made(&one, t)));
+                let offers: Vec<(Node, Option<CardFace>)> = match &x.copy {
+                    Some((face, of)) => vec![(face.clone(), Some(*of))],
+                    None => extra[k::token].opt().into_iter().chain(extra[k::orToken].opt()).map(|f| (f.clone(), None)).collect(),
+                };
+                if h.swapped.contains(&x.key) {
+                    continue;
+                }
+                let several = offers.len() > 1;
+                if several && e[k::optional].t() {
+                    let effect = x.key;
+                    let none = move |t: &Tokens| Tokens { swapped: [&t.swapped[..], &[effect]].concat(), ..t.clone() };
+                    swapped.push(Replacement::new(f!("{}:no", x.key), "Create the tokens as they are", none));
+                }
+                for (i, (face, copy)) in offers.into_iter().enumerate() {
+                    // CR 614.1a: "you may instead create …".
+                    let name = face[k::name].a().s().trim_end_matches(" Token").to_string();
+                    let may = (e[k::optional].t() && !several).then(|| May { ask: format!("Create {name} tokens instead?"), no: "Create the tokens as they are".into(), by: None });
+                    let (filter, effect) = (filter.clone(), x.key);
+                    let one = move |l: &TokenLot| vec![if l.fits(filter.as_ref()) { TokenLot { face: face.clone(), copy, ..*l } } else { l.clone() }];
+                    let key = if i > 0 { f!("{}:{i}", x.key) } else { x.key };
+                    let label = if e[k::optional].t() { format!("{name} tokens instead") } else { x.label.clone() };
+                    let now = move |t: &Tokens| Tokens { swapped: [&t.swapped[..], &[effect]].concat(), ..made(&one, t) };
+                    swapped.push(Replacement { may, ..Replacement::new(key, label, now) });
                 }
             }
             _ => {
@@ -420,7 +455,7 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
         return Ok(vec![]);
     }
     let effects = token_effects(g, player);
-    let asked = Tokens { player, lots: vec![lot], already: event.as_ref().map_or(vec![], |e| e.to_vec()) };
+    let asked = Tokens { player, lots: vec![lot], already: event.as_ref().map_or(vec![], |e| e.to_vec()), swapped: vec![] };
     let mut settled = asked;
     if !effects.is_empty() {
         let first = settled.clone();
@@ -439,6 +474,9 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
         if let Some(e) = event {
             e.extend(applied);
         }
+    }
+    if in_game(g, k::replace_quantity) {
+        g.turn_log.made_tokens.note(player);
     }
     let mut those = Vec::new();
     for added in [false, true] {

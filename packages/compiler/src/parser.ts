@@ -13,6 +13,7 @@ import { capitalise, subtypeOf, TYPE_NOUNS } from './grammar/words.js';
 import { KEYWORD_DEFINITIONS, RULES_KEYWORDS, type KeywordDefinition } from './keyword-definitions.js';
 import { ACTION_DEFINITIONS } from './action-definitions.js';
 import { KeywordRegistry } from './keywords.js';
+import { PARAGRAPH } from './grammar/instead.js';
 import { CORE_RULES } from './rules/index.js';
 
 /**
@@ -232,6 +233,12 @@ export class ParserRegistry {
         // Nyx Infusion: "… as long as it's an enchantment. Otherwise, it gets -2/-2."; Serra's Boon: "… as long as it's white."
         const typeOtherwise = /^(Equipped creature|Enchanted creature) gets ([+-]\d+\/[+-]\d+) as long as it's (an? [A-Z][\w-]*|an? (?:artifact|enchantment|land)|attacking|white|blue|black|red|green)\. Otherwise, it (gets [+-]\d+\/[+-]\d+|can't attack or block|can't block)\.$/.exec(l);
         if (typeOtherwise) return [`${typeOtherwise[1]} gets ${typeOtherwise[2]} as long as it's ${typeOtherwise[3]}.`, `${typeOtherwise[1]} ${typeOtherwise[4]} as long as it isn't ${typeOtherwise[3]}.`];
+        // Precipitous Drop, Mind Carver: "Equipped creature gets +1/+0. It gets +3/+1 instead as long as an opponent has eight or more cards in their graveyard."
+        const insteadWhile = /^((?:Equipped|Enchanted) creature) gets ([+-]\d+\/[+-]\d+)\. It gets ([+-]\d+\/[+-]\d+) instead as long as (.+)\.$/.exec(l);
+        if (insteadWhile) {
+          const when = insteadWhile[4]!.replace(/^its /, "that creature's ");
+          return [`As long as ${when}, ${insteadWhile[1]!.toLowerCase()} gets ${insteadWhile[3]}.`, `As long as it isn't so that ${when}, ${insteadWhile[1]!.toLowerCase()} gets ${insteadWhile[2]}.`];
+        }
         // Hunter's Blowgun: "Equipped creature has deathtouch during your turn. Otherwise, it has reach."
         const turnOtherwise = /^(Equipped creature|Enchanted creature|~) has (.+?) during your turn\. Otherwise, it has (.+)\.$/.exec(l);
         if (turnOtherwise) return [`During your turn, ${turnOtherwise[1]} has ${turnOtherwise[2]}.`, `During turns other than yours, ${turnOtherwise[1]} has ${turnOtherwise[3]}.`];
@@ -292,6 +299,10 @@ export class ParserRegistry {
           }
           lines.splice(j, i - j + 1, [...lines.slice(j, i), next].join(' '));
           i = j;
+        } else if (plain(lines[i - 1]) && (/^If (?![^,]* would )[^,]+, (?:you may )?instead [^.]+\.(?: .+)?$/.test(next) || /^(?:If (?![^,]* would )[^,]+, )?(?:you may )?(?:put|search)\b[^.]+ instead of [^.]+\.$/i.test(next))) {
+          // Kirtar's Wrath: "Destroy all creatures. … / Threshold — If …, instead destroy all creatures, then …. Creatures destroyed this way …"
+          lines.splice(i - 1, 2, `${lines[i - 1]} ${PARAGRAPH} ${next}`);
+          i--;
         }
       }
     }
@@ -1124,6 +1135,8 @@ export class ParserRegistry {
       .map((l, n) => normaliseSelf(n === 0 ? stripAbilityWord(l) : l, env).replace(/[‘’]/g, "'"))
       // Elenda, Saint of Dusk: "~ gets an additional +5/+5 as long as …" — more of the same, added on.
       .map((l) => l.replace(/\b(gets?) an additional ([+-]\d+\/[+-]\d+)/g, '$1 $2'))
+      // Undermountain Adventurer: "add six {G} instead"
+      .map((l) => l.replace(/\badd (two|three|four|five|six|seven) (\{[WUBRGC]\}) instead\b/, (_m, n: string, x: string) => `add ${x.repeat(['two', 'three', 'four', 'five', 'six', 'seven'].indexOf(n) + 2)} instead`))
       // Death's Approach: "Enchanted creature gets -X/-X, where X is the number of creature cards in its controller's
       // graveyard." — the same as "-1/-1 for each creature card in its controller's graveyard".
       .map((l) => l.replace(/^((?:Enchanted|Equipped) creature) gets ([+-])X\/([+-])(X|0), where X is the number of ((?:[a-z]+ )*)cards in its controller's (graveyard|hand)\.$/, (_m, who: string, ps: string, ts: string, t: string, kind: string, zone: string) => `${who} gets ${ps}1/${ts}${t === 'X' ? '1' : '0'} for each ${kind}card in its controller's ${zone}.`))
@@ -1174,6 +1187,7 @@ export class ParserRegistry {
       // as the trigger resolves, whether or not it returns (2008-10-01 ruling).
       .map((l) => l.replace(/^(When (?:this creature|~) dies, return it to the battlefield under its owner's control at the beginning of the next end step) and you skip your next draw step\.$/, '$1. You skip your next draw step.'))
       .join('\n');
+    original = original.replace(` ${PARAGRAPH} `, ' ');
     const ctx = { ...env, ...(quotes.length ? { quotes } : {}), printed: original };
     const read = (): AbilityNode | null => {
       for (const rule of this.rules) {

@@ -552,8 +552,10 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         }
         // CR 701.9, 702.29d.
         (k::discard, GameEvent::Discarded(x)) => {
-            let ok = |id: Oid| if t[k::filter].t() { g.get(id).is_some_and(|o| c.card_fits(o, &t[k::filter])) } else { true };
-            if (t[k::other].t() && x.object == c.source.id) || (t[k::self_].t() && x.object != c.source.id) || c.not_by(&t[k::who], x.player) || !ok(x.object) {
+            // CR 701.9c: of a card discarded to a library nobody can say what it is.
+            let ok = |id: Oid| !t[k::filter].t() || g.get(id).is_some_and(|o| c.card_fits(o, &t[k::filter]));
+            let fits_one = |y: &EvDiscarded| (!t[k::filter].t() || !y.hidden) && ok(y.object);
+            if (t[k::other].t() && x.object == c.source.id) || (t[k::self_].t() && x.object != c.source.id) || c.not_by(&t[k::who], x.player) || !fits_one(x) {
                 return none();
             }
             if t[k::by].t() && x.by.is_none_or(|p| c.not_by(&t[k::by], p)) {
@@ -561,14 +563,14 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             }
             // "… for the first time each turn": none of those discarded before.
             if t[k::firstEachTurn].t() {
-                let now = c.batch.iter().filter(|y| matches!(&***y, GameEvent::Discarded(y) if y.player == x.player && ok(y.object))).count();
+                let now = c.batch.iter().filter(|y| matches!(&***y, GameEvent::Discarded(y) if y.player == x.player && fits_one(y))).count();
                 let all = discards(g, false, &[]).into_iter().filter(|(r, p)| *p == x.player && ok(r.id)).count();
                 if all > now {
                     return none();
                 }
             }
             if t[k::batch].t() {
-                let fits = |y: &GameEvent| matches!(y, GameEvent::Discarded(y) if (t[k::allPlayers].t() || y.player == x.player) && ok(y.object));
+                let fits = |y: &GameEvent| matches!(y, GameEvent::Discarded(y) if (t[k::allPlayers].t() || y.player == x.player) && fits_one(y));
                 let Some(l) = c.first_of(fits) else { return none() };
                 let created = l.iter().filter_map(|y| if let GameEvent::Discarded(y) = &***y { g.get(y.object).and_then(refer) } else { None }).collect();
                 return one(TriggerInfo { amount: Some(l.len() as i32), created, ..of_player(x.player) });

@@ -231,6 +231,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   [/ that shares a card type with the sacrificed permanent$/, (f) => !f.sharesCardTypeWithSacrificed && ((f.sharesCardTypeWithSacrificed = true), true)],
   [/ that shares? a card type with the exiled card$/, (f) => !f.sharesCardTypeWithExiled && ((f.sharesCardTypeWithExiled = true), true)],
   // Relentless Assault: "Untap all creatures that attacked this turn."
+  // Gideon's Triumph
+  [/ that attacked or blocked this turn$/, (f) => !f.anyOf && ((f.anyOf = [{ attackedThisTurn: true }, { blockedThisTurn: true }]), true)],
   [/ that attacked this turn$/, (f) => !f.attackedThisTurn && ((f.attackedThisTurn = true), true)],
   // Avenging Arrow: "target creature that dealt damage this turn"; Death-Rattle Oni: "creatures that were dealt damage this
   // turn"; Inflame: "each creature dealt damage this turn".
@@ -413,6 +415,13 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   [/ with mana cost ((?:\{[^}]+\})+)(?: or ((?:\{[^}]+\})+))?$/, (f, m) => !f.manaCostIs && ((f.manaCostIs = [m[1]!, ...(m[2] ? [m[2]] : [])]), true)],
   [/ with (power|toughness|mana value) (\d+)$/, (f, m) => compare(f, m[1]!, Number(m[2]), 'eq')],
   // Scrap Trawler: "target artifact card in your graveyard with lesser mana value" — than the artifact that triggered it.
+  // Evil's Thrall: "a Villain with greater mana value than that creature".
+  [/ with (greater|lesser) (mana value|power|toughness) than that (?:creature|permanent|card|spell)$/, (f, m, b) => {
+    const key = m[2] === 'mana value' ? 'manaValue' : (m[2] as 'power' | 'toughness');
+    if (!b.it || b.it.ref === 'self' || f[key]) return false;
+    f[key] = { op: m[1] === 'greater' ? 'gt' : 'lt', n: { kind: 'stat', stat: m[2] === 'mana value' ? 'mana_value' : (m[2] as 'power'), of: b.it } };
+    return true;
+  }],
   [/ with lesser mana value$/, (f, _m, b) => b.it?.ref === 'trigger_object' && !f.manaValue && ((f.manaValue = { op: 'lt', n: { kind: 'stat', stat: 'mana_value', of: { ref: 'trigger_object' } } }), true)],
   // Kodama of the East Tree: "a permanent card with equal or lesser mana value".
   [/ with equal or lesser mana value$/, (f, _m, b) => b.it?.ref === 'trigger_object' && !f.manaValue && ((f.manaValue = { op: 'le', n: { kind: 'stat', stat: 'mana_value', of: { ref: 'trigger_object' } } }), true)],

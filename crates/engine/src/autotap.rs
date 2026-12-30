@@ -121,16 +121,14 @@ fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: 
     let mut left = false;
     // CR 106.12b.
     let (any, basic) = mana_multipliers(g, player);
-    let damped = !statics_of(g, k::lands_make_colorless).is_empty();
     let extra = dear && adds_as_tapped(g, player);
     for o in g.board().filter(|o| o.controller == player && !exclude.contains(&o.id)) {
         if activation_prohibited(g, player, o, true) {
             continue;
         }
         let n = if basic == 1 || !is_basic_land(g, o) { any } else { any * basic } as usize;
-        let many = |mana: Vec<Atom>| {
-            if !damped || mana.len() * n < 2 || !has_type(g, o, k::Land) { times(&mana, n) } else { vec![k::C; if mana.len() >= 2 { n } else { 1 }] }
-        };
+        let makes = land_makes(g, o);
+        let many = |mana: Vec<Atom>| if makes.is_empty() { times(&mana, n) } else { as_made(&makes, &mana, n) };
         let taps = !o.tapped && can_activate_tap_abilities(g, o);
         if !taps && !dear {
             continue;
@@ -548,7 +546,7 @@ pub fn most_to_spend(g: &Game, player: Pid) -> Option<i32> {
     most.map(|(all, _)| all + ps.pool.total() + ps.restricted.iter().map(|r| r.amount.max(0)).sum::<i32>())
 }
 fn most_mana(g: &Game, player: Pid) -> Most {
-    if !statics_of(g, k::lands_make_colorless).is_empty() {
+    if !statics_of(g, k::lands_make).is_empty() {
         return None;
     }
     let (any, basic) = mana_multipliers(g, player);

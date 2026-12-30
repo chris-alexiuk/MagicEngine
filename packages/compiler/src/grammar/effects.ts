@@ -2471,13 +2471,15 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
       // Twinferno: "When you cast your next instant or sorcery spell this turn, copy that spell."
       const nextCast = /^When you (?:next cast (?:a|an)|cast your next) (.+?) this turn, (.+)$/.exec(s);
       if (nextCast) {
-        const spell = parseFilter(nextCast[1]!, b);
+        // Soulfire Grand Master: "an instant or sorcery spell from your hand".
+        const spell = parseFilter(nextCast[1]!.replace(/ from your hand$/, ''), b);
         if (!spell || spell.plural || spell.filter.zone !== 'stack') return null;
         const { zone: _z, ...filter } = spell.filter;
+        if (/ from your hand$/.test(nextCast[1]!)) filter.castFromZone = 'hand';
         const inner = attempt(b, (b) => {
           const it = b.it;
           b.it = { ref: 'trigger_object' };
-          const r = parseSentence(capitalise(nextCast[2]!), b);
+          const r = parseSentence(capitalise(nextCast[2]!), b) ?? parseEffectText(`${capitalise(nextCast[2]!)}.`, b);
           b.it = it;
           return r;
         });
@@ -5008,6 +5010,12 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
       if (back) b.it = before;
       const to = bite[3] === 'itself' ? [from.ref] : parseRecipients(bite[3]!, b);
       if (!to) return null;
+      // Pain for All: "enchanted creature deals damage … to any other target" — other than that creature, not than this Aura.
+      const picked = from.ref.ref === 'attached' && to[0]!.ref === 'target' ? b.targets[(to[0] as { index: number }).index] : undefined;
+      if (picked?.filter?.other) {
+        delete picked.filter.other;
+        picked.filter.otherThan = from.ref;
+      }
       return to.map((t) => ({ type: 'deal_damage', amount: { kind: 'stat', stat: 'power', of: from.ref, ...(bite[2] ? { times: 2 } : {}) }, to: t, from: from.ref }));
     });
     if (r) return r;

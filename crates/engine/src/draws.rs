@@ -16,7 +16,9 @@ struct Instead {
 
 /// Whether a draw could be anything but a draw now.
 pub fn draws_are_open(g: &Game) -> bool {
-    g.next_draw.iter().any(|x| x.turn == g.turn) || statics_of(g, k::draw_replacement).iter().any(|(_, a)| a[k::effect].node().has(k::effects))
+    g.next_draw.iter().any(|x| x.turn == g.turn)
+        || statics_of(g, k::draw_replacement).iter().any(|(_, a)| a[k::effect].node().has(k::effects))
+        || statics_of(g, k::replace_quantity).iter().any(|(_, a)| a[k::effect][k::event].is(k::draw))
 }
 fn insteads(g: &Game, player: Pid, first: bool, applied: &[Atom]) -> Vec<Instead> {
     let mut out = Vec::new();
@@ -144,7 +146,8 @@ pub fn owed_draws(g: &mut Game, ev: &mut Events) -> R<bool> {
     while g.resolving.is_none() && !g.owed_draws.is_empty() {
         let player = g.owed_draws.remove(0);
         let entry = StackEntry { kind: k::owed_draws, controller: player, ..d() };
-        g.resolving = Some(Box::new(Resolution { entry: Arc::new(entry), effects: vec![node! { type_: k::draw_one, asPlayer: player }], ..d() }));
+        g.resolving =
+            Some(Box::new(Resolution { entry: Arc::new(entry), effects: vec![node! { type_: k::draw, amount: 1, who: node! { ref_: k::you }, asPlayer: player }], ..d() }));
         continue_resolution(g, ev, None)?;
         if g.pending.is_some() || g.over {
             return Ok(true);

@@ -80,6 +80,8 @@ export class Binder {
   offLibrary = false;
   /** The sentence before offered to cast something: "If you don't, …" is about that. */
   offered = false;
+  /** This text has revealed cards ("the number of cards revealed this way"). */
+  revealing = false;
   /** Sentences of this text have been read already: what comes now isn't all of it ("repeat this process"). */
   begun = false;
 
@@ -112,6 +114,7 @@ export class Binder {
     b.card = this.card;
     b.offered = this.offered;
     b.begun = this.begun;
+    b.revealing = this.revealing;
     b.offLibrary = this.offLibrary;
     return b;
   }
@@ -131,6 +134,7 @@ export class Binder {
     this.dealtDamage = other.dealtDamage;
     this.votes = other.votes;
     this.begun = other.begun;
+    this.revealing = other.revealing;
     this.unsupported = other.unsupported;
     this.xAllowed = other.xAllowed;
     this.whereX = other.whereX;

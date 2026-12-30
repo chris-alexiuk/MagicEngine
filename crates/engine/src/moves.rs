@@ -32,6 +32,8 @@ pub struct Move {
     pub position: Position,
     /// CR 701.9a: it is discarded.
     pub discard: bool,
+    /// Whose spell or ability does that.
+    pub by: Option<Pid>,
     pub also: Vec<Also>,
 }
 impl Happens for Move {
@@ -96,6 +98,27 @@ fn exile_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Atom)
     }
     Replacement::new(key, label, move |m: &Move| m.elsewhere(k::exile, Position::None, &also))
 }
+/// "…, put it onto the battlefield instead of putting it into your graveyard"; "…, but you may put it on top of your library instead".
+fn discard_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Atom, h: &Move) -> Replacement<Move> {
+    let to = e[k::to].a();
+    let position = Position::of(&e[k::position]);
+    let mut also = Vec::new();
+    for (counter, n) in &e[k::counters].node().fields {
+        let (counter, n) = (*counter, n.n());
+        also.push(Also::new(f!("counter:{counter}:{n}"), When::Now, move |g, id, _| {
+            g.om(id).counters.set(counter, n);
+            Ok(())
+        }));
+    }
+    let o = g.o(h.object);
+    let may = e[k::optional].t().then(|| May {
+        ask: format!("You are discarding {}. Put it on top of your library instead of into your graveyard?", name_of(g, o)),
+        no: "Put it into your graveyard".into(),
+        by: Some(o.owner),
+    });
+    // (Each card is a question of its own.)
+    Replacement { may, ..Replacement::new(f!("{key}:{}", o.id), says(g, source, text), move |m: &Move| m.elsewhere(to, position, &also)) }
+}
 pub const MADNESS: Atom = k::madness;
 fn exile(out: &mut Vec<Replacement<Move>>, key: Atom, label: &str) {
     out.push(Replacement::new(key, label, Move::exiled));
@@ -112,6 +135,15 @@ fn move_rules(g: &Game, h: &Move) -> Vec<Replacement<Move>> {
             m.elsewhere(k::exile, Position::None, std::slice::from_ref(&mark))
         }));
     }
+    // CR 701.9c: a card discarded that goes somewhere else than to the graveyard is still discarded.
+    if let Some(by) = h.by.filter(|_| h.discard && h.to == k::graveyard) {
+        let own = printed_statics(face_of(g, o), k::discard_instead).iter().enumerate();
+        let own = own.filter(|(_, a)| a[k::effect][k::filter][k::isSource].t()).map(|(i, a)| (o, a[k::effect].node(), a[k::text].a(), me(&format!("discard_instead{i}"))));
+        let others = in_force(g, k::discard_instead).filter(|(s, e, ..)| s.controller == o.owner && !e[k::filter][k::isSource].t());
+        for (s, e, text, key) in own.chain(others).filter(|(_, e, ..)| !e[k::by].is(k::opponent) || by != o.owner) {
+            out.push(discard_instead(g, e, s, key, text, h));
+        }
+    }
     if h.to == k::battlefield && h.from != k::battlefield && h.from != k::stack && !o.token {
         for (s, e, text, key) in in_force(g, k::enter_exile_uncast) {
             if e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)).anywhere(), None)) {
@@ -127,6 +159,12 @@ fn move_rules(g: &Game, h: &Move) -> Vec<Replacement<Move>> {
     // CR 702.84a.
     if h.from == k::battlefield && h.to != k::exile && h.to != k::battlefield && o.exile_when_leaves {
         exile(&mut out, me("leaves_the_battlefield"), "The effect that put it there: exile it instead");
+    }
+    // "It gains 'If this permanent would leave the battlefield, exile it instead of putting it anywhere else.'"
+    if h.from == k::battlefield && h.to != k::exile && h.to != k::battlefield && o.zone == k::battlefield && chars(g, o).has_keyword(k::ability) {
+        if let Some(a) = abilities_of(g, o).iter().find(|a| a.tag == k::static_ && a[k::effect].node().tag == k::exile_instead && a[k::effect][k::leaves].t()) {
+            exile(&mut out, me("gained_leaves"), &says(g, o, a[k::text].a()));
+        }
     }
     if h.dies() {
         // CR 122.1h.
@@ -157,9 +195,10 @@ fn move_rules(g: &Game, h: &Move) -> Vec<Replacement<Move>> {
             let not_theirs = match e[k::owner].a() {
                 k::you => o.owner != s.controller,
                 k::opponents => o.owner == s.controller,
+                k::enchanted_player => s.attached_to_player != Some(o.owner),
                 _ => false,
             };
-            if (e[k::dies].t() && h.from != k::battlefield) || not_theirs {
+            if e[k::leaves].t() || (e[k::dies].t() && h.from != k::battlefield) || not_theirs {
                 continue;
             }
             if e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)).anywhere(), None)) {
@@ -258,6 +297,8 @@ pub struct MoveOptions {
     /// CR 303.4f: the effect says what it is attached to.
     pub attached: bool,
     pub discard: bool,
+    /// Whose spell or ability has it discarded (none: a cost, or the hand size).
+    pub by: Option<Pid>,
 }
 struct SettledMove {
     from: Atom,
@@ -340,7 +381,7 @@ fn settle_move(g: &Game, id: Oid, to: Atom, mut opts: MoveOptions) -> R<Option<S
         return Ok(None);
     }
     // CR 614.1a.
-    let asked = Move { object: id, from, to, position: opts.position, discard: opts.discard, also: vec![] };
+    let asked = Move { object: id, from, to, position: opts.position, discard: opts.discard, by: opts.by, also: vec![] };
     // CR 616.1.
     let chooser = if from == k::battlefield || from == k::stack { o.controller } else { o.owner };
     let about = || move_question(g, &asked);
@@ -770,10 +811,10 @@ pub fn discard_card(g: &mut Game, id: Oid, ev: &mut Events) -> R {
 }
 /// `by`: whose spell or ability causes it.
 pub fn discard_card_by(g: &mut Game, id: Oid, by: Option<Pid>, ev: &mut Events) -> R {
-    let made = move_object(g, id, k::graveyard, ev, MoveOptions { discard: true, ..d() })?;
+    let made = move_object(g, id, k::graveyard, ev, MoveOptions { discard: true, by, ..d() })?;
     let mad = made.is_some_and(|m| m.also.iter().any(|a| a.key == MADNESS));
     let o = g.o(id);
-    ev.push(EvDiscarded { object: id, player: o.owner, madness: mad && o.zone == k::exile, by });
+    ev.push(EvDiscarded { object: id, player: o.owner, madness: mad && o.zone == k::exile, hidden: o.zone == k::library, by });
     Ok(())
 }
 /// A permanent did something the rules have a word for.

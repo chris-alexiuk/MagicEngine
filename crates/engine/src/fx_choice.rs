@@ -534,12 +534,27 @@ pub fn flip_coin(a: &mut Act, e: &Node) -> R<Done> {
     let player = if e.has(k::who) { a.players(&e[k::who]).first().copied() } else { Some(a.controller) };
     let Some(player) = player else { return Ok(Done::Yes) };
     let times = if e.has(k::times) { a.amount(&e[k::times]) } else { 1 };
-    let mut flipped = 0;
+    let mut flipped = a.memo.get(k::flipped).map_or(0, Val::n);
+    // Krark's Thumb (CR 705.3): twice as many coins, and all but one of them ignored.
+    let coins = 1 << player_rule(a.g, player, k::extra_coin).clamp(0, 5);
     for _ in 0..200 {
         if flipped >= times {
             break;
         }
-        let won = a.g.random() < 0.5;
+        let labels = [a!("Win the flip"), a!("Lose the flip")];
+        let won = if a.memo.has(k::coins) {
+            let Some(said) = a.said().filter(|t| labels.contains(t)) else { bail!("Choose which coin counts.") };
+            a.memo.remove(k::coins);
+            said == labels[0]
+        } else {
+            let wins = (0..coins).filter(|_| a.g.random() < 0.5).count() as i32;
+            if wins > 0 && wins < coins {
+                a.memo.set(k::coins, coins.into());
+                a.memo.set(k::flipped, flipped.into());
+                return a.ask_option(player, labels.to_vec(), f!("{coins} coins were flipped, and they don't agree: which one counts?"));
+            }
+            wins > 0
+        };
         if let Some(r) = a.res() {
             r.flip_won = Some(won);
             let n = if won { &mut r.flips_won } else { &mut r.flips_lost };

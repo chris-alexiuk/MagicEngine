@@ -442,6 +442,24 @@ fn to_graveyard_after_resolving(g: &mut Game, id: Oid, ev: &mut Events) -> R {
         }
     }
     let haunts = face.keywords.iter().any(|x| x.tag == k::haunt);
+    // CR 608.2n, 614.1a: "… instead of putting it into your graveyard as it resolves".
+    if let Some(r) = o.resolves_to.clone().filter(|r| r.zcc == o.zcc && !to_hand) {
+        let to = r.how[k::to].a();
+        let counters = r.how[k::counters].node().fields.iter().map(|(c, n)| (*c, n.n())).collect();
+        move_object(g, id, to, ev, MoveOptions { counters, ..d() })?;
+        let object = ObjectRef::new(id, g.o(id).zcc);
+        if g.o(id).zone != to {
+            return Ok(());
+        }
+        g.om(id).suspended |= r.how[k::gainSuspend].t();
+        if let Some(from) = r.source.filter(|_| to == k::exile) {
+            let zcc = g.get(from).map_or(0, |s| battlefield_zcc(g, s));
+            g.om(id).exiled_by = Some(ObjectRef::new(from, zcc));
+        }
+        let then = r.how[k::then].to_nodes();
+        let trigger = TriggerInfo { object: Some(object), ..d() };
+        return run_through(g, &then, Doing { trigger: Some(trigger), ..Doing::new(r.controller, r.source) }, ev);
+    }
     // CR 608.2n.
     move_object(g, id, if to_hand { k::hand } else { k::graveyard }, ev, d())?;
     // CR 702.55a: "when this spell is put into a graveyard during its resolution".
@@ -1331,7 +1349,7 @@ pub fn cant_win(g: &Game, p: Pid) -> bool {
 }
 /// CR 104.3a, 800.4a.
 pub fn player_loses(g: &mut Game, player: Pid, reason: Atom, ev: &mut Events) -> R {
-    if g.p(player).lost {
+    if g.p(player).lost || (reason != k::conceded && acts::saved(g, player, ev)?) {
         return Ok(());
     }
     g.pm(player).lost = true;

@@ -93,11 +93,13 @@ function otherPlayer(t: string, b: Binder, parse: Parse): ConditionNode | null {
 // --- a thing --------------------------------------------------------------------------------------------------------------
 
 const THINGS =
-  "~|it|he|she|they|this (?!turn|combat|ability|way)[a-z]+|that (?!player|opponent|turn|mana|much|many|damage)[a-z]+|(?:equipped|enchanted) (?:creature|permanent|land|artifact|Equipment|Vehicle)|target creature";
+  "~|it|he|she|they|the creature|this (?!turn|combat|ability|way)[a-z]+|that (?!player|opponent|turn|mana|much|many|damage)[a-z]+|(?:equipped|enchanted) (?:creature|permanent|land|artifact|Equipment|Vehicle)|target creature";
 /** Which one it is, and whether it is spoken of as it was. */
 function thing(words: string, b: Binder): Ref | null {
   if (/^(?:~|this [a-z]+)$/.test(words)) return SELF;
   if (/^(?:equipped|enchanted) /.test(words)) return { ref: 'attached' };
+  // Anax: "If the creature had power 4 or greater": the one that died.
+  if (words === 'the creature') return b.it?.ref === 'trigger_object' ? b.it : null;
   if (/^(?:it|he|she|they)$/.test(words)) {
     // (Where the text has aimed at something or found a card, "it" may be that: left to the readers who know.)
     if (b.it?.ref === 'self' && (b.targets.length || b.cards)) return null;
@@ -141,8 +143,10 @@ const OF_A_THING: Reader[] = [
       let filter: object | null = word ?? null;
       if (!filter) {
         // "it was a creature", "that card is a Dragon card", "it's a land".
-        const noun = /^(?:an? |the )?(.+?)(?: card| spell)?$/.exec(m[2]!)![1]!;
-        if (!/^an? /.test(m[2]!) && !/^non/.test(m[2]!)) return null;
+        // Wakandan Royal Guard: "that creature is another Hero".
+        const another = /^another /.test(m[2]!);
+        const noun = /^(?:an? |the |another )?(.+?)(?: card| spell)?$/.exec(m[2]!)![1]!;
+        if (!another && !/^an? /.test(m[2]!) && !/^non/.test(m[2]!)) return null;
         const pf = parseFilter(noun, b.clone()) ?? parseFilter(`${noun} permanent`, b.clone());
         if (!pf || pf.plural || (pf.filter.zone && pf.filter.zone !== 'battlefield')) return null;
         // Galvanoth: "cast it if it's an instant or sorcery spell" is about a card just looked at, never this permanent.
@@ -150,6 +154,7 @@ const OF_A_THING: Reader[] = [
         // (A card is only that if it could be a permanent: CR 110.4a.)
         filter = Object.keys(pf.filter).length ? pf.filter : noun === 'permanent' ? { types: PERMANENT } : null;
         if (!filter) return null;
+        if (another) filter = { ...filter, other: true };
       }
       const cond = is(b.it!, filter, back(b.it!, was));
       return m[1] ? not(cond) : cond;
@@ -189,6 +194,15 @@ const OF_A_THING: Reader[] = [
   ],
   [/^(?:entered|were cast|entered or were cast) from (your|a) graveyard$/, (m, b) => node('came_from', { of: b.it!, zone: 'graveyard', ...(m[1] === 'your' ? { own: true } : {}) })],
   [/^was cast from (your graveyard|a graveyard|exile|your hand)$/, (m, b) => node('cast_by_you', { of: b.it!, anyone: true, from: /graveyard/.test(m[1]!) ? 'graveyard' : /hand/.test(m[1]!) ? 'hand' : 'exile' })],
+  // Bane's Contingency: "that spell targets a commander you control".
+  [/^targets (an? .+)$/, (m, b) => {
+    const filter = b.it!.ref === 'self' ? null : filterOf(m[1]!.replace(/^an? /, ''), b);
+    return filter && is(b.it!, { zone: 'stack', targeting: { filter } });
+  }],
+  // Fblthp: "entered from your library or was cast from your library".
+  [/^entered from your (library|hand) or was cast from your \1$/, (m, b) => node('came_from', { of: b.it!, zone: m[1], own: true })],
+  // See the Truth: "was cast from anywhere other than your hand".
+  [/^was cast from anywhere other than your hand$/, (_m, b) => and(node('cast_by_you', { of: b.it!, anyone: true }), not(node('cast_by_you', { of: b.it!, anyone: true, fromHand: true }))!)],
   [/^was kicked (twice|\w+ times)$/, (m, b) => (b.it!.ref === 'self' ? amount({ kind: 'kicks' } as AmountExpr, 'ge', m[1] === 'twice' ? 2 : (num(m[1]!.split(' ')[0]!) ?? 99)) : null)],
   // Counters: "has loyalty counters on it", "has no egg counters on it", "has two or more velocity counters on it".
   [
@@ -367,6 +381,12 @@ const ASKED: Reader[] = [
       return is(SELF, { zone: 'exile', ...(m[1] ? { counter: m[1] } : {}) });
     },
   ],
+  // (Written by the parser, for what holds the rest of the time.)
+  [/^it isn't so that (.+)$/, (m, b, parse) => not(parse(m[1]!, b))],
+  // Goblin Charbelcher: the one land that ended it.
+  [/^the revealed land card was an? ([A-Z]\w+)$/, (m) => node('revealed', { filter: { subtypes: [m[1]] } })],
+  // Steer Clear, Faerie Fencing: known as it was cast (CR 601.2i).
+  [/^you controlled an? ([A-Z]\w+) as you cast (?:~|this spell)$/, (m) => node('controlled_at_cast', { subtypes: [m[1]] })],
   [/^it's an opponent's turn$/, () => node('your_turn', { value: false })],
   // "you control more creatures than each other player": nobody else has as many.
   [

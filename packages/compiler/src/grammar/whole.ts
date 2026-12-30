@@ -19,6 +19,8 @@ import { COUNTERS } from './counters.js';
 import { BECOMES } from './becomes.js';
 import { ODD } from './odd.js';
 import { REPEATS } from './repeats.js';
+import { INSTEAD } from './instead.js';
+import { REVEALS } from './reveals.js';
 import { parseAmount } from './words.js';
 
 /**
@@ -725,6 +727,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
       b.card = MOVED;
     } else if (e.type === 'exile_until') {
       b.cards = e.reveal ? { ref: 'looked_at' } : MOVED;
+      b.revealing = Boolean(e.reveal);
       b.card = CREATED;
     } else if (e.type === 'mill') b.cards = b.card = { ref: 'milled_this_way' };
     else if (e.type === 'look_at_top') b.cards = b.card = { ref: 'looked_at' };
@@ -740,7 +743,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
 }
 
 /** The readers by subject, in the order they are tried. */
-const tables = (): Reader[][] => [readSets, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES];
+const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD];
 const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {

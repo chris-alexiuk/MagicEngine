@@ -324,6 +324,7 @@ pub fn events_for(after: &Game, events: &[Arc<GameEvent>], viewer: Option<Pid>) 
     let nothing = Oid::new("");
     let cards = |l: &[Oid]| l.iter().map(|id| after.get(*id).map_or(a!(""), |o| o.card)).collect();
     let one = |e: &Arc<GameEvent>| match &**e {
+        GameEvent::Discarded(x) if x.hidden && !eyes.has(x.player) => Arc::new(EvDiscarded { object: nothing, ..x.clone() }.into()),
         GameEvent::Drew(x) if !eyes.has(x.player) && !x.revealed => Arc::new(EvDrew { object: nothing, ..x.clone() }.into()),
         GameEvent::Moved(x) => {
             if !x.hidden && seen(after, x) {

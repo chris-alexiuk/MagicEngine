@@ -54,6 +54,8 @@ pub fn counter(a: &mut Act, e: &Node) -> R<Done> {
             k::hand => a.move_to(id, k::hand)?,
             k::library_top => a.move_at(id, Position::Top)?,
             k::library_bottom => a.move_at(id, Position::Bottom)?,
+            // Desertion: "put that card onto the battlefield under your control instead". (A copy of a spell is no card.)
+            k::battlefield if !a.g.o(id).spell_copy => a.onto_board(id, MoveOptions { controller: Some(you), ..d() })?,
             _ => a.move_to(id, if e[k::exile].t() { k::exile } else { k::graveyard })?,
         }
         if a.zone_of(id) == k::exile {
@@ -777,6 +779,28 @@ pub fn grant_rebound(a: &mut Act, e: &Node) -> R<Done> {
         if a.zone_of(id) == k::stack {
             let o = a.g.om(id);
             o.rebound_granted = Some(o.zcc);
+        }
+    }
+    Ok(Done::Yes)
+}
+/// CR 608.2n, 614.1a: "exile that card instead of putting it into your graveyard as it resolves".
+pub fn resolves_elsewhere(a: &mut Act, e: &Node) -> R<Done> {
+    let (controller, source) = (a.controller, a.source);
+    for id in a.objects(&e[k::what]) {
+        if a.zone_of(id) == k::stack && !a.g.o(id).spell_copy {
+            let zcc = a.g.o(id).zcc;
+            a.g.om(id).resolves_to = Some(Arc::new(ResolvesTo { zcc, controller, source, how: e.clone() }));
+        }
+    }
+    Ok(Done::Yes)
+}
+/// "It becomes plotted" (CR 702.170d).
+pub fn becomes_plotted(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.objects(&e[k::what]) {
+        if a.zone_of(id) == k::exile {
+            let turn = a.g.turn;
+            a.g.om(id).plotted = Some(turn);
+            did(a.g, k::plotted, id, None, a.ev);
         }
     }
     Ok(Done::Yes)

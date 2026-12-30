@@ -272,10 +272,21 @@ pub struct Melded {
     pub partner: Oid,
 }
 
+/// Where a spell goes as it resolves, and what follows if it does.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ResolvesTo {
+    pub zcc: i32,
+    pub controller: Pid,
+    pub source: Option<Oid>,
+    /// The effect that says so.
+    pub how: Node,
+}
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GameObject {
     /// Ojer Pakpatiq: "it gains rebound" — this incarnation of the spell (CR 702.88a).
     pub rebound_granted: Option<i32>,
+    /// Feather: "exile that card instead of putting it into your graveyard as it resolves": this incarnation of the spell (CR 608.2n).
+    pub resolves_to: Option<Arc<ResolvesTo>>,
     pub id: Oid,
     /// Key into GameState.cards.
     pub card: Atom,
@@ -2123,6 +2134,8 @@ pub struct EvDiscarded {
     pub object: Oid,
     pub player: Pid,
     pub madness: Flag,
+    /// CR 701.9c: into a library instead, so nobody else knows what it was.
+    pub hidden: Flag,
     /// Whose spell or ability caused it, if one did.
     pub by: Option<Pid>,
 }
@@ -2557,6 +2570,8 @@ pub struct TurnLog {
     pub surveilled: OptVec<Pid>,
     /// Forge Anew: the players who activated an equip ability this turn.
     pub equipped: OptVec<Pid>,
+    /// Moonlit Meditation: the players who have created a token this turn.
+    pub made_tokens: OptVec<Pid>,
     /// Active players who have drawn in this turn's draw step ("except the first one you draw in each of your draw steps").
     pub draw_step_drew: OptVec<Pid>,
     /// Cards the active player has actually drawn in this turn's draw step (Orcish Bowmasters).

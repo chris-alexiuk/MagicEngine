@@ -11,6 +11,7 @@ become_prepared
 become_renowned
 become_saddled
 become_unprepared
+becomes_plotted
 blight
 bolster
 cant_block_attacker
@@ -155,6 +156,7 @@ reorder_top
 repeat
 repeat_may
 repeat_process
+resolves_elsewhere
 retarget
 return_chosen
 return_from_each_graveyard

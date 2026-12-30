@@ -99,7 +99,7 @@ fn applies(g: &Game, e: &Node, source: &GameObject, s: &Subject) -> bool {
         w => !w.some() || w == k::each || p.is_some_and(|p| p != you),
     };
     match e[k::event].a() {
-        k::gain_life | k::lose_life | k::mill | k::copies | k::proliferate => who(s.player),
+        k::gain_life | k::lose_life | k::mill | k::copies | k::proliferate | k::scry | k::draw => who(s.player),
         k::counters => {
             if !who(s.player) || e[k::counter].word().is_some_and(|c| c.some() && s.counter != Some(c)) || (e[k::effectOnly].t() && s.cost) {
                 return false;

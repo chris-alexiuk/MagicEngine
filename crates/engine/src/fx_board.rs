@@ -1320,7 +1320,25 @@ pub fn monstrosity(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 /// CR 701.44a.
+/// Something may be done instead for each of these: one at a time then, each of them an effect of its own.
+fn one_by_one(a: &mut Act, e: &Node, action: Atom, l: &[ObjectRef], n: i32) -> R<Option<Done>> {
+    let whose = |a: &Act, r: &ObjectRef| a.g.at(*r).map(|o| (o.id, o.controller));
+    let other = |a: &Act, r: &ObjectRef| whose(a, r).is_some_and(|(id, p)| acts::could_be_instead(a.g, action, p, Some(id), n));
+    match l {
+        [] => Ok(None),
+        [one] => match whose(a, one) {
+            Some((id, p)) => acts::acts_instead(a, action, p, Some(id), n),
+            None => Ok(None),
+        },
+        _ if l.iter().any(|r| other(a, r)) => {
+            let each = |r: &ObjectRef| e.with(k::what, node! { ref_: k::among, of: e[k::what].clone(), filter: node! { among: vec![Val::from(r.id)] } });
+            Ok(Some(Done::Expand(l.iter().map(each).collect())))
+        }
+        _ => Ok(None),
+    }
+}
 pub fn explore(a: &mut Act, e: &Node) -> R<Done> {
+    let fresh = !a.memo.has(k::queue);
     let mut queue: Vec<ObjectRef> = match a.memo.get(k::queue) {
         Some(v) => Js::read(v),
         None => {
@@ -1338,6 +1356,10 @@ pub fn explore(a: &mut Act, e: &Node) -> R<Done> {
             l
         }
     };
+    // "If a creature you control would explore, instead …"
+    if let Some(done) = if fresh { one_by_one(a, e, k::explore, &queue, 1)? } else { None } {
+        return Ok(done);
+    }
     if let Some(card) = a.memo.get(k::card).map(Oid::read) {
         if let Some(yes) = a.yes() {
             if yes && a.zone_of(card) == k::library {
@@ -1617,6 +1639,11 @@ pub fn connive(a: &mut Act, e: &Node) -> R<Done> {
         n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
         if n == 0 {
             return Ok(Done::Yes);
+        }
+        let l = a.objects(&e[k::what]);
+        let l = a.refs(&l);
+        if let Some(done) = one_by_one(a, e, k::connive, &l, n)? {
+            return Ok(done);
         }
         let order = apnap(a.g);
         // CR 701.50b.

@@ -578,6 +578,7 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
             k::pay_energy if ps.counters.n(k::energy) < n => bail!("You don’t have {n} energy."),
             // CR 118.3.
             k::put_counters_self if o.zone != k::battlefield => bail!("{} isn’t on the battlefield.", name()),
+            k::put_counters_self if counter_blocked(g, o, c[k::counter].a()) => bail!("{} can’t have {} counters put on it.", name(), c[k::counter].a()),
             // CR 701.17b.
             k::mill if library() < n => bail!("Your library doesn’t have enough cards to mill."),
             k::exile_top if library() < n => bail!("Your library doesn’t have enough cards to exile."),
@@ -799,9 +800,13 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
                     move_object(g, x, to, ev, d())?;
                 }
             }
+            // CR 122.6, 118.11: what changes how many are put changes them for a cost too, and the cost is paid all the same.
             k::put_counters_self => {
-                g.om(id).counters.add(kind, n);
-                ev.push(EvCounters { object: id, counter: kind, delta: n, by: Some(player) });
+                let n = replace_quantity(g, k::counters, n, &Subject { cost: true, ..Subject::counters(player, id, kind) });
+                if n > 0 {
+                    g.om(id).counters.add(kind, n);
+                    ev.push(EvCounters { object: id, counter: kind, delta: n, by: Some(player) });
+                }
             }
             // CR 701.13a.
             k::exile_self | k::exile_self_hand | k::exile_self_battlefield => {
@@ -1020,7 +1025,7 @@ pub fn mana_made(g: &Game, player: Pid, id: Oid, index: usize) -> (i32, bool) {
 /// What tapping a permanent for mana sets off, noted before it is tapped (it may be sacrificed as a cost).
 struct Tapping {
     times: i32,
-    land: bool,
+    makes: Vec<LandMakes>,
     triggers: Vec<(Oid, Node)>,
     turn: Vec<ManaTrigger>,
 }
@@ -1041,7 +1046,7 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
         let o = g.o(id);
         Tapping {
             times: mana_multiplier(g, player, o),
-            land: has_type(g, o, k::Land),
+            makes: land_makes(g, o),
             triggers: mana_triggers_of(g, o).into_iter().map(|(s, a)| (s.id, a.clone())).collect(),
             turn: turn_triggers_of(g, o),
         }
@@ -1068,8 +1073,7 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
     if let Some(key) = counted {
         g.turn_log.ability_activations.add(key, 1);
     }
-    let damped = tap.as_ref().is_some_and(|t| t.land) && !statics_of(g, k::lands_make_colorless).is_empty();
-    let had = damped.then(|| (g.p(player).pool, g.p(player).restricted.clone()));
+    let had = tap.as_ref().is_some_and(|t| !t.makes.is_empty()).then(|| (g.p(player).pool, g.p(player).restricted.clone()));
     let shows = cost[k::other].nodes().any(|c| c.tag == k::reveal_from_hand && c[k::amount].is(k::any));
     let x = costs.counters.unwrap_or(if shows { costs.reveal.len() as i32 } else { 0 });
     // CR 106.12b.
@@ -1096,20 +1100,28 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
     let made =
         |ev: &Events| ev.list[before..].iter().filter_map(|e| if let GameEvent::ManaAdded(m) = &**e { Some(&m.mana) } else { None }).flatten().copied().collect::<Vec<Atom>>();
     if let Some((pool, restricted)) = had {
-        let all = made(ev).len() as i32;
-        if all >= 2 {
-            // CR 616.1.
-            let n = if times > 1 && all / times >= 2 { times } else { 1 };
+        let all = made(ev);
+        let makes = tap.as_ref().map_or(&[][..], |t| &t.makes);
+        // CR 616.1.
+        let now = as_made(makes, &all[..all.len() / times.max(1) as usize], times.max(1) as usize);
+        if now != all {
             let ps = g.pm(player);
+            // "Spend this mana only …" goes with it whatever type it is.
+            let bound: Vec<RestrictedMana> = ps.restricted[restricted.len()..].to_vec();
             ps.pool = pool;
-            ps.pool[k::C] += n;
             ps.restricted = restricted;
+            for (i, c) in now.iter().enumerate() {
+                match bound.get(i) {
+                    Some(r) => ps.restricted.push(RestrictedMana { color: *c, ..r.clone() }),
+                    None => ps.pool[*c] += 1,
+                }
+            }
             let mut i = 0;
             ev.list.retain(|e| {
                 i += 1;
                 i <= before || !matches!(&**e, GameEvent::ManaAdded(_))
             });
-            ev.push(EvManaAdded { player, source: Some(id), mana: vec![k::C; n as usize], ..d() });
+            ev.push(EvManaAdded { player, source: Some(id), mana: now, ..d() });
         }
     }
     // CR 106.12a.

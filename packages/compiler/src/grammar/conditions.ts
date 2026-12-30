@@ -581,7 +581,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   if (statIs) {
     const of = statIs[1] === "~'s" || statIs[1] === 'her' || statIs[1] === 'his' ? ({ ref: 'self' } as Ref) : /^(?:enchanted|equipped) creature's$/.test(statIs[1]!) ? ({ ref: 'attached' } as Ref) : b.it;
     const n = parseAmount(statIs[3]!);
-    if (of && typeof n === 'number') {
+    if (of && (typeof n === 'number' || (n === 'X' && b.xAllowed))) {
       const key = statIs[2] === 'mana value' ? 'manaValue' : (statIs[2] as 'power' | 'toughness');
       return { type: 'is', of, filter: { [key]: { op: !statIs[4] ? 'eq' : /greater|more/.test(statIs[4]) ? 'ge' : 'le', n } } };
     }

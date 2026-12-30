@@ -34,11 +34,28 @@ pub fn draw(a: &mut Act, e: &Node) -> R<Done> {
         players = vec![p];
     }
     let n = n.unwrap_or_else(|| a.amount(&e[k::amount]));
-    let counts: Vec<i32> = match a.memo.get(k::counts) {
+    let mut counts: Vec<i32> = match a.memo.get(k::counts) {
         Some(v) => Js::read(v),
         None if mentions(&e[k::amount], k::each_player) => a.per_player(&e[k::amount], &players),
         None => vec![n; players.len()],
     };
+    // CR 121.2b, 614.11: what replaces drawing that many cards comes before what replaces each of them.
+    if a.resolving && !a.memo.has(k::counts) && !a.memo.has(k::done) && (in_game(a.g, k::does_instead) || in_game(a.g, k::replace_quantity)) {
+        let other = |a: &Act| players.iter().zip(&counts).any(|(p, n)| acts::could_be_instead(a.g, k::draw, *p, None, *n));
+        if players.len() > 1 && other(a) {
+            let one = |(p, n): (&Pid, &i32)| node! { type_: k::draw, amount: *n, who: node! { ref_: k::you }, asPlayer: *p };
+            return Ok(Done::Expand(players.iter().zip(&counts).map(one).collect()));
+        }
+        if let ([p], [n]) = (&players[..], &counts[..]) {
+            if let Some(done) = acts::acts_instead(a, k::draw, *p, None, *n)? {
+                return Ok(done);
+            }
+        }
+        for (p, n) in players.iter().zip(counts.iter_mut()).filter(|(_, n)| **n > 0) {
+            *n = replace_quantity(a.g, k::draw, *n, &Subject::of(*p));
+        }
+        a.memo.set(k::counts, parse(&json(&counts)).unwrap());
+    }
     let whose: Vec<Pid> = players.iter().zip(&counts).flat_map(|(p, n)| std::iter::repeat_n(*p, (*n).max(0) as usize)).collect();
     if a.resolving && !a.memo.has(k::done) && draws_are_open(a.g) {
         return Ok(Done::Expand(whose.into_iter().map(|p| node! { type_: k::draw_one, asPlayer: p }).collect()));
@@ -305,6 +322,12 @@ pub fn scry(a: &mut Act, e: &Node) -> R<Done> {
     if e.has(k::who) {
         let p = a.players(&e[k::who]).first().copied();
         return Ok(p.map_or(Done::Yes, |p| Done::Expand(vec![node! { type_: k::scry, amount: n, asPlayer: p }])));
+    }
+    // CR 701.22b: scrying no cards is nothing to replace.
+    let you = a.controller;
+    let n = if n > 0 { replace_quantity(a.g, k::scry, n, &Subject::of(you)) } else { n };
+    if let Some(done) = if n > 0 { acts::acts_instead(a, k::scry, you, None, n)? } else { None } {
+        return Ok(done);
     }
     look_at_top(a, n, true, false, None, false)
 }

@@ -4866,5 +4866,417 @@
 "power": "3",
 "toughness": "4",
 "cmc": 3
+},
+{
+"name": "Alms Collector",
+"type_line": "Creature — Cat Cleric",
+"mana_cost": "{3}{W}",
+"oracle_text": "Flash\nIf an opponent would draw two or more cards, instead you and that player each draw a card.",
+"power": "3",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Anafenza, the Foremost",
+"type_line": "Legendary Creature — Human Soldier",
+"mana_cost": "{W}{B}{G}",
+"oracle_text": "Whenever Anafenza attacks, put a +1/+1 counter on another target tapped creature you control.\nIf a nontoken creature an opponent owns would die or a creature card not on the battlefield would be put into an opponent's graveyard, exile that card instead.",
+"power": "4",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Bane's Contingency",
+"type_line": "Instant",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "Counter target spell. If that spell targets a commander you control, instead counter that spell, scry 2, then draw a card.",
+"cmc": 3
+},
+{
+"name": "Bilbo, Fellow Conspirator",
+"type_line": "Legendary Creature — Halfling Citizen",
+"mana_cost": "{2}{G}",
+"oracle_text": "If you would create a Food token, instead create a Food token and a Treasure token.",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Contamination",
+"type_line": "Enchantment",
+"mana_cost": "{2}{B}",
+"oracle_text": "At the beginning of your upkeep, sacrifice this enchantment unless you sacrifice a creature.\nIf a land is tapped for mana, it produces {B} instead of any other type and amount.",
+"cmc": 3
+},
+{
+"name": "Desertion",
+"type_line": "Instant",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "Counter target spell. If an artifact or creature spell is countered this way, put that card onto the battlefield under your control instead of into its owner's graveyard.",
+"cmc": 5
+},
+{
+"name": "Devoted Druid",
+"type_line": "Creature — Elf Druid",
+"mana_cost": "{1}{G}",
+"oracle_text": "{T}: Add {G}.\nPut a -1/-1 counter on this creature: Untap this creature.",
+"power": "0",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Dewdrop Cure",
+"type_line": "Sorcery",
+"mana_cost": "{2}{W}",
+"oracle_text": "Gift a card (You may promise an opponent a gift as you cast this spell. If you do, they draw a card before its other effects.)\nReturn up to two target creature cards each with mana value 2 or less from your graveyard to the battlefield. If the gift was promised, instead return up to three target creature cards each with mana value 2 or less from your graveyard to the battlefield.",
+"cmc": 3
+},
+{
+"name": "Dodecapod",
+"type_line": "Artifact Creature — Golem",
+"mana_cost": "{4}",
+"oracle_text": "If a spell or ability an opponent controls causes you to discard this card, put it onto the battlefield with two +1/+1 counters on it instead of putting it into your graveyard.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Draconic Visitor",
+"type_line": "Creature — Dragon",
+"mana_cost": "{3}{R}{R}",
+"oracle_text": "Flying\nIf one or more artifact tokens would be created under your control, that many 5/5 red Dragon creature tokens with flying are created instead.",
+"power": "5",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Eligeth, Crossroads Augur",
+"type_line": "Legendary Creature — Sphinx",
+"mana_cost": "{4}{U}{U}",
+"oracle_text": "Flying\nIf you would scry a number of cards, draw that many cards instead.\nPartner (You can have two commanders if both have partner.)",
+"power": "5",
+"toughness": "6",
+"cmc": 6
+},
+{
+"name": "Feather, the Redeemed",
+"type_line": "Legendary Creature — Angel",
+"mana_cost": "{R}{W}{W}",
+"oracle_text": "Flying\nWhenever you cast an instant or sorcery spell that targets a creature you control, exile that card instead of putting it into your graveyard as it resolves. If you do, return it to your hand at the beginning of the next end step.",
+"power": "3",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Gandalf of the Secret Fire",
+"type_line": "Legendary Creature — Avatar Wizard",
+"mana_cost": "{1}{U}{R}{W}",
+"oracle_text": "Whenever you cast an instant or sorcery spell from your hand during an opponent's turn, exile that card with three time counters on it instead of putting it into your graveyard as it resolves. Then if the exiled card doesn't have suspend, it gains suspend. (At the beginning of your upkeep, remove a time counter. When the last is removed, you may play it without paying its mana cost.)",
+"power": "3",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Gather the Pack",
+"type_line": "Sorcery",
+"mana_cost": "{1}{G}",
+"oracle_text": "Reveal the top five cards of your library. You may put a creature card from among them into your hand. Put the rest into your graveyard.\nSpell mastery — If there are two or more instant and/or sorcery cards in your graveyard, put up to two creature cards from among the revealed cards into your hand instead of one.",
+"cmc": 2
+},
+{
+"name": "Goblin Charbelcher",
+"type_line": "Artifact",
+"mana_cost": "{4}",
+"oracle_text": "{3}, {T}: Reveal cards from the top of your library until you reveal a land card. This artifact deals damage equal to the number of nonland cards revealed this way to any target. If the revealed land card was a Mountain, this artifact deals double that damage instead. Put the revealed cards on the bottom of your library in any order.",
+"cmc": 4
+},
+{
+"name": "Goliath Daydreamer",
+"type_line": "Creature — Giant Wizard",
+"mana_cost": "{2}{R}{R}",
+"oracle_text": "Whenever you cast an instant or sorcery spell from your hand, exile that card with a dream counter on it instead of putting it into your graveyard as it resolves.\nWhenever this creature attacks, you may cast a spell from among cards you own in exile with dream counters on them without paying its mana cost.",
+"power": "4",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Hinder",
+"type_line": "Instant",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "Counter target spell. If that spell is countered this way, put that card on your choice of the top or bottom of its owner's library instead of into that player's graveyard.",
+"cmc": 3
+},
+{
+"name": "Jinnie Fay, Jetmir's Second",
+"type_line": "Legendary Creature — Elf Druid",
+"mana_cost": "{R/G}{G}{G/W}",
+"oracle_text": "If you would create one or more tokens, you may instead create that many 2/2 green Cat creature tokens with haste or that many 3/1 green Dog creature tokens with vigilance.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Kenessos, Priest of Thassa",
+"type_line": "Legendary Creature — Merfolk Cleric",
+"mana_cost": "{1}{U}",
+"oracle_text": "If you would scry a number of cards, scry that many cards plus one instead.\n{3}{G/U}: Look at the top card of your library. If it's a Kraken, Leviathan, Octopus, or Serpent creature card, you may put it onto the battlefield. If you don't put the card onto the battlefield, you may put it on the bottom of your library.",
+"power": "1",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Kirtar's Wrath",
+"type_line": "Sorcery",
+"mana_cost": "{4}{W}{W}",
+"oracle_text": "Destroy all creatures. They can't be regenerated.\nThreshold — If there are seven or more cards in your graveyard, instead destroy all creatures, then create two 1/1 white Spirit creature tokens with flying. Creatures destroyed this way can't be regenerated.",
+"cmc": 6
+},
+{
+"name": "Krark's Thumb",
+"type_line": "Legendary Artifact",
+"mana_cost": "{2}",
+"oracle_text": "If you would flip a coin, instead flip two coins and ignore one.",
+"cmc": 2
+},
+{
+"name": "Leader, Super-Genius",
+"type_line": "Legendary Creature — Gamma Scientist Villain",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "If a creature you control would connive, instead you draw a card, then that creature connives.\nAt the beginning of combat on your turn, target creature you control connives. (Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on that creature.)",
+"power": "1",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Library of Leng",
+"type_line": "Artifact",
+"mana_cost": "{1}",
+"oracle_text": "You have no maximum hand size.\nIf an effect causes you to discard a card, discard it, but you may put it on top of your library instead of into your graveyard.",
+"cmc": 1
+},
+{
+"name": "Lilah, Undefeated Slickshot",
+"type_line": "Legendary Creature — Human Rogue",
+"mana_cost": "{1}{U}{R}",
+"oracle_text": "Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nWhenever you cast a multicolored instant or sorcery spell from your hand, exile that spell instead of putting it into your graveyard as it resolves. If you do, it becomes plotted. (You may cast it as a sorcery on a later turn without paying its mana cost.)",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Llanowar Greenwidow",
+"type_line": "Creature — Spider",
+"mana_cost": "{2}{G}",
+"oracle_text": "Reach, trample\nDomain — {7}{G}: Return this card from your graveyard to the battlefield tapped. It gains \"If this permanent would leave the battlefield, exile it instead of putting it anywhere else.\" This ability costs {1} less to activate for each basic land type among lands you control.",
+"power": "4",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Loxodon Smiter",
+"type_line": "Creature — Elephant Soldier",
+"mana_cost": "{1}{G}{W}",
+"oracle_text": "This spell can't be countered.\nIf a spell or ability an opponent controls causes you to discard this card, put it onto the battlefield instead of putting it into your graveyard.",
+"power": "4",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Madcap Experiment",
+"type_line": "Sorcery",
+"mana_cost": "{3}{R}",
+"oracle_text": "Reveal cards from the top of your library until you reveal an artifact card. Put that card onto the battlefield and the rest on the bottom of your library in a random order. Madcap Experiment deals damage to you equal to the number of cards revealed this way.",
+"cmc": 4
+},
+{
+"name": "Mind Grind",
+"type_line": "Sorcery",
+"mana_cost": "{X}{U}{B}",
+"oracle_text": "Each opponent reveals cards from the top of their library until they reveal X land cards, then puts all cards revealed this way into their graveyard. X can't be 0.",
+"cmc": 2
+},
+{
+"name": "Mirrormind Crown",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{4}",
+"oracle_text": "As long as this Equipment is attached to a creature, the first time you would create one or more tokens each turn, you may instead create that many tokens that are copies of equipped creature.\nEquip {2}",
+"cmc": 4
+},
+{
+"name": "Mistcaller",
+"type_line": "Creature — Merfolk Wizard",
+"mana_cost": "{U}",
+"oracle_text": "Sacrifice this creature: Until end of turn, if a nontoken creature would enter and it wasn't cast, exile it instead.",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Moonlit Meditation",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{2}{U}",
+"oracle_text": "Enchant artifact or creature you control\nThe first time you would create one or more tokens each turn, you may instead create that many tokens that are copies of enchanted permanent.",
+"cmc": 3
+},
+{
+"name": "Naked Singularity",
+"type_line": "Artifact",
+"mana_cost": "{5}",
+"oracle_text": "Cumulative upkeep {3} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nIf tapped for mana, Plains produce {R}, Islands produce {G}, Swamps produce {W}, Mountains produce {U}, and Forests produce {B} instead of any other type.",
+"cmc": 5
+},
+{
+"name": "Pain for All",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{2}{R}",
+"oracle_text": "Enchant creature you control\nWhen this Aura enters, enchanted creature deals damage equal to its power to any other target.\nWhenever enchanted creature is dealt damage, it deals that much damage to each opponent.",
+"cmc": 3
+},
+{
+"name": "Pale Moon",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Until end of turn, if a player taps a nonbasic land for mana, it produces colorless mana instead of any other type.",
+"cmc": 2
+},
+{
+"name": "Part in Friendship",
+"type_line": "Enchantment",
+"mana_cost": "{4}{G}",
+"oracle_text": "Whenever a nontoken creature you control dies, reveal cards from the top of your library until you reveal a creature card. If its mana value is less than or equal to the number of lands you control, put it onto the battlefield. Otherwise, put it into your hand. Put the rest on the bottom of your library in a random order. This ability triggers only once each turn.",
+"cmc": 5
+},
+{
+"name": "Precipitous Drop",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{2}{B}",
+"oracle_text": "Enchant creature\nWhen this Aura enters, venture into the dungeon. (Enter the first room or advance to the next room.)\nEnchanted creature gets -2/-2. It gets -5/-5 instead as long as you've completed a dungeon.",
+"cmc": 3
+},
+{
+"name": "Quantum Riddler",
+"type_line": "Creature — Sphinx",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "Flying\nWhen this creature enters, draw a card.\nAs long as you have one or fewer cards in hand, if you would draw one or more cards, you draw that many cards plus one instead.\nWarp {1}{U}",
+"power": "4",
+"toughness": "6",
+"cmc": 5
+},
+{
+"name": "Ravenous Slime",
+"type_line": "Creature — Ooze",
+"mana_cost": "{2}{G}",
+"oracle_text": "This creature can't be blocked by creatures with power 2 or less.\nIf a creature an opponent controls would die, instead exile it and put a number of +1/+1 counters equal to that creature's power on this creature.",
+"power": "1",
+"toughness": "1",
+"cmc": 3
+},
+{
+"name": "Realmbreaker, the Invasion Tree",
+"type_line": "Legendary Artifact",
+"mana_cost": "{3}",
+"oracle_text": "{2}, {T}: Target opponent mills three cards. Put a land card from their graveyard onto the battlefield tapped under your control. It gains \"If this land would leave the battlefield, exile it instead of putting it anywhere else.\"\n{10}, {T}, Sacrifice Realmbreaker: Search your library for any number of Praetor cards, put them onto the battlefield, then shuffle.",
+"cmc": 3
+},
+{
+"name": "Soulfire Grand Master",
+"type_line": "Creature — Human Monk",
+"mana_cost": "{1}{W}",
+"oracle_text": "Lifelink\nInstant and sorcery spells you control have lifelink.\n{2}{U/R}{U/R}: The next time you cast an instant or sorcery spell from your hand this turn, put that card into your hand instead of into your graveyard as it resolves.",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Spoils of the Vault",
+"type_line": "Instant",
+"mana_cost": "{B}",
+"oracle_text": "Choose a card name. Reveal cards from the top of your library until you reveal a card with that name, then put that card into your hand. Exile all other cards revealed this way, and you lose 1 life for each of the exiled cards.",
+"cmc": 1
+},
+{
+"name": "Stunning Reversal",
+"type_line": "Instant",
+"mana_cost": "{3}{B}",
+"oracle_text": "The next time you would lose the game this turn, instead draw seven cards and your life total becomes 1.\nExile Stunning Reversal.",
+"cmc": 4
+},
+{
+"name": "The Eighth Doctor",
+"type_line": "Legendary Creature — Time Lord Doctor",
+"mana_cost": "{4}{W}{U}",
+"oracle_text": "When The Eighth Doctor enters, mill three cards.\nOnce during each of your turns, you may play a historic land or cast a historic permanent spell from your graveyard. If you do, it gains \"If this permanent would leave the battlefield, exile it instead of putting it anywhere else.\"",
+"power": "4",
+"toughness": "4",
+"cmc": 6
+},
+{
+"name": "The Golden Throne",
+"type_line": "Legendary Artifact",
+"mana_cost": "{4}",
+"oracle_text": "Arcane Life-support — If you would lose the game, instead exile The Golden Throne and your life total becomes 1.\nA Thousand Souls Die Every Day — {T}, Sacrifice a creature: Add three mana in any combination of colors.",
+"cmc": 4
+},
+{
+"name": "Topography Tracker",
+"type_line": "Creature — Merfolk Scout",
+"mana_cost": "{2}{G}",
+"oracle_text": "When this creature enters, create a Map token. (It's an artifact with \"{1}, {T}, Sacrifice this token: Target creature you control explores. Activate only as a sorcery.\")\nIf a creature you control would explore, instead it explores, then it explores again.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Treasure Keeper",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{4}",
+"oracle_text": "When this creature dies, reveal cards from the top of your library until you reveal a nonland card with mana value 3 or less. You may cast that card without paying its mana cost. Put all revealed cards not cast this way on the bottom of your library in a random order.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Twists and Turns // Mycoid Maze",
+"layout": "transform",
+"cmc": 1,
+"type_line": "Enchantment // Land — Cave",
+"card_faces": [
+{
+"name": "Twists and Turns",
+"type_line": "Enchantment",
+"mana_cost": "{G}",
+"oracle_text": "If a creature you control would explore, instead you scry 1, then that creature explores.\nWhen this enchantment enters, target creature you control explores.\nWhen a land you control enters, if you control seven or more lands, transform this enchantment."
+},
+{
+"name": "Mycoid Maze",
+"type_line": "Land — Cave",
+"mana_cost": "",
+"oracle_text": "(Transforms from Twists and Turns.)\n{T}: Add {G}.\n{3}{G}, {T}: Look at the top four cards of your library. You may reveal a creature card from among them and put that card into your hand. Put the rest on the bottom of your library in a random order.",
+"colors": []
+}
+]
+},
+{
+"name": "Ugin's Nexus",
+"type_line": "Legendary Artifact",
+"mana_cost": "{5}",
+"oracle_text": "If a player would begin an extra turn, that player skips that turn instead.\nIf Ugin's Nexus would be put into a graveyard from the battlefield, instead exile it and take an extra turn after this one.",
+"cmc": 5
+},
+{
+"name": "Vizier of Remedies",
+"type_line": "Creature — Human Cleric",
+"mana_cost": "{1}{W}",
+"oracle_text": "If one or more -1/-1 counters would be put on a creature you control, that many -1/-1 counters minus one are put on it instead.",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Wheel of Sun and Moon",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{G/W}{G/W}",
+"oracle_text": "Enchant player\nIf a card would be put into enchanted player's graveyard from anywhere, instead that card is revealed and put on the bottom of that player's library.",
+"cmc": 2
 }
 ]

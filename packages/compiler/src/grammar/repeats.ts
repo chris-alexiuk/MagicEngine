@@ -10,19 +10,15 @@ import { effectsOf, noteCards, type Reader } from './whole.js';
  */
 
 /** What the words are read as, to find their place among the effects: something no card says. */
-const SAID = 'you get {E}{E}{E}{E}{E}{E}{E}{E}{E}';
+export const SAID = 'you get {E}{E}{E}{E}{E}{E}{E}{E}{E}';
 const isMark = (e: EffectNode): boolean => e.type === 'get_counters' && e.counter === 'energy' && e.amount === 9;
 
 /** The effects with the mark replaced; none unless it stands in one place. */
-function placed(effects: EffectNode[], by: EffectNode): EffectNode[] | null {
+export function placed(effects: EffectNode[], ...by: EffectNode[]): EffectNode[] | null {
   let found = 0;
   const go = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(go);
+    if (Array.isArray(v)) return v.flatMap((x) => (x && typeof x === 'object' && isMark(x as EffectNode) ? (found++, by) : [go(x)]));
     if (!v || typeof v !== 'object') return v;
-    if (isMark(v as EffectNode)) {
-      found++;
-      return by;
-    }
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, go(x)]));
   };
   const out = go(effects) as EffectNode[];

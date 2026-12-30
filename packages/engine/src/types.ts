@@ -1090,9 +1090,9 @@ export type GameEvent =
   | { type: 'goaded'; object: ObjectId; by: PlayerId }
   | { type: 'stickered'; object: ObjectId; player: PlayerId; sticker: string }
   | { type: 'designation'; player: PlayerId; name: string }
-  /** CR 701.9a: discarded; `madness`: exiled instead (CR 702.35a). */
+  /** CR 701.9a: discarded; `madness`: exiled instead (CR 702.35a); `hidden`: into the library instead, so nobody else knows what it was (CR 701.9c). */
   /** `by`: whose spell or ability caused it, if one did. */
-  | { type: 'discarded'; object: ObjectId; player: PlayerId; madness?: true; by?: PlayerId }
+  | { type: 'discarded'; object: ObjectId; player: PlayerId; madness?: true; hidden?: true; by?: PlayerId }
   | { type: 'triggered'; source: ObjectId; text: string; controller: PlayerId }
   /** `by`: who controls the spell or ability that countered it. */
   | { type: 'countered'; object: ObjectId; by?: PlayerId; /** Multani's Presence: who controlled the spell. */ caster?: PlayerId }

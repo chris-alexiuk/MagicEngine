@@ -9,6 +9,7 @@ import { diceLine } from './dice.js';
 import { elsewhereLine } from './becomes.js';
 import { isMadeInto } from './changes.js';
 import { countersAsX } from './that-many.js';
+import { insteadLine } from './instead-of.js';
 import { countersLine, thatManyLine } from './counters.js';
 
 /**
@@ -51,7 +52,17 @@ function asItEnters(text: string, env: GrammarEnv): AbilityNode[] | null {
   return [{ kind: 'static', text: '', effect: { type: 'as_enters', choice: 'do', effects } } as unknown as AbilityNode];
 }
 
+const DISCARDED = (more: object): AbilityNode[] => [{ kind: 'static', text: '', effect: { type: 'discard_instead', ...more } } as unknown as AbilityNode];
 export const OTHER_WORDS: OtherWords[] = [
+  // What happens instead (instead-of.ts).
+  [/^(?:If|As long as|The first time) .*\binstead\b.*\.$/s, (m, _name, env) => env && insteadLine(m[0]!, env)],
+  // Loxodon Smiter, Dodecapod; Library of Leng; Nephalia Academy (CR 701.9c).
+  [
+    /^If a spell or ability an opponent controls causes you to discard (?:this card|~), put it onto the battlefield( with two \+1\/\+1 counters on it)? instead of putting it into your graveyard\.$/,
+    (m) => DISCARDED({ filter: { isSource: true }, by: 'opponent', to: 'battlefield', ...(m[1] ? { counters: { '+1/+1': 2 } } : {}) }),
+  ],
+  [/^If an effect causes you to discard a card, discard it, but you may put it on top of your library instead of into your graveyard\.$/, () => DISCARDED({ to: 'library', position: 'top', optional: true })],
+  [/^If a spell or ability an opponent controls causes you to discard a card, you may reveal that card and put it on top of your library instead of putting it anywhere else\.$/, () => DISCARDED({ by: 'opponent', to: 'library', position: 'top', optional: true })],
   // Damage that would be dealt, and what happens instead (damage.ts).
   [/^(?!\{|\d|[^"]*: ).*\bdamage\b.*$/s, (m, _name, env) => env && damageLine(m[0]!, env)],
   [/^If you would roll one or more dice, instead roll that many dice plus one and ignore the lowest roll\.$/, () => diceLine()],
@@ -267,6 +278,27 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   // Bruce Banner: "If he's attacking, untap him and …"; Kes: "the number of time counters on her. Then if she has nine or more time counters on her, sacrifice
   // her."
   [/\bIf s?he's attacking, untap h(?:im|er)\b/g, "If it's attacking, untap it"],
+  // Devour Intellect: "that player reveals their hand, you choose a nonland card from it, then that player discards that card."
+  [/\breveals their hand, you choose ([^.]+? from it), then (that player discards) (that card|those cards)\./g, (_m, what, who, it) => `reveals their hand. You choose ${what}. T${who.slice(1)} ${it}.`],
+  // Dewdrop Cure: "target creature cards each with mana value 2 or less"
+  [/\b(target (?:\w+ )*cards) each (with mana value)/g, '$1 $2'],
+  // Too Evil to Stay Dead: "Choose target creature card in your graveyard …. Return the chosen card to the battlefield."; Expel the Unworthy
+  [/^Choose (target [^.]*?cards?) in (your graveyard)( with [^.]+)?\. (Return) the chosen card to\b/, (_m, what, where, more, verb) => `${verb} ${what}${more ?? ''} from ${where} to`],
+  [/^Choose (target creature(?: with [^.]+)?)\. (Exile|Destroy) the chosen creature\b/, '$2 $1'],
+  // Kirtar's Wrath: "Destroy all creatures, then create …. Creatures destroyed this way can't be regenerated."
+  [/^(Destroy [^.,]+), then ([^.]+)\. (?:Creatures|Permanents) destroyed this way can't be regenerated\./, (_m, first, then) => `${first}. They can't be regenerated. ${then.replace(/^./, (c) => c.toUpperCase())}.`],
+  // Kethek: "reveal cards … until you reveal a nonlegendary creature card with lesser mana value, put it onto the battlefield, then put the rest …"
+  [/\b((?:reveals?) cards from the top of [^.]*? until (?:you|they) reveal [^.]*?),? (?:then )?(puts?) (it|that card|all creature cards revealed this way) (onto|into) /gi, (_m, first, _p, what, where) => `${first.replace(/ then$/, '')}. Put ${what === 'it' ? 'that card' : what} ${where} `],
+  // Riptide Shapeshifter
+  [/^(Choose a creature type\. .*?\bcreature card of) that type\b/, '$1 the chosen type'],
+  // Spoils of the Vault, Tunnel Vision
+  [/^(Choose a card name\. .*?\ba card with) that name\b/, '$1 the chosen name'],
+  // Soulfire Grand Master
+  [/^The next time you cast (an? [^,.]+? spell(?: from your hand)?) this turn, (put that card )/, 'When you next cast $1 this turn, $2'],
+  // Accumulate Wisdom
+  [/\bPut each of those cards into your hand\b/g, 'Put those cards into your hand'],
+  // Sadistic Sacrament: "Search target player's library for up to three cards, exile them, then that player shuffles."
+  [/^(Search target (?:player|opponent)'s library for [^.,]+), exile them, then that player shuffles\./, '$1 and exile them. Then that player shuffles.'],
   [/\b(the number of \w+ counters on) her\. Then if she has (\w+ or more \w+ counters) on her, sacrifice her\./g, '$1 it. Then if it has $2 on it, sacrifice it.'],
 ];
 

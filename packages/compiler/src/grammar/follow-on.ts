@@ -247,12 +247,13 @@ export const FOLLOW_ON: Reader[] = [
   // Grasping Tentacles: "You may put an artifact card from that player's graveyard onto the battlefield under your control."; Liliana, the Necromancer: "Put
   // up to two creature cards from graveyards onto the battlefield under your control."
   [
-    /^(?:You may put an? (\w+ card) from that player's graveyard|Put up to (\w+) (\w+ cards) from graveyards) onto the battlefield under your control\.$/,
+    /^(?:(?:You may p|P)ut an? (\w+ card) from (?:that player's|their) graveyard|Put up to (\w+) (\w+ cards) from graveyards) onto the battlefield( tapped)? under your control\.$/,
     (m, b) => {
       const filter = cardsLike(m[1] ?? m[3]!, b);
       const n = m[2] ? num(m[2]) : 1;
       if (!filter || !n || (m[1] && !b.player)) return null;
-      return [pick(all({ zone: 'graveyard', ...filter, ...(m[1] ? { ownedBy: b.player } : {}) }), { amount: n, optional: true }, [move(CREATED, 'battlefield', { under: 'you' })])];
+      if (n === 1) b.it = { ref: 'moved_onto' };
+      return [pick(all({ zone: 'graveyard', ...filter, ...(m[1] ? { ownedBy: b.player } : {}) }), { amount: n, ...(m[1] && /^Put/.test(m[0]!) ? {} : { optional: true }) }, [move(CREATED, 'battlefield', { under: 'you', ...(m[4] ? { tapped: true } : {}) })])];
     },
   ],
   // Reap the Past: "Return X cards at random from your graveyard to your hand."

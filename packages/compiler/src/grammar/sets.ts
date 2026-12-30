@@ -120,12 +120,15 @@ export const readSets: Reader[] = [
   // cards from the top of their library until that player has exiled cards with total mana value 20 or greater."; "Reveal cards
   // from the top of your library until you reveal a nonland card."
   [
-    /^(?:(Exile|Reveal) cards from the top of your library until you (?:exile|reveal)|(.+?) (exiles?|reveals?) cards from the top of (?:their|its owner's) library until (?:they|that player) (?:exile|reveal|(?:has|have) exiled|exiles|reveals)) (?:cards with total mana value (\d+) or greater(?: this way)?|(an?|X|two|three|four) (.+? cards?))\.$/,
+    /^(?:(Exile|Reveal) cards from the top of your library until(?: you (?:exile|reveal))?|(.+?) (exiles?|reveals?) cards from the top of (?:their|its owner's) library until(?: (?:they|that player) (?:exile|reveal|(?:has|have) exiled|exiles|reveals))?) (?:cards with total mana value (\d+) or greater(?: this way)?|(an?|X|two|three|four) ((?:[^.]+? )?cards?(?: with (?!total)[^.,]+?| that [^.,]+?| of the chosen type)?)( (?:is|are) revealed)?(?:, where X is ([^.]+))?|a number of ([^.]+? cards) equal to ([^.]+))\.$/,
     (m, b) => {
+      if (!/ (?:you|they|that player) (?:ha|exile|reveal)/.test(m[0]!) !== Boolean(m[7])) return null;
       const who = m[1] ? YOU : parsePlayerRef(m[2]!.replace(/^[A-Z]/, (c) => c.toLowerCase()), b);
-      const filter = m[4] ? {} : cards(m[6]!, b);
-      const amount = m[4] || /^an?$/.test(m[5]!) ? undefined : m[5] === 'X' ? 'X' : parseAmount(m[5]!);
-      if (!who || !filter || amount === null || (amount === 'X' && !b.xAllowed)) return null;
+      const filter = m[4] ? {} : cards((m[6] ?? m[9])!.replace(/ of the chosen type$/, ''), b);
+      const x = m[8] ?? m[10] ? parseCount((m[8] ?? m[10])!, b) : null;
+      const amount = m[4] || /^an?$/.test(m[5] ?? '') ? undefined : x ?? (m[5] === 'X' ? 'X' : m[5] ? parseAmount(m[5]) : null);
+      if (!who || !filter || amount === null || (amount === 'X' && !b.xAllowed) || (m[8] && m[5] !== 'X')) return null;
+      if (/ of the chosen type$/.test(m[6] ?? '')) filter.chosenType = true;
       b.it = !m[4] && amount === undefined && (m[1] || (who as { who?: string }).who === undefined) ? CREATED : null;
       if (!m[1]) b.player = who;
       return [{ type: 'exile_until', who, filter, ...(m[4] ? { totalMV: Number(m[4]) } : {}), ...(amount !== undefined ? { amount } : {}), ...(/^reveal/i.test(m[1] ?? m[3]!) ? { reveal: true } : {}) }];
@@ -191,6 +194,8 @@ export const readSets: Reader[] = [
   [
     /^If ([^.]+?), ([^.]+\.) Otherwise, (.+\.)$/s,
     (m, b) => {
+      // (Part in Friendship: "… Put the rest on the bottom of your library" is done either way.)
+      if (/\. (?:Then )?(?:[Pp]ut|[Ss]huffle) (?:the rest|the revealed|all )/.test(m[3]!)) return null;
       const cond = parseCondition(m[1]!, b);
       const before = b.clone();
       const yes = cond && effectsOf(m[2], b);

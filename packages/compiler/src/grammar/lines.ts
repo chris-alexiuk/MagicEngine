@@ -1,4 +1,5 @@
 import { cards } from './whole.js';
+import { PARAGRAPH, twoWays } from './instead.js';
 import { dieTrigger } from './dice.js';
 import { copyTrigger } from './copying.js';
 import { moreTriggers, type ParsedTrigger } from './trigger-words.js';
@@ -210,9 +211,9 @@ export const spellRule: GrammarRule = {
     b.it = { ref: 'self' };
     b.xAllowed = /\{X\}/.test(env.manaCost ?? '');
     const variant = variantOf(line, env);
-    if (variant === null) return null;
+    if (variant === null) return insteadOf(line, env, original);
     const program = parseProgram(variant ? variant.base : line, b);
-    if (!program) return null;
+    if (!program) return insteadOf(line, env, original);
     if (variant) {
       if (program.modes || variant.program.modes || unfindable(variant.program)) return null;
       program.variant = { condition: variant.condition, ...(variant.program.targets ? { targets: variant.program.targets } : {}), effects: variant.program.effects };
@@ -224,6 +225,28 @@ export const spellRule: GrammarRule = {
     return node;
   },
 };
+
+/** … with targets of its own: "Exile target creature with mana value 3 or less. If this spell was cast using teamwork, instead exile target creature …". */
+function insteadOf(line: string, env: GrammarEnv, original: string): SpellAbility | null {
+  const ways = twoWays(line);
+  if (!ways) return null;
+  const read = (text: string): Program | null => {
+    const b = new Binder(env);
+    b.it = { ref: 'self' };
+    b.xAllowed = /\{X\}/.test(env.manaCost ?? '') || /madness cost/.test(ways.cond);
+    const p = parseProgram(text, b);
+    return p && !p.modes && !unfindable(p) ? p : null;
+  };
+  const about = new Binder(env);
+  about.it = { ref: 'self' };
+  const condition = parseCondition(ways.cond, about);
+  // (Known as the targets are chosen: what was paid for it, CR 601.2b.)
+  if (!condition || !['kicked', 'paid', 'cast_in_main_phase'].includes(condition.type)) return null;
+  const base = read(ways.plain);
+  const changed = base && ways.changed.map(read).find((p) => p);
+  if (!changed) return null;
+  return { kind: 'spell', text: original, ...base, variant: { condition, ...(changed.targets ? { targets: changed.targets } : {}), effects: changed.effects } } as SpellAbility;
+}
 
 /**
  * CR 601.2c: "If this spell was kicked, exile target nonland permanent instead." (Tear Asunder), "If the gift was promised,
@@ -4743,7 +4766,7 @@ export const staticPreventionRule: GrammarRule = {
  * the engine does right as the event takes place (CR 614.6, 615.5), not on the stack: effects that never ask anyone
  * anything, and target nothing.
  */
-const QUIET_EFFECTS = new Set(['add_counters', 'remove_counters', 'mill', 'lose_life', 'gain_life', 'draw', 'get_counters', 'create_token']);
+const QUIET_EFFECTS = new Set(['extra_turn', 'add_counters', 'remove_counters', 'mill', 'lose_life', 'gain_life', 'draw', 'get_counters', 'create_token']);
 function andThen(words: string, b: Binder): EffectNode[] | null {
   const effects = parseEffectText(`${words.replace(/^[a-z]/, (c) => c.toUpperCase())}.`, b);
   if (!effects?.length || b.targets.length || !effects.every((e) => QUIET_EFFECTS.has(e.type) && !(e as { upTo?: true }).upTo)) return null;
@@ -4783,6 +4806,8 @@ function goesInstead(words: string, b: Binder): Pick<ExileInsteadNode, 'to' | 'p
   }
   const exile = /^instead exile (?:it|that card)(?: with an? (\S+) counter on it)?(?: and (.+))?$/.exec(words);
   if (!exile || (!exile[1] && !exile[2])) return null;
+  // (Ravenous Slime: "equal to that creature's power" — the one exiled.)
+  b.it = { ref: 'trigger_object' };
   const then = exile[2] ? andThen(exile[2], b) : undefined;
   if (then === null) return null;
   return { ...(exile[1] ? { counters: { [exile[1]]: 1 as unknown as AmountExpr } } : {}), ...(then ? { then } : {}) };
@@ -4811,6 +4836,12 @@ export const exileInsteadRule: GrammarRule = {
       if (/^another /.test(dies[1]!)) pf.filter.other = true;
       return make({ dies: true, filter: pf.filter, ...goes });
     }
+    // "It gains 'If this permanent would leave the battlefield, exile it instead of putting it anywhere else.'"
+    if (/^If (?:~|this [a-z]+) would leave the battlefield, exile it instead of putting it anywhere else\.$/.test(line)) return make({ leaves: true, filter: { isSource: true } });
+    // Anafenza: a creature that dies, or a creature card from anywhere else: one that is no token.
+    if (/^If a nontoken creature an opponent owns would die or a creature card not on the battlefield would be put into an opponent's graveyard, exile that card instead\.$/.test(line)) return make({ owner: 'opponents', filter: { types: ['Creature'], token: false } });
+    // Wheel of Sun and Moon
+    if (/^If a card would be put into enchanted player's graveyard from anywhere, instead that card is revealed and put on the bottom of that player's library\.$/.test(line)) return make({ owner: 'enchanted_player', filter: { token: false }, to: 'library', position: 'bottom' });
     // Rest in Peace: "If a card or token would be put into a graveyard from anywhere, exile it instead."; Dauthi Voidwalker:
     // "If a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it."
     const gy = /^If an? (card|card or token|nontoken creature|[a-z ]+ card|card you didn't control) would be put into (your|a|an opponent's) graveyard from anywhere, (.+)\.$/.exec(line);
@@ -5569,7 +5600,7 @@ export const manaRuleRule: GrammarRule = {
     const floor = /^[Ee]ach spell that would cost less than (\w+) mana to cast costs \1 mana to cast\.$/.exec(line);
     const n = floor ? parseAmount(floor[1]!) : null;
     if (typeof n === 'number') return make({ type: 'spell_cost_floor', amount: n });
-    if (/^If a land is tapped for two or more mana, it produces \{C\} instead of any other type and amount\.$/.test(line)) return make({ type: 'lands_make_colorless' });
+    if (/^If a land is tapped for two or more mana, it produces \{C\} instead of any other type and amount\.$/.test(line)) return make({ type: 'lands_make', mana: 'C', one: true, atLeast: 2 });
     const life = /^Mana abilities of ~ cost an additional (\d+) life to activate\.$/.exec(line);
     return life ? make({ type: 'mana_ability_cost', life: Number(life[1]) }) : null;
   },

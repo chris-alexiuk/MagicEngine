@@ -219,7 +219,13 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
             let by = Some(ObjectRef::new(s.id, battlefield_zcc(g, s)));
             // CR 607.2a: … also what it exiled only "until ~ leaves the battlefield" (Ixalan's Binding).
             let until = |o: &GameObject| g.exiled_until.iter().any(|x| Some(x.source) == by && x.object == ObjectRef::new(o.id, o.zcc));
-            in_zone(g, k::exile, Atom::NONE).filter(|o| o.exiled_by == by || until(o)).collect()
+            let mut all: Vec<&GameObject> = in_zone(g, k::exile, Atom::NONE).filter(|o| o.exiled_by == by || until(o)).collect();
+            // Lobelia, told twice: "the exiled card's power" is that of the card this very resolution exiled.
+            if all.len() > 1 && res.is_some() {
+                let just: Vec<Oid> = moved_this_way(cx, &node! { how: "exiled" }).iter().map(|m| m.id).collect();
+                all.sort_by_key(|o| !just.contains(&o.id));
+            }
+            all
         }
         _ => vec![],
     }
@@ -407,6 +413,7 @@ pub fn ref_recipients(cx: &Cx, r: &Node) -> Vec<DamageRecipient> {
 pub const AMOUNT_KINDS: &[&str] = &[
     "count",
     "count_of",
+    "revealed",
     "mana_from",
     "happened",
     "cards",
@@ -557,6 +564,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
     let others = || live_players(g).into_iter().filter(|p| *p != you);
     match e[k::kind].a() {
         // "for each of those cards that are still exiled", "the total mana value of those cards", "each creature chosen this way".
+        k::revealed => {
+            let l = res.map_or(&[][..], |r| &r.revealed[..]);
+            let fits = |o: &&GameObject| e[k::filter].none() || matches_filter(g, o, e[k::filter].node(), &fx.anywhere(), None);
+            len(uniq(l.iter().copied()).into_iter().filter_map(|id| g.get(id)).filter(fits).count())
+        }
         k::count_of => {
             let f = e[k::filter].opt().map(|f| bind_filter(cx, f));
             let there = ref_objects(cx, e[k::of].node());

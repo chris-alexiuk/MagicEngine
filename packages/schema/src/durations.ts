@@ -45,6 +45,7 @@ export const LASTING_EFFECTS: Readonly<Record<string, readonly Duration[]>> = {
  */
 export const STANDING_STATICS: readonly string[] = [
   'cost_modifier', 'cast_prohibition', 'player_rule', 'graveyard_cast', 'exile_instead', 'uncounterable', 'replace_quantity', 'top_permission', 'unpreventable', 'grant_escape', 'grant_retrace', 'enter_counters_others',
+  'enter_exile_uncast', 'lands_make', 'does_instead',
 ];
 
 /** The kinds of effect that can last "for as long as it has a [kind] counter on it" (`whileCounter` on the node). */

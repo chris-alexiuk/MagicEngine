@@ -158,6 +158,11 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
             }
             // CR 702.187b.
             GameEvent::Discarded(x) => list.push(match g.get(x.object) {
+                // CR 701.9c: that a card was discarded is known, not which.
+                Some(o) if x.hidden => {
+                    let id = Oid::new("");
+                    with(&Arc::new(EvDiscarded { object: id, ..x.clone() }.into()), Was { id, zcc: Some(0), controller: x.player, owner: Some(o.owner), ..d() })
+                }
                 Some(o) => with(e, Was { id: o.id, zcc: Some(o.zcc), controller: x.player, owner: Some(o.owner), token: o.token, ..d() }),
                 None => plain(e),
             }),

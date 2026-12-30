@@ -223,6 +223,13 @@ function steps(text: string, found: Found, b: Binder): { node: object; after: Ef
       simple = p;
       continue;
     }
+    // Caravan Vigil: "you may put that card onto the battlefield instead of putting it into your hand"
+    m = take(new RegExp(`put ${THEM} into your hand or onto the battlefield`), true);
+    if (m) {
+      if (simple || then.length) return null;
+      then.push({ type: 'choose_one', labels: ['Hand', 'Battlefield'], options: [[move(CREATED, 'hand')], [move(CREATED, 'battlefield', { under: 'you' })]] } as unknown as EffectNode);
+      continue;
+    }
     // "put it into your hand or graveyard"
     m = take(new RegExp(`put ${THEM} into your hand or graveyard`), true);
     if (m) {

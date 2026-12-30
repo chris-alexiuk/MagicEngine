@@ -1732,6 +1732,49 @@ pub fn can_activate_tap_abilities(g: &Game, o: &GameObject) -> bool {
             e[k::rule].is(k::abilities_haste) && src.controller == o.controller && src.zone == k::battlefield && static_condition_holds(g, e, src)
         })
 }
+/// CR 106.12b, 614.1a: "If a land is tapped for mana, it produces {B} instead of any other type and amount."
+#[derive(Clone, Copy, Debug)]
+pub struct LandMakes {
+    pub mana: Atom,
+    /// "… and amount": just the one.
+    pub one: bool,
+    pub at_least: usize,
+}
+pub fn land_makes(g: &Game, land: &GameObject) -> Vec<LandMakes> {
+    if statics_of(g, k::lands_make).is_empty() || !has_type(g, land, k::Land) {
+        return vec![];
+    }
+    let makes = |(s, e, ..): (&GameObject, &Node, Atom, Atom)| {
+        if e[k::filter].opt().is_some_and(|f| !matches_filter(g, land, f, &Fx::new(s.controller, Some(s)), None)) {
+            return None;
+        }
+        // Naked Singularity: "Plains produce {R}, Islands produce {G}, …"
+        let by_type = || e[k::byType].node().fields.iter().find(|(t, _)| chars(g, land).subtypes.has(*t)).map(|(_, c)| c.a());
+        let mana = e[k::mana].word().or_else(by_type)?;
+        Some(LandMakes { mana, one: e[k::one].t(), at_least: e[k::atLeast].n_or(1) as usize })
+    };
+    in_force(g, k::lands_make).filter_map(makes).collect()
+}
+/// What a land makes in the end that would make this, that many times over.
+pub fn as_made(makes: &[LandMakes], mana: &[Atom], times: usize) -> Vec<Atom> {
+    let mut each = mana.to_vec();
+    let mut all = each.repeat(times);
+    for m in makes {
+        if m.at_least > all.len() {
+            continue;
+        }
+        if !m.one {
+            each.fill(m.mana);
+            all.fill(m.mana);
+        } else if each.len() >= m.at_least {
+            each = vec![m.mana];
+            all = each.repeat(times);
+        } else {
+            all = vec![m.mana];
+        }
+    }
+    all
+}
 /// CR 106.12b: "produces twice as much of that mana instead", of any permanent and of a basic land.
 pub fn mana_multipliers(g: &Game, player: Pid) -> (i32, i32) {
     let mut out = (1, 1);

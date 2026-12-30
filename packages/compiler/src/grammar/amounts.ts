@@ -4,6 +4,7 @@ import type { Binder } from './binder.js';
 import { parseFilter, parseObjectRef, parsePlayerRef } from './nouns.js';
 import { capitalise, COLOR_WORDS, parseAmount } from './words.js';
 import { happenedAmount } from './happened.js';
+import { revealedCount } from './reveals.js';
 
 /**
  * Numbers the game counts (CR 107.3, CR 608.2h): "the number of creatures you control",
@@ -400,6 +401,8 @@ export function parseCount(text: string, b: Binder): AmountExpr | null {
   // Dovescape: "where X is the spell's mana value" — the spell a cast trigger is about.
   // Realm Seekers: "the total number of cards in all players' hands" — the same as "the number of".
   const t = (b.named['that spell'] ? text.trim().replace(/^the spell's /, "that spell's ") : text.trim()).replace(/^the total number of (?=(?:[a-z]+ (?:and|or) [a-z]+ |[a-z]+ )?cards )/, 'the number of ');
+  const seen = revealedCount(t, b);
+  if (seen) return seen;
   // CR 702.140d.
   if (/^the number of times (?:~|this creature|it) has mutated$/.test(t)) return { kind: 'mutations', of: { ref: 'self' } };
   // Felisa: "the number of counters it had on it" — as it last existed (CR 603.10a).
