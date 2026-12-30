@@ -528,7 +528,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
         let on_top = position == k::top;
         let mut ids = what;
         // (Cards revealed from the top of a library haven't left it.)
-        let from_there = e[k::what][k::ref_].is(k::looked_at);
+        let from_there = e[k::what][k::ref_].is(k::looked_at) || e[k::what][k::of][k::ref_].is(k::looked_at);
         ids.retain(|id| !(a.zone_of(*id) == k::stack || (a.zone_of(*id) == k::library && !from_there)));
         if ids.len() > 1 {
             let Some(picked) = a.picked() else {
