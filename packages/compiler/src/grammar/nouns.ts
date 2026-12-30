@@ -17,7 +17,7 @@ export interface ParsedFilter {
 }
 
 /** Subtypes whose plural is the same word ("Other Merfolk you control get +1/+1"). */
-const INVARIANT_PLURALS = new Set(['Merfolk', 'Spawn', 'Kithkin', 'Moonfolk', 'Kor', 'Samurai', 'Fish', 'Sheep', 'Djinn', 'Efreet', 'Aetherborn', 'Viashino', 'Vedalken', 'Eldrazi', 'Myr', 'Nephilim', 'Surrakar', 'Jellyfish', 'Starfish', 'Treefolk', 'Deer', 'Elk', 'Bison', 'Kirin', 'Aurochs', 'Equipment']);
+const INVARIANT_PLURALS = new Set(['Merfolk', 'Spawn', 'Kithkin', 'Moonfolk', 'Kor', 'Samurai', 'Fish', 'Sheep', 'Djinn', 'Efreet', 'Aetherborn', 'Viashino', 'Vedalken', 'Eldrazi', 'Myr', 'Nephilim', 'Surrakar', 'Jellyfish', 'Starfish', 'Treefolk', 'Deer', 'Elk', 'Bison', 'Kirin', 'Aurochs', 'Equipment', 'Spacecraft']);
 
 const PLURAL_HEADS = new Set(['permanents', 'spells', 'cards', 'tokens']);
 /** CR 110.4: the permanent card types. */

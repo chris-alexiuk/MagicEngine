@@ -1486,6 +1486,8 @@ pub struct CostLki {
     pub discarded: OptVec<LkiStats>,
     /// Food Chain: "Exile a creature you control" — what was exiled, as it last existed on the battlefield.
     pub exiled: OptVec<LkiStats>,
+    /// Titan's Presence: "reveal a colorless creature card from your hand" — "the revealed card's power".
+    pub revealed: OptVec<LkiStats>,
     /// CR 607.2a: the cards this payment exiled, as the objects they are in exile — "the exiled card" in the same spell or ability's text (Necropolis
     /// activated twice: each time, the card that activation exiled).
     pub exiled_cards: OptVec<ObjectRef>,
@@ -1798,6 +1800,10 @@ pub struct NextSpell {
     pub reduce: Option<i32>,
     pub keyword: Option<Atom>,
     pub flash: Flag,
+    /// Saheeli: affinity for artifacts — {1} less for each, counted as it is cast.
+    pub per: Option<Node>,
+    /// "… has cascade": keyword abilities it has as it is cast.
+    pub gives: OptVec<Node>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

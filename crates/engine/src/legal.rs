@@ -680,7 +680,17 @@ fn default_program_choices(aim: &Aim, programs: &[Node], holds: Option<&dyn Fn(&
     let x = aim.x.or0();
     for modes in sets {
         let Ok(program) = flatten(programs, modes.as_deref(), holds, false) else { continue };
-        let Some(targets) = default_targets(aim, &program.specs) else { continue };
+        let Some(mut targets) = default_targets(aim, &program.specs) else { continue };
+        // CR 601.2d: "divided … among any number of target creatures, where X is …": as many as there is something for.
+        if let Some((i, most)) = divided_cap(&program.effects, x, &|v| amount_of(&aim.at_x(x).cx(), v)).filter(|_| counts_what_it_divides(&program.effects)) {
+            let least = program.specs.get(i as usize).map_or(0, |s| if s[k::upTo].t() { s[k::min].n() } else { s[k::count].n_or(1) });
+            if let Some(l) = targets.get_mut(i as usize).filter(|l| l.len() as i32 > most) {
+                if most < least {
+                    continue;
+                }
+                l.truncate(most.max(0) as usize);
+            }
+        }
         // CR 601.2d.
         if cant_divide(&program.effects, &targets, x) {
             continue;

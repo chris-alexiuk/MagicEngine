@@ -753,6 +753,16 @@ export const activatedRule: GrammarRule = {
       // "This ability costs {1} less to activate for each legendary creature you control." (channel lands)
       // Dragonfire Blade: "This ability costs {1} less to activate for each color of the creature it targets."; Belt of Giant
       // Strength: "This ability costs {X} less to activate, where X is the power of the creature it targets."
+      // Warrior's Blades: "… for each +1/+1 counter on the creature it targets."; Raft Security Officer: "… if it targets a creature with power 3 or less."
+      const aimedAt = / This ability costs \{(\d+)\} less to activate (?:for each (\S+) counter on the creature it targets|if it targets an? ([^.]+))\.$/.exec(effectText);
+      if (aimedAt && !node.costReduction) {
+        const like = aimedAt[3] ? parseFilter(aimedAt[3], new Binder(env)) : null;
+        if (aimedAt[3] && (!like || like.plural)) return null;
+        const target = { ref: 'target', index: 0 } as Ref;
+        node.costReduction = { amount: Number(aimedAt[1]), ...(like ? { condition: { type: 'is', of: target, filter: like.filter } } : { per: { kind: 'counters', of: target, counter: aimedAt[2]! } }) };
+        effectText = effectText.slice(0, aimedAt.index);
+        changed = true;
+      }
       const byTarget = / This ability costs \{(\d+|X)\} less to activate(?: for each (color) of the creature it targets|, where X is the (power) of the creature it targets)\.$/.exec(effectText);
       if (byTarget && (byTarget[1] === 'X') === Boolean(byTarget[3]) && !node.costReduction) {
         node.costReduction = { amount: byTarget[1] === 'X' ? 1 : Number(byTarget[1]), per: { kind: 'stat', stat: byTarget[2] ? 'colors' : 'power', of: { ref: 'target', index: 0 } } };

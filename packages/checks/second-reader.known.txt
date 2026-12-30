@@ -117,6 +117,7 @@ Commissar Severina Raine [it attacks alone] none: lose
 Condescend [cast] tap: says 0, was 2
 Consul's Shieldguard [it attacks alone] triggered 0, should 1
 Crazed Firecat [cast] none: +1/+1
+Cruel Calculations [cast] none: draw
 Cruel Sadist [ability 1] none: damage
 Crumbling Ashes [a round of turns] triggered 0, should 1
 Cry of Contrition [cast] exile: says 0, was 1
@@ -634,6 +635,7 @@ Revered Unicorn [it is exiled] none: gain
 Revered Unicorn [it is returned] none: gain
 Reverent Silence [cast] dies: says 5, was 3
 Reverse Damage [cast] none: gain
+Reverse Polarity [cast] none: gain
 Rhystic Shield [cast] tap: says 0, was 2
 Ribtruss Roaster [a round of turns] none: tokens
 Ribtruss Roaster [it blocks a flyer] none: tokens
@@ -886,4 +888,5 @@ Zahur, Glory's Past [my creature dies] triggered 0, should 1
 Zedruu the Greathearted [a round of turns] none: draw, gain
 Zellix, Sanity Flayer [ability 0] tokens: says 0, was 1
 Zenith Flare [cast] none: damage, gain
+_____ Bird Gets the Worm [cast] none: gain
 _____-o-saurus [cast] none: +1/+1

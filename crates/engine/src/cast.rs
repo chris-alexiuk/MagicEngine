@@ -382,6 +382,7 @@ impl CastWay {
                 let cost = c[k::cost].a();
                 let paid = self.extras.contains(&cost)
                     || self.alt.as_ref().is_some_and(|a| a[k::id].is(cost))
+                    || (cost == k::flashback && self.flashback.is_some())
                     || (cost == k::additional && self.added.iter().any(|a| !a[k::required].t()));
                 paid != c[k::not].t()
             }
@@ -906,7 +907,7 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
         }
     }
     // CR 601.2f.
-    apply_cost_modifiers(g, player, o, cast_face, &mut cost, targets);
+    apply_cost_modifiers(g, way, o, cast_face, &mut cost, targets);
     apply_cost_floor(g, &mut cost);
     // CR 601.2g.
     let helpers = helper_keywords(g, player, o, face);
@@ -1068,6 +1069,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let haste_until = restricted.iter().find_map(|r| r.haste.as_ref().filter(|h| fits(r, &h.filter))).map(|h| if h.eot { turn } else { i32::MAX });
     let lki = cost_lki_of(g, player, o, additional, &costs);
     let was_commander = o.commander && o.owner == player;
+    let given: Vec<Node> = g.next_spell.iter().zip(&next_used).filter(|(_, used)| **used).flat_map(|(n, _)| n.gives.iter().cloned()).collect();
     let mut i = 0;
     g.next_spell.retain(|n| {
         i += 1;
@@ -1174,6 +1176,9 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     };
     g.om(id).cast = Some(info);
     let me = ObjectRef::new(id, g.o(id).zcc);
+    if !given.is_empty() {
+        add_effect(g, ContinuousEffect { source: me, controller: player, objects: vec![me], keywords: given, until: k::game, ..d() });
+    }
     for mut t in spent_triggers {
         t.info.object = Some(me);
         g.trigger(t);

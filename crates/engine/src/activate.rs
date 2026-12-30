@@ -264,7 +264,8 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
     busy.extend(goes.then_some(id).iter().chain(&costs.sacrifice).filter(|x| mana_uses_it_up(g, **x)));
     busy.extend(&costs.crew);
     let bendable = cost[k::waterbend].n();
-    let has_mana = cost[k::mana].t();
+    // CR 601.2f: "abilities cost {1} more" gives one without a mana cost some to pay.
+    let has_mana = cost[k::mana].t() || mana.generic > 0;
     // CR 701.67a.
     if c.auto_costs && has_mana && !costs.free_equip && bendable > 0 && plan_auto_tap(g, player, &mana, c.x, &busy, purpose, c.whether).is_none() {
         let tappable: Vec<Oid> = g.board().filter(|t| bends(g, player, t) && !busy.contains(&t.id)).map(|t| t.id).collect();

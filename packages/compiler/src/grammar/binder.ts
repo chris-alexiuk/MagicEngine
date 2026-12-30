@@ -169,7 +169,7 @@ export class Binder {
 export function bindTargetsX(b: Binder, from: number, expr: unknown): void {
   for (const spec of b.targets.slice(from)) {
     // Rot Hulk: "return up to X target Zombie cards …, where X is the number of opponents you have" — how many.
-    if (spec.countX && spec.upTo && (targetCountable(expr) || ['players', 'kicks', 'colors_among'].includes((expr as { kind?: string }).kind ?? ''))) {
+    if (spec.countX && spec.upTo && targetCountable(expr)) {
       delete spec.countX;
       spec.countAmount = expr as never;
     }
@@ -183,7 +183,7 @@ export function bindTargetsX(b: Binder, from: number, expr: unknown): void {
   }
 }
 
-/** A counted amount the engine can work out as a target is checked: about the source or the game, not the event. */
+/** A counted amount the engine can work out as targets are chosen: about the source, the game, or how much the event was. */
 function targetCountable(n: unknown): boolean {
   const e = n as { kind?: string; of?: { ref?: string } };
   const json = JSON.stringify(n);
@@ -191,7 +191,9 @@ function targetCountable(n: unknown): boolean {
   if (e.kind === 'stat' && e.of?.ref === 'trigger_object' && json === JSON.stringify({ kind: 'stat', stat: (n as { stat: string }).stat, of: { ref: 'trigger_object' } })) return true;
   if (/"ref":"(?!self"|you")/.test(json)) return false;
   // Celestine: "where X is the amount of life you gained this turn" — the game's state, known as targets are chosen.
-  const STATE = ['count', 'counters_among', 'cards', 'life_this_turn', 'devotion', 'domain', 'party', 'drawn_this_turn', 'spells_cast_this_turn', 'happened'];
+  // (Elvish Mariner: "up to X target nonland permanents, where X is the number of cards looked at" — the event's number, known as it triggers.)
+  const STATE = ['count', 'counters_among', 'cards', 'life_this_turn', 'devotion', 'domain', 'party', 'drawn_this_turn', 'spells_cast_this_turn', 'happened', 'event', 'mana_spent', 'mutations', 'colors_spent', 'opponents_attacked', 'players', 'kicks', 'colors_among', 'greatest', 'unlocked_doors'];
+  if (e.kind === 'sum' || e.kind === 'max') return (n as { parts: unknown[] }).parts.every(targetCountable);
   return STATE.includes(e.kind ?? '') || ((e.kind === 'stat' || e.kind === 'counters') && e.of?.ref === 'self');
 }
 

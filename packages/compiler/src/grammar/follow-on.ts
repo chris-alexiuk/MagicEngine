@@ -39,7 +39,40 @@ export const cardsLike = (words: string, b: Binder): ObjectFilter | null => {
 /** The same for that player, who does it for themselves. */
 const byThem = (who: Ref | null | undefined, effects: EffectNode[]): EffectNode[] | null => (who ? [{ type: 'players_do', players: who, effects }] : null);
 
+/** A sentence that stands for the ones after "If you do," while the ones before are read. */
+const SOME_LIFE = 987;
+/** "[You may do or pay this]. If you do, [several sentences]." — the first read with something simple, which the rest then takes the place of. */
+function ifYouDo(first: string, then: string, b: Binder): EffectNode[] | null {
+  const effects = effectsOf(`${first}. If you do, you gain ${SOME_LIFE} life.`, b);
+  const inner = effects && effectsOf(cap(then), b);
+  if (!effects || !inner?.length) return null;
+  let put = 0;
+  const fill = (x: unknown): unknown =>
+    Array.isArray(x)
+      ? x.flatMap((e) => ((e as EffectNode | null)?.type === 'gain_life' && (e as { amount?: unknown }).amount === SOME_LIFE ? (put++, inner) : [fill(e)]))
+      : x && typeof x === 'object'
+        ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, fill(v)]))
+        : x;
+  const out = fill(effects) as EffectNode[];
+  return put === 1 ? out : null;
+}
+
 export const FOLLOW_ON: Reader[] = [
+  // Najal, Mercurial Spelldancer: "… If you do, when you next cast an instant or sorcery spell this turn, copy it. You may choose new targets …"
+  [/^([Yy]ou may [^.]+)\. If you do, (when you next cast [^"]+)$/s, (m, b) => ifYouDo(cap(m[1]!), m[2]!, b)],
+  // Howl of the Horde: "If you attacked this turn, when you next cast …, copy that spell an additional time." — a trigger of its own.
+  [
+    /^(If [^,.]+, when you next cast [^,.]+, copy that spell) an additional time\. (You may choose new targets for the copy\.)$/,
+    (m, b) => effectsOf(`${m[1]}. ${m[2]}`, b),
+  ],
+  // Sea Gate Stormcaller: "copy that spell. If ~ was kicked, copy that spell twice instead."
+  [
+    /^(When you next cast [^,.]+, )copy that spell\. If (?:~|this creature|this spell) was kicked, copy that spell twice instead\. You may choose new targets for the copies\.$/i,
+    (m, b) => {
+      const [once, twice] = ['copy that spell. You may choose new targets for the copy.', 'copy that spell twice. You may choose new targets for the copies.'].map((w) => effectsOf(cap(`${m[1]}${w}`), b.clone()));
+      return once && twice ? [{ ...when({ type: 'kicked' } as ConditionNode, twice), else: once } as EffectNode] : null;
+    },
+  ],
   // Toph, Hardheaded Teacher: "If that spell is a Lesson, put an additional +1/+1 counter on that land."
   [
     /^If that spell is an? ([A-Z]\w+), put an additional (\S+) counter on that (?:land|creature)\.$/,

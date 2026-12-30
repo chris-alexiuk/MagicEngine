@@ -317,7 +317,7 @@ pub fn reflexive(a: &mut Act, e: &Node) -> R<Done> {
     // CR 603.12: "When you sacrifice one or more creatures this way, … that many …"
     if e.has(k::amount) {
         let n = a.amount(&e[k::amount]);
-        if n < 1 {
+        if n < 1 && !e[k::anyway].t() {
             return Ok(Done::Yes);
         }
         ability = bind_x(&[ability], n).remove(0);
@@ -338,6 +338,8 @@ pub fn next_spell(a: &mut Act, e: &Node) -> R<Done> {
         reduce: e.has(k::reduce).then(|| a.amount(&e[k::reduce])),
         keyword: e[k::keyword].word(),
         flash: e[k::flash].t(),
+        per: e[k::reduceBy].opt().cloned(),
+        gives: e[k::keywords].to_nodes(),
     };
     a.g.next_id += 1;
     a.g.next_spell.push(next);
@@ -951,6 +953,31 @@ pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Expand(vec![]))
 }
+/// Join forces: "Starting with you, each player may pay any amount of mana." What follows has all of it as X.
+pub fn join_forces(a: &mut Act, e: &Node) -> R<Done> {
+    let mut order = vec![a.controller];
+    while let Some(p) = order.last().map(|p| next_player(a.g, *p)).filter(|p| !order.contains(p)) {
+        order.push(p);
+    }
+    order.retain(|p| !a.g.p(*p).lost);
+    let mut at = a.memo.get(k::i).map_or(0, Val::n) as usize;
+    let mut total = a.memo.get(k::x).map_or(0, Val::n);
+    if let Some(said) = pays(a) {
+        let x = said.x.unwrap_or(0) * said.pay as i32;
+        if x < 0 {
+            bail!("X must be a whole number, 0 or more.");
+        }
+        if x > 0 {
+            pay_during_resolution(a.g, order[at], a!("{X}"), a.ev, x)?;
+        }
+        total += x;
+        at += 1;
+    }
+    let Some(next) = order.get(at).copied() else { return Ok(Done::Expand(bind_x(&e[k::effects].to_nodes(), total))) };
+    a.memo.set(k::i, at.into());
+    a.memo.set(k::x, total.into());
+    ask_pay(a, next, a!("{X}"), f!("pay any amount of mana ({total} so far)"), Some(AskPayX { max: None }))
+}
 pub fn unless_does(a: &mut Act, e: &Node) -> R<Done> {
     let effects = e[k::effects].to_nodes();
     let or = describe_effects(&effects);
@@ -1171,6 +1198,8 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
             None => x.clone(),
         })
         .collect();
+    // Will, Scion of Peace: "Spells you cast this turn … cost {X} less to cast, where X is …" — counted once, now.
+    let abilities = if stands && e.has(k::amount) { bind_x(&abilities, a.amount(&e[k::amount])) } else { abilities };
     let face = node! {
         name: name, manaCost: "", typeLine: "Emblem", supertypes: none(), types: none(), subtypes: none(), oracle: e[k::text].a(), colors: none(),
         keywords: none(), abilities: abilities, unparsed: none()

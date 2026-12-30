@@ -34,7 +34,7 @@ impl<'a> Aim<'a> {
     fn fx(&self) -> Fx<'a> {
         Fx::new(self.controller, self.source)
     }
-    fn cx(&self) -> Cx<'a> {
+    pub fn cx(&self) -> Cx<'a> {
         Cx { x: self.x.or0(), trigger: self.trigger, ..Cx::new(self.g, self.controller, self.source) }
     }
 }
@@ -344,7 +344,7 @@ pub fn target_count(a: &Aim, spec: &Node) -> i32 {
         return a.x.or0().max(0);
     }
     if spec[k::countAmount].some() {
-        return amount_of(&Cx { x: a.x.or0(), ..Cx::new(a.g, a.controller, a.source) }, &spec[k::countAmount]).max(0);
+        return amount_of(&a.cx(), &spec[k::countAmount]).max(0);
     }
     let count = spec[k::count].n_or(1);
     if spec[k::plusKicks].t() {
@@ -433,6 +433,10 @@ fn divided_total(e: &Node, x: i32, count: &dyn Fn(&Val) -> i32) -> i32 {
         v if v.is_num() => v.n(),
         v => count(v),
     }
+}
+/// Is what is divided a counted amount ("X damage divided …, where X is the number of Mountains you control")?
+pub fn counts_what_it_divides(effects: &[Node]) -> bool {
+    find_divided(effects).is_some_and(|e| matches!(e[k::amount], Val::Node(_)))
 }
 /// Are there more targets than there is to divide?
 pub fn cant_divide(effects: &[Node], targets: &[Vec<Target>], x: i32) -> bool {

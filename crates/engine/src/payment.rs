@@ -213,13 +213,23 @@ pub fn life_cost(g: &Game, player: Pid, source: &GameObject, c: &Node) -> i32 {
 }
 /// CR 601.2f: "equip abilities you activate cost {1} less".
 pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &mut ManaCost, player: Pid, targets: &[Vec<TargetRef>]) {
-    if ability[k::cost][k::loyalty].some() {
-        return;
-    }
+    let loyal = ability[k::cost][k::loyalty].some();
     for (src, a) in statics_of(g, k::ability_cost_reduction) {
         let e = a[k::effect].node();
+        // CR 606.1.
+        if loyal != e[k::loyalty].t() && !(loyal && e[k::more].t() && !e.has(k::keyword)) {
+            continue;
+        }
+        if e[k::condition].opt().is_some_and(|c| !eval_condition(c, &Cx::of(g, src)))
+            || (e[k::byOpponents].t() && player == src.controller)
+            || (e[k::exceptMana].t() && ability.has(k::mana))
+        {
+            continue;
+        }
         let by_you = e[k::byYou].t();
-        if if by_you { player != src.controller || ability.has(k::mana) } else { !matches_filter(g, o, e[k::filter].node(), &Fx::new(src.controller, Some(src)), None) } {
+        let from_anywhere = e[k::byOpponents].t() || e[k::filter].none();
+        let fx = Fx { any_zone: from_anywhere, ..Fx::new(src.controller, Some(src)) };
+        if if by_you { player != src.controller || ability.has(k::mana) } else { !matches_filter(g, o, e[k::filter].node(), &fx, None) } {
             continue;
         }
         // "Equip abilities you activate of other Equipment", "… that target this creature".
@@ -233,12 +243,17 @@ pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &
         if e[k::keyword].word().is_some_and(|w| !ability_of_keyword(ability[k::text].a(), w)) {
             continue;
         }
+        let n = amount_of(&Cx::of(g, src), &e[k::amount]);
+        if e[k::more].t() {
+            mana.generic += n;
+            continue;
+        }
         let others = mana.others() + mana.x;
         if mana.generic + others == 0 {
             continue;
         }
         let floor = (e[k::minOne].t() && others == 0) as i32;
-        mana.generic = (mana.generic - e[k::amount].n()).max(floor);
+        mana.generic = (mana.generic - n.max(0)).max(floor);
     }
 }
 pub fn counter_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) -> Vec<Oid> {
@@ -749,8 +764,9 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
         sacrificed: stats(of(k::sacrifice, None)),
         discarded: stats(of(k::discard, None)),
         exiled: stats(of(k::exile_cards, Some(k::battlefield))),
+        revealed: stats(of(k::reveal_from_hand, None)),
         // CR 702.184a.
-        tapped: stats(of(k::station, None)),
+        tapped: stats([k::station, k::tap_creatures].iter().flat_map(|t| of(*t, None)).collect()),
         attack_target: of(k::return_unblocked, None).first().and_then(|o| Some(g.combat.as_ref()?.attackers.get(o.id)?.target)),
         counters_removed: all.map(|c| source.counters.n(c[k::counter].a())),
         // CR 400.7: the object each becomes.

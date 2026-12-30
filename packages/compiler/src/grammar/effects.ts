@@ -635,6 +635,8 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
   // Lantern Flare: "~ deals X damage to target creature or planeswalker and you gain X life. X is the number of creatures
   // you control." — X defined in a sentence of its own.
   text = text.replace(/^([^.]*\bX\b[^.]*)\. X is (the [^.]+)\.$/, '$1, where X is $2.');
+  // Kylox: "sacrifice any number of other creatures, then exile the top X cards of your library, where X is their total power."
+  text = text.replace(/\b([Ss]acrifice any number of (?:other )?creatures, then [^.]+), where X is their total power\./, '$1, where X is the total power of the creatures sacrificed this way.');
   // Unquenchable Fury: "it deals X damage to defending player, where X is the number of cards in their hand" — that player's.
   text = text.replace(/(\bto (defending player|that player), where X is [^.]*?)\btheir (hand|graveyard|library)\b/, "$1$2's $3");
   // Angelic Skirmisher: "choose first strike, vigilance, or lifelink. Creatures you control gain that ability until end of
@@ -1259,15 +1261,24 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         const capX = pay && pay[1]!.includes('{X}') ? xCap(rest, b) : null;
         if (capX === undefined) return null;
         const restText = `${rest.join('. ')}.`;
-        const inner = parseAsWritten(capitalise(restText), rb);
+        // Ill-Timed Explosion: "you may discard two cards. When you do, ~ deals X damage to each creature, where X is the greatest mana value among cards
+        // discarded this way" — a number only this resolution knows: counted as the ability triggers (CR 603.12).
+        const xOf = !pay && !payLife ? /^[^."]+(, where X is ([^.]+))(?=\.)/.exec(restText) : null;
+        // (Venom: "the exiled card's toughness", of the card this exiled.)
+        const said = first.some((x) => x.type === 'move' && x.to === 'exile') ? xOf?.[2]!.replace(/^the exiled card's (power|toughness|mana value)$/, 'the $1 of the card exiled this way') : xOf?.[2];
+        const known = said ? parseCount(said, b.clone()) : null;
+        const counted = known && didThat(known, first) ? known : null;
+        if (counted) rb.xAllowed = true;
+        const inner = parseAsWritten(capitalise(counted ? restText.replace(xOf![1]!, '') : restText), rb);
+        if (counted) rb.xAllowed = b.xAllowed;
         // "the exiled card" after "you may exile it" isn't something this ability can find; nor can its targets use counts
         // (Sandbender Scavengers: "with mana value less than or equal to this creature's power").
         if (!inner || rb.unsupported || (!pay && JSON.stringify(inner).includes('"exiled_with"'))) return null;
         // Halo Forager: "you may pay {X}. When you do, … target … card with mana value X" — the X paid (bound as it's
         // paid); with nothing paying X, a target "with mana value X" means nothing.
-        if (/"n":"X"/.test(JSON.stringify(rb.targets)) && !pay?.[1]!.includes('{X}')) return null;
+        if (/"n":"X"/.test(JSON.stringify(rb.targets)) && !pay?.[1]!.includes('{X}') && !counted) return null;
         const ability = { kind: 'triggered', text: `When you do, ${restText}`, trigger: { type: 'reflexive' }, effects: inner, ...(rb.targets.length ? { targets: rb.targets } : {}) };
-        let reflexive: EffectNode = { type: 'reflexive', abilities: [ability] };
+        let reflexive: EffectNode = { type: 'reflexive', ...(counted ? { amount: counted, anyway: true } : {}), abilities: [ability] };
         if (discardFilter && !/^When you do, /.test(sentences[i + 1]!)) {
           const { zone: _z, owner: _o, ...kind } = discardFilter.filter;
           reflexive = { type: 'if', cond: { type: 'amount', amount: { kind: 'discarded_this_way', filter: kind }, op: 'ge', n: 1 } as ConditionNode, effects: [reflexive] };
@@ -2962,6 +2973,8 @@ const pointsBack = (what: string, instruction: string) => {
   // creates something new ("create X tokens, where X is that spell's mana value").
   // Refuse: "~ deals damage to target spell's controller equal to that spell's mana value." — the target spell's.
   if (/^that spell's /.test(what) && /\btarget spell's\b/i.test(t)) return true;
+  // Mercy Killing: "Target creature's controller sacrifices it, then creates X … tokens, where X is that creature's power."
+  if (/^that creature's /.test(what) && /^target creature's controller sacrifices it, then creates /i.test(t)) return true;
   return POINTS_BACK.test(what) && !/^(?:it\b|~|this (?:creature|permanent|artifact|enchantment|land|spell)\b)/i.test(t) && !/\bcreates?\b/i.test(t) && /\btarget\b|\bsacrific(?:es?|ed)\b/i.test(t);
 };
 
@@ -3277,6 +3290,21 @@ function doable(e: EffectNode): boolean {
   // (All of a kind — "exile all creatures" — is done whatever is there; a move is judged for the thing the text names.)
   const what = String((e.what as Ref | undefined)?.ref);
   return e.type === 'move' ? ['self', 'target', 'trigger_object'].includes(what) : what !== 'all';
+}
+
+/** CR 702.85a, as a keyword a spell is given. */
+const CASCADE = { id: 'cascade', text: 'cascade', abilities: [{ kind: 'triggered', text: 'Cascade', trigger: { type: 'cast', who: 'you', self: true }, effects: [{ type: 'cascade' }], zone: 'stack' }] };
+
+/** Does this amount ask what these effects did ("the greatest mana value among cards discarded this way")? An ability they set off can't be asked that later. */
+function didThat(amount: AmountExpr, effects: EffectNode[]): boolean {
+  const said = JSON.stringify(effects);
+  if (amount.kind === 'discarded_this_way') return /"type":"discard"/.test(said);
+  if (amount.kind === 'tapped_this_way') return /"type":"tap"/.test(said);
+  if (amount.kind === 'sticker_vowels') return /"type":"name_sticker"/.test(said);
+  if (amount.kind === 'revealed') return /"reveal/.test(said);
+  if (amount.kind !== 'moved_this_way') return false;
+  const how = (amount as { how: string }).how;
+  return how === 'exiled' ? /"to":"exile"/.test(said) : how === 'discarded' ? /"type":"discard"/.test(said) : how === 'milled' ? /"type":"mill"/.test(said) : false;
 }
 
 /** A number no card uses, standing where "X" stood while a sentence is read. */
@@ -4065,21 +4093,31 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
   if (where) {
     return attempt(b, (b) => {
       // "… as this ability resolves": effects count as they resolve anyway (CR 608.2h).
-      const what = where[2]!.replace(/ as this (?:ability|spell) resolves$/, '').replace(/ as you activate this ability$/, '');
+      // General Tazri: "Ally creatures you control get +X/+X …, where X is the number of colors among those creatures."
+      const those = / among those creatures$/.test(where[2]!) ? /^(.+? creatures you control) get /.exec(where[1]!) : null;
+      const what = (those ? where[2]!.replace(/those creatures$/, those[1]!) : where[2]!).replace(/ as this (?:ability|spell) resolves$/, '').replace(/ as you (?:activate this ability|cast (?:this spell|~))$/, '');
       // Agility Bobblehead: "Up to X target creatures …, where X is the number of Bobbleheads you control as you activate
-      // this ability" — only a target count (counted as targets are chosen) can be counted then.
-      const asActivated = what !== where[2]!.replace(/ as this (?:ability|spell) resolves$/, '');
-      const onlyCount = (inner: EffectNode[] | null) => !asActivated || (inner !== null && !/"X"|"kind":"x"/.test(JSON.stringify(inner)) && b.targets.some((t) => t.countAmount));
+      // this ability" — only a target count (counted as targets are chosen) or what is divided among them (Volcanic Wind, CR 601.2d) can be counted then.
+      const asActivated = / as you (?:activate this ability|cast (?:this spell|~))$/.test(where[2]!);
+      const divided = (inner: EffectNode[]) => inner.some((x) => x.divided && x.amount === 'X');
+      const onlyCount = (inner: EffectNode[] | null) =>
+        !asActivated || (inner !== null && !/"X"|"kind":"x"/.test(JSON.stringify(inner.map((x) => (x.divided ? { ...x, amount: 0 } : x)))) && (divided(inner) || b.targets.some((t) => t.countAmount)));
       // Rush of Blood: "Target creature gets +X/+0 until end of turn, where X is its power." — "its" is what the
       // instruction is about, so that's read first.
       if (perEach(what, where[1]!, b)) return null;
       // Pact of the Serpent: "Target player draws X cards and loses X life, where X is the number of creatures they control
       // …" — "they" is that target player, so the instruction is read first.
-      const theirs = /\b(?:they|that player)\b/.test(what) && /^[Tt]arget (?:player|opponent)\b/.test(where[1]!.trim());
-      if (pointsBack(what, where[1]!) || theirs) {
+      // (Jovial Evil: "~ deals X damage to target opponent, where X is … that player controls"; Officious Interrogation: "those players".)
+      const theirs = /\b(?:they|their|that player|those players)\b/.test(what) && /^(?:[Tt]arget (?:player|opponent)\b|(?:~|[Tt]his \w+) deals X damage to target (?:player|opponent)$)/.test(where[1]!.trim());
+      // Flunk: "Target creature gets -X/-X …, where X is 7 minus the number of cards in that creature's controller's hand."
+      const itsPlayers = /\bthat creature's controller's\b/.test(what) && /^target creature\b/i.test(where[1]!.trim());
+      // CR 107.1b: a creature gets no less than -0/-0.
+      const floored = (x: AmountExpr): AmountExpr => (/ minus /.test(what) && /[+-]X\/[+-]/.test(where[1]!) ? { kind: 'max', parts: [x, { kind: 'sum', parts: [] }] } : x);
+      if (pointsBack(what, where[1]!) || theirs || itsPlayers) {
         const from = b.targets.length;
         const inner = parseSentence(where[1]!, b);
-        const expr = inner && parseCount(what, b);
+        const read = inner && parseCount(what, b);
+        const expr = read && floored(read);
         if (inner && expr) bindTargetsX(b, from, expr);
         if (!onlyCount(inner)) return null;
         if (inner && expr) b.whereX = expr;
@@ -4091,7 +4129,8 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
       const about = subject ? parsePlayerRef(subject[1]!, b) : null;
       const keep = b.player;
       if (about) b.player = about;
-      const expr = parseCount(what, b);
+      const read = parseCount(what, b);
+      const expr = read && floored(read);
       b.player = keep;
       const from = b.targets.length;
       const inner = expr && parseSentence(where[1]!, b);
@@ -5685,6 +5724,21 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
   // Scout's Warning: "The next creature card you play this turn can be played as though it had flash." — a creature card is
   // cast, never played as a land.
   s = s.replace(/^([Tt]he next creature) card you play this turn can be played as though it had flash$/, '$1 spell you cast this turn can be cast as though it had flash');
+  // Võx: "the next artifact creature spell and the next Spacecraft spell you cast this turn have undaunted" — one of each.
+  const twoNext = /^([Tt]he next .+? spell) and (the next .+? spell) you cast this turn have (.+)$/.exec(s);
+  if (twoNext) {
+    const each = [twoNext[1]!, twoNext[2]!].map((w) => parseSentence(`${w} you cast this turn has ${twoNext[3]}`, b));
+    return each[0] && each[1] ? [...each[0], ...each[1]] : null;
+  }
+  // Saheeli: "The next spell you cast this turn has affinity for artifacts."; Dark Apostle: "The next noncreature spell you cast this turn has cascade."
+  const nextHas = /^[Tt]he next (?:(.+?) )?spell you cast this turn has (affinity for artifacts|undaunted|cascade)$/.exec(s);
+  if (nextHas) {
+    const plain = parseSentence(`The next ${nextHas[1] ? `${nextHas[1]} ` : ''}spell you cast this turn can't be countered`, b);
+    const { uncounterable: _u, ...rest } = (plain?.[0] ?? {}) as EffectNode;
+    if (!plain) return null;
+    const per = nextHas[2] === 'undaunted' ? { kind: 'players', who: 'opponents' } : { kind: 'count', filter: { controller: 'you', types: ['Artifact'] } };
+    return [{ ...rest, ...(nextHas[2] === 'cascade' ? { keywords: [CASCADE] } : { reduceBy: per }) } as EffectNode];
+  }
   const next = /^[Tt]he next (?:(.+?) )?spell you cast this turn (can't be countered|can be cast as though it had flash|has (?:improvise|convoke|delve)|costs \{(\d+|X)\} less to cast(?:, where X is (.+?)(?: as this ability resolves)?)?)$/.exec(s);
   if (next) {
     let filter: ObjectFilter = {};

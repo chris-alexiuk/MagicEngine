@@ -1687,6 +1687,11 @@ pub fn amass(a: &mut Act, e: &Node) -> R<Done> {
     if let Some(id) = army {
         let n = a.amount(&e[k::amount]);
         a.add_counters(id, a!("+1/+1"), n);
+        // CR 701.47c: "the amassed Army".
+        let amassed = a.refs(&[id]);
+        if let Some(r) = a.res() {
+            r.created = amassed;
+        }
     }
     Ok(Done::Yes)
 }

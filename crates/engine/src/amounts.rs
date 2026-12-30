@@ -496,6 +496,10 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "highest_chosen",
     "mutations",
     "sticker_vowels",
+    "damage_taken",
+    "unlocked_doors",
+    "keywords_among",
+    "color_pairs_among",
 ];
 
 /// The number an ability means: a number, X, or something counted.
@@ -558,6 +562,10 @@ fn devotion(cx: &Cx, colors: &Val) -> i32 {
     let mine = cx.g.board().filter(|o| o.controller == cx.controller);
     mine.map(|o| cost_symbols(face_of(cx.g, o).mana_cost.s()).filter(|s| s.split('/').any(|c| colors.atoms().any(|x| x.s() == c))).count()).sum::<usize>() as i32
 }
+/// "the greatest power among them" with `max`; else all of it together.
+fn most_or_all(e: &Node, each: impl Iterator<Item = i32>) -> i32 {
+    if e[k::max].t() { each.max().unwrap_or(0) } else { each.sum() }
+}
 /// The cards discarded by this resolution.
 fn discarded_now<'a>(cx: &Cx<'a>) -> impl Iterator<Item = &'a MovedWas> {
     cx.resolution.into_iter().flat_map(|r| &r.moves).filter(|m| m.effect == k::discard && m.from == k::hand)
@@ -584,7 +592,12 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::revealed => {
             let l = res.map_or(&[][..], |r| &r.revealed[..]);
             let fits = |o: &&GameObject| e[k::filter].none() || matches_filter(g, o, e[k::filter].node(), &fx.anywhere(), None);
-            len(uniq(l.iter().copied()).into_iter().filter_map(|id| g.get(id)).filter(fits).count())
+            let shown: Vec<&GameObject> = uniq(l.iter().copied()).into_iter().filter_map(|id| g.get(id)).filter(fits).collect();
+            let Some(stat) = e[k::stat].word() else { return len(shown.len()) };
+            most_or_all(
+                e,
+                shown.into_iter().map(|o| if stat == k::mana_value { mana_value_of(g, o) } else { max(0, if stat == k::power { power(g, o) } else { toughness(g, o) }) }),
+            )
         }
         k::count_of => {
             let f = e[k::filter].opt().map(|f| bind_filter(cx, f));
@@ -592,9 +605,9 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             let fits = there.iter().filter(|o| f.as_ref().is_none_or(|f| matches_filter(g, o, f, &fx.anywhere(), None)));
             match e[k::stat].word() {
                 None => len(fits.count()),
-                Some(k::mana_value) => fits.map(|o| mana_value_of(g, o)).sum(),
-                Some(k::toughness) => fits.map(|o| chars(g, o).toughness).sum(),
-                Some(_) => fits.map(|o| chars(g, o).power).sum(),
+                Some(k::mana_value) => most_or_all(e, fits.map(|o| mana_value_of(g, o))),
+                Some(k::toughness) => most_or_all(e, fits.map(|o| chars(g, o).toughness)),
+                Some(_) => most_or_all(e, fits.map(|o| chars(g, o).power)),
             }
         }
         k::mana_from => {
@@ -616,6 +629,10 @@ fn count(cx: &Cx, e: &Node) -> i32 {
                 return live_players(g).iter().filter(|p| e[k::anyPlayer].t() || **p != you).map(|p| len(found.iter().filter(|o| o.controller == *p).count())).max().unwrap_or(0);
             }
             len(found.len())
+        }
+        k::counters_among if e[k::kinds].t() => {
+            let there = fitting(true);
+            len(uniq(there.iter().flat_map(|o| o.counters.iter().filter(|(_, n)| **n > 0).map(|(c, _)| c))).len())
         }
         k::counters_among => fitting(true).iter().map(|o| e[k::counter].word().map_or_else(|| o.counters.values().sum(), |c| o.counters.n(c))).sum(),
         k::cards => {
@@ -658,6 +675,9 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         k::life => {
             let lives = ref_players(cx, e[k::who].node()).into_iter().map(|p| g.p(p).life).collect::<Vec<_>>();
+            if e[k::spread].t() {
+                return lives.iter().max().zip(lives.iter().min()).map_or(0, |(a, b)| a - b);
+            }
             if e[k::most].t() { lives.into_iter().max().unwrap_or(0).max(0) } else { lives.first().copied().unwrap_or(0) }
         }
         k::counters => counters_on(cx, e),
@@ -678,6 +698,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             len(types.len())
         }
         k::colors_among => len(colors_among(g, you, f, cx.source).len()),
+        // CR 205.3j.
+        k::creature_types_among if e[k::planeswalker].t() => {
+            let there = fitting(true);
+            len(uniq(there.iter().flat_map(|o| chars(g, o).subtypes.iter().copied()).filter(|t| subtype_kind(*t) == Some(k::planeswalker))).len())
+        }
         // CR 702.73a.
         k::creature_types_among => len(uniq(fitting(true).iter().flat_map(|o| creature_types_of(chars(g, o)).into_owned())).len()),
         k::spells_cast_this_turn => {
@@ -692,11 +717,17 @@ fn count(cx: &Cx, e: &Node) -> i32 {
                 return cast.iter().filter(|s| s.player == p).map(|s| s.mv).sum();
             }
             let fits = |s: &&CastSpell| {
+                if e[k::notFromHand].t() && s.from == Some(k::hand) {
+                    return false;
+                }
                 if let Some(f) = e[k::filter].opt() {
                     return s.player == p && cast_matches(g, s, Some(f), &fx);
                 }
                 if e[k::opponents].t() { s.player != you } else { e[k::anyone].t() || s.player == p }
             };
+            if e[k::greatestMv].t() {
+                return cast.iter().filter(fits).map(|s| s.mv).max().unwrap_or(0);
+            }
             len(cast.iter().filter(fits).count())
         }
         k::attackers_this_turn => len(attackers(attacks_made(g, false, cx.fresh)).iter().filter(|a| !e[k::mine].t() || a.by == you).count()),
@@ -735,6 +766,34 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::tapped_this_way => res.map_or(0, |r| r.tapped_this_way.or0()),
         k::damage_this_way => res.map_or(0, |r| r.damage_dealt.or0()),
         k::source_damage_this_turn => cx.source.map_or(0, |s| dealt_by(g, ObjectRef::new(s.id, cx.source_zcc.unwrap_or(s.zcc)), false, cx.fresh).iter().map(|d| d.amount).sum()),
+        k::damage_taken if e[k::most].t() => damage_dealt(g, false, cx.fresh).iter().map(|d| d.amount).max().unwrap_or(0),
+        k::damage_taken if e[k::of].node().tag == k::you => {
+            let hits = damage_dealt(g, false, cx.fresh);
+            hits.iter().filter(|d| d.to == DamageRecipient::Player { player: you } && d.was.is_some_and(|w| was_matches(w, Some(f), you, false))).map(|d| d.amount).sum()
+        }
+        k::damage_taken => {
+            let Some(o) = ref_as_last(cx, e[k::of].node()) else { return 0 };
+            let named = |d: &Dealt| {
+                let source = g.get(d.source);
+                let name = as_it_last_was(g, ObjectRef::new(d.source, d.zcc.unwrap_or(-1))).or(source).map(|s| chars(g, s).name);
+                d.source != o.id && name == Some(chars(g, o).name)
+            };
+            dealt_to(g, o).iter().filter(|d| !e[k::byOthersNamed].t() || named(d)).map(|d| d.amount).sum()
+        }
+        // CR 709.5.
+        k::unlocked_doors => g.board().filter(|o| o.controller == you).flat_map(|o| o.unlocked.into_iter().flatten()).filter(|u| *u).count() as i32,
+        k::keywords_among => {
+            let there = fitting(true);
+            len(e[k::keywords].atoms().filter(|w| there.iter().any(|o| has_keyword(g, o, *w))).count())
+        }
+        k::color_pairs_among => {
+            let pair = |o: &&GameObject| {
+                let mut c = chars(g, o).colors.to_vec();
+                c.sort_unstable();
+                (c.len() == 2).then_some(c)
+            };
+            len(uniq(fitting(true).iter().filter_map(pair)).len())
+        }
         k::discover_shortfall => res.and_then(|r| r.discovered_mv).map_or(0, |mv| max(0, e[k::n].n() - mv)),
         k::excess_this_way => res.map_or(0, |r| r.excess.or0()),
         k::accepted_this_way => res.map_or(0, |r| r.accepted.or0()),
@@ -759,7 +818,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
                 k::power => max(0, power(g, o)),
                 _ => max(0, toughness(g, o)),
             });
-            if e[k::max].t() { each.max().unwrap_or(0) } else { each.sum() }
+            most_or_all(e, each)
         }
         k::life_this_turn => {
             let stat = e[k::stat].a();
@@ -830,6 +889,9 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         k::entered_this_turn => entered_this_turn(g, you, f, None, cx.fresh),
         k::card_types => {
+            if e[k::filter].some() {
+                return len(uniq(fitting(true).iter().flat_map(|o| chars(g, o).types.iter().copied())).len());
+            }
             if e[k::discardedThisWay].t() {
                 return len(uniq(discarded_now(cx).flat_map(|m| m.types.iter().copied())).len());
             }
@@ -900,19 +962,23 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::paid_times => how_cast(cx, None).map_or(0, |h| len(h.paid.iter().filter(|p| e[k::cost].is(**p)).count())),
         // CR 702.33c.
         k::kicks => how_cast(cx, None).map_or(0, |h| h.kicks.unwrap_or(h.kicked as i32)),
-        k::total_power => fitting(false)
-            .iter()
-            .map(|o| match e[k::stat].a() {
-                k::mana_value => mana_value_of(g, o),
-                k::toughness => max(0, toughness(g, o)),
-                _ => max(0, power(g, o)),
-            })
-            .sum(),
+        k::total_power => {
+            (if f[k::zone].is(k::graveyard) { in_zone(g, k::graveyard, you).filter(|o| matches_filter(g, o, f, &fx.anywhere(), None)).collect() } else { fitting(false) })
+                .iter()
+                .map(|o| match e[k::stat].a() {
+                    k::mana_value => mana_value_of(g, o),
+                    k::toughness => max(0, toughness(g, o)),
+                    _ => max(0, power(g, o)),
+                })
+                .sum()
+        }
         // CR 903.4.
         k::commander_colors => {
             let mine = g.objects.values().filter(|o| o.commander && o.owner == you && !o.spell_copy);
             len(uniq(mine.filter_map(|o| g.card(o.card)).flat_map(|c| c.color_identity.iter().copied())).len())
         }
+        // CR 903.8: Myth Unbound: "for each time it's been cast from the command zone this game".
+        k::commander_casts if e.has(k::of) => ref_refs(cx, e[k::of].node()).first().map_or(0, |r| g.commander_casts.n(r.id)),
         k::commander_casts => g.commander_casts.iter().filter(|(id, _)| g.get(*id).is_some_and(|o| o.owner == you)).map(|(_, n)| *n).sum(),
         // CR 702.40a: storm.
         k::cast_before => {
@@ -935,6 +1001,7 @@ pub fn cost_lki(l: &CostLki, cost: Atom) -> Option<&Vec<LkiStats>> {
         k::discarded => &l.discarded,
         k::exiled => &l.exiled,
         k::tapped => &l.tapped,
+        k::revealed => &l.revealed,
         _ => return None,
     })
 }
@@ -994,6 +1061,15 @@ fn players_who(cx: &Cx, e: &Node) -> i32 {
     let fits = |p: Pid| {
         (e[k::who].is(k::each) || p != you)
             && (!e[k::lostLife].t() || life_change(g, p, -1, false, cx.fresh) > 0)
+            && (!e[k::attackedNow].t() || g.combat.iter().flat_map(|c| c.attackers.iter()).any(|(_, a)| a.target == AttackTarget::Player { player: p }))
+            && (e[k::poisonAtLeast].none() || g.p(p).poison >= e[k::poisonAtLeast].n())
+            && e[k::combatDamagedBy].opt().is_none_or(|f| {
+                let mine = cx.source.map(|s| ObjectRef::new(s.id, cx.source_zcc.unwrap_or(s.zcc)));
+                damage_dealt(g, false, cx.fresh).iter().any(|d| {
+                    let by_me = mine.is_some_and(|m| d.source == m.id && d.zcc == Some(m.zcc));
+                    d.combat && d.to == DamageRecipient::Player { player: p } && (by_me || d.was.is_some_and(|w| was_matches(w, Some(f), you, false)))
+                })
+            })
             && (e[k::drew].none() || g.turn_log.drawn.n(p) >= e[k::drew].n())
             && (e[k::landsEntered].none() || lands(p) >= e[k::landsEntered].n())
             && (!e[k::drewThisWay].t() || cx.resolution.is_some_and(|r| r.drew.n(p) > 0))
@@ -1002,7 +1078,7 @@ fn players_who(cx: &Cx, e: &Node) -> i32 {
             && (e[k::handAtLeast].none() || hand(p) >= e[k::handAtLeast].n())
             && (!e[k::handMoreThanYou].t() || hand(p) > hand(you))
             && e[k::controlsSome].opt().is_none_or(|f| controlled_count(cx, p, f) > 0)
-            && e[k::controlsMore].opt().is_none_or(|f| controlled_count(cx, p, f) > controlled_count(cx, you, f))
+            && e[k::controlsMore].opt().is_none_or(|f| controlled_count(cx, p, f) >= controlled_count(cx, you, f) + e[k::controlsMoreBy].n_or(1))
             && e[k::controlsFewer].opt().is_none_or(|f| controlled_count(cx, p, f) < controlled_count(cx, you, f))
             && (!e[k::combatDamaged].t() || combat_hits(g, false, cx.fresh).iter().any(|d| d.0 == p))
             && (!e[k::damaged].t() || damage_dealt(g, false, cx.fresh).iter().any(|d| d.to == DamageRecipient::Player { player: p }))

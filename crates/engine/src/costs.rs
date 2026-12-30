@@ -4,7 +4,7 @@
 use crate::*;
 
 pub fn target_cost_modifiers_in_play(g: &Game) -> bool {
-    statics_of(g, k::cost_modifier).iter().any(|(_, a)| a[k::effect][k::targets].t())
+    statics_of(g, k::cost_modifier).iter().any(|(_, a)| a[k::effect][k::targets].t() || a[k::effect][k::perTarget].t())
 }
 /// Can something at work make this player's spells cost less mana, or pay for them another way? (Not what they say themselves.)
 pub fn spells_may_cost_less(g: &Game, player: Pid) -> bool {
@@ -30,18 +30,27 @@ struct Change {
     colored_only: bool,
 }
 /// CR 601.2f: "costs {1} less to cast", "costs {2} more".
-pub fn apply_cost_modifiers(g: &Game, player: Pid, spell: &GameObject, face: &FaceDef, cost: &mut ManaCost, targets: &[Vec<TargetRef>]) {
+pub fn apply_cost_modifiers(g: &Game, way: &CastWay, spell: &GameObject, face: &FaceDef, cost: &mut ManaCost, targets: &[Vec<TargetRef>]) {
+    let player = way.player;
     let mut changes: Vec<Change> = Vec::new();
     // CR 708.4: cast face down it is a 2/2 creature spell with no name, color or mana cost.
     let down = face_down_kind_of(face).filter(|_| spell.face_down.is_none());
     let made = down.map(|x| g.keep(GameObject { zone: k::stack, face_down: Some(x), ..spell.clone() }));
     let as_cast = made.unwrap_or(spell);
-    let cx = |controller: Pid, source| Cx { each_player: Some(player), ..Cx::new(g, controller, Some(source)) };
+    let cx = |controller: Pid, source| Cx { each_player: Some(player), affected: Some(as_cast), ..Cx::new(g, controller, Some(source)) };
     let add = |e: &Node, cx: &Cx, changes: &mut Vec<Change>| {
+        // Battlefield Thaumaturge: "for each creature it targets".
+        let times = if e[k::perTarget].t() {
+            // (Hinata: "for each target".)
+            let like = e[k::targets].opt();
+            cx.source.map_or(0, |s| uniq(targets.iter().flatten().filter(|t| like.is_none_or(|f| fits_target(g, f, t, cx.controller, s)))).len() as i32)
+        } else {
+            1
+        };
         let more = e[k::change].is(k::more);
         let colors = if e.has(k::colors) { e[k::colors].atoms().map(Some).collect() } else { vec![e[k::color].word()] };
         for color in colors {
-            changes.push(Change { n: amount_of(cx, &e[k::amount]), color, more, colored_only: e[k::coloredOnly].t() });
+            changes.push(Change { n: amount_of(cx, &e[k::amount]) * times, color, more, colored_only: e[k::coloredOnly].t() });
         }
         if e[k::generic].t() {
             changes.push(Change { n: e[k::generic].n(), color: None, more, colored_only: false });
@@ -52,7 +61,13 @@ pub fn apply_cost_modifiers(g: &Game, player: Pid, spell: &GameObject, face: &Fa
     for a in printed_statics(face, k::cost_modifier) {
         let e = a[k::effect].node();
         let cx = cx(player, spell);
-        if e[k::self_].t() && !e[k::perSacrificed].t() && !e[k::perExiled].t() && holds(e, &cx) && e[k::targets].opt().is_none_or(|t| fits_targets(g, t, targets, player, spell)) {
+        // CR 601.2b: "if it's bargained", "to cast this way".
+        if e[k::self_].t()
+            && !e[k::perSacrificed].t()
+            && !e[k::perExiled].t()
+            && e[k::condition].opt().is_none_or(|c| way.holds(g, c))
+            && e[k::targets].opt().is_none_or(|t| fits_targets(g, t, targets, player, spell))
+        {
             add(e, &cx, &mut changes);
         }
     }
@@ -65,6 +80,8 @@ pub fn apply_cost_modifiers(g: &Game, player: Pid, spell: &GameObject, face: &Fa
         let others = match e[k::who].a() {
             k::you => player != source.controller,
             k::opponents => player == source.controller,
+            k::enchanted => source.attached_to_player != Some(player),
+            k::chosen => source.chosen.as_ref().and_then(|c| c.player) != Some(player),
             _ => false,
         };
         if e[k::self_].t() || others {
@@ -74,13 +91,25 @@ pub fn apply_cost_modifiers(g: &Game, player: Pid, spell: &GameObject, face: &Fa
         if e[k::filter].opt().is_some_and(|f| !matches_filter(g, as_cast, f, &fx.anywhere(), None)) {
             continue;
         }
+        // Vine Gecko: "The first kicked spell you cast each turn"; Warbringer: "Dash costs you pay".
+        if e[k::castAs].opt().is_some_and(|c| !way.holds(g, c)) {
+            continue;
+        }
         // CR 601.2a.
         if (e.has(k::castFrom) && !e[k::castFrom].lists(spell.zone)) || (e[k::notFromHand].t() && spell.zone == k::hand) || (e[k::exceptCastersTurn].t() && g.active == player) {
             continue;
         }
         if e[k::firstEachTurn].t() {
             let own = |c: &CastSpell| c.id == spell.id && c.zcc.is_none_or(|z| z == spell.zcc);
-            let before = casts(g, false, &[]).iter().filter(|c| c.player == player && !own(c) && cast_matches(g, c, e[k::filter].opt(), &fx)).count() as i32;
+            let before = casts(g, false, &[])
+                .iter()
+                .filter(|c| {
+                    c.player == player
+                        && !own(c)
+                        && cast_matches(g, c, e[k::filter].opt(), &fx)
+                        && (e[k::castAs].none() || c.spell.and_then(|s| s.object.as_ref()?.cast.as_ref()).is_some_and(|x| x.kicked))
+                })
+                .count() as i32;
             if before != e[k::nthEachTurn].n_or(1) - 1 {
                 continue;
             }
@@ -91,7 +120,8 @@ pub fn apply_cost_modifiers(g: &Game, player: Pid, spell: &GameObject, face: &Fa
         }
     }
     for n in g.next_spell.iter().filter(|n| n.player == player && n.turn == g.turn) {
-        if let Some(less) = n.reduce.filter(|_| next_fits(g, n, player, spell)) {
+        let less = n.reduce.or0() + n.per.as_ref().map_or(0, |p| amount_of(&Cx::new(g, player, None), &p.clone().v()));
+        if less > 0 && next_fits(g, n, player, spell) {
             changes.push(Change { n: less, color: None, more: false, colored_only: false });
         }
     }

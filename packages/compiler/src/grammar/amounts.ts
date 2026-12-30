@@ -5,6 +5,7 @@ import { parseFilter, parseObjectRef, parsePlayerRef } from './nouns.js';
 import { capitalise, COLOR_WORDS, parseAmount } from './words.js';
 import { happenedAmount } from './happened.js';
 import { revealedCount } from './reveals.js';
+import { moreAmounts } from './more-amounts.js';
 
 /**
  * Numbers the game counts (CR 107.3, CR 608.2h): "the number of creatures you control",
@@ -394,6 +395,8 @@ export function parseForEach(text: string, b: Binder): AmountExpr | null {
     const of = parseObjectRef(counter[2]!, b.clone(), 'static');
     return of && !of.plural ? { kind: 'counters', of: of.ref, ...(counter[1] ? { counter: counter[1] } : {}) } : null;
   }
+  // The Kenriths' Royal Funeral: "for each card exiled with ~" (CR 607.2a).
+  if (/^card exiled with (?:~|this \w+)$/.test(t)) return { kind: 'cards', zone: 'exile', who: 'each', filter: { exiledWithSource: true } };
   return objects(t, b, false);
 }
 
@@ -406,6 +409,11 @@ function lifeThisTurn(who: string): AmountExpr | null {
 
 /** A number phrase: "the number of creatures you control", "its power", "twice …", "2 plus …". */
 export function parseCount(text: string, b: Binder): AmountExpr | null {
+  // The Wise Mothman: "Whenever one or more nonland cards are milled, …, where X is the number of nonland cards milled this way" — by what triggered it.
+  if (b.eventAmount && !b.milled && /^the number of nonland cards milled this way$/.test(text.trim())) return { kind: 'event' };
+  return known(text, b) ?? moreAmounts(text.trim(), b);
+}
+function known(text: string, b: Binder): AmountExpr | null {
   // Dovescape: "where X is the spell's mana value" — the spell a cast trigger is about.
   // Realm Seekers: "the total number of cards in all players' hands" — the same as "the number of".
   const t = (b.named['that spell'] ? text.trim().replace(/^the spell's /, "that spell's ") : text.trim()).replace(/^the total number of (?=(?:[a-z]+ (?:and|or) [a-z]+ |[a-z]+ )?cards )/, 'the number of ');

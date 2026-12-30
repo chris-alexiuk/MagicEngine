@@ -169,8 +169,22 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
             info.moved_onto.retain(followed);
         }
     }
+    // A discard that went to a library where no one saw it (Library of Leng) sets off abilities all the same: about a card, not which.
+    let mut stack = g.stack.clone();
+    for e in stack.iter_mut() {
+        let hides = |r: &Option<ObjectRef>| r.as_ref().is_some_and(|r| !followed(r));
+        if e.trigger.as_ref().is_some_and(|t| hides(&t.object) || hides(&t.targeted)) {
+            let mut seen = (**e).clone();
+            if let Some(t) = seen.trigger.as_mut() {
+                t.object = t.object.filter(followed);
+                t.targeted = t.targeted.filter(followed);
+            }
+            *e = Arc::new(seen);
+        }
+    }
     let s = GameState {
         delayed,
+        stack,
         objects,
         zones: Zones { library: d(), hand: d(), graveyard: z.graveyard.clone(), battlefield: z.battlefield.clone(), exile: z.exile.clone(), command: z.command.clone() },
         resolving,

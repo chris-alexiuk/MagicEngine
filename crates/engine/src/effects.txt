@@ -94,6 +94,7 @@ hideaway
 if
 increase_speed
 incubate
+join_forces
 keep_choose
 kinship
 lock_untap

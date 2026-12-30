@@ -296,6 +296,7 @@ pub fn count_happened(g: &Game, asked: &Node, you: Pid, on: Option<ObjectRef>, f
         was_matches(h.was, asked[k::filter].opt(), you, card)
             && on.is_none_or(|r| r.id == h.was.id && Some(r.zcc) == h.was.zcc)
             && counter.is_none_or(|k| matches!(&**h.e, GameEvent::Counters(x) if x.counter == k))
+            && (asked[k::from].none() || matches!(&**h.e, GameEvent::Moved(m) if asked[k::from].lists(m.from)))
     };
     happened(g, asked[k::what].a(), asked[k::lastTurn].t(), fresh).iter().filter(fits).count() as i32
 }
@@ -374,6 +375,12 @@ pub fn casts<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<
 pub fn cast_matches(g: &Game, c: &CastSpell, filter: Option<&Node>, cx: &Fx) -> bool {
     let Some(f) = filter.filter(|f| !f.fields.is_empty()) else { return true };
     let Some(s) = c.spell else { return false };
+    // CR 708.4: a spell cast face down — which it was then, whatever has become of it since. (Kadena: "The first face-down creature spell you cast each turn".)
+    let bare = f.has(k::faceDown).then(|| f.without(&[k::faceDown]));
+    if bare.is_some() && f[k::faceDown].t() != s.object.is_none() {
+        return false;
+    }
+    let f = bare.as_ref().unwrap_or(f);
     let Some(o) = s.object.as_deref().or_else(|| g.get(c.id)) else { return false };
     if g.card(o.copy_of.map_or(o.card, |x| x.card)).is_none() {
         return false;

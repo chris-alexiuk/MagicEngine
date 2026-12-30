@@ -708,6 +708,7 @@ pub fn fits_target(g: &Game, spec: &Node, target: &TargetRef, controller: Pid, h
         TargetRef::Player { player } => match spec[k::players].a() {
             k::each => true,
             k::opponents => *player != controller,
+            k::enchanted => holder.attached_to_player == Some(*player),
             _ => spec[k::you].t() && *player == controller,
         },
         // CR 400.7: the object it was when it became the target.

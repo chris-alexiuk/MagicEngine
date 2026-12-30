@@ -641,13 +641,14 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         (k::becomes_monstrous, GameEvent::BecameMonstrous(x)) if x.object == c.source.id => one(TriggerInfo { amount: Some(x.amount), ..about(c.source) }),
         // CR 701.22, 701.25.
         (k::scry, GameEvent::Scried(_) | GameEvent::Surveilled(_) | GameEvent::Foraged(_)) => {
-            let (player, kind, first) = match e {
-                GameEvent::Scried(x) => (x.player, k::scry, false),
-                GameEvent::Surveilled(x) => (x.player, k::surveil, x.first),
-                GameEvent::Foraged(x) => (x.player, k::forage, false),
+            // Elvish Mariner: "the number of cards looked at while scrying this way".
+            let (player, kind, first, looked) = match e {
+                GameEvent::Scried(x) => (x.player, k::scry, false, Some(x.top + x.bottom)),
+                GameEvent::Surveilled(x) => (x.player, k::surveil, x.first, None),
+                GameEvent::Foraged(x) => (x.player, k::forage, false, None),
                 _ => unreachable!(),
             };
-            if player != you || !t[k::kinds].lists(kind) || (t[k::firstEachTurn].t() && !first) { none() } else { one(of_player(player)) }
+            if player != you || !t[k::kinds].lists(kind) || (t[k::firstEachTurn].t() && !first) { none() } else { one(TriggerInfo { amount: looked, ..of_player(player) }) }
         }
         // CR 122.1.
         (k::counters_put, GameEvent::PlayerCounters(x)) if t[k::players].t() && !(t[k::byYou].t() && x.by != Some(you)) && !c.not_by(&t[k::who], x.player) && x.delta > 0 => {

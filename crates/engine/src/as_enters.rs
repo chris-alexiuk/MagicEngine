@@ -181,12 +181,18 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
             k::card_name => AskAsEnters { text: a!("Choose a card name."), options: card_names(g, node[k::filter].opt()), ..ask },
             k::devour => {
                 // CR 702.82a.
-                let candidates: Vec<Oid> = g.board().filter(|x| x.id != id && x.controller == you && is_creature(g, x)).map(|x| x.id).collect();
+                // CR 702.82c: "devour land", "devour Food".
+                let like = node[k::filter].opt();
+                let fits = |x: &GameObject| like.map_or_else(|| is_creature(g, x), |f| matches_filter(g, x, f, &Fx::new(you, None), None));
+                let candidates: Vec<Oid> = g.board().filter(|x| x.id != id && x.controller == you && fits(x)).map(|x| x.id).collect();
                 if candidates.is_empty() {
                     g.as_enters.remove(0);
                     continue;
                 }
-                AskAsEnters { text: f!("Sacrifice any number of creatures as {name} enters (devour {}).", node[k::amount].n()), candidates, ..ask }
+                let what =
+                    like.map_or("creatures".into(), |f| format!("{}s", f[k::types].atoms().chain(f[k::subtypes].atoms()).next().map_or(String::new(), |t| t.s().to_lowercase())));
+                let each = if node[k::amount].is_num() { node[k::amount].n().to_string() } else { "X".into() };
+                AskAsEnters { text: f!("Sacrifice any number of {what} as {name} enters (devour {each})."), candidates, ..ask }
             }
             // CR 702.136a, 702.98a.
             k::counter => {
@@ -332,11 +338,11 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
         }
         k::devour => {
             if !all_of(&a.sacrifice, &p.candidates) {
-                bail!("Choose creatures you control to sacrifice.");
+                bail!("Choose permanents you control to sacrifice.");
             }
             sacrifice_all(g, &a.sacrifice, player, ev)?;
             let count = a.sacrifice.len() as i32;
-            let n = node[k::amount].n_or(1) * count;
+            let n = if node[k::amount].is_num() { node[k::amount].n() } else { count } * count;
             let blocked = counter_blocked(g, g.o(id), a!("+1/+1"));
             let o = g.om(id);
             o.devoured = Some(count);

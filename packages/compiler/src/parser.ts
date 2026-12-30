@@ -514,11 +514,37 @@ export class ParserRegistry {
         result.extraSubtypes = SUBTYPES.land.filter((t) => !['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'].includes(t));
         continue;
       }
-      // Firebending Student: "Firebending X, where X is this creature's power." (CR 702.189a, with X counted as it attacks)
-      if (/^Firebending X, where X is (?:this creature's|~'s) power\.$/.test(line)) {
+      // Firebending Student: "Firebending X, where X is this creature's power."; Zuko: "… the number of experience counters you have." (CR 702.189a, with
+      // X counted as it attacks); Fumiko: "~ has bushido X, where X is the number of attacking creatures."; Kodama: soulshift X.
+      const keywordX = /^(?:(.+?) has )?(firebending|bushido|soulshift) X, where X is (.+)\.$/i.exec(line);
+      if (keywordX && (!keywordX[1] || selfName(keywordX[1]))) {
+        const b = new Binder(env as GrammarEnv);
+        b.it = { ref: 'self' };
+        const n = parseCount(keywordX[3]!.replace(/^this creature's /, "~'s "), b);
+        const id = keywordX[2]!.toLowerCase();
+        const SOME = 987;
+        const put = (x: unknown): unknown => (x === SOME ? n : Array.isArray(x) ? x.map(put) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'text' ? line : put(v)])) : x);
+        const kw = n && id !== 'firebending' ? this.keywordsOf(`${id[0]!.toUpperCase()}${id.slice(1)} ${SOME}`, env)?.[0] : null;
+        if (n && id === 'firebending') {
+          result.keywords.push({
+            id: 'firebending',
+            abilities: [{ kind: 'triggered', text: line, trigger: { type: 'attacks', subject: { ref: 'self' } }, effects: [{ type: 'add_mana', options: [['R']], times: n, keep: 'end_of_combat' }] }],
+          } as KeywordInstance);
+        } else if (kw?.abilities?.length) {
+          result.keywords.push({ id: kw.id, abilities: put(kw.abilities) } as KeywordInstance);
+        } else result.unparsed.push(line);
+        continue;
+      }
+      // CR 702.82c: "Devour land 3", "Devour artifact 1", "Devour Food 3" — any number of those; Thromok: "Devour X, where X is the number of creatures
+      // devoured this way".
+      const devour = /^Devour (?:(land|artifact|[A-Z]\w+) (\d+)|X, where X is the number of creatures devoured this way)$/.exec(line);
+      if (devour) {
+        const of = devour[1];
+        const filter = !of ? null : /^[A-Z]/.test(of) ? { subtypes: [of] } : { types: [of[0]!.toUpperCase() + of.slice(1)] };
         result.keywords.push({
-          id: 'firebending',
-          abilities: [{ kind: 'triggered', text: line, trigger: { type: 'attacks', subject: { ref: 'self' } }, effects: [{ type: 'add_mana', options: [['R']], times: { kind: 'stat', stat: 'power', of: { ref: 'self' } }, keep: 'end_of_combat' }] }],
+          id: 'devour',
+          ...(devour[2] ? { n: Number(devour[2]) } : {}),
+          abilities: [{ kind: 'static', text: line, effect: { type: 'as_enters', choice: 'devour', amount: devour[2] ? Number(devour[2]) : { kind: 'devoured' }, ...(filter ? { filter } : {}) } }],
         } as KeywordInstance);
         continue;
       }

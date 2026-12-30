@@ -165,6 +165,19 @@ describe('discarded, or leaving, to somewhere else', () => {
     expect([JSON.stringify(viewFor(g, 'bob')).includes(`"${top}"`), JSON.stringify(viewFor(g, 'bob')).split('"type":"discarded"').length - 1]).toEqual([false, 2]);
   });
 
+  it('Library of Leng: what a discard sets off is about a card, and only its owner knows which (CR 701.9c)', () => {
+    let g = game(['Library of Leng', DISCARDS, vanilla('Converter', 'Artifact', '{1}', 'Whenever you discard a card, you may exile that card from your graveyard.')]);
+    field(g, 'Library of Leng');
+    field(g, 'Converter');
+    g.zones.hand.alice = [];
+    const cards = [give(g, 'alice', 'Bear', 'hand'), give(g, 'alice', 'Ogre', 'hand')];
+    const reply = { choose_option: ['Library', 'raveyard'].map((w): Reply => (p) => ({ kind: 'choose_option', choice: (p as { options: string[] }).options[w === 'Library' ? 0 : 1]! })) };
+    g = settle(cast(g, 'alice', give(g, 'alice', 'Mind Rot', 'hand'), { targets: [[at('alice')]] }), reply, (x) => x.stack.length === 2 && x.stack.every((e) => e.kind === 'ability'));
+    const [top, down] = ['library', 'graveyard'].map((w) => cards.find((x) => zone(g, x) === w)!);
+    const said = (id: string) => JSON.stringify(viewFor(g, 'bob').stack).includes(`"${id}"`);
+    expect([said(top!), said(down!)]).toEqual([false, true]);
+  });
+
   it('Ravenous Slime grows by the power the creature had', () => {
     let g = game(['Ravenous Slime']);
     const slime = field(g, 'Ravenous Slime');
