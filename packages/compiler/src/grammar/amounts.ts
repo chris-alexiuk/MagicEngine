@@ -156,6 +156,8 @@ export function parseForEach(text: string, b: Binder): AmountExpr | null {
     const two = one ? parseForEach(added[2]!, b.clone()) : null;
     if (one && two && !one.times && !two.times && !one.plus && !two.plus) return { kind: 'sum', parts: [one, two] };
   }
+  // Malcolm, Keen-Eyed Navigator: "for each opponent dealt damage" — what the trigger counts.
+  if (/^opponent dealt damage(?: this way)?$/.test(t)) return { kind: 'event' };
   const moved = movedThisWay(t, b) ?? happenedAmount(t, b);
   if (moved) return moved;
   // Scent of Jasmine: "You gain 2 life for each card revealed this way."

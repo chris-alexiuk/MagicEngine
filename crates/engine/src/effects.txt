@@ -15,6 +15,7 @@ become_unprepared
 becomes_plotted
 blight
 bolster
+cant_be_copied
 cant_block_attacker
 cascade
 cast_among_free

@@ -37,6 +37,8 @@ function oneQuality(word: string): ObjectFilter | null {
 
 /** Post-modifiers, peeled off the end of a phrase one at a time. */
 const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boolean][] = [
+  // Yenna, Redtooth Regent.
+  [/ that doesn't have the same name as another permanent you control$/, (f) => !f.uniqueName && ((f.uniqueName = true), true)],
   // Declaration in Stone, the Shrines, Godsend (CR 201.2): "… with the same name as that creature", "… as that spell", "… as a card exiled with ~".
   [
     / (?:with|that (?:has|have)) the same name as (a card exiled with ~|that (?:creature|spell|card|permanent|land|enchantment|artifact|token))$/,
@@ -242,6 +244,10 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // Moonsilver Key: "an artifact card with a mana ability"; Midnight Arsonist: "artifacts without mana abilities" (CR 605.1a).
   // Backslide, Weaver of Lies: "with a morph ability" (CR 702.37b: megamorph is one).
   [/ with (?:a morph ability|morph abilities)$/, (f) => !f.keywords && ((f.keywords = ['morph', 'megamorph']), true)],
+  // Magewright's Stone.
+  [/ that has an activated ability with \{T\} in its cost$/, (f) => !f.activatedAbility && ((f.activatedAbility = 'tap'), true)],
+  // Sword of the Squeak (CR 208.4b).
+  [/ with base power or toughness (\d+)$/, (f, m) => !f.anyOf && ((f.anyOf = [{ basePower: Number(m[1]) }, { baseToughness: Number(m[1]) }]), true)],
   [/ with (?:a mana ability|mana abilities)$/, (f) => f.manaAbility === undefined && ((f.manaAbility = true), true)],
   [/ without mana abilities$/, (f) => f.manaAbility === undefined && ((f.manaAbility = false), true)],
   // "a land card with a basic land type" (Boseiju)
@@ -1422,6 +1428,8 @@ export function parseRecipients(text: string, b: Binder): Ref[] | null {
     // Wrathful Red Dragon: "any target that isn't a Dragon".
     // Needle Drop: "any target that was dealt damage this turn".
     if (/^any target that was dealt damage this turn$/i.test(t)) return [b.addTarget({ what: 'any', filter: { types: ANY_TARGET_TYPES, damagedThisTurn: true }, damagedThisTurn: true, text: t.toLowerCase() })];
+    // Lozhan, Dragons' Legacy (a player isn't one).
+    if (t === "any target that isn't a commander") return [b.addTarget({ what: 'any', filter: { types: ANY_TARGET_TYPES, commander: false }, text: t })];
     const notKind = /^any target that isn't an? ([A-Z][a-z]+)$/.exec(t);
     if (notKind && subtypeOf(notKind[1]!) === notKind[1]) return [b.addTarget({ what: 'any', filter: { types: ANY_TARGET_TYPES, notSubtypes: [notKind[1]!] }, text: t.toLowerCase() })];
     const any = /^(?:any (other )?target|(another )?target (creature|player|opponent|planeswalker|battle)(?:,? (?:creature|player|planeswalker|battle))*,? or (creature|player|planeswalker|battle))$/i.exec(t);

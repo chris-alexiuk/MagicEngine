@@ -274,6 +274,37 @@ const inGraveyard = (b: Binder): true => {
   return true;
 };
 const ASKED: Reader[] = [
+  // Breena, the Demagogue.
+  [
+    /^that opponent has more life than another of your opponents$/,
+    (_m, b) => (b.player ? amount({ kind: 'life', who: b.player } as AmountExpr, 'gt', { kind: 'life', who: { ref: 'players', who: 'opponents', except: b.player } as Ref, least: true } as AmountExpr) : null),
+  ],
+  // Satoru, the Infiltrator: none cast is none spent.
+  [/^none of them were cast or no mana was spent to cast them$/, () => amount({ kind: 'mana_spent', of: { ref: 'created' } } as AmountExpr, 'eq', 0)],
+  // Celes, Rune Knight; Kotis, Sibsig Champion; Extraordinary Journey.
+  [/^one or more of them entered from (?:a )?(graveyard|exile) or was cast from (?:a )?\1$/, (m) => node('came_from', { of: { ref: 'created' }, zone: m[1] })],
+  // O-Kagachi, Vengeful Kami; Avenge.
+  [
+    /^(that player|a player) attacked you during their last turn$/,
+    (m, b) => {
+      const who: Ref | null = m[1] === 'a player' ? { ref: 'players', who: 'each' } : b.player;
+      return who && node('attacked_last_turn', { who, to: YOU });
+    },
+  ],
+  // Verity Circle; Rhoda, Geist Avenger.
+  [/^it isn't being declared as an attacker$/, () => not(node('just', { what: 'attack', of: { ref: 'trigger_object' } }))],
+  // Deep Gnome Terramancer.
+  [/^they weren't played$/, () => not(node('just', { what: 'land', of: { ref: 'created' } }))],
+  // Norn's Decree.
+  [/^one or more players being attacked are poisoned$/, () => amount({ kind: 'players', who: 'each', attackedNow: true, poisonAtLeast: 1 } as AmountExpr, 'ge', 1)],
+  // Desecrate Reality.
+  [
+    /^at least (\w+) colorless mana was spent to cast (?:this spell|~)$/,
+    (m) => {
+      const n = num(m[1]!);
+      return n === null ? null : node('spent_colors', { need: { C: n } });
+    },
+  ],
   // CR 107.4, 601.2h: "five or more mana was spent to cast that spell".
   [
     /^(\w+) or more mana was spent to cast (it|that spell|~)$/,

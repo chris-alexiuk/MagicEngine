@@ -48,7 +48,7 @@ export function plainAnswers(g: GameState, p: PendingChoice): ChoiceAnswer[] {
     case 'declare_attackers':
       return [{ kind: 'declare_attackers', attacks: fewestAttackers(g) }];
     case 'declare_blockers': {
-      if (!blockDeclarationProblem(g, me, [])) return [{ kind: 'declare_blockers', blocks: [] }];
+      if (!blockDeclarationProblem(g, p.defending ?? me, [])) return [{ kind: 'declare_blockers', blocks: [] }];
       // A block it's forced to make (a lure): the first creature able to block each attacker.
       const blocks = p.blockers.flatMap((blocker, i) => (p.attackers[i % p.attackers.length] ? [{ blocker, attacker: p.attackers[i % p.attackers.length]! }] : []));
       return [{ kind: 'declare_blockers', blocks }];

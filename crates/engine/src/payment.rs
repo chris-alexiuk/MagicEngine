@@ -174,7 +174,7 @@ pub fn x_of_cards(g: &Game, player: Pid, o: &GameObject, parts: &[Node]) -> Opti
     let c = parts.iter().find(|c| asks_card_of_x(c))?;
     let any = c.with(k::filter, c[k::filter].node().without(&[k::manaValue]));
     let found = match c.tag {
-        k::sacrifice => sacrifice_candidates(g, player, &any, o),
+        k::sacrifice => sacrifices_for(g, player, &any, o),
         k::discard => discard_candidates(g, player, o, &any[k::filter]),
         k::exile_cards => exile_cost_candidates(g, player, o, &any),
         _ => vec![],
@@ -389,7 +389,7 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
         let (min, max) = if some { (0, ANY) } else { (n, n) };
         match c.tag {
             k::sacrifice => {
-                let i = add(c, Sacrifice, min, max, sacrifice_candidates(g, player, c, o), "sacrifice", format!("Choose {n} permanent(s) to sacrifice to pay the cost."));
+                let i = add(c, Sacrifice, min, max, sacrifices_for(g, player, c, o), "sacrifice", format!("Choose {n} permanent(s) to sacrifice to pay the cost."));
                 nouns.push((i, noun_of(c, Sacrifice.what())));
             }
             k::discard => {
@@ -527,6 +527,28 @@ fn check_ask(g: &Game, ask: &CostAsk, choices: &CostChoices) -> R {
     }
 }
 /// CR 118, 601.2h: can everything but mana be paid as chosen?
+/// "Players can't pay life or sacrifice creatures to cast spells or activate abilities" (CR 101.2).
+fn cost_bans(g: &Game) -> impl Iterator<Item = (&GameObject, &Node)> {
+    statics_of(g, k::cost_ban).iter().map(|(s, a)| (*s, a[k::effect].node())).filter(|(s, e)| static_condition_holds(g, e, s))
+}
+/// `mana`: to activate a mana ability.
+pub fn life_unpayable(g: &Game, mana: bool) -> bool {
+    cost_bans(g).any(|(_, e)| e[k::life].t() && !(mana && e[k::exceptMana].t()))
+}
+fn sacrifice_banned(g: &Game, o: &GameObject) -> bool {
+    cost_bans(g).any(|(s, e)| e[k::filter].opt().is_some_and(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)), None)))
+}
+fn sacrifices_for(g: &Game, player: Pid, c: &Node, o: &GameObject) -> Vec<Oid> {
+    let mut l = sacrifice_candidates(g, player, c, o);
+    l.retain(|id| !sacrifice_banned(g, g.o(*id)));
+    l
+}
+pub fn check_life_payable(g: &Game, player: Pid, o: &GameObject, other: &Val, mana: bool) -> R {
+    if life_unpayable(g, mana) && other.nodes().any(|c| c.tag == k::pay_life && life_cost(g, player, o, c) > 0) {
+        bail!("Players can’t pay life for that.");
+    }
+    Ok(())
+}
 pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &CostChoices) -> R {
     if uniq(choices.sacrifice.iter()).len() != choices.sacrifice.len() {
         bail!("Choose a different permanent for each sacrifice.");
@@ -566,7 +588,7 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
         let name = || name_of(g, o);
         match c.tag {
             k::tap_self if !here || o.tapped => bail!("{} isn’t untapped.", name()),
-            k::sacrifice_self if !here || has_rule(g, o, k::cant_be_sacrificed) => bail!("You can’t sacrifice {}.", name()),
+            k::sacrifice_self if !here || has_rule(g, o, k::cant_be_sacrificed) || sacrifice_banned(g, o) => bail!("You can’t sacrifice {}.", name()),
             // CR 701.43a.
             k::unattach_self if !here || o.attached_to.is_none() => bail!("{} isn’t attached to anything.", name()),
             k::exert_self if !here => bail!("You can’t exert {}.", name()),
@@ -654,7 +676,7 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
     for c in other {
         let n = cost_n(c).max(0);
         match c.tag {
-            k::sacrifice => take(sparing(sacrifice_candidates(g, player, c, source)), n, &mut out.sacrifice)?,
+            k::sacrifice => take(sparing(sacrifices_for(g, player, c, source)), n, &mut out.sacrifice)?,
             k::discard => take(discard_candidates(g, player, source, &c[k::filter]), n, &mut out.discard)?,
             k::collect_evidence => {
                 let mut l = yard(&out);
@@ -1027,6 +1049,7 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
     }
     let costs = if auto { picked.unwrap_or_default() } else { costs.clone() };
     check_other_costs(g, player, o, cost, &costs)?;
+    check_life_payable(g, player, o, &cost[k::other], true)?;
     // Rasputin, the Oneiromancer: "Remove one or more dream counters".
     if ability[k::xMin].num().is_some_and(|n| costs.counters.or0() < n) {
         bail!("Remove at least {}.", ability[k::xMin].n());

@@ -7,6 +7,7 @@
  *   'eoc'                    until end of combat (CR 511.3)
  *   'your_next_turn'         until your next turn: it ends as that turn begins
  *   'end_of_your_next_turn'  until the end of your next turn: that turn's cleanup step
+ *   'end_of_their_next_turn' until the end of the next turn of the player a rule is about (`who`): "during their next turn"
  *   'game'                   no duration stated: for as long as what it affects is there
  *   'source_tapped'          for as long as its source remains tapped
  *   'source_controlled'      for as long as you control its source
@@ -16,9 +17,11 @@
  * One more is said with a parameter and not a name: "for as long as it has a [kind] counter on it" is `until: 'game'`
  * with `whileCounter: kind` on the node, for the kinds of effect in COUNTER_LASTING.
  */
-export const DURATIONS = ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped'] as const;
+export const DURATIONS = ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'end_of_their_next_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped'] as const;
 export type Duration = (typeof DURATIONS)[number];
 
+/** What an effect on objects can last: about nobody, so no "their". */
+const ON_OBJECTS: readonly Duration[] = DURATIONS.filter((d) => d !== 'end_of_their_next_turn');
 /** Durations counted in turns: all an effect kept by turn number can last (a rule for a player, a ban on casting). */
 const BY_TURN: readonly Duration[] = ['eot', 'your_next_turn', 'end_of_your_next_turn', 'game'];
 
@@ -27,13 +30,13 @@ const BY_TURN: readonly Duration[] = ['eot', 'your_next_turn', 'end_of_your_next
  * ends what it makes through duration.ts (a test holds it to that), so the grammar may give any of them to it.
  */
 export const LASTING_EFFECTS: Readonly<Record<string, readonly Duration[]>> = {
-  modify: DURATIONS,
-  gain_control: DURATIONS,
-  player_effect: BY_TURN,
+  modify: ON_OBJECTS,
+  gain_control: ON_OBJECTS,
+  player_effect: [...BY_TURN, 'eoc'],
   prohibit_casting: BY_TURN,
   // A triggered ability made for a while (CR 603.7): "Until your next turn, whenever a creature attacks you, …".
-  turn_trigger: ['eot', 'your_next_turn', 'end_of_your_next_turn'],
-  standing_rule: ['eot', 'your_next_turn', 'end_of_your_next_turn'],
+  turn_trigger: ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn'],
+  standing_rule: ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'end_of_their_next_turn'],
 };
 
 /**

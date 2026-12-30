@@ -617,7 +617,7 @@ pub fn plain_answers(g: &Game, p: &PendingChoice) -> Vec<ChoiceAnswer> {
         PendingChoice::ManualResolution(_) => one(AnsManualResolution { done: true }.into()),
         PendingChoice::DeclareAttackers(_) => one(AnsDeclareAttackers { attacks: fewest_attackers(g), ..d() }.into()),
         PendingChoice::DeclareBlockers(p) => {
-            if block_problem(g, me, &[]).is_none() {
+            if block_problem(g, p.defending.unwrap_or(me), &[]).is_none() {
                 return one(AnsDeclareBlockers { blocks: vec![] }.into());
             }
             // A block it's forced to make (a lure): the first creature able to block each attacker.

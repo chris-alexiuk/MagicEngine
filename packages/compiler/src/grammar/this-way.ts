@@ -178,7 +178,7 @@ export const THIS_WAY: Reader[] = [
   // Marchesa, Dealer of Death: "you may pay {1}. If you do, look at the top two cards of your library. Put one of them into your hand and the other into
   // your graveyard." — all of it is what you pay for.
   [
-    /^(You may pay \{[^.]+)\. If you do, (look at the top \w+ cards of your library\. Put [^.]+\.)$/,
+    /^(You may pay \{[^.]+)\. If you do, (look at the top \w+ cards of your library\. (?:Put|You may reveal [^.]+\. Put) [^.]+\.)$/,
     (m, b) => {
       const then = effectsOf(cap(m[2]!), b);
       const pays = then?.length === 1 && then[0]!.type === 'dig' ? effectsOf(`${m[1]}. If you do, draw a card.`, b) : null;

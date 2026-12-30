@@ -101,7 +101,7 @@ export async function ask<T>(server: string, path: string, body?: object): Promi
 }
 
 /** The part of a deck the server needs. */
-export const deckFor = (s: Seat): object => ({ name: s.deckName, commanders: s.commanders, cards: s.cards, ...(s.skins ? { skins: s.skins } : {}) });
+export const deckFor = (s: Seat): object => ({ name: s.deckName, commanders: s.commanders, ...(s.companion ? { companion: s.companion } : {}), cards: s.cards, ...(s.skins ? { skins: s.skins } : {}) });
 
 export class OnlineGame {
   room: RoomInfo | null = null;

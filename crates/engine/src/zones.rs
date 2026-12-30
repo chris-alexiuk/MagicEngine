@@ -401,6 +401,23 @@ pub fn next_player(g: &GameState, after: Pid) -> Pid {
     let at = g.order.iter().position(|p| *p == after).unwrap_or(n - 1);
     (1..=n).map(|i| g.order[(at + i) % n]).find(|p| !g.players[*p].lost).unwrap_or(after)
 }
+/// The next player still in the game to someone's left (turn order goes that way, CR 101.4) or right; none if they are alone.
+pub fn beside(g: &GameState, of: Pid, direction: Atom) -> Option<Pid> {
+    let mut p = next_player(g, of);
+    if direction == k::right {
+        while next_player(g, p) != of {
+            p = next_player(g, p);
+            if p == of {
+                break;
+            }
+        }
+    }
+    Some(p).filter(|p| *p != of)
+}
+/// "Choose left or right": what was chosen as this resolves, or for its source.
+pub fn chosen_direction(g: &Game, resolution: Option<&Resolution>, source: Option<&GameObject>) -> Atom {
+    resolution.and_then(|r| r.chosen.as_ref()?.word).or_else(|| chosen_for(g, source)?.word).unwrap_or(k::left)
+}
 /// CR 101.4: the players still in the game in turn order, the active player first.
 pub fn apnap(g: &GameState) -> Vec<Pid> {
     let mut out: Vec<Pid> = Vec::new();

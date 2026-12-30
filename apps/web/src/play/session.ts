@@ -25,6 +25,8 @@ export interface Seat {
   name: string;
   deckName: string;
   commanders: string[];
+  /** The deck's companion, which starts outside the game (CR 702.139a). */
+  companion?: string;
   /** Card names, one per card (commanders included). */
   cards: string[];
   /** The practice dummy: it never acts, and its choices are answered for it. */
@@ -57,7 +59,7 @@ export function cardsFor(seats: Seat[], db: CardDB, lookup: (name: string) => Ca
   const cards: Record<string, CardDef> = {};
   for (const c of [...db.cards, ...db.tokens]) if (c.faces[0]?.types.includes('Dungeon')) cards[c.name] = c;
   for (const s of seats) {
-    for (const n of s.cards) {
+    for (const n of [...s.cards, ...(s.companion ? [s.companion] : [])]) {
       const def = lookup(n);
       if (!def) throw new Error(`${s.name}’s deck has a card the card DB doesn’t know: ${n}.`);
       cards[n] = def;
@@ -73,6 +75,7 @@ export function seatFromDeck(id: PlayerId, name: string, deck: Deck, lookup?: (n
     name,
     deckName: deck.name,
     commanders: [...deck.commanders],
+    ...(deck.companion ? { companion: deck.companion } : {}),
     cards: [...deck.commanders, ...deck.main.flatMap((c) => Array.from({ length: c.count }, () => c.name))],
     ...(Object.keys(skins).length ? { skins } : {}),
   };
@@ -85,7 +88,7 @@ export function dummySeat(id: PlayerId, land: string): Seat {
 
 export function newGame(setup: GameSetup, cards: Record<string, CardDef>): { state: GameState; events: GameEvent[] } {
   return createGame({
-    players: setup.seats.map((s) => ({ id: s.id, name: s.name, deck: s.cards, ...(s.commanders.length ? { commanders: s.commanders } : {}) })),
+    players: setup.seats.map((s) => ({ id: s.id, name: s.name, deck: s.cards, ...(s.commanders.length ? { commanders: s.commanders } : {}), ...(s.companion ? { companion: s.companion } : {}) })),
     cards,
     format: 'commander',
     seed: setup.seed,

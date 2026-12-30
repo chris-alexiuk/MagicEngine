@@ -223,7 +223,12 @@ pub fn can_attach(g: &Game, attachment: &GameObject, target: &GameObject) -> boo
             return false;
         }
         // CR 301.5c, 702.151b, 702.16d.
-        return is_creature(g, target) && (!is_creature(g, attachment) || face.keywords.iter().any(|x| x.tag == k::reconfigure)) && !safe(target);
+        // CR 702.6e ("Equip planeswalker"): as though it were a creature.
+        let as_creature = || {
+            let own = |r: &Resolution| r.entry.source == Some(me) && chars(g, target).types.has(k::Planeswalker);
+            g.resolving.as_ref().is_some_and(|r| own(r)) && face.keywords.iter().any(|x| x.tag == k::equip && x[k::cost].a().s().starts_with("planeswalker"))
+        };
+        return (is_creature(g, target) || as_creature()) && (!is_creature(g, attachment) || face.keywords.iter().any(|x| x.tag == k::reconfigure)) && !safe(target);
     }
     // CR 702.16c.
     subtypes.has(k::Aura) && enchants(g, attachment).and_then(|x| x[k::filter].opt()).is_some_and(|f| matches_filter(g, target, f, &fx, None)) && !safe(target)

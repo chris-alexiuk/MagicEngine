@@ -84,7 +84,7 @@ function kind(words: string, what: Ref, b: Binder): Change | null {
   if (other) t = t.slice(0, other.index);
   const still = / (?:that's|that is|that are) still (?:an? )?(?:lands?|planeswalkers?|artifacts?|enchantments?)$/.exec(t);
   if (still) t = t.slice(0, still.index);
-  const named = / named ([A-Z].+)$/.exec(t);
+  const named = / named ([A-Z](?:(?!QUOTED_|\. )[^{"])*)$/.exec(t);
   if (named) {
     out.setName = named[1]!;
     t = t.slice(0, named.index);

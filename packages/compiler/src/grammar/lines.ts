@@ -219,7 +219,7 @@ export const spellRule: GrammarRule = {
       program.variant = { condition: variant.condition, ...(variant.program.targets ? { targets: variant.program.targets } : {}), effects: variant.program.effects };
     }
     // "X target creatures" with X the announced X only (CR 601.2b), not an X the text works out.
-    if (hasCountX(program) && /\bX is\b|\bthat many target/.test(line)) return null;
+    if (hasCountX(program) && /\bX is\b(?! \w+ or (?:more|less|greater)\b)|\bthat many target/.test(line)) return null;
     if (unfindable(program)) return null;
     const node: SpellAbility = { kind: 'spell', text: original, ...program };
     return node;
@@ -857,7 +857,7 @@ export const activatedRule: GrammarRule = {
       return { ...node, effects: [{ type: 'add_mana', colorsAmong: pf.filter, eachColor: true }], mana: true };
     }
     // Chrome Mox: "Add one mana of any of the exiled card's colors."
-    if (cost.loyalty === undefined && /^Add one mana of any of the exiled card's colors\.$/.test(effectText)) {
+    if (cost.loyalty === undefined && /^Add one mana of any of the exiled (?:card's|cards') colors\.$/.test(effectText)) {
       if (node.timing || node.maxPerTurn || node.oncePerGame) return null;
       return { ...node, effects: [{ type: 'add_mana', anyColor: 1, exiledColors: true }], mana: true };
     }
@@ -1008,12 +1008,12 @@ export const activatedRule: GrammarRule = {
     }
     // "Remove any number of … counters" is X only for mana abilities so far; "Sacrifice X Squirrels" is announced (CR 107.3a).
     // Sphinx of the Revelation: "Pay X {E}" — announced too.
-    if (cost.other?.some((c) => c.amount === 'X' && c.type !== 'sacrifice' && c.type !== 'pay_energy' && c.type !== 'tap_creatures' && c.type !== 'reveal_from_hand' && !c.xAnnounced)) return null;
+    if (cost.other?.some((c) => c.amount === 'X' && c.type !== 'sacrifice' && c.type !== 'pay_energy' && c.type !== 'tap_creatures' && c.type !== 'reveal_from_hand' && c.type !== 'discard' && !c.xAnnounced)) return null;
     const b = new Binder(env);
     b.it = { ref: 'self' };
     // "{X}, {T}: Tap target creature with power X or less."; "−X: Return target creature card with mana value X …".
     // Ruthless Technomancer: "Sacrifice X artifacts: Return target creature card with power X or less …" — X announced first.
-    b.xAllowed = /\{X\}/.test(cost.mana ?? '') || cost.loyaltyX === -1 || Boolean(cost.other?.some((c) => (c.filter as ObjectFilter | undefined)?.manaValue?.n === 'X' || ((c.type === 'reveal_from_hand' || c.type === 'sacrifice' || c.type === 'pay_energy' || c.type === 'tap_creatures' || c.xAnnounced) && c.amount === 'X')));
+    b.xAllowed = /\{X\}/.test(cost.mana ?? '') || cost.loyaltyX === -1 || Boolean(cost.other?.some((c) => (c.filter as ObjectFilter | undefined)?.manaValue?.n === 'X' || ((c.type === 'reveal_from_hand' || c.type === 'sacrifice' || c.type === 'pay_energy' || c.type === 'tap_creatures' || c.type === 'discard' || c.xAnnounced) && c.amount === 'X')));
     // Shadowheart: "Sacrifice another creature: Draw X cards, where X is that creature's power." — the one sacrificed
     // (its power as it was, CR 608.2h).
     const sacCost = cost.other?.find((c) => c.type === 'sacrifice' && c.amount === 1 && ((c.filter as ObjectFilter | undefined)?.types ?? []).includes('Creature'));
@@ -2723,6 +2723,8 @@ export const triggeredRule: GrammarRule = {
         return program ? { trig, program, oncePerTurn, doOnce, condition, zone: eminence ? ('command' as const) : (b.selfZone as 'graveyard' | 'exile' | null) } : null;
       });
       if (r) {
+        // CR 701.37c: Death Kiss: "When ~ becomes monstrous, goad up to X target creatures …" — X is known as it triggers.
+        if (r.trig.trigger.type === 'becomes_monstrous') for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'event' }));
         // A triggered ability has no X announced for "X target …" (CR 601.2b).
         if (hasCountX(r.program)) return null;
         if (unfindable(r.program)) return null;
@@ -2799,6 +2801,8 @@ const STATIC_FLAGS: Record<string, RuleFlag[]> = {
   "can't attack or block, and its activated abilities can't be activated": ['cant_attack', 'cant_block', 'cant_activate'],
   "can't block, and its activated abilities can't be activated": ['cant_block', 'cant_activate'],
   "can't be blocked": ['cant_be_blocked'],
+  // The Aetherspark (a planeswalker: CR 506.2).
+  "can't be attacked": ['cant_be_attacked'],
   'attacks each combat if able': ['attacks_each_combat'],
   'attack each combat if able': ['attacks_each_combat'],
   // CR 509.1c
@@ -3466,6 +3470,9 @@ function untargetableBy(text: string): KeywordInstance | null {
 /** The effect part of a static ability: "Creatures you control get +1/+1", "it has first strike". */
 /** Whose abilities something has: "all creature cards exiled with ~", "each other creature with a +1/+1 counter on it", "the exiled card". */
 function parseLenders(text: string, b: Binder): Ref | null {
+  // Myr Welder; Dark Impostor; Patchwork Crawler; Rex, Cyber-Hound: cards in exile.
+  const gone = /^all (?:(creature|artifact) )?cards (?:exiled with (?:it|~)|in exile with (\w+) counters on them)$/.exec(text);
+  if (gone) return { ref: 'all', filter: { zone: 'exile', ...(gone[1] ? { types: [gone[1] === 'creature' ? 'Creature' : 'Artifact'] } : {}), ...(gone[2] ? { counter: gone[2] } : { exiledWithSource: true }) } };
   if (text === 'the exiled card') return { ref: 'all', filter: { zone: 'exile', exiledWithSource: true } };
   const m = /^(?:all |(each) )?(other )?(.+?)( that don't have the same name as ~)?$/.exec(text)!;
   const pf = parseFilter(m[3]!, b);
@@ -3972,6 +3979,7 @@ export const castRestrictionRule: GrammarRule = {
       'during the declare attackers step': 'declare_attackers',
       'during the declare blockers step': 'declare_blockers',
       'during combat before blockers are declared': 'before_blockers',
+      'during combat on your turn before blockers are declared': 'before_blockers',
       'during combat after blockers are declared': 'after_blockers',
       'before the combat damage step': 'before_damage',
       'after combat': 'after_combat',
@@ -3983,6 +3991,7 @@ export const castRestrictionRule: GrammarRule = {
       effect.attacked = true;
       rest = rest.replace(/ and only if you've been attacked this step$/, '');
     }
+    if (/^during combat on your turn before /.test(rest)) effect.whose = 'your';
     const turn = / on (?:an opponent's|your) turn$/.exec(rest);
     if (turn) {
       effect.whose = /opponent/.test(turn[0]) ? 'opponent' : 'your';

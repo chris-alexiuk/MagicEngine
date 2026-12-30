@@ -59,7 +59,9 @@ pub fn any_color_choices(g: &Game, player: Pid, identity: bool, effect: Option<&
         if e[k::exiledColors].t() {
             let Some(s) = source else { return vec![] };
             let by = Some(ObjectRef::new(s.id, s.zcc));
-            return uniq(in_zone(g, k::exile, player).filter(|o| o.exiled_by == by).filter_map(|o| g.card(o.card)).flat_map(|c| c.faces[0].colors.iter().copied()));
+            return uniq(
+                g.order.iter().flat_map(|p| in_zone(g, k::exile, *p)).filter(|o| o.exiled_by == by).filter_map(|o| g.card(o.card)).flat_map(|c| c.faces[0].colors.iter().copied()),
+            );
         }
         if let Some(f) = e[k::colorsAmong].opt() {
             return colors_among(g, player, f, None);

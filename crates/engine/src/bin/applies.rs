@@ -258,6 +258,7 @@ fn main() {
                 None => {
                     let o = &v[a!("o")];
                     let players = o[k::players].l().iter().map(|p| PlayerSetup {
+                        companion: p[k::companion].word(),
                         id: p[k::id].a(),
                         name: p[k::name].a(),
                         deck: p[k::deck].to_atoms(),

@@ -384,7 +384,12 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
     }
     x.name = e[k::setName].word().filter(|n| n.some());
     if e.has(k::loseTypes) {
-        x.types = Some(TypeChange { types: vec![], subtypes: vec![], supertypes: vec![], retain: true, lose: Some(e[k::loseTypes].to_atoms()) });
+        // Luxior: "isn't a planeswalker and is a creature in addition to its other types".
+        let lose = Some(e[k::loseTypes].to_atoms());
+        x.types = Some(match x.types.take() {
+            Some(t) => TypeChange { lose, ..t },
+            None => TypeChange { types: vec![], subtypes: vec![], supertypes: vec![], retain: true, lose },
+        });
     }
     let list = |v: &Val| v.some().then(|| v.to_atoms());
     x.creature_types = list(&e[k::creatureTypes]);
@@ -709,18 +714,10 @@ fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>
         let t = e.types.as_ref().unwrap();
         if let Some(lose) = &t.lose {
             c.types = c.types.without(|x| lose.contains(&x));
-            // CR 208.3: a noncreature permanent has no power or toughness.
-            if !c.types.has(k::Creature) && !c.subtypes.has(k::Vehicle) {
-                c.has_pt = false;
-            }
-            continue;
         }
         if t.retain {
             c.types = c.types.plus(t.types.iter().copied());
             c.subtypes = c.subtypes.plus(t.subtypes.iter().copied());
-            if !t.supertypes.is_empty() {
-                c.supertypes = c.supertypes.plus(t.supertypes.iter().copied());
-            }
         } else {
             // CR 205.1a: subtypes that go with a type it keeps stay, unless new ones of that kind are given.
             let kept = c.subtypes.without(|s| {
@@ -730,8 +727,15 @@ fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>
             c.types = t.types.as_slice().into();
             c.subtypes = kept.plus(t.subtypes.iter().copied());
         }
+        // CR 205.4b: a supertype it's given is one more.
+        if !t.supertypes.is_empty() {
+            c.supertypes = c.supertypes.plus(t.supertypes.iter().copied());
+        }
         if c.types.has(k::Creature) {
             c.has_pt = true;
+        } else if t.lose.is_some() && !c.subtypes.has(k::Vehicle) {
+            // CR 208.3: a noncreature permanent has no power or toughness.
+            c.has_pt = false;
         }
     }
     for (_, e) in fx.of(&fx.names, near) {
@@ -1008,7 +1012,8 @@ fn apply_granted_statics(c: &mut Chars) -> (i32, i32) {
     while i < c.keywords.len() {
         let x = c.keywords[i].clone();
         i += 1;
-        if x.tag != k::ability || seen.contains(&x.addr()) {
+        // (Those that aren't only about itself are at work like any printed one: `board_of`.)
+        if x.tag != k::ability || x[k::holds].t() || seen.contains(&x.addr()) {
             continue;
         }
         seen.push(x.addr());
@@ -1038,7 +1043,13 @@ fn apply_own_cda(g: &Game, o: &GameObject, c: &mut Chars) {
         if own && e.has(k::colors) && !e.has(k::condition) && o.zone != k::battlefield {
             c.colors = Js::read(&e[k::colors]);
         }
-        if !own || !e[k::setLayer].is(a!("7a")) {
+        // "As long as ~ isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types."
+        let away = e[k::elsewhere].is(k::self_);
+        if own && away && o.zone != k::battlefield {
+            c.types = c.types.plus(e[k::addTypes][k::types].atoms());
+            c.subtypes = c.subtypes.plus(e[k::addTypes][k::subtypes].atoms());
+        }
+        if !own || (if away { o.zone == k::battlefield } else { !e[k::setLayer].is(a!("7a")) }) {
             continue;
         }
         if e.has(k::setPower) {
@@ -1138,7 +1149,7 @@ fn elsewhere(g: &Game) -> &[Elsewhere] {
     for src in g.board() {
         for a in printed_statics(face_of(g, src), k::continuous) {
             let e = a[k::effect].node();
-            if let Some(kind) = e[k::elsewhere].word() {
+            if let Some(kind) = e[k::elsewhere].word().filter(|w| *w != k::self_) {
                 out.push(Elsewhere { who: (kind != k::all).then_some(src.controller), kind, what: static_effect(e, src) });
             }
         }
@@ -1242,6 +1253,23 @@ fn board_of(g: &Game) -> &Board {
                     // SAFETY: both last until the game changes, and the board is gone then.
                     all.push(unsafe { (forever(source), forever(a)) });
                 }
+            }
+        }
+    }
+    // CR 611.2: static abilities that a resolved spell or ability gave.
+    for e in g.effects.iter().filter(|e| e.keywords.iter().any(|x| x[k::holds].t())) {
+        // CR 613.7: "… and loses all other abilities" isn't about those it gains; only what comes later is.
+        let lost_since = |o: &GameObject| {
+            lost_abilities(g).contains(&o.id)
+                && (lost_sets(g).since.iter().any(|(id, at)| *id == o.id && *at > e.timestamp)
+                    || g.effects
+                        .iter()
+                        .any(|x| (x.lose_abilities || x.land_types.is_some()) && x.timestamp > e.timestamp && x.objects.iter().any(|r| g.at(*r).is_some_and(|y| y.id == o.id))))
+        };
+        for o in e.objects.iter().filter_map(|r| g.at(*r)).filter(|o| o.zone == k::battlefield && !lost_since(o)) {
+            for a in e.keywords.iter().filter(|x| x[k::holds].t()).flat_map(|x| x[k::abilities].nodes()).filter(|a| a.tag == k::static_) {
+                // SAFETY: as above.
+                out.statics.entry(a[k::effect].node().tag).or_default().push(unsafe { (forever(o), forever(a)) });
             }
         }
     }
@@ -1416,6 +1444,8 @@ pub fn usable_abilities<'a>(g: &'a Game, o: &'a GameObject, runs: impl Fn(&Node)
 pub struct Lost {
     pub ids: Vec<Oid>,
     pub retyped: Vec<Oid>,
+    /// When, for those that lose them to a static ability (its source's timestamp).
+    since: Vec<(Oid, i32)>,
 }
 pub fn lost_abilities(g: &Game) -> &[Oid] {
     &lost_sets(g).ids
@@ -1424,7 +1454,7 @@ fn removes_abilities(e: &Node) -> bool {
     e.has(k::loseAbilities) || e.has(k::landTypes)
 }
 fn lost_sets(g: &Game) -> &Lost {
-    static NOTHING: Lost = Lost { ids: vec![], retyped: vec![] };
+    static NOTHING: Lost = Lost { ids: vec![], retyped: vec![], since: vec![] };
     if let Some(l) = g.memo.with(|m| m.lost) {
         return l;
     }
@@ -1471,6 +1501,7 @@ fn lost_now(g: &Game, locked: &dyn Fn(&ContinuousEffect) -> bool) -> Lost {
                 }
                 if affected_by(g, e[k::affected].node(), source, o, &kept[o.id]) {
                     mark(&mut out, o.id, e[k::loseAbilities].t());
+                    out.since.push((o.id, source.timestamp));
                 }
             }
         }
@@ -1516,6 +1547,7 @@ pub fn lent_abilities(g: &Game, o: &GameObject, except: Atom) -> Vec<Node> {
                 && a[k::zone].word().is_none_or(|z| z == k::battlefield)
                 && !(except == k::mana && a.has(k::mana))
                 && !(except == k::loyalty && a[k::cost].get(k::loyalty).some())
+                && !(except == k::nonloyalty && a[k::cost].get(k::loyalty).none() && a[k::cost].get(k::loyaltyX).none())
         })
         .map(|a| node! { id: k::ability, text: &a[k::text], abilities: vec![a.clone()] })
         .collect()
@@ -1543,7 +1575,7 @@ fn borrowed(g: &Game, of: &Node, except: Atom, source: &GameObject) -> Vec<Node>
         m.cuts += cut as u32;
         (cut, m.cuts)
     });
-    if cut || of.tag != k::all {
+    if cut {
         return vec![];
     }
     let ask = (k::abilitiesOf, source.id.0 ^ (of.addr() as u32).rotate_left(7));
@@ -1559,7 +1591,10 @@ fn borrowed(g: &Game, of: &Node, except: Atom, source: &GameObject) -> Vec<Node>
         _ => g.zones.battlefield.clone(),
     };
     let fx = Fx::new(source.controller, Some(source));
-    let lenders: Vec<&GameObject> = ids.iter().map(|id| g.o(*id)).filter(|o| o.phased_out.is_none() && matches_filter(g, o, &filter, &fx, None)).collect();
+    // "… of all cards exiled with it", "… of that card" (the top card of your library).
+    let named = if of.tag == k::all { None } else { Some(ref_objects(&Cx::of(g, source), of)) };
+    let lenders: Vec<&GameObject> =
+        if let Some(l) = named { l } else { ids.iter().map(|id| g.o(*id)).filter(|o| o.phased_out.is_none() && matches_filter(g, o, &filter, &fx, None)).collect() };
     let out = lent_by(g, lenders, except);
     let whole = g.memo.with(|m| {
         let whole = cuts == m.cuts || m.borrowing.len() == 1;
@@ -1586,11 +1621,19 @@ pub fn types_settled(g: &Game) -> bool {
     g.memo.with(|m| m.settled = Some(v));
     v
 }
+/// "As long as ~ isn't on the battlefield, it's a … creature": does what its own card says of it there make it this?
+fn is_away(g: &Game, o: &GameObject, t: Atom) -> bool {
+    o.zone != k::battlefield
+        && in_game(g, a!("continuous:elsewhere"))
+        && printed_statics(face_of(g, o), k::continuous).iter().any(|a| a[k::effect][k::elsewhere].is(k::self_) && a[k::effect][k::addTypes][k::types].lists(t))
+}
 /// CR 613.1d.
 pub fn has_type(g: &Game, o: &GameObject, t: Atom) -> bool {
     if o.zone != k::battlefield || types_settled(g) {
         let types = &face_of(g, o).types;
-        return types.has(t) || (o.zone != k::battlefield && elsewhere(g).iter().any(|x| x.what.types.as_ref().is_some_and(|y| y.types.contains(&t)) && x.covers(o, types)));
+        return types.has(t)
+            || is_away(g, o, t)
+            || (o.zone != k::battlefield && elsewhere(g).iter().any(|x| x.what.types.as_ref().is_some_and(|y| y.types.contains(&t)) && x.covers(o, types)));
     }
     chars(g, o).types.has(t)
 }

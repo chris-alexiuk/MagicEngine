@@ -189,7 +189,7 @@ impl Develop {
                 if n >= 2 { -1. } else { (if mine || g.step == k::end { 20. } else { -1. }) - n as f64 * 10. }
             }
             Action::Foretell(_) | Action::Plot(_) | Action::Suspend(_) => 15.,
-            Action::Unlock(_) | Action::TurnFaceUp(_) => 25.,
+            Action::Unlock(_) | Action::TurnFaceUp(_) | Action::Companion(_) => 25.,
             _ => -1.,
         }
     }
@@ -715,7 +715,7 @@ impl Computer {
                 }
             }
             Action::Foretell(_) | Action::Plot(_) | Action::Suspend(_) => or(main, 15.),
-            Action::Unlock(_) | Action::TurnFaceUp(_) => or(main, 25.),
+            Action::Unlock(_) | Action::TurnFaceUp(_) | Action::Companion(_) => or(main, 25.),
             _ => -1.,
         }
     }

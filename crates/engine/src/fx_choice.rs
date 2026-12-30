@@ -205,7 +205,15 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
     let turn = a.g.turn;
     a.g.player_effects.retain(|x| x.last_turn >= turn);
     for player in players {
-        a.g.player_effects.push(PlayerEffect { player, rule: e[k::rule].a(), last_turn, filter: e[k::filter].opt().cloned(), amount, timestamp });
+        a.g.player_effects.push(PlayerEffect {
+            player,
+            rule: e[k::rule].a(),
+            last_turn,
+            end_of_combat: e[k::until].is(k::eoc),
+            filter: e[k::filter].opt().cloned(),
+            amount,
+            timestamp,
+        });
     }
     Ok(Done::Yes)
 }
@@ -268,7 +276,7 @@ pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
         let ignored = if e[k::random].t() { 0 } else { player_rule(a.g, player, k::extra_die) };
         let n = if e.has(k::count) { a.amount(&e[k::count]) } else { 1 };
         rolls = (0..if n > 0 { n + ignored } else { 0 }).map(|_| 1 + a.g.random_below(sides as usize) as i32).collect();
-        for _ in 0..ignored.min(rolls.len() as i32) + e[k::ignoreLower].t() as i32 {
+        for _ in 0..ignored.min(rolls.len() as i32) + e[k::greatest].t() as i32 {
             let low = rolls.iter().enumerate().min_by_key(|x| x.1).map(|x| x.0).unwrap();
             rolls.remove(low);
         }
@@ -478,6 +486,7 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
         k::card_name => (card_names(a.g, e[k::filter].opt()), "Choose a card name."),
         k::color => (COLORS.to_vec(), "Choose a color."),
         k::land_type => (BASIC_TYPES.to_vec(), "Choose a basic land type."),
+        k::word => (e[k::options].to_atoms(), "Choose one."),
         _ => (creature_types().iter().copied().filter(|t| !e[k::except].lists(*t)).collect(), "Choose a creature type."),
     };
     let Some(said) = said else { return a.ask_option(you, options, text) };
@@ -496,9 +505,14 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
                 let of = match choice {
                     k::color => &mut c.color,
                     k::land_type => &mut c.land_type,
+                    k::word => &mut c.word,
                     _ => &mut c.creature_type,
                 };
                 *of = Some(said);
+            }
+            // "The last chosen direction": its source goes on knowing it.
+            if let Some(o) = a.source.filter(|_| choice == k::word).and_then(|id| a.g.om_if(id)) {
+                o.chosen.get_or_insert_default().word = Some(said);
             }
         }
         _ => {
@@ -519,7 +533,7 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 305.2.
 pub fn extra_land(a: &mut Act, e: &Node) -> R<Done> {
     let who = if e.has(k::who) { a.players(&e[k::who]) } else { vec![a.controller] };
-    let more = e[k::amount].n_or(1);
+    let more = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
     let turn = a.g.turn;
     for p in who {
         let ps = a.g.pm(p);
@@ -667,8 +681,15 @@ pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
     let live = live_players(a.g);
     let most = live.iter().map(|p| a.g.p(*p).life).max().unwrap_or(0);
     // Maddening Hex: "another one of your opponents".
-    let except = if e.has(k::except) { a.players(&e[k::except]) } else { vec![] };
+    let mut except = if e.has(k::except) { a.players(&e[k::except]) } else { vec![] };
+    // Gluntch: "Choose a second player …" — not one chosen before.
+    if e[k::another].t() {
+        except.extend(a.cx().resolution.map_or(vec![], |r| r.chosen_before.clone()));
+    }
     let of: Vec<Pid> = live.into_iter().filter(|p| (any || *p != you) && (!e[k::mostLife].t() || a.g.p(*p).life == most) && !except.contains(p)).collect();
+    if let Some(r) = a.res().filter(|_| of.is_empty()) {
+        r.chosen_opponent = None;
+    }
     if of.is_empty() || !a.resolving {
         return Ok(Done::Yes);
     }
@@ -686,7 +707,9 @@ pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
         let names = of.iter().map(|p| a.g.p(*p).name).collect();
         return a.ask_option(you, names, if any { "Choose a player." } else { "Choose an opponent." });
     };
-    a.res().unwrap().chosen_opponent = Some(chosen);
+    let r = a.res().unwrap();
+    r.chosen_opponent = Some(chosen);
+    r.chosen_before.push(chosen);
     Ok(Done::Yes)
 }
 
@@ -1229,11 +1252,17 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
         name: name, manaCost: "", typeLine: "Emblem", supertypes: none(), types: none(), subtypes: none(), oracle: e[k::text].a(), colors: none(),
         keywords: none(), abilities: abilities, unparsed: none()
     };
-    let how = stands.then(|| lasting(e, a.g, you, a.src(), k::eot));
+    // "… during their next turn": the player the rule is about.
+    let whose = if e[k::until].is(k::end_of_their_next_turn) { a.players(&e[k::who]).first().copied().unwrap_or(you) } else { you };
+    let how = stands.then(|| lasting(e, a.g, whose, a.src(), k::eot));
     let object = create_emblem(a.g, &face, you);
     if let Some(l) = how {
-        let stands = Stands { until: l.until, until_turn_of: l.until_turn_of, through_turn: l.through_turn };
+        let stands = Stands { until: l.until, end_of_combat: l.end_of_combat, until_turn_of: l.until_turn_of, through_turn: l.through_turn };
         a.g.om(object).stands = Some(stands);
+        // (A rule about the direction chosen knows which.)
+        if let Some(word) = a.cx().resolution.and_then(|r| r.chosen.as_ref()?.word) {
+            a.g.om(object).chosen = Some(Chosen { word: Some(word), ..d() });
+        }
         // "… to that player or a permanent that player controls": the rule's "chosen player".
         if e.has(k::who) {
             a.g.om(object).chosen = Some(Chosen { player: a.players(&e[k::who]).first().copied(), ..d() });
@@ -1360,7 +1389,8 @@ fn shields(a: &mut Act, e: &Node, from: Option<TargetRef>) -> R<Done> {
         }
         ref_recipients(&a.cx(), v.node()).into_iter().map(|r| Some(of(a.g, r))).collect()
     };
-    let filter = |v: &Val| if filtered && every(v) { v[k::filter].opt().cloned() } else { None };
+    // ("Creatures target opponent controls": whose, as it resolves.)
+    let filter = |v: &Val| if filtered && every(v) { v[k::filter].opt().map(|f| a.filter(&f.clone().v())) } else { None };
     // A spell as the source ("damage target sorcery spell would deal").
     let sources = |v: &Val| -> Vec<Option<TargetRef>> {
         if !v.t() || (filtered && every(v)) {
@@ -1397,7 +1427,7 @@ fn shields(a: &mut Act, e: &Node, from: Option<TargetRef>) -> R<Done> {
     let tos = if e[k::to].is_list() {
         let l = e[k::to].to_nodes();
         base.either = true;
-        base.to_filter = l.iter().find(|r| r.tag == k::all).and_then(|r| r[k::filter].opt().cloned());
+        base.to_filter = l.iter().find(|r| r.tag == k::all).and_then(|r| r[k::filter].opt()).map(|f| a.filter(&f.clone().v()));
         let named = l.iter().find(|r| r.tag != k::all).cloned().map(Val::from);
         named.map_or_else(|| vec![None], |r| lock(&r))
     } else {

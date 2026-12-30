@@ -243,6 +243,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
     return m;
   }, [legal]);
   const actionable = useMemo(() => new Set(byObject.keys()), [byObject]);
+  const companionAct = legal.find((a) => a.type === 'companion');
   const manaOnly = useMemo(() => new Set([...byObject].filter(([, list]) => list.every((a) => a.type === 'activate_mana')).map(([id]) => id)), [byObject]);
   // One layers pass for the whole battlefield per state (lookups share the engine's cache).
   const charMap = useMemo(() => withCharsCache(() => new Map<string, Characteristics>(g.zones.battlefield.map((id) => [id, chars(g, g.objects[id]!)]))), [g]);
@@ -582,6 +583,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
     onHover: (id, el) => !touching() && setHover(id && el ? { id, rect: el.getBoundingClientRect(), inHand: el.classList.contains('hand-card') } : null),
     onZone: (player, z) => setZone({ player, zone: z }),
     onDragPlay,
+    onCompanion: companionAct && !flow && !curtained ? (p) => p === companionAct.player && choose(companionAct) : undefined,
     chars: (id) => charMap.get(id) ?? chars(g, g.objects[id]!),
   };
 

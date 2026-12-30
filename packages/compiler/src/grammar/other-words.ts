@@ -18,6 +18,7 @@ import { ATTACH_LINES } from './attaching.js';
 import { GIVEN_LINES } from './given.js';
 import { ONTO_REWORDED } from './onto-board.js';
 import { THIS_TURN_LINES } from './this-turn.js';
+import { RANKED_LINES } from './by-rank.js';
 
 /**
  * Lines that say what other lines say, in other words: each is rewritten as one or more lines the grammar knows, or, where no
@@ -73,6 +74,8 @@ export const OTHER_WORDS: OtherWords[] = [
   ...ATTACH_LINES,
   // Keywords given for a cost that is the card's own (given.ts).
   ...GIVEN_LINES,
+  // Down the list, by how much they are played (by-rank.ts).
+  ...RANKED_LINES,
   // What lasts for the turn (this-turn.ts).
   ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).
@@ -363,6 +366,11 @@ export const REWORDED: readonly (readonly [RegExp, string | ((...m: string[]) =>
   // Elspeth Resplendent.
   [/\bPut an? (\S+) counter and a counter from among ([^.]+?) on (it|target [^.]+?)\./g, 'Put a $1 counter on $3. Put your choice of a counter from among $2 on it.'],
   ...ONTO_REWORDED,
+  // Dance of the Manse.
+  [/ cards each with mana value /g, ' cards with mana value '],
+  // Prishe's Wanderings.
+  [/ When you search your library this way, /g, ' When you do, '],
+  [/ This ability can't be copied and X can't be 0\./g, " This ability can't be copied. X can't be 0."],
   // Gonti, Black Cat, Klaw: "Mana of any type can be spent to cast spells this way."
   [/\b(remains? exiled)\. Mana of any type can be spent to cast (?:a spell|spells) this way\./g, '$1, and mana of any type can be spent to cast them.'],
   [/\bExile one face down and put the rest\b/g, 'Exile one of them face down. Put the rest'],

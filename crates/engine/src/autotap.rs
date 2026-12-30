@@ -308,7 +308,7 @@ pub fn phyrexian_life_options(g: &Game, player: Pid, cost: &ManaCost) -> Vec<Vec
     if cost.phyrexian.is_empty() {
         return vec![];
     }
-    let most = if player_rule(g, player, k::life_cant_change) > 0 || cant_lose_life(g, player) { 0 } else { (g.p(player).life.max(0) / 2) as usize };
+    let most = if player_rule(g, player, k::life_cant_change) > 0 || cant_lose_life(g, player) || life_unpayable(g, false) { 0 } else { (g.p(player).life.max(0) / 2) as usize };
     // Symbols that say the same are one group: how many of it, not which.
     let mut groups: Vec<(&Vec<Atom>, Vec<usize>)> = Vec::new();
     for (i, c) in cost.phyrexian.iter().enumerate() {

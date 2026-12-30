@@ -130,7 +130,7 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 AskAsEnters { text: f!("Sacrifice {n} for {name} to enter."), candidates, amount: Some(n), ..ask }
             }
             k::color => AskAsEnters { text: a!("Choose a color."), options: COLORS.into_iter().filter(|c| !node[k::except].is(*c)).collect(), ..ask },
-            k::creature_type => AskAsEnters { text: a!("Choose a creature type."), options: creature_types().to_vec(), ..ask },
+            k::creature_type => AskAsEnters { text: a!("Choose a creature type."), options: if given.is_empty() { creature_types().to_vec() } else { given }, ..ask },
             // CR 800.4a.
             k::player => {
                 let opponent = node[k::opponent].t();

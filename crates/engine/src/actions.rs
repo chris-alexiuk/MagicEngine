@@ -102,6 +102,7 @@ fn handle(g: &mut Game, a: &Action, ev: &mut Events) -> R<bool> {
         Action::PlayLand(a) => play_land(g, player, a.object, a.face.or0(), ev)?,
         Action::TurnFaceUp(a) => turn_face_up(g, player, a, ev)?,
         Action::Unlock(a) => unlock_door(g, player, a.object, a.half as usize, auto(a.auto_tap), ev)?,
+        Action::Companion(a) => take_companion(g, player, auto(a.auto_tap), ev)?,
         Action::Foretell(a) => exile_to_cast_later(g, player, a.object, k::foretell, auto(a.auto_tap), ev)?,
         Action::Plot(a) => exile_to_cast_later(g, player, a.object, k::plot, auto(a.auto_tap), ev)?,
         Action::Suspend(a) => exile_to_cast_later(g, player, a.object, k::suspend, auto(a.auto_tap), ev)?,
@@ -202,7 +203,8 @@ fn choose(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut Events) -> 
             give_priority(g, active);
         }
         (ChoiceAnswer::DeclareBlockers(a), _) => {
-            declare_blockers(g, player, &a.blocks, ev)?;
+            let whose = g.combat.as_ref().and_then(|c| c.to_declare_blockers.first().copied()).unwrap_or(player);
+            declare_blockers(g, whose, &a.blocks, ev)?;
             prompt_next_blocker(g, Some(ev));
             // CR 509.2.
             active_goes_on(g);
@@ -284,6 +286,22 @@ fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, auto: boo
     give_priority(g, player);
     Ok(())
 }
+/// CR 702.139a, 116.2g.
+fn take_companion(g: &mut Game, player: Pid, auto: bool, ev: &mut Events) -> R {
+    let Some(key) = g.p(player).companion else { bail!("You have no companion outside the game.") };
+    if !main_phase_now(g, player) {
+        bail!("Your companion can be put into your hand only during your main phase while the stack is empty.");
+    }
+    if !pay(g, player, &ManaCost::parse(a!("{3}")), auto, Purpose::Other, ev)? {
+        bail!("Not enough mana to pay {{3}}.");
+    }
+    g.pm(player).companion = None;
+    let object = create_object(g, key, player, k::hand);
+    ev.push(EvCompanion { player, object });
+    // CR 116.3.
+    give_priority(g, player);
+    Ok(())
+}
 /// CR 709.5e.
 fn unlock_door(g: &mut Game, player: Pid, id: Oid, half: usize, auto: bool, ev: &mut Events) -> R {
     let o = there(g, id)?;
@@ -294,7 +312,7 @@ fn unlock_door(g: &mut Game, player: Pid, id: Oid, half: usize, auto: bool, ev: 
     if !main_phase_now(g, player) {
         bail!("Doors can be unlocked only during your main phase while the stack is empty.");
     }
-    let cost = ManaCost::parse(g.card(o.card).unwrap().faces[half].mana_cost);
+    let cost = exile_action_mana(g, player, g.card(o.card).unwrap().faces[half].mana_cost, k::unlock);
     if !cost.unsupported.is_empty() || cost.x > 0 {
         bail!("That unlock cost isn’t supported yet.");
     }

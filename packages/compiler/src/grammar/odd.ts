@@ -14,17 +14,17 @@ import { cap, cards, CREATED, effectsOf, manaValue, MOVED, move, YOU, type Reade
 
 const EACH: Ref = { ref: 'each_player' };
 const LOOKED: Ref = { ref: 'looked_at' };
-const each = (who: 'each' | 'opponents', more: object = {}): Ref => ({ ref: 'players', who, ...more }) as Ref;
-const all = (filter: ObjectFilter): Ref => ({ ref: 'all', filter });
-const object = (words: string, b: Binder) => parseObjectRef(words, b);
-const filterOf = (words: string, b: Binder): ObjectFilter | null => parseFilter(words, b)?.filter ?? null;
-const num = (w: string): number | null => {
+export const each = (who: 'each' | 'opponents', more: object = {}): Ref => ({ ref: 'players', who, ...more }) as Ref;
+export const all = (filter: ObjectFilter): Ref => ({ ref: 'all', filter });
+export const object = (words: string, b: Binder) => parseObjectRef(words, b);
+export const filterOf = (words: string, b: Binder): ObjectFilter | null => parseFilter(words, b)?.filter ?? null;
+export const num = (w: string): number | null => {
   const n = parseAmount(w);
   return typeof n === 'number' ? n : null;
 };
-const choose = (from: Ref, x: object): EffectNode => ({ type: 'choose_among', from, ...x });
+export const choose = (from: Ref, x: object): EffectNode => ({ type: 'choose_among', from, ...x });
 /** What each of some players does by themselves, "that player" being each in turn. */
-const forEach = (players: Ref, text: string, b: Binder, more: object = {}): EffectNode[] | null => {
+export const forEach = (players: Ref, text: string, b: Binder, more: object = {}): EffectNode[] | null => {
   const c = b.clone();
   c.player = EACH;
   c.it = null;
@@ -35,7 +35,7 @@ const forEach = (players: Ref, text: string, b: Binder, more: object = {}): Effe
 };
 
 /** The same for each object of a kind, one after the other: "it" and "that creature" are that one. */
-const forObjects = (what: Ref, text: string, b: Binder): EffectNode[] | null => {
+export const forObjects = (what: Ref, text: string, b: Binder): EffectNode[] | null => {
   const c = b.clone();
   c.it = { ref: 'affected' };
   // "return it to its owner's hand unless that player pays {3}", "its controller may … . If that player does, …"
@@ -48,7 +48,7 @@ const forObjects = (what: Ref, text: string, b: Binder): EffectNode[] | null => 
   return later(effects) ? null : [{ type: 'for_each', objects: what, effects }];
 };
 /** One of these, chosen as it resolves; each reads with the same targets. */
-const oneOf = (texts: string[], labels: string[], b: Binder, more: object = {}): EffectNode[] | null => {
+export const oneOf = (texts: string[], labels: string[], b: Binder, more: object = {}): EffectNode[] | null => {
   const reads = texts.map((t) => {
     const c = b.clone();
     const effects = effectsOf(t, c);
@@ -70,7 +70,7 @@ const counterKinds = (words: string): { n: number; kind: string }[] | null => {
   return each.some((m) => !m) ? null : each.map((m) => ({ n: /^an?$/.test(m![1]!) ? 1 : num(m![1]!)!, kind: m![2]! }));
 };
 /** What a player may do, as they do it: "pay 5 life", "sacrifice a creature of their choice", "have ~ deal 4 damage to them". */
-const asThey = (words: string, b: Binder): EffectNode[] | null => {
+export const asThey = (words: string, b: Binder): EffectNode[] | null => {
   const hurt = /^have (?:~|it|this creature|this enchantment) deal (\d+) damage to (?:them|that player)$/.exec(words);
   if (hurt) return [{ type: 'deal_damage', amount: Number(hurt[1]), to: YOU }];
   const life = /^pay (?:(\d+) life|half their life, rounded up)$/.exec(words);
@@ -82,10 +82,10 @@ const asThey = (words: string, b: Binder): EffectNode[] | null => {
   const effects = effectsOf(sentence(does), c);
   return effects && c.targets.length === b.targets.length ? effects : null;
 };
-const sentence = (s: string): string => cap(s.endsWith('.') ? s : `${s}.`);
+export const sentence = (s: string): string => cap(s.endsWith('.') ? s : `${s}.`);
 
 /** "Searches their library …, then shuffles": the same told to each of them (`you`, as they are when it's done). */
-const toldTo = (text: string): string => {
+export const toldTo = (text: string): string => {
   const verbs: Record<string, string> = { searches: 'search', puts: 'put', shuffles: 'shuffle', discards: 'discard', draws: 'draw', returns: 'return', sacrifices: 'sacrifice', creates: 'create', chooses: 'choose', taps: 'tap' };
   const said = text.replace(/\b(\w+es|\w+s)\b/g, (w) => verbs[w] ?? w);
   return cap(said.replace(/\btheir\b/g, 'your').replace(/\bthey control\b/g, 'you control').replace(/ of your choice\b/g, '').replace(/\bdiscard all cards from your hand\b/, 'discard all the cards in your hand'));

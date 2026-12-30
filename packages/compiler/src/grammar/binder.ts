@@ -83,6 +83,8 @@ export class Binder {
   offered = false;
   /** This text has revealed cards ("the number of cards revealed this way"). */
   revealing = false;
+  /** What is read is an effect (of a spell, or an ability that resolves), not a static ability's. */
+  inEffect = false;
   /** Sentences of this text have been read already: what comes now isn't all of it ("repeat this process"). */
   begun = false;
 
@@ -90,6 +92,7 @@ export class Binder {
 
   clone(): Binder {
     const b = new Binder(this.env);
+    b.inEffect = this.inEffect;
     b.targets = this.targets.map((t) => ({ ...t }));
     b.it = this.it;
     b.other = this.other;

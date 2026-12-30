@@ -122,6 +122,20 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
         all_printed(face).iter().for_each(|a| kinds_of(a, &mut out));
         out.extend(face.keywords.iter().map(|x| f!("keyword:{}", x.tag)));
     }
+    /// Static abilities its effects give.
+    fn given(v: &Val, out: &mut Vec<Atom>) {
+        match v {
+            Val::List(l) => l.iter().for_each(|v| given(v, out)),
+            Val::Node(n) => {
+                if n[k::holds].t() {
+                    n[k::abilities].nodes().for_each(|a| kinds_of(a, out));
+                }
+                n.fields.iter().for_each(|(_, v)| given(v, out));
+            }
+            _ => {}
+        }
+    }
+    given(&def.raw[k::faces], &mut out);
     if any_player(&def.raw[k::faces]) {
         out.push(a!("any player"));
     }

@@ -48,12 +48,15 @@ let byTables = false;
 let within = 0;
 export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   within += 1;
+  const was = b.inEffect;
+  b.inEffect = true;
   try {
     const read = parseText(text, b);
     if (read || within > 1) return read;
     byTables = true;
     return attempt(b, (b) => parseText(text, b));
   } finally {
+    b.inEffect = was;
     within -= 1;
     if (!within) byTables = false;
   }
@@ -5716,7 +5719,7 @@ function parseSentenceAsWritten(s: string, b: Binder): EffectNode[] | null {
   }
   // CR 706: "Roll a d20", "Roll two d20 and ignore the lower roll"
   const roll = /^[Rr]oll (a|two) d(\d+)( and ignore the lower roll)?$/.exec(s);
-  if (roll && (roll[1] === 'a' || roll[3])) return [{ type: 'roll_die', sides: Number(roll[2]), ...(roll[1] === 'two' ? { count: 2, ignoreLower: true } : {}) }];
+  if (roll && (roll[1] === 'a' || roll[3])) return [{ type: 'roll_die', sides: Number(roll[2]), ...(roll[1] === 'two' ? { count: 2, greatest: true } : {}) }];
   // Circle of Protection: "The next time a red source of your choice would deal damage to you this turn, prevent that damage."
   const nextSource = /^The next time (?:a|an) (?:(white|blue|black|red|green|artifact|creature) )?source of your choice would deal damage to you this turn, prevent that damage$/.exec(s);
   if (nextSource) {

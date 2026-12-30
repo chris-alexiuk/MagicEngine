@@ -48,15 +48,22 @@ fn can_attack(g: &Game, o: &GameObject) -> bool {
         && !has_type(g, o, k::Battle)
         && can_use_tap_abilities(g, o)
         // CR 702.3b.
-        && (!has_keyword(g, o, k::defender) || has_rule(g, o, k::can_attack_with_defender))
+        && (!has_keyword(g, o, k::defender) || has_rule(g, o, k::can_attack_with_defender) || attacks_back(g, o))
         && !has_rule(g, o, k::cant_attack)
 }
 pub fn attack_targets(g: &Game) -> Vec<AttackTarget> {
     let defenders = defending_players(g);
-    let walkers = g.board().filter(|o| defenders.contains(&o.controller) && has_type(g, o, k::Planeswalker)).map(|o| AttackTarget::Planeswalker { object: o.id });
+    let walkers = g
+        .board()
+        .filter(|o| defenders.contains(&o.controller) && has_type(g, o, k::Planeswalker) && !has_rule(g, o, k::cant_be_attacked))
+        .map(|o| AttackTarget::Planeswalker { object: o.id });
     // CR 310.9b: whoever controls it.
     let battles = g.board().filter(|o| o.protector.is_some_and(|p| defenders.contains(&p)) && has_type(g, o, k::Battle)).map(|o| AttackTarget::Battle { object: o.id });
     defenders.iter().map(|p| AttackTarget::Player { player: *p }).chain(walkers).chain(battles).collect()
+}
+/// "~ can attack players who attacked you during their last turn as though it didn't have defender."
+fn attacks_back(g: &Game, o: &GameObject) -> bool {
+    chars(g, o).combat.iter().any(|r| r[k::attacksBack].t())
 }
 /// CR 508.1: ask for attackers, if there can be any.
 pub fn prompt_attackers(g: &mut Game) -> bool {
@@ -149,14 +156,27 @@ fn other_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<S
     {
         return Some(format!("{} can’t attack a player it has already attacked this turn.", name()));
     }
+    if has_keyword(g, o, k::defender) && !has_rule(g, o, k::can_attack_with_defender) {
+        let back = matches!(target, AttackTarget::Player { player } if g.p(player).attacked_last_turn.contains(&o.controller));
+        if !back {
+            return Some(format!("{} has defender: it can attack only players who attacked you during their last turn.", name()));
+        }
+    }
     // CR 508.1c.
     for (src, a) in statics_of(g, k::attack_tax) {
         let e = a[k::effect].node();
         if !e[k::banned].t() || !static_condition_holds(g, e, src) || !at_controller(g, target, src.controller, e[k::planeswalkers].t()) {
             continue;
         }
-        if e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(src.controller, Some(src)), None)) {
+        if e[k::filter].opt().is_none_or(|f| matches_filter(g, o, &bind_filter(&Cx::of(g, src), f), &Fx::new(src.controller, Some(src)), None)) {
             return Some(format!("{} can’t attack {}{}.", name(), player_name(g, src.controller), if e[k::planeswalkers].t() { " or their planeswalkers" } else { "" }));
+        }
+    }
+    // "Each player may attack only the nearest opponent in the chosen direction and planeswalkers controlled by that player."
+    for (src, a) in statics_of(g, k::attack_direction) {
+        let only = beside(g, o.controller, chosen_direction(g, None, Some(src)));
+        if static_condition_holds(g, a[k::effect].node(), src) && !only.is_some_and(|p| at_controller(g, target, p, true)) {
+            return Some(format!("{} can attack only {} and their planeswalkers.", name(), only.map_or(a!("nobody"), |p| player_name(g, p))));
         }
     }
     let combat = &chars(g, o).combat;
@@ -192,11 +212,11 @@ fn other_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<S
     None
 }
 /// CR 508.1g, 509.1d.
-fn tax_cost(g: &Game, e: &Node, src: &GameObject) -> Option<String> {
+fn tax_cost(g: &Game, e: &Node, src: &GameObject, of: Oid) -> Option<String> {
     if !e[k::x].t() {
         return Some(e[k::cost].a().s().to_string());
     }
-    let n = amount_of(&Cx::of(g, src), &e[k::x]);
+    let n = amount_of(&Cx { affected: g.get(of), ..Cx::of(g, src) }, &e[k::x]);
     (n > 0).then(|| format!("{{{n}}}"))
 }
 fn tax_subject(g: &Game, e: &Node, src: &GameObject) -> Option<Oid> {
@@ -208,11 +228,10 @@ fn taxes<'a>(g: &'a Game) -> impl Iterator<Item = (&'a GameObject, &'a Node)> {
 pub fn block_tax(g: &Game, blockers: &[Oid]) -> String {
     let mut out = String::new();
     for (src, e) in taxes(g).filter(|(_, e)| e[k::blocks].t() || e[k::alsoBlocks].t()) {
-        let Some(cost) = tax_cost(g, e, src) else { continue };
         let subject = if e[k::subject].t() { tax_subject(g, e, src) } else { None };
         for b in uniq(blockers.iter().copied()) {
             if subject.is_none_or(|s| s == b) && g.get(b).is_some_and(|o| e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(src.controller, Some(src)), None))) {
-                out += &cost;
+                out.extend(tax_cost(g, e, src, b));
             }
         }
     }
@@ -221,17 +240,16 @@ pub fn block_tax(g: &Game, blockers: &[Oid]) -> String {
 pub fn attack_tax(g: &Game, attacks: &[AttackDecl]) -> String {
     let mut out = String::new();
     for (src, e) in taxes(g).filter(|(_, e)| !e[k::banned].t() && !e[k::blocks].t()) {
-        let Some(cost) = tax_cost(g, e, src) else { continue };
         if e[k::subject].t() {
-            if tax_subject(g, e, src).is_some_and(|s| attacks.iter().any(|x| x.attacker == s)) {
-                out += &cost;
+            if let Some(s) = tax_subject(g, e, src).filter(|s| attacks.iter().any(|x| x.attacker == *s)) {
+                out.extend(tax_cost(g, e, src, s));
             }
             continue;
         }
         for a in attacks {
             let fits = |o: &GameObject| e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(src.controller, Some(src)), None));
             if at_controller(g, a.target, src.controller, e[k::planeswalkers].t()) && g.get(a.attacker).is_some_and(fits) {
-                out += &cost;
+                out.extend(tax_cost(g, e, src, a.attacker));
             }
         }
     }
@@ -241,19 +259,23 @@ pub fn attack_tax(g: &Game, attacks: &[AttackDecl]) -> String {
 pub struct Limits {
     pub attack: usize,
     pub block: usize,
+    /// "Each opponent can't block with more than one creature": whose, and how many.
+    pub block_player: Vec<(Pid, usize)>,
     pub attack_player: Vec<(Pid, usize)>,
     /// "No more than one creature can attack ~ each combat."
     pub attack_walker: Vec<(Oid, usize)>,
 }
 pub fn combat_limits(g: &Game) -> Limits {
-    let mut out = Limits { attack: usize::MAX, block: usize::MAX, attack_player: vec![], attack_walker: vec![] };
-    for (o, a) in statics_of(g, k::combat_limit).iter().filter(|(o, _)| o.zone == k::battlefield) {
+    let mut out = Limits { attack: usize::MAX, block: usize::MAX, block_player: vec![], attack_player: vec![], attack_walker: vec![] };
+    for (o, a) in statics_of(g, k::combat_limit).iter().filter(|(o, _)| o.zone == k::battlefield || o.emblem) {
         let e = a[k::effect].node();
         if !static_condition_holds(g, e, o) {
             continue;
         }
         let n = e[k::amount].n_or(1).max(0) as usize;
-        if e[k::what].is(k::block) {
+        if e[k::who].is(k::opponents) {
+            out.block_player.extend(live_players(g).into_iter().filter(|p| *p != o.controller).map(|p| (p, n)));
+        } else if e[k::what].is(k::block) {
             out.block = out.block.min(n);
         } else if e[k::self_].t() {
             out.attack_walker.push((o.id, n));
@@ -396,6 +418,9 @@ pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events)
         // CR 508.1f, 702.20b.
         if !stay.contains(&a.attacker) {
             set_tapped(g, a.attacker, true, ev);
+            if let Some(GameEvent::Tapped(x)) = ev.list.last_mut().map(Arc::make_mut).filter(|e| matches!(e, GameEvent::Tapped(x) if x.object == a.attacker)) {
+                x.attacking = true;
+            }
         }
         // CR 508.1k.
         combat_mut(g).attackers.set(a.attacker, AttackerState { zcc, target: a.target, blocked: false, blockers: vec![] });
@@ -556,7 +581,9 @@ pub fn prompt_next_blocker(g: &mut Game, ev: Option<&mut Events>) {
         let blockers: Vec<Oid> = g.board().filter(|o| can_block_at_all(g, o, player)).map(|o| o.id).collect();
         let attackers: Vec<Oid> = attacking_creatures(g).into_iter().filter(|o| attacked_by(g, o) == Some(player)).map(|o| o.id).collect();
         if !blockers.is_empty() && !attackers.is_empty() {
-            g.pending = Some(AskDeclareBlockers { player, blockers, attackers }.into());
+            // "You choose which creatures block this combat and how those creatures block."
+            let by = live_players(g).into_iter().find(|p| player_rule(g, *p, k::chooses_blocks) > 0).filter(|p| *p != player);
+            g.pending = Some(AskDeclareBlockers { player: by.unwrap_or(player), defending: by.map(|_| player), blockers, attackers }.into());
             return;
         }
         combat_mut(g).to_declare_blockers.remove(0);
@@ -609,7 +636,11 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     if used.len() == 1 && has_rule(g, g.o(used[0].0), k::cant_block_alone) {
         return Some(format!("{} can’t block alone.", name_of(g, g.o(used[0].0))));
     }
-    let most = combat_limits(g).block;
+    let limits = combat_limits(g);
+    if let Some((_, n)) = limits.block_player.iter().find(|(p, n)| *p == player && used.len() > *n) {
+        return Some(format!("{} can’t block with more than {} this combat.", player_name(g, player), creatures(*n)));
+    }
+    let most = limits.block;
     if used.len() + c.blockers.keys().filter(|id| !used.iter().any(|u| u.0 == *id)).count() > most {
         return Some(format!("No more than {} can block each combat.", creatures(most)));
     }
@@ -631,7 +662,9 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     }
     // CR 509.1d.
     let tax = block_tax(g, &used.iter().map(|u| u.0).collect::<Vec<_>>());
-    if !tax.is_empty() && plan_auto_tap(g, player, &ManaCost::parse(Atom::new(&tax)), 0, &[], Purpose::Other, false).is_none() {
+    // (Someone else chooses the blocks: the creatures' controller isn't made to pay, and wouldn't.)
+    let another = matches!(&g.pending, Some(PendingChoice::DeclareBlockers(p)) if p.defending.is_some());
+    if !tax.is_empty() && (another || plan_auto_tap(g, player, &ManaCost::parse(Atom::new(&tax)), 0, &[], Purpose::Other, false).is_none()) {
         return Some(format!("Blocking with those creatures costs {tax}, which can’t be paid."));
     }
     // CR 509.1c, 509.1d.
@@ -733,7 +766,7 @@ pub fn declare_blockers(g: &mut Game, player: Pid, blocks: &[BlockDecl], ev: &mu
         a.blockers.push(ObjectRef::new(x.blocker, zcc));
         a.blocked = true;
     }
-    ev.push(EvBlocksDeclared { player, blocks: blocks.to_vec() });
+    ev.push(EvBlocksDeclared { player, blocks: blocks.to_vec(), ..d() });
     combat_mut(g).to_declare_blockers.remove(0);
     Ok(())
 }
@@ -1007,6 +1040,19 @@ pub fn needs_second_damage_step(g: &GameState) -> bool {
 }
 
 /// CR 508.4, 506.3b: it is put onto the battlefield attacking.
+/// CR 509.4, 509.4a, 506.3e: put onto the battlefield blocking that creature.
+pub fn enter_blocking(g: &mut Game, id: Oid, attacker: ObjectRef, ev: &mut Events) {
+    let o = g.o(id);
+    let (zcc, player) = (o.zcc, o.controller);
+    let at = g.combat.as_ref().and_then(|c| c.attackers.get(attacker.id)).filter(|a| a.zcc == attacker.zcc);
+    let Some(unblocked) = at.filter(|a| is_creature(g, o) && defender_of(g, a.target) == Some(player)).map(|a| !a.blocked) else { return };
+    let c = combat_mut(g);
+    c.blockers.set(id, CombatBlocker { zcc, blocking: attacker.id, ..d() });
+    let a = c.attackers.get_mut(attacker.id).expect("it attacks");
+    a.blockers.push(ObjectRef::new(id, zcc));
+    a.blocked = true;
+    ev.push(EvBlocksDeclared { player, blocks: vec![BlockDecl { blocker: id, attacker: attacker.id }], put: true, unblocked });
+}
 pub fn enter_attacking(g: &mut Game, id: Oid, how: Attacking) {
     let o = g.o(id);
     let Some(c) = g.combat.as_ref().filter(|c| c.attackers_declared && o.controller == g.active && is_creature(g, o)) else { return };

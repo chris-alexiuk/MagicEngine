@@ -14,6 +14,7 @@ import { KEYWORD_DEFINITIONS, RULES_KEYWORDS, type KeywordDefinition } from './k
 import { ACTION_DEFINITIONS } from './action-definitions.js';
 import { KeywordRegistry } from './keywords.js';
 import { PARAGRAPH } from './grammar/instead.js';
+import { companionCondition } from './grammar/by-rank.js';
 import { CORE_RULES } from './rules/index.js';
 
 /**
@@ -875,6 +876,16 @@ export class ParserRegistry {
       if (kw.id === 'devour' && kw.n !== undefined) {
         kw.abilities = [{ kind: 'static', text: `Devour ${kw.n}`, effect: { type: 'as_enters', choice: 'devour', amount: kw.n } }];
       }
+      // CR 702.139a: "Companion — [Condition]".
+      if (kw.id === 'companion') {
+        const effect = kw.text && companionCondition(kw.text);
+        if (effect) kw.abilities = [{ kind: 'static', text: `Companion — ${kw.text}.`, effect } as unknown as AbilityNode];
+      }
+      // CR 702.120a with other costs: "Escalate—Discard a card."
+      if (kw.id === 'escalate' && kw.cost && !/^(\{[^}]+\})+$/.test(kw.cost)) {
+        const cost = parseCost(kw.cost.replace(/\.$/, ''), false, new Binder(env as GrammarEnv));
+        if (cost?.other?.length && Object.keys(cost).length === 1) kw.abilities = [{ kind: 'static', text: `Escalate—${kw.cost}`, effect: { type: 'mode_cost', cost } } as unknown as AbilityNode];
+      }
       // CR 702.38a: "Amplify N" — "As this object enters, reveal any number of cards from your hand that share a creature type with it. This permanent
       // enters with N +1/+1 counters on it for each card revealed this way."
       if (kw.id === 'amplify' && kw.n !== undefined) {
@@ -891,7 +902,8 @@ export class ParserRegistry {
       // CR 702.6a with a quality: "Equip legendary creature {1}", "Equip Knight {1}" — "Attach to target [quality] you control."
       const qualified = kw.id === 'equip' && kw.cost ? /^([a-z][a-z ]*?|[A-Z][a-z]+) ((?:\{[^}]+\})+)$/.exec(kw.cost) : null;
       if (qualified) {
-        const quality = /creature$/.test(qualified[1]!) ? qualified[1]! : `${qualified[1]} creature`;
+        // CR 702.6e: "Equip planeswalker" — that planeswalker, as though it were a creature.
+        const quality = /creature$|^planeswalker$/.test(qualified[1]!) ? qualified[1]! : `${qualified[1]} creature`;
         const node = this.parseBlock([`${qualified[2]}: Attach ~ to target ${quality} you control. Activate only as a sorcery.`], env, `Equip ${kw.cost}`);
         if (node?.kind === 'activated') kw.abilities = [node];
       }

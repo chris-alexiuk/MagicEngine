@@ -316,7 +316,7 @@ impl Room {
         }
         let Some(id) = SEATS.into_iter().find(|s| !self.r.seats.iter().any(|x| x.id == *s)) else { return refuse(409, "This table is full.") };
         let token = new_token();
-        let seat = Seat { id: id.into(), name: text(name, 40, "Your name")?, deck_name: text(&deck.name, 80, "The deck’s name")?, commanders: deck.commanders, cards: deck.cards, skins: deck.skins, key: key_of(&token) };
+        let seat = Seat { id: id.into(), name: text(name, 40, "Your name")?, deck_name: text(&deck.name, 80, "The deck’s name")?, commanders: deck.commanders, companion: deck.companion, cards: deck.cards, skins: deck.skins, key: key_of(&token) };
         self.shared.store.add(&self.r.code, &[Entry::Seat { seat: &seat }])?;
         self.r.seats.push(seat);
         self.r.seats.sort_by(|a, b| a.id.cmp(&b.id));
@@ -358,13 +358,15 @@ impl Room {
             deck: &'a [String],
             #[serde(skip_serializing_if = "<[_]>::is_empty")]
             commanders: &'a [String],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            companion: Option<&'a str>,
         }
         // Who sits where, and the seed: from the system's own randomness.
         let mut order: Vec<_> = self.r.seats.iter().map(|s| (random_hex::<8>(), s)).collect();
         order.sort_by(|a, b| a.0.cmp(&b.0));
-        let seats: Vec<_> = order.iter().map(|(_, s)| Player { id: &s.id, name: &s.name, deck: &s.cards, commanders: &s.commanders }).collect();
+        let seats: Vec<_> = order.iter().map(|(_, s)| Player { id: &s.id, name: &s.name, deck: &s.cards, commanders: &s.commanders, companion: s.companion.as_deref() }).collect();
         let setup = raw(format!(r#"{{"seed":"{}","format":"commander","seats":{}}}"#, random_hex::<16>(), serde_json::to_string(&seats)?));
-        let cards = self.shared.cards.definitions(self.r.seats.iter().flat_map(|s| &s.cards).map(String::as_str));
+        let cards = self.shared.cards.definitions(self.r.seats.iter().flat_map(|s| s.cards.iter().chain(&s.companion)).map(String::as_str));
         let request = self.request(&setup, &cards, &[], None);
         let (shared, code) = (self.shared.clone(), self.r.code.clone());
         tokio::task::spawn_blocking(move || shared.store.put_cards(&code, &cards)).await??;
@@ -421,7 +423,7 @@ impl Room {
         self.open = false;
         let (shared, code) = (self.shared.clone(), self.r.code.clone());
         let (cards, picture) = tokio::task::spawn_blocking(move || (shared.store.cards(&code), shared.store.picture(&code))).await?;
-        let cards = cards.unwrap_or_else(|| raw(self.shared.cards.definitions(self.r.seats.iter().flat_map(|s| &s.cards).map(String::as_str))));
+        let cards = cards.unwrap_or_else(|| raw(self.shared.cards.definitions(self.r.seats.iter().flat_map(|s| s.cards.iter().chain(&s.companion)).map(String::as_str))));
         let from = picture.filter(|p| p.n <= self.r.log.len()).map(|p| p.json);
         let request = self.request(&setup, cards.get(), &self.r.log, from.as_deref());
         let mut reply = self.ask_pool(Op::Open, &request).await;

@@ -100,6 +100,18 @@ fn return_exiled_until(g: &mut Game, ev: &mut Events) -> R<bool> {
             continue;
         }
         let link = g.exiled_until.remove(i);
+        if link.phased {
+            let Some(id) = g.at(link.object).filter(|o| o.phased_out.is_some()).map(|o| o.id) else { continue };
+            let with: Vec<Oid> = g.phased_out.iter().copied().filter(|x| *x == id || held_with(g, *x) == Some(id)).collect();
+            for x in with {
+                phase_in(g, x, ev);
+            }
+            if link.tapped {
+                set_tapped(g, id, true, ev);
+            }
+            changed = true;
+            continue;
+        }
         let Some(o) = g.at(link.object).filter(|o| o.zone == k::exile) else { continue };
         for id in with_the_rest(g, vec![o.id]) {
             let owner = g.o(id).owner;
@@ -631,6 +643,11 @@ pub fn end_step(g: &mut Game, ev: &mut Events) -> R {
     let step = g.step;
     empty_mana_pools(g, step == k::end_of_combat);
     // CR 511.3.
+    if step == k::end_of_combat {
+        g.player_effects.retain(|e| !e.end_of_combat);
+        g.turn_triggers.retain(|t| !t.end_of_combat);
+        end_standing(g, |s| s.end_of_combat);
+    }
     if step == k::end_of_combat && g.effects.iter().any(|e| e.end_of_combat) {
         g.effects.retain(|e| !e.end_of_combat);
         apply_copies(g);
@@ -755,6 +772,11 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
     g.in_extra = None;
     // CR 731.2.
     let previous = (g.turn > 0).then(|| casts(g, false, &[]).iter().filter(|c| c.player == g.active).count());
+    if g.turn > 0 {
+        let active = g.active;
+        let at = |a: &Attack| if let AttackTarget::Player { player } = a.target { (a.by == active).then_some(player) } else { None };
+        g.pm(active).attacked_last_turn = uniq(attacks_made(g, false, &[]).iter().filter_map(at));
+    }
     let log = std::mem::take(&mut g.turn_log);
     g.last_turn_log = Some(log);
     turn_history(g);
@@ -1690,16 +1712,25 @@ pub fn phase_out(g: &mut Game, id: Oid, ev: &mut Events, indirectly: bool) {
         }
     }
 }
+fn phase_in(g: &mut Game, id: Oid, ev: &mut Events) {
+    g.phased_out.retain(|x| *x != id);
+    g.om(id).phased_out = None;
+    g.zones.battlefield.push(id);
+    ev.push(EvPhased { object: id, out: false });
+}
+/// CR 702.26g: what it's attached to, if it phased out along with that.
+fn held_with(g: &Game, id: Oid) -> Option<Oid> {
+    let o = g.get(id).filter(|o| o.phased_out == Some(k::indirectly))?;
+    o.attached_to.map(|r| held_with(g, r.id).unwrap_or(r.id))
+}
 /// CR 502.1.
 fn phasing_step(g: &mut Game, ev: &mut Events) {
     let active = g.active;
     let out: Vec<Oid> = g.board().filter(|o| o.controller == active && has_keyword(g, o, k::phasing)).map(|o| o.id).collect();
-    let back: Vec<Oid> = g.phased_out.iter().copied().filter(|id| g.get(*id).is_some_and(|o| o.controller == active)).collect();
+    let held = |id: Oid| g.exiled_until.iter().any(|l| l.phased && (l.object.id == id || held_with(g, id) == Some(l.object.id)));
+    let back: Vec<Oid> = g.phased_out.iter().copied().filter(|id| g.get(*id).is_some_and(|o| o.controller == active) && !held(*id)).collect();
     for id in back {
-        g.phased_out.retain(|x| *x != id);
-        g.om(id).phased_out = None;
-        g.zones.battlefield.push(id);
-        ev.push(EvPhased { object: id, out: false });
+        phase_in(g, id, ev);
     }
     for id in out {
         phase_out(g, id, ev, false);
@@ -1802,13 +1833,23 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
         while_present: src.filter(|_| yours || until == k::source_present).map(|r| WhilePresent { id: r.id, zcc: r.zcc, player: yours.then_some(controller) }),
         until_turn_of: (until == k::your_next_turn).then_some(controller),
         // CR 514.2.
-        through_turn: (until == k::end_of_your_next_turn).then(|| next_turn_of(g, controller)),
+        through_turn: matches!(until, k::end_of_your_next_turn | k::end_of_their_next_turn).then(|| next_turn_of(g, controller)),
         while_counter: e[k::whileCounter].word(),
         ..d()
     }
 }
-const DURATIONS: [Atom; 9] =
-    [k::eot, k::eoc, k::game, k::your_next_turn, k::end_of_your_next_turn, k::source_tapped, k::source_controlled, k::source_controlled_tapped, k::source_present];
+const DURATIONS: [Atom; 10] = [
+    k::eot,
+    k::eoc,
+    k::game,
+    k::your_next_turn,
+    k::end_of_your_next_turn,
+    k::end_of_their_next_turn,
+    k::source_tapped,
+    k::source_controlled,
+    k::source_controlled_tapped,
+    k::source_present,
+];
 /// CR 611.2b: "for as long as you control ~", and you don't.
 pub fn never_starts(e: &Node, controller: Pid, source: Option<&GameObject>, source_zcc: Option<i32>) -> bool {
     let until = e[k::until].a();

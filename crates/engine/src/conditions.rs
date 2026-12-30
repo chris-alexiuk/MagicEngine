@@ -439,6 +439,24 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             let cast = o.cast.as_ref().is_some_and(|x| !x.copy && x.from == zone && (c[k::by].none() || x.by == you));
             (entered || cast) && (!c[k::own].t() || o.owner == you)
         }),
+        // "If it isn't being declared as an attacker": it became tapped as attackers were declared (CR 508.1f). "Without being played."
+        k::just => {
+            // The last thing that happened to it of that kind: becoming tapped, coming onto the battlefield.
+            let last = |id: Oid| {
+                g.history.iter().rev().map(|h| &h.e).find_map(|e| match &**e {
+                    GameEvent::Tapped(x) if x.object == id && x.tapped && c[k::what].is(k::attack) => Some(x.attacking),
+                    GameEvent::LandPlayed(x) if x.object == id && c[k::what].is(k::land) => Some(true),
+                    GameEvent::Moved(x) if x.object == id && c[k::what].is(k::land) => Some(false),
+                    _ => None,
+                })
+            };
+            ref_refs(cx, c[k::of].node()).iter().any(|r| last(r.id) == Some(true))
+        }
+        // "If that player attacked you during their last turn."
+        k::attacked_last_turn => {
+            let whom = ref_players(cx, c[k::to].node());
+            ref_players(cx, c[k::who].node()).into_iter().any(|p| g.p(p).attacked_last_turn.iter().any(|x| whom.contains(x)))
+        }
         // What this resolution revealed.
         k::revealed => {
             let l = res.map_or(&[][..], |r| &r.revealed[..]);

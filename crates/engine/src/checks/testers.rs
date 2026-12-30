@@ -472,12 +472,13 @@ impl Tester {
                     }
                 }
             }
-            if block_problem(g, p.player, &blocks).is_none() {
+            if block_problem(g, p.defending.unwrap_or(p.player), &blocks).is_none() {
                 return AnsDeclareBlockers { blocks }.into();
             }
         }
         let forced = forced_blocks(g, p);
-        let blocks = if block_problem(g, p.player, &forced).is_some() && block_problem(g, p.player, &[]).is_none() { vec![] } else { forced };
+        let blocks =
+            if block_problem(g, p.defending.unwrap_or(p.player), &forced).is_some() && block_problem(g, p.defending.unwrap_or(p.player), &[]).is_none() { vec![] } else { forced };
         AnsDeclareBlockers { blocks }.into()
     }
 }

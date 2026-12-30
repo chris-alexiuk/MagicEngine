@@ -39,6 +39,8 @@ export function putQuotesBack(line: string, quotes: readonly string[]): string {
 /** Words inside the quotes that name the card granting the ability rather than the one that has it. */
 const SOURCE_WORDS = /\bthis (?:equipment|aura|vehicle|saga|class|case|room|siege|spell|card|enchantment)\b/i;
 
+const OWN_WORDS = /\b[Tt]his (?:Equipment|enchantment)(?='s equip abilities|\. If you do)/g;
+
 /** What stands in a quoted ability for the object that gives it: "Sacrifice Blazing Torch", "Return this Equipment to its owner's hand". */
 export const GRANTER = '§';
 /** A quoted text with GRANTER for the card's own name; `name`: what stood there. Null if the name is said of other cards ("a card named …"). */
@@ -81,8 +83,8 @@ export function parseQuotedAbility(item: string, b: Binder, printed: boolean): K
   if (!given) return null;
   // "This Equipment", said by what isn't one: the Equipment it's from. Razor Boomerang, Toralf's Hammer: "Unattach Razor Boomerang: It deals 1
   // damage …" — the Equipment does, whoever's ability it is.
-  const text = given.text.replace(printed ? /$^/ : /\b[Tt]his (?:Equipment|Aura)\b/g, GRANTER).replace(/(\b(?:Unattach|Sacrifice) §: )It deals/, '$1§ deals');
-  if (SOURCE_WORDS.test(text)) return null;
+  const text = given.text.replace(printed ? OWN_WORDS : /$^/g, (w) => (/^T/.test(w) ? 'This creature' : 'this creature')).replace(printed ? /$^/ : /\b[Tt]his (?:Equipment|Aura)\b/g, GRANTER).replace(/(\b(?:Unattach|Sacrifice) §: )It deals/, '$1§ deals');
+  if (SOURCE_WORDS.test(printed ? text.replace(OWN_WORDS, '') : text)) return null;
   const granter = text.includes(GRANTER);
   // Way of the Wildspeaker: 'Planeswalkers you control have "[−4]: Create a 4/4 green Beast creature token with
   // trample."' — a loyalty ability, its cost in brackets where it isn't printed on a planeswalker (CR 606.4).
@@ -94,10 +96,16 @@ export function parseQuotedAbility(item: string, b: Binder, printed: boolean): K
   if (r.keywords.length || !r.abilities.length) return null;
   // Granted: triggered and activated abilities, and static abilities about the object itself with no
   // condition ("This creature can't block.") — the engine applies those with the grant (layer 6).
-  if (!printed && !r.abilities.every((a) => a.kind === 'triggered' || a.kind === 'activated' || grantableStatic(a))) return null;
-  if (!granter) return { id: 'ability', text, abilities: r.abilities };
-  return { id: 'ability', text: said, granter: true, abilities: named(r.abilities, given.name ?? b.env.faceName ?? b.env.cardName) };
+  const holds = !printed && !r.abilities.every((a) => a.kind === 'triggered' || a.kind === 'activated' || grantableStatic(a));
+  // What an effect gives as it resolves can be any that works from the permanent it's given to.
+  if (holds && !(b.inEffect && r.abilities.every((a) => a.kind !== 'static' || (!a.gate && worksFrom(a.effect))))) return null;
+  if (!granter) return { id: 'ability', text, ...(holds ? { holds: true } : {}), abilities: r.abilities };
+  return { id: 'ability', text: said, granter: true, ...(holds ? { holds: true } : {}), abilities: named(r.abilities, given.name ?? b.env.faceName ?? b.env.cardName) };
 }
+
+const WORKS = new Set(['continuous', 'player_rule', 'cost_modifier', 'combat_limit', 'trigger_extra', 'attack_tax', 'enter_counters_others']);
+/** One that works the same whatever has it, and doesn't change what types or abilities there are. */
+const worksFrom = (e: { type: string }): boolean => WORKS.has(e.type) && !['addTypes', 'setTypes', 'loseTypes', 'abilitiesOf', 'loseAbilities', 'landTypes', 'elsewhere', 'control'].some((k) => k in e);
 
 /** A static ability that only changes the object that has it: rule flags, keywords, combat rules, +N/+N. */
 export function grantableStatic(a: AbilityNode): boolean {

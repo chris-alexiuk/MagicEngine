@@ -9,7 +9,7 @@ import type { Deck } from './model';
  *   Deck
  *   1 Sol Ring
  */
-export function deckToText(deck: Pick<Deck, 'commanders' | 'main' | 'sideboard' | 'skins'>): string {
+export function deckToText(deck: Pick<Deck, 'commanders' | 'main' | 'sideboard' | 'companion' | 'skins'>): string {
   const sorted = [...deck.main].sort((a, b) => a.name.localeCompare(b.name));
   // A card the deck plays as a printing with a name of its own keeps that printing: "(FCA) 55" after the card's name,
   // which every importer reads as that printing.
@@ -19,7 +19,9 @@ export function deckToText(deck: Pick<Deck, 'commanders' | 'main' | 'sideboard' 
   };
   const out: string[] = [];
   if (deck.commanders.length) out.push('Commander', ...deck.commanders.map((n) => line(1, n)), '');
+  if (deck.companion) out.push('Companion', line(1, deck.companion), '');
   out.push('Deck', ...sorted.map((c) => line(c.count, c.name)));
-  if (deck.sideboard.length) out.push('', 'Sideboard', ...deck.sideboard.map((c) => line(c.count, c.name)));
+  const side = deck.sideboard.filter((c) => c.name !== deck.companion);
+  if (side.length) out.push('', 'Sideboard', ...side.map((c) => line(c.count, c.name)));
   return out.join('\n') + '\n';
 }

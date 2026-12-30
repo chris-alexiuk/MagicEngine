@@ -4365,18 +4365,20 @@ describe('staples (slice 211)', () => {
     expect([g.objects[cub]!.zone, g.objects[ogre]!.zone]).toEqual(['hand', 'hand']);
   });
 
-  it('The Black Gate: unblockable by the creatures of the player with the most life', () => {
+  it.each([5, -5])('The Black Gate: unblockable by the creatures of the player with the most life, and only by those (bob %i ahead)', (ahead) => {
     let g = toStep(start({ extra: CARDS }), 'main1', 'alice');
     const gate = give(g, 'alice', 'Gate Lite', 'battlefield');
     const ogre = give(g, 'alice', 'Ogre', 'battlefield');
     g.objects[ogre]!.sick = false;
     const wall = give(g, 'bob', 'Ogre', 'battlefield');
-    g.players.bob!.life = g.players.alice!.life + 5;
+    g.players.bob!.life = g.players.alice!.life + ahead;
     g = settle(act(g, { type: 'activate', player: 'alice', object: gate, ability: 0, targets: [[obj(ogre)]] }));
     g = toAttack(toStep(g, 'beginning_of_combat'));
     g = act(g, { type: 'choose', player: 'alice', answer: { kind: 'declare_attackers', attacks: [{ attacker: ogre, target: { kind: 'player', player: 'bob' } }] } });
     for (let i = 0; i < 10 && g.pending?.kind !== 'declare_blockers'; i++) if (g.priority) g = act(g, { type: 'pass', player: g.priority });
-    expect(illegal(g, { type: 'choose', player: 'bob', answer: { kind: 'declare_blockers', blocks: [{ blocker: wall, attacker: ogre }] } })).toBeTruthy();
+    const block = () => act(g, { type: 'choose', player: 'bob', answer: { kind: 'declare_blockers', blocks: [{ blocker: wall, attacker: ogre }] } });
+    if (ahead > 0) expect(block).toThrow();
+    else expect(block().combat!.attackers[ogre]).toBeTruthy();
   });
 
   it('Odric, Lunarch Marshal: creatures share the keywords any of them has', () => {

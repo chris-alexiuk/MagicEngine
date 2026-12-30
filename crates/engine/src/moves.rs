@@ -874,7 +874,7 @@ pub fn set_tapped_by(g: &mut Game, id: Oid, tapped: bool, by: Option<Pid>, ev: &
         return;
     }
     o.tapped = tapped;
-    ev.push(EvTapped { object: id, tapped, by });
+    ev.push(EvTapped { object: id, tapped, by, ..d() });
 }
 
 // --- Sagas (CR 714) ----------------------------------------------------------------------------------------------

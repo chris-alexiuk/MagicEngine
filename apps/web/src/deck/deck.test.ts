@@ -4,7 +4,7 @@ import type { CardDef } from '@mtg/schema';
 import { describe, expect, it } from 'vitest';
 import { deckToText } from './exportDeck';
 import { importText } from './importDeck';
-import { commanderProblem, copyLimit, deckPrintings, pairProblem, pruneSkins, skinOf, validateDeck, type Deck } from './model';
+import { commanderProblem, copyLimit, deckPrintings, isCompanion, pairProblem, pruneSkins, skinOf, validateDeck, type Deck } from './model';
 import { akaByPrinting, buildIndex, normalizeName } from './names';
 import { compileQuery } from '../search';
 import { withPrinting } from '../skins';
@@ -27,6 +27,11 @@ const extra: CardDef[] = [
   make({ name: 'Wilson Test', type_line: 'Legendary Creature — Bear Warrior', oracle_text: 'Choose a Background', color_identity: ['G'] }),
   make({ name: 'Sage Test', type_line: 'Legendary Enchantment — Background', oracle_text: 'Commander creatures you own have trample.', color_identity: ['U'] }),
   make({ name: 'Walker Commander', type_line: 'Legendary Planeswalker — Test', oracle_text: 'Walker Commander can be your commander.', color_identity: ['R'] }),
+  make({ name: 'Ship Test', type_line: 'Legendary Artifact — Vehicle', power: '3', toughness: '3', oracle_text: 'Crew 1' }),
+  make({ name: 'Station Test', type_line: 'Legendary Artifact — Spacecraft', power: '3', toughness: '3' }),
+  make({ name: 'Moon Test', type_line: 'Legendary Artifact — Spacecraft' }),
+  make({ name: 'Bug Test', type_line: 'Legendary Planeswalker — Test', oracle_text: "As long as Bug Test isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types." }),
+  make({ name: 'Friend Test', type_line: 'Legendary Creature — Cat', oracle_text: 'Companion — Each permanent card in your starting deck has mana value 2 or less.' }),
   make({ name: 'Rat Pack', type_line: 'Creature — Rat', oracle_text: 'A deck can have any number of cards named Rat Pack.', color_identity: ['B'] }),
   make({ name: 'Seven Test', type_line: 'Creature — Dwarf', oracle_text: 'A deck can have up to seven cards named Seven Test.', color_identity: ['R'] }),
   make({ name: 'Banned Thing', type_line: 'Artifact', legalities: { commander: 'banned' } }),
@@ -220,6 +225,8 @@ describe('commander rules', () => {
     expect(commanderProblem(card('Walker Commander'))).toBeNull();
     expect(commanderProblem(card('Sol Ring'))).toMatch(/legendary creature/);
     expect(commanderProblem(card('Jace, the Mind Sculptor'))).toMatch(/legendary creature/);
+    // CR 903.3: a Vehicle, and a Spacecraft with a power/toughness box; a card that is a creature everywhere but in play.
+    expect(['Ship Test', 'Station Test', 'Moon Test', 'Bug Test'].map((n) => commanderProblem(card(n)) === null)).toEqual([true, true, false, true]);
   });
 
   it('pairs partners, "partner with", and Backgrounds', () => {
@@ -283,6 +290,13 @@ describe('export and remote decks', () => {
     expect(back.commanders).toEqual(d.commanders);
     expect(back.main).toEqual([{ name: 'Island', count: 98 }, { name: 'Sol Ring', count: 1 }]);
     expect(back.sideboard).toEqual(d.sideboard);
+  });
+
+  it('keeps a companion apart: from its own section, and back into it', () => {
+    const back = importText('Commander\n1 Kinnan, Bonder Prodigy\n\nCompanion\n1 Friend Test\n\nDeck\n1 Sol Ring\n\nSideboard\n1 Counterspell\n', index);
+    expect([back.companion, back.sideboard, back.main]).toEqual(['Friend Test', [{ name: 'Friend Test', count: 1 }, { name: 'Counterspell', count: 1 }], [{ name: 'Sol Ring', count: 1 }]]);
+    expect(deckToText(back)).toBe('Commander\n1 Kinnan, Bonder Prodigy\n\nCompanion\n1 Friend Test\n\nDeck\n1 Sol Ring\n\nSideboard\n1 Counterspell\n');
+    expect([isCompanion(card('Friend Test')), isCompanion(card('Sol Ring'))]).toEqual([true, false]);
   });
 
   it('recognises deck URLs', () => {

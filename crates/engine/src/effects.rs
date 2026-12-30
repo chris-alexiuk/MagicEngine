@@ -144,6 +144,8 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::become_unprepared => fx_board::become_prepared(a, e, false),
         k::blight => fx_board::blight(a, e),
         k::bolster => fx_board::bolster(a, e),
+        // (Said of the ability itself: see `copy_spell`.)
+        k::cant_be_copied => Ok(Done::Yes),
         k::cant_block_attacker => fx_board::cant_block_attacker(a, e),
         k::cascade => fx_spells::cascade(a),
         k::cast_among_free => fx_spells::cast_among_free(a, e),

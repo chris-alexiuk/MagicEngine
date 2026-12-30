@@ -127,6 +127,10 @@ export function actionLabel(g: GameState, a: Action): string {
       const o = g.objects[a.object];
       return `Unlock ${o ? (g.cards[o.card]?.faces[a.half]?.name ?? 'door') : 'door'}`;
     }
+    case 'companion': {
+      const key = g.players[a.player]?.companion;
+      return `Put ${(key && g.cards[key]?.name) ?? 'your companion'} into your hand`;
+    }
     case 'foretell':
       return 'Foretell';
     case 'plot':

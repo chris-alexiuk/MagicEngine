@@ -245,6 +245,7 @@ pub fn action_label(g: &Game, a: &Action) -> String {
             format!("Turn face up{}{x}", mana.map_or(String::new(), |m| format!(" for {m}")))
         }
         Action::Unlock(a) => format!("Unlock {}", face(a.object, a.half).map_or("door", |f| f.name.s())),
+        Action::Companion(a) => format!("Put {} into your hand", g.p(a.player).companion.and_then(|c| g.card(c)).map_or("your companion", |c| c.name.s())),
         Action::Foretell(_) => "Foretell".into(),
         Action::Plot(_) => "Plot".into(),
         Action::Suspend(_) => "Suspend".into(),
@@ -266,7 +267,7 @@ pub fn action_object(a: &Action) -> Option<Oid> {
         Action::Cast(a) => a.object,
         Action::Activate(a) => a.object,
         Action::ActivateManual(a) => a.object,
-        Action::Pass(_) | Action::Choose(_) | Action::Manual(_) | Action::Concede(_) => return None,
+        Action::Pass(_) | Action::Choose(_) | Action::Manual(_) | Action::Concede(_) | Action::Companion(_) => return None,
     })
 }
 /// The most X there is mana for, if the action stands for a range of them.

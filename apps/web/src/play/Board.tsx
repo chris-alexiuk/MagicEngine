@@ -36,6 +36,8 @@ export interface BoardHandlers {
   onZone: (player: PlayerId, zone: 'graveyard' | 'exile') => void;
   /** Dragging a hand card onto the battlefield plays it. */
   onDragPlay?: (id: string) => void;
+  /** Puts that player's companion into their hand, where they can now. */
+  onCompanion?: ((player: PlayerId) => void) | undefined;
   /** Characteristics of permanents (layers applied), computed once per state. */
   chars: (id: string) => Characteristics;
 }
@@ -448,9 +450,18 @@ export function Command({ g, view, player, h }: { g: GameState; view: PlayerView
     const o = g.objects[id]!;
     return o.emblem ? o.controller === player : o.owner === player;
   });
-  if (!ids.length) return null;
+  const companion = view.cards[g.players[player]?.companion ?? ''];
+  if (!ids.length && !companion) return null;
   return (
     <div className="command" aria-label="Command zone">
+      {companion && (
+        <span className="cmd-slot">
+          <button type="button" className={`tcard cmd-card${h.onCompanion ? ' actionable' : ''}`} onClick={() => h.onCompanion?.(player)} aria-label={`${companion.name} (companion)${h.onCompanion ? ': pay 3 to put it into your hand' : ''}`}>
+            <CardView card={companion} faceIndex={0} sizes="80px" />
+          </button>
+          <span className="cmd-tax">Companion <ManaSymbol symbol="3" /></span>
+        </span>
+      )}
       {ids.map((id) => {
         const o = view.objects[id] ?? g.objects[id]!;
         const shown = shownCard(view.cards, o);

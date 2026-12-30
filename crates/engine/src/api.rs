@@ -159,6 +159,7 @@ fn new_game<'a>(o: &Val, cards: &'a Arc<Cards>) -> NewGame<'a> {
         name: p[k::name].a(),
         deck: p[k::deck].to_atoms(),
         commanders: p[k::commanders].to_atoms(),
+        companion: p[k::companion].word(),
         stickers: p[k::stickers].to_atoms(),
         passes: p[k::passes].word(),
     };

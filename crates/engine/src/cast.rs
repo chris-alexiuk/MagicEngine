@@ -758,7 +758,20 @@ pub fn printed_cost_parts(g: &Game, way: &CastWay) -> Vec<Node> {
     let mut out = additional_costs(&way.cast_face);
     out.extend(other_costs(&way.alt.iter().chain(&way.added).collect::<Vec<_>>()));
     out.extend(way_costs(g, way));
+    out.extend(escalate_costs(&way.cast_face, way.modes.as_deref().unwrap_or(&[])));
     out
+}
+/// CR 702.120a: "Escalate—Discard a card.", for each mode beyond the first.
+fn escalate_costs(face: &FaceDef, modes: &[i32]) -> Vec<Node> {
+    let each = || {
+        face.keywords
+            .iter()
+            .filter(|x| x.tag == k::escalate)
+            .flat_map(|x| x[k::abilities].nodes())
+            .filter(|a| a[k::effect].node().tag == k::mode_cost)
+            .flat_map(|a| a[k::effect][k::cost][k::other].nodes().cloned())
+    };
+    (1..modes.len()).flat_map(|_| each()).collect()
 }
 /// What the permission it is cast by asks for besides.
 fn way_costs(g: &Game, way: &CastWay) -> Vec<Node> {
@@ -953,6 +966,7 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     }
     other.extend(pay_life(phyrexian_life));
     other.extend(way_costs(g, way));
+    other.extend(escalate_costs(cast_face, way.modes.as_deref().unwrap_or(&[])));
     other.extend(pay_life(target_life_tax(g, player, targets)));
     let mut other: Vec<Node> = other.iter().map(|c| at_x(c, x)).collect();
     // CR 601.2b: "sacrifice all …".
@@ -987,6 +1001,7 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     }
     let additional = node! { other: other };
     check_other_costs(g, player, o, &additional, &costs)?;
+    check_life_payable(g, player, o, &additional[k::other], false)?;
     // CR 119.4.
     let life: i32 = additional[k::other].nodes().filter(|c| c.tag == k::pay_life).map(|c| life_cost(g, player, o, c)).sum();
     if life > 0 && life > g.p(player).life {

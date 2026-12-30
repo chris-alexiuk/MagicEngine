@@ -52,6 +52,8 @@ pub struct TurnTrigger {
     pub until_turn_of: Option<Pid>,
     pub targets: Option<Vec<Vec<TargetRef>>>,
     /// CR 603.7b: "When … this turn": it triggers only the next time.
+    /// "This combat": gone as it ends.
+    pub end_of_combat: Flag,
     pub once: Flag,
 }
 
@@ -152,6 +154,10 @@ pub struct PlayerState {
     /// For simulations: this player passes without being asked — `always`, a seat nobody plays; `between_mains`, whenever it isn't their own main phase or
     /// there is nothing to answer in their own turn. The game goes on to the next thing somebody decides.
     pub passes: Option<Atom>,
+    /// The players they attacked during their last turn.
+    pub attacked_last_turn: OptVec<Pid>,
+    /// CR 702.139a: the companion this player may still put into their hand.
+    pub companion: Option<Atom>,
     pub mulligans: i32,
     pub kept_hand: bool,
     /// Clock values at the beginning of this player's last two upkeeps (CR 702.30a echo).
@@ -168,6 +174,8 @@ pub struct PlayerState {
 pub struct Stands {
     /// CR 611.2a: "until end of turn", or for the rest of the game when no duration is stated.
     pub until: Atom,
+    /// "This combat": it ends with the combat phase.
+    pub end_of_combat: Flag,
     /// "until your next turn": it ends as this player's next turn begins.
     pub until_turn_of: Option<Pid>,
     /// "until the end of your next turn": it ends in the cleanup step of this turn.
@@ -566,6 +574,8 @@ pub struct AskDeclareAttackers {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AskDeclareBlockers {
+    /// Whose creatures they are, if someone else chooses how they block.
+    pub defending: Option<Pid>,
     pub player: Pid,
     pub blockers: Vec<Oid>,
     pub attackers: Vec<Oid>,
@@ -999,6 +1009,12 @@ pub struct ActUnlock {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActCompanion {
+    pub player: Pid,
+    pub auto_tap: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActForetell {
     pub player: Pid,
     pub object: Oid,
@@ -1150,6 +1166,7 @@ pub enum Action {
     PlayLand(ActPlayLand),
     TurnFaceUp(ActTurnFaceUp),
     Unlock(ActUnlock),
+    Companion(ActCompanion),
     Foretell(ActForetell),
     Plot(ActPlot),
     Suspend(ActSuspend),
@@ -1528,6 +1545,8 @@ pub struct TriggerInfo {
     pub state: Flag,
     pub object: Option<ObjectRef>,
     pub player: Option<Pid>,
+    /// "… deal damage to one or more of your opponents": those opponents.
+    pub players: OptVec<Pid>,
     /// A stack entry the trigger is about (an ability that targeted something, for ward).
     pub entry: Option<Atom>,
     /// A "becomes the target" trigger: the permanent that became a target ("that creature").
@@ -1583,6 +1602,8 @@ pub struct ChosenThisWay {
     pub colors: OptVec<Atom>,
     pub creature_type: Option<Atom>,
     pub land_type: Option<Atom>,
+    /// One of the words offered ("left or right").
+    pub word: Option<Atom>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1637,6 +1658,8 @@ pub struct Resolution {
     /// Cosmium Confluence: "Put three +1/+1 counters on a Cave you control. It becomes …" — the one chosen.
     pub chosen_object: Option<ObjectRef>,
     /// "An opponent draws a card": the opponent chosen as this resolution needed one.
+    /// The players this resolution had chosen, in order.
+    pub chosen_before: OptVec<Pid>,
     pub chosen_opponent: Option<Pid>,
     /// CR 706.2: the result of the latest die roll this resolution made ("equal to the result").
     pub die_result: Option<i32>,
@@ -1831,6 +1854,8 @@ pub struct PlayerEffect {
     pub player: Pid,
     pub rule: Atom,
     pub last_turn: i32,
+    /// "This combat": gone as it ends.
+    pub end_of_combat: Flag,
     pub filter: Option<Node>,
     pub amount: Option<i32>,
     pub timestamp: Option<i32>,
@@ -1867,6 +1892,10 @@ pub struct ExiledUntil {
     pub object: ObjectRef,
     pub monarch: Option<UntilMonarch>,
     pub return_to: Option<Atom>,
+    /// "Phases out until …": it isn't in exile, and phases back in.
+    pub phased: Flag,
+    /// "Tap that creature as it phases in this way."
+    pub tapped: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2074,6 +2103,12 @@ pub struct EvPrevented {
 pub struct EvCreated {
     pub object: Oid,
     pub controller: Pid,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EvCompanion {
+    pub player: Pid,
+    pub object: Oid,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2301,6 +2336,8 @@ pub struct EvTapped {
     pub tapped: bool,
     /// Whose spell or ability did it, if one did.
     pub by: Option<Pid>,
+    /// CR 508.1f: as it was declared as an attacker.
+    pub attacking: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2469,6 +2506,9 @@ pub struct EvAttacksDeclared {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EvBlocksDeclared {
+    /// CR 509.4: put onto the battlefield blocking, so that it never "blocked"; `unblocked`: what it blocks wasn't blocked until then.
+    pub put: Flag,
+    pub unblocked: Flag,
     pub player: Pid,
     pub blocks: Vec<BlockDecl>,
 }
@@ -2536,6 +2576,7 @@ pub enum GameEvent {
     Prevented(EvPrevented),
     Created(EvCreated),
     Emblem(EvEmblem),
+    Companion(EvCompanion),
     Attached(EvAttached),
     Unattached(EvUnattached),
     BecameCopy(EvBecameCopy),

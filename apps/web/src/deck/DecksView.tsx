@@ -12,7 +12,7 @@ import { compileQuery, sortCards } from '../search';
 import { Coverage, CurveChart, deckStats, Identity, PipChart } from './bits';
 import { deckToText } from './exportDeck';
 import { importText } from './importDeck';
-import { addCard, commanderProblem, emptyDeck, pairProblem, pruneSkins, skinOf, validateDeck, type Deck, type ProblemKind } from './model';
+import { addCard, commanderProblem, emptyDeck, isCompanion, pairProblem, pruneSkins, skinOf, validateDeck, type Deck, type ProblemKind } from './model';
 import type { CardIndex } from './names';
 import { withPrinting } from '../skins';
 import { EXPORT_HELP, fetchDeckText, parseDeckUrl, RemoteImportError } from './remote';
@@ -194,7 +194,7 @@ export function DecksView({ cards, index, decks, setDecks, deckId, go }: { cards
             {
               label: 'Create deck',
               run: (r, name, source) => {
-                const d: Deck = pruneSkins({ ...emptyDeck(name), commanders: r.commanders.slice(0, 2), main: r.main, sideboard: r.sideboard, ...(source ? { source } : {}), ...(Object.keys(r.skins).length ? { skins: r.skins } : {}) });
+                const d: Deck = pruneSkins({ ...emptyDeck(name), commanders: r.commanders.slice(0, 2), main: r.main, sideboard: r.sideboard, ...(r.companion ? { companion: r.companion } : {}), ...(source ? { source } : {}), ...(Object.keys(r.skins).length ? { skins: r.skins } : {}) });
                 setDecks([...decks, d]);
                 setImporting(false);
                 go(`#/decks/${d.id}`);
@@ -483,8 +483,14 @@ function DeckEditor({ cards, index, deck, onChange, onDelete, onBack, onPlaytest
                   <span className="row-count">{c.count}</span>
                   <span className="row-name static" {...preview.bind(dressed(deck, index.get(c.name)))}>
                     {c.name}
+                    {deck.companion === c.name && <span className="muted"> companion</span>}
                   </span>
-                  <button type="button" className="ghost tiny" onClick={() => set({ sideboard: deck.sideboard.filter((x) => x.name !== c.name), main: addCard(deck.main, c.name, c.count) })}>
+                  {isCompanion(index.get(c.name)) && (
+                    <button type="button" className="ghost tiny" onClick={() => set({ companion: deck.companion === c.name ? undefined : c.name })}>
+                      {deck.companion === c.name ? 'Not my companion' : 'Make companion'}
+                    </button>
+                  )}
+                  <button type="button" className="ghost tiny" onClick={() => set({ ...(deck.companion === c.name ? { companion: undefined } : {}), sideboard: deck.sideboard.filter((x) => x.name !== c.name), main: addCard(deck.main, c.name, c.count) })}>
                     Move to deck
                   </button>
                 </li>
@@ -553,8 +559,8 @@ function DeckEditor({ cards, index, deck, onChange, onDelete, onBack, onPlaytest
             {
               label: 'Replace this deck’s cards',
               run: (r, _name, source) => {
-                const { skins: _, ...bare } = deck;
-                onChange({ ...bare, commanders: r.commanders.slice(0, 2), main: r.main, sideboard: r.sideboard, ...(source ? { source } : {}), ...(Object.keys(r.skins).length ? { skins: r.skins } : {}) });
+                const { skins: _, companion: __, ...bare } = deck;
+                onChange({ ...bare, commanders: r.commanders.slice(0, 2), main: r.main, sideboard: r.sideboard, ...(r.companion ? { companion: r.companion } : {}), ...(source ? { source } : {}), ...(Object.keys(r.skins).length ? { skins: r.skins } : {}) });
                 setImporting(false);
               },
             },

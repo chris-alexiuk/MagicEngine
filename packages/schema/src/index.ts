@@ -161,6 +161,8 @@ export interface KeywordInstance {
   colorsOf?: Ref;
   /** Its abilities speak of the object that gives it (`{ ref: 'granter' }`): bound by the engine as it's given. */
   granter?: true;
+  /** `ability`: a static ability that an effect gives (Mordenkainen's emblem), so it holds from what was given it. */
+  holds?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -520,6 +522,15 @@ export interface ObjectFilter {
   powerEqualsToughness?: true;
   /** Rapid Augmenter: "with base power 1" (CR 208.4b). */
   basePower?: number;
+  baseToughness?: number;
+  /** Jegantha: "more than one of the same mana symbol in its mana cost". */
+  repeatedSymbol?: boolean;
+  /** Zirda, Magewright's Stone: "with an activated ability", "… with {T} in its cost". */
+  activatedAbility?: true | 'tap';
+  /** Yenna: "that doesn't have the same name as another permanent you control". */
+  uniqueName?: true;
+  /** Sharing a permanent type with that object, as it last was. */
+  sharesPermanentTypeWith?: Ref;
   /** Battlegate Mimic: "a spell that's both red and white" — all of these colors. */
   allColors?: Color[];
   /** CR 702.112b, 702.171b. */
@@ -721,6 +732,10 @@ export type Ref =
   /** Willbreaker: "Whenever a creature an opponent controls becomes the target of …, gain control of that creature" — the
    * permanent that became a target (the trigger's object is the spell or ability). */
   | { ref: 'trigger_targeted' }
+  /** Hydra Omnivore, Breeches: "each of those opponents" — every player the trigger event was about. */
+  | { ref: 'trigger_players' }
+  /** Mystic Barrier, Aminatou: "the nearest opponent in the chosen direction", "the player to your left" (CR 802.1a, 103.1). */
+  | { ref: 'beside'; of: Ref; direction?: 'left' | 'right' }
   /** What the source Aura or Equipment is attached to. */
   | { ref: 'attached' }
   /** What is attached to that permanent, or was as it left ("each Aura you controlled that was attached to it"), as it was then. */
@@ -846,6 +861,8 @@ export type AmountExpr = (
   | { kind: 'sum'; parts: AmountExpr[] }
   /** CR 106.4: Omnath, Locus of Mana: "for each unspent green mana you have" (any color, if absent). */
   | { kind: 'unspent_mana'; color?: string }
+  /** Mathemagics: 2ˣ. */
+  | { kind: 'power_of_two'; amount: AmountExpr | 'X' }
   /** "A or B, whichever is greater" (Prophet of the Scarab). */
   | { kind: 'max'; parts: AmountExpr[] }
   /** `most`: Sorin, Grim Nemesis — "the highest life total among all players" (the greatest of theirs). */
@@ -1041,6 +1058,12 @@ export const RULE_FLAGS = [
   'cant_turn_face_up',
   /** Alexios: "Alexios … can't be sacrificed" (CR 701.21a). */
   'cant_be_sacrificed',
+  /** Pramikon's kin: "This planeswalker can't be attacked." (CR 508.1b) */
+  'cant_be_attacked',
+  /** "This spell can't be copied." (CR 707.10) */
+  'cant_be_copied',
+  /** Urza, Planeswalker: "You may activate the loyalty abilities of ~ twice each turn rather than only once." (CR 606.3) */
+  'loyalty_twice',
 ] as const;
 export type RuleFlag = (typeof RULE_FLAGS)[number];
 
@@ -1392,7 +1415,8 @@ export interface ContinuousEffectNode extends EffectNode {
   addTypes?: { types: string[]; subtypes: string[]; supertypes?: string[]; chosenType?: true; allCreatureTypes?: true };
   /** Maskwood Nexus, Dune Chanter, Painter's Servant: what it says of types and colors holds off the battlefield too, for your creature
    * spells and the creature cards you own; for lands; for nonland permanent cards and spells; for all cards and spells. */
-  elsewhere?: 'creature' | 'land' | 'nonland_permanent' | 'all';
+  /** `self`: Grist — "As long as Grist isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types." */
+  elsewhere?: 'creature' | 'land' | 'nonland_permanent' | 'all' | 'self';
   /** Layer 4: "is a Frog creature" — types and subtypes it becomes, replacing its own (CR 205.1b). */
   setTypes?: { types: string[]; subtypes: string[] };
   /** Layer 4: "is a Bird" — its creature types become these (CR 205.1b). */
@@ -1407,7 +1431,7 @@ export interface ContinuousEffectNode extends EffectNode {
   loseAbilities?: true;
   /** Layer 6: Necrotic Ooze: "has all activated abilities of all creature cards in all graveyards" (`except`: "except mana abilities"). */
   abilitiesOf?: Ref;
-  except?: 'mana' | 'loyalty';
+  except?: 'mana' | 'loyalty' | 'nonloyalty';
   /** "As long as [condition], …" / "During your turn, …": applies only while this is true. */
   condition?: ConditionNode;
 }
@@ -1808,6 +1832,10 @@ export const PLAYER_RULES = [
   'hand_revealed',
   /** Teferi, Who Slows the Sunset's emblem: "You draw a card during each opponent's draw step." (with the active player's own, CR 504.1) */
   'draw_during_others',
+  /** Master Warcraft, Odric: "You choose which creatures block this turn and how those creatures block." (CR 509.1a) */
+  'chooses_blocks',
+  /** The Chain Veil: "you may activate one of its loyalty abilities … as though none of its loyalty abilities have been activated". */
+  'loyalty_more',
 ] as const;
 export type PlayerRule = (typeof PLAYER_RULES)[number];
 
@@ -1865,7 +1893,7 @@ export const CORE_NODES = {
     'sacrifice', 'may', 'transform', 'incubate', 'reveal_top_card', 'spell_enter_counters', 'choose_number', 'skip_next', 'monstrosity', 'may_pay', 'unless_pays', 'join_forces', 'search', 'sacrifice_choice', 'if', 'may_do',
     'delayed', 'gain_control', 'exchange_control', 'exchange_life', 'exchange_life_stat', 'player_counters_lost', 'choose_object', 'exile_if_dies', 'prevent', 'explore', 'become_monarch', 'get_counters', 'skip_untap',
     'proliferate', 'connive', 'amass', 'exile_top', 'turn_face_down', 'become_foretold', 'friend_or_foe', 'class_level', 'exile_on_leave', 'unless_does', 'get_designation', 'manual',
-    'players_do', 'emblem', 'standing_rule', 'copy_spell', 'manifest', 'grant_rebound', 'resolves_elsewhere', 'becomes_plotted', 'radiation', 'cast_free', 'play_free', 'play_exiled', 'cast_among_free', 'choose_among', 'for_each', 'choose_counter', 'paradigm', 'double_mana', 'cast_copy_of', 'look_sort', 'name_and_dig', 'tainted_pact', 'repeat_may', 'hideaway', 'put_lki_counters', 'cascade', 'ripple', 'discover', 'suspend_tick', 'madness_cast',
+    'players_do', 'emblem', 'standing_rule', 'copy_spell', 'manifest', 'grant_rebound', 'resolves_elsewhere', 'becomes_plotted', 'radiation', 'cast_free', 'play_free', 'play_exiled', 'cast_among_free', 'choose_among', 'for_each', 'choose_counter', 'paradigm', 'double_mana', 'cast_copy_of', 'cant_be_copied', 'look_sort', 'name_and_dig', 'tainted_pact', 'repeat_may', 'hideaway', 'put_lki_counters', 'cascade', 'ripple', 'discover', 'suspend_tick', 'madness_cast',
     'remove_counters', 'choose_opponent', 'opponents_may', 'become_renowned', 'day_night', 'become_saddled', 'fight', 'fight_distinct', 'scroll_rack', 'plot', 'move_chosen', 'choose_from_hand', 'bolster', 'reorder_top', 'dig', 'increase_speed', 'shuffle', 'populate', 'flip_coin', 'look_at_hand', 'tap_or_untap', 'extra_turn', 'choose_value', 'goad', 'suspect', 'solve', 'soulbond_pair', 'game_result', 'process', 'kinship', 'reveal_choose', 'fateseal', 'extirpate', 'meld',
     'become_prepared', 'become_unprepared', 'end_turn', 'reveal_random', 'reveal_drawn', 'shuffle_zones', 'extra_land', 'clash', 'piles', 'mana_trigger_this_turn', 'look_at_top', 'look_face_down', 'turn_face_up', 'reselect_attack', 'put_counters', 'ninjutsu', 'move_counters', 'myriad', 'encore', 'miracle_cast',
     'harness', 'haunt', 'ring_tempts', 'venture', 'take_initiative', 'reveal_until', 'give_gift', 'become_copy', 'extra_combat', 'phase_out', 'phase_out_proliferated', 'return_from_each_graveyard', 'chain_copy', 'lock_untap', 'unlock', 'must_block', 'unattach', 'end_aura', 'remove_from_combat', 'prevent_chosen_source', 'cant_block_attacker', 'untap_chosen', 'craft_return', 'damage_unpreventable', 'roll_die', 'vote', 'repeat', 'process_steps', 'repeat_process', 'flip', 'prohibit_casting', 'retarget', 'player_effect', 'choose_one', 'blight', 'forage', 'reflexive', 'next_spell', 'double_counters', 'swap_graveyard', 'next_draw_instead', 'sylvan_library', 'cast_from_hand', 'reveal_top', 'wheel', 'each_deals', 'keep_choose', 'turn_trigger', 'cast_paid', 'reanimate_attach', 'sacrifice_linked', 'delayed_leave', 'airbend', 'tempting_offer', 'exchange_with_card', 'exile_chosen', 'control_player', 'adapt', 'adapt_freely', 'end_combat', 'secret_numbers', 'note_mana', 'encode', 'name_sticker',
@@ -1875,9 +1903,10 @@ export const CORE_NODES = {
     'greatest_power', 'kicked', 'cast_by_you', 'self_tapped', 'your_turn', 'count', 'life', 'hand', 'graveyard', 'this_turn', 'happened', 'spells_last_turn',
     'counters', 'is', 'has_attached', 'monstrous', 'harnessed', 'and', 'opponents', 'monarch', 'class_level', 'paid', 'arrived_since_upkeep', 'renowned', 'day_night', 'saddled', 'max_speed', 'solved', 'paired', 'has_designation', 'compare_stats', 'won_flip', 'cast_this_way', 'first_step', 'step', 'prepared', 'won_clash', 'ring_bearer', 'chose_other_ring_bearer', 'completed_dungeon', 'initiative',
     'top_card', 'poison', 'different_powers', 'total_power', 'entered_this_turn', 'or', 'amount', 'combat_damage_by', 'discarded_this_turn', 'votes', 'opponent_has_more', 'attacked_with', 'was_type', 'was_attacking', 'had_keyword', 'not', 'early_turn', 'distinct_names', 'unique_name', 'greatest_mv', 'first_combat', 'cast_in_main_phase', 'cast_off_sorcery_timing', 'chosen_word', 'most_of', 'lki_was', 'cast_named_before', 'same_name', 'ability_resolutions', 'attacking_you', 'controlled_it', 'spent_colors', 'attack_power', 'activated_times', 'tribute_paid', 'meld_pair', 'most_common_color', 'controlled_at_cast', 'kicked_with',
-    'as_player', 'damaged', 'came_from', 'revealed', 'cards_above', 'alike',
+    'as_player', 'damaged', 'came_from', 'revealed', 'cards_above', 'alike', 'attacked_last_turn', 'just',
   ],
   statics: [
+    'cost_ban', 'ignore_hexproof', 'attack_direction', 'mode_cost', 'starting_deck',
     'x_color', 'ignore_landwalk', 'designation',
     'enters_tapped', 'enters_with_counters', 'continuous', 'additional_cost', 'additional_cost_choice', 'additional_mana', 'top_permission', 'graveyard_to_exile', 'player_rule', 'as_enters', 'deck_rule',
     'cost_modifier', 'attach_only', 'replace_quantity', 'exile_instead', 'discard_instead', 'does_instead', 'cast_option', 'play_pass', 'resolve_to_hand', 'rebound', 'enters_day', 'as_enters', 'per_target_cost', 'enters_prepared', 'graveyard_to_library', 'exert_option', 'begin_on_battlefield', 'dungeon_entry', 'gift_spell', 'cast_restriction', 'cast_prohibition', 'attack_tax', 'enter_tapped_others', 'enter_counters_others', 'uncounterable', 'draw_replacement', 'trigger_extra', 'prevent_damage', 'token_one_of_each', 'grant_escape', 'grant_retrace', 'target_life_tax', 'ability_cost_reduction', 'mana_multiplier', 'combat_limit', 'spell_keyword', 'enter_untapped_others', 'unpreventable', 'search_control', 'search_exile', 'redirect_damage', 'graveyard_cast', 'phyrexian_grant', 'cant_enter', 'enter_exile_uncast', 'as_transforms', 'flash_if', 'special_action_discount', 'exile_play', 'opening_reveal', 'face_up_cost', 'spell_cost_floor', 'lands_make', 'mana_ability_cost', 'encoded', 'x_range',
@@ -1892,7 +1921,7 @@ export const CORE_NODES = {
   ],
   costs: ['exert_self', 'tap_self', 'sacrifice_self', 'pay_life', 'discard_self', 'sacrifice', 'discard', 'exile_self', 'pay_energy', 'crew', 'exile_cards', 'remove_counters_self', 'station', 'return_unblocked', 'tap_creatures', 'craft', 'collect_evidence', 'return_permanents', 'reveal_from_hand', 'behold', 'blight', 'forage', 'exile_self_hand', 'discard_hand', 'exile_self_battlefield', 'put_counters_self', 'mill', 'return_self', 'remove_counters', 'process', 'exile_top', 'unattach_self', 'gain_life_others'],
   /** Counted amounts (AmountExpr kinds). */
-  amounts: ['count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words'],
+  amounts: ['power_of_two', 'count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words'],
   /** Keyword abilities (CR 702) the engine applies. Others are recorded but resolved by players. */
   keywords: [
     'flying', 'first_strike', 'double_strike', 'deathtouch', 'defender', 'flash', 'haste', 'hexproof', 'hexproof_from',

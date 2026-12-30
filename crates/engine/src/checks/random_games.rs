@@ -195,7 +195,7 @@ impl Decks<'_> {
             let commander = if legends.is_empty() { None } else { dice.pick(&legends).copied() };
             deck.extend(commander);
             deck.iter().for_each(|n| cards.add(*n, self.by_name.get(n).map(|c| Arc::clone(c)).unwrap_or_else(|| panic!("the pool has no {n}"))));
-            PlayerSetup { id, name: id, deck, commanders: commander.into_iter().collect(), stickers: vec![], passes: None }
+            PlayerSetup { id, name: id, deck, commanders: commander.into_iter().collect(), companion: None, stickers: vec![], passes: None }
         };
         ([a!("p1"), a!("p2"), a!("p3"), a!("p4")][..count].iter().map(|id| seat(*id)).collect(), cards)
     }

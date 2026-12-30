@@ -319,6 +319,15 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
             let gone = if there.is_empty() { last_known_spell(&cx, e[k::what].node()) } else { None };
             those.extend(there.into_iter().map(|x| (x.clone(), x.object.and_then(|id| a.g.get(id)).cloned())));
             those.extend(gone.map(|(x, o)| (x.clone(), Some((**o).clone()))));
+            // CR 101.2: "This spell can't be copied", "This ability can't be copied".
+            let barred = |(x, o): &(Arc<StackEntry>, Option<GameObject>)| {
+                if x.kind == k::spell {
+                    o.as_ref().is_some_and(|o| has_rule(a.g, o, k::cant_be_copied))
+                } else {
+                    x.program.as_ref().is_some_and(|p| p.effects.iter().any(|e| e.tag == k::cant_be_copied))
+                }
+            };
+            those.retain(|x| !barred(x));
         }
         let (mut made, mut extra) = (Vec::new(), Vec::new());
         // CR 707.10d, 707.10e: a copy for each that it could target, or one for the object said.
@@ -560,7 +569,7 @@ pub fn play_free(a: &mut Act, e: &Node) -> R<Done> {
     if castable_card(a.g, a.g.o(id)) {
         return Ok(offer_free_cast(a, id)?.unwrap_or(Done::Yes));
     }
-    if a.g.active != you || a.g.p(you).lands_played_this_turn >= lands_allowed(a.g, you) {
+    if !may_play_land(a.g, you) {
         return Ok(Done::Yes);
     }
     match a.yes() {
@@ -568,11 +577,20 @@ pub fn play_free(a: &mut Act, e: &Node) -> R<Done> {
         Some(false) => return Ok(Done::Yes),
         Some(true) => {}
     }
+    play_it(a, id)?;
+    Ok(Done::Yes)
+}
+/// CR 305.2, 305.3.
+fn may_play_land(g: &Game, you: Pid) -> bool {
+    g.active == you && g.p(you).lands_played_this_turn < lands_allowed(g, you)
+}
+fn play_it(a: &mut Act, id: Oid) -> R {
+    let you = a.controller;
     a.g.pm(you).lands_played_this_turn += 1;
     let from = Some(a.zone_of(id));
     a.onto_board(id, MoveOptions { controller: Some(you), ..d() })?;
     a.ev.push(EvLandPlayed { player: you, object: id, from });
-    Ok(Done::Yes)
+    Ok(())
 }
 /// A copy of a card, in its zone, to be cast (CR 707.12).
 fn copy_of_card(a: &mut Act, card: Oid) -> Oid {
@@ -708,11 +726,13 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
     };
     let least = |a: &Act, id: Oid, l: &[i32]| l.iter().map(|i| mana_value_of(a.g, as_cast(a.g, a.g.o(id), *i))).min().unwrap_or(0);
     let filter = e[k::filter].opt().map(|_| a.filter(&e[k::filter]));
+    // "You may play lands and cast spells from among them."
+    let land = |a: &Act, id: Oid| e[k::lands].t() && !castable_card(a.g, a.g.o(id)) && has_type(a.g, a.g.o(id), k::Land) && may_play_land(a.g, you);
     if !a.memo.has(k::order) {
         let most = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
         let whole = a.objects(&e[k::what]);
         let mut candidates = whole.clone();
-        candidates.retain(|id| there(a.zone_of(*id)) && Some(*id) != a.source && !halves(a, *id, most, &filter).is_empty());
+        candidates.retain(|id| there(a.zone_of(*id)) && Some(*id) != a.source && (land(a, *id) || !halves(a, *id, most, &filter).is_empty()));
         if candidates.is_empty() {
             return Ok(Done::Yes);
         }
@@ -729,10 +749,16 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
             t
         });
         // (One card there is nothing to choose about: whether to cast it is asked next.)
-        let only = whole.len() == 1;
+        let only = whole.len() == 1 && !land(a, whole[0]);
         let l = if only { Some(candidates.clone()) } else { a.picked() };
         let Some(l) = l else {
-            let what = if max == 1 { "a spell" } else { "the spells" };
+            let what = if e[k::lands].t() {
+                "the cards"
+            } else if max == 1 {
+                "a spell"
+            } else {
+                "the spells"
+            };
             let order = if max == 1 { "" } else { ", in the order you cast them" };
             let text = match e[k::pay].a() {
                 k::life => f!("Choose {what} to cast by paying life equal to its mana value{order}."),
@@ -761,6 +787,11 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
     for i in a.memo.get(k::i).map_or(0, Val::n) as usize..order.len() {
         let id = order[i];
         if !there(a.zone_of(id)) {
+            continue;
+        }
+        if land(a, id) {
+            a.memo.set(k::i, i.into());
+            play_it(a, id)?;
             continue;
         }
         // (The bigger half only if there is that much of the total left.)

@@ -34,6 +34,8 @@ const PREDEFINED: Record<string, { typeLine: string; text: string; colors?: Colo
   Lander: { typeLine: 'Artifact — Lander', text: '{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.' },
   Mutagen: { typeLine: 'Artifact — Mutagen', text: '{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.' },
   Vibranium: { typeLine: 'Artifact — Vibranium', text: "Indestructible\n{T}: Add {C}. This mana can't be spent to cast a nonartifact spell." },
+  // Mutable Explorer: the land of that name.
+  Mutavault: { typeLine: 'Land', name: 'Mutavault', text: "{T}: Add {C}.\n{1}: This land becomes a 2/2 creature with all creature types until end of turn. It's still a land." },
   Heartwood: { typeLine: 'Artifact — Heartwood', text: '{T}: Add {R} or {G}.', colors: ['R', 'G'] },
   // Ginger, Queen of Sweets: "(It's a {1} 1/1 Food Golem artifact creature with haste, …)" — a mana cost of its own.
   Gingerbrute: {

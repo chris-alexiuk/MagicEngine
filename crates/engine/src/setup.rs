@@ -9,6 +9,8 @@ pub struct PlayerSetup {
     pub deck: Vec<Atom>,
     /// CR 903.3.
     pub commanders: Vec<Atom>,
+    /// CR 702.139a: the card from outside the game revealed as this player's companion.
+    pub companion: Option<Atom>,
     /// CR 123.2a.
     pub stickers: Vec<Atom>,
     pub passes: Option<Atom>,
@@ -34,7 +36,7 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
         bail!("Player ids must be unique.");
     }
     let mut cards = Cards::default();
-    for key in uniq(o.players.iter().flat_map(|p| p.deck.iter().copied())) {
+    for key in uniq(o.players.iter().flat_map(|p| p.deck.iter().chain(&p.companion).copied())) {
         let Some(def) = o.cards.get(key) else { bail!("Unknown card {key}.") };
         cards.add(key, def.clone());
     }
@@ -63,6 +65,12 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
         }
         for key in list {
             create_object(g, key, p.id, k::library);
+        }
+        if let Some(key) = p.companion {
+            if let Some(problem) = companion_problem(g, p.id, key) {
+                bail!("{}", problem);
+            }
+            g.pm(p.id).companion = Some(key);
         }
         for key in &p.commanders {
             let Some(id) = in_zone(g, k::library, p.id).find(|x| x.card == *key && !x.commander).map(|x| x.id) else {
@@ -104,6 +112,29 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
     g.opening = Some(Opening { undecided: turn_order_from(g, first), ..d() });
     prompt_opening(g, false);
     Ok((game, ev))
+}
+/// CR 702.139a, 702.139b: why this card can't be the companion of a player's starting deck (their library, before the game begins).
+pub fn companion_problem(g: &Game, player: Pid, key: Atom) -> Option<String> {
+    let name = g.card(key).map_or(key, |c| c.name);
+    let Some(k) = g.card(key).and_then(|c| c.faces.first()?.keywords.iter().find(|x| x.tag == k::companion)) else { return Some(format!("{name} has no companion ability.")) };
+    let c = k[k::abilities].l().first().map_or(&Val::Undef, |a| &a[k::effect]).node();
+    if c.tag != k::starting_deck {
+        return Some(format!("{name}’s companion condition isn’t supported yet."));
+    }
+    let fx = Fx::new(player, None).anywhere();
+    let fits = |o: &GameObject, f: &Node| matches_filter(g, o, f, &fx, None);
+    let deck: Vec<&GameObject> = in_zone(g, k::library, player).collect();
+    let about: Vec<&GameObject> = deck.iter().copied().filter(|o| c[k::filter].opt().is_none_or(|f| fits(o, f))).collect();
+    let types = |o: &GameObject| chars(g, o).types.clone();
+    let ok = c[k::all].opt().is_none_or(|f| about.iter().all(|o| fits(o, f)))
+        && (!c[k::distinctNames].t() || distinct(&about.iter().map(|o| face0_name(g, o)).collect::<Vec<_>>()))
+        && (c[k::by].none() || about.first().is_none_or(|first| types(first).iter().any(|t| about.iter().all(|o| types(o).has(*t)))))
+        // CR 100.2a, 903.5a: sixty cards, and in Commander exactly a hundred.
+        && (c[k::min].none() || (g.config.format != k::commander && deck.len() as i32 >= 60 + c[k::min].n()));
+    (!ok).then(|| format!("{name} can’t be the companion of {}’s deck.", g.p(player).name))
+}
+fn face0_name(g: &Game, o: &GameObject) -> Atom {
+    g.card(o.card).map_or(o.card, |c| c.name)
 }
 fn turn_order_from(g: &GameState, first: Pid) -> Vec<Pid> {
     let mut out = vec![first];

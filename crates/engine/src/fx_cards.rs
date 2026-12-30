@@ -666,7 +666,8 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             plan.push(PlannedMove { then: Some(Box::new(then)), ..PlannedMove::new(id, k::exile) });
         } else {
             // CR 701.13a.
-            if zone == k::stack && Some(id) != mine && !e[k::what][k::ref_].is(k::target) {
+            // (Taigam: "exile the spell you cast".)
+            if zone == k::stack && Some(id) != mine && !matches!(e[k::what][k::ref_].a(), k::target | k::trigger_object) {
                 continue;
             }
             let e = e.clone();
@@ -2052,7 +2053,9 @@ pub fn manifest(a: &mut Act, e: &Node) -> R<Done> {
         rest = looked.into_iter().filter(|id| !chosen.contains(id)).collect();
     } else {
         let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
-        chosen.extend(first(&a.library(by), n));
+        // "Manifest the top card of that player's library"; "manifest a card from your hand".
+        let from = if e.has(k::from) { a.players(&e[k::from]).first().copied().unwrap_or(NOBODY) } else { by };
+        chosen.extend(if e.has(k::what) { a.objects(&e[k::what]) } else { first(&a.library(from), n) });
     }
     let how = if e[k::cloak].t() { k::cloak } else { k::manifest };
     for id in &chosen {

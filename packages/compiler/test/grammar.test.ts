@@ -1220,7 +1220,7 @@ describe('dice, splice, votes, counted clauses (slices 69–78)', () => {
     const d20 = parse('Roll a d20.\n1—9 | You gain 1 life.\n10—20 | Draw a card.', 'Sorcery', 'Gamble');
     expect(d20.unparsed).toEqual([]);
     expect(d20.abilities[0]).toMatchObject({ effects: [{ type: 'roll_die', sides: 20, table: [{ min: 1, max: 9 }, { min: 10, max: 20 }] }] });
-    expect(parse('Roll two d20 and ignore the lower roll.\n1—20 | Draw a card.', 'Sorcery', 'Twice').abilities[0]).toMatchObject({ effects: [{ type: 'roll_die', count: 2, ignoreLower: true }] });
+    expect(parse('Roll two d20 and ignore the lower roll.\n1—20 | Draw a card.', 'Sorcery', 'Twice').abilities[0]).toMatchObject({ effects: [{ type: 'roll_die', count: 2, greatest: true }] });
     expect(parse('Whenever you roll one or more dice, you gain 1 life.', 'Creature — Dwarf', 'Fan').abilities[0]).toMatchObject({ trigger: { type: 'die_rolled', who: 'you' } });
     expect(parse('Splice onto Arcane {1}{R}', 'Instant — Arcane', 'Glacial').keywords[0]).toMatchObject({ id: 'splice', cost: '{1}{R}' });
     const bite = parse('Will of the council — Starting with you, each player votes for sickness or psychosis. If sickness gets more votes, you gain 2 life. If psychosis gets more votes or the vote is tied, each opponent discards two cards.', 'Sorcery', 'Bite');

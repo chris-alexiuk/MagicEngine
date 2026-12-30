@@ -37,6 +37,8 @@ pub struct Shared {
 pub struct Deck {
     pub name: Value,
     pub commanders: Vec<String>,
+    /// The deck's companion, which isn't one of its cards (CR 702.139a).
+    pub companion: Option<String>,
     /// Every card of the deck by name, commanders included.
     pub cards: Vec<String>,
     pub skins: Option<Raw>,
@@ -140,8 +142,15 @@ impl Rooms {
         if commanders.iter().any(|c| !all.contains(c)) {
             return refuse(400, "The commander has to be one of the deck’s cards.");
         }
+        let companion = match get("companion").and_then(Value::as_str).filter(|n| n.chars().count() < 200) {
+            Some(n) => match self.shared.cards.name(n) {
+                Some(name) => Some(name.to_string()),
+                None => return refuse(400, format!("The server doesn’t know {n}.")),
+            },
+            None => None,
+        };
         let skins = get("skins").filter(|s| s.is_object()).map(to_raw_value).transpose()?.filter(|s| s.get().len() < 60_000);
-        Ok(Deck { name: get("name").filter(|n| n.is_string()).cloned().unwrap_or_else(|| "A deck".into()), commanders, cards: all, skins })
+        Ok(Deck { name: get("name").filter(|n| n.is_string()).cloned().unwrap_or_else(|| "A deck".into()), commanders, companion, cards: all, skins })
     }
 
     /// Rooms nobody is in leave memory after a while, and the disk after a longer one.

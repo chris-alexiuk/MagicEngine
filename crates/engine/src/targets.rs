@@ -174,6 +174,17 @@ fn untargetable_by(a: &Aim, x: &Node) -> bool {
     }
     x[k::filter].opt().is_none_or(|f| a.source.is_some_and(|s| matches_filter(a.g, s, f, &Fx::new(s.controller, Some(s)).anywhere(), None)))
 }
+/// CR 702.11e: "… can be the targets of spells and abilities you control as though they didn't have hexproof."
+fn hexproof_ignored(a: &Aim, o: Option<&GameObject>) -> bool {
+    statics_of(a.g, k::ignore_hexproof).iter().any(|(s, x)| {
+        let e = x[k::effect].node();
+        let such = match o {
+            Some(o) => e[k::filter].opt().is_some_and(|f| matches_filter(a.g, o, f, &Fx::new(s.controller, Some(s)), None)),
+            None => e[k::who].is(k::opponents),
+        };
+        such && (e[k::anyone].t() || s.controller == a.controller)
+    })
+}
 fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
     let g = a.g;
     // CR 115.5: a spell can't target itself.
@@ -191,8 +202,7 @@ fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
     // CR 702.18a.
     !c.has_keyword(k::shroud)
         // CR 702.11b, 702.11d.
-        && !(theirs && c.has_keyword(k::hexproof))
-        && !(theirs && a.source.is_some_and(|s| has_hexproof_from(g, o, s, a.by_ability)))
+        && !(theirs && (c.has_keyword(k::hexproof) || a.source.is_some_and(|s| has_hexproof_from(g, o, s, a.by_ability))) && !hexproof_ignored(a, Some(o)))
         && !c.keywords.iter().any(|x| match x.tag {
             k::untargetable_by_opponents => x[k::you].some() && !x[k::you].is(a.controller),
             k::untargetable => untargetable_by(a, x),
@@ -257,7 +267,7 @@ fn can_target_player(a: &Aim, spec: &Node, player: Pid) -> bool {
             && e.last_turn >= g.turn
             && e.filter.as_ref().is_some_and(|f| a.source.is_some_and(|s| matches_filter(g, s, f, &Fx::new(player, None).anywhere(), None)))
     };
-    player_rule(g, player, k::hexproof) == 0 && !g.player_effects.iter().any(from)
+    (player_rule(g, player, k::hexproof) == 0 && !g.player_effects.iter().any(from)) || hexproof_ignored(a, None)
 }
 /// The filter of what a spec may target; for "target spell or ability", of the spells.
 fn object_filter(spec: &Node) -> Node {

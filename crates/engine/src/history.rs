@@ -183,7 +183,15 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
                     list.push(with(e, as_it_is(g, o, chars(g, o), o.controller)));
                 }
             }
-            GameEvent::Milled(_) | GameEvent::Did(_) | GameEvent::Life(_) | GameEvent::Crime(_) | GameEvent::Searched(_) | GameEvent::AbilityActivated(_) => list.push(plain(e)),
+            // (A creature that became tapped as it attacked, and any later time this turn: all that is ever asked of it.)
+            GameEvent::Tapped(x) if x.tapped && (x.attacking || g.history.iter().any(|h| matches!(&*h.e, GameEvent::Tapped(y) if y.object == x.object))) => list.push(plain(e)),
+            GameEvent::LandPlayed(_)
+            | GameEvent::Milled(_)
+            | GameEvent::Did(_)
+            | GameEvent::Life(_)
+            | GameEvent::Crime(_)
+            | GameEvent::Searched(_)
+            | GameEvent::AbilityActivated(_) => list.push(plain(e)),
             _ => {}
         }
     }
@@ -506,7 +514,7 @@ pub fn in_blocks(g: &Game, o: &GameObject, blocked: bool) -> bool {
     let zcc = battlefield_zcc(g, o);
     happenings(g, false, &[], |e| matches!(e, GameEvent::BlocksDeclared(_))).iter().any(|h| {
         let GameEvent::BlocksDeclared(b) = &*h.e else { return false };
-        h.was.as_ref().is_some_and(|w| w.id == o.id && w.zcc == Some(zcc)) && b.blocks.iter().any(|x| o.id == if blocked { x.attacker } else { x.blocker })
+        h.was.as_ref().is_some_and(|w| w.id == o.id && w.zcc == Some(zcc)) && (blocked || !b.put) && b.blocks.iter().any(|x| o.id == if blocked { x.attacker } else { x.blocker })
     })
 }
 /// Each attacker once.

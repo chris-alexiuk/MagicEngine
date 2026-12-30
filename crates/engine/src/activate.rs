@@ -43,7 +43,7 @@ pub fn activations_this_turn(g: &Game, o: &GameObject, key: i64) -> i32 {
 /// CR 606.3.
 pub fn loyalty_ability_available(g: &Game, player: Pid, o: &GameObject) -> bool {
     let used = if o.loyalty_activated_turn == Some(g.turn) { o.loyalty_activations.unwrap_or(1) } else { 0 };
-    used < if player_rule(g, player, k::loyalty_twice) > 0 { 2 } else { 1 }
+    used < if player_rule(g, player, k::loyalty_twice) > 0 || has_rule(g, o, k::loyalty_twice) { 2 } else { 1 } + player_rule(g, player, k::loyalty_more)
 }
 fn note_loyalty_activation(g: &mut Game, id: Oid) {
     let turn = g.turn;
@@ -248,6 +248,7 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
     }
     // CR 602.2b, 601.2f.
     check_other_costs(g, player, o, cost, &costs)?;
+    check_life_payable(g, player, o, &cost[k::other], false)?;
     let mut mana = ManaCost::parse(if costs.free_equip { Atom::NONE } else { cost[k::mana].a() });
     apply_power_up(g, o, &way.ability, &mut mana, player, targets);
     if c.x < 0 {

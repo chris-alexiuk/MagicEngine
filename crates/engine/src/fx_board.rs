@@ -173,6 +173,12 @@ pub fn destroy(a: &mut Act, e: &Node) -> R<Done> {
 pub fn sacrifice(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let those: Vec<(Oid, Pid)> = a.objects(&e[k::what]).into_iter().map(|id| (id, if e[k::byController].t() { a.g.o(id).controller } else { you })).collect();
+    // CR 608.2h: "the sacrificed creature" (Descendants' Fury). (Its own source is "~", never that.)
+    let goes = |x: &&(Oid, Pid)| Some(x.0) != a.source && a.on_board(x.0) && a.g.o(x.0).controller == x.1 && !has_rule(a.g, a.g.o(x.0), k::cant_be_sacrificed);
+    let was: Vec<LkiStats> = those.iter().filter(goes).map(|x| lki_stats(a.g, a.g.o(x.0))).collect();
+    if let Some(r) = a.res().filter(|_| !was.is_empty()) {
+        r.lki_this_way.get_or_insert_default().sacrificed.extend(was);
+    }
     sacrifice_together(a.g, &those, None, a.ev)?;
     Ok(Done::Yes)
 }
@@ -733,7 +739,11 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
         lose_keywords: e[k::loseKeywords].to_atoms(),
         cant_have: e[k::cantHave].to_atoms(),
         rules: e[k::rules].to_atoms(),
-        combat: e[k::combat].opt().map(|c| bind_combat(c, you, combat_color)),
+        combat: e[k::combat].opt().map(|c| {
+            // The Black Gate: "creatures the player with the most life or tied for most life controls".
+            let by = c[k::cantBeBlockedBy].opt().filter(|f| f.has(k::controlledBy)).map(|f| a.filter(&f.clone().v()));
+            bind_combat(&by.map_or_else(|| c.clone(), |f| c.with(k::cantBeBlockedBy, f)), you, combat_color)
+        }),
         subtypes: types.as_ref().map(|_| if e[k::allCreatureTypes].t() { creature_types().to_vec() } else { e[k::subtypes].to_atoms() }),
         retain_types: types.as_ref().map(|_| e[k::allCreatureTypes].t() || e[k::retainTypes].t()),
         types,
@@ -813,6 +823,7 @@ pub fn turn_trigger(a: &mut Act, e: &Node) -> R<Done> {
         ability,
         turn: if yours { i32::MAX } else { last_turn_for(&e[k::until], a.g, you) },
         until_turn_of: yours.then_some(you),
+        end_of_combat: e[k::until].is(k::eoc),
         targets: bind.then(|| a.targets.clone()),
         once: e[k::once].t(),
     };
@@ -1162,6 +1173,11 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
         }
     }
     let whom = if e[k::attacking].t() && at.is_none() { whom_they_attack(a, &created, None) } else { Done::Yes };
+    if let Some(attacker) = a.refs(&a.here(&e[k::blocking])).first().copied().filter(|_| e.has(k::blocking)) {
+        for id in &created {
+            enter_blocking(a.g, *id, attacker, a.ev);
+        }
+    }
     let created = a.refs(&created);
     if let Some(r) = a.res() {
         r.token_adds = adds;
@@ -1747,9 +1763,18 @@ pub fn unlock(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// CR 702.26.
 pub fn phase_out(a: &mut Act, e: &Node) -> R<Done> {
+    // CR 610.3a: "until ~ leaves the battlefield", and it already has.
+    let until = e.has(k::until).then(|| a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer));
+    if until == Some(None) {
+        return Ok(Done::Yes);
+    }
     for id in a.here(&e[k::what]) {
         if a.g.o(id).phased_out.is_none() {
             crate::phase_out(a.g, id, a.ev, false);
+            if let Some(source) = until.flatten() {
+                let object = refer(a.g.o(id));
+                a.g.exiled_until.push(ExiledUntil { source, object, phased: true, tapped: e[k::tapped].t(), ..d() });
+            }
         }
     }
     Ok(Done::Yes)
@@ -2269,6 +2294,25 @@ pub fn gain_control(a: &mut Act, e: &Node) -> R<Done> {
                 take_spell(a, id, you);
             }
         }
+    }
+    // "Each player gains control of [what is theirs to have]": all at once.
+    if e.has(k::to) && mentions(&e[k::what], k::each_player) {
+        let each: Vec<(Pid, Vec<ObjectRef>)> = a
+            .players(&e[k::to])
+            .into_iter()
+            .map(|p| {
+                let l = ref_objects(&Cx { each_player: Some(p), ..a.cx() }, e[k::what].node()).into_iter().filter(|o| o.zone == k::battlefield).map(refer).collect();
+                (p, l)
+            })
+            .collect();
+        a.g.clock += 1;
+        let timestamp = a.g.clock;
+        for (p, refs) in each.into_iter().filter(|x| !x.1.is_empty()) {
+            let effect = given(a, refs, p);
+            add_effect_at(a.g, effect, timestamp);
+        }
+        apply_control_effects(a.g, a.ev)?;
+        return Ok(Done::Yes);
     }
     // CR 611.2c.
     let objects = a.here(&e[k::what]);

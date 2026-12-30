@@ -24,6 +24,8 @@ export interface PlayerSetup {
   name: string;
   deck: string[];
   commanders?: string[];
+  /** CR 702.139a: the card from outside the game revealed as this player's companion; the game isn't made if their deck breaks its condition. */
+  companion?: string;
   stickers?: string[];
   /** For simulations: when this player passes without being asked (PlayerState.passes). */
   passes?: 'always' | 'between_mains';

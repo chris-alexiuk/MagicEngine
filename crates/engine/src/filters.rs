@@ -394,7 +394,7 @@ impl Ask<'_> {
             // (As it's paid for, a spell is still where it's cast from: CR 106.6.)
             k::castFromZone => !v.t() || if o.zone == k::stack { o.cast.as_ref().is_some_and(|x| v.is(x.from)) } else { cx.any_zone && v.is(o.zone) },
             k::notCastFromHand => !v.t() || if o.zone == k::stack || !cx.any_zone { !o.cast.as_ref().is_some_and(|x| x.from == k::hand) } else { o.zone != k::hand },
-            k::ownerPlayer => v.is(o.owner),
+            k::ownerPlayer => v.is(o.owner) || v.lists(o.owner),
             // "a creature … that dealt combat damage to you this turn".
             k::combatDamagedYou => !v.t() || combat_hits(g, false, cx.fresh).iter().any(|(p, was)| *p == controller && was.id == o.id && was.zcc == Some(o.zcc)),
             // "Equipment attached to a creature you control".
@@ -409,7 +409,10 @@ impl Ask<'_> {
             // CR 715.
             k::hasAdventure => !v.t() || g.card(o.card).is_some_and(|d| d.layout == k::adventure),
             // CR 108.4a: a card off the battlefield has no controller: its owner is meant.
-            k::controllerPlayer => v.is(if o.zone == k::battlefield { controller } else { o.owner }),
+            k::controllerPlayer => {
+                let whose = if matches!(o.zone, k::battlefield | k::stack) { controller } else { o.owner };
+                v.is(whose) || v.lists(whose)
+            }
             k::dealtDamageThisTurn => !v.t() || self.dealt().any(|d| d.amount > 0),
             // CR 701.15.
             k::goaded => !v.t() || !o.goaded_by.is_empty() || c.combat.iter().any(|r| r[k::goaded].t()),
@@ -522,6 +525,7 @@ impl Ask<'_> {
             k::powerEqualsToughness => !v.t() || c.toughness == c.power,
             // CR 208.4b.
             k::basePower => c.base_power.unwrap_or(c.power) == v.n(),
+            k::baseToughness => c.base_toughness.unwrap_or(c.toughness) == v.n(),
             k::totalPT => {
                 let (total, n) = (c.power + c.toughness, v[k::n].n());
                 v.none()
@@ -546,6 +550,22 @@ impl Ask<'_> {
             // CR 107.3.
             k::xInCost => v.none() || face_of(g, o).mana_cost.s().contains("{X}") == v.t(),
             k::manaAbility => v.none() || self.has_mana_ability() == v.t(),
+            // Yenna: "that doesn't have the same name as another permanent you control".
+            k::uniqueName => {
+                !v.t() || !g.board().any(|x| x.id != o.id && x.controller == o.controller && x.face_down.is_none() && o.face_down.is_none() && name_of(g, x) == name_of(g, o))
+            }
+            k::activatedAbility => {
+                let such = |a: &Node| a.tag == k::activated && (!v.is(k::tap) || a[k::cost][k::tap].t());
+                let unread = |l: &Atom| l.s().split('"').next().is_some_and(|l| l.contains(": ") && (!v.is(k::tap) || l.contains("{T}")));
+                // CR 305.6.
+                c.subtypes.iter().any(|t| BASIC_TYPES.contains(t)) || abilities_of(g, o).iter().any(such) || (self.lines_count(o) && face_of(g, o).unparsed.iter().any(unread))
+            }
+            // Jegantha: "more than one of the same mana symbol in its mana cost".
+            k::repeatedSymbol => {
+                let cost = face_of(g, o).mana_cost.s();
+                let all: Vec<&str> = cost.split('}').filter(|x| !x.is_empty()).collect();
+                (all.iter().enumerate().any(|(i, x)| all[..i].contains(x))) == v.t()
+            }
             // CR 607.2a.
             k::exiledBy => o.zone == k::exile && o.exiled_by.is_some_and(|r| r.id == v[k::id].a().into() && r.zcc == v[k::zcc].n()),
             k::exiledWithSource => !v.t() || (o.zone == k::exile && source(&|s| o.exiled_by == Some(ObjectRef::new(s.id, battlefield_zcc(g, s))))),
@@ -639,6 +659,19 @@ impl Ask<'_> {
                 v => !v.atoms().any(|id| Oid::from(id) == o.id),
             },
             k::among => v.none() || v.atoms().any(|id| Oid::from(id) == o.id),
+            // Words about somebody or something else: `bind_filter` says who is meant and takes them away. One that is still here was never asked, and
+            // nothing can be said to match it.
+            k::controlledBy
+            | k::ownedBy
+            | k::attachedToRef
+            | k::attackingPlayerRef
+            | k::subtypesChosenThisWay
+            | k::sharesCreatureTypeWithSacrificed
+            | k::sharesCardTypeWithSacrificed
+            | k::sharesCardTypeWith
+            | k::sharesPermanentTypeWith
+            | k::couldEnchant
+            | k::notPicked => v.none(),
             _ => true,
         }
     }
@@ -727,6 +760,10 @@ impl Ask<'_> {
         }
     }
     /// CR 605.1a.
+    /// Whether what its card says, unread, still counts: it hasn't lost its abilities, and isn't face down.
+    fn lines_count(&self, o: &GameObject) -> bool {
+        o.face_down.is_none() && !(o.zone == k::battlefield && lost_abilities(self.g).contains(&o.id))
+    }
     fn has_mana_ability(&self) -> bool {
         let Ask { g, o, c, .. } = *self;
         let is = |a: &Node| a.tag == k::activated && a.has(k::mana);

@@ -99,6 +99,8 @@ export interface PlayerState {
   completed?: string[];
   /** CR 701.54c: how many times the Ring has tempted this player (their emblem named The Ring). */
   ringTempted?: number;
+  /** CR 702.139a: the companion (a card key) this player may still put into their hand, for {3}. */
+  companion?: string;
   landsPlayedThisTurn: number;
   /** "You may play an additional land this turn." (CR 305.2) */
   extraLands?: { turn: number; n: number };
@@ -802,7 +804,7 @@ export type PendingChoice =
   /** `exertable`: attackers that may be exerted as they attack (CR 701.43d). */
   /** `enlisters`: attackers that may enlist, and `enlistable` the creatures they could tap (CR 702.154a). */
   | { kind: 'declare_attackers'; player: PlayerId; attackers: ObjectId[]; targets: AttackTarget[]; exertable?: ObjectId[]; enlisters?: ObjectId[]; enlistable?: ObjectId[] }
-  | { kind: 'declare_blockers'; player: PlayerId; blockers: ObjectId[]; attackers: ObjectId[] }
+  | { kind: 'declare_blockers'; player: PlayerId; /** Whose creatures they are, if someone else chooses how they block. */ defending?: PlayerId; blockers: ObjectId[]; attackers: ObjectId[] }
   | { kind: 'assign_combat_damage'; player: PlayerId; choices: DamageChoice[] }
   /** CR 603.3c / 603.3d: modes and targets for a triggered ability as it goes on the stack. */
   | {
@@ -975,6 +977,8 @@ export type Action =
   | { type: 'turn_face_up'; player: PlayerId; object: ObjectId; way?: number; x?: number; xMax?: number; autoTap?: boolean; costs?: CostChoices }
   /** CR 709.5e: pay a locked door's mana cost to unlock it (a special action). */
   | { type: 'unlock'; player: PlayerId; object: ObjectId; half: 0 | 1; autoTap?: boolean }
+  /** CR 702.139a: pay {3} to put your companion into your hand from outside the game (a special action). */
+  | { type: 'companion'; player: PlayerId; autoTap?: boolean }
   /** Special actions that exile a card from hand to cast later: foretell (CR 702.143a), plot (CR 702.170a), suspend (CR 702.62a). */
   | { type: 'foretell' | 'plot' | 'suspend'; player: PlayerId; object: ObjectId; autoTap?: boolean }
   /** `choice`: which option or color — or, for "any combination of colors", the mix ("GGU"). */
@@ -1074,6 +1078,8 @@ export type GameEvent =
   | { type: 'control_changed'; object: ObjectId; controller: PlayerId }
   | { type: 'prevented'; source: ObjectId; amount: number; to?: DamageRecipient }
   | { type: 'created'; object: ObjectId; controller: PlayerId }
+  /** CR 702.139a: a player put their companion into their hand from outside the game. */
+  | { type: 'companion'; player: PlayerId; object: ObjectId }
   /** CR 114.1: a player got an emblem (which is no token and no permanent), or a rule kept beside them came into force. */
   | { type: 'emblem'; object: ObjectId; controller: PlayerId }
   | { type: 'attached'; object: ObjectId; to: ObjectId; player?: true }
@@ -1133,7 +1139,8 @@ export type GameEvent =
   /** CR 701.44b: a permanent explored. */
   | { type: 'explored'; object: ObjectId; land: boolean }
   /** `by`: whose spell or ability did it, if one did. */
-  | { type: 'tapped'; object: ObjectId; tapped: boolean; by?: PlayerId }
+  /** `attacking`: as it was declared as an attacker (CR 508.1f). */
+  | { type: 'tapped'; object: ObjectId; tapped: boolean; by?: PlayerId; attacking?: true }
   /**
    * `source`: the object whose ability or effect added it (a permanent tapped for mana; Kinnan, for the mana it adds on
    * top). `spend`: what it can be spent on, when that's restricted (CR 106.6). `triggered`: added by a "whenever …
@@ -1183,7 +1190,7 @@ export type GameEvent =
   | { type: 'counters'; object: ObjectId; counter: string; delta: number; by?: PlayerId }
   | { type: 'manual'; player: PlayerId; op: ManualOp }
   | { type: 'attacks_declared'; attacks: { attacker: ObjectId; target: AttackTarget }[] }
-  | { type: 'blocks_declared'; player: PlayerId; blocks: { blocker: ObjectId; attacker: ObjectId }[] }
+  | { type: 'blocks_declared'; player: PlayerId; blocks: { blocker: ObjectId; attacker: ObjectId }[]; /** CR 509.4: put onto the battlefield blocking. */ put?: true; unblocked?: true }
   | { type: 'damage'; source: ObjectId; /** CR 400.7: the object it was as it dealt the damage. */ sourceZcc?: number; to: DamageRecipient; /** … and the one that was dealt it. */ toZcc?: number; amount: number; combat: boolean; /** The source was a spell. */ spell?: true; /** CR 120.10: how much of it was excess damage (told only in a game with something that asks). */ excess?: number }
   | { type: 'player_lost'; player: PlayerId; reason: string }
   | { type: 'game_over'; winner: PlayerId | null };

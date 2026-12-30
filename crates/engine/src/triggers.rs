@@ -224,7 +224,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             x.attacks.iter().filter_map(|a| attacks(c, t, x, a)).collect()
         }
         // CR 509.3a.
-        (k::blocks, GameEvent::BlocksDeclared(x)) => {
+        (k::blocks, GameEvent::BlocksDeclared(x)) if !x.put => {
             let fits = |id: Oid, f: &Val| g.get(id).is_some_and(|o| matches_filter(g, o, f.node(), &c.fx(), None));
             let mut out: Vec<(Oid, TriggerInfo)> = Vec::new();
             if t[k::orBlocked].t() && t[k::other].t() {
@@ -272,6 +272,9 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                     if matches_filter(g, b, by, &c.fx(), None) {
                         each.push(TriggerInfo { player: Some(b.controller), ..about(b) });
                     }
+                    continue;
+                }
+                if x.put && !x.unblocked {
                     continue;
                 }
                 let info = TriggerInfo { player: Some(b.controller), ..about(a) };
@@ -543,7 +546,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             let fits = |y: &GameEvent| damage(y).is_some_and(|y| by(y) && hurt_player(y).is_some_and(|p| whom == k::any || p == to || (whom == k::opponents && p != you)));
             let Some(l) = c.first_of(fits) else { return none() };
             if matches!(whom, k::any | k::opponents) {
-                return one(d());
+                let hit = uniq(l.iter().filter_map(|y| hurt_player(damage(y)?)));
+                return one(TriggerInfo { amount: Some(hit.len() as i32), player: g.get(x.source).map(|s| s.controller), players: hit, ..d() });
             }
             if whom == k::you {
                 let mut by: Vec<(Pid, i32)> = Vec::new();
@@ -556,7 +560,9 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 }
                 return by.into_iter().map(|(p, n)| TriggerInfo { amount: Some(n), ..of_player(p) }).collect();
             }
-            one(TriggerInfo { amount: dealt(&l), ..of_player(to) })
+            // "You may sacrifice one of them."
+            let by = uniq(l.iter().filter_map(|y| damage(y)).map(|y| y.source)).into_iter().filter_map(|id| g.get(id).and_then(refer)).collect();
+            one(TriggerInfo { amount: dealt(&l), created: by, ..of_player(to) })
         }
         (k::leave_graveyard, GameEvent::Moved(m)) => {
             let from = &t[k::from];
@@ -794,6 +800,7 @@ fn attacks(c: &Check, t: &Node, e: &EvAttacksDeclared, a: &AttackDecl) -> Option
         k::you => attacked(g, a.target) == Some(you),
         k::you_only => at == Some(you),
         k::enchanted => at.is_some() && at == c.source.attached_to_player,
+        k::enchanted_side => c.source.attached_to_player.is_some() && attacked(g, a.target) == c.source.attached_to_player,
         // "… one of your opponents or a planeswalker an opponent controls".
         k::opponents_side => attacked(g, a.target).is_some_and(|p| p != you),
         k::battle => matches!(a.target, AttackTarget::Battle { .. }),
@@ -875,7 +882,8 @@ fn you_attack(c: &Check, t: &Node, x: &EvAttacksDeclared) -> Vec<TriggerInfo> {
             _ => matches!(t[k::atYou].a(), k::or_planeswalkers | k::planeswalkers) && attacked(g, a.target) == Some(you),
         });
         let at_you = at_you.filter(|a| !t[k::atYou].is(k::planeswalkers) || !matches!(a.target, AttackTarget::Player { .. }));
-        return if g.active != you && at_you.count() >= min { vec![of_player(g.active)] } else { vec![] };
+        let n = at_you.count();
+        return if g.active != you && n >= min { vec![TriggerInfo { amount: Some(n as i32), ..of_player(g.active) }] } else { vec![] };
     }
     if (!t[k::anyone].t() && g.active != you) || (t[k::other].t() && g.active == you) {
         return vec![];
@@ -1245,7 +1253,7 @@ fn collect(g: &Game, batch: &[Arc<GameEvent>]) -> Vec<Triggered> {
                     let info = TriggerInfo { host: host.or(info.host), ..info };
                     // CR 603.2d.
                     let cause = if asks_cause { cause_of(event, &info) } else { None };
-                    let times = if extras.is_empty() || info.state { 1 } else { trigger_times(g, &extras, event, &info, c) };
+                    let times = if extras.is_empty() || info.state { 1 } else { trigger_times(g, &extras, event, &info, c, ability) };
                     for _ in 0..times {
                         out.push((
                             Some(PendingTrigger {
@@ -1512,11 +1520,16 @@ fn cause_of(event: &GameEvent, info: &TriggerInfo) -> Option<(Oid, bool)> {
         _ => None,
     }
 }
-fn trigger_times(g: &Game, extras: &[Extra], event: &GameEvent, info: &TriggerInfo, c: &Candidate) -> i32 {
+fn trigger_times(g: &Game, extras: &[Extra], event: &GameEvent, info: &TriggerInfo, c: &Candidate, ability: &Node) -> i32 {
+    let name_of_ability = ability[k::text].a().s().to_ascii_lowercase();
     let mut n = 1;
     for x in extras {
         let e = x.node;
         if e[k::permanent].t() && (c.o.emblem || !(c.left || c.o.zone == k::battlefield)) {
+            continue;
+        }
+        // "Ward abilities of those creatures don't trigger."
+        if e[k::keyword].word().is_some_and(|w| !name_of_ability.starts_with(w.s())) {
             continue;
         }
         if e[k::sourceAttached].t() && x.source.attached_to.is_none_or(|r| r.id != c.o.id) {
@@ -1741,6 +1754,7 @@ fn collect_turn_triggers(g: &mut Game, batch: &[Arc<GameEvent>]) {
     let turn = g.turn;
     g.turn_triggers.retain(|t| t.turn >= turn);
     let mut found = Vec::new();
+    let mut spent: Vec<Atom> = Vec::new();
     for event in batch.iter().filter(|e| heard(g, e)) {
         for t in &g.turn_triggers {
             let Some(source) = ability_source(g, t.source.id).filter(|_| program_runs(&t.ability)) else { continue };
@@ -1756,6 +1770,13 @@ fn collect_turn_triggers(g: &mut Game, batch: &[Arc<GameEvent>]) {
                 if t.ability[k::condition].opt().is_some_and(|c| !eval_condition(c, &Cx { targets, ..trigger_context(g, t.controller, source, &info, Some(&t.ability)) })) {
                     continue;
                 }
+                // CR 603.7b: "When you next attack this turn": only that once.
+                if t.once {
+                    if spent.contains(&t.id) {
+                        continue;
+                    }
+                    spent.push(t.id);
+                }
                 found.push(PendingTrigger {
                     controller: t.controller,
                     source: t.source,
@@ -1767,6 +1788,9 @@ fn collect_turn_triggers(g: &mut Game, batch: &[Arc<GameEvent>]) {
                 });
             }
         }
+    }
+    if !spent.is_empty() {
+        g.turn_triggers.retain(|t| !spent.contains(&t.id));
     }
     found.into_iter().for_each(|t| g.trigger(t));
 }

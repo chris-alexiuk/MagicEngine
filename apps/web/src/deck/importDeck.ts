@@ -13,6 +13,7 @@ export interface ImportResult {
   commanders: string[];
   main: DeckCard[];
   sideboard: DeckCard[];
+  companion?: string;
   /** Lines naming no card in the DB. Never dropped silently: the UI lists them. */
   unmatched: Unmatched[];
   /** Lines that weren't cards (with why). */
@@ -31,6 +32,7 @@ export function resolveImport(parsed: ParsedText, index: CardIndex): ImportResul
   const notes: string[] = [];
   const tentative: { name: string; count: number }[] = [];
   const skins: Record<string, DeckSkin> = {};
+  let companion: string | undefined;
 
   for (const e of parsed.entries) {
     const found = index.find(e.name);
@@ -52,6 +54,9 @@ export function resolveImport(parsed: ParsedText, index: CardIndex): ImportResul
         if (e.maybeCommander) tentative.push({ name, count: e.count });
         else main = addCard(main, name, e.count);
         break;
+      case 'companion':
+        companion ??= name;
+      // falls through
       default:
         sideboard = addCard(sideboard, name, e.count);
     }
@@ -79,7 +84,7 @@ export function resolveImport(parsed: ParsedText, index: CardIndex): ImportResul
   }
   const named = Object.entries(skins);
   if (named.length) notes.push(`${named.length === 1 ? 'One card is' : `${named.length} cards are`} listed under another printed name: ${named.slice(0, 4).map(([n, k]) => `${k.as} is ${n}`).join('; ')}${named.length > 4 ? '; …' : ''}.`);
-  return { ...(parsed.title ? { title: parsed.title } : {}), commanders, main, sideboard, unmatched, skipped: parsed.skipped, notes, skins };
+  return { ...(parsed.title ? { title: parsed.title } : {}), commanders, main, sideboard, ...(companion ? { companion } : {}), unmatched, skipped: parsed.skipped, notes, skins };
 }
 
 export function importText(text: string, index: CardIndex): ImportResult {

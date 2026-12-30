@@ -33,6 +33,8 @@ pub struct Seat {
     pub name: String,
     pub deck_name: String,
     pub commanders: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion: Option<String>,
     pub cards: Vec<String>,
     /// Printings by card name, for the other players' screens: nothing here is read.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -346,7 +348,7 @@ mod tests {
         (Store::new(&dir).unwrap(), dir)
     }
     fn seat(id: &str) -> Seat {
-        Seat { id: id.into(), name: "Ann".into(), deck_name: "Bears".into(), commanders: vec![], cards: vec!["Forest".into()], skins: None, key: key_of("t") }
+        Seat { id: id.into(), name: "Ann".into(), deck_name: "Bears".into(), commanders: vec![], companion: None, cards: vec!["Forest".into()], skins: None, key: key_of("t") }
     }
 
     #[test]

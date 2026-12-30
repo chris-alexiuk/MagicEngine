@@ -15,8 +15,10 @@ export interface Deck {
   commanders: string[];
   /** The rest of the deck: 99 cards with one commander, 98 with two. */
   main: DeckCard[];
-  /** Kept with the deck but not played (sideboard, maybeboard, companion). */
+  /** Kept with the deck but not played (sideboard, maybeboard). */
   sideboard: DeckCard[];
+  /** The sideboard card that is the deck's companion (CR 702.139a). */
+  companion?: string;
   updatedAt: string;
   /** Where it was imported from, if anywhere. */
   source?: string;
@@ -87,14 +89,19 @@ export function addCard(list: DeckCard[], name: string, n = 1): DeckCard[] {
 const oracleOf = (c: CardDef) => c.faces.map((f) => f.oracle).join('\n');
 const front = (c: CardDef) => c.faces[0]!;
 
-/** Why a card can't be a commander, or null if it can (a legendary creature, or "can be your commander"). */
+/** Why a card can't be a commander, or null if it can: a legendary creature, Vehicle or Spacecraft with power and toughness (CR 903.3), or "can be your commander". */
 export function commanderProblem(c: CardDef): string | null {
   const f = front(c);
   if (/can be your commander/i.test(oracleOf(c))) return null;
-  if (f.supertypes.includes('Legendary') && f.types.includes('Creature')) return null;
+  // Grist, the Hunger Tide (a creature card everywhere but on the battlefield).
+  if (f.supertypes.includes('Legendary') && /isn't on the battlefield, it's an? .*creature/i.test(oracleOf(c))) return null;
+  if (f.supertypes.includes('Legendary') && (f.types.includes('Creature') || f.subtypes.includes('Vehicle') || (f.subtypes.includes('Spacecraft') && f.power !== undefined))) return null;
   if (f.subtypes.includes('Background') && f.supertypes.includes('Legendary')) return 'A Background can only be a second commander, next to one with “Choose a Background”.';
-  return 'Only a legendary creature (or a card that says it can be your commander) can be your commander.';
+  return 'Only a legendary creature, Vehicle or Spacecraft (or a card that says it can be your commander) can be your commander.';
 }
+
+/** Whether a card has companion (CR 702.139a). */
+export const isCompanion = (c: CardDef | undefined): boolean => Boolean(c && /^Companion —/m.test(oracleOf(c)));
 
 type PairKind = { kind: 'partner' } | { kind: 'partner_with'; other: string } | { kind: 'partner_kind'; what: string } | { kind: 'choose_background' } | { kind: 'background' } | { kind: 'doctors_companion' } | { kind: 'doctor' };
 

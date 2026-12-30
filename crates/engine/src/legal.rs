@@ -155,12 +155,16 @@ impl<'a> Lister<'a> {
                 }
             }
         }
+        // CR 702.139a.
+        if main && g.p(player).companion.is_some() && self.pays(&ManaCost::parse(a!("{3}")), Purpose::Other) {
+            self.out.push(Action::Companion(ActCompanion { player, auto_tap: YES }));
+        }
         // CR 709.5e.
         if main {
             for o in g.board().filter(|o| o.controller == player) {
                 let Some(open) = o.unlocked else { continue };
                 for half in (0..2).filter(|h| !open[*h]) {
-                    let cost = ManaCost::parse(g.card(o.card).unwrap().faces[half].mana_cost);
+                    let cost = exile_action_mana(g, player, g.card(o.card).unwrap().faces[half].mana_cost, k::unlock);
                     if cost.unsupported.is_empty() && cost.x == 0 && self.pays(&cost, Purpose::Unlock) {
                         self.out.push(Action::Unlock(ActUnlock { player, object: o.id, half: half as i32, auto_tap: YES }));
                     }

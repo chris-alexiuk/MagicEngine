@@ -672,7 +672,7 @@ function BlockersPanel({ g, p, me, setPick, answer }: { g: GameState; p: Extract
   const [plan, setPlan] = useState<Record<string, string[]>>({});
   const [armed, setArmed] = useState<string | null>(null);
   const blocks = Object.entries(plan).flatMap(([blocker, list]) => list.map((attacker) => ({ blocker, attacker })));
-  const problem = useMemo(() => blockDeclarationProblem(g, me, blocks), [g, me, blocks]);
+  const problem = useMemo(() => blockDeclarationProblem(g, p.defending ?? me, blocks), [g, p, me, blocks]);
   const setArrows = useContext(PlanArrows);
   useEffect(() => {
     setArrows(blocks.map((b) => ({ from: { id: b.blocker }, to: { id: b.attacker }, kind: 'plan' as const })));
@@ -708,7 +708,7 @@ function BlockersPanel({ g, p, me, setPick, answer }: { g: GameState; p: Extract
   }, [armed, plan, can]);
   return (
     <div className="flow-step">
-      <p className="hint">{armed ? `Now click the attacker ${publicName(armed, g)} blocks.` : 'Click one of your creatures, then the attacker it blocks.'}</p>
+      <p className="hint">{armed ? `Now click the attacker ${publicName(armed, g)} blocks.` : p.defending ? `You choose how ${g.players[p.defending]?.name ?? 'the other player'} blocks: click a creature, then the attacker it blocks.` : 'Click one of your creatures, then the attacker it blocks.'}</p>
       <details className="combat-details">
       <summary>Blocks as a list</summary>
       <ul className="combat-list">
