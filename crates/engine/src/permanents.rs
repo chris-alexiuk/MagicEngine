@@ -48,6 +48,19 @@ fn destroy_rules(g: &Game, id: Oid, no_regen: bool, h: &Destroy) -> Vec<Replacem
         };
         saves(f!("regenerated:{id}"), "Regeneration: remove all damage from it and tap it instead".into(), k::regenerated, Also::new(k::regenerated, When::Now, run));
     }
+    // Dr. McCoy: "… instead remove all +1/+1 counters from it and all damage already dealt to it is healed."
+    if has_rule(g, o, k::counters_heal) && o.counters.n(a!("+1/+1")) > 0 {
+        let run = |g: &mut Game, id: Oid, ev: &mut Events| {
+            let n = g.o(id).counters.n(a!("+1/+1"));
+            remove_counters(g, id, a!("+1/+1"), n, ev);
+            let o = g.om(id);
+            o.damage = 0;
+            o.deathtouched = false;
+            Ok(())
+        };
+        let by = f!("healed:{id}");
+        saves(by, "Remove all +1/+1 counters and all damage from it instead".into(), k::counters_heal, Also::new(k::counters_heal, When::Now, run));
+    }
     // CR 702.89a.
     for aura in g.board().filter(|a| a.attached_to == Some(ObjectRef::new(id, o.zcc))) {
         if ![k::umbra_armor, k::totem_armor].iter().any(|w| has_keyword(g, aura, *w)) {

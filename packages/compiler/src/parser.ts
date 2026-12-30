@@ -7,6 +7,7 @@ import { grantableStatic, putQuotesBack, setAsideQuotes } from './grammar/quoted
 import { OTHER_WORDS } from './grammar/other-words.js';
 import { parseCondition } from './grammar/conditions.js';
 import { parseCount } from './grammar/amounts.js';
+import { cards } from './grammar/whole.js';
 import { envOf, parseCost } from './grammar/lines.js';
 import { settleOther } from './grammar/other.js';
 import { capitalise, subtypeOf, TYPE_NOUNS } from './grammar/words.js';
@@ -84,6 +85,15 @@ const SIEGE: AbilityNode = {
 
 /** "Backup 1", "Backup 1, backup 1, backup 1" (each is an ability of its own). */
 const BACKUP = /^Backup \d+(?:, backup \d+)*$/i;
+
+/** "two creatures", "Island", "red instant and/or sorcery cards"; "a Dinosaur, a Merfolk, a Pirate, and a Vampire": one of each (CR 702.167a). */
+function craftMaterials(words: string, b: Binder): ObjectFilter[] | null {
+  if (/\bthat\b/.test(words)) return null;
+  if (!words) return [{}];
+  const each = words.split(/, (?:and )?(?:an? )?/);
+  const read = each.map((w) => parseFilter(w.replace(/ cards$/, 's'), b)?.filter ?? cards(`${w.replace(/ and\/or /, ' or ').replace(/ cards$/, '')} card`, b));
+  return read.every(Boolean) ? (read as ObjectFilter[]) : null;
+}
 
 export class ParserRegistry {
   readonly keywords: KeywordRegistry;
@@ -299,7 +309,7 @@ export class ParserRegistry {
         // Temur Battle Rage: "Ferocious — That creature also gains trample …" — about what the line before did.
         const wordless = next !== lines[i];
         // Dispatch: "Metalcraft — If you control three or more artifacts, exile that creature." — the target of the line before.
-        const refersBack = /\b(?:that|those) (?:creature|creatures|spell|permanent|player|card|lands?)\b|\bthe same (?:target|creature)\b|\bcountered this way\b/i.test(next);
+        const refersBack = /\b(?:that|those) (?:creature|creatures|spell|permanent|player|card|lands?)\b|\bthe same (?:target|creature)\b|\bcountered this way\b|\bthe creature you control\b/i.test(next);
         // Demonic Counsel: "Delirium — If there are four or more card types …, instead search your library for any card, …".
         const joins =
           /^[A-Z][^.]* instead if [^.]+\.$/.test(next) ||
@@ -673,6 +683,25 @@ export class ParserRegistry {
         result.keywords.push({ id: 'splice', text: splice[1]!, cost: splice[2]! });
         continue;
       }
+      // "Splice onto Arcane—Sacrifice two Mountains."
+      const spliceFor = /^Splice onto (Arcane|instant or sorcery)—(.+?)\.?$/.exec(line);
+      const spliceCost = spliceFor ? parseCost(spliceFor[2]!, false, new Binder(env as GrammarEnv)) : null;
+      if (spliceFor && spliceCost) {
+        result.keywords.push({ id: 'splice', text: spliceFor[1]!, abilities: [{ kind: 'static', text: line, effect: { type: 'splice_cost', cost: spliceCost } } as AbilityNode] });
+        continue;
+      }
+      // CR 702.167a: "Craft with a Dinosaur, a Merfolk, a Pirate, and a Vampire {4}".
+      const crafted = /^Craft (with .+ (?:\{[^}]+\})+)$/.exec(line);
+      if (crafted) {
+        result.keywords.push({ id: 'craft', cost: crafted[1]! });
+        continue;
+      }
+      // CR 702.62a, 107.3a: "Suspend X—{X}{3}{U}. X can't be 0."
+      const suspendX = /^Suspend X—((?:\{[^}]+\})+)\. X can't be 0\.?$/.exec(line);
+      if (suspendX) {
+        result.keywords.push({ id: 'suspend', n: 'X' as unknown as number, cost: suspendX[1]! });
+        continue;
+      }
       // CR 702.119b: "Emerge from artifact {5}{B}{B}".
       const emerge = /^Emerge from (artifact|enchantment|land) ((?:\{[^}]+\})+)$/.exec(line);
       if (emerge) {
@@ -966,14 +995,15 @@ export class ParserRegistry {
       // CR 702.167a: "Craft with [materials] [cost]" — "[Cost], Exile this permanent, Exile [materials] from among
       // permanents you control and/or cards in your graveyard: Return this card to the battlefield transformed under its
       // owner's control. Activate only as a sorcery."
-      const craft = kw.id === 'craft' ? /^with (an? |one or more )?(artifact|creature|land|enchantment|artifacts|creatures|lands) ((?:\{[^}]+\})+)$/.exec(kw.cost ?? '') : null;
-      if (craft) {
-        const TYPES: Record<string, string> = { artifact: 'Artifact', creature: 'Creature', land: 'Land', enchantment: 'Enchantment' };
-        const type = TYPES[craft[2]!.replace(/s$/, '')]!;
+      // "Craft with two creatures", "with one or more artifacts", "with Island", "with four or more red instant and/or sorcery cards".
+      const craft = kw.id === 'craft' ? /^with (?:an? |(one|two|three|four)( or more)?\b ?)?(.*?) ?((?:\{[^}]+\})+)$/.exec(kw.cost ?? '') : null;
+const materials = craft ? craftMaterials(craft[3]!, new Binder(env as GrammarEnv)) : null;
+      if (craft && materials) {
+        const n = craft[1] ? ['one', 'two', 'three', 'four'].indexOf(craft[1]) + 1 : 1;
         kw.abilities = [{
           kind: 'activated',
-          text: `Craft with ${craft[1] ?? ''}${craft[2]} ${craft[3]}`,
-          cost: { mana: craft[3]!, other: [{ type: 'craft', filter: { types: [type] }, amount: 1, ...(craft[1] === 'one or more ' ? { anyNumber: true } : {}) }] },
+          text: `Craft ${kw.cost}`,
+          cost: { mana: craft[4]!, other: materials.map((filter) => ({ type: 'craft', filter, amount: n, ...(craft[2] ? { anyNumber: true } : {}) })) },
           effects: [{ type: 'craft_return' }],
           timing: 'sorcery',
         }];
@@ -1170,9 +1200,14 @@ export class ParserRegistry {
 
   /** Lines nothing read, said in other words (grammar/other-words.ts): each keeps its own text. */
   private inOtherWords(result: ParseResult, ctx: ParseContext, env: ParseContext, gates: ReadonlyMap<string, ConditionNode>): ParseResult {
+    // CR 702.169a, 702.178a, 702.186b: words before a line that say when it is there.
+    const wordGate = (line: string): ConditionNode | undefined => {
+      const w = /^(Solved|Max speed|∞) — /.exec(line)?.[1];
+      return w ? { type: w === 'Solved' ? 'solved' : w === '∞' ? 'harnessed' : 'max_speed' } : undefined;
+    };
     // What is read of a line below a level bar is that level's, as it is where the line is read at once.
     const add = (line: string, abilities: AbilityNode[], keywords: KeywordInstance[]): void => {
-      const gate = gates.get(line);
+      const gate = gates.get(line) ?? wordGate(line);
       result.abilities.push(...abilities.map((a) => (gate && !a.gate ? { ...a, gate } : a)));
       if (gate && keywords.length) result.abilities.push({ kind: 'static', text: line, gate, effect: { type: 'continuous', affected: { ref: 'self' }, keywords } });
       else result.keywords.push(...keywords);
@@ -1182,8 +1217,8 @@ export class ParserRegistry {
         if (line.includes('\n')) return true;
         const quotes: string[] = [];
         const masked = setAsideQuotes(stripReminder(line), quotes);
-        // ("Solved — " means something: CR 702.169a.)
-        const said = normaliseSelf(/^Solved — /.test(masked) ? masked : stripAbilityWord(masked), env).replace(/[‘’]/g, "'");
+        // (Those that say how often it can be activated stay: CR 702.142a, 702.177a, 702.193a.)
+        const said = normaliseSelf(/^(?:Boast|Exhaust|Power-up) — /.test(masked) ? masked : stripAbilityWord(masked), env).replace(/[‘’]/g, "'");
         const held = quotes.length ? this.held(said, quotes, ctx, env) : null;
         if (held) {
           const r = held.rest ? this.parse(putQuotesBack(held.rest, quotes), ctx) : null;
@@ -1557,7 +1592,9 @@ export function normaliseSelf(line: string, ctx: ParseContext): string {
   // (Nor a creature type a one-word name shares: Aurochs's "for each other attacking Aurochs", "an Aurochs card".)
   for (const name of [...names].sort((a, b) => b.length - a.length)) {
     const asType = /^[A-Z][a-z]+$/.test(name) ? '(?<!\\b(?:other|attacking|blocking|each|an?|another|non-) )' : '';
-    out = out.replace(new RegExp(`(?<![\\w'])(?<!\\b[A-Z][a-z]+ of )${asType}${escapeRegExp(name)}(?![\\w])(?!['’]s [A-Z][a-z]+(?![a-z]* (?:creature|card|token|permanent)s?\\b))`, 'g'), '~');
+    // (The card Exile's own "Exile target …" is what to do, not who does it.)
+    const asVerb = /^[A-Z][a-z]+$/.test(name) ? '(?! target )' : '';
+    out = out.replace(new RegExp(`(?<![\\w'])(?<!\\b[A-Z][a-z]+ of )${asType}${escapeRegExp(name)}(?![\\w])${asVerb}(?!['’]s [A-Z][a-z]+(?![a-z]* (?:creature|card|token|permanent)s?\\b))`, 'g'), '~');
   }
   // (A pair: "Whenever Aang and La attack, …")
   // "this creature", "this Aura", "this Equipment" (the subtype words are capitalised).

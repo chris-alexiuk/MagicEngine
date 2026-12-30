@@ -273,6 +273,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::paradigm => fx_spells::paradigm(a, e),
         k::double_mana => double_mana(a),
         k::lose_mana => lose_mana(a, e),
+        k::pay_energy => fx_choice::pay_energy(a, e),
         k::phase_out => fx_board::phase_out(a, e),
         k::haunt => fx_cards::haunt(a, e),
         k::phase_out_proliferated => fx_board::phase_out_proliferated(a),
@@ -358,6 +359,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::untap_chosen => fx_board::untap_chosen(a, e),
         k::venture => fx_choice::venture(a, e),
         k::vote => fx_choice::vote(a, e),
+        k::wish => fx_cards::wish(a, e),
         k::wheel => fx_cards::wheel(a, e),
         _ => Ok(Done::No),
     }

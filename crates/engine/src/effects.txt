@@ -139,6 +139,7 @@ ninjutsu
 note_mana
 opponents_may
 paradigm
+pay_energy
 phase_out
 phase_out_proliferated
 piles
@@ -224,3 +225,4 @@ untap_chosen
 venture
 vote
 wheel
+wish

@@ -248,7 +248,7 @@ pub fn action_label(g: &Game, a: &Action) -> String {
         Action::Companion(a) => format!("Put {} into your hand", g.p(a.player).companion.and_then(|c| g.card(c)).map_or("your companion", |c| c.name.s())),
         Action::Foretell(_) => "Foretell".into(),
         Action::Plot(_) => "Plot".into(),
-        Action::Suspend(_) => "Suspend".into(),
+        Action::Suspend(a) => a.x.map_or("Suspend".into(), |x| format!("Suspend with {x} time counter{}", if x == 1 { "" } else { "s" })),
         Action::Concede(_) => "Concede".into(),
         Action::Choose(_) => "Choose".into(),
         Action::Manual(_) => "Manual move".into(),

@@ -402,6 +402,7 @@ impl Ask<'_> {
             k::gotBlockedThisTurn => !v.t() || in_blocks(g, o, true),
             // CR 702.62b.
             k::suspended => !v.t() || (o.zone == k::exile && o.counters.n(k::time) > 0 && (o.suspended || c.has_keyword(k::suspend))),
+            k::kicked => !v.t() || o.cast.as_ref().is_some_and(|x| x.kicked),
             k::notCopy => !v.t() || !o.spell_copy,
             // (As it's paid for, a spell is still where it's cast from: CR 106.6.)
             k::castFromZone => !v.t() || if o.zone == k::stack { o.cast.as_ref().is_some_and(|x| v.is(x.from)) } else { cx.any_zone && v.is(o.zone) },
@@ -427,7 +428,11 @@ impl Ask<'_> {
             }
             k::dealtDamageThisTurn => !v.t() || self.dealt().any(|d| d.amount > 0),
             // CR 310.9: a battle's protector.
-            k::protectedBy => o.protector.is_some_and(|p| (p == cx.controller) != v.is(k::opponent)),
+            k::protectedBy => o.protector.is_some_and(|p| match v.a() {
+                k::opponent => p != cx.controller,
+                k::you => p == cx.controller,
+                _ => v.is(p),
+            }),
             // CR 701.15.
             k::goaded => !v.t() || !o.goaded_by.is_empty() || c.combat.iter().any(|r| r[k::goaded].t()),
             k::putThereThisTurn => {

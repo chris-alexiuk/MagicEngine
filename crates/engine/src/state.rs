@@ -165,6 +165,8 @@ pub struct PlayerState {
     pub combats: Option<i32>,
     /// CR 702.139a: the companion this player may still put into their hand.
     pub companion: Option<Atom>,
+    /// CR 400.11a: the cards they own outside the game (a sideboard).
+    pub outside: OptVec<Atom>,
     pub mulligans: i32,
     pub kept_hand: bool,
     /// Clock values at the beginning of this player's last two upkeeps (CR 702.30a echo).
@@ -371,7 +373,7 @@ pub struct GameObject {
     /// CR 701.60a: suspected (the timestamp it became so: its menace and "can't block" are layer 6 abilities, CR 701.60c).
     pub suspected: Option<i32>,
     /// CR 702.177a: abilities activated "only once" (by index).
-    pub activated_once: OptMap<i64, bool>,
+    pub activated_once: OptMap<i64, i32>,
     /// CR 702.143a: foretold (exiled face down from hand) on this turn.
     pub foretold: Option<i32>,
     /// What it was foretold for, if foretell isn't its own ("its foretell cost is equal to its mana cost reduced by {2}").
@@ -650,6 +652,7 @@ pub struct TargetsRelation {
     pub distinct_names: Flag,
     pub max_total_power: Option<i32>,
     pub equal_toughness: Flag,
+    pub same_controller: Flag,
 }
 
 // js: tag=kind
@@ -1070,6 +1073,8 @@ pub struct ActPlot {
 pub struct ActSuspend {
     pub player: Pid,
     pub object: Oid,
+    /// CR 107.3a: "Suspend X".
+    pub x: Option<i32>,
     pub auto_tap: Option<bool>,
 }
 
@@ -1831,6 +1836,8 @@ pub struct DelayedTrigger {
     pub in_turn: Option<Atom>,
     /// "The end step of that player's next turn": not this turn's.
     pub next_turn: Flag,
+    /// "At the beginning of the next main phase this turn": gone with the turn.
+    pub this_turn: Flag,
     /// "When you next cast an instant or sorcery spell this turn": fires on that event instead of a step.
     pub on: Option<DelayedOn>,
     /// Earthbend (CR 701.66a): "When that land dies or is put into exile" — this permanent leaving for those zones.
@@ -2860,6 +2867,8 @@ pub struct Was {
     pub zcc: Option<i32>,
     /// Whether it was a commander (freerunning, CR 702.173a; "if you attacked with a commander this turn").
     pub commander: Flag,
+    /// CR 700.9: whether it was modified as it left the battlefield.
+    pub modified: Flag,
 }
 
 /// A spell as it was cast: what a question later in the turn is told of it, whatever has become of the card since.

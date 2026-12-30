@@ -27,6 +27,8 @@ git fetch origin reports && git show FETCH_HEAD:cards.json.gz > /tmp/pool.json.g
    tools/dev/pool.py gained POOL /tmp/new.json.gz     # what became full — and what stopped being
    tools/dev/pool.py astdiff POOL /tmp/new.json.gz    # full cards whose reading changed: check each
    tools/dev/pool.py lines POOL /tmp/new.json.gz "Card A" "Card B"   # how the new lines were read
+   python3 tools/dev/shapes.py /tmp/new.json.gz       # values of an unusual shape for their parameter
+   python3 tools/dev/missing.py /tmp/new.json.gz      # nodes without a part nearly all of their kind have
    ```
    Every card in `gained` that you didn't write a test for needs its new lines read by eye. A card
    whose text the engine would play wrongly must stay unread — grading is honest. (A reparse keeps what

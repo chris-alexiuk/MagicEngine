@@ -97,6 +97,7 @@ fn moved_was(g: &Game, e: &EvMoved) -> Was {
         subtypes: if left { there.map_or(vec![], |l| l.subtypes.clone()) } else { of(|f| &f.subtypes) },
         supertypes: there.map_or_else(|| of(|f| &f.supertypes), |l| l.supertypes.clone()),
         name: there.and_then(|l| l.name).or_else(|| face.filter(|_| left).map(|f| f.name)),
+        modified: there.is_some_and(|l| l.modified == Some(true)),
         printed,
         ..d()
     }
@@ -115,6 +116,7 @@ fn made_was(g: &Game, id: Oid, controller: Pid, last: Option<&LastKnown>) -> Was
         types: last.map_or_else(|| printed.clone(), |l| l.types.clone()),
         subtypes: last.map_or_else(|| of(|f| &f.subtypes), |l| l.subtypes.clone()),
         supertypes: last.map_or_else(|| of(|f| &f.supertypes), |l| l.supertypes.clone()),
+        modified: last.is_some_and(|l| l.modified == Some(true)),
         printed,
         ..d()
     }
@@ -302,6 +304,7 @@ pub fn was_matches(was: &Was, filter: Option<&Node>, you: Pid, card: bool) -> bo
         k::notName => was.name != v.word(),
         k::token => v.t() == was.token,
         k::commander => v.t() == was.commander,
+        k::modified => v.t() == was.modified,
         k::controller => whose(v, Some(was.controller)),
         k::owner => whose(v, was.owner),
         // A question this can't answer is no.

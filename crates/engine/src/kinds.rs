@@ -53,7 +53,9 @@ fn kinds_of(a: &Node, out: &mut Vec<Atom>) {
     when(e.has(k::control), a!("continuous:control"));
     when(add.t() || e.has(k::setTypes) || e.has(k::loseTypes), a!("continuous:types"));
     when(!e[k::keywords].l().is_empty() || e.has(k::abilitiesOf), a!("continuous:keywords"));
-    when(!e[k::keywords].l().is_empty() && gives_away(e[k::affected].node()), a!("continuous:away"));
+    // (Viral Spawning: "this card is in your graveyard, it has flashback".)
+    let itself = e[k::fromGraveyard].t() && e[k::affected].node().tag == k::self_;
+    when(!e[k::keywords].l().is_empty() && (itself || gives_away(e[k::affected].node())), a!("continuous:away"));
 }
 /// "Each creature card in your graveyard has …": of cards that are neither on the battlefield nor on the stack.
 pub fn gives_away(affected: &Node) -> bool {

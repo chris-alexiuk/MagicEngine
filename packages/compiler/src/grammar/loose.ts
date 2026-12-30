@@ -8,27 +8,27 @@ import { cap, cards, CREATED, effectsOf, move, YOU, type Reader } from './whole.
 
 /** The list by how much cards are played, after stray.ts. */
 /** All that were chosen with `mark`, by whoever chose them. */
-const PICKED: Ref = { ref: 'picked' };
-const when = (c: object, effects: EffectNode[], otherwise?: EffectNode[]): EffectNode => node('if', { cond: c, effects, ...(otherwise ? { else: otherwise } : {}) });
-const said = (words: string, b: Binder): EffectNode[] | null => effectsOf(cap(/[."]$/.test(words) ? words : `${words}.`), b);
-const like = (f: object) => f as unknown as ObjectFilter;
-const some = (a: object) => a as unknown as AmountExpr;
-const aimed = (b: Binder, spec: object): Ref => {
+export const PICKED: Ref = { ref: 'picked' };
+export const when = (c: object, effects: EffectNode[], otherwise?: EffectNode[]): EffectNode => node('if', { cond: c, effects, ...(otherwise ? { else: otherwise } : {}) });
+export const said = (words: string, b: Binder): EffectNode[] | null => effectsOf(cap(/[."]$/.test(words) ? words : `${words}.`), b);
+export const like = (f: object) => f as unknown as ObjectFilter;
+export const some = (a: object) => a as unknown as AmountExpr;
+export const aimed = (b: Binder, spec: object): Ref => {
   b.targets.push(spec as unknown as Binder['targets'][number]);
   return { ref: 'target', index: b.targets.length - 1 };
 };
-const reflexive = (text: string, effects: EffectNode[], targets?: Binder['targets'], more: object = {}): EffectNode =>
+export const reflexive = (text: string, effects: EffectNode[], targets?: Binder['targets'], more: object = {}): EffectNode =>
   node('reflexive', { abilities: [triggered(text, { type: 'reflexive' }, effects, targets?.length ? { targets } : {})], ...more });
-const apart = (words: string, b: Binder): { effects: EffectNode[]; targets: Binder['targets'] } | null => {
+export const apart = (words: string, b: Binder): { effects: EffectNode[]; targets: Binder['targets'] } | null => {
   const c = b.clone();
   c.targets = [];
   const effects = said(words, c);
   return effects?.length ? { effects, targets: c.targets } : null;
 };
-const stat = (of: Ref, which: string, more: object = {}) => ({ kind: 'stat', stat: which, of, ...more });
-const together = (...of: Ref[]) => ({ ref: 'together', of }) as unknown as Ref;
+export const stat = (of: Ref, which: string, more: object = {}) => ({ kind: 'stat', stat: which, of, ...more });
+export const together = (...of: Ref[]) => ({ ref: 'together', of }) as unknown as Ref;
 /** "A, then B": both read, with the same targets and names. */
-const both = (one: string, two: string, b: Binder): EffectNode[] | null => {
+export const both = (one: string, two: string, b: Binder): EffectNode[] | null => {
   const first = said(one, b);
   const second = first?.length ? said(two, b) : null;
   return first && second?.length ? [...first, ...second] : null;
@@ -54,7 +54,7 @@ const assimilated = (what: Ref): EffectNode[] => [
   move(what, 'battlefield', { under: 'you', counters: { '+1/+1': 1 } }),
   node('modify', { what: MOVED, types: ['Artifact', 'Creature'], retainTypes: true, creatureTypes: ['Borg'], until: 'game' }),
 ];
-const KEYWORD = (w: string) => w.trim().replace(/^and /, '').replace(/ /g, '_');
+export const KEYWORD = (w: string) => w.trim().replace(/^and /, '').replace(/ /g, '_');
 
 export const LOOSE: Reader[] = [
   // Acorn Catapult.

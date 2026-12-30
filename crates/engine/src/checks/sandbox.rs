@@ -261,15 +261,7 @@ fn attack(attackers: &[Oid], at: Pid) -> ChoiceAnswer {
 ///   defending  their declare blockers step: I block one.
 pub fn build_boards(props: &Props) -> Vec<Scene> {
     let named = [(ME, "You"), (P2, "Opponent"), (P3, "Other opponent")];
-    let seat = |(id, name): (Pid, &str)| PlayerSetup {
-        id,
-        name: Atom::new(name),
-        deck: deck(),
-        commanders: vec![a!("Sandbox Commander")],
-        companion: None,
-        stickers: vec![],
-        passes: None,
-    };
+    let seat = |(id, name): (Pid, &str)| PlayerSetup { id, name: Atom::new(name), deck: deck(), commanders: vec![a!("Sandbox Commander")], ..d() };
     let new = NewGame { players: named.map(seat).into(), cards: &props.cards, format: Some(k::commander), seed: Val::Int(20261114), first_player: Some(ME) };
     let g = create_game(&new).unwrap_or_else(|e| panic!("sandbox setup: {e}")).0;
     let nothing: Script = &|_| None;

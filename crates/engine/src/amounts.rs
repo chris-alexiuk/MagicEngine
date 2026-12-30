@@ -217,7 +217,12 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         // CR 404.2: the graveyard is in order.
         k::graveyard_top => {
             let filter = bind_filter(cx, &r[k::filter].node().with(k::zone, k::graveyard));
-            in_zone(g, k::graveyard, cx.controller).rev().find(|o| matches_filter(g, o, &filter, &cx.fx(), None)).into_iter().collect()
+            let whose = r[k::of].opt().map_or(Some(cx.controller), |p| ref_players(cx, p).first().copied());
+            let Some(whose) = whose else { return vec![] };
+            let fits = |o: &&GameObject| matches_filter(g, o, &filter, &cx.fx(), None);
+            // Phyrexian Furnace: "the bottom card of target player's graveyard".
+            let one = if r[k::bottom].t() { in_zone(g, k::graveyard, whose).find(fits) } else { in_zone(g, k::graveyard, whose).rev().find(fits) };
+            one.into_iter().collect()
         }
         k::moved_onto => at_all(
             g,
@@ -566,6 +571,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "unspent_mana",
     "attackers_this_turn",
     "distinct_mana_values",
+    "distinct_mana_costs",
     "spells_cast_this_game",
     "starting_life",
     "drawn_this_turn",
@@ -645,7 +651,7 @@ fn stat_of(cx: &Cx, r: &Node, x: ObjectRef, stat: Atom) -> i32 {
         k::base_power => chars(g, o).base_power.unwrap_or(power(g, o)),
         k::creature_types => len(creature_types_of(chars(g, o)).len()),
         // CR 702.164b.
-        k::toxic => chars(g, o).keywords.iter().filter(|x| x.tag == k::toxic).map(|x| x[k::n].n()).sum(),
+        k::toxic | k::bushido => chars(g, o).keywords.iter().filter(|x| x.tag == stat).map(|x| x[k::n].n()).sum(),
         _ => toughness(g, o),
     };
     if let Some(o) = o.filter(|o| o.zcc == x.zcc && o.zone == k::battlefield) {
@@ -689,6 +695,15 @@ fn count(cx: &Cx, e: &Node) -> i32 {
     let fitting = |bound: bool| -> Vec<&GameObject> {
         let made = bound.then(|| bind_filter(cx, f));
         let f = made.as_ref().unwrap_or(f);
+        // "For each card they own in exile with a hit counter on it."
+        if let Some(zone) = f[k::zone].word().filter(|z| *z != k::battlefield && *z != k::stack) {
+            let there: Vec<Oid> = match zone {
+                k::exile => g.zones.exile.clone(),
+                k::command => g.zones.command.clone(),
+                _ => g.order.iter().flat_map(|p| zone_list(g, zone, *p).iter().copied()).collect(),
+            };
+            return there.iter().filter_map(|id| g.get(*id)).filter(|o| matches_filter(g, o, f, &fx.anywhere(), None)).collect();
+        }
         g.board().filter(|o| matches_filter(g, o, f, &fx, None)).collect()
     };
     let first = |key: Atom| e[key].opt().map_or(Some(you), |r| ref_players(cx, r).first().copied());
@@ -739,6 +754,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::counters_among if e[k::kinds].t() => {
             let there = fitting(true);
             len(uniq(there.iter().flat_map(|o| o.counters.iter().filter(|(_, n)| **n > 0).map(|(c, _)| c))).len())
+        }
+        // "For each kind of counter among them."
+        k::counters_among if e[k::kinds].t() => {
+            let those = fitting(true);
+            len(uniq(those.iter().flat_map(|o| o.counters.iter().filter(|(_, n)| **n > 0).map(|(c, _)| c))).len())
         }
         k::counters_among => fitting(true).iter().map(|o| e[k::counter].word().map_or_else(|| o.counters.values().sum(), |c| o.counters.n(c))).sum(),
         k::cards => {
@@ -857,6 +877,10 @@ fn count(cx: &Cx, e: &Node) -> i32 {
                 }
                 if e[k::opponents].t() { s.player != you } else { e[k::anyone].t() || s.player == p }
             };
+            // "The number of card types among spells you've cast this turn."
+            if e[k::cardTypes].t() {
+                return len(uniq(cast.iter().filter(fits).flat_map(|s| s.was.types.iter().copied())).len());
+            }
             if e[k::greatestMv].t() {
                 return cast.iter().filter(fits).map(|s| s.mv).max().unwrap_or(0);
             }
@@ -864,6 +888,13 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         k::attackers_this_turn => len(attackers(attacks_made(g, false, cx.fresh)).iter().filter(|a| !e[k::mine].t() || a.by == you).count()),
         k::happened => first(k::of).map_or(0, |p| count_happened(g, e, p, asked_about(cx, e), cx.fresh)),
+        // CR 202.1: "{2}{B} and {1}{B}{B} are different mana costs"; what has none has none that differs.
+        k::distinct_mana_costs => {
+            let fx = Fx { any_zone: true, ..fx };
+            let zone = f[k::zone].word().unwrap_or(k::graveyard);
+            let costs = in_zone(g, zone, you).filter(|o| matches_filter(g, o, f, &fx, None)).filter_map(|o| Some(g.card(o.card)?.faces[0].mana_cost).filter(|c| c.some()));
+            len(uniq(costs).len())
+        }
         k::distinct_mana_values => {
             let zone = f[k::zone].word().unwrap_or(k::battlefield);
             if zone == k::stack || zone == k::command {
@@ -887,7 +918,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::countered_this_way => res.map_or(0, |r| r.countered.or0()),
         // CR 702.82b.
         k::devoured => cx.source.map_or(0, |s| s.devoured.or0()),
-        k::drawn_this_way => res.map_or(0, |r| r.drew.values().sum()),
+        k::drawn_this_way => res.map_or(0, |r| if e.has(k::player) { first(k::player).map_or(0, |p| r.drew.n(p)) } else { r.drew.values().sum() }),
         k::drawn_this_turn => {
             let drawn = |p: Pid| g.turn_log.drawn.n(p);
             if e.has(k::player) {
@@ -982,6 +1013,9 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             let Some(r) = res else { return 0 };
             if e[k::mine].t() {
                 return r.discarded.n(you);
+            }
+            if e.has(k::player) {
+                return first(k::player).map_or(0, |p| r.discarded.n(p));
             }
             if e[k::max].t() { r.discarded.values().max().copied().unwrap_or(0) } else { r.discarded.values().sum() }
         }
@@ -1134,16 +1168,20 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::paid_times => how_cast(cx, None).map_or(0, |h| len(h.paid.iter().filter(|p| e[k::cost].is(**p)).count())),
         // CR 702.33c.
         k::kicks => how_cast(cx, None).map_or(0, |h| h.kicks.unwrap_or(h.kicked as i32)),
-        k::total_power => {
-            (if f[k::zone].is(k::graveyard) { in_zone(g, k::graveyard, you).filter(|o| matches_filter(g, o, f, &fx.anywhere(), None)).collect() } else { fitting(false) })
-                .iter()
-                .map(|o| match e[k::stat].a() {
-                    k::mana_value => mana_value_of(g, o),
-                    k::toughness => max(0, toughness(g, o)),
-                    _ => max(0, power(g, o)),
-                })
-                .sum()
-        }
+        k::total_power => (if f[k::zone].is(k::exile) {
+            g.zones.exile.iter().filter_map(|id| g.get(*id)).filter(|o| matches_filter(g, o, f, &fx.anywhere(), None)).collect()
+        } else if f[k::zone].is(k::graveyard) {
+            in_zone(g, k::graveyard, you).filter(|o| matches_filter(g, o, f, &fx.anywhere(), None)).collect()
+        } else {
+            fitting(false)
+        })
+        .iter()
+        .map(|o| match e[k::stat].a() {
+            k::mana_value => mana_value_of(g, o),
+            k::toughness => max(0, toughness(g, o)),
+            _ => max(0, power(g, o)),
+        })
+        .sum(),
         // CR 903.4.
         k::commander_colors => {
             let mine = g.objects.values().filter(|o| o.commander && o.owner == you && !o.spell_copy);
@@ -1408,6 +1446,17 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     if f.has(k::radianceOf) {
         let o = first(&f[k::radianceOf]);
         f = f.with(k::radiance, o.map_or_else(|| node! { id: "", colors: Vec::<Atom>::new() }, |o| node! { id: o.id, colors: &chars(g, o).colors }));
+    }
+    // Spreading Plague: "that share a color with it"; with what is colorless nothing does (CR 105.4).
+    if f.has(k::sharesColorWith) {
+        let colors = if f[k::sharesColorWith].node().tag == k::last_spell {
+            // Mana Maze: "the spell most recently cast this turn", as it was cast.
+            casts(g, false, &[]).last().and_then(|c| c.spell).map_or(vec![], |s| s.colors.clone())
+        } else {
+            let o = ref_refs(cx, f[k::sharesColorWith].node()).first().and_then(|r| as_it_last_was(g, *r));
+            o.map_or(vec![], |o| chars(g, o).colors.to_vec())
+        };
+        f = f.without(&[k::sharesColorWith]).with(k::colors, if colors.is_empty() { vec![NOBODY] } else { colors });
     }
     // CR 201.2: the name it has, or last had; with several of them, the names of all.
     let names = |r: &Val| -> Val {

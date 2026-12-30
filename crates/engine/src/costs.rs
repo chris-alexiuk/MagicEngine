@@ -334,7 +334,8 @@ pub fn cast_prohibition(g: &Game, player: Pid, face: &FaceDef, spell: &GameObjec
         }
         let fx = Fx::new(source.controller, Some(source));
         if let Some(f) = e[k::filter].opt() {
-            let bound = mentions(&e[k::filter], k::each_player).then(|| bind_filter(&Cx { each_player: Some(player), ..Cx::of(g, source) }, f));
+            let bound =
+                (mentions(&e[k::filter], k::each_player) || mentions(&e[k::filter], k::last_spell)).then(|| bind_filter(&Cx { each_player: Some(player), ..Cx::of(g, source) }, f));
             if !matches_filter(g, spell, bound.as_ref().unwrap_or(f), &fx.anywhere(), None) {
                 continue;
             }

@@ -41,6 +41,7 @@ function about(what: HappeningKind, noun: string, b: Binder, x: { controller?: W
   // Whose it was is said once; and only what the history knows of a thing can be asked of it.
   if (filter.controller && (controller || (filter.controller !== 'you' && filter.controller !== 'opponent'))) return null;
   if (filter.owner || Object.keys(filter).some((k) => !HAPPENED_FILTER.includes(k))) return null;
+  if (filter.modified && !['died', 'left', 'sacrificed'].includes(what)) return null;
   // CR 700.4: what "died" is a creature, unless the words name another kind of permanent.
   if (x.creature && !filter.types) filter.types = ['Creature'];
   if (controller) filter.controller = controller;

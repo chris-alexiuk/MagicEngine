@@ -131,6 +131,14 @@ fn goes_with(a: &Aim, specs: &[Node], spec: &Node, target: i32) -> GoesWith {
 fn counted_filter(a: &Aim, given: &Node) -> Node {
     let g = a.g;
     let mut f = bound_defender(g, given, a.trigger.and_then(|t| t.object));
+    // Rampaging Raptor: "target planeswalker that player controls or battle that player protects".
+    if mentions(&f[k::anyOf], k::trigger_player) {
+        let each: Vec<Node> = f[k::anyOf].nodes().map(|x| counted_filter(a, x)).collect();
+        f = f.with(k::anyOf, each);
+    }
+    if f[k::protectedBy].node().tag == k::trigger_player {
+        f = f.with(k::protectedBy, a.trigger.and_then(|t| t.player).unwrap_or(NOBODY));
+    }
     if f.has(k::ownedBy) {
         let index = owned_by_target(&f);
         let trigger_player = f[k::ownedBy].node().tag == k::trigger_player;
@@ -509,7 +517,7 @@ pub fn can_choose_targets(a: &Aim, specs: &[Node]) -> bool {
 
 fn find_divided<'a>(effects: impl IntoIterator<Item = &'a Node>) -> Option<&'a Node> {
     for e in effects {
-        if matches!(e.tag, k::deal_damage | k::add_counters) && e[k::divided].t() {
+        if matches!(e.tag, k::deal_damage | k::add_counters | k::prevent) && e[k::divided].t() {
             return Some(e);
         }
         for key in [k::effects, k::then, k::else_] {
@@ -650,6 +658,7 @@ fn related(spec: &Node) -> bool {
         || spec[k::distinctNames].t()
         || spec[k::maxTotalPower].some()
         || spec[k::equalToughness].t()
+        || spec[k::sameController].t()
 }
 fn max_total(a: &Aim, spec: &Node) -> Option<i32> {
     spec[k::maxTotalMV].some().then(|| if spec[k::maxTotalMV].is(k::X) { a.x.or0() } else { spec[k::maxTotalMV].n() })
@@ -664,6 +673,7 @@ fn relation_of(a: &Aim, spec: &Node) -> TargetsRelation {
         distinct_names: spec[k::distinctNames].t(),
         max_total_power: spec[k::maxTotalPower].num(),
         equal_toughness: spec[k::equalToughness].t(),
+        same_controller: spec[k::sameController].t(),
     }
 }
 /// Its card types, or its permanent types only (CR 110.4: kindred isn't one).
@@ -695,6 +705,9 @@ pub fn targets_related(a: &Aim, spec: &Node, list: &[Target]) -> bool {
     if spec[k::differentControllers].t() && !differ(uniq(os.iter().map(|o| player_of_object(o))).len()) {
         return false;
     }
+    if spec[k::sameController].t() && uniq(os.iter().map(|o| player_of_object(o))).len() > 1 {
+        return false;
+    }
     let shared = |sets: Vec<Vec<Atom>>| sets[0].iter().any(|t| sets.iter().all(|s| s.contains(t)));
     if os.len() > 1 {
         if spec[k::shareCreatureType].t() && !shared(os.iter().map(|o| creature_types_of(chars(g, o)).into_owned()).collect()) {
@@ -724,6 +737,11 @@ pub fn related_pick(a: &Aim, spec: &Node, candidates: &[Target], n: i32) -> Vec<
         }
         out
     };
+    if spec[k::sameController].t() {
+        let whose = |t: &Target| player_of(a.g, Some(t));
+        let each = uniq(candidates.iter().filter_map(whose)).into_iter().map(|p| greedy(&candidates.iter().filter(|t| whose(t) == Some(p)).copied().collect::<Vec<_>>()));
+        return each.fold(vec![], |best, l| if l.len() > best.len() { l } else { best });
+    }
     if !spec[k::shareCreatureType].t() && !spec[k::shareCardType].t() {
         return greedy(candidates);
     }
@@ -820,6 +838,8 @@ pub fn choose_targets(a: &Aim, specs: &[Node], chosen: Option<&Vec<Vec<Target>>>
                 "have different names".into()
             } else if spec[k::equalToughness].t() {
                 "have equal toughness".into()
+            } else if spec[k::sameController].t() {
+                "be controlled by the same player".into()
             } else if let Some(n) = spec[k::maxTotalPower].num() {
                 format!("have total power {n} or less")
             } else {

@@ -26,7 +26,7 @@ fn note_damaged(a: &mut Act, to: DamageRecipient, n: i32) {
     }
 }
 /// The targets as they were chosen, with what was divided among them; those no longer legal left out (CR 601.2d).
-fn divided(a: &Act, index: i32) -> Vec<(TargetRef, i32)> {
+pub fn divided(a: &Act, index: i32) -> Vec<(TargetRef, i32)> {
     let i = index as usize;
     let Some(r) = a.cx().resolution else { return vec![] };
     let legal = a.targets.get(i).map_or(&[][..], |l| l);
@@ -1568,6 +1568,29 @@ pub fn remove_counters(a: &mut Act, e: &Node) -> R<Done> {
         }
         return Ok(Done::Yes);
     }
+    // Etched Slith: "remove a counter from another target permanent or opponent".
+    let from = if e[k::what][k::ref_].is(k::target) { a.players(&e[k::what]).first().copied() } else { None };
+    if let Some(p) = from {
+        let kinds = player_kinds(a.g, p);
+        let counter = match (&kinds[..], a.said()) {
+            ([], _) => return Ok(Done::Yes),
+            ([one], _) => *one,
+            (l, Some(c)) if l.contains(&c) => c,
+            (_, Some(_)) => bail!("Choose a kind of counter they have."),
+            _ => {
+                let text = f!("Remove a counter from {}.", a.g.p(p).name);
+                return a.ask_option(a.controller, kinds, text);
+            }
+        };
+        let ps = a.g.pm(p);
+        if counter == k::poison {
+            ps.poison -= 1;
+        } else {
+            ps.counters.add(counter, -1);
+        }
+        a.ev.push(EvPlayerCounters { player: p, counter, delta: -1, by: None });
+        return Ok(Done::Yes);
+    }
     // CR 122.8.
     let objects = a.here(&e[k::what]);
     if e[k::amount].is(k::all) {
@@ -1996,9 +2019,28 @@ pub fn become_copy(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+/// The kinds of counters a player has.
+fn player_kinds(g: &Game, p: Pid) -> Vec<Atom> {
+    let ps = g.p(p);
+    (ps.poison > 0).then_some(k::poison).into_iter().chain(ps.counters.iter().filter(|x| *x.1 > 0).map(|x| x.0)).collect()
+}
 /// CR 701.34a.
 pub fn proliferate(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
+    // Skyship Plunderer: "for each kind of counter on target permanent or player, give that permanent or player another counter of that kind".
+    if e.has(k::what) {
+        for id in a.objects(&e[k::what]) {
+            for counter in kinds_on(a, id) {
+                a.add_counters(id, counter, 1);
+            }
+        }
+        for p in a.players(&e[k::what]) {
+            for counter in player_kinds(a.g, p) {
+                put_player_counters(a.g, you, p, counter, 1, a.ev);
+            }
+        }
+        return Ok(Done::Yes);
+    }
     // CR 614.1a, 614.5.
     if !e[k::replaced].t() {
         let times = replace_quantity(a.g, k::proliferate, 1, &Subject::of(you));
@@ -2033,9 +2075,7 @@ pub fn proliferate(a: &mut Act, e: &Node) -> R<Done> {
         r.proliferated.extend(got);
     }
     for p in uniq(answer.players) {
-        let ps = a.g.p(p);
-        let kinds: Vec<Atom> = (ps.poison > 0).then_some(k::poison).into_iter().chain(ps.counters.iter().filter(|x| *x.1 > 0).map(|x| x.0)).collect();
-        for counter in kinds {
+        for counter in player_kinds(a.g, p) {
             put_player_counters(a.g, you, p, counter, 1, a.ev);
         }
     }

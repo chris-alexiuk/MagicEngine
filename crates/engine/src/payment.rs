@@ -104,7 +104,9 @@ pub fn crew_power(g: &Game, o: &GameObject, saddling: bool) -> i32 {
 }
 /// CR 702.122a.
 pub fn crew_candidates(g: &Game, player: Pid, vehicle: &GameObject) -> Vec<Oid> {
-    ids(mine(g, player).filter(|o| o.id != vehicle.id && !o.tapped && is_creature(g, o)))
+    // "… can't … crew Vehicles" (a Mount is saddled).
+    let kept = |o: &GameObject| has_rule(g, o, k::cant_crew) && !has_keyword(g, vehicle, k::saddle);
+    ids(mine(g, player).filter(|o| o.id != vehicle.id && !o.tapped && is_creature(g, o) && !kept(o)))
 }
 pub fn discard_candidates(g: &Game, player: Pid, source: &GameObject, f: &Val) -> Vec<Oid> {
     in_hand_or(g, k::hand, player, source, f)
@@ -1074,7 +1076,7 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
         attack_target: of(k::return_unblocked, None).first().and_then(|o| Some(g.combat.as_ref()?.attackers.get(o.id)?.target)),
         counters_removed: all.map(|c| granter_of(c).and_then(|r| g.at(r)).unwrap_or(source).counters.n(c[k::counter].a())),
         // CR 400.7: the object each becomes.
-        exiled_cards: of(k::exile_cards, None).iter().map(|o| ObjectRef::new(o.id, o.zcc + 1)).collect(),
+        exiled_cards: [k::exile_cards, k::craft].into_iter().flat_map(|t| of(t, None)).map(|o| ObjectRef::new(o.id, o.zcc + 1)).collect(),
         ..d()
     };
     (out != CostLki::default()).then_some(out)
@@ -1177,7 +1179,9 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
                 ev.push(EvEvidenceCollected { player });
             }
             k::craft => {
-                for x in std::iter::once(id).chain(chosen) {
+                // (Itself once, however many kinds of materials there are.)
+                let itself = (g.o(id).zone != k::exile).then_some(id);
+                for x in itself.into_iter().chain(chosen) {
                     move_object(g, x, k::exile, ev, d())?;
                 }
             }

@@ -101,6 +101,8 @@ export interface PlayerState {
   ringTempted?: number;
   /** CR 702.139a: the companion (a card key) this player may still put into their hand, for {3}. */
   companion?: string;
+  /** CR 400.11a: the cards (keys) they own outside the game, their sideboard. None in a Commander game (CR 903.11). */
+  outside?: string[];
   landsPlayedThisTurn: number;
   /** How many combat phases of theirs have begun. */
   combats?: number;
@@ -228,7 +230,7 @@ export interface GameObject {
   /** CR 701.60a: suspected (the timestamp it became so: its menace and "can't block" are layer 6 abilities, CR 701.60c). */
   suspected?: number;
   /** CR 702.177a: abilities activated "only once" (by index). */
-  activatedOnce?: Record<number, true>;
+  activatedOnce?: Record<number, number>;
   /** CR 702.143a: foretold (exiled face down from hand) on this turn. */
   foretold?: number;
   /** CR 406.3a: exiled face down; only this player may look at it (hideaway, CR 702.75a) — '' for no one (Necropotence). */
@@ -776,6 +778,7 @@ export interface Resolution {
  */
 export interface TargetsRelation {
   differentControllers?: true;
+  sameController?: true;
   distinctManaValues?: true;
   shareCreatureType?: true;
   shareCardType?: true;
@@ -1007,7 +1010,7 @@ export type Action =
   /** CR 702.139a: pay {3} to put your companion into your hand from outside the game (a special action). */
   | { type: 'companion'; player: PlayerId; autoTap?: boolean }
   /** Special actions that exile a card from hand to cast later: foretell (CR 702.143a), plot (CR 702.170a), suspend (CR 702.62a). */
-  | { type: 'foretell' | 'plot' | 'suspend'; player: PlayerId; object: ObjectId; autoTap?: boolean }
+  | { type: 'foretell' | 'plot' | 'suspend'; player: PlayerId; object: ObjectId; /** "Suspend X" (CR 107.3a). */ x?: number; autoTap?: boolean }
   /** `choice`: which option or color — or, for "any combination of colors", the mix ("GGU"). */
   /** `bonus`: for "whenever … is tapped for mana, its controller adds an additional one mana of any color" (Fertile Ground), each such trigger's color (or option). */
   | {

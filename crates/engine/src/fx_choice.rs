@@ -1356,6 +1356,7 @@ pub fn delayed(a: &mut Act, e: &Node) -> R<Done> {
         whose: whose.is(k::you).then_some(k::you),
         whose_player: whose.opt().map(|_| a.players(whose).first().copied().unwrap_or(NOBODY)),
         next_turn: e[k::until].is(k::next_turn),
+        this_turn: e[k::until].is(k::eot),
         in_turn: e[k::laterTurn].t().then(|| a.cx().resolution.and_then(|r| r.extra_turn).unwrap_or_default()),
         effects,
         targets,
@@ -1499,6 +1500,14 @@ pub fn player_counters_lost(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+/// Greenbelt Rampager: "pay {E}{E}", as something done; without that much, nothing is paid (CR 107.14, 119.4).
+pub fn pay_energy(a: &mut Act, e: &Node) -> R<Done> {
+    let (you, n) = (a.controller, a.amount(&e[k::amount]));
+    if a.g.p(you).counters.n(k::energy) >= n {
+        crate::payment::pay_energy(a.g, you, n, a.ev)?;
+    }
+    Ok(Done::Yes)
+}
 /// Their life total becomes this (CR 119.5): they gain or lose the difference.
 fn life_to(a: &Act, p: Pid, to: i32) -> Option<Node> {
     let delta = to - a.g.p(p).life;
@@ -1626,6 +1635,13 @@ fn shields(a: &mut Act, e: &Node, from: Option<TargetRef>) -> R<Done> {
         base.to_filter = filter(&e[k::to]);
         lock(&e[k::to])
     };
+    // CR 601.2d: "… to any number of targets, divided as you choose."
+    if e[k::divided].t() {
+        for (to, n) in fx_board::divided(a, e[k::to][k::index].n()) {
+            shield(a, PreventionShield { to: Some(to), by: None, amount: n.into(), ..base.clone() });
+        }
+        return Ok(Done::Yes);
+    }
     for to in &tos {
         for by in &bys {
             shield(a, PreventionShield { to: *to, by: *by, ..base.clone() });

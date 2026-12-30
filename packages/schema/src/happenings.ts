@@ -23,9 +23,9 @@ export type HappeningKind = (typeof HAPPENINGS)[number];
  * The parts of an object filter such a question can use — what the thing was, and whose: its types as it last existed
  * on the battlefield (as its card is printed, for a question about cards), `controller` who controlled it (who
  * sacrificed, created or turned it), `owner` whose graveyard or hand it went to. The grammar reads no question whose filter
- * asks for more, and the engine answers none.
+ * asks for more, and the engine answers none. (`modified`, CR 700.9: only of what left the battlefield.)
  */
-export const HAPPENED_FILTER: readonly string[] = ['types', 'notTypes', 'subtypes', 'notSubtypes', 'supertypes', 'notName', 'token', 'controller', 'owner'];
+export const HAPPENED_FILTER: readonly string[] = ['types', 'notTypes', 'subtypes', 'notSubtypes', 'supertypes', 'notName', 'token', 'controller', 'owner', 'modified'];
 
 /**
  * What the `did` trigger knows of: things the rules have a word for (CR 701, 702), done by a permanent or by a player, that no other

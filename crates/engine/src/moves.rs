@@ -1100,7 +1100,13 @@ fn rules_of_others(g: &Game, o: &GameObject) -> Vec<Replacement<Enter>> {
     for (s, a) in others(k::enter_tapped_others) {
         out.push(EnterChange { tapped: Some(true), ..d() }.on(ability_key(g, "enter_tapped_others:", s, a), a[k::text].a()));
     }
-    for (s, a) in others(k::enter_counters_others) {
+    // CR 113.6b: "As long as this creature is in your graveyard, each Human creature you control enters with …"
+    let yard = |s: &&GameObject| s.id != o.id && in_game(g, k::enter_counters_others) && !g.alongside.contains(&s.id);
+    let buried = g.order.iter().flat_map(|p| in_zone(g, k::graveyard, *p)).filter(yard).flat_map(|s| {
+        let such = |a: &&Node| a[k::effect][k::fromGraveyard].t() && matches_filter(g, o, a[k::effect][k::filter].node(), &Fx::new(s.controller, Some(s)).anywhere(), None);
+        printed_statics(face_of(g, s), k::enter_counters_others).iter().filter(such).map(move |a| (s, a))
+    });
+    for (s, a) in others(k::enter_counters_others).map(|(s, a)| (*s, *a)).filter(|(_, a)| !a[k::effect][k::fromGraveyard].t()).chain(buried) {
         let e = a[k::effect].node();
         let mut n = e[k::amount].n_or(1);
         if let Some(x) = e[k::amount].opt() {
@@ -1143,18 +1149,17 @@ pub fn add_effect_at(g: &mut Game, e: ContinuousEffect, timestamp: i32) -> Atom 
 }
 /// CR 614.12, 616.1.
 fn apply_enter_replacements(g: &mut Game, id: Oid, ev: &mut Events, which: Which) -> R {
-    // CR 708.3.
-    if g.o(id).face_down.is_some() {
-        return Ok(());
-    }
+    // CR 708.3: nothing of its own is said of it; what others say of a 2/2 creature is.
+    let down = g.o(id).face_down.is_some();
     // CR 616.1c: what it is comes first.
     let o = g.o(id);
     let chooses = |a: &Node| a.tag == k::static_ && a[k::effect].node().tag == k::as_enters && matches!(a[k::effect][k::choice].a(), k::copy | k::exchange_text);
     let waits = which == Which::All
+        && !down
         && o.copy_of.is_none()
         && o.text_box.is_none()
         && g.card(o.card).and_then(|c| c.faces.get(o.face as usize)).is_some_and(|f| f.abilities.iter().any(chooses));
-    let mut found = if which == Which::All { own_rules(g, id) } else { vec![] };
+    let mut found = if which == Which::All && !down { own_rules(g, id) } else { vec![] };
     if !waits {
         found.extend(rules_of_others(g, g.o(id)));
     }

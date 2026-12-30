@@ -405,7 +405,10 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
     x.cant_have = e[k::cantHave].to_atoms();
     x.pt_gated = pt_gated(e);
     match affected.tag {
-        k::self_ => x.only = Some(vec![source.id]),
+        k::self_ => {
+            x.only = Some(vec![source.id]);
+            x.away = e[k::fromGraveyard].t();
+        }
         k::attached => x.only = Some(source.attached_to.iter().map(|r| r.id).collect()),
         k::all => {
             x.spells = affected[k::filter][k::zone].is(k::stack);
@@ -1728,14 +1731,17 @@ pub fn attached_here<'a>(g: &'a Game, o: &'a GameObject) -> impl Iterator<Item =
 }
 pub fn colors_among(g: &Game, controller: Pid, filter: &Node, source: Option<&GameObject>) -> Vec<Atom> {
     let yard = filter[k::zone].is(k::graveyard);
-    let ids: Vec<Oid> = if !yard {
+    let exiled = filter[k::zone].is(k::exile);
+    let ids: Vec<Oid> = if exiled {
+        g.zones.exile.clone()
+    } else if !yard {
         g.zones.battlefield.clone()
     } else if filter[k::owner].is(k::you) {
         zone_list(g, k::graveyard, controller).to_vec()
     } else {
         g.order.iter().flat_map(|p| zone_list(g, k::graveyard, *p)).copied().collect()
     };
-    let fx = Fx { any_zone: yard, ..Fx::new(controller, source) };
+    let fx = Fx { any_zone: yard || exiled, ..Fx::new(controller, source) };
     let mut out: Vec<Atom> = Vec::new();
     for o in ids.iter().map(|id| g.o(*id)).filter(|o| matches_filter(g, o, filter, &fx, None)) {
         chars(g, o).colors.iter().for_each(|c| out.note(*c));

@@ -902,6 +902,14 @@ pub fn craft_return(a: &mut Act) -> R<Done> {
     if a.g.card(o.card).is_some_and(|c| c.layout == k::transform && c.faces.len() == 2) {
         let (id, owner) = (o.id, o.owner);
         a.onto_board(id, MoveOptions { controller: Some(owner), face: Some(1), ..d() })?;
+        // CR 702.167c: "the exiled cards used to craft it".
+        let used = a.cx().resolution.and_then(|r| r.entry.cost_lki.as_ref()).map_or(vec![], |l| l.exiled_cards.to_vec());
+        let made = a.g.get(id).filter(|o| o.zone == k::battlefield).map(refer);
+        for r in used.into_iter().filter(|r| r.id != id) {
+            if a.g.at(r).is_some_and(|o| o.zone == k::exile) {
+                a.g.om(r.id).exiled_by = made;
+            }
+        }
     }
     Ok(Done::Yes)
 }
@@ -2797,6 +2805,76 @@ pub fn airbend(a: &mut Act, e: &Node) -> R<Done> {
             let (object, player) = (refer(o), o.owner);
             a.g.may_play.push(MayPlay { object, player, mode: k::cast, last_turn: i32::MAX, cost: Some(a!("{2}")), ..d() });
         }
+    }
+    Ok(Done::Yes)
+}
+
+/// CR 400.11b: up to so many cards the player owns from outside the game (their sideboard, CR 400.11a). Those cards are part of the game from then on.
+pub fn wish(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
+    let mut got = a.memo.get(k::taken).map_or(vec![], Val::to_atoms);
+    let filter = a.filter(&e[k::filter]);
+    let mut left = a.g.p(you).outside.to_vec();
+    for key in &got {
+        if let Some(i) = left.iter().position(|x| x == key) {
+            left.remove(i);
+        }
+    }
+    let fits = |g: &Game, key: Atom| {
+        let o = GameObject { card: key, owner: you, controller: you, ..d() };
+        matches_filter(g, &o, &filter, &Fx::new(you, None).anywhere(), None)
+    };
+    let g: &Game = a.g;
+    left.retain(|key| fits(g, *key));
+    let name = |g: &Game, key: Atom| g.card(key).map_or(key, |c| c.faces[0].name);
+    let enough = a!("None");
+    let mut done = false;
+    if let Some(said) = a.said() {
+        done = said == enough;
+        if !done {
+            let Some(i) = left.iter().position(|key| name(a.g, *key) == said) else { bail!("Choose one of those cards.") };
+            got.push(left.remove(i));
+        }
+    }
+    if !done && (got.len() as i32) < n && !left.is_empty() {
+        let mut options = uniq(left.iter().map(|key| name(a.g, *key)));
+        if e[k::optional].t() || n > 1 {
+            options.push(enough);
+        }
+        if options.len() > 1 {
+            a.memo.set(k::taken, got.into());
+            return a.ask_option(you, options, "Choose a card from outside the game.");
+        }
+        got.push(left[0]);
+    }
+    if got.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let to = e[k::to].word().unwrap_or(k::hand);
+    let mut made = Vec::new();
+    for key in got {
+        if let Some(i) = a.g.p(you).outside.iter().position(|x| *x == key) {
+            a.g.pm(you).outside.remove(i);
+        }
+        made.push(create_object(a.g, key, you, to));
+    }
+    if e[k::reveal].t() {
+        a.ev.push(EvRevealed { player: you, objects: made.clone(), ..d() });
+    }
+    if to == k::library {
+        if e[k::position].is(k::top) {
+            let library = zone_list_mut(a.g, to, you);
+            let from = library.len() - made.len();
+            library.rotate_right(made.len());
+            debug_assert!(from <= library.len());
+        } else {
+            shuffle_library(a.g, you, a.ev);
+        }
+    }
+    let refs = a.refs(&made);
+    if let Some(r) = a.res() {
+        r.created = refs;
     }
     Ok(Done::Yes)
 }

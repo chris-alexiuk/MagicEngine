@@ -103,9 +103,9 @@ fn handle(g: &mut Game, a: &Action, ev: &mut Events) -> R<bool> {
         Action::TurnFaceUp(a) => turn_face_up(g, player, a, ev)?,
         Action::Unlock(a) => unlock_door(g, player, a.object, a.half as usize, auto(a.auto_tap), ev)?,
         Action::Companion(a) => take_companion(g, player, auto(a.auto_tap), ev)?,
-        Action::Foretell(a) => exile_to_cast_later(g, player, a.object, k::foretell, auto(a.auto_tap), ev)?,
-        Action::Plot(a) => exile_to_cast_later(g, player, a.object, k::plot, auto(a.auto_tap), ev)?,
-        Action::Suspend(a) => exile_to_cast_later(g, player, a.object, k::suspend, auto(a.auto_tap), ev)?,
+        Action::Foretell(a) => exile_to_cast_later(g, player, a.object, k::foretell, None, auto(a.auto_tap), ev)?,
+        Action::Plot(a) => exile_to_cast_later(g, player, a.object, k::plot, None, auto(a.auto_tap), ev)?,
+        Action::Suspend(a) => exile_to_cast_later(g, player, a.object, k::suspend, a.x, auto(a.auto_tap), ev)?,
         Action::Cast(a) => cast(g, &CastArgs::of(a), ev)?,
         Action::Activate(a) => activate(g, player, a.object, a.ability as usize, &ActivationChoices::of(a), ev)?,
         Action::ActivateManual(a) => activate_manual(g, a, ev)?,
@@ -239,7 +239,7 @@ fn pay(g: &mut Game, player: Pid, cost: &ManaCost, auto: bool, purpose: Purpose,
 fn there(g: &Game, id: Oid) -> R<&GameObject> {
     g.get(id).ok_or_else(|| Stop::No(format!("Unknown object {id}.")))
 }
-fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, auto: bool, ev: &mut Events) -> R {
+fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, x: Option<i32>, auto: bool, ev: &mut Events) -> R {
     let o = there(g, id)?;
     if o.zone != k::hand || o.owner != player {
         bail!("You can only {kind} a card from your hand.");
@@ -257,8 +257,14 @@ fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, auto: boo
         bail!("You can’t {kind} {} now.", face.name);
     }
     let given = keywords_given(g, o).iter().find(|x| x.tag == k::foretell).map(|x| x[k::cost].a());
-    let time = face.keywords.iter().find(|x| x.tag == k::suspend).map_or(0, |x| x[k::n].n());
-    let cost = exile_action_mana(g, player, text, kind);
+    let mut time = face.keywords.iter().find(|x| x.tag == k::suspend).map_or(0, |x| x[k::n].n());
+    let mut cost = exile_action_mana(g, player, text, kind);
+    if cost.x > 0 {
+        // CR 702.62a: "Suspend X—{X}{3}{U}. X can't be 0."
+        let Some(n) = x.filter(|n| *n > 0) else { bail!("Choose an X of 1 or more to {kind} {}.", face.name) };
+        cost = mana_at_x(cost, n);
+        time = n;
+    }
     let purpose = if kind == k::foretell { Purpose::Foretell } else { Purpose::Other };
     if !pay(g, player, &cost, auto, purpose, ev)? {
         bail!("Not enough mana to pay {text}.");

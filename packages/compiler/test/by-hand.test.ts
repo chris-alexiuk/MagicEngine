@@ -73,7 +73,7 @@ describe('a triggered ability the engine knows only the trigger of', () => {
   });
 
   it('with the rest of the card read as before', () => {
-    const r = read('Flying\nAt the beginning of your end step, draw a card for each card type among spells you\'ve cast this turn.', 'Creature — Bird');
+    const r = read('Flying\nAt the beginning of your end step, conjure a card named Probe into your hand.', 'Creature — Bird');
     expect(r.grade).toBe('partial');
     expect(r.abilities).toMatchObject([{ kind: 'triggered', trigger: { type: 'phase', step: 'end', whose: 'you' }, manual: true }]);
   });

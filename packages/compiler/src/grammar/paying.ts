@@ -236,6 +236,8 @@ export const COST_ITEMS: CostItem[] = [
     /^[Pp]ay (\d+) life for each (\S+) counter on ~$/,
     (m) => [pay('pay_life', { amount: { kind: 'counters', of: { ref: 'self' }, counter: m[2]!, times: Number(m[1]) } as unknown as AmountExpr })],
   ],
+  // Roar of Jukai.
+  [/^[Aa]n opponent gains (\d+) life$/, (m) => [pay('gain_life_others', { who: 'opponent', amount: Number(m[1]) })]],
   [/^[Pp]ay X life$/, () => [pay('pay_life', { amount: 'X' })]],
 ];
 const cap = (w: string): string => w.replace(/^[a-z]/, (c) => c.toUpperCase());

@@ -526,7 +526,12 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             };
             // "Whenever you reveal a land card this way."
             let other = t[k::filter].opt().is_some() && g.get(x.object).is_none_or(|o| !c.card_fits(o, &t[k::filter]));
-            if wrong || other || (t[k::nth].t() && x.nth != t[k::nth].num()) || (t[k::exceptFirstInDrawStep].t() && x.first_in_draw_step) {
+            if wrong
+                || other
+                || (t[k::nth].is(k::draw_step) && !x.first_in_draw_step)
+                || (t[k::nth].num().is_some() && x.nth != t[k::nth].num())
+                || (t[k::exceptFirstInDrawStep].t() && x.first_in_draw_step)
+            {
                 none()
             } else {
                 one(of_player(x.player))
@@ -733,6 +738,15 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         // CR 110.2: "Whenever an opponent gains control of a permanent from you".
         (k::control_gained, GameEvent::ControlChanged(x)) if !c.not_by(&t[k::who], x.controller) && !(t[k::from].t() && c.not_by(&t[k::from], x.from)) => {
             g.get(x.object).filter(|o| c.card_fits(o, &t[k::filter])).map(|o| TriggerInfo { player: Some(x.controller), ..about(o) }).into_iter().collect()
+        }
+        // CR 603.10a: "When you lose control of the creature": to another player, or because it's no longer there.
+        (k::control_lost, GameEvent::ControlChanged(x)) if x.from == you => {
+            let look = Look { any_zone: true, last_controller: Some(you), look_back: true };
+            g.get(x.object).filter(|o| c.subject(subject, o, look)).map(|o| TriggerInfo { player: Some(x.controller), ..about(o) }).into_iter().collect()
+        }
+        (k::control_lost, GameEvent::Moved(m)) if m.from == k::battlefield && m.controller == you => {
+            let look = Look { any_zone: true, last_controller: Some(you), look_back: true };
+            g.get(m.object).filter(|o| c.subject(subject, o, look)).map(|o| TriggerInfo { player: Some(you), ..about(o) }).into_iter().collect()
         }
         // CR 701.34.
         (k::proliferated, GameEvent::Proliferated(x)) if x.player == you => one(of_player(you)),
@@ -1872,7 +1886,7 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
     if g.delayed.is_empty() {
         return;
     }
-    let stays = |x: &DelayedTrigger| x.on.is_none() || x.created_turn == turn;
+    let stays = |x: &DelayedTrigger| (x.on.is_none() && !x.this_turn) || x.created_turn == turn;
     if !g.delayed.iter().all(stays) {
         g.delayed.retain(stays);
     }
@@ -2086,6 +2100,7 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
                 k::maxTotalMV,
                 k::distinctNames,
                 k::maxTotalPower,
+                k::sameController,
             ];
             let fixed = |s: &Node, c: &[Target]| if s[k::upTo].t() { c.is_empty() } else { !together.iter().any(|x| s.has(*x)) && c.len() as i32 == s[k::count].n_or(1) };
             let forced = modes.is_none() && specs.iter().zip(&candidates).all(|(s, c)| fixed(s, c));

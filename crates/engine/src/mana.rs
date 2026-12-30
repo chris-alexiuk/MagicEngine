@@ -122,6 +122,9 @@ impl ManaCost {
                 out.specific[parts[0]] += 1;
             } else if parts.len() == 2 && color(parts[1]) && (color_at(parts[0]).is_some() || parts[0] == a!("2")) {
                 out.hybrid.push(parts);
+            } else if parts.len() > 2 && parts.iter().all(|c| color(*c)) {
+                // Isu the Abominable: "you may pay {G}, {W}, or {U}".
+                out.hybrid.push(parts);
             } else if parts.len() > 1 && parts.len() < 4 && parts[parts.len() - 1] == k::P && parts[..parts.len() - 1].iter().all(|c| color(*c)) {
                 out.phyrexian.push(parts[..parts.len() - 1].to_vec());
             } else {

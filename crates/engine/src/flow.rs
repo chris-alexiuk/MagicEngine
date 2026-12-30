@@ -1046,6 +1046,11 @@ pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid
             set_tapped(g, id, false, ev);
         }
     }
+    // Undiscovered Paradise: "During your next untap step, as you untap your permanents, return this land to its owner's hand."
+    let going: Vec<Oid> = g.board().filter(|o| o.controller == active && has_rule(g, o, k::returns_as_you_untap)).map(|o| o.id).collect();
+    for id in going {
+        move_object(g, id, k::hand, ev, d())?;
+    }
     for p in g.order.clone() {
         if p == active || player_rule(g, p, k::untap_during_others) == 0 {
             continue;

@@ -136,7 +136,7 @@ export function actionLabel(g: GameState, a: Action): string {
     case 'plot':
       return 'Plot';
     case 'suspend':
-      return 'Suspend';
+      return a.x ? `Suspend with ${a.x} time counter${a.x === 1 ? '' : 's'}` : 'Suspend';
     case 'concede':
       return 'Concede';
     case 'choose':

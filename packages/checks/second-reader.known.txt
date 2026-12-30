@@ -18,6 +18,7 @@ Akroan Horse [it blocks] triggered 1, should 0
 Akroan Horse [my spells in their turn] triggered 1, should 0
 Angel of Flight Alabaster [a round of turns] triggered 0, should 1
 Angelic Aberration [cast] none: tokens
+Angrath, Minotaur Pirate [ability 0] damage: says 1, was 10
 Anthroplasm [ability 0] none: +1/+1
 Appa, Aang's Companion [it attacks alone] triggered 0, should 1
 Arachnogenesis [cast] none: tokens

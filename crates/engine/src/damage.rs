@@ -197,7 +197,10 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
             for (i, x) in chars(g, r).keywords.iter().enumerate().filter(|(_, x)| x.tag == k::ability) {
                 for (j, y) in x[k::abilities].nodes().enumerate() {
                     if y.tag == k::static_ && y[k::effect].node().tag == k::prevent_damage && fits_damage(g, y[k::effect][k::damage].opt(), r, &about) {
-                        out.push(Replacement::new(f!("prevent:own:{}:{i}:{j}", r.id), says(g, r, y[k::text].a()), move |h: &Damage| less(from, h, 0, &[])));
+                        let n = y[k::effect][k::amount].num();
+                        out.push(Replacement::new(f!("prevent:own:{}:{i}:{j}", r.id), says(g, r, y[k::text].a()), move |h: &Damage| {
+                            less(from, h, n.map_or(0, |n| (h.amount - n).max(0)), &[])
+                        }));
                     }
                 }
             }
@@ -217,7 +220,10 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
             if e[k::atMost].num().is_some_and(|n| h.amount > n) || !fits_damage(g, e[k::damage].opt(), holder, &about) {
                 continue;
             }
+            // CR 702.64c: of two abilities that say the same, each applies.
             let key = ability_key(g, "prevent:", holder, x);
+            let same = out.iter().filter(|r| r.key == key || r.key.s().strip_prefix(key.s()).is_some_and(|m| m.starts_with('#'))).count();
+            let key = if same > 0 { f!("{key}#{same}") } else { key };
             let label = says(g, holder, x[k::text].a());
             if let Some(cap) = e[k::allBut].num() {
                 if h.amount > cap {

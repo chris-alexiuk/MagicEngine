@@ -131,6 +131,15 @@ export function manaMaker(words: string, b: Binder): { types?: string[]; subtype
 }
 
 function parseOne(t: string, b: Binder): ConditionNode | null {
+  // Seven of Nine: "if you control five or more differently named lands".
+  const named = /^you control (\w+) or more differently named (\w+)$/.exec(t);
+  const namedFilter = named ? parseFilter(named[2]!, b)?.filter : undefined;
+  const least = named ? parseAmount(named[1]!) : null;
+  if (named && namedFilter && typeof least === 'number') return { type: 'distinct_names', filter: { ...namedFilter, controller: 'you' }, min: least };
+  // The Biblioplex: "if you have exactly zero or seven cards in hand".
+  const oneOf = /^you have exactly (\w+) or (\w+) cards in hand$/.exec(t);
+  const sizes = oneOf ? [oneOf[1]!, oneOf[2]!].map((x) => (x === 'zero' ? 0 : parseAmount(x))) : [];
+  if (oneOf && sizes.every((n) => typeof n === 'number')) return { type: 'or', any: sizes.map((n) => ({ type: 'hand', op: 'eq', n: n as number })) };
   // Y'shtola Rhul: "if it's the first end step of the turn"; Paradox Haze-like.
   const firstStep = /^it's the first (end|upkeep) step of the turn$/.exec(t);
   if (firstStep) return { type: 'first_step', step: firstStep[1]! };
@@ -494,6 +503,8 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   // Addendum: "If you cast this spell during your main phase" (a copy wasn't cast, CR 707.10).
   if (/^you cast (?:~|this spell) during your main phase$/.test(t)) return { type: 'cast_in_main_phase' };
   // CR 702.33d: "if it was kicked" / "if this spell was kicked".
+  // Ertai's Trickery: "Counter target spell if it was kicked." — that spell, not this one.
+  if (t === 'it was kicked' && b.it?.ref === 'target') return { type: 'is', of: b.it, filter: { kicked: true } };
   if (/^(?:it|~|he|she) was kicked$/.test(t)) return { type: 'kicked' };
   // CR 702.33c: "if it was kicked with its {2}{U} kicker" — one of two kicker costs.
   const kickedWith = /^(?:it|~|he|she|this spell|this creature) was kicked with its ((?:\{[^}]+\})+) kicker$/.exec(t);
@@ -579,6 +590,10 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   // Mongrel Pack: "When this creature dies during combat" — in the combat phase (any player's).
   if (t === 'it died during combat') return { type: 'step', combat: true };
   if (/^it's your (?:precombat )?main phase$/.test(t)) return { type: 'step', main: true, yours: true };
+  if (t === "it isn't your main phase") return { type: 'not', cond: { type: 'step', main: true, yours: true } };
+  if (t === "it's a combat phase") return { type: 'step', combat: true };
+  // Spirit of Resistance.
+  if (t === 'you control a permanent of each color') return { type: 'amount', amount: { kind: 'colors_among', filter: { controller: 'you' } }, op: 'ge', n: 5 };
   // Tribute to the World Tree: "if its power is 3 or greater"; "if that creature's toughness is 2 or less"
   // Level Up: "if it has power 10 or greater" — the same.
   // Arachnus Web: "if enchanted creature's power is 4 or greater" — what this Aura is attached to.
@@ -1186,7 +1201,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   const attackingOne = /^an? (.+? you control) is attacking$/.exec(t);
   if (attackingOne) {
     const pf = parseFilter(attackingOne[1]!, b);
-    return pf && !pf.plural && !pf.filter.zone ? { type: 'count', filter: { ...pf.filter, combat: 'attacking' }, min: 1 } : null;
+    return pf && !pf.plural && !pf.filter.zone ? { type: 'count', who: 'you', filter: { ...pf.filter, combat: 'attacking' }, min: 1 } : null;
   }
   // Spirit of Resistance: "As long as you control a permanent of each color".
   if (t === 'you control a permanent of each color') return { type: 'amount', amount: { kind: 'colors_among', filter: { controller: 'you' } }, op: 'ge', n: 5 };

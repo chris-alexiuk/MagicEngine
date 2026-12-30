@@ -11,6 +11,8 @@ pub struct PlayerSetup {
     pub commanders: Vec<Atom>,
     /// CR 702.139a: the card from outside the game revealed as this player's companion.
     pub companion: Option<Atom>,
+    /// CR 400.11a: their sideboard. (None in a Commander game: CR 903.11.)
+    pub outside: Vec<Atom>,
     /// CR 123.2a.
     pub stickers: Vec<Atom>,
     pub passes: Option<Atom>,
@@ -36,7 +38,7 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
         bail!("Player ids must be unique.");
     }
     let mut cards = Cards::default();
-    for key in uniq(o.players.iter().flat_map(|p| p.deck.iter().chain(&p.companion).copied())) {
+    for key in uniq(o.players.iter().flat_map(|p| p.deck.iter().chain(&p.companion).chain(&p.outside).copied())) {
         let Some(def) = o.cards.get(key) else { bail!("Unknown card {key}.") };
         cards.add(key, def.clone());
     }
@@ -71,6 +73,10 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
                 bail!("{}", problem);
             }
             g.pm(p.id).companion = Some(key);
+        }
+        // CR 903.11.
+        if g.config.format != k::commander {
+            g.pm(p.id).outside = p.outside.clone();
         }
         for key in &p.commanders {
             let Some(id) = in_zone(g, k::library, p.id).find(|x| x.card == *key && !x.commander).map(|x| x.id) else {

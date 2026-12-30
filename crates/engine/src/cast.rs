@@ -484,7 +484,8 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         }
     }
     // CR 118.8.
-    if options.iter().any(|y| y[k::required].t()) && added.iter().filter(|a| a[k::required].t()).count() != 1 {
+    let must = options.iter().any(|y| y[k::required].t());
+    if must && added.iter().filter(|a| a[k::required].t()).count() != 1 {
         bail!("Choose which of {name}’s additional costs to pay.");
     }
     // CR 702.56a.
@@ -657,6 +658,11 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
             bail!("{} can only be cast during your main phase while the stack is empty.", if face_down.is_some() { "A face-down creature" } else { name.s() });
         }
         need_flash_target = true;
+    }
+    // CR 702.47a: "Splice onto Arcane—Sacrifice two Mountains."
+    for id in a.costs.splice.iter() {
+        let face = g.get(*id).and_then(|c| g.card(c.card)).map(|c| &c.faces[0]);
+        added.extend(face.and_then(|f| splice_cost(f)).map(|cost| option!(k::splice, additional, cost.clone(), required: true)));
     }
     Ok(CastWay {
         player,
@@ -1348,6 +1354,11 @@ pub fn cast_restriction_problem(g: &Game, player: Pid, face: &FaceDef, spell: &G
     }
     None
 }
+/// A splice cost that isn't mana.
+fn splice_cost(face: &FaceDef) -> Option<&Node> {
+    let abilities = face.keywords.iter().filter(|x| x.tag == k::splice).flat_map(|x| x[k::abilities].nodes());
+    abilities.map(|a| a[k::effect].node()).find(|e| e.tag == k::splice_cost).map(|e| e[k::cost].node())
+}
 /// CR 702.47a.
 fn splice_cards(g: &Game, player: Pid, spell: &GameObject, face: &FaceDef, ids: &[Oid]) -> R<Vec<Splice>> {
     if uniq(ids.iter()).len() != ids.len() {
@@ -1357,7 +1368,7 @@ fn splice_cards(g: &Game, player: Pid, spell: &GameObject, face: &FaceDef, ids: 
     for id in ids {
         let Some(card) = g.get(*id).filter(|c| c.zone == k::hand && c.owner == player && c.id != spell.id) else { bail!("Splice cards come from your hand.") };
         let f = &g.card(card.card).unwrap().faces[0];
-        let Some((x, cost)) = f.keywords.iter().filter(|x| x.tag == k::splice).find_map(|x| Some((x, keyword_mana(x)?))) else {
+        let Some((x, cost)) = f.keywords.iter().filter(|x| x.tag == k::splice).find_map(|x| Some((x, keyword_mana(x).or_else(|| splice_cost(f).map(|_| a!("")))?))) else {
             bail!("{} has no splice cost the engine can pay.", f.name)
         };
         let arcane = x[k::text].word().is_none_or(|t| t.s().eq_ignore_ascii_case("arcane"));

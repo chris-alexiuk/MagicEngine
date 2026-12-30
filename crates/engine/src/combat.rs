@@ -170,6 +170,10 @@ fn at_controller(g: &Game, target: AttackTarget, player: Pid, walkers: bool) -> 
 }
 /// What an attack tax guards: its controller, with their planeswalkers or without; or only such planeswalkers.
 fn guarded(g: &Game, target: AttackTarget, src: &GameObject, e: &Node) -> bool {
+    // War Tax: whoever is attacked.
+    if e[k::who].is(k::any) {
+        return true;
+    }
     // Call for Aid: "You can't attack that player": the one chosen, not the one whose rule it is.
     let player = if e[k::who].is(k::chosen) { src.chosen.as_ref().and_then(|c| c.player).unwrap_or(NOBODY) } else { src.controller };
     let Some(f) = e[k::planeswalkers].opt() else { return at_controller(g, target, player, e[k::planeswalkers].t()) };
@@ -923,7 +927,8 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
         if amount <= 0 {
             continue;
         }
-        if let Some(a) = c.attackers.get(o.id).filter(|a| a.blocked) {
+        // (Outmaneuver leaves no choice.)
+        if let Some(a) = c.attackers.get(o.id).filter(|a| a.blocked && !has_rule(g, o, k::assigns_as_unblocked)) {
             let blockers = blockers_of(g, a);
             let trample = has_keyword(g, o, k::trample);
             let target = target_recipient(g, a.target);
@@ -1058,7 +1063,7 @@ fn plan_damage(g: &Game, dealers: &[Oid], chosen: &Map<Oid, Vec<DamageAssignment
             let target = target_recipient(g, a.target);
             match blockers.len() {
                 // CR 510.1b.
-                _ if !a.blocked => target,
+                _ if !a.blocked || has_rule(g, o, k::assigns_as_unblocked) => target,
                 // CR 510.1c.
                 1 => Some(DamageRecipient::Permanent { object: blockers[0].id }),
                 // CR 702.19d.

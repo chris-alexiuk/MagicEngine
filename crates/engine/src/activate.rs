@@ -191,7 +191,9 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
     if ability[k::oncePerTurn].t() && used >= copies {
         bail!("That ability can be activated only once each turn.");
     }
-    if ability[k::oncePerGame].t() && o.activated_once.get(key) == Some(&true) {
+    // Wonder Man: "Each power-up ability of permanents you control can be activated an additional time."
+    let again = if ability[k::powerUp].t() { player_rule(g, o.controller, k::power_up_again) } else { 0 };
+    if ability[k::oncePerGame].t() && o.activated_once.get(key).copied().or0() > again {
         bail!("That ability can be activated only once.");
     }
     if cost[k::tap].t() {
@@ -395,7 +397,8 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
         g.om(id).activations.set_numbered(*key, TurnCount { turn, n });
     }
     if ability[k::oncePerGame].t() {
-        g.om(id).activated_once.set(*key, true);
+        let n = g.o(id).activated_once.get(*key).copied().or0();
+        g.om(id).activated_once.set(*key, n + 1);
     }
     if mentions(&ability[k::effects], k::activated_times) {
         g.turn_log.ability_activations.add(f!("{}:{}:{}", id, source.zcc, ability[k::text].a()), 1);
@@ -488,6 +491,10 @@ pub fn exile_action_mana(g: &Game, player: Pid, cost: Atom, kind: Atom) -> ManaC
         cost.generic = (cost.generic - a[k::effect][k::amount].n()).max(0);
     }
     cost
+}
+/// The cost with X so much (CR 107.3a).
+pub fn mana_at_x(cost: ManaCost, x: i32) -> ManaCost {
+    ManaCost { generic: cost.generic + cost.x * x, x: 0, ..cost }
 }
 /// CR 702.143a, 702.170a, 702.62a.
 pub fn exile_action_timing(g: &Game, player: Pid, face: &FaceDef, kind: Atom) -> bool {

@@ -222,10 +222,45 @@ export const spellRule: GrammarRule = {
     // "X target creatures" with X the announced X only (CR 601.2b), not an X the text works out.
     if (hasCountX(program) && /\bX is\b(?! \w+ or (?:more|less|greater)\b)|\bthat many target/.test(line)) return null;
     if (unfindable(program)) return null;
-    const node: SpellAbility = { kind: 'spell', text: original, ...program };
+    const node: SpellAbility = { kind: 'spell', text: original, ...targetsIfPaid(program) };
     return node;
   },
 };
+
+/** The places of the targets something speaks of. */
+const targetsOf = (x: unknown, found = new Set<number>()): Set<number> => {
+  if (Array.isArray(x)) x.forEach((y) => targetsOf(y, found));
+  else if (x && typeof x === 'object') {
+    const r = x as { ref?: string; index?: number };
+    if (r.ref === 'target') found.add(r.index ?? 0);
+    Object.values(x).forEach((y) => targetsOf(y, found));
+  }
+  return found;
+};
+/** The same, with the targets at other places. */
+const placed = <T>(x: T, at: ReadonlyMap<number, number>): T => {
+  if (Array.isArray(x)) return x.map((y) => placed(y, at)) as T;
+  if (!x || typeof x !== 'object') return x;
+  const o = Object.fromEntries(Object.entries(x).map(([k, y]) => [k, placed(y, at)])) as { ref?: string; index?: number };
+  return (o.ref === 'target' ? { ...o, index: at.get(o.index ?? 0) } : o) as T;
+};
+/**
+ * CR 601.2c: what is a target only if a cost was paid is chosen only then: Hulk's Thunderclap "If this spell's additional cost was
+ * paid, destroy target noncreature artifact", Brave the Wilds "If this spell was bargained, target land you control becomes …".
+ */
+function targetsIfPaid(p: Program): Program {
+  const n = p.effects.findIndex((e) => e.type === 'if' && ['kicked', 'paid'].includes((e.cond as ConditionNode).type) && !e.else);
+  if (p.variant || p.modes || !p.targets || n < 0) return p;
+  const paid = p.effects[n]! as EffectNode & { cond: ConditionNode; effects: EffectNode[] };
+  const rest = p.effects.filter((_, i) => i !== n);
+  const others = targetsOf([rest, paid.cond, p.targets]);
+  const only = new Set([...targetsOf(paid.effects)].filter((i) => !others.has(i)));
+  if (![...only].some((i) => p.targets![i] && !p.targets![i]!.upTo)) return p;
+  const kept = p.targets.map((_, i) => i).filter((i) => !only.has(i));
+  const base = placed({ targets: kept.map((i) => p.targets![i]!), effects: rest }, new Map(kept.map((i, at) => [i, at])));
+  const variant = { condition: paid.cond, targets: p.targets, effects: p.effects.flatMap((e, i) => (i === n ? paid.effects : [e])) };
+  return { ...p, ...base, ...(base.targets.length ? {} : { targets: undefined }), variant } as Program;
+}
 
 /** … with targets of its own: "Exile target creature with mana value 3 or less. If this spell was cast using teamwork, instead exile target creature …". */
 function insteadOf(line: string, env: GrammarEnv, original: string): SpellAbility | null {
@@ -5406,7 +5441,7 @@ export const castOptionRule: GrammarRule = {
     if (mayBend) return { kind: 'static', text: original, effect: { type: 'cast_option', id: 'additional', kind: 'additional', cost: { mana: `{${mayBend[1]}}`, waterbend: Number(mayBend[1]) } } as CastOptionNode };
     // CR 702.166a (bargain): "As an additional cost to cast this spell, you may sacrifice an artifact, enchantment, or token."
     // Dispelling Exhale: "you may behold a Dragon"; Silumgar's Scorn: "you may reveal a Dragon card from your hand".
-    const mayAdditional = /^As an additional cost to cast ~, you may (sacrifice .+|discard .+|tap .+|collect evidence \d+|blight \d+|behold an? [A-Z]\w+|reveal an? [A-Z]\w+ card from your hand)$/.exec(t);
+    const mayAdditional = /^As an additional cost to cast ~, you may (sacrifice .+|discard .+|tap .+|collect evidence \d+|blight \d+|behold an? [A-Z]\w+(?: creature)?|reveal an? [A-Z]\w+ card from your hand)$/.exec(t);
     if (mayAdditional) {
       const choice = choiceCost(mayAdditional[1]!.replace(/^\w/, (x) => x.toUpperCase()), b);
       if (!choice) return null;

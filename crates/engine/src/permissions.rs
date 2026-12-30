@@ -75,9 +75,16 @@ pub fn pay_pass(g: &Game, player: Pid, o: &GameObject) -> Option<(Atom, Node)> {
     let l = passes(g, player, o, false);
     // (From a library or a graveyard, only if it may be cast from there otherwise too: this permission is how it is cast there.)
     let as_well = || (o.zone == k::library && by_top_rule(g, player, o, false)) || effect_permission(g, player, o, false);
-    l.filter(|(_, e)| !e.has(k::zones) || o.zone == k::hand || ((e[k::free].t() || e[k::life].t()) && as_well()))
-        .min_by_key(|(_, e)| (!e[k::free].t(), e[k::life].t()))
-        .map(|(key, e)| (key, e.clone()))
+    l.filter(|(_, e)| !e.has(k::zones) || o.zone == k::hand || ((e[k::free].t() || e[k::life].t()) && as_well())).min_by_key(|(_, e)| (!e[k::free].t(), e[k::life].t())).map(
+        |(key, e)| {
+            // Kentaro, the Smiling Cat: "you may pay {X} …, where X is that spell's mana value".
+            if !e[k::cost][k::mana].is(k::generic) {
+                return (key, e.clone());
+            }
+            let cost = e[k::cost].node().with(k::mana, f!("{{{}}}", mana_value_of(g, o)));
+            (key, e.with(k::cost, cost))
+        },
+    )
 }
 /// "If that spell would be put into a graveyard, exile it instead": of any such spell, or only of a kind.
 pub fn exiles_it(g: &Game, player: Pid, o: &GameObject, v: &Val) -> bool {
