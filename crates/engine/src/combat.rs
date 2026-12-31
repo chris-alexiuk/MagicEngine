@@ -192,7 +192,10 @@ pub fn must_attack(g: &Game, o: &GameObject) -> bool {
 /// CR 702.141a, 508.1d: that player, not a planeswalker of theirs. (One it can't attack without paying needn't be.)
 fn could_attack(g: &Game, o: &GameObject, player: Pid) -> bool {
     let at = AttackTarget::Player { player };
-    attack_targets(g).contains(&at) && other_restriction(g, o, at).is_none() && attack_tax(g, &[AttackDecl { attacker: o.id, target: at }]).is_empty()
+    attack_targets(g).contains(&at)
+        && other_restriction(g, o, at).is_none()
+        && attack_tax(g, &[AttackDecl { attacker: o.id, target: at }]).is_empty()
+        && dues(g, &[o.id], false).is_empty()
 }
 /// Why it can't attack that.
 pub fn attack_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<String> {
@@ -333,6 +336,61 @@ fn tax_subject(g: &Game, e: &Node, src: &GameObject) -> Option<Oid> {
 fn taxes<'a>(g: &'a Game) -> impl Iterator<Item = (&'a GameObject, &'a Node)> {
     statics_of(g, k::attack_tax).iter().map(|(s, a)| (*s, a[k::effect].node())).filter(|(s, e)| static_condition_holds(g, e, s))
 }
+/// What else those creatures' controller pays as they attack, or block (CR 508.1h, 509.1d): "unless you sacrifice a land", once for each.
+fn dues(g: &Game, those: &[Oid], blocking: bool) -> Vec<Node> {
+    let mut out = Vec::new();
+    for (src, e) in taxes(g).filter(|(_, e)| e[k::other].opt().is_some()) {
+        if if blocking { !e[k::blocks].t() && !e[k::alsoBlocks].t() } else { e[k::banned].t() || e[k::blocks].t() } {
+            continue;
+        }
+        let subject = if e[k::subject].t() { tax_subject(g, e, src) } else { None };
+        let fits = |o: &GameObject| e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(src.controller, Some(src)), None));
+        for id in uniq(those.iter().copied()) {
+            if subject.is_none_or(|s| s == id) && (!e[k::subject].t() || subject.is_some()) && g.get(id).is_some_and(fits) {
+                out.push(e[k::other].node().clone());
+            }
+        }
+    }
+    out
+}
+fn due_candidates(g: &Game, player: Pid, due: &Node, those: &[Oid]) -> Vec<Oid> {
+    let tapping = due.tag == k::tap_creatures;
+    let fits =
+        |o: &&GameObject| o.controller == player && !(tapping && (o.tapped || those.contains(&o.id))) && matches_filter(g, o, due[k::filter].node(), &Fx::new(player, None), None);
+    g.board().filter(fits).map(|o| o.id).collect()
+}
+/// Is there enough to pay all of that with?
+fn dues_payable(g: &Game, player: Pid, dues: &[Node], those: &[Oid]) -> bool {
+    let mut used: Vec<Oid> = Vec::new();
+    dues.iter().all(|due| {
+        let n = due[k::amount].n_or(1) as usize;
+        let some: Vec<Oid> = due_candidates(g, player, due, those).into_iter().filter(|id| !used.contains(id)).take(n).collect();
+        used.extend(&some);
+        some.len() == n
+    })
+}
+/// They are paid as the creatures are declared: chosen before anybody can do anything else.
+fn pay_dues(g: &mut Game, player: Pid, dues: Vec<Node>, those: &[Oid]) {
+    let effects: Vec<Node> = dues
+        .into_iter()
+        .flat_map(|due| {
+            let (n, f) = (due[k::amount].n_or(1), due[k::filter].node().with(k::controller, k::you));
+            if due.tag == k::sacrifice {
+                return vec![node! { type_: k::sacrifice_choice, who: node! { ref_: k::you }, filter: f, amount: n }];
+            }
+            let f = if due.tag == k::tap_creatures { f.with(k::tapped, false).with(k::notObject, those.to_vec()) } else { f };
+            let then = if due.tag == k::tap_creatures {
+                node! { type_: k::tap, what: node! { ref_: k::created } }
+            } else {
+                node! { type_: k::move_, what: node! { ref_: k::created }, to: k::hand }
+            };
+            vec![node! { type_: k::choose_among, from: node! { ref_: k::all, filter: f }, amount: n }, then]
+        })
+        .collect();
+    if !effects.is_empty() {
+        g.owed_riders.push(StackEntry { kind: k::owed_draws, controller: player, program: Some(CompiledProgram { effects, ..d() }), ..d() });
+    }
+}
 /// CR 509.1a: how many creatures it can block besides one. (Kemba's Legion: "for each Equipment attached to this creature".)
 pub fn extra_blocks(g: &Game, o: &GameObject) -> i32 {
     chars(g, o).combat.iter().map(|r| if r[k::extraBlocks].is_num() { r[k::extraBlocks].n() } else { amount_of(&Cx::of(g, o), &r[k::extraBlocks]) }).sum()
@@ -421,20 +479,25 @@ fn free_attacks(g: &Game, o: &GameObject, attacks: &[AttackDecl]) -> Vec<AttackT
     };
     let mut out = attack_targets(g);
     out.retain(|t| open(t) && attack_restriction(g, o, *t).is_none() && attack_tax(g, &[AttackDecl { attacker: o.id, target: *t }]).is_empty());
+    if !out.is_empty() && !dues(g, &[o.id], false).is_empty() {
+        out.clear();
+    }
     out
 }
 /// Okk: "can't attack unless a creature with greater power also attacks" (or blocks), and none of these is one.
 fn lonely(g: &Game, o: &GameObject, how: Atom, others: impl Iterator<Item = Oid> + Clone) -> bool {
     let fx = Fx::new(o.controller, Some(o));
-    let such = |f: &Node| others.clone().filter(|id| *id != o.id).filter_map(|id| g.get(id)).any(|x| matches_filter(g, x, f, &fx, None));
-    chars(g, o).combat.iter().filter_map(|r| r[how].opt()).any(|f| !such(f))
+    let such = |f: &Node| others.clone().filter(|id| *id != o.id).filter_map(|id| g.get(id)).filter(|x| matches_filter(g, x, f, &fx, None)).count() as i32;
+    chars(g, o).combat.iter().filter_map(|r| Some((r[how].opt()?, r[k::onlyWithMin].n_or(1)))).any(|(f, n)| such(f) < n)
 }
 /// CR 508.1d: one that has to attack and doesn't.
 fn unmet_attacker<'a>(g: &'a Game, attacks: &[AttackDecl]) -> Option<&'a GameObject> {
     let full = attacks.len() >= combat_limits(g).attack;
     g.board().find(|o| {
         // War's Toll: one of theirs attacks, so all of them do.
-        let made = |o: &GameObject| must_attack(g, o) || (!attacks.is_empty() && player_rule(g, o.controller, k::attack_together) > 0);
+        // Viashino Bey: all of them with it. Ekundu Cyclops: it with any of them.
+        let along = |o: &GameObject| has_rule(g, o, k::attacks_with_any) || attacks.iter().any(|a| has_rule(g, g.o(a.attacker), k::all_attack_with));
+        let made = |o: &GameObject| must_attack(g, o) || (!attacks.is_empty() && (player_rule(g, o.controller, k::attack_together) > 0 || along(o)));
         if attacks.iter().any(|a| a.attacker == o.id) || !can_attack(g, o) || !made(o) || free_attacks(g, o, attacks).is_empty() {
             return false;
         }
@@ -459,6 +522,24 @@ pub fn fewest_attackers(g: &Game) -> Vec<AttackDecl> {
     if attacks.len() == 1 && has_rule(g, g.o(attacks[0].attacker), k::cant_attack_alone) {
         let with = g.board().filter(|o| o.id != attacks[0].attacker).find_map(|o| Some(AttackDecl { attacker: o.id, target: *free_attacks(g, o, &attacks).first()? }));
         attacks.extend(with);
+    }
+    attacks
+}
+/// The nearest to those attacks that the creatures themselves allow (CR 508.1c–d): without what won't go on its own or can't be
+/// paid for, with what has to go along.
+pub fn attack_together(g: &Game, mut attacks: Vec<AttackDecl>) -> Vec<AttackDecl> {
+    for _ in 0..2 * g.zones.battlefield.len() {
+        let those: Vec<Oid> = attacks.iter().map(|a| a.attacker).collect();
+        let owing = |a: &AttackDecl| !dues(g, &[a.attacker], false).is_empty();
+        let out = attacks.iter().position(|a| lonely(g, g.o(a.attacker), k::attackOnlyWith, those.iter().copied()));
+        let out = out.or_else(|| attacks.iter().position(owing).filter(|_| !dues_payable(g, g.active, &dues(g, &those, false), &those)));
+        if let Some(i) = out {
+            attacks.remove(i);
+        } else if let Some(o) = unmet_attacker(g, &attacks) {
+            attacks.push(AttackDecl { attacker: o.id, target: free_attacks(g, o, &attacks)[0] });
+        } else {
+            break;
+        }
     }
     attacks
 }
@@ -572,7 +653,8 @@ pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events)
             g.om(a.attacker).attacked_in = Some(AttackedIn { player, combat });
         }
         // CR 508.1k.
-        combat_mut(g).attackers.set(a.attacker, AttackerState { zcc, target: a.target, blocked: false, ..d() });
+        let forced = must_attack(g, g.o(a.attacker));
+        combat_mut(g).attackers.set(a.attacker, AttackerState { zcc, target: a.target, blocked: false, forced, ..d() });
     }
     // CR 702.22e.
     for (i, band) in a.bands.iter().enumerate().filter(|(_, b)| b.len() > 1) {
@@ -581,6 +663,12 @@ pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events)
         }
     }
     // CR 508.1h, 508.1i.
+    let those: Vec<Oid> = attacks.iter().map(|a| a.attacker).collect();
+    let due = dues(g, &those, false);
+    if !dues_payable(g, g.active, &due, &those) {
+        bail!("You can’t pay what attacking with those creatures costs.");
+    }
+    pay_dues(g, g.active, due, &those);
     let tax = attack_tax(g, attacks);
     if !tax.is_empty() && pay_during_resolution(g, g.active, Atom::new(&tax), ev, 0).is_err() {
         bail!("Attacking with those creatures costs {tax}, which can’t be paid.");
@@ -843,9 +931,13 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     if !tax.is_empty() && (another || plan_auto_tap(g, player, &ManaCost::parse(Atom::new(&tax)), 0, &[], Purpose::Other, false).is_none()) {
         return Some(format!("Blocking with those creatures costs {tax}, which can’t be paid."));
     }
+    let those: Vec<Oid> = used.iter().map(|u| u.0).collect();
+    if !dues_payable(g, player, &dues(g, &those, true), &those) {
+        return Some("You can’t pay what blocking with those creatures costs.".to_string());
+    }
     // CR 509.1c, 509.1d.
     let attackers: Vec<&GameObject> = attacking_creatures(g).into_iter().filter(|o| attacked_by(g, o) == Some(player)).collect();
-    let potential: Vec<&GameObject> = g.board().filter(|o| can_block_at_all(g, o, player) && block_tax(g, &[o.id]).is_empty()).collect();
+    let potential: Vec<&GameObject> = g.board().filter(|o| can_block_at_all(g, o, player) && block_tax(g, &[o.id]).is_empty() && dues(g, &[o.id], true).is_empty()).collect();
     let able = |b: &GameObject, a: &GameObject| evasion_problem(g, b, a).is_none();
     let requires = |a: &GameObject, kind: Atom| {
         let must = |r: &Node| r[k::mustBeBlocked].is(kind) || (kind == k::one && r[k::mustBeBlocked].is(k::exactly_one));
@@ -950,6 +1042,9 @@ pub fn declare_blockers(g: &mut Game, player: Pid, blocks: &[BlockDecl], ev: &mu
     if !tax.is_empty() && pay_during_resolution(g, player, Atom::new(&tax), ev, 0).is_err() {
         bail!("Blocking with those creatures costs {tax}, which can’t be paid.");
     }
+    let those: Vec<Oid> = blocks.iter().map(|x| x.blocker).collect();
+    let due = dues(g, &those, true);
+    pay_dues(g, player, due, &those);
     // CR 702.22h: what blocks one of a band blocks the others in it.
     let mut all = blocks.to_vec();
     for x in blocks {

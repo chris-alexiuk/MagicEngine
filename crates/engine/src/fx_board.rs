@@ -47,8 +47,9 @@ pub fn deal_damage(a: &mut Act, e: &Node) -> R<Done> {
         }
     };
     let Some(source) = source else { return Ok(Done::Yes) };
-    // CR 400.7j.
-    if from.is_some_and(|r| r.tag != k::granter) && source.zone != k::battlefield && !a.cx().resolution.is_some_and(|r| r.moves.iter().any(|m| m.id == source.id)) {
+    // CR 400.7j. (Sorcerer Class: "that spell deals damage": the spell just cast, which is on the stack or was, CR 608.2h.)
+    let a_spell = from.is_some_and(|r| r.tag == k::trigger_object) && a.trigger.as_ref().is_some_and(|t| t.mana_spent.is_some());
+    if from.is_some_and(|r| r.tag != k::granter) && source.zone != k::battlefield && !a_spell && !a.cx().resolution.is_some_and(|r| r.moves.iter().any(|m| m.id == source.id)) {
         return Ok(Done::Yes);
     }
     // CR 107.1b.
@@ -73,7 +74,12 @@ pub fn deal_damage(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Yes);
     }
     let per_player = mentions(&e[k::amount], k::each_player);
-    let among = if e[k::evenly].t() { a.cx().resolution.and_then(|r| r.entry.targets.get(index as usize)).map_or(0, Vec::len).max(1) as i32 } else { 1 };
+    let among = match e[k::evenly].t() {
+        // CR 120.4a: Dwarven Catapult: "divided evenly, rounded down, among all creatures target opponent controls".
+        true if e[k::to].node().tag == k::all => ref_recipients(&a.cx(), e[k::to].node()).len().max(1) as i32,
+        true => a.cx().resolution.and_then(|r| r.entry.targets.get(index as usize)).map_or(0, Vec::len).max(1) as i32,
+        false => 1,
+    };
     // CR 120.4a.
     let sure = e[k::unpreventable].t();
     for to in ref_recipients(&a.cx(), e[k::to].node()) {
@@ -191,10 +197,18 @@ pub fn destroy(a: &mut Act, e: &Node) -> R<Done> {
     destroy_together(a.g, &what, a.ev, e[k::noRegen].t(), &[])?;
     Ok(Done::Yes)
 }
+/// The Master, Multiplied: "Triggered abilities you control can't cause you to sacrifice or exile creature tokens you control."
+pub fn tokens_stay(a: &Act, id: Oid) -> bool {
+    let you = a.controller;
+    let by_trigger = a.cx().resolution.is_some_and(|r| r.entry.kind == k::ability && r.entry.trigger.is_some());
+    let its = |o: &GameObject| o.token && o.zone == k::battlefield && o.controller == you && is_creature(a.g, o);
+    by_trigger && player_rule(a.g, you, k::tokens_stay) > 0 && a.g.get(id).is_some_and(its)
+}
 /// CR 701.21a.
 pub fn sacrifice(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
-    let those: Vec<(Oid, Pid)> = a.objects(&e[k::what]).into_iter().map(|id| (id, if e[k::byController].t() { a.g.o(id).controller } else { you })).collect();
+    let those: Vec<(Oid, Pid)> =
+        a.objects(&e[k::what]).into_iter().filter(|id| !tokens_stay(a, *id)).map(|id| (id, if e[k::byController].t() { a.g.o(id).controller } else { you })).collect();
     // CR 608.2h: "the sacrificed creature" (Descendants' Fury). (Its own source is "~", never that.)
     let goes = |x: &&(Oid, Pid)| {
         Some(x.0) != a.source
@@ -1197,6 +1211,7 @@ pub fn unattach(a: &mut Act, e: &Node) -> R<Done> {
 
 pub fn transform(a: &mut Act, e: &Node) -> R<Done> {
     let mut turned = false;
+    let mut asks: Vec<Node> = Vec::new();
     for id in a.here(&e[k::what]) {
         let o = a.g.o(id);
         // CR 701.27f, 701.28e: its own ability turns it over only if nothing has since that ability was made.
@@ -1227,13 +1242,21 @@ pub fn transform(a: &mut Act, e: &Node) -> R<Done> {
         a.g.om(id).turned = Some(now);
         a.ev.push(EvTransformed { object: id, face: next });
         turned = true;
+        // Shinryu: "As this creature transforms, choose an opponent": what asks something is this resolution's own to ask.
+        if Some(id) == a.source && then.iter().any(|x| x.tag == k::choose_opponent) {
+            asks.extend(then);
+            continue;
+        }
         for x in then {
             run_effect(a.g, &x, &mut Doing::new(controller, Some(id)), a.ev)?;
         }
     }
     // "Convert it. If you do, …"
     if turned && e.has(k::then) {
-        return Ok(Done::Expand(e[k::then].to_nodes()));
+        asks.extend(e[k::then].to_nodes());
+    }
+    if !asks.is_empty() {
+        return Ok(Done::Expand(asks));
     }
     Ok(Done::Yes)
 }
@@ -1298,6 +1321,12 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
     if let Some(x) = except.as_ref().filter(|x| x[k::halfStats].t() && e.has(k::copyOf)) {
         let half = |stat: Atom| a.amount(&node! { kind: k::stat, stat: stat, of: e[k::copyOf].clone(), half: k::up }.v()).max(0);
         except = Some(x.without(&[k::halfStats]).with(k::power, half(k::power)).with(k::toughness, half(k::toughness)));
+    }
+    // Benthic Anomaly: "except its power is equal to the total power of those creatures".
+    for stat in [k::power, k::toughness] {
+        if let Some(n) = except.as_ref().filter(|x| e.has(k::copyOf) && x[stat].opt().is_some()).map(|x| a.amount(&x[stat]).max(0)) {
+            except = except.map(|x| x.with(stat, n));
+        }
     }
     // CR 707.2.
     let mut copies: Vec<Option<(CardFace, Pid)>> = vec![None];
@@ -1512,6 +1541,15 @@ pub fn move_counters(a: &mut Act, e: &Node) -> R<Done> {
                 Some(_) => bail!("Choose a kind of counter it has."),
             }
         }
+    }
+    // Goldberry: "a counter of each kind not on Goldberry".
+    if counter == k::missing {
+        let Some(to) = to.first().copied() else { return Ok(Done::Yes) };
+        for counter in kinds_on(a, from).into_iter().filter(|c| a.g.o(to).counters.n(*c) == 0).collect::<Vec<_>>() {
+            take(a, from, counter, 1);
+            a.add_counters(to, counter, 1);
+        }
+        return Ok(Done::Yes);
     }
     if counter == k::all {
         let Some(to) = to.first().copied() else { return Ok(Done::Yes) };
@@ -2313,7 +2351,7 @@ pub fn sacrifice_choice(a: &mut Act, e: &Node) -> R<Done> {
             return vec![];
         }
         let fx = Fx { controller: p, ..a.cx().fx() };
-        let all = a.g.board().filter(|o| o.controller == p && matches_filter(a.g, o, &filter, &fx, None) && !has_rule(a.g, o, k::cant_be_sacrificed));
+        let all = a.g.board().filter(|o| o.controller == p && matches_filter(a.g, o, &filter, &fx, None) && !has_rule(a.g, o, k::cant_be_sacrificed) && !tokens_stay(a, o.id));
         if !e.has(k::greatest) {
             return all.map(|o| o.id).collect();
         }

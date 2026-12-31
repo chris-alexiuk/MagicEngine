@@ -125,6 +125,8 @@ fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
         (t[k::what].is(x.what) || t[k::what].lists(x.what))
             && !c.not_by(&t[k::who], x.player)
             && !(t[k::who].is(k::enchanted) && c.source.attached_to_player != Some(x.player))
+            // Shinryu: "when the chosen player loses the game".
+            && !(t[k::who].is(k::chosen) && c.source.chosen.as_ref().and_then(|x| x.player) != Some(x.player))
             && !(t[k::by].t() && x.by.is_none_or(|p| c.not_by(&t[k::by], p) || (t[k::by].is(k::themself) && p != x.player)))
             && !(t[k::targetedBy].is(k::spell) && x.other.is_none())
             && !(t[k::targetedBy].is(k::ability) && x.entry.is_none())
@@ -312,6 +314,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             if c.not_by(&t[k::by], x.controller)
                 || (t[k::targetedBy].is(k::spell) && x.spell.is_none())
                 || (t[k::targetedBy].is(k::ability) && x.entry.is_none())
+                || (t[k::targetedBy].is(k::activated_ability) && !g.stack.iter().any(|s| s.id.is_some() && s.id == x.entry && s.trigger.is_none()))
                 || (t[k::firstEachTurn].t() && !x.first)
                 || (t[k::by].opt().is_some()
                     && !g.stack.iter().any(|s| s.id == x.entry && x.entry.is_some() && s.source.and_then(|r| as_it_last_was(g, r)).is_some_and(|o| c.card_fits(o, &t[k::by]))))
@@ -799,6 +802,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 || (t[k::loyalty].t() && !x.loyalty)
                 || (t[k::keyword].some() && !t[k::keyword].word().into_iter().chain(t[k::keyword].atoms()).any(|w| ability_of_keyword(x.text, w)))
                 || (t[k::withoutTap].t() && x.taps)
+                // CR 107.3: "if that ability's activation cost contains {X}".
+                || (t[k::xCost].t() && !x.has_x)
                 || (t[k::from].t() && t[k::from].word() != x.from)
                 || t[k::targets].opt().is_some_and(|f| !g.stack.iter().any(|s| s.id == Some(x.entry) && fits_targets(g, f, &s.targets, you, c.source)))
                 // CR 702.29c.

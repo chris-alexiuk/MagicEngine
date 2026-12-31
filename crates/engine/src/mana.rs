@@ -236,7 +236,7 @@ pub fn shortfall(pool: &Pool, cost: &ManaCost, x: i32) -> Option<(Vec<Atom>, i32
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Paying(u8);
 impl Paying {
-    const WORDS: [Atom; 6] = [k::x, k::kicked, k::equip, k::power_up, k::face_down, k::disturb];
+    const WORDS: [Atom; 7] = [k::x, k::kicked, k::equip, k::power_up, k::face_down, k::disturb, k::class_level];
     pub fn of(marks: &[(Atom, bool)]) -> Paying {
         Paying(marks.iter().filter(|m| m.1).map(|m| 1 << Self::WORDS.iter().position(|w| *w == m.0).unwrap()).sum())
     }

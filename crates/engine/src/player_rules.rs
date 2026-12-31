@@ -32,7 +32,7 @@ fn fits(g: &Game, e: &Node, card: &GameObject, player: Pid, source: &GameObject)
 }
 /// The effects on this player that last this turn.
 fn effects_on(g: &Game, player: Pid, rule: Atom) -> impl Iterator<Item = &PlayerEffect> {
-    let there = |e: &PlayerEffect| e.while_there.is_none_or(|r| g.at(r).is_some_and(|o| o.zone == k::battlefield));
+    let there = |e: &PlayerEffect| e.while_there.is_none_or(|r| g.at(r).is_some_and(|o| o.zone == k::battlefield && e.while_yours.is_none_or(|p| o.controller == p)));
     g.player_effects.iter().filter(move |e| e.player == player && e.rule == rule && e.last_turn >= g.turn && there(e))
 }
 /// CR 702.8a: may this card be cast any time an instant can?

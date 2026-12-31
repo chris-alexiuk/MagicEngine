@@ -602,7 +602,8 @@ impl<'a> Lister<'a> {
             while most < X_LISTING_CAP && payable(most + 1) {
                 most += 1;
             }
-            done(least, Some(least), Some(most)).into_iter().collect()
+            // ("Target creature card with mana value X": with the first X there is one for.)
+            (least..=most).find_map(|x| done(x, Some(x), Some(most))).into_iter().collect()
         } else {
             let all = cost[k::other].nodes().find(|c| c.tag == k::remove_counters_self && c[k::xAnnounced].t()).map(|c| o.counters.n(c[k::counter].a()));
             done(all.or0(), all, None).into_iter().collect()
@@ -811,7 +812,8 @@ pub fn why_not_activated(g: &Game, player: Pid, object: Oid, ability: usize) -> 
     let tried = || -> R<Option<String>> {
         let way = activation_way(g, player, object, ability, &bare)?;
         activation_cost(g, player, &way, &[], &bare)?;
-        if l.complete_activation(o, ab, ability, x).is_some() {
+        let xs = if ManaCost::parse(ab[k::cost][k::mana].a()).x > 0 { x..=X_LISTING_CAP } else { x..=x };
+        if xs.into_iter().any(|x| l.complete_activation(o, ab, ability, x).is_some()) {
             return Ok(None);
         }
         let chosen = activation_targets(g, player, &way, &bare)?;

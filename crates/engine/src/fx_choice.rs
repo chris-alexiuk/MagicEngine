@@ -233,9 +233,11 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
     });
     let turn = a.g.turn;
     a.g.player_effects.retain(|x| x.last_turn >= turn);
-    let while_there = if e[k::until].is(k::source_present) { a.source.map(|id| ObjectRef::new(id, a.source_zcc.or0())) } else { None };
+    let yours = e[k::until].is(k::source_controlled);
+    let while_there = if yours || e[k::until].is(k::source_present) { a.source.map(|id| ObjectRef::new(id, a.source_zcc.or0())) } else { None };
+    let while_yours = yours.then_some(a.controller);
     // CR 611.2b: it's over before it begins.
-    if while_there.is_some_and(|r| !a.g.at(r).is_some_and(|o| o.zone == k::battlefield)) {
+    if while_there.is_some_and(|r| !a.g.at(r).is_some_and(|o| o.zone == k::battlefield && while_yours.is_none_or(|p| o.controller == p))) {
         return Ok(Done::Yes);
     }
     let last_turn = if while_there.is_some() { i32::MAX } else { last_turn };
@@ -245,6 +247,7 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
             rule: e[k::rule].a(),
             last_turn,
             while_there,
+            while_yours,
             end_of_combat: e[k::until].is(k::eoc),
             filter: e[k::filter].opt().cloned(),
             amount,
@@ -1069,7 +1072,9 @@ pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
     // CR 107.1c.
     let has_x = cost.contains("{X}") || chosen_life || energy_x || often;
     let max_x = if chosen_life {
-        Some(a.g.p(payer).life)
+        // (Nameless Race: "can't be more than …".)
+        let most = e[k::maxX].opt().map_or(i32::MAX, |_| a.amount(&e[k::maxX]));
+        Some(a.g.p(payer).life.min(most))
     } else if energy_x {
         Some(a.g.p(payer).counters.n(k::energy))
     } else if has_x && e.has(k::maxX) {
@@ -1172,7 +1177,7 @@ pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
             };
             if x.pay {
                 pay_with_life(a, players[i], cost, life)?;
-                return Ok(Done::Expand(vec![]));
+                return Ok(Done::Expand(e[k::then].to_nodes()));
             }
         }
         return Ok(Done::Expand(effects));
@@ -1748,7 +1753,8 @@ fn shields(a: &mut Act, e: &Node, from: Option<TargetRef>) -> R<Done> {
 /// CR 609.7a.
 pub fn prevent_chosen_source(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
-    let filter = e[k::filter].node().without(&[k::zone]);
+    // (Mourner's Shield: "that shares a color with the exiled card".)
+    let filter = a.filter(&e[k::filter]).without(&[k::zone]);
     let all = a.g.zones.battlefield.iter().copied().chain(a.g.stack.iter().filter_map(|x| x.object));
     let candidates: Vec<Oid> = all.filter(|id| a.is_such(*id, &filter)).collect();
     if candidates.is_empty() {

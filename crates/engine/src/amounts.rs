@@ -295,6 +295,11 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         // CR 702.51c.
         k::convoked => how_cast(cx, None).map_or(vec![], |c| on_board(&c.convoked)),
         // CR 607.2a: "the exiled card" is the one this very object exiled.
+        // Duplicant: "the last creature card exiled with it" (CR 607.2a).
+        k::last_exiled_with => {
+            let all = ref_objects(cx, &node! { ref_: k::exiled_with });
+            all.into_iter().rfind(|o| matches_filter(g, o, r[k::filter].node(), &cx.fx().anywhere(), None)).into_iter().collect()
+        }
         k::exiled_with => {
             if let Some(paid) = res.and_then(|r| r.entry.cost_lki.as_ref()).map(|c| &c.exiled_cards).filter(|l| !l.is_empty()) {
                 return at_all(g, paid.iter().copied()).into_iter().filter(|o| o.zone == k::exile).collect();
@@ -340,7 +345,8 @@ pub fn ref_as_last<'a>(cx: &Cx<'a>, r: &Node) -> Option<&'a GameObject> {
 }
 /// Lethal Exploit: how many permanents like that its caster controlled as it was cast.
 pub fn counted_at_cast(cx: &Cx, n: &Node) -> i32 {
-    how_cast(cx, None).and_then(|h| h.counted_at_cast.get(Atom::new(&json(n[k::filter].node()))).copied()).unwrap_or(0)
+    let key = f!("{}{}", json(n[k::filter].node()), n[k::stat].word().unwrap_or(Atom::NONE));
+    how_cast(cx, None).and_then(|h| h.counted_at_cast.get(key).copied()).unwrap_or(0)
 }
 /// CR 603.4, 400.7: how the source (or the object meant) was cast.
 pub fn how_cast<'a>(cx: &Cx<'a>, r: Option<&Node>) -> Option<&'a CastInfo> {
@@ -388,6 +394,8 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
                 (r[k::who].is(k::each) || p != of)
                     && !not.contains(&p)
                     && (!r[k::lostLife].t() || life_change(g, p, -1, false, cx.fresh) > 0)
+                    // Gollum: "each opponent dealt combat damage this game by a creature named …".
+                    && r[k::hitByNamed].word().is_none_or(|n| g.p(p).hit_by.contains(&n))
                     && (!r[k::accepted].t() || cx.resolution.is_some_and(|x| x.accepted_by.contains(&p)))
                     && (!r[k::discardedNone].t() || cx.resolution.is_none_or(|x| x.discarded.n(p) == 0))
                     // Creeping Dread: "who discarded a card that shares a card type with the card you discarded".
@@ -403,6 +411,11 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
                         attacks_made(g, false, cx.fresh)
                             .iter()
                             .any(|a| a.target == AttackTarget::Player { player: p } && by.iter().any(|r| r.id == a.attacker && a.was.and_then(|w| w.zcc) == Some(r.zcc)))
+                    })
+                    // Grim Reminder: "who cast a spell this turn with the same name as that card".
+                    && r[k::castNamedLike].opt().is_none_or(|x| {
+                        let names: Vec<Atom> = ref_objects(cx, x).iter().map(|o| name_of(g, o)).collect();
+                        casts(g, false, cx.fresh).iter().any(|c| c.player == p && c.spell.is_some_and(|s| names.contains(&s.name)))
                     })
                     && (r[k::poisonAtLeast].none() || g.p(p).poison >= r[k::poisonAtLeast].n())
                     && r[k::lifeIs].num().is_none_or(|n| g.p(p).life == n)
@@ -581,6 +594,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "event",
     "cast_before",
     "commander_casts",
+    "cycled_this_game",
     "kicks",
     "controlled_at_cast",
     "damage_sources",
@@ -1261,7 +1275,12 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             let to = if e.has(k::to) { ref_players(cx, e[k::to].node()) } else { vec![] };
             let hit = damage_dealt(g, false, cx.fresh)
                 .into_iter()
-                .filter(|d| d.amount > 0 && (!e.has(k::to) || matches!(d.to, DamageRecipient::Player { player } if to.contains(&player))));
+                .filter(|d| d.amount > 0 && (!e.has(k::to) || matches!(d.to, DamageRecipient::Player { player } if to.contains(&player))))
+                .filter(|d| !matches!(e[k::combat], Val::Bool(c) if c != d.combat));
+            // Temple of Power: how much of it.
+            if e[k::stat].is(k::damage) {
+                return hit.filter(|d| d.was.is_some_and(|w| was_matches(w, e[k::filter].opt(), you, false))).map(|d| d.amount).sum();
+            }
             len(uniq(hit.filter(|d| d.was.is_some_and(|w| was_matches(w, e[k::filter].opt(), you, false))).map(|d| (d.source, d.zcc))).len())
         }
         // CR 702.33c.
@@ -1287,6 +1306,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         // CR 903.8: Myth Unbound: "for each time it's been cast from the command zone this game".
         k::commander_casts if e.has(k::of) => ref_refs(cx, e[k::of].node()).first().map_or(0, |r| g.commander_casts.n(r.id)),
+        // Yidaro: "if you've cycled a card named Yidaro, Wandering Monster four or more times this game".
+        k::cycled_this_game => g.p(you).cycled.n(e[k::name].a()),
         k::commander_casts => {
             // Commander's Insight: "each time they've cast a commander".
             let whose = if e.has(k::who) { first(k::who).unwrap_or(NOBODY) } else { you };

@@ -465,6 +465,27 @@ export const BLOCKS: BlockWords[] = [
       };
     },
   ],
+  // The Deck of Many Things: its first row is in the line itself.
+  [
+    /^(\{\d\}, \{T\}: )Roll a d20 and subtract the number of cards in your hand\. If the result is 0 or less, discard your hand\.$/,
+    (m, rows) => ({
+      text: [`${m[1]}Roll a d20.`, '0 | Discard your hand.', ...rows].join('\n'),
+      add: (a) => {
+        const roll = (a as { effects?: EffectNode[] }).effects?.[0] as (EffectNode & { table?: { min: number }[] }) | undefined;
+        if (roll?.type !== 'roll_die' || roll.table?.length !== 4) return false;
+        roll.table[0]!.min = -999;
+        return void Object.assign(roll, { plus: { kind: 'cards', zone: 'hand', who: 'you', times: -1 } });
+      },
+    }),
+  ],
+  // Wand of Wonder: "1—9 | X is one."
+  [
+    /^(\{\d\}, \{T\}: Roll a d20\.) ([^"]*\bX\b[^"]*)$/,
+    (m, rows) => {
+      const read = rows.map((r) => /^([\d—]+) \| X is (\w+)\.$/.exec(r));
+      return read.length && read.every(Boolean) ? { text: [m[1]!, ...read.map((r) => `${r![1]} | ${m[2]!.replace(/\bX\b/, r![2]!)}`)].join('\n'), add: () => undefined } : null;
+    },
+  ],
   // Call Damage Control.
   [
     /^Choose up to (\w+)\. Return those cards from your graveyard to your hand\.$/,

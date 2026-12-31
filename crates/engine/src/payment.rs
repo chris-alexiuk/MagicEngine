@@ -1065,7 +1065,8 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
         sacrificed: stats(of(k::sacrifice, None)),
         discarded: stats(of(k::discard, None)),
         exiled: stats([k::battlefield, k::stack].iter().flat_map(|z| of(k::exile_cards, Some(*z))).collect()),
-        revealed: stats(of(k::reveal_from_hand, None)),
+        // (Dragon's Fire: "the power of that card or creature".)
+        revealed: stats([k::reveal_from_hand, k::behold].iter().flat_map(|t| of(*t, None)).collect()),
         returned: stats(of(k::return_permanents, None)),
         // CR 702.184a.
         tapped: [k::station, k::tap_creatures]

@@ -334,6 +334,8 @@ pub fn cast_prohibition(g: &Game, player: Pid, face: &FaceDef, spell: &GameObjec
             k::your_turn => g.active != source.controller,
             k::combat => !in_combat_steps(g.step),
             k::others_turns => g.active == player,
+            // Angelic Arbiter: "who attacked with a creature this turn".
+            k::they_attacked => !attacks_made(g, false, &[]).iter().any(|a| a.by == player),
             _ => false,
         };
         if not_now || (e.has(k::fromZones) && !e[k::fromZones].lists(spell.zone)) {

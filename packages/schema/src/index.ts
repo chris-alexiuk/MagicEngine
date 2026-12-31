@@ -549,7 +549,7 @@ export interface ObjectFilter {
   /** Tundra Fumarole: "for each {S} spent to cast this spell" — mana from a snow source (CR 107.4h). */
   snow?: true;
   /** Bane's Contingency: "if that spell targets a commander you control" — a spell with such a target (as TargetSpec's). */
-  targeting?: { filter?: ObjectFilter; you?: true; anyPlayer?: true };
+  targeting?: { filter?: ObjectFilter; /** Meddle: "has only one target". */ only?: true; you?: true; anyPlayer?: true };
   /** Charix: "Spells your opponents cast that target Charix" — the source itself. */
   isSource?: true;
   /** Moonsilver Key: "an artifact card with a mana ability" (false: "without mana abilities"). */
@@ -588,6 +588,24 @@ export interface ObjectFilter {
   uniqueName?: true;
   /** Eye of Singularity: "with the same name as another permanent", whoever controls it. */
   sameNameAsAnother?: true;
+  /** Pompous Gadabout: "that don't have a name" (CR 708.2). */
+  nameless?: true;
+  /** Ironclaw Curse: "with power equal to or greater than the enchanted creature's toughness". */
+  powerAtLeastToughnessOfSource?: true;
+  /** Rage Extractor: "with {H} in its mana cost". */
+  phyrexianMana?: true;
+  /** War Historian. */
+  attackedBattleThisTurn?: true;
+  /** Corrosion: "with mana value less than or equal to the number of rust counters on it". */
+  manaValueAtMostCounters?: string;
+  /** Firkraag: "if that creature had to attack this combat" (CR 508.1d). */
+  hadToAttack?: true;
+  /** Maralen: "cards exiled with ~ this turn". */
+  exiledThisTurn?: true;
+  /** Hiveheart Shaman: "that doesn't share a land type with a land you control". */
+  landTypeNotYours?: true;
+  /** Rivals' Duel: of the target before it. */
+  sharesNoCreatureTypeWith?: Ref;
   /** Tallowisp: "an Aura card with enchant creature". */
   enchants?: string;
   /** Twinning Glass: "the same name as a spell that was cast this turn". */
@@ -864,7 +882,7 @@ export type Ref =
   /** `attacking`: only those attacking that player with a creature ("each opponent attacking that player"). */
   /** `except`: Kediss's "each other opponent" — not the player the trigger was about. */
   /** `lostLife`: Papalymo Totolymo's "each opponent who lost life this turn". */
-  | { ref: 'players'; who: 'each' | 'opponents'; /** Creeping Dread: "who discarded a card that shares a card type with the card you discarded". */ discardedLikeYou?: true; attacking?: Ref; except?: Ref; lostLife?: true; controlsNone?: ObjectFilter; opponentsOf?: Ref; discardedNone?: true; /** Mog: "each player who discarded a card this way" — who took the offer. */ accepted?: true; /** Wheel of Misfortune: by the numbers chosen this way. */ chose?: 'highest' | 'not_lowest'; /** Feed the Infection: "each opponent who has three or more poison counters". */ poisonAtLeast?: number; /** Triskaidekaphobia: "each player with exactly 13 life". */ lifeIs?: number; /** Depopulate: "each player who controls a multicolored creature". */ controlsSome?: ObjectFilter; /** "each player who chose silence": in this resolution's vote. */ said?: string; /** "starting with you": in turn order from there. */ from?: 'you'; /** "The player with the most life", "the lowest life total" (`least`): of those players, ties and all. */ mostLife?: true | 'least'; /** Gor Muldrak: "each player who controls the fewest creatures" (ties all count). */ controlsMost?: { filter: ObjectFilter; fewest?: true; /** Wild Mammoth: only one who has more than each other player does. */ alone?: true } }
+  | { ref: 'players'; who: 'each' | 'opponents'; /** Gollum: "dealt combat damage this game by a creature named …". */ hitByNamed?: string; /** Creeping Dread: "who discarded a card that shares a card type with the card you discarded". */ discardedLikeYou?: true; attacking?: Ref; except?: Ref; lostLife?: true; controlsNone?: ObjectFilter; opponentsOf?: Ref; discardedNone?: true; /** Mog: "each player who discarded a card this way" — who took the offer. */ accepted?: true; /** Wheel of Misfortune: by the numbers chosen this way. */ chose?: 'highest' | 'not_lowest'; /** Feed the Infection: "each opponent who has three or more poison counters". */ poisonAtLeast?: number; /** Triskaidekaphobia: "each player with exactly 13 life". */ lifeIs?: number; /** Depopulate: "each player who controls a multicolored creature". */ controlsSome?: ObjectFilter; /** "each player who chose silence": in this resolution's vote. */ said?: string; /** "starting with you": in turn order from there. */ from?: 'you'; /** "The player with the most life", "the lowest life total" (`least`): of those players, ties and all. */ mostLife?: true | 'least'; /** Gor Muldrak: "each player who controls the fewest creatures" (ties all count). */ controlsMost?: { filter: ObjectFilter; fewest?: true; /** Wild Mammoth: only one who has more than each other player does. */ alone?: true } }
   | { ref: 'controller_of'; of: Ref }
   /** Blightning, Bonfire of the Damned: "that player or that planeswalker's controller" — a target player, or the controller of a
    * target permanent. */
@@ -874,6 +892,8 @@ export type Ref =
   | { ref: 'owner_of'; of: Ref }
   /** CR 607.2a: "the exiled card", "cards exiled with ~" — what this object's linked ability exiled. */
   | { ref: 'exiled_with' }
+  /** Duplicant: "the last creature card exiled with it". */
+  | { ref: 'last_exiled_with'; filter?: ObjectFilter }
   /** CR 702.55b: the creature this card haunts, from exile. */
   | { ref: 'haunted' }
   /** CR 303.4: "enchanted player" — the player an Aura is attached to. */
@@ -1008,6 +1028,8 @@ export type AmountExpr = (
   // Thousand-Year Storm: only spells you cast, and only those that match.
   | { kind: 'cast_before'; of: Ref; filter?: ObjectFilter; yours?: true }
   /** CR 903.8: times you've cast your commander from the command zone this game. */
+  /** Yidaro: cards of that name you've cycled this game. */
+  | { kind: 'cycled_this_game'; name: string }
   | { kind: 'commander_casts'; /** Myth Unbound: this one's. */ of?: Ref; /** This player's, if not yours. */ who?: Ref }
   /** CR 702.33c (multikicker): how many times the spell was kicked. */
   | { kind: 'kicks' }
@@ -1185,6 +1207,9 @@ export const RULE_FLAGS = [
   'cant_activate_tap',
   // "… can't … crew Vehicles" (Bound in Gold).
   'cant_crew',
+  /** Viashino Bey: "If this creature attacks, all creatures you control attack if able." Ekundu Cyclops: it goes with any of them. */
+  'all_attack_with',
+  'attacks_with_any',
   // "… assign their combat damage this turn as though they weren't blocked": no choice, unlike `assign_as_unblocked` (Outmaneuver).
   'assigns_as_unblocked',
   /** CR 502.3: "You may choose not to untap ~ during your untap step." */
@@ -1299,7 +1324,7 @@ export interface ManaSpend {
   /** Special actions it can pay for: "unlock doors" (CR 709.5e), "turn a permanent face up" (CR 702.37e). */
   special?: ('unlock' | 'face_up' | 'foretell')[];
   /** Rosheen Meanderer: "costs that contain {X}"; Elfhame Druid: "kicked spells"; "equip abilities", "power-up abilities", "a disturb cost", "face-down spells". */
-  marked?: ('x' | 'kicked' | 'equip' | 'power_up' | 'face_down' | 'disturb')[];
+  marked?: ('x' | 'kicked' | 'equip' | 'power_up' | 'face_down' | 'disturb' | 'class_level')[];
   /** Cavern of Souls: "…, and that spell can't be countered." */
   uncounterable?: true;
   /** Powerstone: "This mana can't be spent to cast a nonartifact spell." — costs that are neither spells nor abilities too. */
@@ -1434,6 +1459,8 @@ export interface CombatRules {
   /** Okk: "can't attack unless a creature with greater power also attacks"; or blocks. */
   attackOnlyWith?: ObjectFilter;
   blockOnlyWith?: ObjectFilter;
+  /** Orcish Conscripts: "at least two" of them. */
+  onlyWithMin?: number;
   unblockableIfDefender?: ConditionNode;
   /** CR 509.1a: "can block an additional creature each combat" (1); "can block any number of creatures" (99). */
   extraBlocks?: number | AmountExpr;
@@ -1606,7 +1633,7 @@ export interface ContinuousEffectNode extends EffectNode {
   /** Layer 4: "is a Frog creature" — types and subtypes it becomes, replacing its own (CR 205.1b). */
   setTypes?: { types: string[]; subtypes: string[] };
   /** Layer 4: "is a Bird" — its creature types become these (CR 205.1b). */
-  creatureTypes?: string[];
+  creatureTypes?: string[] | /** Duplicant: that card's, and these. */ { of: Ref; plus?: string[] };
   /** Layer 4: "Enchanted land is an Island" — CR 305.7: its land types become these, and it loses its rules-text abilities. */
   landTypes?: string[];
   /** Layer 5: "is blue", "is colorless" ([]). */
@@ -1704,7 +1731,7 @@ export interface CastProhibitionNode extends EffectNode {
   /** Only spells like this ("noncreature spells", "spells with mana value 3 or less"). */
   filter?: ObjectFilter;
   /** `others_turns`: Dosan the Falling Leaf — during turns other than the caster's own. */
-  during?: 'your_turn' | 'combat' | 'others_turns';
+  during?: 'your_turn' | 'combat' | 'others_turns' | /** Angelic Arbiter: "who attacked with a creature this turn". */ 'they_attacked';
   /** Only spells cast from these zones. */
   fromZones?: ('graveyard' | 'library' | 'exile' | 'command')[];
   /** "can't cast more than one spell each turn" */
@@ -2021,6 +2048,8 @@ export const PLAYER_RULES = [
   'damage_infects',
   /** Sigarda, Host of Herons; Tamiyo, Collector of Tales: what an opponent's spells and abilities can't make them do. */
   'no_forced_sacrifice',
+  /** The Master, Multiplied: your triggered abilities can't make you sacrifice or exile creature tokens. */
+  'tokens_stay',
   'no_forced_discard',
   /** Averna, the Chaos Bloom (CR 702.85a). */
   'cascade_land',
@@ -2030,6 +2059,8 @@ export const PLAYER_RULES = [
   'reveals_draws',
   /** Standard Bearer: whoever casts a spell or activates an ability chooses one of these as a target, if able (CR 601.2c). */
   'target_one',
+  /** Stabilizer (CR 702.29). */
+  'cant_cycle',
   /** Enhanced Surveillance (CR 701.25): how many more. */
   'surveil_more',
   /** The Valeyard (CR 701.55). */
@@ -2117,8 +2148,8 @@ export const CORE_NODES = {
     'sacrifice', 'may', 'transform', 'incubate', 'reveal_top_card', 'spell_enter_counters', 'choose_number', 'skip_next', 'monstrosity', 'may_pay', 'unless_pays', 'join_forces', 'search', 'sacrifice_choice', 'if', 'may_do',
     'delayed', 'gain_control', 'exchange_control', 'exchange_life', 'exchange_life_stat', 'player_counters_lost', 'choose_object', 'exile_if_dies', 'prevent', 'explore', 'become_monarch', 'get_counters', 'skip_untap',
     'proliferate', 'connive', 'amass', 'exile_top', 'exchange_zones', 'turn_face_down', 'become_foretold', 'friend_or_foe', 'class_level', 'exile_on_leave', 'unless_does', 'get_designation', 'manual',
-    'players_do', 'note_number', 'stop_process', 'lock_or_unlock', 'lose_mana', 'emblem', 'standing_rule', 'copy_spell', 'manifest', 'grant_rebound', 'resolves_elsewhere', 'becomes_plotted', 'radiation', 'cast_free', 'play_free', 'play_exiled', 'cast_among_free', 'choose_among', 'for_each', 'choose_counter', 'paradigm', 'double_mana', 'cast_copy_of', 'cant_be_copied', 'look_sort', 'name_and_dig', 'tainted_pact', 'repeat_may', 'hideaway', 'put_lki_counters', 'cascade', 'ripple', 'discover', 'suspend_tick', 'suspend_cast', 'madness_cast',
-    'remove_counters', 'choose_opponent', 'bid_life', 'opponents_may', 'become_renowned', 'day_night', 'become_saddled', 'fight', 'fight_distinct', 'scroll_rack', 'plot', 'move_chosen', 'choose_from_hand', 'bolster', 'reorder_top', 'dig', 'increase_speed', 'shuffle', 'populate', 'flip_coin', 'look_at_hand', 'tap_or_untap', 'extra_turn', 'choose_value', 'goad', 'attacks_player', 'suspect', 'solve', 'soulbond_pair', 'game_result', 'process', 'kinship', 'reveal_choose', 'fateseal', 'extirpate', 'meld',
+    'players_do', 'note_number', 'stop_process', 'lock_or_unlock', 'lose_mana', 'double_x', 'emblem', 'standing_rule', 'copy_spell', 'manifest', 'grant_rebound', 'resolves_elsewhere', 'becomes_plotted', 'radiation', 'cast_free', 'play_free', 'play_exiled', 'cast_among_free', 'choose_among', 'for_each', 'choose_counter', 'paradigm', 'double_mana', 'cast_copy_of', 'cant_be_copied', 'look_sort', 'name_and_dig', 'tainted_pact', 'repeat_may', 'hideaway', 'put_lki_counters', 'cascade', 'ripple', 'discover', 'suspend_tick', 'suspend_cast', 'madness_cast',
+    'reorder_graveyard', 'remove_counters', 'choose_opponent', 'bid_life', 'opponents_may', 'become_renowned', 'day_night', 'become_saddled', 'fight', 'fight_distinct', 'scroll_rack', 'plot', 'move_chosen', 'choose_from_hand', 'bolster', 'reorder_top', 'dig', 'increase_speed', 'shuffle', 'populate', 'flip_coin', 'look_at_hand', 'tap_or_untap', 'extra_turn', 'choose_value', 'goad', 'attacks_player', 'suspect', 'solve', 'soulbond_pair', 'game_result', 'process', 'kinship', 'reveal_choose', 'fateseal', 'extirpate', 'meld',
     'become_prepared', 'become_unprepared', 'end_turn', 'reveal_random', 'reveal_drawn', 'shuffle_zones', 'extra_land', 'clash', 'piles', 'mana_trigger_this_turn', 'look_at_top', 'look_face_down', 'turn_face_up', 'reselect_attack', 'put_counters', 'ninjutsu', 'move_counters', 'myriad', 'encore', 'miracle_cast',
     'harness', 'haunt', 'ring_tempts', 'venture', 'take_initiative', 'reveal_until', 'give_gift', 'become_blocked', 'become_copy', 'extra_combat', 'pay_energy', 'phase_out', 'phase_out_proliferated', 'return_from_each_graveyard', 'chain_copy', 'lock_untap', 'unlock', 'must_block', 'unattach', 'end_aura', 'collect_evidence', 'planeswalk', 'ignore_this', 'remove_from_combat', 'prevent_chosen_source', 'cant_block_attacker', 'untap_chosen', 'craft_return', 'damage_unpreventable', 'roll_die', 'vote', 'wish', 'repeat', 'process_steps', 'repeat_process', 'flip', 'prohibit_casting', 'retarget', 'player_effect', 'choose_one', 'blight', 'forage', 'reflexive', 'next_spell', 'double_counters', 'swap_graveyard', 'next_draw_instead', 'sylvan_library', 'cast_from_hand', 'reveal_top', 'wheel', 'each_deals', 'keep_choose', 'turn_trigger', 'cast_paid', 'reanimate_attach', 'sacrifice_linked', 'delayed_leave', 'airbend', 'tempting_offer', 'exchange_with_card', 'exile_chosen', 'control_player', 'adapt', 'adapt_freely', 'end_combat', 'secret_numbers', 'note_mana', 'encode', 'name_sticker',
   ],
@@ -2145,7 +2176,7 @@ export const CORE_NODES = {
   ],
   costs: ['exert_self', 'tap_self', 'sacrifice_self', 'pay_life', 'discard_self', 'sacrifice', 'discard', 'exile_self', 'pay_energy', 'crew', 'exile_cards', 'remove_counters_self', 'station', 'return_unblocked', 'tap_creatures', 'craft', 'collect_evidence', 'return_permanents', 'reveal_from_hand', 'behold', 'blight', 'forage', 'exile_self_hand', 'discard_hand', 'exile_self_battlefield', 'put_counters_self', 'mill', 'return_self', 'remove_counters', 'process', 'exile_top', 'unattach_self', 'gain_life_others', 'put_cards', 'put_self', 'reveal_self'],
   /** Counted amounts (AmountExpr kinds). */
-  amounts: ['controlled_at_cast', 'damage_sources', 'dungeons_completed', 'energy_spent_this_turn', 'counters_you_put', 'chosen_number', 'dice_rolled_this_turn', 'fewest', 'least', 'mana_symbols', 'distinct_mana_costs', 'counters_put_this_way', 'spells_cast_this_game', 'starting_life', 'power_of_two', 'count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'types_in_common', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words', 'ring_tempted'],
+  amounts: ['controlled_at_cast', 'cycled_this_game', 'damage_sources', 'dungeons_completed', 'energy_spent_this_turn', 'counters_you_put', 'chosen_number', 'dice_rolled_this_turn', 'fewest', 'least', 'mana_symbols', 'distinct_mana_costs', 'counters_put_this_way', 'spells_cast_this_game', 'starting_life', 'power_of_two', 'count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'types_in_common', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words', 'ring_tempted'],
   /** Keyword abilities (CR 702) the engine applies. Others are recorded but resolved by players. */
   keywords: [
     'flying', 'first_strike', 'double_strike', 'deathtouch', 'defender', 'flash', 'haste', 'hexproof', 'hexproof_from',

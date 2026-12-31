@@ -496,6 +496,10 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
                     chars(g, a).colors.iter().any(|x| chars(g, b).colors.has(*x))
                 }
             };
+            // All Good Things...: "if all cards exiled with this Saga share a card type": one that all of them have.
+            if c[k::all].t() {
+                return l.first().is_some_and(|a| chars(g, a).types.iter().any(|t| l.iter().all(|b| chars(g, b).types.has(*t))));
+            }
             l.iter().enumerate().any(|(i, a)| l[i + 1..].iter().any(|b| same(a, b)))
         }
         // CR 404.2: a graveyard is in order.
@@ -694,6 +698,29 @@ fn this_turn(c: &Node, cx: &Cx) -> bool {
         k::you_attacked => attacks_made(g, last, fresh).iter().any(|a| a.by == you),
         // Visions of Phyrexia: a card, whether cast or a land.
         k::played_from_exile => casts(g, last, fresh).iter().any(|s| s.player == you && s.from == Some(k::exile)) || lands_played(g, last, fresh).contains(&(you, Some(k::exile))),
+        // Spider-Man 2099: "from anywhere other than your hand".
+        k::played_from_elsewhere => {
+            casts(g, last, fresh).iter().any(|s| s.player == you && s.from != Some(k::hand)) || lands_played(g, last, fresh).iter().any(|(p, z)| *p == you && *z != Some(k::hand))
+        }
+        // Faramir: "if they didn't attack you that turn".
+        k::attacked_you => {
+            let who = ref_players(cx, c[k::of].node());
+            attacks_made(g, last, fresh).iter().any(|a| who.contains(&a.by) && a.target == AttackTarget::Player { player: you })
+        }
+        // Ramses, Assassin Lord: "if they were attacked this turn by an Assassin you controlled".
+        k::was_attacked_by => {
+            // (They have lost: no player the game would speak of now.)
+            let who: Vec<Pid> = cx.trigger.and_then(|t| t.player).into_iter().collect();
+            attacks_made(g, last, fresh)
+                .iter()
+                .any(|a| matches!(a.target, AttackTarget::Player { player } if who.contains(&player)) && a.was.is_some_and(|w| was_matches(w, c[k::filter].opt(), you, false)))
+        }
+        // Marchesa, Resolute Monarch: "if you haven't been dealt combat damage since your last turn".
+        k::you_hit_since_your_turn => {
+            let p = g.p(you);
+            let own = if g.active == you { p.own_turns.iter().rev().nth(1) } else { p.own_turns.last() };
+            p.combat_hit.is_some_and(|t| own.is_none_or(|l| t > *l))
+        }
         k::plus_counters_on_yours => log.plus_counters_on.contains(&you),
         k::anyone_attacked => !attacks_made(g, last, fresh).is_empty(),
         k::you_gained_life => life_changed(g, 1, last, fresh).contains(&you),

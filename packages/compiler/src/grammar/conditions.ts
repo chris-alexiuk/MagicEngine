@@ -96,6 +96,11 @@ export function parseCondition(text: string, b: Binder): ConditionNode | null {
     if (one && two) return { type: 'and', all: [one, two] };
   }
   // Case of the Burning Masks; Inferno Trap.
+  // Jin Sakai: attacked by it alone.
+  if (/^no other creatures are attacking that player$/i.test(t)) {
+    const those = { types: ['Creature'], combat: 'attacking', attackingPlayerRef: { ref: 'trigger_player' } };
+    return { type: 'amount', amount: { kind: 'count', filter: those }, op: 'le', n: 1 } as unknown as ConditionNode;
+  }
   const sources = /^(\w+) or more sources you controlled dealt damage this turn$/i.exec(t);
   if (sources && typeof parseAmount(sources[1]!.toLowerCase()) === 'number') return { type: 'amount', amount: { kind: 'damage_sources', filter: { controller: 'you' } }, op: 'ge', n: parseAmount(sources[1]!.toLowerCase())! } as ConditionNode;
   const single = parseOne(t, b);

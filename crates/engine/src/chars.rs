@@ -314,7 +314,14 @@ fn static_effects(g: &Game) -> Vec<Active> {
     let mut one = |source: &GameObject, ability: &Node| {
         let e = ability[k::effect].node();
         if e[k::fromGraveyard].t() == (source.zone == k::graveyard) && static_condition_holds(g, e, source) {
-            out.push(static_effect(e, source));
+            // Duplicant: "the creature types of the last creature card exiled with it", and its own.
+            let bound = e[k::creatureTypes].opt().map(|n| {
+                let of = ref_objects(&Cx::of(g, source), n[k::of].node()).first().map(|o| face_of(g, o));
+                let every = of.is_some_and(|f| f.keywords.iter().any(|x| x.tag == k::changeling));
+                let own = if every { creature_types().to_vec() } else { of.map_or(vec![], |f| f.subtypes.iter().copied().filter(|t| is_creature_type(*t)).collect()) };
+                e.with(k::creatureTypes, own.into_iter().chain(n[k::plus].to_atoms()).collect::<Vec<_>>())
+            });
+            out.push(static_effect(bound.as_ref().unwrap_or(e), source));
         }
     };
     for (source, ability) in statics_of(g, k::continuous) {
@@ -2117,6 +2124,10 @@ pub fn source_has_quality(g: &Game, holder: &GameObject, source: &GameObject, q:
         }
         Quality::ItsColors => chars(g, holder).colors.iter().any(|x| c.colors.has(*x)),
         Quality::ColorsAmongYours => yours().any(|o| chars(g, o).colors.iter().any(|x| c.colors.has(*x))),
+        Quality::ExiledCardTypes => {
+            let by = Some(ObjectRef::new(holder.id, holder.zcc));
+            in_zone(g, k::exile, Atom::NONE).filter(|o| o.exiled_by == by).any(|o| face_of(g, o).types.iter().any(|t| c.types.has(*t)))
+        }
         Quality::ManaValueNotChosen => chosen.and_then(|x| x.number).is_some_and(|n| mana_value_of(g, source) != n),
         Quality::ManaValueOfChosenKind => chosen.and_then(|x| x.word).is_some_and(|w| (mana_value_of(g, source) % 2 == 0) == (w == k::even)),
         Quality::ManaValuesAmongYours(t) => {

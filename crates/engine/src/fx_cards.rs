@@ -367,7 +367,7 @@ pub fn scry(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 701.29a.
 pub fn fateseal(a: &mut Act, e: &Node) -> R<Done> {
     let p = if e.has(k::who) { a.players(&e[k::who]).first().copied() } else { None };
-    let Some(p) = p.filter(|p| *p != a.controller) else { return Ok(Done::Yes) };
+    let Some(p) = p else { return Ok(Done::Yes) };
     let n = a.amount(&e[k::amount]);
     look_at_top(a, n, true, false, Some(p), true)
 }
@@ -390,6 +390,37 @@ pub fn surveil(a: &mut Act, e: &Node) -> R<Done> {
     };
     a.memo.set(k::n, n.into());
     look_at_top(a, n, false, false, None, false)
+}
+/// CR 404.2: Fossil Find: "reorder your graveyard as you choose"; Search for Survivors: "at random".
+pub fn reorder_graveyard(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let mut pile = zone_list(a.g, k::graveyard, you).to_vec();
+    if pile.len() < 2 {
+        return Ok(Done::Yes);
+    }
+    if e[k::random].t() {
+        shuffle(a.g, &mut pile);
+    } else {
+        let Some(l) = a.picked() else {
+            let n = pile.len() as i32;
+            return ask(AskChooseObjects {
+                player: you,
+                candidates: pile,
+                min: n,
+                max: n,
+                ordered: true,
+                text: a!("Reorder your graveyard: the last one goes on top."),
+                source_name: Some(a.source_name()),
+                ..d()
+            });
+        };
+        if l.len() != pile.len() || !all_of(&l, &pile) {
+            bail!("Put all of them in order.");
+        }
+        pile = l;
+    }
+    *zone_list_mut(a.g, k::graveyard, you) = pile;
+    Ok(Done::Yes)
 }
 pub fn reorder_top(a: &mut Act, e: &Node) -> R<Done> {
     let owner = if e.has(k::library) { a.players(&e[k::library]).first().copied() } else { None };
@@ -621,6 +652,9 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
         ensure_face_down(a.g, how_face_down(&e[k::faceDown]));
     }
     for id in what {
+        if to == k::exile && fx_board::tokens_stay(a, id) {
+            continue;
+        }
         let o = a.g.o(id);
         let zone = o.zone;
         if to == k::library {

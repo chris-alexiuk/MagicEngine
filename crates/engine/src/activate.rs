@@ -58,7 +58,12 @@ fn note_loyalty_activation(g: &mut Game, id: Oid) {
 /// CR 702.6a.
 /// CR 106.6: what the mana for it is spent on.
 fn paying(a: &Node) -> Paying {
-    Paying::of(&[(k::x, a[k::cost][k::mana].a().s().contains("{X}")), (k::equip, is_equip_ability(a)), (k::power_up, a[k::powerUp].t())])
+    Paying::of(&[
+        (k::x, a[k::cost][k::mana].a().s().contains("{X}")),
+        (k::equip, is_equip_ability(a)),
+        (k::power_up, a[k::powerUp].t()),
+        (k::class_level, a[k::effects].nodes().any(|e| e.tag == k::class_level)),
+    ])
 }
 pub fn is_equip_ability(a: &Node) -> bool {
     let text = a[k::text].a().s();
@@ -128,6 +133,10 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
     }
     let name = name_of(g, o);
     let Some(ability) = ability else { bail!("{name} has no such ability.") };
+    // Stabilizer: "Players can't cycle cards."
+    if player_rule(g, player, k::cant_cycle) > 0 && is_cycling(ability[k::text].a()) {
+        bail!("Players can’t cycle cards.");
+    }
     // CR 101.2.
     if !ability[k::special].t() && activation_prohibited(g, player, o, kind_of_ability(ability)) {
         bail!("You can’t activate {name}’s abilities now.");
@@ -450,13 +459,16 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
         loyalty: cost.has(k::loyalty),
         ..d()
     }));
-    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), taps: cost.has(k::tap), from });
+    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), taps: cost.has(k::tap), has_x: cost[k::mana].a().s().contains("{X}"), from });
     if c.modes.as_ref().is_some_and(|m| !m.is_empty()) {
         player_did(g, k::faced_dilemma, player, ev);
     }
     // CR 702.29.
     if is_cycling(text) {
         g.turn_log.cycled.push(Cycled { player, source: id, entry });
+        if let Some(name) = g.get(id).filter(|o| face_of(g, o).oracle.s().contains("this game")).map(|o| name_of(g, o)) {
+            g.pm(player).cycled.add(name, 1);
+        }
     }
     announce_targets(g, ev);
     // CR 117.3c.

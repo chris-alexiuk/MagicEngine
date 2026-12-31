@@ -71,15 +71,15 @@ export function parseTokenPhrase(text: string, b: Binder, called = ''): ParsedTo
     const inner = parseTokenPhrase(named[2]!, b, name);
     return inner && inner.amount === 1 ? { ...inner, face: { ...inner.face, name } } : null;
   }
+  // Dragonbroods' Relic: "a 4/4 Dragon creature token named Reliquary Dragon that's all colors" (legendary or not).
+  if (/ that's all colors$/.test(text)) {
+    const inner = parseTokenPhrase(text.replace(/ that's all colors$/, ''), b, called);
+    return inner && !inner.face.colors.length ? { ...inner, face: { ...inner.face, colors: ['W', 'U', 'B', 'R', 'G'] } } : null;
+  }
   // CR 111.4: "named X" gives it that name instead.
   // Koma: "a 3/3 blue Serpent creature token named Koma's Coil" — the card's own name was shortened to "~".
   const legendary = /^(\w+) (tapped )?legendary /.test(text.trim());
   if (legendary) text = text.trim().replace(/^(\w+ (?:tapped )?)legendary /, '$1');
-  // Dragonbroods' Relic: "a 4/4 Dragon creature token named Reliquary Dragon that's all colors".
-  if (/ that's all colors$/.test(text)) {
-    const inner = parseTokenPhrase(text.replace(/ that's all colors$/, ''), b);
-    return inner && !inner.face.colors.length ? { ...inner, face: { ...inner.face, colors: ['W', 'U', 'B', 'R', 'G'] } } : null;
-  }
   // Overlord of the Hauntwoods: "a tapped colorless land token named Everywhere that is every basic land type".
   const everyBasic = / named [A-Z]\w* that is every basic land type$/.test(text.trim());
   if (everyBasic) text = text.trim().replace(/ that is every basic land type$/, '');

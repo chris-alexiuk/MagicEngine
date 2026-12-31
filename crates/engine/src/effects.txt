@@ -55,6 +55,7 @@ discard
 discover
 double_counters
 double_mana
+double_x
 draw
 draw_one
 each_deals
@@ -169,6 +170,7 @@ reflexive
 regenerate
 remove_counters
 remove_from_combat
+reorder_graveyard
 reorder_top
 repeat
 repeat_may

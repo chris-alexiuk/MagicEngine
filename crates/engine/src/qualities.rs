@@ -33,6 +33,8 @@ pub enum Quality {
     ColorsAmongYours,
     /// Of this type; any if none.
     ManaValuesAmongYours(Atom),
+    /// Mirror Golem: the card types of the card exiled with it.
+    ExiledCardTypes,
     /// Haktos the Unscarred: every one but the number chosen.
     ManaValueNotChosen,
     /// Lavabrink Venturer: odd or even, as chosen.
@@ -218,6 +220,7 @@ fn read_now(q: &str) -> Option<Quality> {
         "each of its colors" => ItsColors,
         "each color among permanents you control" => ColorsAmongYours,
         "each color that's not in your commander's color identity" => OutsideIdentity,
+        "each of the exiled card's card types" => ExiledCardTypes,
         "each mana value other than the chosen number" => ManaValueNotChosen,
         "each mana value of the chosen quality" => ManaValueOfChosenKind,
         "each mana value among artifacts you control" => ManaValuesAmongYours(k::Artifact),

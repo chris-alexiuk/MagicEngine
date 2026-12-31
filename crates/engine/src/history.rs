@@ -146,7 +146,10 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
                 }
             }
             GameEvent::Created(c) => list.push(with(e, made_was(g, c.object, c.controller, None))),
-            GameEvent::Sacrificed(c) => list.push(with(e, made_was(g, c.object, c.player, g.lk(c.object)))),
+            GameEvent::Sacrificed(c) => {
+                let last = g.lk(c.object);
+                list.push(with(e, Was { zcc: last.map(|l| l.zcc), ..made_was(g, c.object, c.player, last) }));
+            }
             GameEvent::Cast(c) => {
                 let (was, spell) = as_cast(g, c);
                 list.push(Happening { spell: spell.map(Arc::new), ..with(e, was) });
@@ -330,7 +333,8 @@ pub fn count_happened(g: &Game, asked: &Node, you: Pid, on: Option<ObjectRef>, f
     let counter = asked[k::counter].word();
     let fits = |h: &&Gone| {
         was_matches(h.was, asked[k::filter].opt(), you, card)
-            && on.is_none_or(|r| r.id == h.was.id && Some(r.zcc) == h.was.zcc)
+            // (Urza's Miter: "if it wasn't sacrificed", asked of it in the graveyard.)
+            && on.is_none_or(|r| r.id == h.was.id && (Some(r.zcc) == h.was.zcc || (asked[k::what].is(k::sacrificed) && Some(r.zcc - 1) == h.was.zcc)))
             && counter.is_none_or(|k| matches!(&**h.e, GameEvent::Counters(x) if x.counter == k))
             && (asked[k::from].none() || matches!(&**h.e, GameEvent::Moved(m) if asked[k::from].lists(m.from)))
             // Dimir Strandcatcher: "from anywhere other than the battlefield".

@@ -66,6 +66,8 @@ describe('the card language, in the Rust engine', () => {
     expect(used.size).toBeGreaterThan(80);
     // (Asked by the discard itself: Sindbad's "discard the card drawn this way if …".)
     used.delete('drawnThisWay');
+    // (Asked as the second target is chosen, of the first: targets.rs.)
+    used.delete('sharesNoCreatureTypeWith');
     expect([...used].filter(([k]) => !read.has(k)).map(([k, name]) => `${k} (${name})`)).toEqual([]);
   });
 

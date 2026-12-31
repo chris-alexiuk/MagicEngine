@@ -119,7 +119,12 @@ fn first_prior<'a>(a: &Aim<'a>, index: i32) -> Option<&'a Target> {
 /// "With equal or lesser mana value": than which earlier target's?
 fn compared_to_target(filter: &Node) -> Option<i32> {
     let of = |key: Atom| filter[key][k::n][k::of].node();
-    [k::power, k::toughness, k::manaValue].into_iter().map(of).chain([filter[k::sharesCardTypeWith].node()]).find(|r| r.tag == k::target).map(|r| r[k::index].n())
+    [k::power, k::toughness, k::manaValue]
+        .into_iter()
+        .map(of)
+        .chain([filter[k::sharesCardTypeWith].node(), filter[k::sharesNoCreatureTypeWith].node()])
+        .find(|r| r.tag == k::target)
+        .map(|r| r[k::index].n())
 }
 /// What it can be with each choice for that one.
 fn goes_with(a: &Aim, specs: &[Node], spec: &Node, target: i32) -> GoesWith {
@@ -208,6 +213,14 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
     // "… that shares a card type with it".
     // The Apprentice's Folly: "that doesn't have the same name as a token you control".
     // Espers to Magicite: "target creature card exiled this way".
+    // Rivals' Duel: "that share no creature types": of the one before it.
+    if f[k::sharesNoCreatureTypeWith].node().tag == k::target {
+        let before = first_prior(a, f[k::sharesNoCreatureTypeWith][k::index].n()).and_then(|t| if let Target::Object { object } = t { g.get(*object) } else { None });
+        f = f.without(&[k::sharesNoCreatureTypeWith]);
+        if let Some(o) = before {
+            f = f.with(k::noCreatureTypeOf, creature_types_of(chars(g, o)).into_owned());
+        }
+    }
     if [k::sharesCardTypeWith, k::sharesCreatureTypeWith, k::sameNameAs, k::differentNameAs].iter().any(|x| f.has(*x)) || f[k::those].node().tag == k::moved_onto {
         f = bind_filter(&a.cx(), &f);
     }
@@ -310,6 +323,10 @@ pub fn targets_such(g: &Game, e: &StackEntry, want: &Node, controller: Pid, sour
     // Wyll's Reversal: "with one or more targets".
     if want[k::any].t() {
         return e.targets.iter().any(|l| !l.is_empty());
+    }
+    // Meddle: "has only one target and that target is a creature".
+    if want[k::only].t() && e.targets.iter().flatten().count() != 1 {
+        return false;
     }
     e.targets.iter().flatten().any(|t| match *t {
         TargetRef::Player { player } => want[k::anyPlayer].t() || (want[k::you].t() && player == controller),

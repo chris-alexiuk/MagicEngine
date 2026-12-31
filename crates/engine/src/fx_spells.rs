@@ -302,6 +302,15 @@ fn new_targets_for_extra(g: &Game, player: Pid) -> bool {
     statics_of(g, k::replace_quantity).iter().any(|(s, a)| s.controller == player && a[k::effect][k::event].is(k::copies) && a[k::effect][k::newTargetsForExtra].t())
 }
 /// CR 707.10.
+/// Unbound Flourishing: "double the value of X" (CR 107.3): the spell's, and what it says of itself afterwards.
+pub fn double_x(a: &mut Act, e: &Node) -> R<Done> {
+    let ids: Vec<Oid> = ref_entries(&a.cx(), e[k::what].node()).into_iter().filter_map(|x| x.object).collect();
+    for s in a.g.stack.iter_mut().filter(|s| s.object.is_some_and(|id| ids.contains(&id))) {
+        let s = Arc::make_mut(s);
+        s.x *= 2;
+    }
+    Ok(Done::Yes)
+}
 pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
     // "Each other player copies that spell": each of them, for themselves.
     if e.has(k::who) {
@@ -424,6 +433,14 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 /// CR 115.7d.
+/// "The new target must be a creature", or a player.
+fn may_be_new(a: &Act, e: &Node, t: &Target) -> bool {
+    match *t {
+        Target::Player { .. } => e[k::filter].none(),
+        Target::Object { object } => e[k::players].none() && e[k::filter].opt().is_none_or(|f| a.g.get(object).is_some_and(|o| matches_filter(a.g, o, f, &a.cx().fx(), None))),
+        Target::Ability { .. } => e[k::filter].none() && e[k::players].none(),
+    }
+}
 pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let entry = ref_entries(&a.cx(), e[k::what].node()).first().map(|x| (*x).clone());
@@ -481,6 +498,9 @@ pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
         if e[k::change].t() && now.is_some() && now == was {
             bail!("Choose a different target.");
         }
+        if now != was && now.is_some_and(|t| !may_be_new(a, e, &t)) {
+            bail!("The new target can’t be that.");
+        }
         let itself = |t: &Target| match t {
             Target::Ability { entry } => Oid::from(*entry) == id,
             Target::Object { object } => *object == id,
@@ -505,7 +525,7 @@ pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
     let must_change = e[k::change].t();
     if must_change {
         if prompts.len() == 1 {
-            prompts[0].candidates.retain(|t| Some(*t) != was);
+            prompts[0].candidates.retain(|t| Some(*t) != was && may_be_new(a, e, t));
         }
         if prompts.len() != 1 || prompts[0].candidates.is_empty() {
             return Ok(Done::Yes);

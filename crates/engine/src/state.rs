@@ -151,6 +151,12 @@ pub struct PlayerState {
     pub drew_from_empty_library: bool,
     /// Their turns, the one before and the newest: "during your last turn".
     pub own_turns: OptVec<i32>,
+    /// The turn they were last dealt combat damage.
+    pub combat_hit: Option<i32>,
+    /// Gollum: the names of creatures that dealt them combat damage this game, of cards that ask for it.
+    pub hit_by: OptVec<Atom>,
+    /// Yidaro: how often they cycled cards of a name this game, of cards that ask for it.
+    pub cycled: OptMap<Atom, i32>,
     /// How many turns this player has begun ("if it's your first, second, or third turn of the game").
     pub turns_begun: Option<i32>,
     /// How many spells they have cast this game (Once Upon a Time).
@@ -1434,6 +1440,8 @@ pub struct AttackerState {
     pub blockers: Vec<ObjectRef>,
     /// CR 702.22e: the band it was declared in, for the rest of combat.
     pub band: Option<i32>,
+    /// CR 508.1d: it had to attack.
+    pub forced: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1973,6 +1981,8 @@ pub struct PlayerEffect {
     pub end_of_combat: Flag,
     /// "For as long as ~ remains on the battlefield".
     pub while_there: Option<ObjectRef>,
+    /// "For as long as you control ~": this player does.
+    pub while_yours: Option<Pid>,
     pub filter: Option<Node>,
     pub amount: Option<i32>,
     pub timestamp: Option<i32>,
@@ -2616,6 +2626,8 @@ pub struct EvAbilityActivated {
     pub loyalty: Flag,
     /// {T} is in its cost.
     pub taps: Flag,
+    /// {X} is in its cost.
+    pub has_x: Flag,
     /// Where its source was, if not on the battlefield.
     pub from: Option<Atom>,
 }

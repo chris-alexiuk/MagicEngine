@@ -511,9 +511,11 @@ impl Ask<'_> {
             k::controller => match v.a() {
                 k::enchanted => source(&|s| s.attached_to_player == Some(controller)),
                 // CR 506.2: the player its source (or what that is attached to) attacks.
-                k::defending => src
-                    .and_then(|s| attack_of(g, s.id, None).or_else(|| host_of(g, src).and_then(|h| attack_of(g, h.id, Some(h.zcc)))))
-                    .is_some_and(|(_, t)| defender_of(g, t) == Some(controller)),
+                k::defending => match src.and_then(|s| attack_of(g, s.id, None).or_else(|| host_of(g, src).and_then(|h| attack_of(g, h.id, Some(h.zcc))))) {
+                    Some((_, t)) => defender_of(g, t) == Some(controller),
+                    // CR 802.2a: Yare: a spell's controller chooses which of them.
+                    None => g.combat.is_some() && source(&|s| [k::Instant, k::Sorcery].iter().any(|t| face_of(g, s).types.has(*t))) && defending_players(g).contains(&controller),
+                },
                 // The rest was asked first.
                 _ => true,
             },
@@ -666,7 +668,39 @@ impl Ask<'_> {
                 !v.t() || !g.board().any(|x| x.id != o.id && x.controller == o.controller && x.face_down.is_none() && o.face_down.is_none() && name_of(g, x) == name_of(g, o))
             }
             // Eye of Singularity: "with the same name as another permanent".
-            k::sameNameAsAnother => !v.t() || (o.face_down.is_none() && g.board().any(|x| x.id != o.id && x.face_down.is_none() && has_name(g, x, name_of(g, o)))),
+            // (Hint of Insanity: "as another card in their hand".)
+            k::sameNameAsAnother => {
+                let others: Vec<&GameObject> = if o.zone == k::battlefield { g.board().collect() } else { in_zone(g, o.zone, o.owner).collect() };
+                !v.t() || (o.face_down.is_none() && others.iter().any(|x| x.id != o.id && x.face_down.is_none() && has_name(g, x, name_of(g, o))))
+            }
+            // Pompous Gadabout (CR 708.2).
+            k::nameless => !v.t() || name_of(g, o) == Atom::NONE,
+            // Ironclaw Curse: "power equal to or greater than the enchanted creature's toughness".
+            k::powerAtLeastToughnessOfSource => !v.t() || source(&|s| host_of(g, Some(s)).and_then(|h| g.at(h)).is_some_and(|h| c.power >= toughness(g, h))),
+            // Rage Extractor: "with {H} in its mana cost" (CR 107.4f).
+            k::phyrexianMana => !v.t() || face_of(g, o).mana_cost.s().contains("/P"),
+            // War Historian.
+            k::attackedBattleThisTurn => !v.t() || attacks_by(g, ObjectRef::new(o.id, o.zcc), &[]).iter().any(|a| matches!(a.target, AttackTarget::Battle { .. })),
+            // Corrosion.
+            k::manaValueAtMostCounters => v.none() || self.mv() <= o.counters.n(v.a()),
+            // Firkraag: "if that creature had to attack this combat".
+            k::hadToAttack => !v.t() || g.combat.as_ref().and_then(|c| c.attackers.get(o.id)).is_some_and(|a| a.forced),
+            // Maralen: "cards exiled with ~ this turn".
+            k::exiledThisTurn => {
+                !v.t() || (o.zone == k::exile && happened(g, k::exiled, false, cx.fresh).iter().any(|h| matches!(&**h.e, GameEvent::Moved(m) if m.object == o.id)))
+            }
+            // Hiveheart Shaman: "that doesn't share a land type with a land you control".
+            k::landTypeNotYours => {
+                let types: Vec<Atom> = c.subtypes.iter().copied().filter(|t| subtype_kind(*t) == Some(k::land)).collect();
+                !v.t() || !g.board().filter(|x| x.controller == cx.controller).any(|x| types.iter().any(|t| chars(g, x).subtypes.has(*t)))
+            }
+            // Rivals' Duel.
+            k::noCreatureTypeOf => v.none() || !creature_types_of(c).iter().any(|t| v.lists(*t)),
+            // Crown of Convergence: with the card on top of your library, known to all.
+            k::sharesColorWith if v.node().tag == k::library_top => {
+                let top = zone_list(g, k::library, cx.controller).first().and_then(|id| g.get(*id));
+                top.is_some_and(|t| face_of(g, t).colors.iter().any(|x| c.colors.has(*x)))
+            }
             // Tallowisp: "an Aura card with enchant creature" (CR 702.5).
             k::enchants => v.none() || c.keywords.iter().any(|x| x.tag == k::enchant && x[k::filter][k::types].to_atoms() == [v.a()]),
             // Twinning Glass: "the same name as a spell that was cast this turn".

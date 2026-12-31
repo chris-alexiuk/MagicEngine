@@ -1235,7 +1235,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
             Val::Node(n) => {
                 if n.tag == k::controlled_at_cast {
                     n[k::subtypes].atoms().for_each(|t| out.note(t));
-                    like.extend(n[k::filter].opt().cloned());
+                    like.extend(n.has(k::filter).then(|| node! { filter: n[k::filter].clone(), stat: n[k::stat].clone() }));
                 }
                 n.fields.iter().for_each(|(_, v)| asked_types(v, out, like));
             }
@@ -1245,8 +1245,12 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let mut controlled_at_cast = Vec::new();
     let mut like = Vec::new();
     asked_types(&g.card(g.o(id).card).unwrap().raw[k::faces], &mut controlled_at_cast, &mut like);
-    let how_many = |f: &Node| g.board().filter(|x| x.controller == player && matches_filter(g, x, f, &Fx::new(player, g.get(id)), None)).count() as i32;
-    let counted_at_cast = Map(like.iter().map(|f| (Atom::new(&json(f)), how_many(f))).collect());
+    // How many of them there are, or the greatest power among them (Lifestream's Blessing).
+    let how_many = |n: &Node| {
+        let those = g.board().filter(|x| x.controller == player && matches_filter(g, x, n[k::filter].node(), &Fx::new(player, g.get(id)), None));
+        if n[k::stat].is(k::power) { those.map(|o| power(g, o)).max().unwrap_or(0).max(0) } else { those.count() as i32 }
+    };
+    let counted_at_cast = Map(like.iter().map(|n| (f!("{}{}", json(n[k::filter].node()), n[k::stat].word().unwrap_or(Atom::NONE)), how_many(n))).collect());
     controlled_at_cast.retain(|t| g.board().any(|x| x.controller == player && chars(g, x).subtypes.has(*t)));
     let main = in_main_phase(g, player);
     let spent_now = spent.total();

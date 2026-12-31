@@ -392,6 +392,12 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
                 return Ok(0);
             }
             ev.push(said);
+            if combat {
+                g.pm(player).combat_hit = Some(g.turn);
+                if let Some(name) = g.get(id).filter(|o| face_of(g, o).oracle.s().contains("this game")).map(|o| name_of(g, o)) {
+                    g.pm(player).hit_by.note(name);
+                }
+            }
             if infect {
                 // CR 120.3b.
                 put_player_counters(g, controller, player, k::poison, amount, ev);

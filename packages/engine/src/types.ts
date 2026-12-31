@@ -112,6 +112,12 @@ export interface PlayerState {
   drewFromEmptyLibrary: boolean;
   /** How many turns this player has begun ("if it's your first, second, or third turn of the game"). */
   turnsBegun?: number;
+  /** The turn they were last dealt combat damage. */
+  combatHit?: number;
+  /** Gollum: the names of creatures that dealt them combat damage this game, of cards that ask for it. */
+  hitBy?: string[];
+  /** Yidaro: how often they cycled cards of a name this game, of cards that ask for it. */
+  cycled?: Record<string, number>;
   /** How many spells they have cast this game. */
   casts?: number;
   /** Laboratory Maniac: "you win the game instead" — the game ends as state-based actions are next checked (CR 104.2b). */
@@ -1232,7 +1238,7 @@ export type GameEvent =
   /** CR 509.1: every defending player has declared blockers (or had none to declare). */
   | { type: 'blockers_done' }
   /** `entry`: the ability on the stack; `loyalty`: a loyalty ability (CR 606). Mana abilities don't use the stack and aren't reported. */
-  | { type: 'ability_activated'; player: PlayerId; source: ObjectId; text: string; entry: string; loyalty?: true; /** Where its source was, if not on the battlefield. */ from?: ZoneName }
+  | { type: 'ability_activated'; player: PlayerId; source: ObjectId; text: string; entry: string; loyalty?: true; /** {X} is in its cost. */ hasX?: true; /** Where its source was, if not on the battlefield. */ from?: ZoneName }
   | { type: 'resolved'; entry: StackEntry }
   /** `firstGain`: the first time this player gained life this turn (set as the turn log records it). */
   | { type: 'life'; player: PlayerId; delta: number; life: number; firstGain?: true; firstLoss?: true }

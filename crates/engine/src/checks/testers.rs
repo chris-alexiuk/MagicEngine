@@ -377,10 +377,20 @@ impl Tester {
                     }
                     modes.sort();
                 }
-                let mut targets = Vec::new();
-                for i in &modes {
-                    targets.extend(self.sample_prompts(g, &p.modes.as_ref().unwrap().options[*i].prompts));
+                // CR 115.3: "each mode must target a different player": not one that an earlier mode has.
+                let mut targets: Vec<Vec<Target>> = Vec::new();
+                let mut said = Vec::new();
+                for i in modes {
+                    let mut prompts = p.modes.as_ref().unwrap().options[i].prompts.clone();
+                    for pr in prompts.iter_mut().filter(|pr| pr.another) {
+                        pr.candidates.retain(|t| !targets.iter().flatten().any(|u| u == t));
+                    }
+                    if prompts.iter().all(|pr| pr.candidates.len() >= least(pr)) {
+                        targets.extend(self.sample_prompts(g, &prompts));
+                        said.push(i);
+                    }
                 }
+                let modes = said;
                 targets.extend(self.sample_prompts(g, &p.prompts));
                 AnsTriggerTargets { modes: modes.into_iter().map(|i| i as i32).collect::<Vec<_>>(), targets, ..d() }.into()
             }
@@ -450,6 +460,7 @@ impl Tester {
                 self.not_alone(g, p, &mut attacks, |id| open(id, true));
             }
         }
+        attacks = attack_together(g, attacks);
         // CR 701.43d: exert some of those that can be.
         let exert: Vec<Oid> = attacks.iter().map(|a| a.attacker).filter(|id| p.exertable.contains(id) && self.coin(0.6, true)).collect();
         // CR 702.154a: enlist a creature that stays home, sometimes.

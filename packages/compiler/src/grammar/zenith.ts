@@ -5,7 +5,7 @@ import { aimed, apart, like, said, stat, together, when } from './loose.js';
 import { all, choose, filterOf, num } from './odd.js';
 import type { OtherWords } from './other-words.js';
 import { amountIs, cond, CREATURE, IT, MOVED, node, rule, SELF, triggered, whoseIs } from './rarer.js';
-import { cards, CREATED, move, YOU, type Reader } from './whole.js';
+import { cap, cards, CREATED, move, YOU, type Reader } from './whole.js';
 
 /** Further down the list of the most played cards nothing had read: entries 610 to 830, and others like them. */
 
@@ -347,21 +347,21 @@ export const ZENITH_LINES: OtherWords[] = [
       return [rule({ type: 'as_enters', choice: 'do', effects: [node('choose_one', { labels: kinds.map((k) => k.join(' ')), options })] }, m[0]!)];
     },
   ],
-  // Goblin Goon.
+  // Goblin Goon, Monstrous Hound.
   [
-    /^~ can't attack unless you control more creatures than defending player\.$/,
-    (m) => [
-      rule({ type: 'continuous', affected: SELF, combat: { attackOnlyIfDefender: amountIs(over({ ...CREATURE, controller: 'you' }, { ...CREATURE, controlledBy: PLAYER }), 'ge', 1) } }, m[0]!),
-    ],
+    /^~ can't attack unless you control more (creature|land)s than defending player\.$/,
+    (m) => {
+      const such = { types: [cap(m[1]!)] };
+      return [rule({ type: 'continuous', affected: SELF, combat: { attackOnlyIfDefender: amountIs(over({ ...such, controller: 'you' }, { ...such, controlledBy: PLAYER }), 'ge', 1) } }, m[0]!)];
+    },
   ],
   [
-    /^~ can't block unless you control more creatures than attacking player\.$/,
-    (m) => [
-      rule(
-        { type: 'continuous', affected: SELF, rules: ['cant_block'], condition: cond('not', { cond: amountIs(over({ ...CREATURE, controller: 'you' }, { ...CREATURE, controlledBy: { ref: 'turn_player' } }), 'ge', 1) }) },
-        m[0]!,
-      ),
-    ],
+    /^~ can't block unless you control more (creature|land)s than attacking player\.$/,
+    (m) => {
+      const such = { types: [cap(m[1]!)] };
+      const more = amountIs(over({ ...such, controller: 'you' }, { ...such, controlledBy: { ref: 'turn_player' } }), 'ge', 1);
+      return [rule({ type: 'continuous', affected: SELF, rules: ['cant_block'], condition: cond('not', { cond: more }) }, m[0]!)];
+    },
   ],
   // Undergrowth.
   [

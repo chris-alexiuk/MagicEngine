@@ -44,6 +44,8 @@ export type Quality =
   | { kind: 'mana_values_among_yours'; type: string }
   /** Haktos the Unscarred: "each mana value other than the chosen number"; Lavabrink Venturer: "… of the chosen quality" (odd or even). */
   | { kind: 'mana_value_not_chosen' }
+  /** Mirror Golem: "each of the exiled card's card types". */
+  | { kind: 'exiled_card_types' }
   | { kind: 'mana_value_of_chosen_kind' }
   /** Commander's Plate: "each color that's not in your commander's color identity" (CR 903.4). */
   | { kind: 'outside_identity' };
@@ -165,6 +167,7 @@ export function readQuality(q: string): Quality | null {
   if (q === 'the chosen card name' || q === 'the chosen name') return { kind: 'chosen_name' };
   if (q === 'each of its colors') return { kind: 'its_colors' };
   if (q === 'each color among permanents you control') return { kind: 'colors_among_yours' };
+  if (q === "each of the exiled card's card types") return { kind: 'exiled_card_types' };
   if (q === 'each mana value other than the chosen number') return { kind: 'mana_value_not_chosen' };
   if (q === 'each mana value of the chosen quality') return { kind: 'mana_value_of_chosen_kind' };
   const among = /^each mana value among (artifacts|creatures|permanents) you control$/.exec(q);

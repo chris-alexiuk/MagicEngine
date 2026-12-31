@@ -40,6 +40,8 @@ import { PEAK_LINES } from './peak.js';
 import { APEX_LINES } from './apex.js';
 import { CROWN_LINES } from './crown.js';
 import { ZENITH_LINES } from './zenith.js';
+import { ACME_LINES } from './acme.js';
+import { ATLAS_LINES } from './atlas.js';
 import { SUMMIT_LINES } from './summit.js';
 import { VERGE_LINES } from './verge.js';
 import { FRINGE_LINES } from './fringe.js';
@@ -129,7 +131,7 @@ export const OTHER_WORDS: OtherWords[] = [
   ...PEAK_LINES,
   ...APEX_LINES,
   ...SUMMIT_LINES,
-  ...CROWN_LINES, ...ZENITH_LINES,
+  ...CROWN_LINES, ...ZENITH_LINES, ...ACME_LINES, ...ATLAS_LINES,
   // What lasts for the turn (this-turn.ts).
   ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).
