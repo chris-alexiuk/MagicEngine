@@ -73,7 +73,7 @@ pub fn spend_any_color(g: &Game, player: Pid, spell: Option<&GameObject>, activa
                 continue;
             }
             if e[k::colors].none() {
-                return AnyColor::Color;
+                return if e[k::anyType].t() { AnyColor::Type } else { AnyColor::Color };
             }
             only.extend(e[k::colors].atoms());
         } else if e[k::filter].none() || spell.is_some_and(|s| fits(g, e, s, player, source)) {

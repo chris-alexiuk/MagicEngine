@@ -274,7 +274,12 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
     let filter = e[k::filter].opt().map(|f| if f.has(k::controlledBy) { bind_filter(&a.cx(), f) } else { f.clone() });
     for player in players {
         // Teferi's Reproach: "until that player's next turn".
-        let last_turn = if e[k::until].is(k::until_their_next_turn) { last_turn_of(a.g, player, true) - 1 } else { last_turn };
+        let last_turn = match e[k::until].a() {
+            k::until_their_next_turn => last_turn_of(a.g, player, true) - 1,
+            k::their_next_turn => last_turn_of(a.g, player, true),
+            _ => last_turn,
+        };
+        let while_there = if e[k::until].is(k::their_next_turn) { Some(a.me()) } else { while_there };
         a.g.player_effects.push(PlayerEffect {
             player,
             rule: e[k::rule].a(),
@@ -549,7 +554,11 @@ pub fn game_result(a: &mut Act, e: &Node) -> R<Done> {
     for p in a.players(&e[k::who]) {
         if e[k::result].is(k::lose) {
             if !cant_lose(a.g, p) {
-                player_loses(a.g, p, a!("an effect says so"), a.ev)?;
+                if a.resolving {
+                    player_loses(a.g, p, a!("an effect says so"), a.ev)?;
+                } else {
+                    a.g.pm(p).lost_by_effect = true;
+                }
             }
         } else if !cant_win(a.g, p) {
             for q in live_players(a.g) {
@@ -748,6 +757,8 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
         k::card_name => (card_names(a.g, e[k::filter].opt()), "Choose a card name."),
         k::color | k::creature_type if e.has(k::options) => (e[k::options].to_atoms(), "Choose one."),
         k::color => (COLORS.to_vec(), "Choose a color."),
+        // March from Velis Vel: "a nonbasic land type".
+        k::land_type if e.has(k::options) => (e[k::options].to_atoms(), "Choose a land type."),
         k::land_type => (BASIC_TYPES.to_vec(), "Choose a basic land type."),
         // Leori: (if no planeswalker in this game has a type, any that is named says as much).
         k::planeswalker_type => (planeswalker_types(a.g), "Choose a planeswalker type."),

@@ -462,7 +462,13 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
         l.mana_types = MANA.into_iter().filter(|m| s[*m] > 0).collect();
         l.mana_from = how.into_iter().filter_map(|r| r.made).collect();
     }
+    // Verrak: "if life was paid to activate it"; Ashnod: "if one or more permanents were sacrificed".
+    let asked = in_game(g, a!("when:activate"));
+    let by_part = || cost[k::other].nodes().filter(|c| c.tag == k::pay_life).map(|c| life_cost(g, player, g.o(id), c)).sum::<i32>();
+    let life = if asked { Some(costed.phyrexian_life + by_part()).filter(|n| *n > 0) } else { None };
+    let before = ev.list.len();
     pay_other_costs(g, player, id, cost, ev, &costs)?;
+    let sacrificed = asked && ev.list[before..].iter().any(|e| matches!(&**e, GameEvent::Sacrificed(_)));
     // CR 400.7j.
     if let Some(now) = g.get(id).filter(|o| o.zcc != source.zcc && matches!(o.zone, k::graveyard | k::exile)).map(|o| ObjectRef::new(id, o.zcc)) {
         lki.get_or_insert_default().moved_self = Some(now);
@@ -496,7 +502,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     }));
     let has_x = cost[k::mana].a().s().contains("{X}");
     let removed = cost.has(k::loyalty).then(|| -loyalty_cost(g, player, cost, c.x)).filter(|n| *n > 0);
-    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), removed, taps: cost.has(k::tap), has_x, from, ..d() });
+    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), removed, taps: cost.has(k::tap), has_x, from, life, sacrificed, ..d() });
     if c.modes.as_ref().is_some_and(|m| !m.is_empty()) {
         face_dilemma(g, player, ev);
     }

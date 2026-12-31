@@ -170,6 +170,9 @@ fn combat_damage_of(g: &Game, o: &GameObject) -> i32 {
 /// CR 701.15.
 pub fn goaders(g: &Game, o: &GameObject) -> Vec<Pid> {
     let mut out = o.goaded_by.clone();
+    for (by, _) in o.goaded_while.iter().filter(|(_, held)| **held == o.controller) {
+        out.note(by);
+    }
     for r in chars(g, o).combat.iter().filter(|r| r[k::goaded].t()) {
         if let Some(by) = r[k::by].word().or_else(|| Some(g.get(Oid::read(&r[k::from]))?.controller)) {
             out.note(by);
@@ -186,6 +189,9 @@ fn sent_at(g: &Game, o: &GameObject) -> Vec<Vec<AttackTarget>> {
         None => (a.turn >= g.turn && !g.p(a.player).lost).then_some(AttackTarget::Player { player: a.player }),
     };
     let now = o.attacks_player.as_ref().and_then(at).map(|t| vec![t]);
+    // Gideon Jura: "During target opponent's next turn, creatures that player controls attack Gideon Jura if able."
+    let sent = g.player_effects.iter().filter(|x| x.rule == k::attacks_that && x.player == o.controller && x.last_turn == g.turn);
+    let sent = sent.filter_map(|x| Some(AttacksPlayer { player: x.player, turn: x.last_turn, planeswalker: Some(x.while_there?), ..d() })).filter_map(|a| at(&a)).map(|t| vec![t]);
     let players = |l: Vec<Pid>| l.into_iter().map(|player| AttackTarget::Player { player }).collect::<Vec<_>>();
     let each_combat = chars(g, o).combat.iter().filter_map(|r| {
         let whom = &r[k::attacking];
@@ -195,7 +201,7 @@ fn sent_at(g: &Game, o: &GameObject) -> Vec<Vec<AttackTarget>> {
         let by = g.get(Oid::read(&r[k::from])).unwrap_or(o);
         whom.opt().map(|of| ref_players(&Cx::of(g, by), of))
     });
-    now.into_iter().chain(each_combat.map(players)).filter(|l| !l.is_empty()).collect()
+    now.into_iter().chain(sent).chain(each_combat.map(players)).filter(|l| !l.is_empty()).collect()
 }
 /// CR 508.1d.
 pub fn must_attack(g: &Game, o: &GameObject) -> bool {

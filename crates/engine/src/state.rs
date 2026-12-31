@@ -168,6 +168,8 @@ pub struct PlayerState {
     pub extra_lands: Option<TurnCount>,
     /// Set when the player attempted to draw from an empty library since the last SBA check.
     pub drew_from_empty_library: bool,
+    /// An effect said so while something else was going on (damage being dealt): the game is lost right after it.
+    pub lost_by_effect: Flag,
     /// Their turns, the one before and the newest: "during your last turn".
     pub own_turns: OptVec<i32>,
     /// The turn they were last dealt combat damage.
@@ -406,6 +408,8 @@ pub struct GameObject {
     pub goaded_by: OptVec<Pid>,
     /// Dack Fayden, Helping Hand: "goaded for the rest of the game" — by these players, whose next turn doesn't end it.
     pub goaded_for_good: OptVec<Pid>,
+    /// Vislor Turlough: "it's goaded for as long as they control it": by whom, and while who does.
+    pub goaded_while: OptMap<Pid, Pid>,
     /// Biomancer's Familiar: the turn it adapts, once, as though it had no +1/+1 counters on it.
     pub adapts_freely: Option<i32>,
     /// The last turn it was dealt damage ("creature that was dealt damage this turn").
@@ -1731,6 +1735,8 @@ pub struct TriggerInfo {
     pub lki: Option<TriggerInfoLki>,
     /// How much happened ("that much life", "that many +1/+1 counters"): damage dealt, life gained or lost.
     pub amount: Option<i32>,
+    /// "The same number and kind of counters": those put on it, where something asks.
+    pub kinds: OptMap<Atom, i32>,
     /// Players finished voting: what each voted for.
     pub said: OptMap<Atom, Vec<Atom>>,
     /// A cast trigger: the mana spent to cast the spell (CR 601.2h), as it was cast — if it's countered, still known.
@@ -2739,6 +2745,9 @@ pub struct EvAbilityActivated {
     pub has_x: Flag,
     /// Where its source was, if not on the battlefield.
     pub from: Option<Atom>,
+    /// How much life was paid to activate it, and whether permanents were sacrificed (told only if something in the game listens).
+    pub life: Option<i32>,
+    pub sacrificed: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -540,9 +540,13 @@ fn finish_resolution(g: &mut Game, entry: &Arc<StackEntry>, ev: &mut Events) {
         if there && ability_of_keyword(text, k::crew) {
             did(g, k::crewed, r.id, None, ev);
         }
-        let grew = || ev.list.iter().rev().take(8).any(|e| matches!(&**e, GameEvent::Counters(x) if x.object == r.id && x.delta > 0 && x.counter == a!("+1/+1")));
-        if there && ability_of_keyword(text, k::evolve) && grew() {
+        let grew = ev.list.iter().rev().take(8).any(|e| matches!(&**e, GameEvent::Counters(x) if x.object == r.id && x.delta > 0 && x.counter == a!("+1/+1")));
+        if there && ability_of_keyword(text, k::evolve) && grew {
             did(g, k::evolved, r.id, None, ev);
+        }
+        // CR 702.149c.
+        if there && ability_of_keyword(text, k::training) && grew {
+            did(g, k::trained, r.id, None, ev);
         }
         // CR 702.134c.
         if ability_of_keyword(text, k::mentor) && g.get(r.id).is_some() {
@@ -1402,6 +1406,8 @@ fn losers(g: &mut Game, f: &mut Found) {
             "life total 0 or less"
         } else if ps.drew_from_empty_library {
             "drew from an empty library"
+        } else if ps.lost_by_effect {
+            "an effect says so"
         } else if ps.poison >= 10 {
             // CR 704.5c.
             "ten poison counters"
@@ -1415,8 +1421,9 @@ fn losers(g: &mut Game, f: &mut Found) {
         if !why.is_empty() && !cant_lose(g, p) {
             f.losers.push((p, why.into()));
         }
-        if g.p(p).drew_from_empty_library {
-            g.pm(p).drew_from_empty_library = false;
+        if g.p(p).drew_from_empty_library || g.p(p).lost_by_effect {
+            let ps = g.pm(p);
+            (ps.drew_from_empty_library, ps.lost_by_effect) = (false, false);
         }
     }
 }

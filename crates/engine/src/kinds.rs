@@ -19,6 +19,10 @@ fn kinds_of(a: &Node, out: &mut Vec<Atom>) {
         if a[k::trigger].node()[k::excess].t() {
             out.push(a!("when:excess"));
         }
+        // "The same number and kind of counters", "one of each of those kinds of counters".
+        if a[k::trigger].node().tag == k::counters_put && mentions(&a[k::effects], k::those) {
+            out.push(a!("counters:kinds"));
+        }
         let zone = a[k::zone].a();
         if zone == k::graveyard || zone == k::command || zone == k::exile {
             out.push(f!("triggers from {zone}"));

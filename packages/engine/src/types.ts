@@ -110,6 +110,8 @@ export interface PlayerState {
   extraLands?: { turn: number; n: number };
   /** Set when the player attempted to draw from an empty library since the last SBA check. */
   drewFromEmptyLibrary: boolean;
+  /** An effect said so while damage was being dealt: they lose right after it. */
+  lostByEffect?: true;
   /** How many turns this player has begun ("if it's your first, second, or third turn of the game"). */
   turnsBegun?: number;
   /** The turn they were last dealt combat damage. */
@@ -221,6 +223,8 @@ export interface GameObject {
   goadedBy?: PlayerId[];
   /** Dack Fayden, Helping Hand: "goaded for the rest of the game" — by these players, whose next turn doesn't end it. */
   goadedForGood?: PlayerId[];
+  /** By whom it is goaded for as long as who controls it (Vislor Turlough). */
+  goadedWhile?: Record<PlayerId, PlayerId>;
   /** Biomancer's Familiar: the turn it adapts, once, as though it had no +1/+1 counters on it. */
   adaptsFreely?: number;
   /** The last turn it was dealt damage ("creature that was dealt damage this turn"). */
@@ -1248,7 +1252,7 @@ export type GameEvent =
   /** CR 509.1: every defending player has declared blockers (or had none to declare). */
   | { type: 'blockers_done' }
   /** `entry`: the ability on the stack; `loyalty`: a loyalty ability (CR 606). Mana abilities don't use the stack and aren't reported. */
-  | { type: 'ability_activated'; player: PlayerId; source: ObjectId; text: string; entry: string; loyalty?: true; /** How many loyalty counters were removed to activate it. */ removed?: number; /** {X} is in its cost. */ hasX?: true; /** Where its source was, if not on the battlefield. */ from?: ZoneName }
+  | { type: 'ability_activated'; player: PlayerId; source: ObjectId; text: string; entry: string; loyalty?: true; /** How many loyalty counters were removed to activate it. */ removed?: number; /** {X} is in its cost. */ hasX?: true; /** Where its source was, if not on the battlefield. */ from?: ZoneName; /** How much life was paid to activate it, and whether permanents were sacrificed (if something listens). */ life?: number; sacrificed?: true }
   | { type: 'resolved'; entry: StackEntry }
   /** `firstGain`: the first time this player gained life this turn (set as the turn log records it). */
   | { type: 'life'; player: PlayerId; delta: number; life: number; firstGain?: true; firstLoss?: true }

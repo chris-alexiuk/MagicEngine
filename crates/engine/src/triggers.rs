@@ -322,6 +322,11 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             {
                 return none();
             }
+            // Agrus Kos, Eternal Soldier: "an ability that targets only it".
+            let alone = |s: &StackEntry| s.targets.iter().flatten().all(|y| matches!(y, TargetRef::Object { id, .. } if *id == x.object));
+            if t[k::only].t() && !g.stack.iter().any(|s| s.id == x.entry && x.entry.is_some() && alone(s)) {
+                return none();
+            }
             let look = if subject[k::filter][k::zone].is(k::stack) { ANYWHERE } else { d() };
             let Some(o) = g.get(x.object).filter(|o| c.subject(subject, o, look)) else { return none() };
             let spell = x.spell.and_then(|id| g.get(id));
@@ -815,6 +820,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 || (t[k::self_].t() && !me)
                 // Tyvar the Bellicose: "whenever a mana ability of this creature resolves".
                 || (t[k::produced].t() && x.made.is_none())
+                || (t[k::cost].is(k::life) && x.life.is_none())
+                || (t[k::cost].is(k::sacrifice) && !x.sacrificed)
                 || (t[k::other].t() && me)
             {
                 return none();
@@ -833,7 +840,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                     return none();
                 }
             }
-            one(TriggerInfo { entry: Some(x.entry).filter(|e| e.some()), amount: x.made, ..of_player(x.player) })
+            one(TriggerInfo { entry: Some(x.entry).filter(|e| e.some()), amount: x.made.or(x.life), ..of_player(x.player) })
         }
         // CR 707.10.
         (k::cast, GameEvent::Copied(x)) if t[k::orCopy].t() && x.controller == you => {
@@ -1006,6 +1013,10 @@ fn counters_put(c: &Check, t: &Node, x: &EvCounters) -> Vec<TriggerInfo> {
         return vec![];
     }
     let Some(o) = g.get(x.object).filter(|o| c.subject(&t[k::subject], o, d())) else { return vec![] };
+    // Bold Plagiarist: "whenever an opponent puts one or more counters on a creature they control".
+    if t[k::who].is(k::opponent) && (x.by == Some(c.controller) || x.by != Some(o.controller)) {
+        return vec![];
+    }
     // "… on one or more creatures you control": once for all of them.
     if t[k::batch].t() {
         let such = |y: &EvCounters| {
@@ -1029,7 +1040,15 @@ fn counters_put(c: &Check, t: &Node, x: &EvCounters) -> Vec<TriggerInfo> {
     if t[k::each].t() {
         return vec![TriggerInfo { amount: Some(1), ..about(o) }; amount.max(0) as usize];
     }
-    vec![TriggerInfo { amount: Some(amount), ..about(o) }]
+    let mut kinds = OptMap::default();
+    if in_game(g, a!("counters:kinds")) {
+        for e in &l {
+            if let GameEvent::Counters(y) = &***e {
+                kinds.add(y.counter, y.delta);
+            }
+        }
+    }
+    vec![TriggerInfo { amount: Some(amount), kinds, ..about(o) }]
 }
 fn put_into(c: &Check, t: &Node, m: &EvMoved) -> Vec<TriggerInfo> {
     let g = c.g;

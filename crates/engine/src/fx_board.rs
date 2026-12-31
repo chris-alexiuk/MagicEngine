@@ -521,6 +521,12 @@ pub fn counter_meant(a: &Act, e: &Node) -> Option<Atom> {
     if e[k::counter].is(k::chosen) { a.cx().resolution.and_then(|r| r.counter_kind) } else { Some(e[k::counter].a()) }
 }
 pub fn add_counters(a: &mut Act, e: &Node) -> R<Done> {
+    // Aragorn, Company Leader: "one of each of those kinds of counters"; Captain Marvel: "the same number and kind of counters".
+    if e[k::counter].is(k::those) {
+        let kinds: Vec<(Atom, i32)> = a.trigger.as_ref().map_or(vec![], |t| t.kinds.iter().map(|(c, n)| (c, *n)).collect());
+        let as_many = e[k::amount].node().tag == k::event;
+        return Ok(Done::Expand(kinds.into_iter().map(|(c, n)| e.with(k::counter, c).with(k::amount, if as_many { n } else { e[k::amount].n() })).collect()));
+    }
     let Some(counter) = counter_meant(a, e) else { return Ok(Done::Yes) };
     // Vastwood Hydra: distributed among things that aren't targets: whom each is for, and then all of them at once.
     if e[k::divided].t() && e.has(k::choose) {
@@ -1040,6 +1046,7 @@ pub fn end_goad(a: &mut Act, e: &Node) -> R<Done> {
         let o = a.g.om(id);
         o.goaded_by.clear();
         o.goaded_for_good.clear();
+        o.goaded_while = d();
     }
     Ok(Done::Yes)
 }
@@ -1051,6 +1058,13 @@ pub fn goad(a: &mut Act, e: &Node) -> R<Done> {
             continue;
         }
         let o = a.g.om(id);
+        if e[k::until].is(k::controlled) {
+            o.goaded_while.set(by, o.controller);
+            if !e[k::quiet].t() {
+                a.ev.push(EvGoaded { object: id, by });
+            }
+            continue;
+        }
         o.goaded_by.note(by);
         if e[k::until].is(k::game) {
             o.goaded_for_good.note(by);

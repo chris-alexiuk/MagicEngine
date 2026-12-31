@@ -37131,5 +37131,228 @@
 "mana_cost": "{4}{R}{R}",
 "oracle_text": "Exile cards from the top of your library until you exile a nonland card. Undying Flames deals damage to any target equal to that card's mana value.\nEpic (For the rest of the game, you can't cast spells. At the beginning of each of your upkeeps, copy this spell except for its epic ability. You may choose a new target for the copy.)",
 "cmc": 6
+},
+{
+"name": "Agrus Kos, Eternal Soldier",
+"type_line": "Legendary Creature — Spirit Soldier",
+"mana_cost": "{3}{W}",
+"oracle_text": "Vigilance\nWhenever Agrus Kos becomes the target of an ability that targets only it, you may pay {1}{R/W}. If you do, copy that ability for each other creature you control that ability could target. Each copy targets a different one of those creatures. ({R/W} can be paid with either {R} or {W}.)",
+"power": "3",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Aragorn, Company Leader",
+"type_line": "Legendary Creature — Human Ranger",
+"mana_cost": "{1}{G}{W}",
+"oracle_text": "Whenever the Ring tempts you, if you chose a creature other than Aragorn as your Ring-bearer, put your choice of a counter from among first strike, vigilance, deathtouch, and lifelink on Aragorn.\nWhenever you put one or more counters on Aragorn, put one of each of those kinds of counters on up to one other target creature.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Ashnod the Uncaring",
+"type_line": "Legendary Creature — Human Artificer",
+"mana_cost": "{2}{U}{B}{R}",
+"oracle_text": "Deathtouch\nWhenever you activate an ability of an artifact or creature that isn't a mana ability, if one or more permanents were sacrificed to activate it, you may copy that ability. You may choose new targets for the copy. (Sacrificing an artifact for mana to activate an ability doesn't count.)",
+"power": "1",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Asmoranomardicadaistinaculdacar",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "",
+"oracle_text": "As long as you've discarded a card this turn, you may pay {B/R} to cast this spell.\nWhen Asmoranomardicadaistinaculdacar enters, you may search your library for a card named The Underworld Cookbook, reveal it, put it into your hand, then shuffle.\nSacrifice two Foods: Target creature deals 6 damage to itself.",
+"power": "3",
+"toughness": "3",
+"colors": [
+"B",
+"R"
+],
+"cmc": 0
+},
+{
+"name": "Bold Plagiarist",
+"type_line": "Creature — Vampire Rogue",
+"mana_cost": "{3}{B}",
+"oracle_text": "Flash\nWhenever an opponent puts one or more counters on a creature they control, they put the same number and kind of counters on this creature.",
+"power": "2",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Captain Marvel, Apex Avenger",
+"type_line": "Legendary Creature — Human Kree Hero",
+"mana_cost": "{5}{R}{W}",
+"oracle_text": "Flying, double strike, indestructible\nWhenever you put one or more counters on another creature, if it's not a Kree, you may put the same number and kind of counters on Captain Marvel.",
+"power": "4",
+"toughness": "4",
+"cmc": 7
+},
+{
+"name": "Choice of Damnations",
+"type_line": "Sorcery — Arcane",
+"mana_cost": "{5}{B}",
+"oracle_text": "Target opponent chooses a number. You may have that player lose that much life. If you don't, that player sacrifices all but that many permanents of their choice.",
+"cmc": 6
+},
+{
+"name": "Delif's Cone",
+"type_line": "Artifact",
+"mana_cost": "{0}",
+"oracle_text": "{T}, Sacrifice this artifact: This turn, when target creature you control attacks and isn't blocked, you may gain life equal to its power. If you do, it assigns no combat damage this turn.",
+"cmc": 0
+},
+{
+"name": "Exotic Pets",
+"type_line": "Instant",
+"mana_cost": "{1}{W}{U}",
+"oracle_text": "Create two 1/1 blue Fish creature tokens with \"This token can't be blocked.\" Then for each kind of counter among creatures you control, put a counter of that kind on either of those tokens.",
+"cmc": 3
+},
+{
+"name": "Gideon Jura",
+"type_line": "Legendary Planeswalker — Gideon",
+"mana_cost": "{3}{W}{W}",
+"oracle_text": "+2: During target opponent's next turn, creatures that player controls attack Gideon Jura if able.\n−2: Destroy target tapped creature.\n0: Until end of turn, Gideon Jura becomes a 6/6 Human Soldier creature that's still a planeswalker. Prevent all damage that would be dealt to him this turn.",
+"loyalty": "6",
+"cmc": 5
+},
+{
+"name": "Haldan, Avid Arcanist",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{2}{U}",
+"oracle_text": "Partner with Pako, Arcane Retriever (When this creature enters, target player may put Pako into their hand from their library, then shuffle.)\nYou may play lands and cast noncreature spells from among cards you exiled that have fetch counters on them, and you may spend mana as though it were mana of any color to cast those spells.",
+"power": "1",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Kotose, the Silent Spider",
+"type_line": "Legendary Creature — Human Ninja",
+"mana_cost": "{3}{U}{B}",
+"oracle_text": "When Kotose enters, exile target card other than a basic land card from an opponent's graveyard. Search that player's graveyard, hand, and library for any number of cards with the same name as that card and exile them. Then that player shuffles. For as long as you control Kotose, you may play one of the exiled cards, and you may spend mana as though it were mana of any color to cast it.",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "March from Velis Vel",
+"type_line": "Sorcery",
+"mana_cost": "{2}{U}",
+"oracle_text": "Choose a nonbasic land type. Each land you control of that type becomes a copy of target creature you control until end of turn and gains haste until end of turn.\nFlashback {4}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+"cmc": 3
+},
+{
+"name": "Multiple Choice",
+"type_line": "Sorcery",
+"mana_cost": "{X}{U}",
+"oracle_text": "If X is 1, scry 1, then draw a card.\nIf X is 2, you may choose a player. They return a creature they control to its owner's hand.\nIf X is 3, create a 4/4 blue and red Elemental creature token.\nIf X is 4 or more, do all of the above.",
+"cmc": 1
+},
+{
+"name": "Munda, Ambush Leader",
+"type_line": "Legendary Creature — Kor Ally",
+"mana_cost": "{2}{R}{W}",
+"oracle_text": "Haste\nRally — Whenever Munda or another Ally you control enters, you may look at the top four cards of your library. If you do, reveal any number of Ally cards from among them, then put those cards on top of your library in any order and the rest on the bottom in any order.",
+"power": "3",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Nefarious Lich",
+"type_line": "Enchantment",
+"mana_cost": "{B}{B}{B}{B}",
+"oracle_text": "If damage would be dealt to you, exile that many cards from your graveyard instead. If you can't, you lose the game.\nIf you would gain life, draw that many cards instead.\nWhen this enchantment leaves the battlefield, you lose the game.",
+"cmc": 4
+},
+{
+"name": "Radiant Performer",
+"type_line": "Creature — Human Wizard",
+"mana_cost": "{3}{R}{R}",
+"oracle_text": "Flash\nWhen this creature enters, if you cast it from your hand, choose target spell or ability that targets only a single permanent or player. Copy that spell or ability for each other permanent or player the spell or ability could target. Each copy targets a different one of those permanents and players.",
+"power": "2",
+"toughness": "2",
+"cmc": 5
+},
+{
+"name": "Savior of Ollenbock",
+"type_line": "Creature — Human Soldier",
+"mana_cost": "{1}{W}{W}",
+"oracle_text": "Training (Whenever this creature attacks with another creature with greater power, put a +1/+1 counter on this creature.)\nWhenever this creature trains, exile up to one other target creature from the battlefield or creature card from a graveyard.\nWhen this creature leaves the battlefield, put the exiled cards onto the battlefield under their owners' control.",
+"power": "1",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Serene Master",
+"type_line": "Creature — Human Monk",
+"mana_cost": "{1}{W}",
+"oracle_text": "Whenever this creature blocks, exchange its power and the power of target creature it's blocking until end of combat.",
+"power": "0",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Sharkey, Tyrant of the Shire",
+"type_line": "Legendary Creature — Avatar Rogue",
+"mana_cost": "{2}{U}{B}",
+"oracle_text": "Activated abilities of lands your opponents control can't be activated unless they're mana abilities.\nSharkey has all activated abilities of lands your opponents control except mana abilities.\nMana of any type can be spent to activate Sharkey's abilities.",
+"power": "2",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Sizzling Soloist",
+"type_line": "Creature — Human Citizen",
+"mana_cost": "{3}{R}",
+"oracle_text": "Alliance — Whenever another creature you control enters, target creature an opponent controls can't block this turn. If this is the second time this ability has resolved this turn, that creature attacks during its controller's next combat phase if able.",
+"power": "3",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Verdant Mastery",
+"type_line": "Sorcery",
+"mana_cost": "{5}{G}",
+"oracle_text": "You may pay {3}{G} rather than pay this spell's mana cost.\nSearch your library for up to four basic land cards and reveal them. Put one of them onto the battlefield tapped under an opponent's control if the {3}{G} cost was paid. Put two of them onto the battlefield tapped under your control and the rest into your hand. Then shuffle.",
+"cmc": 6
+},
+{
+"name": "Verrak, Warped Sengir",
+"type_line": "Legendary Creature — Vampire",
+"mana_cost": "{1}{W}{B}",
+"oracle_text": "Flying, deathtouch, lifelink\nWhenever you activate an ability that isn't a mana ability, if life was paid to activate it, you may pay that much life again. If you do, copy that ability. You may choose new targets for the copy.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Vesuvan Doppelganger",
+"type_line": "Creature — Shapeshifter",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "You may have this creature enter as a copy of any creature on the battlefield, except it doesn't copy that creature's color and it has \"At the beginning of your upkeep, you may have this creature become a copy of target creature, except it doesn't copy that creature's color and it has this ability.\"",
+"power": "0",
+"toughness": "0",
+"cmc": 5
+},
+{
+"name": "Vislor Turlough",
+"type_line": "Legendary Creature — Rogue",
+"mana_cost": "{3}{B}",
+"oracle_text": "Deal with the Black Guardian — When Vislor Turlough enters, you may have an opponent gain control of it. If you do, it's goaded for as long as they control it.\nAt the beginning of your end step, draw a card, then you lose life equal to the number of cards in your hand.\nDoctor's companion (You can have two commanders if the other is the Doctor.)",
+"power": "2",
+"toughness": "5",
+"cmc": 4
+},
+{
+"name": "Zagorka, Mother of Sanctum",
+"type_line": "Legendary Creature — Human Peasant",
+"mana_cost": "{1}{G}{U}{R}",
+"oracle_text": "Vigilance, trample\nAt the beginning of your end step, each player may create a tapped land token named Sanctum with \"{T}: Add one mana of any color.\" Each opponent who does can't attack you during their next turn.",
+"power": "4",
+"toughness": "2",
+"cmc": 4
 }
 ]
