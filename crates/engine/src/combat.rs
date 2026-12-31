@@ -538,12 +538,53 @@ fn unmet_attacker<'a>(g: &'a Game, attacks: &[AttackDecl]) -> Option<&'a GameObj
         !(has_rule(g, o, k::cant_attack_alone) && attacks.is_empty() && !g.board().any(|x| x.id != o.id && !free_attacks(g, x, attacks).is_empty()))
     })
 }
+/// Trove of Temptation: "each opponent must attack you or a planeswalker you control with at least one creature each combat if able": one that could,
+/// and what it could attack. (One that attacks somebody else, only if none stays home.)
+fn owed_attack(g: &Game, attacks: &[AttackDecl]) -> Option<(Oid, AttackTarget)> {
+    let asks = |(s, a): &(&GameObject, &Node)| {
+        let e = a[k::effect].node();
+        e[k::rule].is(k::attacks_you_with_one) && s.controller != g.active && static_condition_holds(g, e, s)
+    };
+    let to = uniq(statics_of(g, k::player_rule).iter().filter(|x| asks(x)).map(|x| x.0.controller));
+    let whose = |t: &AttackTarget| match t {
+        AttackTarget::Player { player } => Some(*player),
+        AttackTarget::Planeswalker { object } => g.get(*object).map(|o| o.controller),
+        AttackTarget::Battle { .. } => None,
+    };
+    to.iter().copied().find_map(|p| {
+        let his = |t: &AttackTarget| whose(t) == Some(p);
+        if attacks.iter().any(|a| his(&a.target)) {
+            return None;
+        }
+        let could = |o: &GameObject, rest: &[AttackDecl]| free_attacks(g, o, rest).into_iter().find(|t| his(t)).map(|t| (o.id, t));
+        let goes = |o: &GameObject| attacks.iter().any(|a| a.attacker == o.id);
+        let alone = |o: &GameObject| lonely(g, o, k::attackOnlyWith, attacks.iter().map(|a| a.attacker)) || (attacks.is_empty() && has_rule(g, o, k::cant_attack_alone));
+        let more = attacks.len() < combat_limits(g).attack;
+        let home = g.board().filter(|o| more && !goes(o) && !alone(o)).find_map(|o| could(o, attacks));
+        home.or_else(|| {
+            // (What has to attack somebody else, or is goaded, goes where it does; so does the only one attacking another who asks for one,
+            // CR 508.1d: as many requirements as can be met.)
+            let free = |o: &GameObject| goaders(g, o).is_empty() && !must_attack(g, o);
+            let others = |id: Oid| attacks.iter().filter(|a| a.attacker != id).cloned().collect::<Vec<_>>();
+            let only = |a: &AttackDecl| whose(&a.target).is_some_and(|q| to.contains(&q) && attacks.iter().filter(|x| whose(&x.target) == Some(q)).count() == 1);
+            attacks.iter().filter(|a| !only(a)).filter_map(|a| g.get(a.attacker)).filter(|o| free(o)).find_map(|o| could(o, &others(o.id)))
+        })
+    })
+}
+fn send(attacks: &mut Vec<AttackDecl>, (attacker, target): (Oid, AttackTarget)) {
+    attacks.retain(|a| a.attacker != attacker);
+    attacks.push(AttackDecl { attacker, target });
+}
 /// The fewest attackers there may be.
 pub fn fewest_attackers(g: &Game) -> Vec<AttackDecl> {
     let mut attacks: Vec<AttackDecl> = Vec::new();
     while let Some(o) = unmet_attacker(g, &attacks) {
         let target = free_attacks(g, o, &attacks)[0];
         attacks.push(AttackDecl { attacker: o.id, target });
+    }
+    for _ in 0..live_players(g).len() {
+        let Some(x) = owed_attack(g, &attacks) else { break };
+        send(&mut attacks, x);
     }
     if attacks.len() == 1 && has_rule(g, g.o(attacks[0].attacker), k::cant_attack_alone) {
         let with = g.board().filter(|o| o.id != attacks[0].attacker).find_map(|o| Some(AttackDecl { attacker: o.id, target: *free_attacks(g, o, &attacks).first()? }));
@@ -563,6 +604,8 @@ pub fn attack_together(g: &Game, mut attacks: Vec<AttackDecl>) -> Vec<AttackDecl
             attacks.remove(i);
         } else if let Some(o) = unmet_attacker(g, &attacks) {
             attacks.push(AttackDecl { attacker: o.id, target: free_attacks(g, o, &attacks)[0] });
+        } else if let Some(x) = owed_attack(g, &attacks) {
+            send(&mut attacks, x);
         } else {
             break;
         }
@@ -656,6 +699,11 @@ fn check_attack(g: &Game, a: &AnsDeclareAttackers) -> R {
     }
     if let Some(o) = unmet_attacker(g, attacks) {
         bail!("{} {} if able.", name_of(g, o), if goaders(g, o).is_empty() { "attacks each combat" } else { "is goaded and must attack" });
+    }
+    if let Some((_, AttackTarget::Player { player })) = owed_attack(g, attacks) {
+        bail!("At least one creature must attack {} if able.", player_name(g, player));
+    } else if let Some((_, AttackTarget::Planeswalker { object })) = owed_attack(g, attacks) {
+        bail!("At least one creature must attack {} or its controller if able.", name_of(g, g.o(object)));
     }
     Ok(())
 }
@@ -972,7 +1020,7 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     let potential: Vec<&GameObject> = g.board().filter(|o| can_block_at_all(g, o, player) && block_tax(g, &[o.id]).is_empty() && dues(g, &[o.id], true).is_empty()).collect();
     let able = |b: &GameObject, a: &GameObject| evasion_problem(g, b, a).is_none();
     let requires = |a: &GameObject, kind: Atom| {
-        let must = |r: &Node| r[k::mustBeBlocked].is(kind) || (kind == k::one && r[k::mustBeBlocked].is(k::exactly_one));
+        let must = |r: &Node| r[k::mustBeBlocked].is(kind) || (kind == k::one && (r[k::mustBeBlocked].is(k::exactly_one) || r[k::mustBeBlocked].is(k::two)));
         chars(g, a).combat.iter().any(must)
     };
     // Marble Priest: "all Walls able to block it do so"; Slayer's Cleaver: "must be blocked by an Eldrazi if able".
@@ -1051,7 +1099,7 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
         able: &able,
         blocking: &|b| (blocking(b).and_then(|id| g.get(id)), spare(b)),
         bound: &bound,
-        needed: &|a| requires(a, k::one) && count(a.id) <= blocker_limits(g, a).0,
+        needed: &|a| requires(a, k::one) && count(a.id) <= blocker_limits(g, a).0.max(1 + requires(a, k::two) as usize),
     };
     // One of the kind asked for first, then as many of any kind as it takes.
     let kind = |b: &GameObject, a: &GameObject| able(b, a) && (!picky(a) || wants(a, b, k::one));
@@ -1063,6 +1111,11 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
         if first.other(a, &mut tried) && (0..more).all(|_| blocks.other(a, &mut tried)) {
             return Some(format!("{} must be blocked if able.", name_of(g, a)));
         }
+    }
+    // Gorm the Great: "… and must be blocked by two or more creatures if able".
+    let two = |a: &&&GameObject| requires(a, k::two) && count(a.id) == 1 && room(a);
+    if let Some(a) = attackers.iter().filter(two).find(|a| blocks.other(a, &mut vec![])) {
+        return Some(format!("{} must be blocked by two or more creatures if able.", name_of(g, a)));
     }
     None
 }

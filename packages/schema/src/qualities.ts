@@ -70,6 +70,8 @@ export interface QualityObjects {
   chosenType?: true;
   /** CR 701.54e: "Ring-bearers". */
   ringBearer?: true;
+  /** Emrakul, the World Anew: "permanents that were cast this turn". */
+  castThisTurn?: true;
 }
 
 const COLOR: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
@@ -130,6 +132,8 @@ function readObjects(q: string): QualityObjects | null {
   if (q === 'creatures your opponents control') return { types: ['Creature'], opponents: true };
   if (q === 'ring-bearers') return { ringBearer: true };
   if (q === 'spells that are one or more colors') return { spell: true, colored: true };
+  if (q === 'spells') return { spell: true };
+  if (q === 'permanents that were cast this turn') return { castThisTurn: true };
   const counters = /^permanents with (\w+) counters on them$/.exec(q);
   if (counters) return { counter: counters[1]! };
   const adj = /^(non-?)?([\w-]+) (creatures|permanents)$/.exec(q);

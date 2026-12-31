@@ -560,6 +560,10 @@ export interface ObjectFilter {
   manaAbility?: boolean;
   /** Selvala: "its power is greater than each other creature's power" — the greatest, not tied. */
   powerAboveOthers?: true;
+  /** Kraven the Hunter: "with the greatest power among creatures that player controls". */
+  greatestPowerTheirs?: true;
+  /** Abandoned Sarcophagus: "… and it wasn't cycled": it isn't being discarded to cycle it. */
+  cycled?: false;
   /** The Darkness Crystal: "exiled with ~" — cards its abilities exiled (CR 607.2a). */
   /** `was`: Prowl's "a card exiled with Prowl", as it is played from there. */
   exiledWithSource?: true | 'was';
@@ -1395,6 +1399,8 @@ export interface ManaSpend {
   uncounterable?: true;
   /** Powerstone: "This mana can't be spent to cast a nonartifact spell." — costs that are neither spells nor abilities too. */
   other?: true;
+  /** Jegantha: "This mana can't be spent to pay generic mana costs." — anything, but only its colored and colorless mana symbols. */
+  colored?: true;
 }
 
 /**
@@ -1430,7 +1436,7 @@ export interface DamageFilter {
    * The players it would be dealt to: the ability's controller, their opponents, any player; the player its Aura
    * enchants (Curse of Bloodletting); the player chosen as it entered (Sawhorn Nemesis).
    */
-  players?: 'you' | 'opponents' | 'each' | 'enchanted' | 'chosen';
+  players?: 'you' | 'opponents' | 'each' | 'enchanted' | 'chosen' | /** Bitter Feud: dealt by one of the two chosen players' sources to the other or their permanents. */ 'chosen_pair';
   /**
    * The permanents it would be dealt to (`{ isSource: true }`, `{ sourceAttachedTo: true }` as for `by`). 'theirs':
    * the ones the players above control ("an opponent or a permanent an opponent controls").
@@ -1515,7 +1521,7 @@ export interface CombatRules {
   /** … or all creatures the defending player controls (Tromokratis). */
   minBlockers?: number | 'all';
   /** "must be blocked if able" (one) / "All creatures able to block ~ do so" (all) */
-  mustBeBlocked?: 'one' | 'all' | /** Nacatl War-Pride: "by exactly one creature if able" */ 'exactly_one';
+  mustBeBlocked?: 'one' | 'all' | /** Nacatl War-Pride: "by exactly one creature if able" */ 'exactly_one' | /** Gorm: "… and must be blocked by two or more creatures if able" */ 'two';
   /** Marble Priest: "all Walls able to block ~ do so"; Slayer's Cleaver: "must be blocked by an Eldrazi if able" (CR 509.1c). */
   mustBeBlockedBy?: ObjectFilter;
   /** "can't attack unless defending player controls an Island" (CR 508.1c) */
@@ -2055,6 +2061,12 @@ export const PLAYER_RULES = [
   /** War's Toll: "If a creature an opponent controls attacks, all creatures that opponent controls attack if able." (CR 508.1d) */
   'attack_together',
   'attacks_with_one',
+  /** Trove of Temptation: "must attack you or a planeswalker you control with at least one creature each combat if able". */
+  'attacks_you_with_one',
+  /** Cosmos Charger: "foretelling … can be done on any player's turn". */
+  'foretell_any_turn',
+  /** Kang the Conqueror: "power-up abilities can't be activated". */
+  'no_power_up',
   'exhaust_again',
   /** Keen-Eared Sentry. */
   'venture_once',
@@ -2243,7 +2255,7 @@ export const CORE_NODES = {
     'extra_turn', 'greatest_power', 'kicked', 'cast_by_you', 'self_tapped', 'your_turn', 'count', 'life', 'hand', 'graveyard', 'this_turn', 'happened', 'spells_last_turn',
     'counters', 'is', 'has_attached', 'monstrous', 'harnessed', 'and', 'opponents', 'monarch', 'class_level', 'paid', 'arrived_since_upkeep', 'renowned', 'day_night', 'saddled', 'max_speed', 'extra_turn', 'solved', 'paired', 'has_designation', 'compare_stats', 'won_flip', 'cast_this_way', 'first_step', 'step', 'prepared', 'won_clash', 'ring_bearer', 'chose_other_ring_bearer', 'completed_dungeon', 'initiative',
     'top_card', 'poison', 'different_powers', 'total_power', 'entered_this_turn', 'or', 'amount', 'combat_damage_by', 'discarded_this_turn', 'votes', 'opponent_has_more', 'attacked_with', 'entry_is', 'was_type', 'was_attacking', 'had_keyword', 'not', 'early_turn', 'crewed_by', 'distinct_names', 'unique_name', 'greatest_mv', 'first_combat', 'cast_in_main_phase', 'cast_off_sorcery_timing', 'chosen_word', 'most_of', 'lki_was', 'cast_named_before', 'same_name', 'ability_resolutions', 'attacking_you', 'controlled_it', 'spent_colors', 'attack_power', 'activated_times', 'tribute_paid', 'meld_pair', 'most_common_color', 'controlled_at_cast', 'kicked_with',
-    'as_player', 'player_is_you', 'damaged', 'came_from', 'revealed', 'cards_above', 'alike', 'attacked_last_turn', 'just',
+    'as_player', 'player_is_you', 'caused', 'damaged', 'came_from', 'revealed', 'cards_above', 'alike', 'attacked_last_turn', 'just',
   ],
   statics: [
     'after_roll', 'spend_only', 'keeps_counters', 'host_spared', 'untap_instead', 'life_per_target', 'ability_extra_cost', 'counted_as',
@@ -2318,7 +2330,8 @@ export function keywordSupported(kw: KeywordInstance): boolean {
   // Enchant with a quality the compiler could read; flashback with a mana cost.
   if (kw.id === 'enchant') return Boolean(kw.filter || kw.player);
   // CR 702.16a / 702.11d: protection and hexproof from qualities the engine can tell apart.
-  if (kw.id === 'protection' || kw.id === 'hexproof_from') return Boolean(kw.text && qualitiesRead(kw.text));
+  // (Eon Frolicker: "from that player", said by a filter.)
+  if (kw.id === 'protection' || kw.id === 'hexproof_from') return Boolean(kw.filter || (kw.text && qualitiesRead(kw.text)));
   if (kw.costIsManaCost && ['flashback', 'madness', 'miracle', 'foretell', 'harmonize', 'sneak', 'emerge'].includes(kw.id)) return true;
   // CR 702.33c: "Kicker {1}{U} and/or {B}" — two kicker costs.
   if (kw.id === 'kicker' && kw.cost && /^(\{[^}]+\})+ and\/or (\{[^}]+\})+$/.test(kw.cost)) return true;

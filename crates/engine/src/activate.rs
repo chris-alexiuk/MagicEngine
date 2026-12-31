@@ -236,6 +236,9 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
     if ability[k::oncePerTurn].t() && used >= copies {
         bail!("That ability can be activated only once each turn.");
     }
+    if ability[k::powerUp].t() && player_rule(g, player, k::no_power_up) > 0 {
+        bail!("Power-up abilities can’t be activated this turn.");
+    }
     // Wonder Man: "Each power-up ability of permanents you control can be activated an additional time."
     let again = if ability[k::powerUp].t() { player_rule(g, o.controller, k::power_up_again) } else { 0 };
     // Elvish Refueler: "as though they haven't been activated".
@@ -421,6 +424,10 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
             None => bail!("Not enough mana to activate that."),
         }
     }
+    // Vazi: "if mana from a Treasure was spent"; Dynaheir: "by spending four or more mana".
+    let watched = in_game(g, a!("when:activate"));
+    let made = spent.iter().filter(|_| watched).flat_map(|s| &s.1).filter_map(|r| r.made.clone()).collect::<Vec<_>>();
+    let paid = spent.as_ref().filter(|_| watched).map(|s| s.0.total()).filter(|n| *n > 0);
     let says = |r: &RestrictedMana| Some((r.source.unwrap_or_default(), r.on_spent.clone().filter(|x| x[k::trigger][k::abilities].t())?));
     let on_spent: Vec<(ObjectRef, Node)> = spent.iter().flat_map(|s| &s.1).filter_map(says).collect();
     if costed.phyrexian_life > 0 {
@@ -467,7 +474,10 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     let by_part = || cost[k::other].nodes().filter(|c| c.tag == k::pay_life).map(|c| life_cost(g, player, g.o(id), c)).sum::<i32>();
     let life = if asked { Some(costed.phyrexian_life + by_part()).filter(|n| *n > 0) } else { None };
     let before = ev.list.len();
+    // Abandoned Sarcophagus: "… and it wasn't cycled".
+    g.cycling = if is_cycling(ability[k::text].a()) { Some(id) } else { None };
     pay_other_costs(g, player, id, cost, ev, &costs)?;
+    g.cycling = None;
     let sacrificed = asked && ev.list[before..].iter().any(|e| matches!(&**e, GameEvent::Sacrificed(_)));
     // CR 400.7j.
     if let Some(now) = g.get(id).filter(|o| o.zcc != source.zcc && matches!(o.zone, k::graveyard | k::exile)).map(|o| ObjectRef::new(id, o.zcc)) {
@@ -502,7 +512,22 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     }));
     let has_x = cost[k::mana].a().s().contains("{X}");
     let removed = cost.has(k::loyalty).then(|| -loyalty_cost(g, player, cost, c.x)).filter(|n| *n > 0);
-    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), removed, taps: cost.has(k::tap), has_x, from, life, sacrificed, ..d() });
+    ev.push(EvAbilityActivated {
+        player,
+        source: id,
+        text,
+        entry,
+        loyalty: cost.has(k::loyalty),
+        removed,
+        taps: cost.has(k::tap),
+        has_x,
+        from,
+        life,
+        sacrificed,
+        paid,
+        mana_from: made,
+        ..d()
+    });
     if c.modes.as_ref().is_some_and(|m| !m.is_empty()) {
         face_dilemma(g, player, ev);
     }
@@ -558,7 +583,10 @@ pub fn exile_action_cost(g: &Game, o: &GameObject, kind: Atom) -> Option<Atom> {
 /// CR 601.2f.
 pub fn exile_action_mana(g: &Game, player: Pid, cost: Atom, kind: Atom) -> ManaCost {
     let mut cost = ManaCost::parse(cost);
-    for (_, a) in statics_of(g, k::special_action_discount).iter().filter(|(s, a)| s.controller == player && a[k::effect][k::action].is(kind)) {
+    // Ranar: "the first card you foretell each turn costs {0} to foretell".
+    let first = kind == k::foretell && g.turn_log.foretold.n(player) == 0;
+    let such = |x: &Val| x.is(kind) || (first && x.is(k::first_foretell));
+    for (_, a) in statics_of(g, k::special_action_discount).iter().filter(|(s, a)| s.controller == player && such(&a[k::effect][k::action])) {
         cost.generic = (cost.generic - a[k::effect][k::amount].n()).max(0);
     }
     cost
@@ -570,7 +598,7 @@ pub fn mana_at_x(cost: ManaCost, x: i32) -> ManaCost {
 /// CR 702.143a, 702.170a, 702.62a.
 pub fn exile_action_timing(g: &Game, player: Pid, face: &FaceDef, kind: Atom) -> bool {
     match kind {
-        k::foretell => g.active == player,
+        k::foretell => g.active == player || player_rule(g, player, k::foretell_any_turn) > 0,
         k::plot => main_phase_now(g, player),
         _ => main_phase_now(g, player) || face.types.has(k::Instant) || face.keywords.iter().any(|x| x.tag == k::flash) || player_rule(g, player, k::flash) > 0,
     }

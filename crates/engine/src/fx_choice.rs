@@ -253,6 +253,13 @@ pub fn choose_one(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// CR 119.8: a rule for players, for a while.
 pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
+    if e[k::until].is(k::extra_turn) {
+        let id = a.cx().resolution.and_then(|r| r.extra_turn);
+        if let Some(t) = a.g.extra_turns.iter_mut().find(|t| Some(t.id) == id) {
+            t.rules.push(e[k::rule].a());
+        }
+        return Ok(Done::Yes);
+    }
     let last_turn = last_turn_for(&e[k::until], a.g, a.controller);
     let players = a.players(&e[k::who]);
     // CR 613.7.
@@ -344,6 +351,14 @@ pub fn process_again(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Expand(e[k::effects].to_nodes().into_iter().chain([node! { type_: k::process_steps, done: true, effects: Vec::<Val>::new() }]).collect()));
     }
     let Some(steps) = r.process.clone().filter(|_| !e[k::once].t() || r.rounds.or0() <= 1) else { return Ok(Done::Yes) };
+    // Countryside Crusher, Rally the Horde: with the library empty there is no card to go on with, and the last one isn't looked at again.
+    if matches!(steps[k::effects].l().first().map(|x| x.node().tag), Some(k::reveal_top_card | k::exile_top | k::exile_until | k::mill)) {
+        if r.round == Some(r.moves.len() as i32) {
+            return Ok(Done::Yes);
+        }
+        r.chosen_object = None;
+        r.created = vec![];
+    }
     begin(r);
     Ok(Done::Expand(steps[k::effects].to_nodes()))
 }
@@ -1329,7 +1344,44 @@ fn pays(a: &mut Act) -> Option<AnsPay> {
 fn ask_pay(a: &Act, player: Pid, cost: Atom, text: Atom, x: Option<AskPayX>) -> R<Done> {
     ask(AskPay { player, cost, text, source_name: a.source_name(), x })
 }
+/// CR 701.67a: "waterbend {2}" — artifacts and creatures tapped to help pay it. They are tapped before the rest is paid, and are not if it isn't.
+fn waterbend(a: &mut Act, e: &Node, n: i32) -> R<Done> {
+    let payer = if e.has(k::payer) { a.players(&e[k::payer]).first().copied() } else { Some(a.controller) };
+    let Some(payer) = payer else { return Ok(Done::Expand(e[k::else_].to_nodes())) };
+    let bent = if a.memo.get(k::bent).is_some() {
+        oids(a.memo.get(k::bent))
+    } else {
+        let there: Vec<Oid> = a.g.board().filter(|o| o.controller == payer && !o.tapped && (is_creature(a.g, o) || chars(a.g, o).types.has(k::Artifact))).map(|o| o.id).collect();
+        let l = match a.picked() {
+            Some(l) if l.len() as i32 <= n && l.iter().all(|id| there.contains(id)) && uniq(l.iter()).len() == l.len() => l,
+            Some(_) => bail!("Tap at most {n} untapped artifacts and creatures you control to waterbend."),
+            None if there.is_empty() => vec![],
+            None => {
+                let text = f!("Waterbend {{{n}}}: tap up to {n} artifacts and creatures to help pay for it.");
+                return ask(AskChooseObjects { player: payer, candidates: there, min: 0, max: n, text, source_name: Some(a.source_name()), ..d() });
+            }
+        };
+        l.iter().for_each(|id| a.g.om(*id).tapped = true);
+        a.memo.set(k::bent, listed(&l));
+        l
+    };
+    let left = n - bent.len() as i32;
+    let paid = left == 0 || matches!(&a.fx.answer, Some(ChoiceAnswer::Pay(x)) if x.pay);
+    let done = if left == 0 { Done::Expand(e[k::effects].to_nodes()) } else { may_pay(a, &e.without(&[k::waterbend]).with(k::cost, f!("{{{left}}}")))? };
+    if !matches!(done, Done::Ask(_)) {
+        for id in bent {
+            a.g.om(id).tapped = false;
+            if paid {
+                set_tapped_by(a.g, id, true, Some(payer), a.ev);
+            }
+        }
+    }
+    Ok(done)
+}
 pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
+    if e.has(k::waterbend) {
+        return waterbend(a, e, e[k::waterbend].n());
+    }
     let answer = pays(a);
     // CR 702.24a.
     // Intrepid Adversary: "you may pay {1}{W} any number of times", up to `maxX`.
@@ -1455,7 +1507,7 @@ fn pay_with_life(a: &mut Act, payer: Pid, cost: Atom, life: i32) -> R {
     Ok(())
 }
 /// That cost with so much less generic mana in it (CR 118.7c).
-fn reduced(cost: Atom, less: &ManaCost) -> Atom {
+pub fn reduced(cost: Atom, less: &ManaCost) -> Atom {
     let generic = ManaCost::parse(cost).generic;
     let rest: String = cost.s().split_inclusive('}').filter(|x| x[1..x.len() - 1].parse::<i32>().is_err()).collect();
     let left = (generic - less.generic).max(0);

@@ -327,6 +327,7 @@ Gadrak, the Crown-Scourge [it blocks] none: tokens
 Gadrak, the Crown-Scourge [my spells in their turn] none: tokens
 Galadhrim Ambush [cast] none: tokens
 Garza Zol, Plague Queen [it blocks] +1/+1: says 1, was 0
+Garza's Assassin [ability 0] lose: says 0, was 20; raise: says 0, was 1
 Gates Ablaze [cast] none: damage
 Genesis Effect [cast] dies: says 1, was 2
 Germinate Recruits [cast] none: tokens

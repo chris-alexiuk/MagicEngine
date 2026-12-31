@@ -318,7 +318,7 @@ fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
             _ => false,
         })
         // CR 702.16b.
-        && !a.source.is_some_and(|s| has_protection_from(g, o, s))
+        && !a.source.is_some_and(|s| protected_as_target(g, o, s, a.by_ability))
 }
 /// What may only be asked as the spell is cast: Dream Leash's permanent has to be tapped then, and not later.
 fn fits_as_cast(a: &Aim, spec: &Node, o: &GameObject) -> bool {

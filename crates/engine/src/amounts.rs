@@ -857,6 +857,10 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             }
         }
         k::mana_from => {
+            // An ability that was activated.
+            if let Some(l) = cx.trigger.and_then(|t| t.lki_this_way.as_ref()).filter(|l| !l.mana_from.is_empty()) {
+                return l.mana_from.iter().filter(|m| made_by_such(m, f, cx.source)).count() as i32;
+            }
             let spell = e[k::of].opt().map_or(cx.source, |r| ref_as_last(cx, r));
             spell.and_then(|o| o.cast.as_ref()).map_or(0, |x| mana_spent_from(x, f, cx.source))
         }

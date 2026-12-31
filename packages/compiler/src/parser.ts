@@ -8,6 +8,7 @@ import { BLOCKS } from './grammar/modes.js';
 import { OTHER_WORDS } from './grammar/other-words.js';
 import { parseCondition } from './grammar/conditions.js';
 import { parseCount } from './grammar/amounts.js';
+import { num } from './grammar/odd.js';
 import { cards } from './grammar/whole.js';
 import { envOf, parseCost } from './grammar/lines.js';
 import { settleOther } from './grammar/other.js';
@@ -139,6 +140,8 @@ export class ParserRegistry {
     if (/For each other result, it gains the indicated ability until end of turn\./.test(text)) text = text.replace(/\n• /g, ' • ');
     // Wood Elemental.
     text = text.replace(/^(As .+ enters, sacrifice any number of .+\.)\n(?=.+ power and toughness are each equal to the number of \w+ sacrificed as it entered\.$)/m, '$1 ');
+    // Fugitive Codebreaker: "Disguise {5}{R}. This cost is reduced by {1} for each …": the keyword, and a line of its own.
+    text = text.replace(/^(Disguise (?:\{[^}]+\})+)\. (This cost is reduced by [^.\n]+\.)/m, '$2\n$1');
     // Laquatus's Champion: "that player" is whom its other line made lose life.
     text = text.replace(/^(When .+ enters, target player loses \d+ life\.)\n(?=When .+ leaves the battlefield, that player gains \d+ life\.)/m, '$1 ');
     // Beastie Beatdown: the creatures chosen first are those of its last line.
@@ -989,7 +992,10 @@ export class ParserRegistry {
       if (qualified) {
         // CR 702.6e: "Equip planeswalker" — that planeswalker, as though it were a creature.
         const quality = /creature$|^planeswalker$/.test(qualified[1]!) ? qualified[1]! : `${qualified[1]} creature`;
-        const node = this.parseBlock([`${qualified[2]}: Attach ~ to target ${quality} you control. Activate only as a sorcery.`], env, `Equip ${kw.cost}`);
+        // Mjölnir: "a creature is worthy if it's a legendary non-Villain that's red and/or white".
+        const worthy = qualified[1] === 'worthy';
+        const node = this.parseBlock([`${qualified[2]}: Attach ~ to target ${worthy ? 'legendary creature' : quality} you control. Activate only as a sorcery.`], env, `Equip ${kw.cost}`);
+        if (worthy && node?.kind === 'activated' && node.targets?.[0]) node.targets[0] = { ...node.targets[0], text: 'target worthy creature you control', filter: { ...node.targets[0].filter, notSubtypes: ['Villain'], colors: ['R', 'W'] } };
         if (node?.kind === 'activated') kw.abilities = [node];
       }
       // CR 702.34a with other costs: "Flashback—{1}{G}, Pay 3 life."
@@ -997,6 +1003,15 @@ export class ParserRegistry {
         const cost = parseCost(kw.cost.replace(/\.$/, ''), false, new Binder(env as GrammarEnv));
         if (cost && !cost.tap && !cost.untap && cost.loyalty === undefined) {
           kw.abilities = [{ kind: 'static', text: `Flashback—${kw.cost}`, effect: { type: 'cast_option', id: 'flashback', kind: 'alternative', cost, zone: 'graveyard', exileOnLeave: true } as CastOptionNode }];
+        }
+      }
+      // CR 702.35a, 702.103a with other costs: "Madness—{2}{B}, Pay 8 life.", "Madness—Pay six {C}.", "Bestow—{R}, Collect evidence 6."
+      if ((kw.id === 'madness' || kw.id === 'bestow') && kw.cost && !/^(\{[^}]+\})+$/.test(kw.cost)) {
+        const six = /^Pay (\w+) (\{\w\})$/.exec(kw.cost.replace(/\.$/, ''));
+        const cost = parseCost(six ? six[2]!.repeat(Number(num(six[1]!))) : kw.cost.replace(/\.$/, ''), false, new Binder(env as GrammarEnv));
+        const from = kw.id === 'madness' ? { zone: 'exile' as const } : {};
+        if (cost && !cost.tap && !cost.untap && cost.loyalty === undefined) {
+          kw.abilities = [{ kind: 'static', text: `${capitalise(kw.id)}—${kw.cost}`, effect: { type: 'cast_option', id: kw.id, kind: 'alternative', cost, ...from } as CastOptionNode }];
         }
       }
       // CR 702.37a, 702.168a with other costs, or an X in it (CR 702.37f): "Morph—Discard a card.", "Morph {X}{B}{B}".
@@ -1501,7 +1516,7 @@ const materials = craft ? craftMaterials(craft[3]!, new Binder(env as GrammarEnv
       const text = keywordText(sentence, kw)?.replace(/‘([^’']*)['’]/g, '"$1"') ?? null;
       const node = text === null ? null : this.parseBlock([text], env, printed);
       if (!node) return null;
-      if (def.zone && node.kind === 'activated') node.zone = def.zone;
+      if (def.zone && (node.kind === 'activated' || (node.kind === 'triggered' && kw.id === 'recover'))) node.zone = def.zone;
       // "Evoke [cost]": the option is named after its keyword, for "if its evoke cost was paid".
       if (node.kind === 'static' && node.effect.type === 'cast_option') node.effect.id = kw.id;
       out.push(node);
@@ -1561,6 +1576,9 @@ function paysCost(cost: string): string | null {
   if (/^(\{[^}]+\})+$/.test(cost)) return `pays ${cost}`;
   const life = /^(?:((?:\{[^}]+\})+), )?[Pp]ay (\d+) life$/.exec(cost);
   if (life) return life[1] ? `pays ${life[1]} and ${life[2]} life` : `pays ${life[2]} life`;
+  // (CR 701.67a.)
+  const bend = /^Waterbend (\{\d+\})$/.exec(cost);
+  if (bend) return `waterbends ${bend[1]}`;
   const verb = /^(Discard|Sacrifice) (an? .+|one .+|two .+|three .+)$/.exec(cost);
   // "Ward—Discard a card or pay {2}."
   if (verb) return `${verb[1]!.toLowerCase()}s ${verb[2]!.replace(/ or pay /, ' or pays ')}`;
@@ -1578,8 +1596,8 @@ function keywordText(template: string, kw: KeywordInstance): string | null {
     .replace(/pays \[cost\]/g, () => (kw.cost ? (paysCost(kw.cost) ?? ((ok = false), '')) : ((ok = false), '')))
     // "you may pay [cost] for each age counter" with "Pay 1 life" (cumulative upkeep).
     .replace(/\bpay \[cost\]/g, (m) => {
-      const life = kw.cost ? /^[Pp]ay (\d+) life$/.exec(kw.cost) : null;
-      if (life) return `pay ${life[1]} life`;
+      const life = kw.cost ? /^[Pp]ay (\d+ life|half your life, rounded up)$/.exec(kw.cost) : null;
+      if (life) return `pay ${life[1]}`;
       // Infernal Darkness.
       const both = kw.cost ? /^[Pp]ay ((?:\{[^}]+\})+) and (\d+) life$/.exec(kw.cost) : null;
       if (both) return `pay ${both[1]} and ${both[2]} life`;

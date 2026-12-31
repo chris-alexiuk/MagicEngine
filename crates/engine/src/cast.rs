@@ -288,6 +288,12 @@ pub fn face_up_costs(g: &Game, o: &GameObject) -> Vec<(Node, bool)> {
     for x in own_side(g, o).keywords.iter().filter(down) {
         let own = x[k::abilities].nodes().map(|a| a[k::effect].node()).find(|e| e.tag == k::face_up_cost).map(|e| e[k::cost].node().clone());
         if let Some(cost) = own.or_else(|| keyword_mana(x).map(|c| node! { mana: c })) {
+            // Fugitive Codebreaker: "This cost is reduced by {1} for each …".
+            let less: i32 = statics(face, k::cost_modifier).filter(|e| e[k::castAs].is(k::face_up)).map(|e| amount_of(&Cx::of(g, o), &e[k::amount])).sum();
+            let cost = match cost[k::mana].word().filter(|_| less > 0) {
+                Some(m) => cost.with(k::mana, fx_choice::reduced(m, &ManaCost { generic: less, ..d() })),
+                None => cost,
+            };
             out.push((cost, true));
         }
     }

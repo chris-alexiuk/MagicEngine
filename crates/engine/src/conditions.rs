@@ -453,6 +453,12 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             let who = ref_players(cx, c[k::who].node());
             if c[k::all].t() { !who.is_empty() && who.iter().all(ask) } else { who.iter().any(ask) }
         }
+        // Sacred Ground: "a spell or ability an opponent controls causes …"; Firesong and Sunspeaker: "a white instant or sorcery spell".
+        k::caused => cx.trigger.as_ref().and_then(|t| t.cause).is_some_and(|x| {
+            let whose = if c[k::who].is(k::opponent) { x.player != cx.controller } else { !c[k::who].t() || x.player == cx.controller };
+            let such = |f: &Node| x.spell && g.get(x.source.id).is_some_and(|o| matches_filter(g, o, f, &Fx::new(cx.controller, None).anywhere(), None));
+            whose && c[k::filter].opt().is_none_or(such)
+        }),
         // "If that player is you".
         k::player_is_you => ref_players(cx, c[k::who].node()).contains(&cx.controller),
         k::damaged => damaged(c, cx),

@@ -174,6 +174,11 @@ fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: 
                 left = true;
                 continue;
             }
+            // (Jegantha's mana can't pay for everything a source is counted on for: it is tried out.)
+            if e[k::spend][k::colored].t() {
+                left = true;
+                continue;
+            }
             // CR 106.6.
             if e[k::spend].t() && !can_spend(g, player, e[k::spend].opt(), purpose, Some(o)) {
                 continue;
@@ -257,6 +262,9 @@ fn dear_modes(g: &Game, player: Pid, o: &GameObject, ab: &Node, now: &[&Node], p
     }
     if !activates(g, player, o, ab) {
         return nothing;
+    }
+    if add[k::spend][k::colored].t() {
+        return None;
     }
     if add[k::spend].t() && !can_spend(g, player, add[k::spend].opt(), purpose, Some(o)) {
         return if tap && adds_as_tapped(g, player) && mana_triggered(g, o) { None } else { nothing };
@@ -371,11 +379,7 @@ pub fn settle_phyrexian(g: &Game, player: Pid, cost: &mut ManaCost, choice: Opti
         }
         None => {
             let payable = |c: &ManaCost| {
-                if auto {
-                    plan_mana_only(g, player, c, x, exclude, purpose, true).is_some()
-                } else {
-                    shortfall(&spendable_pool(g, player, purpose), c, x).is_some_and(|(s, n)| s.is_empty() && n == 0)
-                }
+                if auto { plan_mana_only(g, player, c, x, exclude, purpose, true).is_some() } else { lacks(g, player, c, x, purpose).is_some_and(|(s, n)| s.is_empty() && n == 0) }
             };
             phyrexian_life_options(g, player, &full).into_iter().find(|o| payable(&full.mana_only(o))).unwrap_or_default()
         }
@@ -398,6 +402,9 @@ pub fn plan_auto_tap(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[
 pub fn plan_mana_only(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, whether: bool) -> Option<Vec<PlannedActivation>> {
     // CR 609.4b.
     let how = as_though_any_color(g, player, purpose);
+    if how == AnyColor::Snow {
+        return snow_ways(cost).iter().find_map(|c| plan_as_it_is(g, player, c, x, exclude, purpose, whether));
+    }
     let made;
     let cost = if how == AnyColor::No {
         cost
@@ -405,6 +412,9 @@ pub fn plan_mana_only(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &
         made = any_color_cost(cost, &how);
         &made
     };
+    plan_as_it_is(g, player, cost, x, exclude, purpose, whether)
+}
+fn plan_as_it_is(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, whether: bool) -> Option<Vec<PlannedActivation>> {
     // Asked only whether it can be paid, and it takes more than there could be: no need to look for a way.
     if whether && cost.unsupported.is_empty() && out_of_reach(g, player, cost, x, purpose) {
         return None;
@@ -538,12 +548,18 @@ fn plan_for(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], pur
     }
     plan_by_trying(g, player, cost, x, exclude, purpose, extra).or(quick)
 }
+/// What the player's mana lacks of that cost.
+pub fn lacks(g: &Game, player: Pid, cost: &ManaCost, x: i32, purpose: Purpose) -> Option<(Vec<Atom>, i32)> {
+    let has = spendable(g, player, purpose, cost);
+    shortfall(&has.pool, &has.cost, x)
+}
 /// The most mana the player could make in all, and of each color; none if that can't be told.
 type Most = Option<(i32, Pool)>;
 fn out_of_reach(g: &Game, player: Pid, cost: &ManaCost, x: i32, purpose: Purpose) -> bool {
     let most: &Most = g.once(k::most, player.0, || most_mana(g, player));
     let Some((all, of)) = most.filter(|_| cost.phyrexian.is_empty() && !cost.hybrid.iter().any(|h| h.contains(&a!("2")))) else { return false };
-    let pool = spendable_pool(g, player, purpose);
+    let has = spendable(g, player, purpose, cost);
+    let (pool, cost) = (has.pool, &*has.cost);
     let asks = cost.generic + cost.x * x + cost.specific.total() + cost.hybrid.len() as i32;
     asks > all + pool.total() || MANA.iter().any(|c| cost.specific[*c] - pool[*c] > of[*c])
 }
@@ -616,7 +632,7 @@ fn plain_effect(e: &Node) -> bool {
 }
 /// A plan from what each source makes, without trying anything out; and whether something was left out that might help.
 fn plan_quick(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, dear: bool) -> (Option<Vec<PlannedActivation>>, bool) {
-    let Some((specific, generic)) = shortfall(&spendable_pool(g, player, purpose), cost, x) else { return (None, false) };
+    let Some((specific, generic)) = lacks(g, player, cost, x, purpose) else { return (None, false) };
     let ask = asking(g, player, exclude.to_vec(), purpose, What::Sources(dear));
     let made;
     let found: &Sources = match g.kept_plan(&ask) {
@@ -783,7 +799,7 @@ enum Next {
     Try { need: (Vec<Atom>, i32), t: Try, choice: Option<Val> },
 }
 fn next_to_try(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, extra: bool, done: &[(Oid, usize)], useful: &[Atom]) -> Next {
-    let Some(need) = shortfall(&spendable_pool(g, player, purpose), cost, x) else { return Next::Never };
+    let Some(need) = lacks(g, player, cost, x, purpose) else { return Next::Never };
     if need.0.is_empty() && need.1 <= 0 {
         return Next::Enough;
     }
@@ -868,7 +884,7 @@ fn plan_by_trying(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid
         });
         run(&mut sim, player, PlannedActivation { object: t.object, ability: t.ability, choice, bonus, costs }, &mut ev, &mut plan);
         if let Some((was, events, steps, missing)) = undo {
-            if shortfall(&spendable_pool(&sim, player, purpose), cost, x).is_none_or(|(s, n)| s.len() as i32 + n >= missing) {
+            if lacks(&sim, player, cost, x, purpose).is_none_or(|(s, n)| s.len() as i32 + n >= missing) {
                 sim = was;
                 ev.list.truncate(events);
                 plan.truncate(steps);

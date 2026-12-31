@@ -180,7 +180,7 @@ pub fn player_protected_from(g: &Game, player: Pid, source: &GameObject) -> bool
     if player_rule(g, player, k::protection_everything) > 0 {
         return true;
     }
-    let by = |holder: &GameObject, text: Atom| qualities::split_qualities(text).iter().any(|q| source_has_quality(g, holder, source, *q, player, false));
+    let by = |holder: &GameObject, text: Atom| qualities::split_qualities(text).iter().any(|q| source_has_quality(g, holder, source, *q, player, None));
     for (holder, a) in statics_of(g, ALSO_PLAYER) {
         let e = a[k::effect].node();
         if !e[k::alsoPlayer].is(k::protection) || player != holder.controller || !static_condition_holds(g, e, holder) {

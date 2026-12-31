@@ -152,6 +152,14 @@ fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
 }
 /// CR 603.2c: how often it triggers, and about what each time.
 fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
+    let mut out = matched(t, c);
+    // "Whenever a spell or ability an opponent controls causes …".
+    if let GameEvent::Moved(EvMoved { cause: Some(x), .. }) | GameEvent::Life(EvLife { cause: Some(x), .. }) = &**c.event {
+        out.iter_mut().for_each(|i| i.cause = Some(*x));
+    }
+    out
+}
+fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
     let g = c.g;
     let you = c.controller;
     let e = &**c.event;
@@ -160,7 +168,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
     let at_least = |n: i32| !t[k::atLeast].is_num() || n >= t[k::atLeast].n();
     let subject = &t[k::subject];
     // CR 603.6c, 603.10a: only these look back at a source that has left.
-    if c.left && !matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::either | k::milled | k::control_lost) {
+    if c.left && !matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::either | k::milled | k::control_lost) && !t[k::what].is(k::unpaid_upkeep) {
         return none();
     }
     match (t.tag, e) {
@@ -840,7 +848,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                     return none();
                 }
             }
-            one(TriggerInfo { entry: Some(x.entry).filter(|e| e.some()), amount: x.made.or(x.life), ..of_player(x.player) })
+            let by = Some(CostLki { mana_from: x.mana_from.clone(), ..d() }).filter(|l| !l.mana_from.is_empty());
+            one(TriggerInfo { entry: Some(x.entry).filter(|e| e.some()), amount: x.made.or(x.life), mana_spent: x.paid, lki_this_way: by, ..of_player(x.player) })
         }
         // CR 707.10.
         (k::cast, GameEvent::Copied(x)) if t[k::orCopy].t() && x.controller == you => {
@@ -1247,7 +1256,10 @@ fn heard(g: &Game, e: &GameEvent) -> bool {
 }
 /// CR 603.6c, 603.10a.
 fn looks_back(t: &Node) -> bool {
-    matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::control_lost) || (t.tag == k::either && t[k::of].nodes().any(looks_back))
+    matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::control_lost)
+        // (Thought Lash: sacrificed because it wasn't paid.)
+        || t[k::what].is(k::unpaid_upkeep)
+        || (t.tag == k::either && t[k::of].nodes().any(looks_back))
 }
 fn about_host(t: &Node) -> bool {
     t[k::subject][k::ref_].is(k::attached) || (t.tag == k::either && t[k::of].nodes().any(about_host))

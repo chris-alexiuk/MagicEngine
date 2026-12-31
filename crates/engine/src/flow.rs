@@ -43,6 +43,7 @@ pub fn settle(g: &mut Game, ev: &mut Events, mut unchanged: bool) -> R {
                 return Ok(());
             }
             fx_choice::end_exchanged_texts(g);
+            end_permissions(g);
             if return_exiled_until(g, ev)? {
                 continue;
             }
@@ -289,6 +290,16 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
         };
         let before = ev.list.len();
         let done = run_effect(g, &e, &mut fx, ev)?;
+        if in_game(g, k::caused) {
+            let source = entry.source.or(fx.source.and_then(|id| g.get(id)).map(|o| ObjectRef::new(o.id, o.zcc))).unwrap_or_default();
+            let it = Cause { player: entry.controller, source, spell: entry.kind == k::spell };
+            for e in ev.list.iter_mut().skip(before) {
+                match Arc::make_mut(e) {
+                    GameEvent::Moved(EvMoved { cause, .. }) | GameEvent::Life(EvLife { cause, .. }) if cause.is_none() => *cause = Some(it),
+                    _ => {}
+                }
+            }
+        }
         let r = g.resolving.as_mut().unwrap();
         for e in &ev.list[before.min(ev.list.len())..] {
             if let GameEvent::Revealed(x) = &**e {
@@ -564,6 +575,9 @@ fn finish_resolution(g: &mut Game, entry: &Arc<StackEntry>, ev: &mut Events) {
         // CR 702.24a, 702.30a: it is still there, so its cost was paid.
         if there && (ability_of_keyword(text, a!("cumulative upkeep")) || ability_of_keyword(text, k::echo)) {
             did(g, k::paid_upkeep, r.id, None, ev);
+        } else if !there && ability_of_keyword(text, a!("cumulative upkeep")) {
+            // Thought Lash.
+            say_did(g, EvDid { what: k::unpaid_upkeep, player: entry.controller, object: Some(r.id), zcc: Some(r.zcc), ..d() }, ev);
         }
         // CR 714.2d, 608.2h: a Saga that its own last chapter turned over is another object by now.
         if entry.trigger.is_some() && of_final_chapter(g, r, text) {
@@ -888,6 +902,12 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
     if extra.as_ref().is_some_and(|x| x.no_untap) {
         let sk = g.pm(player).skip_next.get_or_insert_default();
         sk.untap = Some(sk.untap.or0() + 1);
+    }
+    for rule in extra.iter().flat_map(|x| x.rules.iter().copied()) {
+        let last_turn = g.turn;
+        for player in live_players(g) {
+            g.player_effects.push(PlayerEffect { player, rule, last_turn, ..d() });
+        }
     }
     if extra.is_some_and(|x| x.unpreventable) {
         g.unpreventable_turn = Some(g.turn);

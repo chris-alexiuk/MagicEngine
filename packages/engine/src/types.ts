@@ -608,6 +608,14 @@ export interface ExtraTurn {
   id: string;
   player: PlayerId;
   unpreventable?: true;
+  /** Rules for every player during it (Kang the Conqueror: "power-up abilities can't be activated"). */
+  rules?: string[];
+}
+/** Whose spell or ability something was done by. */
+export interface Cause {
+  player: PlayerId;
+  source: ObjectRef;
+  spell?: true;
 }
 
 /** CR 603.7: a delayed triggered ability waiting for its moment ("at the beginning of the next end step"). */
@@ -1137,6 +1145,8 @@ export type GameEvent =
       counters?: Record<string, number>;
       /** Kodama of the East Tree: the permanent whose ability put it onto the battlefield. */
       by?: ObjectRef;
+      /** Whose spell or ability did it; only in a game where a card asks. */
+      cause?: Cause;
       /**
        * CR 712.21: the second card of a melded permanent that left the battlefield — put into the zone like a card (it
        * triggers "a card is put into a graveyard"), but it isn't another permanent leaving (nor dying).
@@ -1252,10 +1262,10 @@ export type GameEvent =
   /** CR 509.1: every defending player has declared blockers (or had none to declare). */
   | { type: 'blockers_done' }
   /** `entry`: the ability on the stack; `loyalty`: a loyalty ability (CR 606). Mana abilities don't use the stack and aren't reported. */
-  | { type: 'ability_activated'; player: PlayerId; source: ObjectId; text: string; entry: string; loyalty?: true; /** How many loyalty counters were removed to activate it. */ removed?: number; /** {X} is in its cost. */ hasX?: true; /** Where its source was, if not on the battlefield. */ from?: ZoneName; /** How much life was paid to activate it, and whether permanents were sacrificed (if something listens). */ life?: number; sacrificed?: true }
+  | { type: 'ability_activated'; player: PlayerId; source: ObjectId; text: string; entry: string; loyalty?: true; /** How much mana was spent on it; told only if something in the game listens. */ paid?: number; /** How many loyalty counters were removed to activate it. */ removed?: number; /** {X} is in its cost. */ hasX?: true; /** Where its source was, if not on the battlefield. */ from?: ZoneName; /** How much life was paid to activate it, and whether permanents were sacrificed (if something listens). */ life?: number; sacrificed?: true }
   | { type: 'resolved'; entry: StackEntry }
   /** `firstGain`: the first time this player gained life this turn (set as the turn log records it). */
-  | { type: 'life'; player: PlayerId; delta: number; life: number; firstGain?: true; firstLoss?: true }
+  | { type: 'life'; player: PlayerId; delta: number; life: number; firstGain?: true; firstLoss?: true; /** Whose spell or ability did it; only in a game where a card asks. */ cause?: Cause }
   /** `by`: the player who put them on ("Whenever you put one or more +1/+1 counters on …"). */
   | { type: 'counters'; object: ObjectId; counter: string; delta: number; by?: PlayerId }
   | { type: 'manual'; player: PlayerId; op: ManualOp }
@@ -1351,7 +1361,7 @@ export interface GameState {
   /** Animate Dead: the creature an Aura put onto the battlefield — the only thing it can enchant now, and what it sacrifices (CR 607.2). */
   reanimated?: { aura: ObjectRef; creature: ObjectRef }[];
   /** CR 608.2h: power and toughness of permanents as they last existed on the battlefield, by object. */
-  lastKnown?: Record<ObjectId, { zcc: number; /** What created it, of a token. */ madeBy?: ObjectRef; controller?: PlayerId; /** Where that isn't its controller. */ owner?: PlayerId; power: number; toughness: number; mv: number; /** Unless it's its card's. */ name?: string; tapped?: true; counters?: Record<string, number>; modified?: boolean; /** Koll, the Forgemaster: "if it was enchanted or equipped". */ enchanted?: true; equipped?: true; types?: string[]; subtypes?: string[]; supertypes?: string[]; colors?: string[]; keywords?: string[]; enchantedPlayer?: PlayerId; attachedTo?: ObjectRef; copyOf?: { card: string; face: number }; /** CR 707.2: its copiable values. */ copy: { card: string; face: number }; textBox?: GameObject['textBox']; granted?: AbilityNode[]; faceDown?: GameObject['faceDown']; chosen?: GameObject['chosen']; cast?: GameObject['cast']; /** It had lost what is printed on it (Humility). */ silenced?: boolean }>;
+  lastKnown?: Record<ObjectId, { zcc: number; /** What created it, of a token. */ madeBy?: ObjectRef; controller?: PlayerId; /** Where that isn't its controller. */ owner?: PlayerId; power: number; toughness: number; mv: number; /** Unless it's its card's. */ name?: string; tapped?: true; counters?: Record<string, number>; modified?: boolean; /** Koll, the Forgemaster: "if it was enchanted or equipped". */ enchanted?: true; equipped?: true; types?: string[]; subtypes?: string[]; supertypes?: string[]; colors?: string[]; keywords?: string[]; enchantedPlayer?: PlayerId; attachedTo?: ObjectRef; copyOf?: { card: string; face: number }; /** CR 707.2: its copiable values. */ copy: { card: string; face: number }; textBox?: GameObject['textBox']; granted?: AbilityNode[]; faceDown?: GameObject['faceDown']; chosen?: GameObject['chosen']; cast?: GameObject['cast']; /** It had lost what is printed on it (Humility). */ silenced?: boolean; /** It had the greatest power among its controller's creatures; only in a game where a card asks. */ greatest?: true }>;
   /** CR 704.5e: copies of spells that have ceased to exist, where something they set up for later still speaks of them. */
   ceased?: Record<ObjectId, { card: string; face: number; copyOf?: GameObject['copyOf']; owner: PlayerId; controller: PlayerId; zcc: number }>;
   /** Cards a player may play or cast from where they are (impulse draw: "you may play that card this turn"). */
@@ -1454,6 +1464,8 @@ export interface TurnLog {
   /** How many upkeep and end steps this turn has had: "if it's the first end step of the turn" (some turns have more). */
   upkeepSteps?: number;
   endSteps?: number;
+  /** How many cards each player foretold; only in a game where that changes what it costs. */
+  foretold?: Record<PlayerId, number>;
   /** Combat phases begun this turn (Genji Glove: "if it's the first combat phase of the turn"). */
   combatPhases?: number;
   /** Valiant Rescuer: the cycling abilities activated this turn, in order (who, which card, the stack entry). */

@@ -189,6 +189,12 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
                     list.push(with(e, Was { under: Some(o.controller), ..as_it_is(g, o, chars(g, o), x.by.unwrap_or(o.controller)) }));
                 }
             }
+            // Churning Reservoir: "if an oil counter was removed from a permanent you controlled this turn".
+            GameEvent::Counters(x) if x.delta < 0 && in_game(g, k::counters_removed) => {
+                if let Some(o) = g.get(x.object).filter(|o| o.zone == k::battlefield) {
+                    list.push(with(e, as_it_is(g, o, chars(g, o), o.controller)));
+                }
+            }
             GameEvent::TurnedFaceUp(x) => list.push(match g.get(x.object) {
                 // `controller` is who turned it.
                 Some(o) => with(e, as_it_is(g, o, chars(g, o), x.by)),
@@ -280,7 +286,8 @@ pub fn happened<'a>(g: &'a Game, kind: Atom, last_turn: bool, fresh: &[Arc<GameE
     let found = match kind {
         k::sacrificed => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Sacrificed(_))),
         k::created => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Created(_))),
-        k::counters_put => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Counters(_))),
+        k::counters_put => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Counters(x) if x.delta > 0)),
+        k::counters_removed => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Counters(x) if x.delta < 0)),
         k::turned_face_up => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::TurnedFaceUp(_))),
         _ => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Moved(_))),
     };
@@ -344,7 +351,8 @@ pub fn count_happened(g: &Game, asked: &Node, you: Pid, on: Option<ObjectRef>, f
         was_matches(h.was, asked[k::filter].opt(), you, card)
             // (Urza's Miter: "if it wasn't sacrificed", asked of it in the graveyard.)
             && on.is_none_or(|r| r.id == h.was.id && (Some(r.zcc) == h.was.zcc || (asked[k::what].is(k::sacrificed) && Some(r.zcc - 1) == h.was.zcc)))
-            && counter.is_none_or(|k| matches!(&**h.e, GameEvent::Counters(x) if x.counter == k))
+            // (Of something that left: with such a counter on it.)
+            && counter.is_none_or(|k| matches!(&**h.e, GameEvent::Counters(x) if x.counter == k) || matches!(&**h.e, GameEvent::Moved(m) if m.counters.n(k) > 0))
             && (asked[k::from].none() || matches!(&**h.e, GameEvent::Moved(m) if asked[k::from].lists(m.from)))
             // Dimir Strandcatcher: "from anywhere other than the battlefield".
             && (asked[k::notFrom].none() || matches!(&**h.e, GameEvent::Moved(m) if !asked[k::notFrom].is(m.from)))

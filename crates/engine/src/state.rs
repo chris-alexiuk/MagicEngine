@@ -1737,6 +1737,7 @@ pub struct TriggerInfo {
     pub amount: Option<i32>,
     /// "The same number and kind of counters": those put on it, where something asks.
     pub kinds: OptMap<Atom, i32>,
+    pub cause: Option<Cause>,
     /// Players finished voting: what each voted for.
     pub said: OptMap<Atom, Vec<Atom>>,
     /// A cast trigger: the mana spent to cast the spell (CR 601.2h), as it was cast — if it's countered, still known.
@@ -2177,6 +2178,8 @@ pub struct LastKnown {
     pub mutated: i32,
     /// It had lost what is printed on it (Humility).
     pub silenced: Option<bool>,
+    /// It had the greatest power among its controller's creatures; only in a game where a card asks.
+    pub greatest: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2249,6 +2252,8 @@ pub struct ExtraTurn {
     pub unpreventable: Flag,
     /// Savor the Moment: "Skip the untap step of that turn."
     pub no_untap: Flag,
+    /// Kang: "During that turn, power-up abilities can't be activated."
+    pub rules: OptVec<Atom>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2341,6 +2346,7 @@ pub struct EvMoved {
     pub meld_part: Flag,
     /// Not every player saw which card it was: a card drawn, put into a library, exiled face down (set as the history is kept).
     pub hidden: Flag,
+    pub cause: Option<Cause>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2748,6 +2754,9 @@ pub struct EvAbilityActivated {
     /// How much life was paid to activate it, and whether permanents were sacrificed (told only if something in the game listens).
     pub life: Option<i32>,
     pub sacrificed: Flag,
+    /// How much mana was spent on it, and what made that.
+    pub paid: Option<i32>,
+    pub mana_from: OptVec<ManaMaker>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2762,6 +2771,14 @@ pub struct EvLife {
     pub life: i32,
     pub first_gain: Flag,
     pub first_loss: Flag,
+    pub cause: Option<Cause>,
+}
+/// Whose spell or ability did it: said only where a card asks (`caused`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cause {
+    pub player: Pid,
+    pub source: ObjectRef,
+    pub spell: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2953,6 +2970,8 @@ pub struct TurnLog {
     pub life_then: OptMap<Pid, i32>,
     /// Power Surge: the untapped lands each player controlled as it began.
     pub untapped_then: OptMap<Pid, i32>,
+    /// How many cards each player foretold; only in a game where that changes what it costs.
+    pub foretold: OptMap<Pid, i32>,
     /// Combat phases begun this turn (Genji Glove: "if it's the first combat phase of the turn").
     pub combat_phases: Option<i32>,
     /// Upkeep and end steps begun this turn ("if it's the first end step of the turn").

@@ -399,6 +399,12 @@ impl Ask<'_> {
                 let hurt = dealt_to(g, o);
                 let mut hurt = hurt.iter();
                 match v.opt() {
+                    // Aegar: "a … spell you controlled": cast as that object, or a copy of one, gone by now.
+                    Some(f) if f[k::zone].is(k::stack) => {
+                        let (f, all) = (f.without(&[k::zone]), casts(g, false, &[]));
+                        let spell = |d: &Dealt| g.get(d.source).is_none() || all.iter().any(|c| c.id == d.source && (d.zcc.is_none() || c.zcc == d.zcc));
+                        hurt.any(|d| spell(d) && d.was.is_some_and(|w| was_matches(w, Some(&f), cx.controller, false)))
+                    }
                     Some(f) => hurt.any(|d| d.was.is_some_and(|w| was_matches(w, Some(f), cx.controller, false))),
                     None => source(&|s| s.attached_to.is_some_and(|r| hurt.clone().any(|d| d.source == r.id && d.zcc.is_none_or(|z| z == r.zcc)))),
                 }
@@ -782,6 +788,9 @@ impl Ask<'_> {
                         g.zones.exile.iter().map(|id| g.o(*id)).any(|x| x.exiled_by == by && chars(g, x).types.iter().any(|t| c.types.has(*t)))
                     })
             }
+            // Kraven the Hunter: "with the greatest power among creatures that player controls", as it died.
+            k::greatestPowerTheirs => !v.t() || if o.zone == k::battlefield { greatest_power_theirs(g, o) } else { g.lk(o.id).is_some_and(|l| l.greatest) },
+            k::cycled => v.t() == (g.cycling == Some(o.id)),
             k::powerAboveOthers => !v.t() || !g.board().any(|x| x.id != o.id && chars(g, x).types.has(k::Creature) && power(g, x) >= c.power),
             k::modified => !v.t() || then.map_or_else(|| is_modified(g, o), |t| t.modified == Some(true)),
             k::attached => !v.t() || o.attached_to.is_some_and(|r| g.at(r).is_some()),
@@ -1119,6 +1128,10 @@ pub struct DamageAbout<'a> {
     pub to: DamageRecipient,
     pub combat: bool,
 }
+/// Is it a creature with the greatest power among those its controller controls?
+pub fn greatest_power_theirs(g: &Game, o: &GameObject) -> bool {
+    is_creature(g, o) && !g.board().any(|x| x.controller == o.controller && is_creature(g, x) && power(g, x) > power(g, o))
+}
 fn fits_player(players: &Val, holder: &GameObject, p: Pid) -> bool {
     match players.a() {
         k::you => p == holder.controller,
@@ -1145,6 +1158,16 @@ pub fn fits_damage(g: &Game, spec: Option<&Node>, holder: &GameObject, d: &Damag
         }
     }
     let (players, objects) = (&spec[k::players], &spec[k::objects]);
+    // Bitter Feud: "a source controlled by one of the chosen players … to the other chosen player".
+    if players.is(k::chosen_pair) {
+        let hurt = match d.to {
+            DamageRecipient::Player { player } => Some(player),
+            DamageRecipient::Permanent { object } => g.get(object).map(|o| o.controller),
+        };
+        let pair = holder.chosen.as_ref().map_or([None, None], |c| [c.player, c.second_player]);
+        let from = Some(d.source.controller);
+        return hurt != from && pair.contains(&hurt) && pair.contains(&from);
+    }
     if players.some() || objects.some() {
         let fits = match d.to {
             DamageRecipient::Player { player } => fits_player(players, holder, player),

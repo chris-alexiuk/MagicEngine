@@ -830,6 +830,9 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
     };
     // Hellish Rebuke: "the player who cast Hellish Rebuke".
     let given: Vec<Node> = e[k::keywords].nodes().filter_map(named).map(|x| if mentions(&x.v(), k::caster) { said_by(&x.v(), you).node().clone() } else { x }).collect();
+    // Eon Frolicker: "protection from that player".
+    let whose = |x: Node| if x.tag == k::protection && x.has(k::filter) { x.with(k::filter, a.filter(&x[k::filter])) } else { x.clone() };
+    let given: Vec<Node> = given.into_iter().map(whose).collect();
     let mut keywords = (listed_keywords || !lent.is_empty()).then(|| given.into_iter().chain(lent).map(|x| with_granter(x, me)).collect::<Vec<_>>());
     if let Some(l) = &keywords {
         let names = |x: &Node| matches!(x.tag, k::protection | k::hexproof_from) && x[k::text].t();

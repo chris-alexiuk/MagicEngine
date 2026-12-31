@@ -23,6 +23,9 @@ fn kinds_of(a: &Node, out: &mut Vec<Atom>) {
         if a[k::trigger].node().tag == k::counters_put && mentions(&a[k::effects], k::those) {
             out.push(a!("counters:kinds"));
         }
+        if mentions(&a[k::trigger], k::caused) {
+            out.push(k::caused);
+        }
         let zone = a[k::zone].a();
         if zone == k::graveyard || zone == k::command || zone == k::exile {
             out.push(f!("triggers from {zone}"));
@@ -86,6 +89,7 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
             Val::Str(s) => s.s().contains("{S}"),
             Val::Node(n) => {
                 n[k::kind].is(k::mana_from)
+                    || n[k::anyColor].is(k::snow)
                     || (n[k::kind].is(k::ability_mana) && n.has(k::filter))
                     || (n.tag == k::spend_only && n.has(k::from))
                     || n.fields.iter().any(|(key, v)| *key == k::manaFrom || asks_what_made_it(v))
@@ -129,6 +133,17 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     if has_key(&def.raw[k::faces], k::manaToo) {
         out.push(a!("when:mana_ability"));
     }
+    // (Wherever it is said: within "whenever … or …", or in what an ability sets up.)
+    fn watches(v: &Val) -> bool {
+        match v {
+            Val::List(l) => l.iter().any(watches),
+            Val::Node(n) => (n.tag == k::activate && (n.has(k::who) || n.has(k::subject))) || n.fields.iter().any(|(_, v)| watches(v)),
+            _ => false,
+        }
+    }
+    if watches(&def.raw[k::faces]) {
+        out.push(a!("when:activate"));
+    }
     if [k::entering_triggered, k::own_entering_triggered, k::own_attack_triggered].iter().any(|w| mentions(&def.raw[k::faces], *w)) {
         out.push(a!("when:caused"));
     }
@@ -141,14 +156,14 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     {
         out.push(HEARD);
     }
-    out.extend([k::couldHaveAttacked, k::lastDrawnThisTurn, k::tappedLandForMana].into_iter().filter(|w| has_key(&def.raw[k::faces], *w)));
+    out.extend([k::greatestPowerTheirs, k::couldHaveAttacked, k::lastDrawnThisTurn, k::tappedLandForMana].into_iter().filter(|w| has_key(&def.raw[k::faces], *w)));
     if asks_excess(&def.raw[k::faces]) {
         out.push(a!("when:excess"));
     }
     if asks_power_then(&def.raw[k::faces]) {
         out.push(a!("was:power"));
     }
-    out.extend([k::exchange_text, k::grouped_this_turn, k::after_roll].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
+    out.extend([k::counters_removed, k::exchange_text, k::grouped_this_turn, k::after_roll].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
     out.extend([k::life_as_turn_began, k::untapped_lands_as_turn_began].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
     if asks_what_made_it(&def.raw[k::faces]) {
         out.push(k::mana_from);

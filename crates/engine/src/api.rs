@@ -149,6 +149,7 @@ fn mana_cost(v: &Val) -> ManaCost {
         hybrid: Js::read(&v[k::hybrid]),
         x: v[k::x].n(),
         snow: v[k::snow].n(),
+        wide: v[k::wide].n(),
         unsupported: Js::read(&v[k::unsupported]),
         phyrexian: Js::read(&v[k::phyrexian]),
     }

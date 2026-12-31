@@ -37354,5 +37354,276 @@
 "power": "4",
 "toughness": "2",
 "cmc": 4
+},
+{
+"name": "Abandoned Sarcophagus",
+"type_line": "Artifact",
+"mana_cost": "{3}",
+"oracle_text": "You may cast spells that have a cycling ability from your graveyard.\nIf a card that has a cycling ability would be put into your graveyard from anywhere and it wasn't cycled, exile it instead.",
+"cmc": 3
+},
+{
+"name": "Aegar, the Freezing Flame",
+"type_line": "Legendary Creature — Giant Wizard",
+"mana_cost": "{1}{U}{R}",
+"oracle_text": "Whenever a creature or planeswalker an opponent controls is dealt excess damage, if a Giant, Wizard, or spell you controlled dealt damage to it this turn, draw a card.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Bitter Feud",
+"type_line": "Enchantment",
+"mana_cost": "{4}{R}",
+"oracle_text": "As this enchantment enters, choose two players.\nIf a source controlled by one of the chosen players would deal damage to the other chosen player or a permanent that player controls, that source deals double that damage to that player or permanent instead.",
+"cmc": 5
+},
+{
+"name": "Churning Reservoir",
+"type_line": "Artifact",
+"mana_cost": "{R}",
+"oracle_text": "At the beginning of your upkeep, put an oil counter on another target nontoken artifact or creature you control.\n{2}, {T}: Create a 1/1 red Phyrexian Goblin creature token. Activate only if an oil counter was removed from a permanent you controlled this turn or a permanent with an oil counter on it was put into a graveyard this turn.",
+"cmc": 1
+},
+{
+"name": "Clarion Ultimatum",
+"type_line": "Sorcery",
+"mana_cost": "{G}{G}{W}{W}{W}{U}{U}",
+"oracle_text": "Choose five permanents you control. For each of those permanents, you may search your library for a card with the same name as that permanent. Put those cards onto the battlefield tapped, then shuffle.",
+"cmc": 7
+},
+{
+"name": "Cosmos Charger",
+"type_line": "Creature — Horse Spirit",
+"mana_cost": "{3}{U}",
+"oracle_text": "Flash\nFlying\nForetelling cards from your hand costs {1} less and can be done on any player's turn.\nForetell {2}{U} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Doubling Chant",
+"type_line": "Sorcery",
+"mana_cost": "{5}{G}",
+"oracle_text": "For each creature you control, you may search your library for a creature card with the same name as that creature. Put those cards onto the battlefield, then shuffle.",
+"cmc": 6
+},
+{
+"name": "Draugr Necromancer",
+"type_line": "Snow Creature — Zombie Cleric",
+"mana_cost": "{3}{B}",
+"oracle_text": "If a nontoken creature an opponent controls would die, exile that card with an ice counter on it instead.\nYou may cast spells from among cards in exile your opponents own with ice counters on them, and you may spend mana from snow sources as though it were mana of any color to cast those spells.",
+"power": "4",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Dynaheir, Invoker Adept",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{1}{U}{R}{W}",
+"oracle_text": "Haste\nYou may activate abilities of other creatures you control as though those creatures had haste.\n{T}: When you next activate an ability that isn't a mana ability this turn by spending four or more mana to activate it, copy that ability. You may choose new targets for the copy.",
+"power": "4",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Emrakul, the World Anew",
+"type_line": "Legendary Creature — Eldrazi",
+"mana_cost": "{12}",
+"oracle_text": "When you cast this spell, gain control of all creatures target player controls.\nFlying, protection from spells and from permanents that were cast this turn\nWhen Emrakul leaves the battlefield, sacrifice all creatures you control.\nMadness—Pay six {C}.",
+"power": "12",
+"toughness": "12",
+"cmc": 12
+},
+{
+"name": "Eon Frolicker",
+"type_line": "Creature — Elemental Otter",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "Flying\nWhen this creature enters, if you cast it, target opponent takes an extra turn after this one. Until your next turn, you and planeswalkers you control gain protection from that player. (You and planeswalkers you control can't be targeted, dealt damage, or enchanted by anything controlled by that player.)",
+"power": "5",
+"toughness": "5",
+"cmc": 4
+},
+{
+"name": "Firesong and Sunspeaker",
+"type_line": "Legendary Creature — Minotaur Cleric",
+"mana_cost": "{4}{R}{W}",
+"oracle_text": "Red instant and sorcery spells you control have lifelink.\nWhenever a white instant or sorcery spell causes you to gain life, Firesong and Sunspeaker deals 3 damage to target creature or player.",
+"power": "4",
+"toughness": "6",
+"cmc": 6
+},
+{
+"name": "Fugitive Codebreaker",
+"type_line": "Creature — Goblin Rogue",
+"mana_cost": "{1}{R}",
+"oracle_text": "Prowess, haste\nDisguise {5}{R}. This cost is reduced by {1} for each instant and sorcery card in your graveyard. (You may cast this card face down for {3} as a 2/2 creature with ward {2}. Turn it face up any time for its disguise cost.)\nWhen this creature is turned face up, discard your hand, then draw three cards.",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Garza's Assassin",
+"type_line": "Creature — Human Assassin",
+"mana_cost": "{B}{B}{B}",
+"oracle_text": "Sacrifice this creature: Destroy target nonblack creature.\nRecover—Pay half your life, rounded up. (When another creature is put into your graveyard from the battlefield, you may pay half your life, rounded up. If you do, return this card from your graveyard to your hand. Otherwise, exile this card.)",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Gorm the Great",
+"type_line": "Legendary Creature — Giant Warrior",
+"mana_cost": "{3}{G}",
+"oracle_text": "Partner with Virtus the Veiled (When this creature enters, target player may put Virtus into their hand from their library, then shuffle.)\nVigilance\nGorm must be blocked if able, and Gorm must be blocked by two or more creatures if able.",
+"power": "2",
+"toughness": "7",
+"cmc": 4
+},
+{
+"name": "Hall of Gemstone",
+"type_line": "World Enchantment",
+"mana_cost": "{1}{G}{G}",
+"oracle_text": "At the beginning of each player's upkeep, that player chooses a color. Until end of turn, lands tapped for mana produce mana of the chosen color instead of any other color.",
+"cmc": 3
+},
+{
+"name": "Hero of Bretagard",
+"type_line": "Creature — Human Warrior",
+"mana_cost": "{2}{W}",
+"oracle_text": "Whenever one or more cards are put into exile from your hand or a spell or ability you control exiles one or more permanents from the battlefield, put that many +1/+1 counters on this creature.\nAs long as this creature has five or more counters on it, it has flying and is an Angel in addition to its other types.\nAs long as this creature has ten or more counters on it, it has indestructible and is a God in addition to its other types.",
+"power": "1",
+"toughness": "1",
+"cmc": 3
+},
+{
+"name": "Jegantha, the Wellspring",
+"type_line": "Legendary Creature — Elemental Elk",
+"mana_cost": "{4}{R/G}",
+"oracle_text": "Companion — No card in your starting deck has more than one of the same mana symbol in its mana cost. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\n{T}: Add {W}{U}{B}{R}{G}. This mana can't be spent to pay generic mana costs.",
+"power": "5",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Kang the Conqueror",
+"type_line": "Legendary Creature — Human Villain",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "Flying\nPower-up — {5}{U}{U}{U}: Put a +1/+1 counter on Kang. Take an extra turn after this one. During that turn, power-up abilities can't be activated. (Activate each power-up ability only once. Reduce the cost by his mana cost if he entered this turn.)",
+"power": "4",
+"toughness": "5",
+"cmc": 4
+},
+{
+"name": "Kraven the Hunter",
+"type_line": "Legendary Creature — Human Warrior Villain",
+"mana_cost": "{1}{B}{G}",
+"oracle_text": "Trample\nWhenever a creature an opponent controls with the greatest power among creatures that player controls dies, draw a card and put a +1/+1 counter on Kraven the Hunter.",
+"power": "4",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Mjölnir, Hammer of Thor",
+"type_line": "Legendary Artifact — Equipment",
+"mana_cost": "{3}{R}",
+"oracle_text": "When Mjölnir enters, it deals 4 damage to up to one target creature.\nDouble all damage equipped creature would deal.\nEquip worthy {1} (A creature is worthy if it's a legendary non-Villain that's red and/or white.)\n{2}{R}, Discard this card: It deals 2 damage to each creature.",
+"cmc": 4
+},
+{
+"name": "Pollen Remedy",
+"type_line": "Instant",
+"mana_cost": "{W}",
+"oracle_text": "Kicker—Sacrifice a land. (You may sacrifice a land in addition to any other costs as you cast this spell.)\nPrevent the next 3 damage that would be dealt this turn to any number of targets, divided as you choose. If this spell was kicked, prevent the next 6 damage this way instead.",
+"cmc": 1
+},
+{
+"name": "Ranar the Ever-Watchful",
+"type_line": "Legendary Creature — Spirit Warrior",
+"mana_cost": "{2}{W}{U}",
+"oracle_text": "Flying, vigilance\nThe first card you foretell each turn costs {0} to foretell.\nWhenever one or more cards are put into exile from your hand or a spell or ability you control exiles one or more permanents from the battlefield, create a 1/1 white Spirit creature token with flying.",
+"power": "2",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Sacred Ground",
+"type_line": "Enchantment",
+"mana_cost": "{1}{W}",
+"oracle_text": "Whenever a spell or ability an opponent controls causes a land to be put into your graveyard from the battlefield, return that card to the battlefield.",
+"cmc": 2
+},
+{
+"name": "Spectral Searchlight",
+"type_line": "Artifact",
+"mana_cost": "{3}",
+"oracle_text": "{T}: Choose a player. That player adds one mana of any color they choose.",
+"cmc": 3
+},
+{
+"name": "Storm Herald",
+"type_line": "Creature — Human Shaman",
+"mana_cost": "{2}{R}",
+"oracle_text": "Haste\nWhen this creature enters, return any number of Aura cards from your graveyard to the battlefield attached to creatures you control. Exile those Auras at the beginning of your next end step. If those Auras would leave the battlefield, exile them instead of putting them anywhere else.",
+"power": "3",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "The Unagi of Kyoshi Island",
+"type_line": "Legendary Creature — Serpent",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "Flash\nWard—Waterbend {4}. (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {4}. They can tap their artifacts and creatures to help. Each one pays for {1}.)\nWhenever an opponent draws their second card each turn, you draw two cards.",
+"power": "5",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Thought Lash",
+"type_line": "Enchantment",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "Cumulative upkeep—Exile the top card of your library. (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nWhen a player doesn't pay this enchantment's cumulative upkeep, that player exiles all cards from their library.\nExile the top card of your library: Prevent the next 1 damage that would be dealt to you this turn.",
+"cmc": 4
+},
+{
+"name": "Titania, Rugged Rumbler",
+"type_line": "Legendary Creature — Human Villain",
+"mana_cost": "{2}{B/G}",
+"oracle_text": "As an additional cost to cast this spell, discard a card or pay {2}.\nWard—Discard a card or pay {2}. (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player discards a card or pays {2}.)",
+"power": "5",
+"toughness": "5",
+"cmc": 3
+},
+{
+"name": "Tomik, Distinguished Advokist",
+"type_line": "Legendary Creature — Human Advisor",
+"mana_cost": "{W}{W}",
+"oracle_text": "Flying\nLands on the battlefield and land cards in graveyards can't be the targets of spells or abilities your opponents control.\nYour opponents can't play land cards from graveyards.",
+"power": "2",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Trove of Temptation",
+"type_line": "Enchantment",
+"mana_cost": "{3}{R}",
+"oracle_text": "Each opponent must attack you or a planeswalker you control with at least one creature each combat if able.\nAt the beginning of your end step, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+"cmc": 4
+},
+{
+"name": "Vazi, Keen Negotiator",
+"type_line": "Legendary Creature — Human Advisor",
+"mana_cost": "{2}{B}{R}{G}",
+"oracle_text": "Haste\n{T}: Target opponent creates X Treasure tokens, where X is the number of Treasure tokens you created this turn.\nWhenever an opponent casts a spell or activates an ability, if mana from a Treasure was spent to cast it or activate it, put a +1/+1 counter on target creature, then draw a card.",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Waterbending Lesson",
+"type_line": "Sorcery — Lesson",
+"mana_cost": "{3}{U}",
+"oracle_text": "Draw three cards. Then discard a card unless you waterbend {2}. (While paying a waterbend cost, you can tap your artifacts and creatures to help. Each one pays for {1}.)",
+"cmc": 4
 }
 ]

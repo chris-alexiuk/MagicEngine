@@ -1989,7 +1989,12 @@ pub fn can_activate_tap_abilities(g: &Game, o: &GameObject) -> bool {
     can_use_tap_abilities(g, o)
         || statics_of(g, k::player_rule).iter().any(|(src, a)| {
             let e = a[k::effect].node();
-            e[k::rule].is(k::abilities_haste) && src.controller == o.controller && src.zone == k::battlefield && static_condition_holds(g, e, src)
+            e[k::rule].is(k::abilities_haste)
+                && src.controller == o.controller
+                && src.zone == k::battlefield
+                && static_condition_holds(g, e, src)
+                // Dynaheir: "of other creatures you control".
+                && e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(src.controller, Some(src)), None))
         })
 }
 /// CR 106.12b, 614.1a: "If a land is tapped for mana, it produces {B} instead of any other type and amount."
@@ -1998,6 +2003,8 @@ pub struct LandMakes {
     pub mana: Atom,
     /// "… and amount": just the one.
     pub one: bool,
+    /// Hall of Gemstone: "instead of any other color": colorless mana stays what it is.
+    pub colored: bool,
     pub at_least: usize,
 }
 pub fn land_makes(g: &Game, land: &GameObject) -> Vec<LandMakes> {
@@ -2010,8 +2017,9 @@ pub fn land_makes(g: &Game, land: &GameObject) -> Vec<LandMakes> {
         }
         // Naked Singularity: "Plains produce {R}, Islands produce {G}, …"
         let by_type = || e[k::byType].node().fields.iter().find(|(t, _)| chars(g, land).subtypes.has(*t)).map(|(_, c)| c.a());
-        let mana = e[k::mana].word().or_else(by_type)?;
-        Some(LandMakes { mana, one: e[k::one].t(), at_least: e[k::atLeast].n_or(1) as usize })
+        let colored = e[k::mana].is(k::chosen_color);
+        let mana = if colored { s.chosen.as_ref()?.color? } else { e[k::mana].word().or_else(by_type)? };
+        Some(LandMakes { mana, colored, one: e[k::one].t(), at_least: e[k::atLeast].n_or(1) as usize })
     };
     in_force(g, k::lands_make).filter_map(makes).collect()
 }
@@ -2023,7 +2031,9 @@ pub fn as_made(makes: &[LandMakes], mana: &[Atom], times: usize) -> Vec<Atom> {
         if m.at_least > all.len() {
             continue;
         }
-        if !m.one {
+        if m.colored {
+            each.iter_mut().chain(&mut all).filter(|c| **c != k::C).for_each(|c| *c = m.mana);
+        } else if !m.one {
             each.fill(m.mana);
             all.fill(m.mana);
         } else if each.len() >= m.at_least {
@@ -2128,7 +2138,8 @@ pub fn protection_qualities(g: &Game, o: &GameObject) -> Vec<Atom> {
     chars(g, o).keywords.iter().filter(|x| x.tag == k::protection && x[k::text].t()).flat_map(|x| split_qualities(x[k::text].a())).copied().collect()
 }
 /// CR 702.16a: is the source of this quality?
-pub fn source_has_quality(g: &Game, holder: &GameObject, source: &GameObject, q: Atom, you: Pid, by_ability: bool) -> bool {
+/// `by_ability`: whether an ability of the source does it, or the source as a spell, where that is told.
+pub fn source_has_quality(g: &Game, holder: &GameObject, source: &GameObject, q: Atom, you: Pid, by_ability: Option<bool>) -> bool {
     use std::cmp::Ordering::*;
     let Some(r) = read_quality(q) else { return false };
     let c = chars(g, source);
@@ -2148,7 +2159,7 @@ pub fn source_has_quality(g: &Game, holder: &GameObject, source: &GameObject, q:
             at == Equal || at == *cmp
         }
         Quality::Opponents => source.controller != you,
-        Quality::Abilities => by_ability,
+        Quality::Abilities => by_ability == Some(true),
         // CR 702.16k.
         Quality::ThatPlayer(p) => source.controller == *p,
         Quality::ChosenPlayer => chosen.and_then(|x| x.player).is_some_and(|p| source.controller == p),
@@ -2188,32 +2199,38 @@ pub fn source_has_quality(g: &Game, holder: &GameObject, source: &GameObject, q:
                 && m.color.is_none_or(|x| c.colors.has(x))
                 && (!m.colored || !c.colors.is_empty())
                 && !(m.opponents && source.controller == you)
-                && (!m.spell || source.zone == k::stack)
+                // (As it is cast it isn't on the stack yet.)
+                && (!m.spell || source.zone == k::stack || by_ability == Some(false))
                 && m.counter.is_none_or(|x| source.zone == k::battlefield && source.counters.n(x) > 0)
                 && (!m.ring_bearer || is_ring_bearer(source))
+                && (!m.cast_this_turn || (source.zone == k::battlefield && own_cast(&casts(g, false, &[]), source, source.zcc).is_some()))
         }
     }
 }
-fn has_quality_keyword(g: &Game, o: &GameObject, id: Atom, source: &GameObject, keep: impl Fn(&Node) -> bool, by_ability: bool) -> bool {
+fn has_quality_keyword(g: &Game, o: &GameObject, id: Atom, source: &GameObject, keep: impl Fn(&Node) -> bool, by_ability: Option<bool>) -> bool {
     chars(g, o).keywords.iter().any(|x| {
-        x.tag == id
-            && x[k::text].t()
-            && !keep(x)
-            && split_qualities(x[k::text].a()).iter().any(|q| source_has_quality(g, o, source, *q, x[k::you].word().unwrap_or(o.controller), by_ability))
+        // Eon Frolicker: "protection from that player".
+        let such = |f: &Node| matches_filter(g, source, f, &Fx::new(o.controller, Some(o)).anywhere(), None);
+        let quality = |q: &Atom| source_has_quality(g, o, source, *q, x[k::you].word().unwrap_or(o.controller), by_ability);
+        x.tag == id && !keep(x) && (x[k::filter].opt().is_some_and(such) || (x[k::text].t() && split_qualities(x[k::text].a()).iter().any(quality)))
     })
+}
+/// CR 702.16b: from the spell or ability that would target it.
+pub fn protected_as_target(g: &Game, o: &GameObject, source: &GameObject, by_ability: bool) -> bool {
+    has_quality_keyword(g, o, k::protection, source, |_| false, Some(by_ability))
 }
 /// CR 702.16a, 702.16j.
 pub fn has_protection_from(g: &Game, o: &GameObject, source: &GameObject) -> bool {
-    has_quality_keyword(g, o, k::protection, source, |_| false, false)
+    has_quality_keyword(g, o, k::protection, source, |_| false, None)
 }
 /// CR 702.16c–d: may it stay attached? (Some protection says it doesn't remove Auras.)
 pub fn protected_from_attachment(g: &Game, o: &GameObject, attachment: &GameObject) -> bool {
     let aura = face_of(g, attachment).subtypes.has(k::Aura);
     let yours = |x: &Node| x[k::keeps].is(k::yours) && x[k::you].word().is_some_and(|p| p == attachment.controller) && attachment.attached_to == Some(ObjectRef::new(o.id, o.zcc));
     let keep = |x: &Node| yours(x) || aura && (x[k::keeps].is(k::auras) || (x[k::keeps].is(k::source) && x[k::grantedBy].word().map(Oid::from) == Some(attachment.id)));
-    has_quality_keyword(g, o, k::protection, attachment, keep, false)
+    has_quality_keyword(g, o, k::protection, attachment, keep, None)
 }
 /// CR 702.11d.
 pub fn has_hexproof_from(g: &Game, o: &GameObject, source: &GameObject, by_ability: bool) -> bool {
-    has_quality_keyword(g, o, k::hexproof_from, source, |_| false, by_ability)
+    has_quality_keyword(g, o, k::hexproof_from, source, |_| false, Some(by_ability))
 }

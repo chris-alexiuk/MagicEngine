@@ -55,6 +55,7 @@ pub struct Objects {
     pub counter: Option<Atom>,
     pub chosen_type: bool,
     pub ring_bearer: bool,
+    pub cast_this_turn: bool,
 }
 const TYPES: [(&str, &str, Atom); 8] = [
     ("artifact", "artifacts", k::Artifact),
@@ -162,6 +163,8 @@ fn read_objects(q: &str) -> Option<Objects> {
         "creatures of the chosen type" => return Some(Objects { types: vec![k::Creature], chosen_type: true, ..d() }),
         "creatures your opponents control" => return Some(Objects { types: vec![k::Creature], opponents: true, ..d() }),
         "ring-bearers" => return Some(Objects { ring_bearer: true, ..d() }),
+        "spells" => return Some(Objects { spell: true, ..d() }),
+        "permanents that were cast this turn" => return Some(Objects { cast_this_turn: true, ..d() }),
         "spells that are one or more colors" => return Some(Objects { spell: true, colored: true, ..d() }),
         _ => {}
     }

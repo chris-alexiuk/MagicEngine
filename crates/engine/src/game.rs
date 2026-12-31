@@ -65,6 +65,8 @@ pub struct Game {
     pub(crate) together: Option<Vec<Atom>>,
     /// Whose life total something kept from running out, of damage being dealt at the same time.
     pub(crate) life_kept: Vec<Pid>,
+    /// The card being discarded to cycle it.
+    pub(crate) cycling: Option<Oid>,
 }
 impl Clone for Game {
     /// A copy to look ahead with, or to go on with.

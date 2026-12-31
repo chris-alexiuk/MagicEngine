@@ -57,7 +57,7 @@ impl Move {
 }
 /// CR 702.35a.
 fn has_madness(g: &Game, o: &GameObject) -> bool {
-    chars(g, o).keywords.iter().any(|x| x.tag == k::madness && x[k::cost].word().is_some_and(mana_text))
+    chars(g, o).keywords.iter().any(|x| x.tag == k::madness && (x.has(k::abilities) || x[k::cost].word().is_some_and(mana_text)))
 }
 /// "If … would be put into a graveyard, exile it instead", with what comes with that.
 fn exile_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Atom) -> Replacement<Move> {
@@ -324,6 +324,7 @@ struct SettledMove {
     meld: Option<Melded>,
     /// CR 603.10a: it had lost its abilities before any of them left.
     silenced: bool,
+    greatest: bool,
 }
 #[derive(Clone, Default)]
 pub struct Hosts {
@@ -449,7 +450,8 @@ fn settle_move(g: &Game, id: Oid, to: Atom, mut opts: MoveOptions) -> R<Option<S
     let mv = replaced(g, asked.clone(), &|h| move_rules(g, h), Choice::By { player: chooser, about: &about, no_worse: None }, &mut vec![])?;
     opts.position = mv.position;
     let silenced = from == k::battlefield && lost_abilities(g).contains(&id);
-    Ok(Some(SettledMove { from, opts, mv, hosts, meld, silenced }))
+    let greatest = from == k::battlefield && in_game(g, k::greatestPowerTheirs) && greatest_power_theirs(g, g.o(id));
+    Ok(Some(SettledMove { from, opts, mv, hosts, meld, silenced, greatest }))
 }
 pub fn remove_from_current_zone(g: &mut Game, id: Oid) {
     let o = g.o(id);
@@ -527,6 +529,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
         cast: o.cast.clone(),
         mutated: o.mutated,
         silenced: None,
+        greatest: false,
     }
 }
 /// `Number(printed)` if it is a whole number.
@@ -534,7 +537,7 @@ pub fn whole(t: Option<Atom>) -> Option<i32> {
     t.filter(|t| !t.s().is_empty() && t.s().bytes().all(|b| b.is_ascii_digit())).map(|t| js_number(t.s()))
 }
 fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<Move> {
-    let SettledMove { from, opts, mv, hosts, meld, silenced } = settled;
+    let SettledMove { from, opts, mv, hosts, meld, silenced, greatest } = settled;
     let to = mv.to;
     let arrives = to == k::battlefield;
     let resolved = from == k::stack && arrives;
@@ -547,7 +550,7 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     let controller_before = g.o(id).controller;
     let counters_before = if from == k::battlefield { g.o(id).counters.clone() } else { d() };
     if from == k::battlefield {
-        let last = LastKnown { silenced: silenced.then_some(true), ..as_it_leaves(g, g.o(id)) };
+        let last = LastKnown { silenced: silenced.then_some(true), greatest, ..as_it_leaves(g, g.o(id)) };
         g.last_known.set(id, Arc::new(last));
     }
     if g.resolving.is_some() {

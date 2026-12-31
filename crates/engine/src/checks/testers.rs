@@ -530,9 +530,11 @@ impl Tester {
             }
         }
         let forced = forced_blocks(g, p);
-        let blocks =
-            if block_problem(g, p.defending.unwrap_or(p.player), &forced).is_some() && block_problem(g, p.defending.unwrap_or(p.player), &[]).is_none() { vec![] } else { forced };
-        AnsDeclareBlockers { blocks }.into()
+        if block_problem(g, p.defending.unwrap_or(p.player), &forced).is_none() {
+            return AnsDeclareBlockers { blocks: forced }.into();
+        }
+        // (The fewest that will do: Gorm the Great asks for two.)
+        plain_answers(g, &PendingChoice::DeclareBlockers(p.clone())).swap_remove(0)
     }
 }
 /// Requirements first (CR 509.1c): lures get every creature able to block them; "must be blocked" gets one.

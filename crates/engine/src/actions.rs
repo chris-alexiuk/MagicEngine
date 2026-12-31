@@ -286,6 +286,9 @@ fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, x: Option
         k::foretell => {
             o.foretold = Some(turn);
             o.foretell_cost = given;
+            if in_game(g, k::special_action_discount) {
+                g.turn_log.foretold.add(player, 1);
+            }
             player_did(g, k::foretold, player, ev);
         }
         k::plot => {

@@ -318,6 +318,8 @@ pub fn any_color_permission(g: &Game, player: Pid, o: &GameObject) -> AnyColor {
     } else if how.iter().all(|v| v.is(k::C)) {
         // Abstruse Appropriation: "you may spend colorless mana as though it were mana of any color".
         AnyColor::Of(vec![k::C])
+    } else if how.iter().all(|v| v.is(k::snow)) {
+        AnyColor::Snow
     } else {
         AnyColor::Color
     }

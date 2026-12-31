@@ -1387,7 +1387,7 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
     let mut payment = Vec::new();
     if let Some(m) = &mana {
         if tap_for_cost {
-            if shortfall(&spendable_pool(g, player, purpose), m, 0).is_none_or(|(c, n)| !c.is_empty() || n > 0) {
+            if lacks(g, player, m, 0, purpose).is_none_or(|(c, n)| !c.is_empty() || n > 0) {
                 let plan = if m.unsupported.is_empty() { plan_mana_only(g, player, m, 0, &[id], purpose, false) } else { None };
                 match plan {
                     Some(p) => payment = p,
@@ -1459,8 +1459,10 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
         }
     });
     run_payment(g, player, &way.payment, ev)?;
+    let mut paid = None;
     if let Some(m) = &way.mana {
-        if pay_mana(g, player, m, 0, Purpose::Ability(id, d())).is_none() {
+        paid = pay_mana(g, player, m, 0, Purpose::Ability(id, d()));
+        if paid.is_none() {
             bail!("Not enough mana in your pool to activate that.");
         }
     }
@@ -1545,7 +1547,9 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
     }
     if in_game(g, a!("when:mana_ability")) {
         let n = made(ev).len() as i32;
-        ev.push(EvAbilityActivated { player, source: id, text: ability[k::text].a(), entry: Atom::NONE, taps: cost.has(k::tap), made: Some(n), ..d() });
+        let mana_from = paid.iter().flat_map(|s| &s.1).filter_map(|r| r.made.clone()).collect();
+        let paid = paid.as_ref().map(|s| s.0.total()).filter(|n| *n > 0);
+        ev.push(EvAbilityActivated { player, source: id, text: ability[k::text].a(), entry: Atom::NONE, taps: cost.has(k::tap), made: Some(n), paid, mana_from, ..d() });
     }
     // CR 106.12a.
     if let Some(tap) = tap {
@@ -1812,7 +1816,8 @@ pub fn pay_during_resolution(g: &mut Game, player: Pid, mana: Atom, ev: &mut Eve
     if life > 0 && g.p(player).life < life {
         bail!("You can’t pay {mana}.");
     }
-    if pay_from_pool(&spendable_pool(g, player, purpose), &cost, x).is_none() {
+    let has = spendable(g, player, purpose, &cost);
+    if pay_from_pool(&has.pool, &has.cost, x).is_none() {
         auto_tap(g, player, &cost, x, ev, &[], purpose)?;
     }
     if pay_mana(g, player, &cost, x, purpose).is_none() {
