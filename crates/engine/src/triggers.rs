@@ -105,6 +105,9 @@ fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
         GameEvent::Did(x) => Some(x.clone()),
         GameEvent::Phased(x) => Some(EvDid { what: if x.out { k::phased_out } else { k::phased_in }, player: g.get(x.object)?.controller, object: Some(x.object), ..d() }),
         GameEvent::Shuffled(x) => Some(EvDid { what: k::shuffled, player: x.player, ..d() }),
+        GameEvent::Regenerated(x) if t[k::shield].none() || x.shield.is_some_and(|s| t[k::shield].is(s)) => {
+            Some(EvDid { what: k::regenerated, player: g.get(x.object)?.controller, object: Some(x.object), ..d() })
+        }
         GameEvent::PlayerLost(x) => Some(EvDid { what: k::lost_game, player: x.player, ..d() }),
         _ => None,
     };
@@ -149,7 +152,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
     let at_least = |n: i32| !t[k::atLeast].is_num() || n >= t[k::atLeast].n();
     let subject = &t[k::subject];
     // CR 603.6c, 603.10a: only these look back at a source that has left.
-    if c.left && !matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::either | k::milled) {
+    if c.left && !matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::either | k::milled | k::control_lost) {
         return none();
     }
     match (t.tag, e) {
@@ -1195,13 +1198,13 @@ fn quiet(e: &GameEvent) -> bool {
 fn heard(g: &Game, e: &GameEvent) -> bool {
     use GameEvent::*;
     match e {
-        Attached(_) | Shuffled(_) | PlayerLost(_) | Phased(_) => in_game(g, kinds::HEARD),
+        Attached(_) | Shuffled(_) | PlayerLost(_) | Phased(_) | Regenerated(_) => in_game(g, kinds::HEARD),
         _ => !quiet(e),
     }
 }
 /// CR 603.6c, 603.10a.
 fn looks_back(t: &Node) -> bool {
-    matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached) || (t.tag == k::either && t[k::of].nodes().any(looks_back))
+    matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::control_lost) || (t.tag == k::either && t[k::of].nodes().any(looks_back))
 }
 fn about_host(t: &Node) -> bool {
     t[k::subject][k::ref_].is(k::attached) || (t.tag == k::either && t[k::of].nodes().any(about_host))
@@ -1295,7 +1298,11 @@ fn collect(g: &Game, batch: &[Arc<GameEvent>]) -> Vec<Triggered> {
             for (index, ability) in c.abilities.iter() {
                 let t = ability[k::trigger].node();
                 let once = ability[k::oncePerTurn].t();
-                if once && (c.o.triggered_turn.get(*index) == Some(&g.turn) || spent.contains(&(c.o.id, *index))) {
+                // Acrobatic Cheerleader: "This ability triggers only once."
+                let ever = ability[k::oncePerGame].t();
+                let had = c.o.triggered_turn.get(*index).is_some_and(|t| ever || *t == g.turn);
+                let once = once || ever;
+                if once && (had || spent.contains(&(c.o.id, *index))) {
                     continue;
                 }
                 // CR 603.2h.
@@ -1420,8 +1427,20 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
             let GameEvent::Phased(x) = &**e else { continue };
             let Some(o) = g.get(x.object).filter(|o| x.out && o.phased_out.is_some()) else { continue };
             let f = trigger_face(g, o);
-            let its = |a: &&Node| a[k::trigger].node().tag == k::did && a[k::trigger][k::subject][k::ref_].is(k::self_);
+            // (Ertai's Familiar: "phases out or leaves the battlefield".)
+            let says = |t: &Node| t.tag == k::did && t[k::subject][k::ref_].is(k::self_);
+            let its = |a: &&Node| says(a[k::trigger].node()) || (a[k::trigger].node().tag == k::either && a[k::trigger][k::of].nodes().any(says));
             add(&mut out, o, o.controller, false, f.name, &mut f.index().all.iter().filter(its));
+        }
+    }
+    // Khârn the Betrayer: "When you lose control of ~" is said by whoever had it (CR 603.10a).
+    if in_game(g, a!("when:control_lost")) {
+        for e in batch {
+            let GameEvent::ControlChanged(x) = &**e else { continue };
+            let Some(o) = g.get(x.object).filter(|o| o.zone == k::battlefield) else { continue };
+            let f = trigger_face(g, o);
+            let its = |a: &&Node| a[k::trigger].node().tag == k::control_lost && a[k::trigger][k::subject][k::ref_].is(k::self_);
+            add(&mut out, o, x.from, false, f.name, &mut f.index().all.iter().filter(its));
         }
     }
     // CR 113.6m.
@@ -1983,7 +2002,11 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
 
 /// CR 603.3b.
 pub fn stack_triggers(g: &mut Game, ev: &mut Events) -> R {
-    while !g.triggers.is_empty() && g.pending.is_none() && !g.over {
+    loop {
+        ask_opponents_pick(g, ev)?;
+        if g.triggers.is_empty() || g.pending.is_some() || g.over {
+            break;
+        }
         let live = live_players(g);
         g.triggers.retain(|t| live.contains(&t.controller));
         let next = apnap(g).into_iter().find_map(|p| g.triggers.iter().find(|t| t.controller == p)).cloned();
@@ -2170,9 +2193,57 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
     announce_targets(g, ev);
     Ok(())
 }
+/// The newest object on the stack has a target an opponent chooses (CR 601.2c): which one, and who.
+pub fn opponents_pick(g: &Game) -> Option<(usize, Pid)> {
+    let e = g.stack.last()?;
+    let i = e.program.as_ref()?.specs.iter().position(opponent_picks)?;
+    match e.targets.get(i)?.first()? {
+        TargetRef::Player { player } => Some((i, *player)),
+        _ => None,
+    }
+}
+fn ask_opponents_pick(g: &mut Game, ev: &mut Events) -> R {
+    while let Some((i, player)) = opponents_pick(g).filter(|_| g.pending.is_none()) {
+        let entry = g.stack.last().cloned().unwrap();
+        let spec = entry.program.as_ref().unwrap().specs[i].clone();
+        let aim = Aim { trigger: entry.trigger.as_ref(), ..fx_spells::aim_of(g, entry.controller, &entry) };
+        let candidates = picks_of(&aim, &spec, player);
+        if candidates.len() < 2 {
+            opponent_picked(g, i, player, candidates, ev);
+            continue;
+        }
+        let mut prompts = target_prompts(&aim, std::slice::from_ref(spec[k::of].node()));
+        prompts[0].candidates = candidates;
+        let name = entry.object.and_then(|id| g.get(id)).map(|o| name_of(g, o)).or(entry.source_name).unwrap_or_default();
+        let ask = AskTriggerTargets { player, trigger: k::opponents_choice, source_name: name, text: spec[k::text].a(), prompts, modes: None };
+        g.pending = Some(ask.into());
+    }
+    Ok(())
+}
+/// From here on it's a target like any other: theirs as long as they control it, if it had to be.
+fn opponent_picked(g: &mut Game, i: usize, player: Pid, picked: Vec<Target>, ev: &mut Events) {
+    let refs = picked.iter().map(|t| as_ref(g, t)).collect();
+    let Some(e) = g.stack.last_mut().map(Arc::make_mut) else { return };
+    e.targets[i] = refs;
+    if let Some(p) = e.program.as_mut() {
+        let of = p.specs[i][k::of].node().clone();
+        p.specs[i] = if p.specs[i][k::theirs].t() { of.with(k::filter, of[k::filter].node().with(k::controllerPlayer, player)) } else { of };
+    }
+    announce_targets(g, ev);
+}
 /// The player's targets and modes for a triggered ability.
 pub fn answer_trigger_targets(g: &mut Game, player: Pid, a: &AnsTriggerTargets, ev: &mut Events) -> R {
     let Some(PendingChoice::TriggerTargets(p)) = g.pending.clone().filter(|p| p.player() == player) else { bail!("No triggered ability is waiting for targets.") };
+    if p.trigger == k::opponents_choice {
+        let (Some((i, _)), [l]) = (opponents_pick(g), &a.targets[..]) else { bail!("Choose one target.") };
+        let [t] = &l[..] else { bail!("Choose one target.") };
+        if !p.prompts[0].candidates.contains(t) {
+            bail!("Choose one of the targets offered.");
+        }
+        g.pending = None;
+        opponent_picked(g, i, player, vec![*t], ev);
+        return Ok(());
+    }
     let Some(t) = g.triggers.iter().find(|x| x.id == p.trigger).cloned() else { bail!("That triggered ability is gone.") };
     if let Some(m) = t.ability[k::modes].opt().filter(|m| a.modes.is_empty() && m[k::min].n() > 0) {
         // CR 700.2b.
@@ -2195,6 +2266,9 @@ pub fn answer_trigger_targets(g: &mut Game, player: Pid, a: &AnsTriggerTargets, 
 }
 /// The newest object on the stack has targets (CR 115.1), which can be a crime (CR 700.13).
 pub fn announce_targets(g: &mut Game, ev: &mut Events) {
+    if opponents_pick(g).is_some() {
+        return;
+    }
     let Some(entry) = g.stack.last().cloned() else { return };
     let me = entry.controller;
     let hostile = |t: &TargetRef| match t {

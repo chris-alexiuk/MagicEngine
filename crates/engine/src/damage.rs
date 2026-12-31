@@ -43,6 +43,11 @@ fn follow_up(g: &mut Game, then: &FollowUp, amount: i32, source: Oid, to: Damage
         DamageRecipient::Permanent { object } if then.about == Some(k::recipient) => g.get(object),
         _ => None,
     };
+    // Khârn the Betrayer: "and an opponent of your choice gains control of it" — asked right away, before anything else (CR 615.5).
+    if let Some(id) = holder.filter(|id| then.effects.iter().any(|e| e.tag == k::choose_opponent) && g.o(*id).zone == k::battlefield) {
+        queue_as_enters(g, id, &node! { type_: k::as_enters, choice: k::do_, effects: then.effects.clone() });
+        return Ok(());
+    }
     let object = hurt.unwrap_or(g.o(source));
     let trigger = TriggerInfo {
         amount: Some(amount),

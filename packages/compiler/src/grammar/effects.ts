@@ -617,7 +617,7 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
   // Ajani Goldmane: "Create a white Avatar creature token. It has "This token's power and toughness are each equal to your
   // life total."" — the token "with" that ability (CR 111.4).
   text = text.replace(
-    /\b([Cc]reates? (?:a|an|one|two|three|four|five|X) [^."]*? creature tokens?)\. (?:It has|They have|Those tokens have) (QUOTED_\d+)\./g,
+    /\b([Cc]reates? (?:a|an|one|two|three|four|five|X) [^."]*? creature tokens?)\. (?:It has|They have|Those (?:tokens|creatures) have) (QUOTED_\d+)\./g,
     (_m, made: string, q: string) => (/ with /.test(made) ? `${made} and ${q}.` : `${made} with ${q}.`),
   );
   // Braids, Arisen Nightmare: "… each opponent may sacrifice a permanent of their choice that shares a card type with it.
@@ -1655,13 +1655,13 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         }
       }
       // CR 702.24a (cumulative upkeep): "You may pay {1} for each age counter on it. If you don't, sacrifice it."
-      const payEach = /^(?:Then )?[Yy]ou may pay ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+) for each (.+)$/.exec(s);
+      const payEach = /^(?:Then )?[Yy]ou may pay ((?:\{(?:\d+|[WUBRGCS]|[WUBRG]\/[WUBRG])\})+)(?: and (\d+) life)? for each (.+)$/.exec(s);
       const dont = sentences[i + 1] ? /^If you don't, (.+)$/.exec(sentences[i + 1]!) : null;
       if (payEach && dont) {
-        const times = parseForEach(payEach[2]!, b);
+        const times = parseForEach(payEach[3]!, b);
         const otherwise = times ? parseSentence(capitalise(dont[1]!), b) : null;
         if (!times || !otherwise) return null;
-        out.push({ type: 'may_pay', cost: payEach[1]!, times, effects: [], else: otherwise });
+        out.push({ type: 'may_pay', cost: payEach[1]!, ...(payEach[2] ? { life: Number(payEach[2]) } : {}), times, effects: [], else: otherwise });
         i++;
         continue;
       }
@@ -3458,6 +3458,7 @@ type Said = { until: Duration; whileCounter?: string };
 /** The words for how long an effect lasts, besides "until end of turn" (schema durations.ts). */
 const DURATION_WORDS: [RegExp, (m: RegExpExecArray) => Said][] = [
   [/^until your next turn$/i, () => ({ until: 'your_next_turn' })],
+  [/^until your next upkeep$/i, () => ({ until: 'your_next_upkeep' })],
   [/^until the end of your next turn$/i, () => ({ until: 'end_of_your_next_turn' })],
   [/^until end of combat$/i, () => ({ until: 'eoc' })],
   [/^for as long as (?:~|this (?:creature|artifact|enchantment|permanent|land|Vehicle|Equipment)) remains tapped$/i, () => ({ until: 'source_tapped' })],
@@ -3491,7 +3492,7 @@ export function durationSaid(words: string): Said | null {
 function parseLasting(s: string, b: Binder): EffectNode[] | null {
   if (/\buntil end of turn\b/i.test(s)) return null;
   const tail = DURATION_TAIL.exec(s);
-  const head = tail ? null : /^(Until your next turn|Until the end of your next turn|Until end of combat|For as long as [^,]+), (.+)$/.exec(s);
+  const head = tail ? null : /^(Until your next turn|Until your next upkeep|Until the end of your next turn|Until end of combat|For as long as [^,]+), (.+)$/.exec(s);
   const words = tail?.[1] ?? head?.[1];
   const said = words ? durationSaid(words) : null;
   if (!said) return null;
@@ -3538,7 +3539,7 @@ function parseStanding(s: string, b: Binder): EffectNode[] | null {
 }
 
 /** A duration at the end of a sentence or clause, besides "until end of turn". */
-const DURATION_TAIL = / (until your next turn|until the end of your next turn|until end of combat|until [^,.]+ leaves the battlefield|for as long as [^,.]+)$/i;
+const DURATION_TAIL = / (until your next turn|until your next upkeep|until the end of your next turn|until end of combat|until [^,.]+ leaves the battlefield|for as long as [^,.]+)$/i;
 
 /**
  * Gives the effects read with "until end of turn" the duration the text did say: every effect in them that lasts the
@@ -3556,7 +3557,8 @@ function lastsAsSaid(effects: EffectNode[], said: Said): boolean {
       if (said.whileCounter !== undefined) node.whileCounter = said.whileCounter;
       given++;
     }
-    return Object.values(node).every(give);
+    // (What an ability given does is its own affair: rampage's bonus lasts the turn, CR 702.23a.)
+    return Object.entries(node).every(([key, v]) => ['keywords', 'abilities', 'ability'].includes(key) || give(v));
   };
   return give(effects) && given > 0;
 }

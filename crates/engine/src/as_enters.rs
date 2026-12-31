@@ -193,12 +193,19 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
             k::amplify => {
                 let its = creature_types_of(chars(g, o));
                 let shares = |x: &&GameObject| creature_types_of(chars(g, x)).iter().any(|t| its.contains(t));
-                let candidates: Vec<Oid> = in_zone(g, k::hand, you).filter(shares).map(|x| x.id).collect();
+                // Arsenal Thresher: "any number of other artifact cards".
+                let like = node[k::filter].opt();
+                let fits = |x: &&GameObject| if let Some(f) = like { x.id != id && matches_filter(g, x, f, &Fx::new(you, None).anywhere(), None) } else { shares(x) };
+                let candidates: Vec<Oid> = in_zone(g, k::hand, you).filter(fits).map(|x| x.id).collect();
                 if candidates.is_empty() {
                     g.as_enters.remove(0);
                     continue;
                 }
-                AskAsEnters { text: f!("Reveal any number of cards from your hand that share a creature type with {name} (amplify {}).", node[k::amount].n()), candidates, ..ask }
+                let text = match like.and_then(|f| f[k::types].atoms().next()) {
+                    Some(t) => f!("Reveal any number of {} cards from your hand.", t.s().to_lowercase()),
+                    None => f!("Reveal any number of cards from your hand that share a creature type with {name} (amplify {}).", node[k::amount].n()),
+                };
+                AskAsEnters { text, candidates, ..ask }
             }
             // CR 702.136a, 702.98a.
             k::counter => {

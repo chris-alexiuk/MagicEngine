@@ -4,7 +4,11 @@ use crate::*;
 
 /// Does the permission hold now?
 pub fn permission_live(g: &Game, p: &MayPlay) -> bool {
-    p.last_turn >= g.turn && p.first_turn.or0() <= g.turn && !(p.until_end_step && p.last_turn == g.turn && matches!(g.step, k::end | k::cleanup)) && still_held(g, p)
+    p.last_turn >= g.turn
+        && p.first_turn.or0() <= g.turn
+        && !(p.until_end_step && p.last_turn == g.turn && matches!(g.step, k::end | k::cleanup))
+        && !(p.until_upkeep && p.last_turn == g.turn && g.step != k::untap)
+        && still_held(g, p)
 }
 /// CR 611.2b: "for as long as you control ~".
 fn still_held(g: &Game, p: &MayPlay) -> bool {

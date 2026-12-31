@@ -161,7 +161,7 @@ fn is_ability(e: &StackEntry) -> bool {
     e.kind == k::ability
 }
 /// Who chooses its targets, and from what.
-fn aim_of<'a>(g: &'a Game, player: Pid, e: &StackEntry) -> Aim<'a> {
+pub fn aim_of<'a>(g: &'a Game, player: Pid, e: &StackEntry) -> Aim<'a> {
     let source = e.object.or(e.source.map(|s| s.id)).and_then(|id| ability_source(g, id));
     let aim = Aim::new(g, player, source);
     if is_ability(e) { aim.ability() } else { aim }
@@ -947,6 +947,7 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
         k::next_turn => last_turn_of(a.g, you, true),
         k::next_end_step => fx_cards::next_end_step_turn(a.g, you),
         k::your_next_turn => last_turn_for(&e[k::until], a.g, you),
+        k::your_next_upkeep => last_turn_for(&k::your_next_turn.into(), a.g, you) + 1,
         k::controlled | k::here | k::another => i32::MAX,
         _ => a.g.turn,
     };
@@ -998,6 +999,7 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
             face,
             one_of,
             until_end_step: until == k::next_end_step,
+            until_upkeep: until == k::your_next_upkeep,
             pass: e[k::pass].opt().cloned(),
             by,
             held,

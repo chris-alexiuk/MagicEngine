@@ -269,6 +269,8 @@ export interface GameObject {
   attachedToPlayer?: PlayerId;
   /** CR 701.19a: regeneration shields until end of turn. */
   regenShields?: number;
+  /** Shields with something to come of them ("When it regenerates this way, …"). */
+  regenThen?: string[];
   /** "This ability triggers only once each turn": ability index → turn it last triggered. */
   triggeredTurn?: Record<number, number>;
   /** CR 603.2h: "Do this only once each turn." — the turn its controller took that action, by "zcc:ability text" (a new object, CR 400.7, starts over). */

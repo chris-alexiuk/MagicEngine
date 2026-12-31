@@ -46,7 +46,7 @@ pub fn settle(g: &mut Game, ev: &mut Events, mut unchanged: bool) -> R {
             }
         }
         let Some(player) = g.priority else { return Ok(()) };
-        if !g.triggers.is_empty() {
+        if !g.triggers.is_empty() || opponents_pick(g).is_some() {
             // CR 117.5.
             stack_triggers(g, ev)?;
             if g.pending.is_some() {
@@ -837,6 +837,10 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
     let turn = g.turn;
     let p = g.pm(player);
     p.turns_begun = Some(p.turns_begun.or0() + 1);
+    if p.own_turns.len() > 1 {
+        p.own_turns.remove(0);
+    }
+    p.own_turns.push(turn);
     if let Some(sk) = p.skip_next.as_mut().filter(|s| s.combat_turn.or0() != 0) {
         sk.combat_turn = Some(sk.combat_turn.or0() - 1);
         sk.combat_all_turn = Some(turn);
@@ -874,6 +878,10 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
     g.passed.clear();
     // CR 702.30a.
     if step == k::upkeep {
+        if g.effects.iter().any(|e| e.until_upkeep_of == Some(active)) {
+            g.effects.retain(|e| e.until_upkeep_of != Some(active));
+            apply_copies(g);
+        }
         g.clock += 1;
         let clock = g.clock;
         let l = &mut g.pm(active).upkeeps;
@@ -1104,7 +1112,7 @@ fn turn_effects_end(g: &mut Game, ev: &mut Events) -> R {
     for id in all {
         let Some(o) = g.get(id) else { continue };
         let heals = o.damage != 0 && !has_rule(g, o, k::damage_not_removed);
-        if !heals && o.regen_shields.is_none() {
+        if !heals && o.regen_shields.is_none() && o.regen_then.is_empty() {
             continue;
         }
         let o = g.om(id);
@@ -1112,6 +1120,7 @@ fn turn_effects_end(g: &mut Game, ev: &mut Events) -> R {
             o.damage = 0;
         }
         o.regen_shields = None;
+        o.regen_then.clear();
     }
     let turn = g.turn;
     let s = &mut g.s;
@@ -1522,6 +1531,10 @@ pub fn player_loses(g: &mut Game, player: Pid, reason: Atom, ev: &mut Events) ->
         g.monarch = Some(Some(p));
         ev.push(EvMonarch { player: p });
     }
+    // (Paying their last life to cast a card of another player's: Bismuth Mindrender.)
+    for id in casting {
+        move_object(g, id, k::exile, ev, d())?;
+    }
     if remaining.len() <= 1 {
         // CR 104.2a.
         g.winner = remaining.first().copied();
@@ -1529,9 +1542,6 @@ pub fn player_loses(g: &mut Game, player: Pid, reason: Atom, ev: &mut Events) ->
         g.priority = None;
         ev.push(EvGameOver { winner: g.winner });
         return Ok(());
-    }
-    for id in casting {
-        move_object(g, id, k::exile, ev, d())?;
     }
     apply_control_effects(g, ev)?;
     // CR 800.4a.
@@ -1776,6 +1786,9 @@ pub fn give_designation(g: &mut Game, player: Pid, name: Atom, ev: &mut Events) 
 /// CR 702.26b, 702.26d, 702.26g.
 pub fn phase_out(g: &mut Game, id: Oid, ev: &mut Events, indirectly: bool) {
     let Some(i) = g.zones.battlefield.iter().position(|x| *x == id) else { return };
+    if !indirectly && has_rule(g, g.o(id), k::cant_phase_out) {
+        return;
+    }
     g.zones.battlefield.remove(i);
     g.phased_out.push(id);
     g.om(id).phased_out = Some(if indirectly { k::indirectly } else { k::directly });
@@ -1909,13 +1922,15 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
         while_present: src.filter(|_| yours || until == k::source_present).map(|r| WhilePresent { id: r.id, zcc: r.zcc, player: yours.then_some(controller) }),
         until_cast: src.filter(|_| until == k::cast_from_exile).map(|r| r.id),
         until_turn_of: (until == k::your_next_turn).then_some(controller),
+        until_upkeep_of: (until == k::your_next_upkeep).then_some(controller),
         // CR 514.2.
         through_turn: matches!(until, k::end_of_your_next_turn | k::end_of_their_next_turn).then(|| next_turn_of(g, controller)),
         while_counter: e[k::whileCounter].word(),
         ..d()
     }
 }
-const DURATIONS: [Atom; 11] = [
+const DURATIONS: [Atom; 12] = [
+    k::your_next_upkeep,
     k::cast_from_exile,
     k::eot,
     k::eoc,

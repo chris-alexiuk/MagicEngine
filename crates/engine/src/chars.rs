@@ -1821,9 +1821,19 @@ pub fn mana_abilities<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
 fn mana_abilities_now(g: &Game, o: &GameObject) -> Vec<Node> {
     let on_board = o.zone == k::battlefield;
     // CR 602.5: "its activated abilities can't be activated".
-    if on_board && any_cant_activate(g) && has_rule(g, o, k::cant_activate) {
+    let banned = on_board && any_cant_activate(g);
+    if banned && has_rule(g, o, k::cant_activate) {
         return vec![];
     }
+    // Katabatic Winds: "their activated abilities with {T} in their costs can't be activated".
+    let mut all = its_mana_abilities(g, o);
+    if banned && has_rule(g, o, k::cant_activate_tap) {
+        all.retain(|a| !a[k::cost][k::tap].t());
+    }
+    all
+}
+fn its_mana_abilities(g: &Game, o: &GameObject) -> Vec<Node> {
+    let on_board = o.zone == k::battlefield;
     let face = face_of(g, o);
     let mut out = Vec::new();
     // CR 613.1f, 305.7: a land whose type was set has only the mana ability of its new type.
@@ -1881,13 +1891,16 @@ pub fn any_cant_activate(g: &Game) -> bool {
     if g.effects.is_empty() && !in_game(g, a!("continuous:cant_activate")) {
         return false;
     }
-    flag(g, 1, || g.effects.iter().any(|e| e.rules.contains(&k::cant_activate)) || statics_of(g, k::continuous).iter().any(|(_, a)| a[k::effect][k::rules].lists(k::cant_activate)))
+    let bans = |r: &Atom| matches!(*r, k::cant_activate | k::cant_activate_tap);
+    flag(g, 1, || g.effects.iter().any(|e| e.rules.iter().any(bans)) || statics_of(g, k::continuous).iter().any(|(_, a)| a[k::effect][k::rules].atoms().any(|r| bans(&r))))
 }
 /// Might a permanent's abilities be stopped from being activated by anything at work?
 pub fn any_stops_abilities(g: &Game) -> bool {
     flag(g, 4, || {
         in_game(g, a!("continuous:graveyard"))
-            || g.effects.iter().any(|e| e.rules.iter().any(|r| matches!(*r, k::cant_activate | k::cant_activate_nonmana)) || e.keywords.iter().any(stops_abilities))
+            || g.effects
+                .iter()
+                .any(|e| e.rules.iter().any(|r| matches!(*r, k::cant_activate | k::cant_activate_nonmana | k::cant_activate_tap)) || e.keywords.iter().any(stops_abilities))
             || ability_sources(g).any(|o| face_of(g, o).index().stops_abilities)
             || statics_of(g, k::continuous).iter().any(|(_, a)| a[k::effect].node().has(k::abilitiesOf))
     })

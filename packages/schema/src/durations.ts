@@ -6,6 +6,7 @@
  *   'eot'                    until end of turn: the cleanup step (CR 514.2)
  *   'eoc'                    until end of combat (CR 511.3)
  *   'your_next_turn'         until your next turn: it ends as that turn begins
+ *   'your_next_upkeep'       until your next upkeep: it ends as that step begins
  *   'end_of_your_next_turn'  until the end of your next turn: that turn's cleanup step
  *   'end_of_their_next_turn' until the end of the next turn of the player a rule is about (`who`): "during their next turn"
  *   'their_next_turn'        during that turn only, not from now on ("can't cast spells during their next turns")
@@ -19,7 +20,7 @@
  * One more is said with a parameter and not a name: "for as long as it has a [kind] counter on it" is `until: 'game'`
  * with `whileCounter: kind` on the node, for the kinds of effect in COUNTER_LASTING.
  */
-export const DURATIONS = ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'end_of_their_next_turn', 'their_next_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped', 'cast_from_exile'] as const;
+export const DURATIONS = ['eot', 'eoc', 'your_next_turn', 'your_next_upkeep', 'end_of_your_next_turn', 'end_of_their_next_turn', 'their_next_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped', 'cast_from_exile'] as const;
 export type Duration = (typeof DURATIONS)[number];
 
 /** What an effect on objects can last: about nobody, so no "their". */
@@ -101,7 +102,7 @@ export const COUNTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
   skip_next: ['amount'],
   spell_enter_counters: ['amount'],
   surveil: ['amount'],
-  unless_pays: ['costEnergy', 'costX'],
+  unless_pays: ['costEnergy', 'costX', 'life'],
 };
 
 /**

@@ -42,6 +42,7 @@ fn as_it_is(g: &Game, o: &GameObject, c: &Chars, controller: Pid) -> Was {
         types: c.types.to_vec(),
         subtypes,
         supertypes: c.supertypes.to_vec(),
+        colors: c.colors.to_vec(),
         printed: printed.map_or(&c.types, |f| &f.types).to_vec(),
         ..d()
     }
@@ -301,6 +302,7 @@ pub fn was_matches(was: &Was, filter: Option<&Node>, you: Pid, card: bool) -> bo
         k::allSubtypes => v.atoms().all(|t| was.subtypes.contains(&t)),
         k::notSubtypes => !any(v, &was.subtypes),
         k::supertypes => v.atoms().all(|t| was.supertypes.contains(&t)),
+        k::colors => any(v, &was.colors),
         k::notName => was.name != v.word(),
         k::token => v.t() == was.token,
         k::commander => v.t() == was.commander,
@@ -546,7 +548,8 @@ pub fn blocked_with(g: &Game, o: &GameObject, f: &Node, you: Pid) -> bool {
         let here = || all.iter().any(|x| x.e == h.e && x.was.as_ref().is_some_and(|w| w.id == o.id && w.zcc == Some(zcc)));
         // CR 509.4: one put onto the battlefield blocking never "blocked", though what it blocks was blocked by it.
         let other = |w: &Was| b.blocks.iter().any(|x| (x.attacker == o.id && x.blocker == w.id) || (!b.put && x.blocker == o.id && x.attacker == w.id));
-        h.was.as_deref().is_some_and(|w| other(w) && was_matches(w, Some(f), you, false)) && here()
+        let such = |w: &Was| if f.has(k::among) { w.zcc.is_some_and(|z| f[k::among].lists(f!("{}@{z}", w.id))) } else { was_matches(w, Some(f), you, false) };
+        h.was.as_deref().is_some_and(|w| other(w) && such(w)) && here()
     })
 }
 /// Each attacker once.

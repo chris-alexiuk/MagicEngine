@@ -356,9 +356,23 @@ fn asks_of_entry(spec: &Node) -> bool {
 fn spell_entry(g: &Game, id: Oid) -> Option<&StackEntry> {
     g.stack.iter().find(|s| s.object == Some(id)).map(|e| &**e)
 }
+/// CR 601.2c: a target "of an opponent's choice". Whoever announces it names the opponent; they choose as soon as it's on the
+/// stack, before anyone could do anything (`ask_opponents_pick`).
+pub fn opponent_picks(spec: &Node) -> bool {
+    spec[k::what].is(k::opponents_choice)
+}
+/// What this opponent could choose: of all there is, or ("target creature of an opponent's choice they control") of their own.
+pub fn picks_of(a: &Aim, spec: &Node, who: Pid) -> Vec<Target> {
+    let mut l = target_candidates(a, spec[k::of].node());
+    l.retain(|t| !spec[k::theirs].t() || player_of(a.g, Some(t)) == Some(who));
+    l
+}
 /// Is this a legal target? `zcc`: which object it was as it was chosen (CR 608.2b).
 pub fn is_legal_target(a: &Aim, spec: &Node, t: &Target, zcc: Option<i32>) -> bool {
     let what = spec[k::what].a();
+    if opponent_picks(spec) {
+        return matches!(*t, Target::Player { player } if player != a.controller && !picks_of(a, spec, player).is_empty());
+    }
     match *t {
         Target::Player { player } => what != k::object && what != k::ability && can_target_player(a, spec, player),
         Target::Ability { entry } => what == k::ability && can_target_ability(a, spec, entry),
@@ -382,6 +396,11 @@ pub fn target_candidates(a: &Aim, spec: &Node) -> Vec<Target> {
     let g = a.g;
     let what = spec[k::what].a();
     let mut out = Vec::new();
+    if opponent_picks(spec) {
+        let able = |p: &Pid| *p != a.controller && !picks_of(a, spec, *p).is_empty();
+        out.extend(live_players(g).into_iter().filter(able).map(|player| Target::Player { player }));
+        return out;
+    }
     if what == k::ability {
         for s in &g.stack {
             match (s.id, s.object) {

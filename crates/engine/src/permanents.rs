@@ -36,18 +36,24 @@ fn destroy_rules(g: &Game, id: Oid, no_regen: bool, h: &Destroy) -> Vec<Replacem
     }
     // CR 701.19a, 701.19c.
     // (Knight of the Holy Nimbus: "If this creature would be destroyed, regenerate it.")
-    if !no_regen && (o.regen_shields.or0() > 0 || has_rule(g, o, k::regenerates)) && !has_rule(g, o, k::cant_be_regenerated) {
-        let run = |g: &mut Game, id: Oid, ev: &mut Events| {
+    let plain = o.regen_shields.or0() > 0 || has_rule(g, o, k::regenerates);
+    let shields = plain.then_some(None).into_iter().chain(o.regen_then.iter().map(|s| Some(*s)));
+    for shield in shields.filter(|_| !no_regen && !has_rule(g, o, k::cant_be_regenerated)) {
+        let run = move |g: &mut Game, id: Oid, ev: &mut Events| {
             let o = g.om(id);
-            o.regen_shields = o.regen_shields.map(|n| (n - 1).max(0));
+            match shield {
+                Some(s) => o.regen_then.retain(|x| *x != s),
+                None => o.regen_shields = o.regen_shields.map(|n| (n - 1).max(0)),
+            }
             o.damage = 0;
             o.deathtouched = false;
             set_tapped(g, id, true, ev);
             remove_from_combat(g, id);
-            ev.push(EvRegenerated { object: id });
+            ev.push(EvRegenerated { object: id, shield });
             Ok(())
         };
-        saves(f!("regenerated:{id}"), "Regeneration: remove all damage from it and tap it instead".into(), k::regenerated, Also::new(k::regenerated, When::Now, run));
+        let key = shield.map_or_else(|| f!("regenerated:{id}"), |s| f!("regenerated:{id}:{s}"));
+        saves(key, "Regeneration: remove all damage from it and tap it instead".into(), k::regenerated, Also::new(k::regenerated, When::Now, run));
     }
     // Dr. McCoy: "… instead remove all +1/+1 counters from it and all damage already dealt to it is healed."
     if has_rule(g, o, k::counters_heal) && o.counters.n(a!("+1/+1")) > 0 {
@@ -212,13 +218,23 @@ pub fn unattach_now(g: &mut Game, id: Oid, ev: &mut Events) {
 fn enchants<'a>(g: &'a Game, aura: &'a GameObject) -> Option<&'a Node> {
     chars(g, aura).keywords.iter().find(|x| x.tag == k::enchant)
 }
+/// Consecrate Land: "can't be enchanted by other Auras" — the Aura that says so.
+fn enchanted_by_none_but(g: &Game, target: &GameObject) -> Option<Oid> {
+    if !has_rule(g, target, k::cant_be_enchanted) {
+        return None;
+    }
+    let says = |a: &&GameObject| statics(face_of(g, a), k::continuous).any(|e| e[k::rules].lists(k::cant_be_enchanted));
+    attached_here(g, target).find(says).map(|a| a.id)
+}
 /// CR 301.5, 301.5c, 303.4, 303.4d.
 pub fn can_attach(g: &Game, attachment: &GameObject, target: &GameObject) -> bool {
     if target.id == attachment.id {
         return false;
     }
     let me = ObjectRef::new(attachment.id, attachment.zcc);
-    let safe = |t: &GameObject| protected_from_attachment(g, t, attachment);
+    let aura = chars(g, attachment).subtypes.has(k::Aura);
+    let kept = |t: &GameObject| if aura { enchanted_by_none_but(g, t).is_some_and(|by| by != attachment.id) } else { has_rule(g, t, k::cant_be_equipped) };
+    let safe = |t: &GameObject| protected_from_attachment(g, t, attachment) || kept(t);
     if let Some(l) = g.reanimated.iter().find(|l| l.aura == me) {
         return target.zone == k::battlefield && l.creature == ObjectRef::new(target.id, target.zcc) && !safe(target);
     }

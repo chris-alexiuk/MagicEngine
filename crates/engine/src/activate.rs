@@ -156,6 +156,12 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
         base.with(k::other, parts.collect::<Vec<_>>())
     });
     let base = known.as_ref().unwrap_or(base);
+    // Skeleton Scavengers: "Pay {1} for each +1/+1 counter on this creature"; Voodoo Doll: "{X}{X}. X is the number of pin counters".
+    let often = base[k::manaTimes].some().then(|| {
+        let n = amount_of(&Cx::new(g, player, Some(o)), &base[k::manaTimes]).max(0) as usize;
+        base.with(k::mana, if n == 0 { a!("{0}") } else { Atom::new(&base[k::mana].a().s().repeat(n)) })
+    });
+    let base = often.as_ref().unwrap_or(base);
     let cost = if base[k::other].nodes().any(|c| c[k::amount].is(k::X) || c[k::totalMV].is(k::X) || asks_card_of_x(c)) {
         base.with(k::other, base[k::other].nodes().map(|p| at_x(p, c.x)).collect::<Vec<_>>())
     } else {

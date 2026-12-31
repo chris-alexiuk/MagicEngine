@@ -1057,6 +1057,9 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
     };
     let stats = |l: Vec<&GameObject>| l.into_iter().map(|o| lki_stats(g, o)).collect::<Vec<_>>();
     let all = cost[k::other].nodes().find(|c| c.tag == k::remove_counters_self && c[k::amount].is(k::all));
+    // Phyrexian Devourer, Storm Elemental: "Exile the top card of your library: … the exiled card …".
+    let top: i32 = cost[k::other].nodes().filter(|c| c.tag == k::exile_top).map(|c| c[k::amount].num().unwrap_or(1)).sum();
+    let top = zone_list(g, k::library, player).iter().take(top.max(0) as usize).filter_map(|x| g.get(*x));
     let out = CostLki {
         sacrificed: stats(of(k::sacrifice, None)),
         discarded: stats(of(k::discard, None)),
@@ -1076,7 +1079,7 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
         attack_target: of(k::return_unblocked, None).first().and_then(|o| Some(g.combat.as_ref()?.attackers.get(o.id)?.target)),
         counters_removed: all.map(|c| granter_of(c).and_then(|r| g.at(r)).unwrap_or(source).counters.n(c[k::counter].a())),
         // CR 400.7: the object each becomes.
-        exiled_cards: [k::exile_cards, k::craft].into_iter().flat_map(|t| of(t, None)).map(|o| ObjectRef::new(o.id, o.zcc + 1)).collect(),
+        exiled_cards: [k::exile_cards, k::craft].into_iter().flat_map(|t| of(t, None)).chain(top).map(|o| ObjectRef::new(o.id, o.zcc + 1)).collect(),
         ..d()
     };
     (out != CostLki::default()).then_some(out)

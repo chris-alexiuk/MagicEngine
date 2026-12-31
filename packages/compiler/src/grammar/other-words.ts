@@ -33,6 +33,10 @@ import { SPARSE_LINES, SPARSE_REWORDED } from './sparse.js';
 import { STRAY_LINES } from './stray.js';
 import { BRIM_LINES } from './brim.js';
 import { RIM_LINES } from './rim.js';
+import { EDGE_LINES } from './edge.js';
+import { BRINK_LINES } from './brink.js';
+import { CREST_LINES } from './crest.js';
+import { PEAK_LINES } from './peak.js';
 import { VERGE_LINES } from './verge.js';
 import { FRINGE_LINES } from './fringe.js';
 import { LOOSE_LINES } from './loose.js';
@@ -115,6 +119,10 @@ export const OTHER_WORDS: OtherWords[] = [
   ...BRIM_LINES,
   ...VERGE_LINES,
   ...RIM_LINES,
+  ...EDGE_LINES,
+  ...BRINK_LINES,
+  ...CREST_LINES,
+  ...PEAK_LINES,
   // What lasts for the turn (this-turn.ts).
   ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).

@@ -403,10 +403,18 @@ impl Ask<'_> {
             // CR 702.62b.
             k::suspended => !v.t() || (o.zone == k::exile && o.counters.n(k::time) > 0 && (o.suspended || c.has_keyword(k::suspend))),
             k::kicked => !v.t() || o.cast.as_ref().is_some_and(|x| x.kicked),
+            k::paidCost => v.none() || o.cast.as_ref().is_some_and(|x| x.paid.contains(&v.a())),
+            // Giant Albatross: "that dealt damage to ~ this turn", also when it has died since.
+            k::dealtDamageToSource => {
+                let to = |s: &GameObject| self.dealt().any(|d| d.to == DamageRecipient::Permanent { object: s.id } && d.to_zcc.is_none_or(|z| z == battlefield_zcc(g, s)));
+                !v.t() || source(&to)
+            }
             k::notCopy => !v.t() || !o.spell_copy,
             // (As it's paid for, a spell is still where it's cast from: CR 106.6.)
             k::castFromZone => !v.t() || if o.zone == k::stack { o.cast.as_ref().is_some_and(|x| v.is(x.from)) } else { cx.any_zone && v.is(o.zone) },
-            k::notCastFromHand => !v.t() || if o.zone == k::stack || !cx.any_zone { !o.cast.as_ref().is_some_and(|x| x.from == k::hand) } else { o.zone != k::hand },
+            k::notCastFromHand => {
+                !v.t() || if matches!(o.zone, k::stack | k::battlefield) || !cx.any_zone { !o.cast.as_ref().is_some_and(|x| x.from == k::hand) } else { o.zone != k::hand }
+            }
             k::ownerPlayer => v.is(o.owner) || v.lists(o.owner),
             // "a creature … that dealt combat damage to you this turn".
             k::combatDamagedYou => !v.t() || combat_hits(g, false, cx.fresh).iter().any(|(p, was)| *p == controller && was.id == o.id && was.zcc == Some(o.zcc)),
@@ -503,11 +511,14 @@ impl Ask<'_> {
                 v.nodes().any(|alt| matches_filter(g, o, alt, &cx, Some(c)))
             }
             k::except => v.none() || !matches_filter(g, o, v.node(), &cx.anywhere(), Some(c)),
-            k::sourceAttachedTo | k::attachedToSource => !v.t() || source(&|s| attached(s.attached_to, o)),
+            // (`false`: Veteran's Voice, "other than the creature tapped this way".)
+            k::sourceAttachedTo | k::attachedToSource => v.none() || source(&|s| attached(s.attached_to, o)) == v.t(),
             k::notCombat => v.none() || !((!v.is(k::blocking) && self.attacks().is_some()) || (!v.is(k::attacking) && self.blocks())),
             k::combat => v.none() || (self.in_combat(v.a()) && self.combat_as_asked()),
             // Seifer, Balamb Rival: "a creature attacking one of your opponents", with no other word of combat.
-            k::attackingOpponent | k::attackingYou | k::attackingYouOrYours | k::attackingAlone | k::attackingPlayer => f.has(k::combat) || self.combat_as_asked(),
+            k::attackingOpponent | k::attackingYou | k::attackingYouOrYours | k::attackingAlone | k::attackingPlayer | k::blockedState => {
+                f.has(k::combat) || self.combat_as_asked()
+            }
             // CR 509.1g.
             k::combatPartner => {
                 v.none() || {
@@ -539,6 +550,11 @@ impl Ask<'_> {
                 let said = if v.is(k::chosen) { chosen_for(g, src).and_then(|x| x.word) } else { v.word() };
                 v.none() || said.is_some_and(|w| (self.mv() % 2 == 0) == (w == k::even))
             }
+            // Grisly Sigil: "if it was dealt noncombat damage this turn".
+            k::damagedThisTurn if v.is(k::noncombat) => {
+                let here = DamageRecipient::Permanent { object: o.id };
+                o.damaged_turn == Some(g.turn) && damage_dealt(g, false, cx.fresh).iter().any(|x| !x.combat && x.amount > 0 && x.to == here)
+            }
             k::damagedThisTurn => !v.t() || o.damaged_turn == Some(g.turn),
             // CR 201.2: by any name of the card, unless it was given another.
             k::name => !v.t() || if c.name != face_of(g, o).name { v.is(c.name) } else { self.is_card_named(v.a()) },
@@ -555,6 +571,12 @@ impl Ask<'_> {
             k::statsDiffer => (c.toughness != c.power) == v.t(),
             // Seasinger: "target creature whose controller controls an Island".
             k::controllerControls => v.none() || g.board().any(|x| x.controller == o.controller && matches_filter(g, x, v.node(), cx, None)),
+            // (By their types alone, which are settled before the abilities this may give: CR 613.1d, 613.1f.)
+            // Sheltering Prayers: "as long as that player controls three or fewer lands"; Hooded Horror: "the most creatures or is tied for the most".
+            k::controllerHas => {
+                let n = |p: Pid| g.board().filter(|x| x.controller == p && matches_filter(g, x, v[k::filter].node(), cx, Some(settled_types(g, x)))).count();
+                v.none() || if v[k::most].t() { live_players(g).into_iter().all(|p| n(p) <= n(o.controller)) } else { n(o.controller) as i32 <= v[k::max].n() }
+            }
             // CR 712.1.
             k::doubleFaced => g.card(o.card).is_some_and(|d| d.layout == k::transform || d.layout == k::modal_dfc) == v.t(),
             // Kitesail Skirmisher: "attacking the same player or planeswalker".
@@ -594,7 +616,14 @@ impl Ask<'_> {
             // CR 107.3.
             k::xInCost => v.none() || face_of(g, o).mana_cost.s().contains("{X}") == v.t(),
             // Bane's Contingency: "if that spell targets a commander you control".
-            k::targeting => v.none() || g.stack.iter().find(|s| s.object == Some(o.id)).is_some_and(|e| targets_such(g, e, v.node(), cx.controller, cx.source)),
+            k::targeting => {
+                v.none()
+                    || g.stack
+                        .iter()
+                        .chain(g.resolving.as_ref().map(|r| &r.entry))
+                        .find(|s| s.object == Some(o.id))
+                        .is_some_and(|e| targets_such(g, e, v.node(), cx.controller, cx.source))
+            }
             k::manaAbility => v.none() || self.has_mana_ability() == v.t(),
             // Yenna: "that doesn't have the same name as another permanent you control".
             k::uniqueName => {
@@ -661,6 +690,24 @@ impl Ask<'_> {
             k::chosenColor => !v.t() || chosen_for(g, src).and_then(|x| x.color).is_some_and(|x| c.colors.has(x)),
             // CR 707.2: a copy has the name of what it copies.
             k::chosenName => !v.t() || chosen_for(g, src).and_then(|x| x.card_name).is_some_and(|n| has_name(g, o, n)),
+            // Giant Turtle: during its controller's last turn, which in their own turn is the one before.
+            k::attackedLastTurn => {
+                let last = g.players.get(o.controller).and_then(|p| if g.active == o.controller { p.own_turns.iter().rev().nth(1) } else { p.own_turns.last() });
+                !v.t() || last.is_some_and(|t| o.attacked_on == Some(*t))
+            }
+            // CR 302.6: under its controller's control since their turn began (Nettling Imp, Rocket Launcher).
+            k::heldSinceTurnBegan => !v.t() || !o.sick,
+            // Premature Burial: "that entered since your last turn ended" — in your own turn, the one before.
+            k::enteredSinceYourLastTurn => {
+                let last = g.players.get(cx.controller).and_then(|p| if g.active == cx.controller { p.own_turns.iter().rev().nth(1) } else { p.own_turns.last() });
+                !v.t() || o.entered_on.is_some_and(|t| last.is_none_or(|l| t > *l))
+            }
+            // Cycle of Life: "you cast this turn"; Second Guess: "that's the second spell cast this turn".
+            k::castThisTurn => {
+                let all = casts(g, false, cx.fresh);
+                let such = |i: usize| (v[k::by].none() || all[i].player == cx.controller) && (v[k::nth].none() || i as i32 + 1 == v[k::nth].n());
+                v.none() || own_cast(&all, o, o.zcc).is_some_and(such)
+            }
             k::enteredThisTurn => {
                 let entered = || g.turn_log.entered.values().any(|l| l.contains(&o.id));
                 v.none() || if v.t() { o.zone == k::battlefield && entered() } else { !entered() }
@@ -724,6 +771,7 @@ impl Ask<'_> {
             | k::sharesCardTypeWithSacrificed
             | k::sharesCardTypeWith
             | k::sharesPermanentTypeWith
+            | k::sharesColorWith
             | k::couldEnchant
             | k::notPicked => v.none(),
             k::those => !v.node().tag.some(),
@@ -741,7 +789,7 @@ impl Ask<'_> {
         }
         // CR 509.1h.
         if let Some(how) = f[k::blockedState].word() {
-            if !combat.is_some_and(|c| c.blockers_done) || self.attacks().is_some_and(|a| a.blocked) != (how == k::blocked) {
+            if !combat.is_some_and(|c| c.blockers_done) || self.attacks().is_none_or(|a| a.blocked != (how == k::blocked)) {
                 return false;
             }
         }

@@ -149,6 +149,8 @@ pub struct PlayerState {
     pub extra_lands: Option<TurnCount>,
     /// Set when the player attempted to draw from an empty library since the last SBA check.
     pub drew_from_empty_library: bool,
+    /// Their turns, the one before and the newest: "during your last turn".
+    pub own_turns: OptVec<i32>,
     /// How many turns this player has begun ("if it's your first, second, or third turn of the game").
     pub turns_begun: Option<i32>,
     /// How many spells they have cast this game (Once Upon a Time).
@@ -410,6 +412,8 @@ pub struct GameObject {
     pub attached_to_player: Option<Pid>,
     /// CR 701.19a: regeneration shields until end of turn.
     pub regen_shields: Option<i32>,
+    /// Shields with something to come of them ("When it regenerates this way, …"): the name each trigger waits for.
+    pub regen_then: OptVec<Atom>,
     /// "This ability triggers only once each turn": ability index → turn it last triggered.
     pub triggered_turn: OptMap<i32, i32>,
     /// CR 603.2h: "Do this only once each turn." — the turn its controller took that action, by "zcc:ability text" (a new object, CR 400.7, starts over).
@@ -469,6 +473,10 @@ pub struct GameObject {
     /// Encore: "attacks that opponent this turn if able" (CR 702.141a).
     pub attacks_player: Option<AttacksPlayer>,
     pub attacked_in: Option<AttackedIn>,
+    /// The last turn it attacked in: "if it attacked during your last turn".
+    pub attacked_on: Option<i32>,
+    /// The turn it entered the battlefield in.
+    pub entered_on: Option<i32>,
     /// Activations this turn of abilities with a per-turn limit, by what `usesOf` counts them under.
     pub activations: OptMap<i64, TurnCount>,
     /// CR 722.3c: the copy of a prepare spell in exile, castable while this permanent stays prepared.
@@ -1552,6 +1560,8 @@ pub struct ContinuousEffect {
     pub while_counter: Option<Atom>,
     /// "until your next turn": it ends as this player's next turn begins.
     pub until_turn_of: Option<Pid>,
+    /// "until your next upkeep": it ends as this player's next upkeep step begins.
+    pub until_upkeep_of: Option<Pid>,
     /// "until the end of your next turn": it ends in the cleanup step of this turn.
     pub through_turn: Option<i32>,
 }
@@ -2044,6 +2054,8 @@ pub struct MayPlay {
     pub last_turn: i32,
     pub first_turn: Option<i32>,
     pub until_end_step: Flag,
+    /// "Until the beginning of your next upkeep": gone once the untap step of its last turn is over.
+    pub until_upkeep: Flag,
     pub free: Flag,
     /// "Pay life equal to its mana value rather than pay its mana cost."
     pub life: Flag,
@@ -2349,6 +2361,8 @@ pub struct EvFizzled {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EvRegenerated {
     pub object: Oid,
+    /// By which shield, if something is to come of it.
+    pub shield: Option<Atom>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2876,6 +2890,8 @@ pub struct Was {
     pub types: Vec<Atom>,
     pub subtypes: Vec<Atom>,
     pub supertypes: Vec<Atom>,
+    /// Its colors, of what attacked or blocked ("was blocked by a blue creature").
+    pub colors: Vec<Atom>,
     /// What it was called, of something that left the battlefield ("a creature not named …").
     pub name: Option<Atom>,
     /// Its card types as printed on the face it showed (a land that was a creature is still printed a Land).

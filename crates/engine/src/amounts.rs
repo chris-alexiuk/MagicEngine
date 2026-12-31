@@ -226,6 +226,10 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
             let whose = r[k::of].opt().map_or(Some(cx.controller), |p| ref_players(cx, p).first().copied());
             let Some(whose) = whose else { return vec![] };
             let fits = |o: &&GameObject| matches_filter(g, o, &filter, &cx.fx(), None);
+            // Phyrexian Grimoire: "one of the top two cards of your graveyard".
+            if r.has(k::n) {
+                return in_zone(g, k::graveyard, whose).rev().filter(fits).take(r[k::n].n() as usize).collect();
+            }
             // Phyrexian Furnace: "the bottom card of target player's graveyard".
             let one = if r[k::bottom].t() { in_zone(g, k::graveyard, whose).find(fits) } else { in_zone(g, k::graveyard, whose).rev().find(fits) };
             one.into_iter().collect()
@@ -401,10 +405,16 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
             }
             // CR 101.4.
             if let Some(m) = r[k::controlsMost].opt() {
-                let count = |p: Pid| controlled_count(cx, p, m[k::filter].node());
+                // Sokenzan Renegade counts the cards in their hands.
+                let hand = m[k::filter][k::zone].is(k::hand);
+                let count = |p: Pid| if hand { len(zone_list(g, k::hand, p).len()) } else { controlled_count(cx, p, m[k::filter].node()) };
                 let counts = live_players(g).into_iter().map(count);
                 let best = if m[k::fewest].t() { counts.min() } else { counts.max() };
                 all.retain(|p| Some(count(*p)) == best);
+                // Wild Mammoth: "if a player controls more creatures than each other player".
+                if m[k::alone].t() && all.len() > 1 {
+                    all.clear();
+                }
                 return all;
             }
             // CR 506.2.
@@ -580,6 +590,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "mana_spent",
     "sum",
     "max",
+    "least",
     "unspent_mana",
     "attackers_this_turn",
     "distinct_mana_values",
@@ -830,6 +841,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::sum => e[k::parts].l().iter().map(|p| amount_of(cx, p)).sum(),
         k::power_of_two => 1i32.checked_shl(amount_of(cx, &e[k::amount]).clamp(0, 30) as u32).unwrap_or(i32::MAX),
         k::max => e[k::parts].l().iter().map(|p| amount_of(cx, p)).max().unwrap_or(0),
+        k::least => e[k::parts].l().iter().map(|p| amount_of(cx, p)).min().unwrap_or(0),
         // CR 106.4.
         k::unspent_mana => {
             let Some(ps) = g.players.get(you) else { return 0 };
@@ -939,7 +951,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::countered_this_way => res.map_or(0, |r| r.countered.or0()),
         // CR 702.82b.
         // Balance: "the number of lands controlled by the player who controls the fewest".
-        k::fewest => live_players(g).into_iter().map(|p| controlled_count(cx, p, f)).min().unwrap_or(0),
+        k::fewest => live_players(g).into_iter().filter(|p| !e[k::who].is(k::opponents) || *p != you).map(|p| controlled_count(cx, p, f)).min().unwrap_or(0),
         k::dice_rolled_this_turn => g.turn_log.dice.n(you),
         // Nyota Uhura: "equal to the chosen number".
         k::chosen_number => chosen_for(g, cx.source).and_then(|c| c.number).unwrap_or(-1),
@@ -1193,7 +1205,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         // CR 702.56a, 702.157a.
         k::paid_times => how_cast(cx, None).map_or(0, |h| len(h.paid.iter().filter(|p| e[k::cost].is(**p)).count())),
         // CR 702.33c.
-        k::kicks => how_cast(cx, None).map_or(0, |h| h.kicks.unwrap_or(h.kicked as i32)),
+        k::kicks => how_cast(cx, e[k::of].opt()).map_or(0, |h| h.kicks.unwrap_or(h.kicked as i32)),
         k::total_power => (if f[k::zone].is(k::exile) {
             g.zones.exile.iter().filter_map(|id| g.get(*id)).filter(|o| matches_filter(g, o, f, &fx.anywhere(), None)).collect()
         } else if f[k::zone].is(k::graveyard) {
@@ -1291,6 +1303,9 @@ fn players_who(cx: &Cx, e: &Node) -> i32 {
     if e[k::lostGame].t() {
         return len(g.order.iter().filter(|p| g.p(**p).lost).count());
     }
+    if let Some(m) = e[k::controlsMost].opt() {
+        return len(ref_players(cx, &node! { ref_: k::players, who: e[k::who].clone(), controlsMost: m.clone() }).len());
+    }
     if e.has(k::mostLife) {
         return len(ref_players(cx, &node! { ref_: k::players, who: e[k::who].clone(), mostLife: e[k::mostLife].clone() }).len());
     }
@@ -1385,7 +1400,8 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     let g = cx.g;
     let mut f = f.clone();
     if f[k::controller].is(k::defending) {
-        if let Some(r) = cx.trigger.and_then(|t| t.object) {
+        // (Gaea's Liege speaks of the player it attacks itself.)
+        if let Some(r) = cx.trigger.and_then(|t| t.object).or_else(|| cx.source.map(|o| ObjectRef::new(o.id, o.zcc))) {
             f = bound_defender(g, &f, Some(r));
         }
     }
@@ -1398,6 +1414,19 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     if let Some(x) = f[k::except].opt() {
         let x = bind_filter(cx, x);
         f = f.with(k::except, x);
+    }
+    // Defiant Vanguard: "all creatures it blocked this turn", also when it has died since.
+    for key in [k::blockedWith, k::combatPartner] {
+        let whom = f[key][k::those].node();
+        if !whom.tag.some() {
+            continue;
+        }
+        let those: Vec<Atom> = if whom.tag == k::self_ {
+            cx.source.iter().map(|o| f!("{}@{}", o.id, cx.source_zcc.unwrap_or(o.zcc))).collect()
+        } else {
+            ref_refs(cx, whom).iter().map(|r| f!("{}@{}", r.id, r.zcc)).collect()
+        };
+        f = f.with(key, node! { among: those });
     }
     // "Those cards": the ones meant, and only as the objects they are (CR 400.7).
     if f[k::those].node().tag.some() {

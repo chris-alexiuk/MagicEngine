@@ -333,6 +333,10 @@ fn tax_subject(g: &Game, e: &Node, src: &GameObject) -> Option<Oid> {
 fn taxes<'a>(g: &'a Game) -> impl Iterator<Item = (&'a GameObject, &'a Node)> {
     statics_of(g, k::attack_tax).iter().map(|(s, a)| (*s, a[k::effect].node())).filter(|(s, e)| static_condition_holds(g, e, s))
 }
+/// CR 509.1a: how many creatures it can block besides one. (Kemba's Legion: "for each Equipment attached to this creature".)
+pub fn extra_blocks(g: &Game, o: &GameObject) -> i32 {
+    chars(g, o).combat.iter().map(|r| if r[k::extraBlocks].is_num() { r[k::extraBlocks].n() } else { amount_of(&Cx::of(g, o), &r[k::extraBlocks]) }).sum()
+}
 pub fn block_tax(g: &Game, blockers: &[Oid]) -> String {
     let mut out = String::new();
     for (src, e) in taxes(g).filter(|(_, e)| e[k::blocks].t() || e[k::alsoBlocks].t()) {
@@ -551,6 +555,7 @@ pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events)
                 x.attacking = true;
             }
         }
+        g.om(a.attacker).attacked_on = Some(g.turn);
         if let AttackTarget::Player { player } = a.target {
             let combat = g.p(g.active).combats.or0();
             g.om(a.attacker).attacked_in = Some(AttackedIn { player, combat });
@@ -663,7 +668,8 @@ pub fn evasion_problem(g: &Game, blocker: &GameObject, attacker: &GameObject) ->
     for walk in ca.keywords.iter().filter(|x| x.tag == k::landwalk).filter_map(|x| x[k::text].word()).filter(|w| w.some()) {
         let ignored = statics_of(g, k::ignore_landwalk).iter().any(|(s, x)| s.zone == k::battlefield && (x[k::effect][k::walk].is(walk) || x[k::effect][k::walk].is(k::all)));
         let fits = |land: &GameObject| {
-            let f = face_of(g, land);
+            // (What it is now: a Swamp that became an Island is one.)
+            let f = chars(g, land);
             let has = |w: &str| f.types.iter().chain(f.subtypes.iter()).chain(f.supertypes.iter()).any(|t| t.s().eq_ignore_ascii_case(w));
             walk.s().split(' ').all(|w| w == "land" || w.strip_prefix("non").map_or_else(|| has(w), |x| !has(x)))
         };
@@ -767,7 +773,7 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
         if already.contains(&x.attacker) {
             return Some(format!("{name} is already blocking that creature."));
         }
-        let most = 1 + chars(g, b).combat.iter().map(|r| r[k::extraBlocks].n()).sum::<i32>();
+        let most = 1 + extra_blocks(g, b);
         if already.len() as i32 >= most {
             return Some(if already.len() == 1 { format!("{name} can only block one creature.") } else { format!("{name} can’t block that many creatures.") });
         }
@@ -827,6 +833,12 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
         let must = |r: &Node| r[k::mustBeBlocked].is(kind) || (kind == k::one && r[k::mustBeBlocked].is(k::exactly_one));
         chars(g, a).combat.iter().any(must)
     };
+    // Marble Priest: "all Walls able to block it do so"; Slayer's Cleaver: "must be blocked by an Eldrazi if able".
+    let wants = |a: &GameObject, b: &GameObject, kind: Atom| {
+        let such = |r: &Node| r[k::mustBeBlockedBy].opt().is_none_or(|f| matches_filter(g, b, f, &Fx::new(a.controller, Some(a)), None));
+        chars(g, a).combat.iter().any(|r| r[k::mustBeBlocked].is(kind) && such(r))
+    };
+    let picky = |a: &GameObject| chars(g, a).combat.iter().any(|r| r[k::mustBeBlocked].is(k::one) && r.has(k::mustBeBlockedBy));
     // Nacatl War-Pride: "must be blocked by exactly one creature if able".
     if let Some(a) = attackers.iter().find(|a| requires(a, k::exactly_one) && count(a.id) > 1 && blocker_limits(g, a).0 <= 1) {
         return Some(format!("{} must be blocked by exactly one creature.", name_of(g, a)));
@@ -835,13 +847,13 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     let room = |a: &GameObject| count(a.id) < blocker_limits(g, a).1;
     let lures: Vec<&GameObject> = attackers.iter().copied().filter(|a| requires(a, k::all) && reachable(a)).collect();
     let blocking = |b: &GameObject| used.iter().find(|u| u.0 == b.id).and_then(|u| u.1.last().copied());
-    let lured = |t: Option<Oid>| t.is_some_and(|t| lures.iter().any(|l| l.id == t));
-    for b in potential.iter().filter(|b| !lured(blocking(b))) {
-        if let Some(l) = lures.iter().find(|l| able(b, l) && room(l)) {
+    let lured = |b: &GameObject| blocking(b).is_some_and(|t| lures.iter().any(|l| l.id == t && wants(l, b, k::all)));
+    for b in potential.iter().filter(|b| !lured(b)) {
+        if let Some(l) = lures.iter().find(|l| able(b, l) && room(l) && wants(l, b, k::all)) {
             return Some(format!("{} must block {} if able.", name_of(g, b), name_of(g, l)));
         }
     }
-    for b in potential.iter().filter(|b| !lured(blocking(b))) {
+    for b in potential.iter().filter(|b| !lured(b)) {
         let target = blocking(b);
         let asked: Vec<&MustBlock> = b.must_block.iter().filter(|m| m.turn == g.turn).collect();
         for r in asked.iter().filter_map(|m| m.attacker) {
@@ -858,6 +870,7 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     }
     // CR 509.1c: as many requirements as can be met together. An attacker that must be blocked may go unblocked if blocking it
     // would leave another requirement unmet.
+    #[derive(Clone, Copy)]
     struct Blocks<'a> {
         potential: &'a [&'a GameObject],
         able: &'a dyn Fn(&GameObject, &GameObject) -> bool,
@@ -884,10 +897,10 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
             })
         }
     }
-    let spare = |b: &GameObject| used.iter().find(|u| u.0 == b.id).is_none_or(|u| (u.1.len() as i32) <= chars(g, b).combat.iter().map(|r| r[k::extraBlocks].n()).sum::<i32>());
+    let spare = |b: &GameObject| used.iter().find(|u| u.0 == b.id).is_none_or(|u| (u.1.len() as i32) <= extra_blocks(g, b));
     let bound = |b: &GameObject| {
         let now = blocking(b);
-        lured(now) || b.must_block.iter().any(|m| m.turn == g.turn && m.attacker.is_some_and(|r| now == Some(r.id)))
+        lured(b) || b.must_block.iter().any(|m| m.turn == g.turn && m.attacker.is_some_and(|r| now == Some(r.id)))
     };
     let blocks = Blocks {
         potential: &potential,
@@ -896,9 +909,14 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
         bound: &bound,
         needed: &|a| requires(a, k::one) && count(a.id) <= blocker_limits(g, a).0,
     };
-    for a in attackers.iter().filter(|a| requires(a, k::one) && reachable(a) && count(a.id) == 0) {
+    // One of the kind asked for first, then as many of any kind as it takes.
+    let kind = |b: &GameObject, a: &GameObject| able(b, a) && (!picky(a) || wants(a, b, k::one));
+    let first = Blocks { able: &kind, ..blocks };
+    let met = |a: &GameObject| if picky(a) { used.iter().any(|u| u.1.contains(&a.id) && g.get(u.0).is_some_and(|b| wants(a, b, k::one))) } else { count(a.id) > 0 };
+    for a in attackers.iter().filter(|a| requires(a, k::one) && reachable(a) && !met(a)) {
         let mut tried = vec![];
-        if (0..blocker_limits(g, a).0).all(|_| blocks.other(a, &mut tried)) {
+        let more = blocker_limits(g, a).0.saturating_sub(count(a.id).max(1));
+        if first.other(a, &mut tried) && (0..more).all(|_| blocks.other(a, &mut tried)) {
             return Some(format!("{} must be blocked if able.", name_of(g, a)));
         }
     }

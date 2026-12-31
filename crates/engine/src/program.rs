@@ -141,6 +141,9 @@ pub fn activated_abilities<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
             let special: Vec<Node> = usable_abilities(g, o, program_runs).iter().filter(|a| a[k::special].t()).cloned().collect();
             return if special.is_empty() { &[] } else { g.keep(special) };
         }
+        if rules.contains(&k::cant_activate_tap) {
+            return g.keep(usable_abilities(g, o, program_runs).iter().filter(|a| a[k::special].t() || !a[k::cost][k::tap].t()).cloned().collect::<Vec<Node>>());
+        }
     }
     let all = usable_abilities(g, o, program_runs);
     if o.zone == k::hand && in_game(g, k::ability_cost_reduction) { with_free_cycling(g, o, all) } else { all }

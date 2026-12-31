@@ -13,7 +13,9 @@ WORDS = {
     'fromZone', 'controller', 'owner', 'combat', 'event', 'by', 'mode', 'anchor', 'side', 'player', 'targetedBy', 'order', 'chooser', 'asker',
 }
 # Known by being the other choice (`_ =>`), or read by the app's deck check.
-FINE = {'combat: attacking_or_blocking', 'order: same', 'stat: graveyard_creatures', 'type: deck_rule'}
+FINE = {'amount type_words', 'combat: attacking_or_blocking', 'order: same', 'stat: graveyard_creatures', 'type: deck_rule'}
+AMOUNTS = set(re.findall(r'^    "(\w+)",', open('crates/engine/src/amounts.rs').read(), re.M))
+ABILITIES = {'spell', 'static', 'triggered', 'activated', 'modal', 'keyword', 'alternative', 'additional'}
 seen = collections.defaultdict(set)
 
 
@@ -22,9 +24,15 @@ def look(x, name):
         for y in x:
             look(y, name)
     elif isinstance(x, dict):
+        kind = x.get('kind')
+        if isinstance(kind, str) and 'effects' not in x and 'effect' not in x and 'text' not in x and kind not in AMOUNTS | ABILITIES:
+            seen[f'amount {kind}'].add(name)
+        # (What a card reads as is a node; what a token is made of, and what the app shows, aren't all the engine's to read.)
         for k, v in x.items():
             if k == 'filter' and isinstance(v, dict):
                 filter_words(v, name)
+            elif k not in known and f'{k}_' not in known and ('kind' in x or 'ref' in x or 'type' in x):
+                seen[f"{x.get('type') or x.get('kind') or x.get('ref')}'s {k}"].add(name)
             for w in v if isinstance(v, list) else [v]:
                 if k in WORDS and isinstance(w, str) and re.fullmatch(r'[a-z]\w*', w) and w not in known and w.rstrip('_') + '_' not in known:
                     seen[f'{k}: {w}'].add(name)

@@ -751,7 +751,8 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
 
 function BlockersPanel({ g, p, me, setPick, answer }: { g: GameState; p: Extract<PendingChoice, { kind: 'declare_blockers' }>; me: PlayerId; setPick: SetPick; answer: (a: ChoiceAnswer) => void }) {
   const can = useMemo(() => Object.fromEntries(p.blockers.map((b) => [b, p.attackers.filter((a) => !blockProblem(g, g.objects[b]!, g.objects[a]!))])), [g, p]);
-  const extra = useMemo(() => Object.fromEntries(p.blockers.map((b) => [b, chars(g, g.objects[b]!).combat.reduce((n, r) => n + (r.extraBlocks ?? 0), 0)])), [g, p]);
+  // (Kemba's Legion counts its Equipment: the engine says when it's one too many.)
+  const extra = useMemo(() => Object.fromEntries(p.blockers.map((b) => [b, chars(g, g.objects[b]!).combat.reduce((n, r) => n + (typeof r.extraBlocks === 'object' ? 99 : (r.extraBlocks ?? 0)), 0)])), [g, p]);
   const [plan, setPlan] = useState<Record<string, string[]>>({});
   const [armed, setArmed] = useState<string | null>(null);
   const blocks = Object.entries(plan).flatMap(([blocker, list]) => list.map((attacker) => ({ blocker, attacker })));

@@ -358,6 +358,8 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
                 k::all => cmp(live_players(g).into_iter().map(count).sum(), c),
                 k::opponents_total => cmp(others().map(count).sum(), c),
                 k::any_opponent => others().any(|p| cmp(count(p), c)),
+                // CR 802.2: every player who isn't the active one is a defending player; Arcum's Sleigh asks about one of them.
+                k::defending => live_players(g).into_iter().any(|p| p != g.active && cmp(count(p), c)),
                 _ => others().next().is_some() && others().all(|p| cmp(count(p), c)),
             }
         }
@@ -732,6 +734,11 @@ fn is_condition(c: &Node, cx: &Cx) -> bool {
     let g = cx.g;
     let of = c[k::of].node();
     let f = c[k::filter].node();
+    // "If it shares a card type with that spell": what the filter speaks of is read now.
+    // (Not "other than …", which the filter asks of the source itself.)
+    let speaks = |(x, v): &(Atom, Val)| *x != k::otherThan && v.opt().is_some_and(|v| v.has(k::ref_) || v[k::those].node().tag.some());
+    let read = f.fields.iter().any(speaks).then(|| bind_filter(cx, f));
+    let f = read.as_ref().unwrap_or(f);
     let was = c[k::was].t();
     let o = ref_objects(cx, of).first().copied();
     // Shirei: "if Shirei is still on the battlefield" — not another object it became since (CR 400.7).
@@ -849,6 +856,8 @@ pub fn log_turn_events(g: &mut Game, events: &mut Events) {
                 let (by, c) = (o.controller, chars(g, o));
                 let was = EnteredAs { types: c.types.to_vec(), subtypes: c.subtypes.to_vec(), supertypes: c.supertypes.to_vec(), token: o.token };
                 g.turn_log.entered.at(by).push(id);
+                let turn = g.turn;
+                g.om(id).entered_on = Some(turn);
                 g.turn_log.entered_as.set(id, Arc::new(was));
             }
             GameEvent::BecameTarget(t) => {

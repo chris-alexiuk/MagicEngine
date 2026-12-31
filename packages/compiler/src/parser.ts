@@ -1508,11 +1508,14 @@ function keywordText(template: string, kw: KeywordInstance): string | null {
     .replace(/\bpay \[cost\]/g, (m) => {
       const life = kw.cost ? /^[Pp]ay (\d+) life$/.exec(kw.cost) : null;
       if (life) return `pay ${life[1]} life`;
+      // Infernal Darkness.
+      const both = kw.cost ? /^[Pp]ay ((?:\{[^}]+\})+) and (\d+) life$/.exec(kw.cost) : null;
+      if (both) return `pay ${both[1]} and ${both[2]} life`;
       // "Cumulative upkeep {U} or {B}": either, each time.
       const either = kw.cost ? /^\{([WUBRG])\} or \{([WUBRG])\}$/.exec(kw.cost) : null;
       if (either) return `pay {${either[1]}/${either[2]}}`;
       // "Cumulative upkeep—Sacrifice a creature.", "Echo—Discard a card.", "Cumulative upkeep—An opponent gains 1 life."
-      const doing = kw.cost && (kw.id === 'cumulative_upkeep' || kw.id === 'echo') ? /^(?:(Sacrifice|Discard|Exile|Draw|Put|Add|Gain control|Have) .+|An opponent gains (\d+) life)$/.exec(kw.cost.replace(/\.$/, '')) : null;
+      const doing = kw.cost && (kw.id === 'cumulative_upkeep' || kw.id === 'echo') ? /^(?:(Sacrifice|Discard|Exile|Draw|Put|Add|Gain control|Have|Flip) .+|An opponent gains (\d+) life)$/.exec(kw.cost.replace(/\.$/, '')) : null;
       if (doing) return doing[1] ? doing[0]!.replace(/^\w/, (c) => c.toLowerCase()) : `have an opponent gain ${doing[2]} life`;
       return m;
     })

@@ -26,9 +26,9 @@ describe('one sentence left to the player', () => {
   });
 
   it('in the middle, with what follows still compiled; in the words the card prints', () => {
-    const r = read('Sacrifice a creature. Return up to X cards from your graveyard to your hand, where X is the number of colors that creature was. Exile Probe.');
+    const r = read('Sacrifice a creature. Return up to X cards from your graveyard to your hand, where X is the number of vowels in its name. Exile Probe.');
     expect(r.grade).toBe('partial');
-    expect(r.abilities[0]).toMatchObject({ effects: [{ type: 'sacrifice_choice' }, { type: 'manual', text: 'Return up to X cards from your graveyard to your hand, where X is the number of colors that creature was.' }, { type: 'move', to: 'exile' }] });
+    expect(r.abilities[0]).toMatchObject({ effects: [{ type: 'sacrifice_choice' }, { type: 'manual', text: 'Return up to X cards from your graveyard to your hand, where X is the number of vowels in its name.' }, { type: 'move', to: 'exile' }] });
     // The card's own name, not the "~" the grammar reads it as.
     const named = read('{1}, {T}: Another target creature gains indestructible until end of turn. Put a +1/+1 counter on each creature with a five-letter name and on Arwen.', 'Legendary Creature — Elf Noble', 'Arwen, Mortal Queen');
     expect(named.steps).toEqual(['Put a +1/+1 counter on each creature with a five-letter name and on Arwen.']);

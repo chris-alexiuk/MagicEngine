@@ -491,7 +491,7 @@ impl Tester {
                 let Some(first) = self.one(&options) else { continue };
                 blocks.push(BlockDecl { blocker, attacker: first });
                 // CR 509.1a: a creature that can block more than one attacker sometimes does.
-                let extra: i32 = chars(g, g.o(blocker)).combat.iter().map(|r| r[k::extraBlocks].n()).sum();
+                let extra = extra_blocks(g, g.o(blocker));
                 let others: Vec<Oid> = options.into_iter().filter(|a| *a != first).collect();
                 for attacker in self.some(&others, extra) {
                     if self.coin(0.5, false) {

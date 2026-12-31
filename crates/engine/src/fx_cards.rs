@@ -1115,7 +1115,7 @@ fn dig_rest(a: &mut Act, e: &Node, looked: &[Oid], chosen: &[Oid], who: Pid) -> 
     let mut rest: Vec<Oid> = looked.iter().copied().filter(|id| !chosen.contains(id) && a.zone_of(*id) == k::library).collect();
     let how = e[k::rest].a();
     let random = e[k::order].is(k::random);
-    if matches!(how, k::graveyard | k::hand) {
+    if matches!(how, k::graveyard | k::hand | k::exile) {
         for id in rest {
             a.move_to(id, how)?;
         }

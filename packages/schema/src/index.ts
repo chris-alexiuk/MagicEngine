@@ -304,6 +304,8 @@ export type AbilityNode = ActivatedAbility | TriggeredAbility | StaticAbility | 
 export interface Cost {
   /** Mana cost in oracle notation, e.g. "{2}{G}". */
   mana?: string;
+  /** Skeleton Scavengers: "Pay {1} for each +1/+1 counter on this creature" — `mana`, that many times over, as it's activated. */
+  manaTimes?: AmountExpr;
   tap?: true;
   untap?: true;
   /** CR 606.4: a loyalty ability's cost, e.g. +1 or -3. */
@@ -344,7 +346,11 @@ export interface TargetSpec {
    * CR 115.4: "any target" means a creature, player, planeswalker or battle.
    * 'ability': an activated or triggered ability on the stack (CR 113.1c, 602.2a) — "counter target activated ability".
    */
-  what: 'any' | 'player' | 'object' | 'ability';
+  what: 'any' | 'player' | 'object' | 'ability' | 'opponents_choice';
+  /** CR 601.2c, "target creature of an opponent's choice they control": what the opponent chooses, once they're named (`what`: 'opponents_choice'). */
+  of?: TargetSpec;
+  /** … only of what they control. */
+  theirs?: true;
   /** For abilities: which kinds ("target activated or triggered ability"). */
   abilities?: ('activated' | 'triggered')[];
   /** For abilities: what their source must be ("from an artifact source", CR 113.7). */
@@ -493,7 +499,7 @@ export interface ObjectFilter {
   /** CR 506.5: "attacking alone" — the only attacking creature. */
   attackingAlone?: true;
   /** Sting, the Glinting Dagger: "blocking or blocked by a Goblin or Orc" — a creature it blocks or that blocks it matches. */
-  combatPartner?: ObjectFilter;
+  combatPartner?: ObjectFilter | { those: Ref };
   /** "creatures attacking you" — the player whose point of view this is (not their planeswalkers). */
   attackingYou?: true;
   /** Soul Snare: "attacking you or a planeswalker you control"; Roar of Resistance: "your opponents and/or planeswalkers they control" (false). */
@@ -515,6 +521,8 @@ export interface ObjectFilter {
   statsDiffer?: true;
   /** Seasinger: "whose controller controls an Island". */
   controllerControls?: ObjectFilter;
+  /** Sheltering Prayers: whose controller controls at most so many of them; Hooded Horror: controls the most, or as many as whoever does. */
+  controllerHas?: { filter: ObjectFilter; max?: number; most?: true };
   /** Any double-faced card or permanent (CR 712.1). */
   doubleFaced?: true;
   /** Attacking the same player, planeswalker or battle as the source. */
@@ -553,6 +561,8 @@ export interface ObjectFilter {
   dealtDamage?: boolean | 'combat';
   /** "tokens created with this enchantment" (CR 607.2). */
   createdWithSource?: true;
+  /** CR 302.6: under its controller's control since their most recent turn began (Nettling Imp, Rocket Launcher). */
+  heldSinceTurnBegan?: true;
   /** Symmetry Matrix: "with power equal to its toughness". */
   powerEqualsToughness?: true;
   /** Rapid Augmenter: "with base power 1" (CR 208.4b). */
@@ -701,11 +711,13 @@ export interface ObjectFilter {
   suspected?: boolean;
   /** Relentless Assault: it was declared as an attacker this turn (as this object, CR 400.7). */
   attackedThisTurn?: true | /** "this combat" */ 'combat';
+  /** Giant Turtle: "if it attacked during your last turn" — its controller's. */
+  attackedLastTurn?: true;
   /** CR 509.1g–h: it blocked this turn (or this combat); it was blocked. */
   blockedThisTurn?: true | 'combat';
   gotBlockedThisTurn?: true | 'combat';
   /** "that blocked or was blocked by a Zombie this turn": by one that was such then (`WAS_FILTER`). */
-  blockedWith?: ObjectFilter;
+  blockedWith?: ObjectFilter | { those: Ref };
   /** CR 702.143a: a card in exile that was foretold. */
   foretold?: boolean;
   /** CR 702.62b: in exile, with suspend and a time counter on it. */
@@ -742,10 +754,18 @@ export interface ObjectFilter {
   controllerHitBySource?: true;
   /** Oran-Rief: "each green creature that entered this turn" */
   enteredThisTurn?: boolean;
+  /** Premature Burial: "that entered since your last turn ended". */
+  enteredSinceYourLastTurn?: true;
+  /** Cycle of Life: "you cast this turn"; Second Guess: "that's the second spell cast this turn" (CR 601.2i). */
+  castThisTurn?: { by?: 'you'; nth?: number };
   /** Eriette of the Charmed Apple: "enchanted by an Aura you control". */
   enchantedByYou?: true;
   /** Spear of Heliod: "that dealt damage to you this turn" ('combat': "that dealt combat damage to you this turn"). */
   dealtDamageToYou?: true | 'combat';
+  /** Giant Albatross: "that dealt damage to this creature this turn". */
+  dealtDamageToSource?: true;
+  /** Virtual Assistant: "a spell using teamwork" — cast with that cost paid (CR 601.2b). */
+  paidCost?: string;
   /** Apple of Eden: "whenever you play a land or cast a spell this way" — one of the cards this resolution exiled; Havengul Lich:
    * "when you cast it this turn" — that card (bound to `among`, their ids, as the ability is made). */
   those?: true | Ref;
@@ -807,7 +827,7 @@ export type Ref =
   /** `attacking`: only those attacking that player with a creature ("each opponent attacking that player"). */
   /** `except`: Kediss's "each other opponent" — not the player the trigger was about. */
   /** `lostLife`: Papalymo Totolymo's "each opponent who lost life this turn". */
-  | { ref: 'players'; who: 'each' | 'opponents'; attacking?: Ref; except?: Ref; lostLife?: true; controlsNone?: ObjectFilter; opponentsOf?: Ref; discardedNone?: true; /** Wheel of Misfortune: by the numbers chosen this way. */ chose?: 'highest' | 'not_lowest'; /** Feed the Infection: "each opponent who has three or more poison counters". */ poisonAtLeast?: number; /** Depopulate: "each player who controls a multicolored creature". */ controlsSome?: ObjectFilter; /** "each player who chose silence": in this resolution's vote. */ said?: string; /** "starting with you": in turn order from there. */ from?: 'you'; /** "The player with the most life", "the lowest life total" (`least`): of those players, ties and all. */ mostLife?: true | 'least'; /** Gor Muldrak: "each player who controls the fewest creatures" (ties all count). */ controlsMost?: { filter: ObjectFilter; fewest?: true } }
+  | { ref: 'players'; who: 'each' | 'opponents'; attacking?: Ref; except?: Ref; lostLife?: true; controlsNone?: ObjectFilter; opponentsOf?: Ref; discardedNone?: true; /** Wheel of Misfortune: by the numbers chosen this way. */ chose?: 'highest' | 'not_lowest'; /** Feed the Infection: "each opponent who has three or more poison counters". */ poisonAtLeast?: number; /** Depopulate: "each player who controls a multicolored creature". */ controlsSome?: ObjectFilter; /** "each player who chose silence": in this resolution's vote. */ said?: string; /** "starting with you": in turn order from there. */ from?: 'you'; /** "The player with the most life", "the lowest life total" (`least`): of those players, ties and all. */ mostLife?: true | 'least'; /** Gor Muldrak: "each player who controls the fewest creatures" (ties all count). */ controlsMost?: { filter: ObjectFilter; fewest?: true; /** Wild Mammoth: only one who has more than each other player does. */ alone?: true } }
   | { ref: 'controller_of'; of: Ref }
   /** Blightning, Bonfire of the Damned: "that player or that planeswalker's controller" — a target player, or the controller of a
    * target permanent. */
@@ -1112,6 +1132,8 @@ export const RULE_FLAGS = [
   'cant_activate',
   /** "… can't be activated unless they're mana abilities" (CR 602.5). */
   'cant_activate_nonmana',
+  /** Katabatic Winds: "their activated abilities with {T} in their costs can't be activated" (CR 602.5). */
+  'cant_activate_tap',
   // "… can't … crew Vehicles" (Bound in Gold).
   'cant_crew',
   // "… assign their combat damage this turn as though they weren't blocked": no choice, unlike `assign_as_unblocked` (Outmaneuver).
@@ -1161,6 +1183,11 @@ export const RULE_FLAGS = [
   /** Zilortha: "Lethal damage dealt to creatures you control is determined by their power rather than their toughness." (CR 704.5g) */
   'lethal_by_power',
   'loyalty_twice',
+  /** Consecrate Land: "can't be enchanted by other Auras" (CR 303.4c); Goblin Brawler: "can't be equipped" (CR 301.5c). */
+  'cant_be_enchanted',
+  'cant_be_equipped',
+  /** Spatial Binding: "can't phase out" (CR 702.26b). */
+  'cant_phase_out',
 ] as const;
 export type RuleFlag = (typeof RULE_FLAGS)[number];
 
@@ -1344,6 +1371,8 @@ export interface CombatRules {
   minBlockers?: number;
   /** "must be blocked if able" (one) / "All creatures able to block ~ do so" (all) */
   mustBeBlocked?: 'one' | 'all' | /** Nacatl War-Pride: "by exactly one creature if able" */ 'exactly_one';
+  /** Marble Priest: "all Walls able to block ~ do so"; Slayer's Cleaver: "must be blocked by an Eldrazi if able" (CR 509.1c). */
+  mustBeBlockedBy?: ObjectFilter;
   /** "can't attack unless defending player controls an Island" (CR 508.1c) */
   attackOnlyIfDefenderControls?: ObjectFilter;
   /** Goblin Mutant: "can't attack if defending player controls an untapped creature with power 3 or greater" (CR 508.1c) */
@@ -1354,7 +1383,7 @@ export interface CombatRules {
   attackOnlyIfDefender?: ConditionNode;
   unblockableIfDefender?: ConditionNode;
   /** CR 509.1a: "can block an additional creature each combat" (1); "can block any number of creatures" (99). */
-  extraBlocks?: number;
+  extraBlocks?: number | AmountExpr;
   /** Shiny Impetus: "Enchanted creature … is goaded" — by the static ability's controller, while it applies (CR 701.15). */
   goaded?: true;
   /** Set by the engine: the object whose ability this is, for "~'s power" in the filters (Champion of Lambholt). */
@@ -2057,7 +2086,7 @@ export const CORE_NODES = {
   ],
   costs: ['exert_self', 'tap_self', 'sacrifice_self', 'pay_life', 'discard_self', 'sacrifice', 'discard', 'exile_self', 'pay_energy', 'crew', 'exile_cards', 'remove_counters_self', 'station', 'return_unblocked', 'tap_creatures', 'craft', 'collect_evidence', 'return_permanents', 'reveal_from_hand', 'behold', 'blight', 'forage', 'exile_self_hand', 'discard_hand', 'exile_self_battlefield', 'put_counters_self', 'mill', 'return_self', 'remove_counters', 'process', 'exile_top', 'unattach_self', 'gain_life_others', 'put_cards', 'put_self', 'reveal_self'],
   /** Counted amounts (AmountExpr kinds). */
-  amounts: ['chosen_number', 'dice_rolled_this_turn', 'fewest', 'mana_symbols', 'distinct_mana_costs', 'counters_put_this_way', 'spells_cast_this_game', 'starting_life', 'power_of_two', 'count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'types_in_common', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words', 'ring_tempted'],
+  amounts: ['chosen_number', 'dice_rolled_this_turn', 'fewest', 'least', 'mana_symbols', 'distinct_mana_costs', 'counters_put_this_way', 'spells_cast_this_game', 'starting_life', 'power_of_two', 'count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'types_in_common', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words', 'ring_tempted'],
   /** Keyword abilities (CR 702) the engine applies. Others are recorded but resolved by players. */
   keywords: [
     'flying', 'first_strike', 'double_strike', 'deathtouch', 'defender', 'flash', 'haste', 'hexproof', 'hexproof_from',

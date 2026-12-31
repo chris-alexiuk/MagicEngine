@@ -213,8 +213,17 @@ pub fn sacrifice(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 701.19a.
 pub fn regenerate(a: &mut Act, e: &Node) -> R<Done> {
     for id in a.here(&e[k::what]) {
-        let o = a.g.om(id);
-        o.regen_shields = Some(o.regen_shields.or0() + 1);
+        let Some(ability) = e[k::ability].opt() else {
+            let o = a.g.om(id);
+            o.regen_shields = Some(o.regen_shields.or0() + 1);
+            continue;
+        };
+        // Matopi Golem: "When it regenerates this way" — by this shield, and none else.
+        let shield = f!("rs{}", a.g.next_id);
+        a.g.next_id += 1;
+        a.g.om(id).regen_then.push(shield);
+        let trigger = ability[k::trigger].node().clone().with(k::shield, shield);
+        turn_trigger(a, &node! { ability: ability.clone().with(k::trigger, trigger), once: true })?;
     }
     Ok(Done::Yes)
 }
@@ -1260,8 +1269,9 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
         if !e.has(k::size) {
             return t.clone();
         }
-        let size = f!("{}", a.amount(&e[k::size]));
-        let sized = |t: Node, key: Atom| if t[key].is(k::X) { t.with(key, size) } else { t };
+        // Broken Visage: its power and its toughness each their own.
+        let size = |key: Atom| f!("{}", a.amount(if e[k::size][key].some() { &e[k::size][key] } else { &e[k::size] }));
+        let sized = |t: Node, key: Atom| if t[key].is(k::X) { t.with(key, size(key)) } else { t };
         sized(sized(t.clone(), k::power), k::toughness)
     });
     if let Some(face) = face.as_ref().filter(|_| e[k::attackingEach].t()) {

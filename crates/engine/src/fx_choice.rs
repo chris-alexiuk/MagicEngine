@@ -1120,7 +1120,7 @@ fn pay_with_life(a: &mut Act, payer: Pid, cost: Atom, life: i32) -> R {
 pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
     let effects = e[k::effects].to_nodes();
     let or = describe_effects(&effects);
-    let life = e[k::life].n();
+    let life = a.amount(&e[k::life]);
     // "For each land, …": which of them this is about.
     let about = a.cx().affected.map_or(String::new(), |id| format!("{}: ", name_of(a.g, id)));
     let owed = |cost: Atom| {
@@ -1153,6 +1153,13 @@ pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
         f!("{{{}}}", a.amount(&e[k::costX]))
     } else if e.has(k::costEnergy) {
         Atom::new(&"{E}".repeat(a.amount(&e[k::costEnergy]) as usize))
+    } else if e.has(k::costOf) {
+        // Tariff: "unless they pay that creature's mana cost". What has none can't be paid for (CR 118.6).
+        let its = a.objects(&e[k::costOf]).first().map(|id| face_of(a.g, a.g.o(*id)).mana_cost);
+        match its.filter(|c| c.some()) {
+            Some(c) => c,
+            None => return Ok(Done::Expand(effects)),
+        }
     } else {
         e[k::cost].a()
     };

@@ -202,6 +202,7 @@ Descendant of Masumaro [a round of turns] none: +1/+1
 Deserted Temple [ability 0] untap: says 0, was 1
 Devastate [cast] dies: says 1, was 6
 Devouring Sugarmaw // Have for Dinner [cast face 1] tokens: says 1, was 2
+Diaochan, Artful Beauty [ability 0] dies: says 2, was 1
 Dirgur Island Dragon // Skimming Strike [cast face 1] shuffle: says 0, was 1
 Disease Carriers [it attacks and is blocked] pump: says 4, was 0
 Disease Carriers [it blocks] pump: says 4, was 0
@@ -447,6 +448,7 @@ Khabál Ghoul [a round of turns] none: +1/+1
 Khabál Ghoul [it blocks a flyer] none: +1/+1
 Khabál Ghoul [it blocks] none: +1/+1
 Khabál Ghoul [my spells in their turn] none: +1/+1
+Kianne, Dean of Substance // Imbraham, Dean of Theory [ability 1] none: +1/+1
 Kick in the Door [cast] search: says 0, was 1; shuffle: says 0, was 1
 Kilnmouth Dragon [ability 0] none: damage
 Kithkin Spellduster [ability 0] reanimate: says 0, was 1
@@ -724,6 +726,7 @@ Swarm of Bloodflies [it blocks a flyer] +1/+1: says 1, was 0
 Syr Faren, the Hengehammer [it attacks alone] triggered 0, should 1
 Tainted Sigil [ability 0] none: gain
 Take Heart [cast] none: gain
+Talara's Bane [cast] none: gain
 Tam's Resistance [cast] tokens: says 0, was 1
 Taniwha [a round of turns] triggered 0, should 1
 Tel-Jilad Defiance [cast] pump: says 0, was 1
