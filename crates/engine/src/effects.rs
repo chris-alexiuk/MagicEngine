@@ -311,6 +311,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         }
         k::put_from_milled => fx_cards::put_from_milled(a, e),
         k::put_lki_counters => fx_board::put_lki_counters(a, e),
+        k::put_same_counters => fx_board::put_same_counters(a, e),
         k::radiation => fx_board::radiation(a),
         k::reanimate_attach => fx_board::reanimate_attach(a, e),
         k::reflexive => fx_choice::reflexive(a, e),
@@ -544,8 +545,13 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
 fn lose_mana(a: &mut Act, e: &Node) -> R<Done> {
     for p in a.players(&e[k::who]) {
         let ps = a.g.pm(p);
+        let lost = ps.pool.total() + ps.restricted.iter().map(|r| r.amount).sum::<i32>();
         ps.pool = d();
         ps.restricted = d();
+        for _ in 0..if lost > 0 { player_rule(a.g, p, k::lost_mana_hurts) } else { 0 } {
+            let n = life_loss(a.g, p, lost);
+            lose_life(a.g, p, n, a.ev);
+        }
     }
     Ok(Done::Yes)
 }
@@ -576,10 +582,7 @@ fn to_pool(a: &mut Act, mana: Vec<Atom>, how: &RestrictedMana) {
     let player = a.controller;
     let mut how = how.clone();
     if in_game(a.g, k::mana_from) {
-        how.made = a.src().map(|o| {
-            let c = chars(a.g, o);
-            ManaMaker { id: o.id, zcc: o.zcc, types: c.types.to_vec(), subtypes: c.subtypes.to_vec(), snow: c.supertypes.has(k::Snow) }
-        });
+        how.made = a.src().map(|o| maker(a.g, o));
     }
     let ps = a.g.pm(player);
     let plain = how.made.is_none() && how.spend.is_none() && how.keep.is_none() && how.on_spent.is_none() && how.haste.is_none() && how.rider.is_none() && !how.commander_counters;

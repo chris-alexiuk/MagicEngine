@@ -1434,7 +1434,9 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
             }),
         };
         if let Some(f) = face {
-            add(&mut out, o, m.controller, true, f.name, &mut f.index().all.iter().chain(last.into_iter().flat_map(|l| &l.granted)));
+            // CR 603.10a: what it has lost says nothing.
+            let own = f.index().all.iter().filter(|_| last.is_none_or(|l| l.silenced.is_none()));
+            add(&mut out, o, m.controller, true, f.name, &mut own.chain(last.into_iter().flat_map(|l| &l.granted)));
         }
     }
     let own_face = |o: &GameObject| g.card(o.card).and_then(|c| c.faces.get(o.face as usize));
@@ -1626,6 +1628,8 @@ fn caused_by(g: &Game, cause: &Node, event: &GameEvent, info: &TriggerInfo, x: &
         },
         k::draw => matches!(event, GameEvent::Drew(_)),
         k::turned_face_up => matches!(event, GameEvent::TurnedFaceUp(e) if fits(e.object, false, None)),
+        // Wayta: "a creature you control being dealt damage".
+        k::damaged => matches!(event, GameEvent::Damage(e) if matches!(e.to, DamageRecipient::Permanent { object } if fits(object, true, None))),
         k::gain_life => matches!(event, GameEvent::Life(e) if e.delta > 0 && e.player == x.controller),
         k::combat_damage_player => matches!(event, GameEvent::Damage(e) if e.combat && hurt_player(e).is_some() && fits(e.source, true, None)),
         _ => false,

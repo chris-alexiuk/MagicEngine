@@ -689,8 +689,12 @@ pub fn flip_coin(a: &mut Act, e: &Node) -> R<Done> {
             *n = Some(n.or0() + 1);
         }
         a.ev.push(EvCoinFlip { player, won, sides: e[k::sides].t() && !a.memo.has(k::sure) });
-        if !e[k::untilLose].t() || !won {
+        if !e[k::untilLose].t() || !won || e.has(k::times) {
             flipped += 1;
+        }
+        // Squee's Revenge: "that many times or until you lose a flip, whichever comes first".
+        if e[k::untilLose].t() && !won {
+            break;
         }
     }
     Ok(Done::Yes)
@@ -955,7 +959,7 @@ pub fn take_initiative(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 725.3.
 pub fn become_monarch(a: &mut Act, e: &Node) -> R<Done> {
     for player in a.players(&e[k::who]) {
-        if a.g.monarch != Some(Some(player)) {
+        if a.g.monarch != Some(Some(player)) && player_rule(a.g, player, k::cant_become_monarch) == 0 {
             a.g.monarch = Some(Some(player));
             a.ev.push(EvMonarch { player });
         }
@@ -1165,7 +1169,9 @@ pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
     let mut answer = pays(a);
     if e[k::anyPlayer].t() {
         let cost = e[k::cost].a();
-        let players = apnap(a.g);
+        // Zur's Weirding: "any other player may pay 2 life".
+        let others = Some(&e[k::payer]).filter(|p| p[k::ref_].is(k::players)).map(|p| a.players(p));
+        let players = others.unwrap_or_else(|| apnap(a.g));
         for i in a.memo.get(k::i).map_or(0, Val::n) as usize..players.len() {
             let Some(x) = answer.take() else {
                 // CR 119.4.
@@ -1524,9 +1530,11 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
         // (A rule about the name, the type or the direction chosen knows which.)
         let word = a.cx().resolution.and_then(|r| r.chosen.as_ref()?.word);
         let chosen = a.src().and_then(|s| s.chosen.clone());
-        if word.is_some() || chosen.is_some() {
+        // Prismatic Strands: "sources of the color of your choice".
+        let color = a.cx().resolution.and_then(|r| r.chosen.as_ref()?.color);
+        if word.is_some() || color.is_some() || chosen.is_some() {
             let chosen = chosen.unwrap_or_default();
-            a.g.om(object).chosen = Some(Chosen { word: word.or(chosen.word), ..chosen });
+            a.g.om(object).chosen = Some(Chosen { word: word.or(chosen.word), color: color.or(chosen.color), ..chosen });
         }
         // "… to that player or a permanent that player controls": the rule's "chosen player".
         if e.has(k::who) {

@@ -619,12 +619,12 @@ fn end_the_turn(g: &mut Game, ev: &mut Events) -> R {
     g.in_extra = None;
     g.extra_phases.clear();
     // CR 500.5.
-    empty_mana_pools(g, true);
+    empty_mana_pools(g, true, ev);
     collect_triggers(g, ev);
     begin_step(g, k::cleanup, ev)
 }
 /// CR 500.5.
-fn empty_mana_pools(g: &mut Game, combat_ends: bool) {
+fn empty_mana_pools(g: &mut Game, combat_ends: bool, ev: &mut Events) {
     let cleanup = g.step == k::cleanup;
     for id in g.order.clone() {
         if g.p(id).pool == Pool::default() && g.p(id).restricted.is_empty() {
@@ -633,6 +633,10 @@ fn empty_mana_pools(g: &mut Game, combat_ends: bool) {
         let keep = kept_mana_colors(g, id);
         // CR 614.1a.
         let becomes = mana_becomes(g, id);
+        // Yurlok of Scorch Thrash: "A player losing unspent mana causes that player to lose that much life."
+        let hurts = player_rule(g, id, k::lost_mana_hurts);
+        let unspent = |p: &PlayerState| p.pool.total() + p.restricted.iter().map(|r| r.amount).sum::<i32>();
+        let had = unspent(g.p(id));
         let p = g.pm(id);
         let was = p.pool;
         p.pool = Pool::default();
@@ -655,11 +659,16 @@ fn empty_mana_pools(g: &mut Game, combat_ends: bool) {
                 if survives { Some(r) } else { becomes.map(|color| RestrictedMana { keep: None, color, ..r }) }
             })
             .collect();
+        let lost = had - unspent(g.p(id));
+        for _ in 0..if lost > 0 { hurts } else { 0 } {
+            let n = life_loss(g, id, lost);
+            lose_life(g, id, n, ev);
+        }
     }
 }
 pub fn end_step(g: &mut Game, ev: &mut Events) -> R {
     let step = g.step;
-    empty_mana_pools(g, step == k::end_of_combat);
+    empty_mana_pools(g, step == k::end_of_combat, ev);
     // CR 511.3.
     if step == k::end_of_combat {
         control_as_combat_ends(g);
@@ -823,6 +832,14 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
     turn_history(g);
     g.turn += 1;
     g.active = player;
+    g.turn_log.monarch_then = g.monarch.flatten();
+    if in_game(g, k::untapped_lands_as_turn_began) {
+        let lands = |p: Pid| g.board().filter(|o| o.controller == p && !o.tapped && has_type(g, o, k::Land)).count() as i32;
+        g.turn_log.untapped_then = g.order.iter().map(|p| (*p, lands(*p))).collect();
+    }
+    if in_game(g, k::life_as_turn_began) {
+        g.turn_log.life_then = g.order.iter().map(|p| (*p, g.p(*p).life)).collect();
+    }
     // (The last turn's end step is over: what lasts until this one's has begun.)
     g.step = k::untap;
     if extra.is_none() {
@@ -1616,8 +1633,10 @@ pub fn apply_control_effects(g: &mut Game, ev: &mut Events) -> R {
     let mut changes: Vec<(i32, ObjectRef, Pid)> = Vec::new();
     for (s, a) in statics_of(g, k::continuous) {
         let e = a[k::effect].node();
-        if let Some(to) = s.attached_to.filter(|_| e[k::control].is(k::you) && e[k::affected][k::ref_].is(k::attached) && static_condition_holds(g, e, s)) {
-            changes.push((s.timestamp, to, s.controller));
+        // Fealty to the Realm: "The monarch controls enchanted creature."
+        let who = if e[k::control].is(k::monarch) { g.monarch.flatten() } else { e[k::control].is(k::you).then_some(s.controller) };
+        if let Some((to, who)) = s.attached_to.zip(who).filter(|_| e[k::affected][k::ref_].is(k::attached) && static_condition_holds(g, e, s)) {
+            changes.push((s.timestamp, to, who));
         }
     }
     for e in g.effects.iter() {

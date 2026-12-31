@@ -208,7 +208,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
     return { type: 'and', all: [{ type: 'amount', amount: { kind: 'life_this_turn', who: 'you' }, op: 'ge', n: 1 }, { type: 'amount', amount: { kind: 'life_this_turn', who: 'you', stat: 'lost' }, op: 'ge', n: 1 }] };
   }
   // Queen Marchesa: "if an opponent is the monarch" (CR 725).
-  if (t === 'an opponent is the monarch') return { type: 'monarch', opponent: true };
+  if (t === 'an opponent is the monarch') return { type: 'monarch', who: 'opponent' };
   // Pyrohemia: "if no creatures are on the battlefield".
   const noneThere = /^(?:no (.+?) are on the battlefield|there are no (.+?) on the battlefield)$/.exec(t);
   if (noneThere) {
@@ -738,7 +738,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   }
   // CR 725: "you're the monarch"
   if (/^you're the monarch$|^you are the monarch$/.test(t)) return { type: 'monarch' };
-  if (/^there is no monarch$/.test(t)) return { type: 'monarch', none: true };
+  if (/^there is no monarch$/.test(t)) return { type: 'monarch', who: 'nobody' };
   if (/^it's not your turn$|^it isn't your turn$/.test(t)) return { type: 'your_turn', value: false };
   // Tataru Taru: "if it isn't that player's turn" — the player the trigger is about.
   // March of the World Ooze: "Whenever an opponent casts a spell, if it's not their turn" — the same player.

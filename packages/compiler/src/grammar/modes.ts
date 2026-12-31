@@ -486,6 +486,11 @@ export const BLOCKS: BlockWords[] = [
       return read.length && read.every(Boolean) ? { text: [m[1]!, ...read.map((r) => `${r![1]} | ${m[2]!.replace(/\bX\b/, r![2]!)}`)].join('\n'), add: () => undefined } : null;
     },
   ],
+  // Wizard's Spellbook: the timing goes with the ability, not with the roll.
+  [
+    /^(.+ Roll a d20\.) Activate only as a sorcery\.$/,
+    (m, rows) => ({ text: [m[1]!, ...rows].join('\n'), add: (a) => (a.kind === 'activated' ? void Object.assign(a, { timing: 'sorcery' }) : false) }),
+  ],
   // Call Damage Control.
   [
     /^Choose up to (\w+)\. Return those cards from your graveyard to your hand\.$/,

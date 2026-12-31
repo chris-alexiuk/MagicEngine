@@ -2254,8 +2254,15 @@ pub fn manifest(a: &mut Act, e: &Node) -> R<Done> {
     }
     chosen.retain(|id| a.on_board(*id));
     let made = a.refs(&chosen);
+    // CR 701.62a: and which card went to the graveyard (Paranormal Analyst).
+    let mut put = None;
     for id in rest {
         a.move_to(id, k::graveyard)?;
+        put = Some(id).filter(|id| a.zone_of(*id) == k::graveyard);
+    }
+    if e[k::dread].t() {
+        let zcc = put.map(|id| a.g.o(id).zcc);
+        say_did(a.g, EvDid { what: k::manifested_dread, player: by, object: put, zcc, ..d() }, a.ev);
     }
     if let Some(r) = a.res() {
         // Valgavoth's Onslaught: "on each of those creatures", however many times over.

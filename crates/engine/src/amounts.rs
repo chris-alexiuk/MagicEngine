@@ -602,6 +602,11 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "life_lost",
     "opponents_attacked",
     "colors_spent",
+    "ability_mana",
+    "life_as_turn_began",
+    "untapped_lands_as_turn_began",
+    "excess_this_turn",
+    "sharing_mana_value",
     "cost_lki",
     "paid_times",
     "domain",
@@ -1266,6 +1271,29 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             })
         }
         // CR 702.44a.
+        k::untapped_lands_as_turn_began => cx.trigger.and_then(|t| t.player).map_or(0, |p| g.turn_log.untapped_then.n(p)),
+        // Overclocked Electromancer: "where X is that excess damage".
+        k::excess_this_turn => {
+            let to = ref_refs(cx, e[k::of].node());
+            let hurt = |d: &Dealt| matches!(d.to, DamageRecipient::Permanent { object } if to.iter().any(|r| r.id == object && d.to_zcc.is_none_or(|z| z == r.zcc)));
+            damage_dealt(g, false, cx.fresh).into_iter().filter(hurt).map(|d| d.excess).sum()
+        }
+        // Vault 21: "for each of those cards that has the same mana value as another card revealed this way".
+        k::sharing_mana_value => {
+            let all: Vec<i32> = ref_objects(cx, e[k::of].node()).iter().map(|o| mana_value_of(g, o)).collect();
+            len(all.iter().filter(|n| all.iter().filter(|m| m == n).count() > 1).count())
+        }
+        // (That player has lost the game, and is in no list of players.)
+        k::life_as_turn_began => cx.trigger.and_then(|t| t.player).map_or(0, |p| g.turn_log.life_then.n(p)),
+        // "If mana from a Treasure was spent to activate this ability", "if exactly three colors of mana were".
+        k::ability_mana => {
+            let paid = cx.resolution.and_then(|r| r.entry.cost_lki.as_ref());
+            if e[k::stat].is(k::colors) {
+                paid.map_or(0, |l| len(l.mana_types.iter().filter(|m| **m != k::C).count()))
+            } else {
+                paid.map_or(0, |l| len(l.mana_from.iter().filter(|m| made_by_such(m, f, cx.source)).count()))
+            }
+        }
         k::colors_spent => how_cast(cx, e[k::of].opt()).map_or(0, |h| h.colors.or0()),
         // CR 702.56a, 702.157a.
         k::paid_times => how_cast(cx, None).map_or(0, |h| len(h.paid.iter().filter(|p| e[k::cost].is(**p)).count())),
@@ -1405,6 +1433,9 @@ fn players_who(cx: &Cx, e: &Node) -> i32 {
     let fits = |p: Pid| {
         (e[k::who].is(k::each) || p != you)
             && (!e[k::lostLife].t() || life_change(g, p, -1, false, cx.fresh) > 0)
+            // Suppressor Skyguard: "if that player has another opponent who isn't being attacked".
+            && (!e[k::unattacked].t() || !g.combat.iter().flat_map(|c| c.attackers.iter()).any(|(_, a)| a.target == AttackTarget::Player { player: p }))
+            && e[k::apartFrom].opt().is_none_or(|r| !ref_players(cx, r).contains(&p))
             && (!e[k::attackedNow].t() || g.combat.iter().flat_map(|c| c.attackers.iter()).any(|(_, a)| a.target == AttackTarget::Player { player: p }))
             && (e[k::poisonAtLeast].none() || g.p(p).poison >= e[k::poisonAtLeast].n())
             && e[k::combatDamagedBy].opt().is_none_or(|f| {
@@ -1567,19 +1598,25 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
         let chosen = uniq(cx.resolution.into_iter().flat_map(|r| r.chosen_types.iter().copied()));
         f = f.without(&[k::subtypesChosenThisWay]).with(k::subtypes, if chosen.is_empty() { vec![NOBODY] } else { chosen });
     }
-    let sacrificed = |paid: bool| {
+    let sacrificed = || {
         let r = cx.resolution?;
         let from = |l: &'_ Option<CostLki>| l.as_ref().and_then(|l| l.sacrificed.first().cloned());
-        if paid { from(&r.entry.cost_lki).or_else(|| from(&r.lki_this_way)) } else { from(&r.lki_this_way) }
+        from(&r.entry.cost_lki).or_else(|| from(&r.lki_this_way))
     };
     // CR 608.2h.
     if f[k::sharesCreatureTypeWithSacrificed].t() {
-        let was = sacrificed(true).map_or(vec![], |s| s.creature_types);
+        let was = sacrificed().map_or(vec![], |s| s.creature_types);
         f = f.without(&[k::sharesCreatureTypeWithSacrificed]).with(k::sharesCreatureTypes, was);
+    }
+    // Cryptic Gateway: "a creature type with each creature tapped this way".
+    if f[k::sharesCreatureTypeWithTapped].t() {
+        let paid = cx.resolution.and_then(|r| r.entry.cost_lki.as_ref()).map_or(vec![], |l| l.tapped.to_vec());
+        let each: Vec<Val> = paid.into_iter().map(|s| node! { sharesCreatureTypes: s.creature_types.to_vec() }.v()).collect();
+        f = f.without(&[k::sharesCreatureTypeWithTapped]).with(k::allOf, Val::from(each));
     }
     let only = |f: &Node, types: Vec<Atom>| if f.has(k::types) { f[k::types].atoms().filter(|t| types.contains(t)).collect() } else { types };
     if f[k::sharesCardTypeWithSacrificed].t() {
-        let was = sacrificed(false).map_or(vec![], |s| s.types);
+        let was = sacrificed().map_or(vec![], |s| s.types);
         let types = only(&f, PERMANENT_TYPES.into_iter().filter(|t| was.contains(t)).collect());
         f = f.without(&[k::sharesCardTypeWithSacrificed]).with(k::types, types);
     }

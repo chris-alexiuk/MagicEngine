@@ -11,6 +11,7 @@ import { parseCount } from './grammar/amounts.js';
 import { cards } from './grammar/whole.js';
 import { envOf, parseCost } from './grammar/lines.js';
 import { settleOther } from './grammar/other.js';
+import { apartFromEarlier } from './grammar/other-targets.js';
 import { capitalise, subtypeOf, TYPE_NOUNS } from './grammar/words.js';
 import { KEYWORD_DEFINITIONS, RULES_KEYWORDS, type KeywordDefinition } from './keyword-definitions.js';
 import { ACTION_DEFINITIONS } from './action-definitions.js';
@@ -324,6 +325,8 @@ export class ParserRegistry {
         // Demonic Counsel: "Delirium — If there are four or more card types …, instead search your library for any card, …".
         const joins =
           /^[A-Z][^.]* instead if [^.]+\.$/.test(next) ||
+          // Talent of the Telepath.
+          /^If [^.]+ from among the revealed cards instead of one\.$/.test(next) ||
           /^If (?![^,]* would )[^.]+, [^.]+ instead\.$/.test(next) ||
           /^If (?![^,]* would )[^,]+, instead [^.]+\.$/.test(next) ||
           (wordless && refersBack && /^(?:If|That|Those)\b[^.]*\.(?: You may choose new targets for the copy\.)?$/.test(next));
@@ -437,14 +440,14 @@ export class ParserRegistry {
       }
       // March of Swirling Mist: "As an additional cost to cast this spell, you may exile any number of blue cards from your hand.
       // This spell costs {2} less to cast for each card exiled this way." — as many as you choose (CR 601.2b, 601.2f).
-      const exileAny = /^As an additional cost to cast (?:this spell|~), you may exile any number of (.+?) cards from your hand\. (?:This spell|~) costs \{(\d+)\} less to cast for each card exiled this way\.$/.exec(line);
+      const exileAny = /^As an additional cost to cast (?:this spell|~), you may exile any number of (.+?) cards from your (hand|graveyard)\. (?:This spell|~) costs \{(\d+)\} less to cast for each card exiled this way\.$/.exec(line);
       if (exileAny) {
         const one = /^[aeiou]/i.test(exileAny[1]!) ? 'an' : 'a';
-        const base = this.parseBlock([`As an additional cost to cast this spell, exile ${one} ${exileAny[1]} card from your hand.`], env, line);
+        const base = this.parseBlock([`As an additional cost to cast this spell, exile ${one} ${exileAny[1]} card from your ${exileAny[2]}.`], env, line);
         const cost = base?.kind === 'static' && base.effect.type === 'additional_cost' ? (base.effect as unknown as { cost: { type: string; amount?: unknown; from?: string } }).cost : null;
-        if (cost?.type === 'exile_cards' && cost.from === 'hand' && cost.amount === 1) {
+        if (cost?.type === 'exile_cards' && (cost.from ?? 'graveyard') === exileAny[2] && cost.amount === 1) {
           cost.amount = 'any';
-          result.abilities.push(base!, { kind: 'static', text: line, effect: { type: 'cost_modifier', self: true, change: 'less', amount: Number(exileAny[2]), perExiled: true } } as AbilityNode);
+          result.abilities.push(base!, { kind: 'static', text: line, effect: { type: 'cost_modifier', self: true, change: 'less', amount: Number(exileAny[3]), perExiled: true } } as AbilityNode);
         } else result.unparsed.push(line);
         continue;
       }
@@ -853,7 +856,8 @@ export class ParserRegistry {
         if (same && block.length > 2 && block.slice(1).every((l) => l.endsWith(same))) for (let k = 1; k < block.length - 1; k++) block[k] = block[k]!.slice(0, -same.length);
       }
       // CR 706.3b: a die roll and its results table are one ability.
-      if (/\b[Rr]oll (?:a|two) d\d+(?: and ignore the lower roll| and add [^.]+)?\.$/.test(line)) {
+      // (Wizard's Spellbook: … "Activate only as a sorcery.")
+      if (/\b[Rr]oll (?:a|two) d\d+(?: and ignore the lower roll| and add [^.]+)?\.(?: Activate only as a sorcery\.)?$/.test(line)) {
         while (i + 1 < lines.length && /^\d+(?:—\d+|\+)? \| /.test(lines[i + 1]!)) block.push(lines[++i]!);
       }
       // Six-Sided Die: "1 — It has base toughness 1 until end of turn."
@@ -1178,7 +1182,7 @@ const materials = craft ? craftMaterials(craft[3]!, new Binder(env as GrammarEnv
     for (const a of result.abilities) {
       if (a.kind === 'static' && a.effect.type === 'as_enters' && (a.effect as AsEntersNode).copyByHand && a.text && !result.unparsed.includes(a.text)) result.unparsed.push(a.text);
     }
-    return this.inOtherWords(result, ctx, env, gates);
+    return apartFromEarlier(this.inOtherWords(result, ctx, env, gates));
   }
 
   /**

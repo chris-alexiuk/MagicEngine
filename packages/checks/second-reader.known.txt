@@ -416,6 +416,7 @@ Item Shopkeep [it attacks alone] triggered 0, should 1
 Ivory Tower [a round of turns] none: gain
 Izzet Staticaster [ability 0] damage: says 1, was 3
 Jace's Mindseeker [cast] draw: says 0, was 1
+Jacob Hauken, Inspector // Hauken's Insight [ability 0] tap: says 0, was 6
 Jasmine Seer [ability 0] none: gain
 Jaws of Defeat [my colossus comes and goes] none: lose
 Jaws of Defeat [my creature] none: lose

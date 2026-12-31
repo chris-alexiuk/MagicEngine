@@ -1040,15 +1040,16 @@ fn apply_granted_statics(g: &Game, o: &GameObject, c: &mut Chars) -> (i32, i32) 
         let x = c.keywords[i].clone();
         i += 1;
         // (Those that aren't only about itself are at work like any printed one: `board_of`.)
-        // Henzie: blitz it was given, with what that says of a permanent whose blitz cost was paid (CR 702.152a).
-        let given_blitz = x.tag == k::blitz && !face_of(g, o).keywords.iter().any(|y| y.tag == k::blitz);
-        if !(x.tag == k::ability || given_blitz) || x[k::holds].t() || seen.contains(&x.addr()) {
+        // Henzie: blitz it was given, with what that says of a permanent whose blitz cost was paid (CR 702.152a). Tesak: unleash
+        // (CR 702.98a).
+        let given = matches!(x.tag, k::blitz | k::unleash) && !face_of(g, o).keywords.iter().any(|y| y.tag == x.tag);
+        if !(x.tag == k::ability || given) || x[k::holds].t() || seen.contains(&x.addr()) {
             continue;
         }
         seen.push(x.addr());
         for a in x[k::abilities].nodes() {
             let e = a[k::effect].node();
-            let holds = e[k::condition].opt().is_none_or(|w| w.tag == k::paid && eval_condition(w, &Cx::of(g, o)));
+            let holds = e[k::condition].opt().is_none_or(|w| matches!(w.tag, k::paid | k::counters) && eval_condition(w, &Cx::of(g, o)));
             if a.tag != k::static_ || a.has(k::gate) || e.tag != k::continuous || e[k::affected].node().tag != k::self_ || !holds {
                 continue;
             }

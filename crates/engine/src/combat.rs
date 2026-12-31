@@ -280,9 +280,11 @@ fn other_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Option<S
         }
     }
     let combat = &chars(g, o).combat;
-    for p in combat.iter().filter_map(|r| r[k::cantAttackPlayer].word()) {
+    for (p, r) in combat.iter().filter_map(|r| Some((r[k::cantAttackPlayer].word()?, r))) {
         let there = match target {
             AttackTarget::Player { player } => player == p,
+            // (Fealty to the Realm: "can't attack you", and no more.)
+            AttackTarget::Planeswalker { .. } if r[k::cantAttackYou].is(k::player) => false,
             AttackTarget::Planeswalker { object } => g.get(object).is_some_and(|w| w.controller == p && has_type(g, w, k::Planeswalker)),
             AttackTarget::Battle { .. } => false,
         };

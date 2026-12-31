@@ -31,6 +31,7 @@ pub struct ManaMaker {
     pub types: Vec<Atom>,
     pub subtypes: OptVec<Atom>,
     pub snow: Flag,
+    pub basic: Flag,
 }
 
 // js: tag=kind
@@ -1633,6 +1634,8 @@ pub struct CostLki {
     pub returned: OptVec<LkiStats>,
     /// Jeweled Amulet: the types of mana spent on it (only for an ability that asks).
     pub mana_types: OptVec<Atom>,
+    /// "If mana from a Treasure was spent to activate this ability": what made it (only for an ability that asks).
+    pub mana_from: OptVec<ManaMaker>,
     /// What the creature returned for ninjutsu or sneak was attacking (CR 702.49c, 702.190b).
     pub attack_target: Option<AttackTarget>,
     /// Molten Hydra: "Remove all +1/+1 counters from this creature: … equal to the number of +1/+1 counters removed this way."
@@ -2070,6 +2073,8 @@ pub struct LastKnown {
     pub chosen: Option<Chosen>,
     pub cast: Option<CastInfo>,
     pub mutated: i32,
+    /// It had lost what is printed on it (Humility).
+    pub silenced: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2825,6 +2830,12 @@ pub struct EnteredAs {
 /// the life gained and lost, the damage dealt and the attacks made are asked of the turn's history instead: history.ts.)
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TurnLog {
+    /// Who was the monarch as this turn began.
+    pub monarch_then: Option<Pid>,
+    /// Sengir, the Dark Baron: each player's life total as this turn began (only in a game with a card that asks).
+    pub life_then: OptMap<Pid, i32>,
+    /// Power Surge: the untapped lands each player controlled as it began.
+    pub untapped_then: OptMap<Pid, i32>,
     /// Combat phases begun this turn (Genji Glove: "if it's the first combat phase of the turn").
     pub combat_phases: Option<i32>,
     /// Upkeep and end steps begun this turn ("if it's the first end step of the turn").

@@ -1239,6 +1239,9 @@ impl Sandbox {
                 out.notes.push("its text says where it is cast from, and that is not a hand".into());
             } else if straight.trim_end_matches('.').ends_with("can't be cast now") {
                 out.notes.push("no board meets its condition to be cast".into());
+            } else if front.index().all.iter().any(|a| a[k::effect].node().tag == k::spend_only) {
+                // Myr Superion: "Spend only mana produced by creatures to cast this spell."
+                out.notes.push("no board has the mana it has to be cast with".into());
             } else if why.starts_with("Choose ") {
                 out.notes.push(format!("no board has what it needs ({why})"));
             } else if straight.contains("isn't supported yet") {

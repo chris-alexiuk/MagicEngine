@@ -1470,7 +1470,9 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
     let trigger = lki.map(|l| TriggerInfo { lki_this_way: Some(l), ..d() });
     let mut queue: std::collections::VecDeque<Node> = made_of_it.unwrap_or_else(|| ability[k::effects].to_nodes()).into();
     let run = |g: &mut Game, e: &Node, key: Option<Atom>, ev: &mut Events| {
-        let mut fx = Doing { controller: player, source: Some(id), choice: step.choice.clone(), x, trigger: trigger.clone(), mana_ability_key: key, ..d() };
+        // (Yurlok of Scorch Thrash: "Each player adds {B}{R}{G}.")
+        let mut fx =
+            Doing { controller: e[k::asPlayer].word().unwrap_or(player), source: Some(id), choice: step.choice.clone(), x, trigger: trigger.clone(), mana_ability_key: key, ..d() };
         run_effect(g, e, &mut fx, ev)
     };
     while let Some(e) = queue.pop_front() {

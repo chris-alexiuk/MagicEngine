@@ -490,6 +490,10 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             let same = |a: &GameObject, b: &GameObject| {
                 if c[k::by].is(k::name) {
                     name_of(g, a) == name_of(g, b)
+                } else if c[k::by].is(k::card_types) {
+                    // Demonic Covenant: "that share all their card types".
+                    let (one, two) = (&chars(g, a).types, &chars(g, b).types);
+                    one.iter().all(|x| two.has(*x)) && two.iter().all(|x| one.has(*x))
                 } else if c[k::by].is(k::card_type) {
                     chars(g, a).types.iter().any(|x| chars(g, b).types.has(*x))
                 } else {
@@ -595,12 +599,12 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         k::made_aura => cx.source.is_some_and(|s| cx.g.effects.iter().any(|e| e.controller == cx.controller && made_aura(e, ObjectRef::new(s.id, s.zcc)))),
         k::monarch => {
             let who = g.monarch.flatten();
-            if c[k::none].t() {
-                who.is_none()
-            } else if c[k::opponent].t() {
-                who.is_some_and(|p| p != you)
-            } else {
-                who == Some(you)
+            match c[k::who].a() {
+                k::nobody => who.is_none(),
+                k::opponent => who.is_some_and(|p| p != you),
+                // Knights of the Black Rose: "if you were the monarch as the turn began".
+                k::you_as_turn_began => g.turn_log.monarch_then == Some(you),
+                _ => who == Some(you),
             }
         }
         // CR 102.3.

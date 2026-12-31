@@ -54,6 +54,14 @@ fn player_who_ok(a: &Aim, who: &Node, player: Pid) -> bool {
     if who[k::lostLife].t() && life_change(g, player, -1, false, &[]) <= 0 {
         return false;
     }
+    // The Beamtown Bullies: "target opponent whose turn it is".
+    if who[k::active].t() && g.active != player {
+        return false;
+    }
+    // Lucy MacLean: "target player other than its controller".
+    if who[k::except].opt().is_some_and(|r| ref_players(&a.cx(), r).contains(&player)) {
+        return false;
+    }
     // Crown of Doom: "target player other than this artifact's owner".
     if who[k::notOwner].t() && a.source.is_some_and(|s| s.owner == player) {
         return false;
@@ -174,8 +182,8 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
         let trigger_player = f[k::controlledBy].node().tag == k::trigger_player;
         let others = f[k::controlledBy].node().clone();
         f = f.without(&[k::controlledBy]);
-        // "Target permanent another player controls", said to the one whose permanent entered.
-        if matches!(others.tag, k::players | k::beside) {
+        // "Target permanent another player controls", said to the one whose permanent entered; whoever's turn it is.
+        if index.is_none() && !trigger_player {
             f = f.with(k::controllerPlayer, ref_players(&a.cx(), &others));
         }
         if if trigger_player { a.trigger.is_some() } else { index.is_some() && a.prior.is_some() } {

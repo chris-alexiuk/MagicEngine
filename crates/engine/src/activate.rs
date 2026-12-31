@@ -389,7 +389,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     let mut spent = None;
     if costed.pays_mana {
         match pay_mana(g, player, &costed.mana, c.x, Purpose::Ability(id, paying(ability))) {
-            Some((s, _)) => spent = Some(s),
+            Some(s) => spent = Some(s),
             None => bail!("Not enough mana to activate that."),
         }
     }
@@ -424,8 +424,10 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     }
     let from = Some(g.o(id).zone).filter(|z| *z != k::battlefield);
     let mut lki = cost_lki_of(g, player, g.o(id), cost, &costs);
-    if let Some(s) = spent.filter(|_| program.effects.iter().any(|e| e.tag == k::note_mana)) {
-        lki.get_or_insert_default().mana_types = MANA.into_iter().filter(|m| s[*m] > 0).collect();
+    if let Some((s, how)) = spent.filter(|_| program.effects.iter().any(|e| e.tag == k::note_mana) || mentions(&ability[k::effects], k::ability_mana)) {
+        let l = lki.get_or_insert_default();
+        l.mana_types = MANA.into_iter().filter(|m| s[*m] > 0).collect();
+        l.mana_from = how.into_iter().filter_map(|r| r.made).collect();
     }
     pay_other_costs(g, player, id, cost, ev, &costs)?;
     // CR 400.7j.

@@ -116,13 +116,18 @@ fn activates(g: &Game, player: Pid, o: &GameObject, ab: &Node) -> bool {
 fn times(mana: &[Atom], n: usize) -> Vec<Atom> {
     mana.repeat(n)
 }
+/// "Spend only mana produced by creatures to cast this spell."
+fn makes_as_asked(g: &Game, o: &GameObject, only: Option<&Node>) -> bool {
+    only.is_none() || made_as_asked(only, Some(&maker(g, o)))
+}
 fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: bool) -> Sources {
     let mut list = Vec::new();
     let mut left = false;
     // CR 106.12b.
     let (any, basic) = mana_multipliers(g, player);
     let extra = dear && adds_as_tapped(g, player);
-    for o in g.board().filter(|o| o.controller == player && !exclude.contains(&o.id)) {
+    let only = spend_only(g, purpose);
+    for o in g.board().filter(|o| o.controller == player && !exclude.contains(&o.id) && makes_as_asked(g, o, only)) {
         if activation_prohibited(g, player, o, k::mana) {
             continue;
         }
@@ -504,7 +509,7 @@ fn asking(g: &Game, player: Pid, exclude: Vec<Oid>, purpose: Purpose, what: What
         (limits, reveals)
     });
     let can = limits.iter().map(|(s, o)| can_spend(g, player, s.as_ref(), purpose, o.and_then(|id| g.get(id)))).collect();
-    let spell = if let Purpose::Spell(id, _) = purpose { reveals.then_some(id) } else { None };
+    let spell = if let Purpose::Spell(id, _) = purpose { (*reveals || spend_only(g, purpose).is_some()).then_some(id) } else { None };
     let own = match (purpose, &what) {
         (Purpose::Ability(id, _), What::Plan(_, _, false)) => g.get(id).filter(|o| o.zone == k::battlefield && !mana_abilities(g, o).is_empty()).map(|o| o.id),
         _ => None,
@@ -717,7 +722,8 @@ impl Try {
 }
 fn tries(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, done: &[(Oid, usize)], extra: bool) -> Vec<Try> {
     let mut out = Vec::new();
-    for o in g.board().filter(|o| o.controller == player && !exclude.contains(&o.id)) {
+    let only = spend_only(g, purpose);
+    for o in g.board().filter(|o| o.controller == player && !exclude.contains(&o.id) && makes_as_asked(g, o, only)) {
         if activation_prohibited(g, player, o, k::mana) {
             continue;
         }

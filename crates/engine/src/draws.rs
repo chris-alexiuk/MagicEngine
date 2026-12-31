@@ -30,7 +30,9 @@ fn insteads(g: &Game, player: Pid, first: bool, applied: &[Atom]) -> Vec<Instead
             _ => s.controller == player,
         };
         // Scion of Halaster: "the first time you would draw a card each turn".
-        let late = e[k::firstEachTurn].t() && g.turn_log.drawn.n(player) > 0;
+        // (Reed Richards: "except the first card you draw during each of your draw steps", which isn't it.)
+        let apart = (e[k::exceptFirst].t() && g.turn_log.draw_step_drew.contains(&player)) as i32;
+        let late = e[k::firstEachTurn].t() && g.turn_log.drawn.n(player) > apart;
         if !e.has(k::effects) || !theirs || late || (first && e[k::exceptFirst].t()) || applied.contains(&key) {
             continue;
         }

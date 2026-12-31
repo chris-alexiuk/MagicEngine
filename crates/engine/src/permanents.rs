@@ -546,6 +546,9 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
     if lot.n <= 0 {
         return Ok(vec![]);
     }
+    // Crafty Cutpurse: "each token that would be created under an opponent's control this turn is created under your control instead".
+    let taker = if g.player_effects.is_empty() { None } else { apnap(g).into_iter().find(|p| *p != player && player_rule(g, *p, k::takes_tokens) > 0) };
+    let player = taker.filter(|_| player_rule(g, player, k::takes_tokens) == 0).unwrap_or(player);
     let effects = token_effects(g, player);
     let asked = Tokens { player, lots: vec![lot], already: event.as_ref().map_or(vec![], |e| e.to_vec()), swapped: vec![] };
     let mut settled = asked;
@@ -573,6 +576,10 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
     let mut those = Vec::new();
     for added in [false, true] {
         for l in settled.lots.iter().filter(|l| l.added == added) {
+            // (A token would be exiled instead, and is nowhere then: CR 111.7.)
+            if l.copy.and_then(|c| Some(&g.card(c.card)?.faces[c.face as usize])).is_some_and(|f| exiled_if_free(f).is_some()) {
+                continue;
+            }
             // CR 303.4f, 303.4g: a token that's an Aura enters attached to what its controller chooses, and isn't created if there is nothing.
             let hosts = if opts.attach_to.is_none() || added { token_hosts(g, l, settled.player) } else { None };
             if hosts.as_ref().is_some_and(Hosts::none) {

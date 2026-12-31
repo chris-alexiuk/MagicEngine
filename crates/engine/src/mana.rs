@@ -273,10 +273,29 @@ pub fn can_spend(g: &Game, player: Pid, spend: Option<&Node>, purpose: Purpose, 
 fn made_by<'a>(g: &'a Game, r: &RestrictedMana) -> Option<&'a GameObject> {
     g.get(r.source?.id)
 }
+/// What made some mana, as it is now.
+pub fn maker(g: &Game, o: &GameObject) -> ManaMaker {
+    let c = chars(g, o);
+    ManaMaker { id: o.id, zcc: o.zcc, types: c.types.to_vec(), subtypes: c.subtypes.to_vec(), snow: c.supertypes.has(k::Snow), basic: c.supertypes.has(k::Basic) }
+}
+/// "Spend only mana produced by creatures to cast this spell." (Without `from`: "You can't spend mana to cast this spell.")
+pub fn spend_only(g: &Game, purpose: Purpose) -> Option<&Node> {
+    let Purpose::Spell(id, _) = purpose else { return None };
+    if !in_game(g, k::spend_only) {
+        return None;
+    }
+    let face = face_of(g, g.get(id)?);
+    face.index().all.iter().map(|a| a[k::effect].node()).find(|e| e.tag == k::spend_only)
+}
+/// Is this mana of the only kind that may be spent on it?
+pub fn made_as_asked(only: Option<&Node>, made: Option<&ManaMaker>) -> bool {
+    only.is_none_or(|e| e[k::from].opt().is_some_and(|f| made.is_some_and(|m| made_by_such(m, f, None))))
+}
 pub fn spendable_pool(g: &Game, player: Pid, purpose: Purpose) -> Pool {
     let ps = g.p(player);
-    let mut out = ps.pool;
-    for r in ps.restricted.iter().filter(|r| can_spend(g, player, r.spend.as_ref(), purpose, made_by(g, r))) {
+    let only = spend_only(g, purpose);
+    let mut out = if only.is_some() { Pool::default() } else { ps.pool };
+    for r in ps.restricted.iter().filter(|r| can_spend(g, player, r.spend.as_ref(), purpose, made_by(g, r)) && made_as_asked(only, r.made.as_ref())) {
         out[r.color] += r.amount;
     }
     out
@@ -398,10 +417,10 @@ pub fn pay_mana(g: &mut Game, player: Pid, cost: &ManaCost, x: i32, purpose: Pur
         return Some((spent, restricted));
     }
     let ps = g.p(player);
-    let usable: Vec<usize> = (0..ps.restricted.len())
-        .filter(|i| ps.restricted[*i].amount > 0 && can_spend(g, player, ps.restricted[*i].spend.as_ref(), purpose, made_by(g, &ps.restricted[*i])))
-        .collect();
-    let mut combined = ps.pool;
+    let only = spend_only(g, purpose);
+    let fits = |r: &RestrictedMana| r.amount > 0 && can_spend(g, player, r.spend.as_ref(), purpose, made_by(g, r)) && made_as_asked(only, r.made.as_ref());
+    let usable: Vec<usize> = (0..ps.restricted.len()).filter(|i| fits(&ps.restricted[*i])).collect();
+    let mut combined = if only.is_some() { Pool::default() } else { ps.pool };
     usable.iter().for_each(|i| combined[ps.restricted[*i].color] += ps.restricted[*i].amount);
     let left = pay_from_pool(&combined, cost, x)?;
     let mut spent = Pool::default();

@@ -734,7 +734,8 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
         match o.zone {
             k::battlefield => true,
             k::graveyard | k::hand | k::exile | k::library | k::command => for_cards,
-            k::stack => spell_color || chars(a.g, o).types.iter().any(|t| PERMANENT_TYPES.contains(t)),
+            // (Judith, Carnage Connoisseur: "That spell gains deathtouch and lifelink.")
+            k::stack => spell_color || listed_keywords || chars(a.g, o).types.iter().any(|t| PERMANENT_TYPES.contains(t)),
             _ => false,
         }
     });
@@ -1506,6 +1507,16 @@ pub fn put_lki_counters(a: &mut Act, e: &Node) -> R<Done> {
     let to = a.here(&e[k::to]).first().copied();
     put_counters(a, to.into_iter().collect())
 }
+/// Denry Klin: "put the same number of each kind of counter on that creature".
+pub fn put_same_counters(a: &mut Act, e: &Node) -> R<Done> {
+    let of = a.objects(&e[k::from]).first().and_then(|id| a.g.get(*id)).map(|o| o.counters.clone()).unwrap_or_default();
+    for id in a.here(&e[k::to]) {
+        for (counter, n) in of.iter().filter(|x| *x.1 > 0) {
+            a.add_counters(id, counter, *n);
+        }
+    }
+    Ok(Done::Yes)
+}
 fn take(a: &mut Act, id: Oid, counter: Atom, n: i32) {
     let c = &mut a.g.om(id).counters;
     if c.add(counter, -n) == 0 {
@@ -1635,6 +1646,16 @@ pub fn remove_counters(a: &mut Act, e: &Node) -> R<Done> {
     let from = if e[k::what][k::ref_].is(k::target) { a.players(&e[k::what]).first().copied() } else { None };
     if let Some(p) = from {
         let kinds = player_kinds(a.g, p);
+        // Mutated Cultist: "remove all counters from up to one target permanent or opponent".
+        if e[k::amount].is(k::all) {
+            for counter in kinds {
+                let ps = a.g.pm(p);
+                let n = if counter == k::poison { std::mem::take(&mut ps.poison) } else { ps.counters.remove(counter).unwrap_or(0) };
+                note_removed(a, n);
+                a.ev.push(EvPlayerCounters { player: p, counter, delta: -n, by: None });
+            }
+            return Ok(Done::Yes);
+        }
         let counter = match (&kinds[..], a.said()) {
             ([], _) => return Ok(Done::Yes),
             ([one], _) => *one,
@@ -2581,6 +2602,16 @@ fn take_spell(a: &mut Act, id: Oid, to: Pid) {
 }
 pub fn gain_control(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
+    // Garland, Royal Kidnapper: "for as long as they're the monarch".
+    let bound;
+    let e = match e[k::while_][k::monarch].opt() {
+        Some(who) => {
+            let who = a.players(&who.clone().v()).first().copied().unwrap_or(NOBODY);
+            bound = e.with(k::while_, e[k::while_].node().without(&[k::monarch]).with(k::whileMonarch, who));
+            &bound
+        }
+        None => e,
+    };
     if e.fields.iter().all(|(key, _)| matches!(*key, k::type_ | k::what | k::text)) {
         for id in a.objects(&e[k::what]) {
             if a.zone_of(id) == k::stack {

@@ -164,6 +164,7 @@ proliferate
 put_counters
 put_from_milled
 put_lki_counters
+put_same_counters
 radiation
 reanimate_attach
 reflexive

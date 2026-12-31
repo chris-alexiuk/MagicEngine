@@ -119,6 +119,10 @@ fn discard_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Ato
     // (Each card is a question of its own.)
     Replacement { may, ..Replacement::new(f!("{key}:{}", o.id), says(g, source, text), move |m: &Move| m.elsewhere(to, position, &also)) }
 }
+/// Its own rule that it's exiled instead of entering unless mana was spent to cast it.
+pub fn exiled_if_free(face: &FaceDef) -> Option<&Node> {
+    printed_statics(face, k::enter_exile_uncast).iter().find(|a| a[k::effect][k::filter][k::isSource].t())
+}
 pub const MADNESS: Atom = k::madness;
 fn exile(out: &mut Vec<Replacement<Move>>, key: Atom, label: &str) {
     out.push(Replacement::new(key, label, Move::exiled));
@@ -149,6 +153,12 @@ fn move_rules(g: &Game, h: &Move) -> Vec<Replacement<Move>> {
             if e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)).anywhere(), None)) {
                 exile(&mut out, key, &says(g, s, text));
             }
+        }
+    }
+    // Primeval Spawn: "If ~ would enter and it wasn't cast or no mana was spent to cast it, exile it instead."
+    if h.to == k::battlefield && h.from != k::battlefield && !(h.from == k::stack && o.cast.as_ref().is_some_and(|c| c.mana_spent.or0() > 0)) {
+        if let Some(a) = exiled_if_free(face_of(g, o)) {
+            exile(&mut out, me("not_paid_for"), a[k::text].a().s());
         }
     }
     // CR 702.34a.
@@ -306,6 +316,8 @@ struct SettledMove {
     mv: Move,
     hosts: Option<Hosts>,
     meld: Option<Melded>,
+    /// CR 603.10a: it had lost its abilities before any of them left.
+    silenced: bool,
 }
 #[derive(Clone, Default)]
 pub struct Hosts {
@@ -425,7 +437,8 @@ fn settle_move(g: &Game, id: Oid, to: Atom, mut opts: MoveOptions) -> R<Option<S
     let about = || move_question(g, &asked);
     let mv = replaced(g, asked.clone(), &|h| move_rules(g, h), Choice::By { player: chooser, about: &about, no_worse: None }, &mut vec![])?;
     opts.position = mv.position;
-    Ok(Some(SettledMove { from, opts, mv, hosts, meld }))
+    let silenced = from == k::battlefield && lost_abilities(g).contains(&id);
+    Ok(Some(SettledMove { from, opts, mv, hosts, meld, silenced }))
 }
 pub fn remove_from_current_zone(g: &mut Game, id: Oid) {
     let o = g.o(id);
@@ -501,6 +514,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
         chosen: o.chosen.clone(),
         cast: o.cast.clone(),
         mutated: o.mutated,
+        silenced: None,
     }
 }
 /// `Number(printed)` if it is a whole number.
@@ -508,7 +522,7 @@ pub fn whole(t: Option<Atom>) -> Option<i32> {
     t.filter(|t| !t.s().is_empty() && t.s().bytes().all(|b| b.is_ascii_digit())).map(|t| js_number(t.s()))
 }
 fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<Move> {
-    let SettledMove { from, opts, mv, hosts, meld } = settled;
+    let SettledMove { from, opts, mv, hosts, meld, silenced } = settled;
     let to = mv.to;
     let arrives = to == k::battlefield;
     let resolved = from == k::stack && arrives;
@@ -521,7 +535,7 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     let controller_before = g.o(id).controller;
     let counters_before = if from == k::battlefield { g.o(id).counters.clone() } else { d() };
     if from == k::battlefield {
-        let last = as_it_leaves(g, g.o(id));
+        let last = LastKnown { silenced: silenced.then_some(true), ..as_it_leaves(g, g.o(id)) };
         g.last_known.set(id, Arc::new(last));
     }
     if g.resolving.is_some() {

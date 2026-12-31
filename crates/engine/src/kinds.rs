@@ -76,7 +76,12 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
             Val::List(l) => l.iter().any(asks_what_made_it),
             // {S}: only snow mana pays that.
             Val::Str(s) => s.s().contains("{S}"),
-            Val::Node(n) => n[k::kind].is(k::mana_from) || n.fields.iter().any(|(key, v)| *key == k::manaFrom || asks_what_made_it(v)),
+            Val::Node(n) => {
+                n[k::kind].is(k::mana_from)
+                    || (n[k::kind].is(k::ability_mana) && n.has(k::filter))
+                    || (n.tag == k::spend_only && n.has(k::from))
+                    || n.fields.iter().any(|(key, v)| *key == k::manaFrom || asks_what_made_it(v))
+            }
             _ => false,
         }
     }
@@ -117,6 +122,7 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     if asks_excess(&def.raw[k::faces]) {
         out.push(a!("when:excess"));
     }
+    out.extend([k::life_as_turn_began, k::untapped_lands_as_turn_began].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
     if asks_what_made_it(&def.raw[k::faces]) {
         out.push(k::mana_from);
     }

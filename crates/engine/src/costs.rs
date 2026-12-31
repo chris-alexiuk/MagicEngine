@@ -208,6 +208,11 @@ pub fn help_with(g: &Game, player: Pid, spell: &GameObject, keywords: &[Atom], c
                     cost.specific[*c] -= 1;
                     continue;
                 }
+                // CR 702.51a, 107.4e: one mana of its color pays for a hybrid symbol too.
+                if let Some(i) = cost.hybrid.iter().position(|h| chars(g, o).colors.iter().any(|c| h.contains(c))) {
+                    cost.hybrid.remove(i);
+                    continue;
+                }
             }
             if cost.generic <= 0 {
                 match w {
@@ -262,10 +267,13 @@ fn helpers_but(g: &Game, player: Pid, spell: &GameObject, keywords: &[Atom], cos
     let untapped = || g.board().filter(|o| o.controller == player && !o.tapped && !spared.contains(&o.id));
     let mut generic = cost.generic;
     let mut specific = cost.specific;
+    let mut hybrid = cost.hybrid.clone();
     if keywords.contains(&k::convoke) {
         for o in untapped().filter(|o| is_creature(g, o)) {
             if let Some(c) = chars(g, o).colors.iter().find(|c| specific[**c] > 0) {
                 specific[*c] -= 1;
+            } else if let Some(i) = hybrid.iter().position(|h| chars(g, o).colors.iter().any(|c| h.contains(c))) {
+                hybrid.remove(i);
             } else if generic > 0 {
                 generic -= 1;
             } else {

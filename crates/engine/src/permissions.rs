@@ -52,7 +52,12 @@ fn passes<'a>(g: &'a Game, player: Pid, o: &'a GameObject, land: bool) -> impl I
     l.into_iter().filter_map(move |(nth, src, a)| {
         let e = a[k::effect].node();
         let what = &e[if land { k::lands } else { k::spells }];
-        let whose = if e[k::who].is(k::active) { g.active == player } else { src.controller == player };
+        let whose = match e[k::who].a() {
+            k::active => g.active == player,
+            // Uba Mask: "Each player may play lands and cast spells from among cards they exiled with ~ this turn."
+            k::each => true,
+            _ => src.controller == player,
+        };
         if !whose || !what.t() || (e.has(k::zones) && !e[k::zones].atoms().any(|z| z == o.zone)) || !static_condition_holds(g, e, src) {
             return None;
         }

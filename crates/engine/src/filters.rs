@@ -768,6 +768,10 @@ impl Ask<'_> {
                     })
             }
             k::notChosenType => !v.t() || !chosen_for(g, src).and_then(|x| x.creature_type).is_some_and(|t| c.subtypes.has(t)),
+            // Tablet of the Guilds: "choose two colors", kept as the word "white and blue"; the first or the second of them.
+            k::chosenColorAt => {
+                chosen_for(g, src).and_then(|x| x.word).and_then(|w| crate::qualities::color_word(w.s().split(" and ").nth(v.n() as usize)?)).is_some_and(|x| c.colors.has(x))
+            }
             k::chosenColor => !v.t() || chosen_for(g, src).and_then(|x| x.color).is_some_and(|x| c.colors.has(x)),
             // CR 707.2: a copy has the name of what it copies.
             k::chosenName => !v.t() || chosen_for(g, src).and_then(|x| x.card_name).is_some_and(|n| has_name(g, o, n)),
@@ -832,6 +836,13 @@ impl Ask<'_> {
                     }
                 }
             }
+            k::allOf => v.nodes().all(|f| matches_filter(g, o, f, &Fx::new(cx.controller, src).anywhere(), Some(c))),
+            // Ward of Bones: "Each opponent who controls more creatures than you can't cast creature spells."
+            k::whoseHasMore => source(&|s| {
+                let many = |p: Pid| g.board().filter(|x| x.controller == p && matches_filter(g, x, v.node(), &Fx::new(p, None), None)).count();
+                many(o.controller) > many(s.controller)
+            }),
+            k::whileMonarch => g.monarch.flatten().is_some_and(|p| v.is(p)),
             k::notObject => match v {
                 Val::Str(id) => Oid::from(*id) != o.id,
                 v => !v.atoms().any(|id| Oid::from(id) == o.id),
@@ -992,13 +1003,15 @@ impl Ask<'_> {
 
 /// How much of the mana spent on a spell was made by such a thing: of these types, or by the source itself.
 pub fn mana_spent_from(cast: &CastInfo, f: &Node, src: Option<&GameObject>) -> i32 {
-    let fits = |m: &&ManaMaker| {
-        (f[k::types].none() || f[k::types].atoms().any(|t| m.types.contains(&t)))
-            && (f[k::subtypes].none() || f[k::subtypes].atoms().any(|t| m.subtypes.contains(&t)))
-            && (!f[k::snow].t() || m.snow)
-            && (!f[k::isSource].t() || src.is_some_and(|s| s.id == m.id))
-    };
-    cast.mana_from.iter().filter(fits).count() as i32
+    cast.mana_from.iter().filter(|m| made_by_such(m, f, src)).count() as i32
+}
+/// Is that what made this mana?
+pub fn made_by_such(m: &ManaMaker, f: &Node, src: Option<&GameObject>) -> bool {
+    (f[k::types].none() || f[k::types].atoms().any(|t| m.types.contains(&t)))
+        && (f[k::subtypes].none() || f[k::subtypes].atoms().any(|t| m.subtypes.contains(&t)))
+        && (!f[k::snow].t() || m.snow)
+        && (!f[k::basic].t() || m.basic)
+        && (!f[k::isSource].t() || src.is_some_and(|s| s.id == m.id))
 }
 
 // --- "targets …" and "damage …" -----------------------------------------------------------------------------------
@@ -1039,6 +1052,10 @@ pub fn fits_targets(g: &Game, spec: &Node, targets: &[Vec<TargetRef>], controlle
     if spec[k::only].t() {
         let Some(first) = all.next() else { return false };
         return all.all(|t| t == first) && fits_target(g, spec, first, controller, holder);
+    }
+    // Wayta: "if it targets two creatures you control": each of them, and there are two.
+    if spec[k::each].t() {
+        return targets.iter().flatten().count() > 1 && all.all(|t| fits_target(g, spec, t, controller, holder));
     }
     all.any(|t| fits_target(g, spec, t, controller, holder))
 }
