@@ -635,7 +635,9 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             if matches!(zone, k::stack | k::battlefield) {
                 continue;
             }
-            let controller = if e[k::under].is(k::you) { you } else { o.owner };
+            // Sol'Kanar the Tainted: "under an opponent's control".
+            let another = if e[k::under].opt().is_some() { a.players(&e[k::under]).first().copied() } else { None };
+            let controller = if e[k::under].is(k::you) { you } else { another.unwrap_or(o.owner) };
             // CR 708.2, 708.3.
             let down = e[k::faceDown].t().then(|| how_face_down(&e[k::faceDown]));
             // CR 712.14a.
@@ -655,9 +657,14 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             }
             let opts = MoveOptions {
                 controller: Some(controller),
-                counters: if e[k::countersIfCreature].t() && !face.types.has(k::Creature) { vec![] } else { counters.clone() },
+                counters: {
+                    // Semester's End: "… if it's a creature and an additional loyalty counter on it if it's a planeswalker."
+                    let takes = |c: Atom| !e[k::countersIfCreature].t() || face.types.has(if c == k::loyalty { k::Planeswalker } else { k::Creature });
+                    counters.iter().filter(|c| takes(c.0)).cloned().collect()
+                },
                 face: e[k::transformed].t().then_some(1),
-                tapped: e[k::tapped].t(),
+                // Silver Surfer: "if a land enters this way, it enters tapped".
+                tapped: e[k::tapped].opt().map_or(e[k::tapped].t(), |f| a.fits(id, &f.with(k::zone, a.zone_of(id)))),
                 attached: attach_to.is_some() || attach_to_player.is_some(),
                 face_down: down,
                 ..d()
@@ -1919,7 +1926,7 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
         let mut list = std::mem::take(zone_list_mut(a.g, k::library, owner));
         shuffle(a.g, &mut list);
         *zone_list_mut(a.g, k::library, owner) = list;
-        a.ev.push(EvShuffled { player });
+        a.ev.push(EvShuffled { player, by: made_by(a.g, player) });
     };
     // CR 101.2.
     if player_rule(a.g, player, k::cant_search) > 0 && zones.iter().all(|z| *z == k::library) {
@@ -2504,7 +2511,7 @@ pub fn wheel(a: &mut Act, e: &Node) -> R<Done> {
         let all = mode == k::all;
         let ordering = all && e[k::ordered].t() && hand.len() > 1;
         let size = hand.len() as i32;
-        let max = if mode == k::up_to { e[k::upTo].n().min(size) } else { size };
+        let max = if mode == k::up_to { a.amount(&e[k::upTo]).clamp(0, size) } else { size };
         let chosen = if all && !ordering {
             hand
         } else if let Some(l) = answer.take() {
@@ -2672,6 +2679,13 @@ pub fn reveal_until(a: &mut Act, e: &Node) -> R<Done> {
             a.onto_board(id, MoveOptions { controller: Some(you), tapped: e[k::tapped].t(), ..d() })?;
         } else if to != k::cast && put {
             a.move_to(id, if to == k::graveyard { k::graveyard } else { k::hand })?;
+        }
+        // Aspiring Champion: "if that creature is a Demon".
+        if put && a.zone_of(id) == to {
+            let created = a.refs(&[id]);
+            if let Some(r) = a.res() {
+                r.created = created;
+            }
         }
         a.memo.set(k::placed, true.into());
     }

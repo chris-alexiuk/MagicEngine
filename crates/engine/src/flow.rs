@@ -304,6 +304,9 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             }
             _ => {
                 r.index += 1;
+                if !r.moves.is_empty() {
+                    r.earlier = Some(r.moves.len() as i32);
+                }
                 if g.over {
                     break;
                 }
@@ -1027,6 +1030,7 @@ pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid
         }
         allowed = Some(open);
     }
+    let first = ev.len();
     for id in g.zones.battlefield.clone() {
         let o = g.o(id);
         if o.controller != active {
@@ -1052,6 +1056,11 @@ pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid
         }
         if allowed.as_ref().is_none_or(|a| !g.o(id).tapped || a.contains(&id)) {
             set_tapped(g, id, false, ev);
+        }
+    }
+    for e in &mut ev.list[first..] {
+        if let GameEvent::Tapped(x) = &**e {
+            *e = Arc::new(EvTapped { untap_step: true, ..x.clone() }.into());
         }
     }
     // Undiscovered Paradise: "During your next untap step, as you untap your permanents, return this land to its owner's hand."
@@ -1149,10 +1158,21 @@ fn end_standing(g: &mut Game, over: impl Fn(&Stands) -> bool) {
 
 /// CR 611.2b: effects that last as long as something is so.
 pub fn prune_durations(g: &mut Game, ev: &mut Events) -> R<bool> {
-    if !g.effects.iter().any(|e| e.while_tapped.is_some() || e.while_present.is_some() || e.while_exiled.is_some() || e.while_attached.is_some() || e.while_counter.is_some()) {
+    if !g.effects.iter().any(|e| {
+        e.while_tapped.is_some() || e.while_present.is_some() || e.while_exiled.is_some() || e.while_attached.is_some() || e.while_counter.is_some() || e.while_like.is_some()
+    }) {
         return Ok(false);
     }
     let there = |g: &Game, r: ObjectRef| g.at(r).filter(|o| o.zone == k::battlefield).map(|o| o.id);
+    for i in 0..g.effects.len() {
+        let Some(f) = g.effects[i].while_like.clone() else { continue };
+        let e = &g.effects[i];
+        let fx = Fx::new(e.controller, g.get(e.source.id));
+        let still: Vec<ObjectRef> = e.objects.iter().copied().filter(|r| there(g, *r).is_some_and(|id| matches_filter(g, g.o(id), &f, &fx, None))).collect();
+        if still.len() != e.objects.len() {
+            Arc::make_mut(&mut g.effects[i]).objects = still;
+        }
+    }
     // CR 514.3a.
     for i in 0..g.effects.len() {
         let Some(c) = g.effects[i].while_counter else { continue };
@@ -1167,7 +1187,7 @@ pub fn prune_durations(g: &mut Game, ev: &mut Events) -> R<bool> {
             && e.while_present.as_ref().is_none_or(|r| there(g, ObjectRef::new(r.id, r.zcc)).is_some_and(|id| r.player.is_none_or(|p| g.o(id).controller == p)))
             && e.while_attached.is_none_or(|r| there(g, r).is_some_and(|id| g.o(id).attached_to.is_some_and(|to| e.objects.contains(&to) && there(g, to).is_some())))
             && e.while_exiled.is_none_or(|r| g.at(r).is_some_and(|o| o.zone == k::exile))
-            && (e.while_counter.is_none() || !e.objects.is_empty())
+            && ((e.while_counter.is_none() && e.while_like.is_none()) || !e.objects.is_empty())
     };
     let keep: Vec<bool> = g.effects.iter().map(|e| lasts(e)).collect();
     if keep.iter().all(|x| *x) {
@@ -1926,6 +1946,7 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
         // CR 514.2.
         through_turn: matches!(until, k::end_of_your_next_turn | k::end_of_their_next_turn).then(|| next_turn_of(g, controller)),
         while_counter: e[k::whileCounter].word(),
+        while_like: e[k::while_].opt().cloned().filter(|_| e.tag == k::gain_control),
         ..d()
     }
 }

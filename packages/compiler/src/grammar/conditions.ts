@@ -95,6 +95,9 @@ export function parseCondition(text: string, b: Binder): ConditionNode | null {
     const two = one ? parseCondition(`you control a ${kind} named ${namedPair[3]}`, b) : null;
     if (one && two) return { type: 'and', all: [one, two] };
   }
+  // Case of the Burning Masks; Inferno Trap.
+  const sources = /^(\w+) or more sources you controlled dealt damage this turn$/i.exec(t);
+  if (sources && typeof parseAmount(sources[1]!.toLowerCase()) === 'number') return { type: 'amount', amount: { kind: 'damage_sources', filter: { controller: 'you' } }, op: 'ge', n: parseAmount(sources[1]!.toLowerCase())! } as ConditionNode;
   const single = parseOne(t, b);
   if (single) return single;
   // "you have 30 or more life and an opponent has 10 or less life"

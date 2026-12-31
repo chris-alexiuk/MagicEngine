@@ -450,6 +450,9 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
                 let n = open.len() as i32;
                 let options = open.iter().map(|i| Pick::Word(m.options[*i as usize].text)).collect();
                 let max = if m.repeat { m.max } else { m.max.min(n) };
+                if m.none && !by.yes(kind, format!("{text} Choose {} of its modes?", m.min), YES, NO)? {
+                    return Ok(AnsTriggerTargets::default().into());
+                }
                 let picks = by.ask(Question { kind: k::modes, text: format!("{text} Choose modes."), options, min: m.min.min(n), max, repeat: m.repeat, ..d() })?;
                 modes = picks.into_iter().map(|i| open[i as usize]).collect();
                 modes.sort();
@@ -508,7 +511,7 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
             let ans = match p.choice {
                 k::pay_life => AnsAsEnters { pay: Some(by.yes(kind, format!("{text} Pay {} life?", p.amount.or0()), a!("Pay"), a!("Don't pay"))?), ..d() },
                 k::counter => AnsAsEnters { pay: Some(by.yes(kind, text, YES, NO)?), ..d() },
-                k::discard_or_leave | k::reveal => AnsAsEnters { reveal: Some(by.some(kind, none("decline"), ids, 0, 1, false)?.first().copied()), ..d() },
+                k::discard_or_leave | k::reveal | k::behold => AnsAsEnters { reveal: Some(by.some(kind, none("decline"), ids, 0, 1, false)?.first().copied()), ..d() },
                 k::sacrifice_or_leave => AnsAsEnters { sacrifice: by.some(kind, none("decline"), ids, 0, p.amount.unwrap_or(1), false)?, ..d() },
                 k::devour => AnsAsEnters { sacrifice: by.some(kind, text, ids, 0, n, false)?, ..d() },
                 k::amplify => AnsAsEnters { cards: by.some(kind, text, ids, 0, n, false)?, ..d() },
@@ -706,7 +709,7 @@ pub fn plain_answers(g: &Game, p: &PendingChoice) -> Vec<ChoiceAnswer> {
                 k::copy | k::exchange_text => with(AnsAsEnters { copy: Some(None), ..d() }),
                 k::size => with(AnsAsEnters { size: Some(AnsAsEntersSize { power: 1, toughness: 1, counters: None }), ..d() }),
                 k::loyalty => with(AnsAsEnters { loyalty: Some(1), ..d() }),
-                k::reveal | k::discard_or_leave => with(AnsAsEnters { reveal: Some(None), ..d() }),
+                k::reveal | k::behold | k::discard_or_leave => with(AnsAsEnters { reveal: Some(None), ..d() }),
                 k::devour => with(AnsAsEnters::default()),
                 k::amplify => with(AnsAsEnters { cards: p.candidates.clone(), ..d() }),
                 k::sacrifice_or_leave => with(AnsAsEnters { sacrifice: take(&p.candidates, p.amount.unwrap_or(1)), ..d() }),

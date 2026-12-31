@@ -97,6 +97,11 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
         let n = node[k::amount].n_or(1);
         let ask = match choice {
             k::pay_life => AskAsEnters { text: f!("Pay {} life, or {name} enters tapped.", node[k::amount].n()), amount: Some(node[k::amount].n()), ..ask },
+            // Theorist's Sanctum: "you may behold a Jace" (CR 701.4a) — one you control does as well.
+            k::behold => {
+                let candidates = in_hand().into_iter().chain(others(&node[k::filter].node().without(&[k::zone, k::owner]).v(), true)).collect();
+                AskAsEnters { text: f!("Behold one, or {name} enters tapped."), candidates, ..ask }
+            }
             k::reveal => {
                 if node[k::unlessControl].opt().is_some() && !others(&node[k::unlessControl], true).is_empty() {
                     g.as_enters.remove(0);
@@ -157,8 +162,17 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 let options = live_players(g).into_iter().filter(|p| *p != you).collect();
                 AskAsEnters { text: f!("Choose the opponent {} enters under the control of.", ask.source_name), options, ..ask }
             }
+            // Haktos the Unscarred: "choose 2, 3, or 4 at random".
+            k::number if node[k::random].t() && !given.is_empty() => {
+                g.as_enters.remove(0);
+                let choice = given[g.random_below(given.len())];
+                g.om(id).chosen.get_or_insert_default().number = choice.s().parse().ok();
+                ev.push(EvChosen { object: id, choice });
+                continue;
+            }
             k::number => AskAsEnters { text: a!("Choose a number."), options: given, ..ask },
-            // CR 205.3i.
+            // CR 205.3i: Shimmer names any of them.
+            k::land_type if !given.is_empty() => AskAsEnters { text: a!("Choose a land type."), options: given, ..ask },
             k::land_type => AskAsEnters { text: a!("Choose a basic land type."), options: BASIC_TYPES.to_vec(), ..ask },
             // CR 614.1c.
             k::counter_kind => AskAsEnters { text: f!("Choose the counter {name} enters with: {}.", words(&given, " or ")), options: given, ..ask },
@@ -361,10 +375,12 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             if !all_of(&a.sacrifice, &p.candidates) {
                 bail!("Choose permanents you control to sacrifice.");
             }
+            let kinds: Vec<Atom> = a.sacrifice.iter().flat_map(|id| chars(g, g.o(*id)).subtypes.to_vec()).collect();
             sacrifice_all(g, &a.sacrifice, player, ev)?;
             let count = a.sacrifice.len() as i32;
             let n = if node[k::amount].is_num() { node[k::amount].n() } else { count } * count;
             g.om(id).devoured = Some(count);
+            g.om(id).devoured_kinds = kinds;
             enter_counters(g, id, you, a!("+1/+1"), n, ev);
         }
         k::amplify => {
@@ -396,7 +412,7 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             Some(_) => bail!("Discard one of the cards that qualify."),
             None => never_entered(g, id, ev)?,
         },
-        k::reveal => match a.reveal.flatten() {
+        k::behold | k::reveal => match a.reveal.flatten() {
             Some(x) if p.candidates.contains(&x) => ev.push(EvRevealed { player, objects: vec![x], ..d() }),
             Some(_) => bail!("Reveal one of the cards that qualify."),
             None => g.om(id).tapped = true,

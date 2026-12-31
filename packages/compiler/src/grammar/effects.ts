@@ -1308,7 +1308,9 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         // (Venom: "the exiled card's toughness", of the card this exiled.)
         const said = first.some((x) => x.type === 'move' && x.to === 'exile') ? xOf?.[2]!.replace(/^the exiled card's (power|toughness|mana value)$/, 'the $1 of the card exiled this way') : xOf?.[2];
         const known = said ? parseCount(said, b.clone()) : null;
-        const counted = known && didThat(known, first) ? known : null;
+        // Slight Malfunction: "Roll a six-sided die. When you do, … up to X target creatures, where X is the result."
+        const rolled = said === 'the result' && first.length === 1 && first[0]!.type === 'roll_die' ? ({ kind: 'die_result' } as AmountExpr) : null;
+        const counted = rolled ?? (known && didThat(known, first) ? known : null);
         if (counted) rb.xAllowed = true;
         const inner = parseAsWritten(capitalise(counted ? restText.replace(xOf![1]!, '') : restText), rb);
         if (counted) rb.xAllowed = b.xAllowed;

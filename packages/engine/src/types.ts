@@ -304,7 +304,7 @@ export interface GameObject {
    */
   /** `giftTo`: the opponent promised the gift (CR 702.174a). */
   /** hasteUntil: the permanent it becomes has haste through this turn (Arena of Glory's mana; MAX for good). */
-  cast?: { by: PlayerId; from: ZoneName; kicked?: true; kicks?: number; /** "Kicker A and/or B": the kicker costs paid. */ kickedWith?: string[]; colors?: number; copy?: true; paid?: string[]; suspended?: true; giftTo?: PlayerId; uncounterable?: true; mainPhase?: true; manaSpent?: number; hasteUntil?: number; enterCounters?: Record<string, number>; phyrexianLife?: number; offSorceryTiming?: true; convoked?: ObjectRef[]; sacrificed?: number; /** Subtypes among permanents its caster controlled as it was cast (only for cards that ask). */ controlledAtCast?: string[]; spent?: Partial<Record<'W' | 'U' | 'B' | 'R' | 'G' | 'C', number>>; /** CR 608.2h: what its costs took away, for the permanent it becomes. */ costLKI?: CostLKI };
+  cast?: { by: PlayerId; from: ZoneName; kicked?: true; kicks?: number; /** "Kicker A and/or B": the kicker costs paid. */ kickedWith?: string[]; colors?: number; copy?: true; paid?: string[]; suspended?: true; giftTo?: PlayerId; uncounterable?: true; mainPhase?: true; manaSpent?: number; hasteUntil?: number; enterCounters?: Record<string, number>; phyrexianLife?: number; offSorceryTiming?: true; convoked?: ObjectRef[]; sacrificed?: number; /** Subtypes among permanents its caster controlled as it was cast (only for cards that ask). */ controlledAtCast?: string[]; /** How many permanents like that (a filter, as JSON). */ countedAtCast?: Record<string, number>; spent?: Partial<Record<'W' | 'U' | 'B' | 'R' | 'G' | 'C', number>>; /** CR 608.2h: what its costs took away, for the permanent it becomes. */ costLKI?: CostLKI };
   /** CR 707.10: a copy of a spell (it ceases to exist off the stack, CR 704.5e). */
   spellCopy?: true;
   /** CR 722.3a: a permanent with a prepare spell that is prepared. */
@@ -356,9 +356,11 @@ export interface GameObject {
   /** CR 702.55b: the creature this card, in exile, haunts. */
   haunts?: ObjectRef;
   /** CR 614.12: what was chosen as it entered ("As ~ enters, choose a color"). */
-  chosen?: { color?: Color; creatureType?: string; cardName?: string; cardType?: string; player?: PlayerId; word?: string; landType?: string; number?: number; /** Jeweled Amulet: the type of mana it noted last. */ noted?: ManaColor };
+  chosen?: { color?: Color; creatureType?: string; cardName?: string; cardType?: string; player?: PlayerId; word?: string; landType?: string; number?: number; /** Jeweled Amulet: the type of mana it noted last. */ noted?: ManaColor; /** Dauntless Bodyguard: the permanent chosen as it entered. */ object?: ObjectRef };
   /** CR 702.82b: how many creatures it devoured as it entered ("for each creature it devoured"). */
   devoured?: number;
+  /** … and their subtypes, one after the other (Voracious Dragon: "the number of Goblins it devoured"). */
+  devouredKinds?: string[];
   /**
    * CR 712.4a: a melded permanent — one object represented by two cards. It has its combined back face (`card` is that
    * face's key while it's melded); `own` is this object's own card and `partner` the other card's object, which is kept
@@ -511,6 +513,8 @@ export type StackEntry =
       source: ObjectRef;
       sourceName: string;
       text: string;
+      /** A loyalty ability (CR 606.1). */
+      loyalty?: true;
       /** True for abilities the engine can't run. */
       manual?: true;
       trigger?: TriggerInfo;
@@ -766,6 +770,8 @@ export interface Resolution {
   /** What this resolution moved, by the effect that moved it ("for each creature destroyed this way"). */
   /** `controller`: who controlled it as it moved ("its controller creates a 2/2 green Boar creature token"). */
   /** `mv`: a spell's mana value as it left the stack, with its X (CR 202.3e) — what "that spell's mana value" is afterwards. */
+  /** `earlier`: how many of these were made by earlier effects than the one under way (Estrid: "then do the same for Aura cards"). */
+  earlier?: number;
   moves?: { id: ObjectId; effect: string; from: ZoneName; to: ZoneName; types: string[]; subtypes?: string[]; controller: PlayerId; token?: true; mv?: number }[];
   /** Fangs of Kalonia, Spectacular Showdown: the permanents this resolution put counters on ("each creature that had a +1/+1
    * counter put on it this way"). */
@@ -818,6 +824,8 @@ export interface TargetPrompt {
   goesWith?: { target: number; allowed: Record<ObjectId, ObjectId[]> };
   /** CR 601.2d: this much damage, or so many counters, is divided among those chosen (`divide` says how; evenly if it isn't said). */
   divide?: number;
+  /** … or less of it ("distribute up to that many"). */
+  divideLess?: true;
   candidates: Target[];
 }
 
@@ -853,7 +861,7 @@ export type PendingChoice =
       text: string;
       prompts: TargetPrompt[];
       /** used: modes that can't be chosen again ("choose one that hasn't been chosen this turn"). */
-      modes?: { min: number; max: number; repeat?: true; used?: number[]; options: { text: string; prompts: TargetPrompt[] }[] };
+      modes?: { min: number; max: number; repeat?: true; /** Or none at all (Shadrix Silverquill: "you may choose two"). */ none?: true; used?: number[]; options: { text: string; prompts: TargetPrompt[] }[] };
     }
   /** reorder: "put them back in any order" — nothing goes to the bottom. */
   | { kind: 'scry'; player: PlayerId; objects: ObjectId[]; reorder?: true }
@@ -903,6 +911,8 @@ export type PendingChoice =
       totalMV?: { max: number; of: Record<ObjectId, number> };
       /** Winter, Cynical Opportunist: "… with four or more card types among them" (or none at all). */
       typesAmong?: { min: number; of: Record<ObjectId, string[]> };
+      /** Phyrexian Dreadnought: "… with total power 12 or greater" (or none at all): `max` is the least they must have. */
+      powerAtLeast?: { max: number; of: Record<ObjectId, number> };
       /** Eerie Ultimatum: "… with different names". */
       distinctNames?: true;
     }
@@ -1180,7 +1190,7 @@ export type GameEvent =
   | { type: 'explored'; object: ObjectId; land: boolean }
   /** `by`: whose spell or ability did it, if one did. */
   /** `attacking`: as it was declared as an attacker (CR 508.1f). */
-  | { type: 'tapped'; object: ObjectId; tapped: boolean; by?: PlayerId; attacking?: true }
+  | { type: 'tapped'; object: ObjectId; tapped: boolean; by?: PlayerId; attacking?: true; /** CR 502.3: as its controller untapped their permanents. */ untapStep?: true }
   /**
    * `source`: the object whose ability or effect added it (a permanent tapped for mana; Kinnan, for the mana it adds on
    * top). `spend`: what it can be spent on, when that's restricted (CR 106.6). `triggered`: added by a "whenever …
@@ -1319,7 +1329,7 @@ export interface GameState {
   /** Animate Dead: the creature an Aura put onto the battlefield — the only thing it can enchant now, and what it sacrifices (CR 607.2). */
   reanimated?: { aura: ObjectRef; creature: ObjectRef }[];
   /** CR 608.2h: power and toughness of permanents as they last existed on the battlefield, by object. */
-  lastKnown?: Record<ObjectId, { zcc: number; controller?: PlayerId; /** Where that isn't its controller. */ owner?: PlayerId; power: number; toughness: number; mv: number; /** Unless it's its card's. */ name?: string; tapped?: true; counters?: Record<string, number>; modified?: boolean; /** Koll, the Forgemaster: "if it was enchanted or equipped". */ enchanted?: true; equipped?: true; types?: string[]; subtypes?: string[]; supertypes?: string[]; colors?: string[]; keywords?: string[]; enchantedPlayer?: PlayerId; attachedTo?: ObjectRef; copyOf?: { card: string; face: number }; /** CR 707.2: its copiable values. */ copy: { card: string; face: number }; textBox?: GameObject['textBox']; granted?: AbilityNode[]; faceDown?: GameObject['faceDown']; chosen?: GameObject['chosen']; cast?: GameObject['cast'] }>;
+  lastKnown?: Record<ObjectId, { zcc: number; /** What created it, of a token. */ madeBy?: ObjectRef; controller?: PlayerId; /** Where that isn't its controller. */ owner?: PlayerId; power: number; toughness: number; mv: number; /** Unless it's its card's. */ name?: string; tapped?: true; counters?: Record<string, number>; modified?: boolean; /** Koll, the Forgemaster: "if it was enchanted or equipped". */ enchanted?: true; equipped?: true; types?: string[]; subtypes?: string[]; supertypes?: string[]; colors?: string[]; keywords?: string[]; enchantedPlayer?: PlayerId; attachedTo?: ObjectRef; copyOf?: { card: string; face: number }; /** CR 707.2: its copiable values. */ copy: { card: string; face: number }; textBox?: GameObject['textBox']; granted?: AbilityNode[]; faceDown?: GameObject['faceDown']; chosen?: GameObject['chosen']; cast?: GameObject['cast'] }>;
   /** CR 704.5e: copies of spells that have ceased to exist, where something they set up for later still speaks of them. */
   ceased?: Record<ObjectId, { card: string; face: number; copyOf?: GameObject['copyOf']; owner: PlayerId; controller: PlayerId; zcc: number }>;
   /** Cards a player may play or cast from where they are (impulse draw: "you may play that card this turn"). */

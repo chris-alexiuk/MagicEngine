@@ -676,7 +676,7 @@ fn has_ref(v: &Val, r: Option<Atom>) -> bool {
 fn bind_combat(combat: &Node, controller: Pid, color: Option<Atom>) -> Node {
     let mut out = if combat[k::cantAttackYou].t() { combat.with(k::cantAttackPlayer, controller) } else { combat.clone() };
     // Whose effect it is: "goaded", "can't block creatures you control".
-    if out[k::goaded].t() || out[k::cantBlockOf][k::controller].is(k::you) {
+    if out[k::goaded].t() || out[k::cantBlockOf][k::controller].is(k::you) || out[k::mustBeBlockedBy][k::controller].is(k::opponent) {
         out = out.with(k::by, controller);
     }
     if out[k::cantBeBlockedBy][k::colors].lists(k::chosen) {
@@ -1259,13 +1259,23 @@ pub fn flip(a: &mut Act, e: &Node) -> R<Done> {
 
 // --- tokens (CR 111) ----------------------------------------------------------------------------------------------------------
 
+/// Riptide Replicator: a token "of the chosen color and type", which gives it its name as well (CR 111.4).
+fn as_chosen(t: Node, chosen: Option<&Chosen>) -> Node {
+    if !t[k::subtypes].lists(k::chosen) {
+        return t;
+    }
+    let kind = chosen.and_then(|c| c.creature_type);
+    let word = kind.map_or("", |w| w.s());
+    let color: Vec<Atom> = chosen.and_then(|c| c.color).into_iter().collect();
+    t.with(k::colors, color).with(k::subtypes, kind.into_iter().collect::<Vec<_>>()).with(k::name, f!("{word} Token")).with(k::typeLine, f!("Token Creature — {word}"))
+}
 pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let n = a.amount(&e[k::amount]);
     // CR 107.3.
     let me = a.me();
     let face = e[k::token].opt().map(|t| {
-        let t = &with_granter(t.clone(), me);
+        let t = &as_chosen(with_granter(t.clone(), me), chosen_for(a.g, a.src()));
         if !e.has(k::size) {
             return t.clone();
         }
@@ -1323,6 +1333,7 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
             created.extend(match (copy, &face) {
                 (Some((of, whose)), _) => {
                     opts.counters = copy_enters_with(a, except.as_ref(), *of, *p, *whose);
+                    opts.counters.extend(enter_with);
                     create_token_copies(a.g, *p, *of, n, a.ev, &opts, event)?
                 }
                 (None, Some(face)) => {
@@ -1474,7 +1485,8 @@ fn take(a: &mut Act, id: Oid, counter: Atom, n: i32) {
     a.ev.push(EvCounters { object: id, counter, delta: -n, by: Some(a.controller) });
 }
 fn kinds_on(a: &Act, id: Oid) -> Vec<Atom> {
-    a.g.o(id).counters.iter().filter(|x| *x.1 > 0).map(|x| x.0).collect()
+    let o = a.g.o(id);
+    o.counters.iter().filter(|x| *x.1 > 0 && !counter_stays(a.g, o, x.0)).map(|x| x.0).collect()
 }
 pub fn move_counters(a: &mut Act, e: &Node) -> R<Done> {
     let Some(from) = a.objects(&e[k::from]).first().copied().filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
@@ -1568,7 +1580,7 @@ pub fn remove_counters(a: &mut Act, e: &Node) -> R<Done> {
     if e.has(k::counter) {
         let Some(counter) = counter_meant(a, e) else { return Ok(Done::Yes) };
         for id in a.objects(&e[k::what]) {
-            let have = a.g.o(id).counters.n(counter);
+            let have = if counter_stays(a.g, a.g.o(id), counter) { 0 } else { a.g.o(id).counters.n(counter) };
             // CR 702.32a.
             if e.has(k::ifCant) && have < a.amount(&e[k::amount]) {
                 return Ok(Done::Expand(e[k::ifCant].to_nodes()));
@@ -1608,7 +1620,7 @@ pub fn remove_counters(a: &mut Act, e: &Node) -> R<Done> {
     let objects = a.here(&e[k::what]);
     if e[k::amount].is(k::all) {
         for id in objects {
-            for counter in a.g.o(id).counters.keys().collect::<Vec<_>>() {
+            for counter in a.g.o(id).counters.keys().filter(|c| !counter_stays(a.g, a.g.o(id), *c)).collect::<Vec<_>>() {
                 let n = a.g.o(id).counters.n(counter);
                 if n != 0 {
                     note_removed(a, n);
@@ -1955,6 +1967,21 @@ pub fn unlock(a: &mut Act, e: &Node) -> R<Done> {
         if !open[half] {
             unlock_half(a.g, id, half, a.ev);
         }
+    }
+    Ok(Done::Yes)
+}
+/// CR 709.5: "lock or unlock a door of target Room you control".
+pub fn lock_or_unlock(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(id) = a.here(&e[k::what]).first().copied() else { return Ok(Done::Yes) };
+    let Some(open) = a.g.o(id).unlocked else { return Ok(Done::Yes) };
+    let name = |half: usize| a.g.card(a.g.o(id).card).and_then(|c| c.faces.get(half)).map_or(Atom::NONE, |f| f.name);
+    let ways: Vec<Atom> = (0..2).map(|i| f!("{} {}", if open[i] { "Lock" } else { "Unlock" }, name(i))).collect();
+    let Some(said) = a.said() else { return a.ask_option(a.controller, ways, "Lock or unlock which door?") };
+    let Some(half) = ways.iter().position(|w| *w == said) else { bail!("Choose one of its doors.") };
+    if open[half] {
+        a.g.om(id).unlocked.as_mut().unwrap()[half] = false;
+    } else {
+        unlock_half(a.g, id, half, a.ev);
     }
     Ok(Done::Yes)
 }
@@ -2542,8 +2569,11 @@ pub fn gain_control(a: &mut Act, e: &Node) -> R<Done> {
         apply_control_effects(a.g, a.ev)?;
         return Ok(Done::Yes);
     }
-    // CR 611.2c.
-    let objects = a.here(&e[k::what]);
+    // CR 611.2c; 611.2b: if it isn't like that now, it never starts.
+    let mut objects = a.here(&e[k::what]);
+    if let Some(f) = e[k::while_].opt() {
+        objects.retain(|id| a.is_such(*id, f));
+    }
     if objects.is_empty() {
         return Ok(Done::Yes);
     }

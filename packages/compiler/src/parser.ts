@@ -1,9 +1,10 @@
 import { parseEffectText, readingByHand, readingModifiers } from './grammar/effects.js';
-import type { AbilityNode, AsEntersNode, CastOptionNode, ConditionNode, EffectNode, KeywordInstance, ObjectFilter, Ref, SpellAbility, StaticAbility } from '@mtg/schema';
+import type { AbilityNode, AsEntersNode, CastOptionNode, ConditionNode, EffectNode, KeywordInstance, ModeChoice, ObjectFilter, Ref, SpellAbility, StaticAbility } from '@mtg/schema';
 import { byHand, keywordSupported, shortName, stripReminder, SUBTYPES } from '@mtg/schema';
 import { Binder, type GrammarEnv } from './grammar/binder.js';
 import { parseFilter } from './grammar/nouns.js';
 import { grantableStatic, putQuotesBack, setAsideQuotes } from './grammar/quoted.js';
+import { BLOCKS } from './grammar/modes.js';
 import { OTHER_WORDS } from './grammar/other-words.js';
 import { parseCondition } from './grammar/conditions.js';
 import { parseCount } from './grammar/amounts.js';
@@ -131,6 +132,14 @@ export class ParserRegistry {
     // this turn, exile it instead." — the spell's own damage, read with the sentences before it.
     const selfName = ctx.faceName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     text = text.replace(new RegExp(`\\n(If a (?:creature|permanent) dealt damage by ${selfName} would die this turn, exile it instead\\.)$`), ' $1');
+    // Mathise: "1-9 | …"; Druid of the Emerald Grove: "9 or less | …".
+    text = text.replace(/^(\d+)-(\d+) \|/gm, '$1—$2 |').replace(/^(\d+) or less \|/gm, '0—$1 |');
+    // Laquatus's Champion: "that player" is whom its other line made lose life.
+    text = text.replace(/^(When .+ enters, target player loses \d+ life\.)\n(?=When .+ leaves the battlefield, that player gains \d+ life\.)/m, '$1 ');
+    // Beastie Beatdown: the creatures chosen first are those of its last line.
+    if (/^Choose target creature you control and target creature an opponent controls\.\n/.test(text)) text = text.replace(/\n(?:Delirium — )?/g, ' ');
+    // Wheel of Potential: "… you may pay any amount of {E}. / Each player may … equal to the amount of {E} paid this way."
+    text = text.replace(/(\(three energy counters\), then you may pay any amount of \{E\}\.)\n(?=Each player may exile)/, '$1 ');
     // Battle Angels of Tyr: "Flying, myriad" — a keyword line is read once each of its keywords is (myriad's ability is
     // attached below).
     const lineKeywords = new Map<string, KeywordInstance[]>();
@@ -548,7 +557,7 @@ export class ParserRegistry {
       if (keywordX && (!keywordX[1] || selfName(keywordX[1]))) {
         const b = new Binder(env as GrammarEnv);
         b.it = { ref: 'self' };
-        const n = parseCount(keywordX[3]!.replace(/^this creature's /, "~'s "), b);
+        const n = parseCount(normaliseSelf(keywordX[3]!, env).replace(/^this creature's /, "~'s "), b);
         const id = keywordX[2]!.toLowerCase();
         const SOME = 987;
         const put = (x: unknown): unknown => (x === SOME ? n : Array.isArray(x) ? x.map(put) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'text' ? line : put(v)])) : x);
@@ -614,7 +623,7 @@ export class ParserRegistry {
       }
       // The Sieges, Mirrodin Besieged: "As this enchantment enters, choose Khans or Dragons." then "• Khans — [ability]" and
       // "• Dragons — [ability]" — each ability is the permanent's only while that word is the one chosen (CR 614.12).
-      const words = /^As (?:this enchantment|this permanent|~) enters, choose ([A-Z][A-Za-z]+) or ([A-Z][A-Za-z]+)\.$/.exec(line);
+      const words = /^As (?:this (?:enchantment|permanent|creature|artifact)|~) enters, choose ([A-Z][A-Za-z]+) or ([A-Z][A-Za-z]+)\.$/.exec(line);
       if (words && lines.slice(i + 1).some((l) => l.startsWith(`• ${words[1]} — `) || l.startsWith(`• ${words[2]} — `))) {
         wordOptions = [words[1]!, words[2]!];
         result.abilities.push({ kind: 'static', text: line, effect: { type: 'as_enters', choice: 'word', options: wordOptions } } as AbilityNode);
@@ -789,12 +798,15 @@ export class ParserRegistry {
         const bullets: string[] = [];
         const costs: string[] = [];
         const spree = line === 'Spree';
+        // Vincent's Limit Break: what they have in common comes first, and each says how large.
+        const common = !spree && /^(?!• ).+ has the chosen base power and toughness\.$/.test(lines[i + 1] ?? '') ? lines[++i]! : null;
+        if (common) raw.push(common);
         while (i + 1 < lines.length) {
           const m = spree ? /^\+ ((?:\{[^}]+\})+) — (.+)$/.exec(lines[i + 1]!) : /^• [^—]+ — ((?:\{[^}]+\})+) — (.+)$/.exec(lines[i + 1]!);
           if (!m) break;
           raw.push(lines[++i]!);
           costs.push(m[1]!);
-          bullets.push(`• ${m[2]}`);
+          bullets.push(`• ${common ? common.replace('the chosen base power and toughness', `base power and toughness ${m[2]!.replace(/\.$/, '')}`) : m[2]}`);
         }
         const node = bullets.length ? this.parseBlock([spree ? 'Choose one or more —' : 'Choose one —', ...bullets], env, raw.join('\n')) : null;
         if (node && node.kind === 'spell' && node.modes && node.modes.options.length === costs.length) {
@@ -830,17 +842,22 @@ export class ParserRegistry {
       if (
         /\bchoose (?:one|two|three|four|five|one or both|one or more|any number|up to one|up to two) —$/i.test(line) ||
         /\bchoose one that hasn['’]t been chosen(?: this turn)?(?: —|\.)$/i.test(line) ||
-        /^Choose (?:one|two)\. If .+ instead\.$/.test(line) ||
-        /\b[Cc]hoose (?:one|two|three|four|five)\. You may choose the same mode more than once\.$/.test(line) ||
+        /(?:^C|, c| — C)hoose (?:one|two)\. If .+ instead\.$/.test(line) ||
+        /\b[Cc]hoose (?:up to )?(?:one|two|three|four|five)\. You may choose the same mode more than once\.$/.test(line) ||
         /^Choose up to \w+ \{P\} worth of modes\. You may choose the same mode more than once\.$/.test(line)
       ) {
         while (i + 1 < lines.length && (lines[i + 1]!.startsWith('• ') || /^(?:\{P\})+ — /.test(lines[i + 1]!))) block.push(lines[++i]!);
         if (tail) block[block.length - 1] += tail;
+        // Marath, Atalya: "X can't be 0.", "Spend only white mana on X." of each mode is the ability's: said once, at the end.
+        const same = / (?:X can['’]t be 0|Spend only \w+ mana on X)\.$/.exec(block.at(-1)!)?.[0];
+        if (same && block.length > 2 && block.slice(1).every((l) => l.endsWith(same))) for (let k = 1; k < block.length - 1; k++) block[k] = block[k]!.slice(0, -same.length);
       }
       // CR 706.3b: a die roll and its results table are one ability.
       if (/\b[Rr]oll (?:a|two) d\d+(?: and ignore the lower roll| and add [^.]+)?\.$/.test(line)) {
         while (i + 1 < lines.length && /^\d+(?:—\d+|\+)? \| /.test(lines[i + 1]!)) block.push(lines[++i]!);
       }
+      // Six-Sided Die: "1 — It has base toughness 1 until end of turn."
+      if (/[Rr]oll an? [\w-]+ die\.$/.test(line)) while (/^\d+ — /.test(lines[i + 1] ?? '')) block.push(lines[++i]!.replace(/^(\d+) — /, '$1 | '));
 
       let node = this.parseBlock(block, env);
       // Elenda, Saint of Dusk: "As long as …, Elenda gets +1/+1 and has menace. Elenda gets an additional +5/+5 as long as …"
@@ -1252,9 +1269,52 @@ const materials = craft ? craftMaterials(craft[3]!, new Binder(env as GrammarEnv
         }
         return true;
       });
+    const ROW = /^\d+(?:—\d+|\+)? (?:\||—) /;
+    // A header and its bullets are one ability (CR 700.2), and are rewritten as one (grammar/modes.ts).
+    const blocks = (lines: string[]): string[] => {
+      const left: string[] = [];
+      for (let i = 0; i < lines.length; ) {
+        let end = i + 1;
+        while (!lines[i]!.startsWith('• ') && lines[end]?.startsWith('• ')) end++;
+        // … as is a die roll with its table (CR 706.3b).
+        while (!ROW.test(lines[i]!) && ROW.test(lines[end] ?? '')) end++;
+        const block = lines.slice(i, end);
+        i = end;
+        if (block.length < 2 || !this.blockInOtherWords(block, ctx, env, add)) left.push(...block);
+        else result.abilities = result.abilities.filter((a) => !((a.text === block[0] || a.text === block.join('\n')) && a.kind === 'triggered' && a.manual));
+      }
+      return left;
+    };
+    if (result.unparsed.some((l) => l.startsWith('• ') || ROW.test(l))) result.unparsed = blocks(result.unparsed);
     if (result.unparsed.length) result.unparsed = again(result.unparsed);
     if (result.manualKeywords.length) result.manualKeywords = again(result.manualKeywords);
     return result;
+  }
+
+  private blockInOtherWords(block: string[], ctx: ParseContext, env: ParseContext, add: (line: string, abilities: AbilityNode[], keywords: KeywordInstance[]) => void): boolean {
+    const quotes: string[] = [];
+    const [header, ...bullets] = block.map((l, n) => {
+      const masked = setAsideQuotes(stripReminder(l), quotes);
+      return normaliseSelf(n === 0 ? stripAbilityWord(masked) : masked, env).replace(/[‘’]/g, "'");
+    });
+    const grammar = envOf(quotes.length ? { ...env, quotes } : env);
+    for (const [re, words] of grammar ? BLOCKS : []) {
+      const m = re.exec(header!);
+      const made = m && words(m, bullets, grammar!);
+      if (!made) continue;
+      const text = block.join('\n');
+      const read = (Array.isArray(made) ? made : [made]).map((one): AbilityNode | null => {
+        const r = this.parse(putQuotesBack(one.text, quotes), ctx);
+        const [ability] = r.abilities;
+        if (r.unparsed.length || r.manualKeywords.length || r.keywords.length || r.abilities.length !== 1 || byHand(r.abilities).length) return null;
+        if ((ability as { modes?: ModeChoice }).modes?.options.some((o) => o.manual) || one.add?.(ability!) === false) return null;
+        return { ...ability!, text };
+      });
+      if (!read.every((a) => a !== null)) continue;
+      add(text, read, []);
+      return true;
+    }
+    return false;
   }
 
   /** One ability's lines (a modal block has several) through the grammar rules. */
@@ -1588,10 +1648,12 @@ export function normaliseSelf(line: string, ctx: ParseContext): string {
   const legendary = /\bLegendary\b/.test(ctx.typeLine);
   const ofName = legendary ? firstName(ctx.faceName) : undefined;
   // "Rosie Cotton of South Lane" → "Rosie Cotton"; "Tor Wauki the Younger" → "Tor Wauki".
-  const beforeOf = legendary && !ctx.faceName.includes(',') ? /^([A-Z][\p{L}'’-]+ [A-Z][\p{L}'’-]+) (?:of|the) [A-Z]/u.exec(ctx.faceName)?.[1] : undefined;
+  const beforeOf = legendary && !ctx.faceName.includes(',') ? /^([A-Z][\p{L}'’-]+ [A-Z][\p{L}'’-]+|[A-Z][\p{L}'’-]+(?= and the )) (?:of|the|and the) [A-Z]/u.exec(ctx.faceName)?.[1] : undefined;
   // "Captain Kathryn Janeway" → "Captain Janeway"; "Dr. Beverly Crusher" → "Dr. Crusher".
-  const ranked = legendary ? /^([A-Z][a-z]+\.?) [A-Z][\p{L}'’-]+ ([A-Z][\p{L}'’-]+)$/u.exec(shortName(ctx.faceName)) : null;
-  const names = new Set([ctx.faceName, ctx.cardName, shortName(ctx.faceName), ...(ranked ? [`${ranked[1]} ${ranked[2]}`] : []), ...(ofName ? [ofName] : []), ...(beforeOf ? [beforeOf] : [])].filter((n) => n.length > 1));
+  const ranked = legendary ? /^([A-Z][a-z]+\.?) (?:["“]?[A-Z][\p{L}'’.-]*["”]? )+([A-Z][\p{L}'’-]+)$/u.exec(shortName(ctx.faceName)) : null;
+  // "King Darien XLVIII" → "King Darien".
+  const numbered = legendary ? /^(.+) [IVXLC]{2,}$/.exec(ctx.faceName)?.[1] : undefined;
+  const names = new Set([ctx.faceName, ctx.cardName, shortName(ctx.faceName), ...(ranked ? [`${ranked[1]} ${ranked[2]}`] : []), ...(ofName ? [ofName] : []), ...(beforeOf ? [beforeOf] : []), ...(numbered ? [numbered] : [])].filter((n) => n.length > 1));
   // Longest first so "Kinnan, Bonder Prodigy" is replaced before "Kinnan".
   // (Not inside another card's name: Nissa Revane's "a card named Nissa's Chosen", Kookus's "a creature named Keeper of Kookus",
   // Mishra's "its name is Mishra's Warform".)

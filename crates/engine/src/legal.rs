@@ -223,12 +223,12 @@ impl<'a> Lister<'a> {
             }
         }
         // CR 702.29a, 113.6m, 702.49d.
-        let command = g.zones.command.iter().filter(|c| g.get(**c).is_some_and(|o| o.owner == player && !o.emblem));
+        let command = g.zones.command.iter().filter(|c| g.get(**c).is_some_and(|o| o.owner == player));
         let exiled = g.zones.exile.iter().filter(|c| g.get(**c).is_some_and(|o| o.owner == player && o.face_down.is_none() && face0(o).index().exile_abilities));
         for id in hand.iter().chain(yard).chain(command).chain(exiled) {
             let o = g.o(*id);
             let all = activated_abilities(g, o);
-            if !all.is_empty() && !activation_prohibited(g, player, o, false) {
+            if !all.is_empty() && !activation_prohibited(g, player, o, Atom::NONE) {
                 all.iter().enumerate().for_each(|(i, ab)| self.activation(o, ab, i));
             }
         }
@@ -251,8 +251,9 @@ impl<'a> Lister<'a> {
             let all = activated_abilities(g, o);
             if !all.is_empty() && (mine || all.iter().any(|a| a[k::anyPlayer].t())) {
                 // CR 116.2d: a special action isn't activating an ability.
-                let banned = activation_prohibited(g, player, o, false);
-                all.iter().enumerate().filter(|(_, ab)| (mine || ab[k::anyPlayer].t()) && (!banned || ab[k::special].t())).for_each(|(i, ab)| self.activation(o, ab, i));
+                let banned = activation_prohibited(g, player, o, Atom::NONE);
+                let ok = |ab: &Node| !banned || ab[k::special].t() || (ab[k::cost].node().has(k::loyalty) && !activation_prohibited(g, player, o, k::loyalty));
+                all.iter().enumerate().filter(|(_, ab)| (mine || ab[k::anyPlayer].t()) && ok(ab)).for_each(|(i, ab)| self.activation(o, ab, i));
             }
             if mine {
                 for (i, line) in face_of(g, o).unparsed.iter().enumerate().filter(|(_, l)| l.s().contains(": ")) {
@@ -534,6 +535,21 @@ impl<'a> Lister<'a> {
                     let a = action(Some(m.into()));
                     if counters.is_none() { a } else { ActActivateMana { costs: shown_costs(CostChoices { counters, ..costs.clone() }), ..a } }
                 }));
+            }
+        } else if effect.is_some_and(|e| e[k::couldProduce].is(k::sacrificed)) {
+            // Each land that could be sacrificed, for each type it could make (alike ones once).
+            let mut seen = Vec::new();
+            for land in cost[k::other].nodes().find(|c| c.tag == k::sacrifice).map_or(vec![], |c| sacrifices_for(g, player, c, o)) {
+                let could = land_produces(g, g.o(land));
+                if !seen.contains(&(name_of(g, g.o(land)), could.clone())) {
+                    seen.push((name_of(g, g.o(land)), could.clone()));
+                    let costs = CostChoices { sacrifice: vec![land], ..costs.clone() };
+                    let of = |c: Option<Val>| ActActivateMana { costs: shown_costs(costs.clone()), ..action(c) };
+                    if could.is_empty() {
+                        listed.push(of(None));
+                    }
+                    listed.extend(could.into_iter().map(|c| of(Some(c.into()))));
+                }
             }
         } else if let Some(e) = effect.filter(|e| e[k::anyColor].t()) {
             let colors = any_color_choices(g, player, e[k::identity].t(), Some(e), Some(o));

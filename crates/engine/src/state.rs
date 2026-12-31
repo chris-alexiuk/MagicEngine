@@ -243,6 +243,8 @@ pub struct CastInfo {
     pub convoked: OptVec<ObjectRef>,
     pub sacrificed: Option<i32>,
     pub controlled_at_cast: OptVec<Atom>,
+    /// Lethal Exploit: how many permanents like that its caster controlled as it was cast.
+    pub counted_at_cast: OptMap<Atom, i32>,
     pub spent: OptMap<Atom, i32>,
     /// What made each mana spent on it (only in a game with a card that asks).
     pub mana_from: OptVec<ManaMaker>,
@@ -283,6 +285,8 @@ pub struct Chosen {
     pub land_type: Option<Atom>,
     pub number: Option<i32>,
     pub noted: Option<Atom>,
+    /// Dauntless Bodyguard: the permanent chosen as it entered.
+    pub object: Option<ObjectRef>,
 }
 
 /// The components of a merged permanent, topmost first; one of them is the object itself.
@@ -503,6 +507,8 @@ pub struct GameObject {
     pub chosen: Option<Chosen>,
     /// CR 702.82b: how many creatures it devoured as it entered ("for each creature it devoured").
     pub devoured: Option<i32>,
+    /// … and their subtypes, one after the other (Voracious Dragon: "the number of Goblins it devoured").
+    pub devoured_kinds: OptVec<Atom>,
     /// CR 712.4a: a melded permanent — one object represented by two cards. It has its combined back face (`card` is that face's key while it's melded);
     /// `own` is this object's own card and `partner` the other card's object, which is kept off every zone list (`meldedInto` this one) until the permanent
     /// leaves the battlefield (CR 712.21).
@@ -708,6 +714,8 @@ pub struct TargetPrompt {
     pub goes_with: Option<GoesWith>,
     /// CR 601.2d: this much damage, or so many counters, is divided among those chosen (`divide`: how; evenly if it isn't said).
     pub divide: Option<i32>,
+    /// … or less of it ("distribute up to that many").
+    pub divide_less: Flag,
     pub candidates: Vec<Target>,
 }
 
@@ -722,6 +730,8 @@ pub struct AskModes {
     pub min: i32,
     pub max: i32,
     pub repeat: Flag,
+    /// Or none at all ("you may choose two").
+    pub none: Flag,
     pub used: OptVec<i32>,
     pub options: Vec<AskModesOption>,
 }
@@ -1351,6 +1361,8 @@ pub struct AskChooseObjects {
     pub distinct_names: Flag,
     /// Winter, Cynical Opportunist: "… with four or more card types among them" (or none at all, where `min` is 0).
     pub types_among: Option<TypesAmong>,
+    /// Phyrexian Dreadnought: "… with total power 12 or greater" (or none at all): `max` is the least they must have.
+    pub power_at_least: Option<TotalMv>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1558,6 +1570,8 @@ pub struct ContinuousEffect {
     pub while_attached: Option<ObjectRef>,
     /// Promise of Loyalty: "for as long as it has a vow counter on it" — each object for as long as it has one (CR 611.2b).
     pub while_counter: Option<Atom>,
+    /// Rootwater Matriarch: "for as long as that creature is enchanted" — for as long as it is like that.
+    pub while_like: Option<Node>,
     /// "until your next turn": it ends as this player's next turn begins.
     pub until_turn_of: Option<Pid>,
     /// "until your next upkeep": it ends as this player's next upkeep step begins.
@@ -1766,6 +1780,8 @@ pub struct Resolution {
     pub process: Option<Node>,
     pub round: Option<i32>,
     pub rounds: Option<i32>,
+    /// How many of `moves` were made by earlier effects than the one under way (Estrid: "then do the same for Aura cards").
+    pub earlier: Option<i32>,
     /// The cards it revealed ("if a creature card is revealed this way").
     pub revealed: OptVec<Oid>,
     /// "the color of your choice", "the creature type of your choice" — chosen as this resolves.
@@ -1778,6 +1794,12 @@ pub struct Resolution {
     pub extra_turn: Option<Atom>,
     /// Life lost to this resolution's effects ("the total life lost this way", CR 702.101a).
     pub life_lost: Option<i32>,
+    /// … and by whom ("if you lost life this way").
+    pub lost_by: OptMap<Atom, i32>,
+    /// Delina: the process isn't repeated any more.
+    pub process_over: Flag,
+    /// Who took an offer made to several ("each player who discarded a card this way").
+    pub accepted_by: OptVec<Pid>,
     /// Myr Battlesphere: how many permanents "you may tap X untapped Myr" tapped.
     pub tapped_this_way: Option<i32>,
     /// "Creatures tapped this way": which.
@@ -1949,6 +1971,8 @@ pub struct PlayerEffect {
     pub last_turn: i32,
     /// "This combat": gone as it ends.
     pub end_of_combat: Flag,
+    /// "For as long as ~ remains on the battlefield".
+    pub while_there: Option<ObjectRef>,
     pub filter: Option<Node>,
     pub amount: Option<i32>,
     pub timestamp: Option<i32>,
@@ -2004,6 +2028,8 @@ pub struct Reanimated {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LastKnown {
     pub zcc: i32,
+    /// What created it, of a token (Dance of Many: "when the token leaves the battlefield").
+    pub made_by: Option<ObjectRef>,
     pub controller: Option<Pid>,
     pub owner: Option<Pid>,
     pub power: i32,
@@ -2132,6 +2158,8 @@ pub struct EvGameStarted {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EvShuffled {
     pub player: Pid,
+    /// Whose spell or ability made them, if not their own.
+    pub by: Option<Pid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2453,6 +2481,8 @@ pub struct EvTapped {
     pub by: Option<Pid>,
     /// CR 508.1f: as it was declared as an attacker.
     pub attacking: Flag,
+    /// CR 502.3: as its controller untapped their permanents.
+    pub untap_step: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2903,6 +2933,8 @@ pub struct Was {
     pub commander: Flag,
     /// CR 700.9: whether it was modified as it left the battlefield.
     pub modified: Flag,
+    /// Who controlled the permanent counters were put on (`controller` is who put them there).
+    pub under: Option<Pid>,
 }
 
 /// A spell as it was cast: what a question later in the turn is told of it, whatever has become of the card since.
@@ -3102,6 +3134,8 @@ pub struct StackEntry {
     pub source: Option<ObjectRef>,
     pub source_name: Option<Atom>,
     pub text: Option<Atom>,
+    /// A loyalty ability (CR 606.1).
+    pub loyalty: Flag,
     pub manual: Flag,
     pub trigger: Option<TriggerInfo>,
     /// For a delayed triggered ability: when it was made, as the number it was given then (CR 701.27f).

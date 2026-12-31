@@ -15,6 +15,7 @@ const named = new Set([...source.matchAll(/k::(?:r#)?([A-Za-z0-9_]+)/g)].flatMap
 /** Words the engine has no use for, and why. */
 const NO_USE: Record<string, string> = {
   deck_rule: 'how a deck is built, not how it plays',
+  allows: 'what a deck_rule lets in',
   friends_forever: 'which two cards may be commanders together: the deck check',
   choose_a_background: 'the same',
   doctor_s_companion: 'the same',
@@ -43,7 +44,7 @@ describe('the card language, in the Rust engine', () => {
   it('names every parameter the compiler can put on a node (schema NODE_FIELDS)', () => {
     const names = [...new Set(Object.values(NODE_FIELDS).flat())];
     expect(names.length).toBeGreaterThan(400);
-    expect(names.filter((name) => !named.has(name))).toEqual([]);
+    expect(names.filter((name) => !named.has(name) && !NO_USE[name])).toEqual([]);
   });
 
   it('knows every word of a filter: one it passes over would let anything through', () => {

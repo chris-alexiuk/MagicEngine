@@ -33,6 +33,10 @@ pub enum Quality {
     ColorsAmongYours,
     /// Of this type; any if none.
     ManaValuesAmongYours(Atom),
+    /// Haktos the Unscarred: every one but the number chosen.
+    ManaValueNotChosen,
+    /// Lavabrink Venturer: odd or even, as chosen.
+    ManaValueOfChosenKind,
     OutsideIdentity,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -214,6 +218,8 @@ fn read_now(q: &str) -> Option<Quality> {
         "each of its colors" => ItsColors,
         "each color among permanents you control" => ColorsAmongYours,
         "each color that's not in your commander's color identity" => OutsideIdentity,
+        "each mana value other than the chosen number" => ManaValueNotChosen,
+        "each mana value of the chosen quality" => ManaValueOfChosenKind,
         "each mana value among artifacts you control" => ManaValuesAmongYours(k::Artifact),
         "each mana value among creatures you control" => ManaValuesAmongYours(k::Creature),
         "each mana value among permanents you control" => ManaValuesAmongYours(Atom::NONE),

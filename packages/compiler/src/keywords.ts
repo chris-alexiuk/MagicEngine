@@ -192,6 +192,12 @@ export class KeywordRegistry {
    */
   parseLine(line: string): KeywordInstance[] | null {
     const whole = this.parseChunk(line, false);
+    // Estrid's Mask: "enchant permanent, umbra armor" (but "Enchant creature, land, or planeswalker").
+    if (whole?.id === 'enchant' && line.includes(', ')) {
+      const [host, ...more] = line.split(', ');
+      const [first, ...rest] = [this.parseChunk(host!, false), ...more.map((x) => this.parseChunk(x, true))];
+      if (first && rest.every((x) => x !== null)) return [first, ...rest];
+    }
     if (whole) return [whole];
     // Aether Membrane: "Defender; reach" — the same as a comma list.
     const parts = line.split(/[,;]\s*/);

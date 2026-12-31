@@ -107,6 +107,7 @@ incubate
 join_forces
 keep_choose
 kinship
+lock_or_unlock
 lock_untap
 look_at_hand
 look_at_top
@@ -138,6 +139,7 @@ next_draw_instead
 next_spell
 ninjutsu
 note_mana
+note_number
 opponents_may
 paradigm
 pay_energy
@@ -201,6 +203,7 @@ solve
 soulbond_pair
 spell_enter_counters
 standing_rule
+stop_process
 surveil
 suspect
 suspend_cast

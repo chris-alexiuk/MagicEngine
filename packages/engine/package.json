@@ -18,7 +18,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.test.json",
-    "test": "vitest run --no-isolate",
+    "test": "vitest run",
     "core": "sh scripts/core.sh node",
     "core:quick": "sh scripts/core.sh node quick",
     "core:wasm": "sh scripts/core.sh wasm",

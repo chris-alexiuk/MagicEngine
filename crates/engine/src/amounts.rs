@@ -176,6 +176,7 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         k::trigger_targeted => still(cx, cx.trigger.and_then(|t| t.targeted)),
         // CR 400.7j.
         k::chosen_object => still(cx, res.and_then(|r| r.chosen_object)),
+        k::chosen_permanent => still(cx, known_to(g, cx.source)),
         k::affected => cx.affected.into_iter().collect(),
         // Swallow Whole: "the creature tapped to pay this spell's additional cost".
         k::tapped_this_way => on_board(&res.map_or(vec![], |r| if r.tapped.is_empty() { paid_with(r, |l| &l.tapped).filter_map(|x| x.at).collect() } else { r.tapped.to_vec() })),
@@ -321,6 +322,7 @@ pub fn ref_refs(cx: &Cx, r: &Node) -> Vec<ObjectRef> {
         k::self_ if cx.source.is_some() => cx.source.map(|s| ObjectRef::new(s.id, cx.source_zcc.unwrap_or(s.zcc))).into_iter().collect(),
         k::chosen_object => cx.resolution.and_then(|r| r.chosen_object).into_iter().collect(),
         k::attached => attached_ref(cx).into_iter().collect(),
+        k::chosen_permanent => known_to(cx.g, cx.source).into_iter().collect(),
         k::granter => granter_of(r).into_iter().collect(),
         _ => ref_objects(cx, r).iter().map(|o| ObjectRef::new(o.id, o.zcc)).collect(),
     }
@@ -336,6 +338,10 @@ pub fn ref_as_last<'a>(cx: &Cx<'a>, r: &Node) -> Option<&'a GameObject> {
     let before = if cx.trigger.is_some_and(|t| t.lki.is_some()) && about == Some(x.id) { as_it_last_was(cx.g, ObjectRef::new(x.id, x.zcc - 1)) } else { None };
     before.or_else(|| as_it_last_was(cx.g, x)).or(now)
 }
+/// Lethal Exploit: how many permanents like that its caster controlled as it was cast.
+pub fn counted_at_cast(cx: &Cx, n: &Node) -> i32 {
+    how_cast(cx, None).and_then(|h| h.counted_at_cast.get(Atom::new(&json(n[k::filter].node()))).copied()).unwrap_or(0)
+}
 /// CR 603.4, 400.7: how the source (or the object meant) was cast.
 pub fn how_cast<'a>(cx: &Cx<'a>, r: Option<&Node>) -> Option<&'a CastInfo> {
     ref_as_last(cx, r.unwrap_or(&node! { ref_: k::self_ }))?.cast.as_ref()
@@ -346,6 +352,9 @@ pub fn how_cast<'a>(cx: &Cx<'a>, r: Option<&Node>) -> Option<&'a CastInfo> {
 /// How many permanents that fit the filter the player controls ("you" in the filter is that player).
 fn controlled_count(cx: &Cx, p: Pid, f: &Node) -> i32 {
     let fx = Fx::new(p, source_of(cx));
+    // ("One or more of those permanents".)
+    let bound = f[k::those].opt().is_some().then(|| bind_filter(cx, f));
+    let f = bound.as_ref().unwrap_or(f);
     cx.g.board().filter(|o| o.controller == p && matches_filter(cx.g, o, f, &fx, None)).count() as i32
 }
 fn chose_number(cx: &Cx, p: Pid, which: Atom) -> bool {
@@ -379,7 +388,14 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
                 (r[k::who].is(k::each) || p != of)
                     && !not.contains(&p)
                     && (!r[k::lostLife].t() || life_change(g, p, -1, false, cx.fresh) > 0)
+                    && (!r[k::accepted].t() || cx.resolution.is_some_and(|x| x.accepted_by.contains(&p)))
                     && (!r[k::discardedNone].t() || cx.resolution.is_none_or(|x| x.discarded.n(p) == 0))
+                    // Creeping Dread: "who discarded a card that shares a card type with the card you discarded".
+                    && (!r[k::discardedLikeYou].t() || {
+                        let types = |q: Pid| cx.resolution.into_iter().flat_map(|x| &x.moves).filter(|m| m.effect == k::discard && m.from == k::hand && g.get(m.id).is_some_and(|o| o.owner == q)).flat_map(|m| m.types.iter().copied()).collect::<Vec<_>>();
+                        let mine = types(cx.controller);
+                        types(p).iter().any(|t| mine.contains(t))
+                    })
                     && r[k::chose].word().is_none_or(|w| chose_number(cx, p, w))
                     && r[k::controlsNone].opt().is_none_or(|f| controlled_count(cx, p, f) == 0)
                     && r[k::attackedBy].opt().is_none_or(|x| {
@@ -389,6 +405,7 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
                             .any(|a| a.target == AttackTarget::Player { player: p } && by.iter().any(|r| r.id == a.attacker && a.was.and_then(|w| w.zcc) == Some(r.zcc)))
                     })
                     && (r[k::poisonAtLeast].none() || g.p(p).poison >= r[k::poisonAtLeast].n())
+                    && r[k::lifeIs].num().is_none_or(|n| g.p(p).life == n)
                     && (!r[k::monarch].t() || g.monarch.flatten() == Some(p))
                     && r[k::controlsSome].opt().is_none_or(|f| controlled_count(cx, p, f) > 0)
                     && r[k::controlsMore].opt().is_none_or(|f| controlled_count(cx, p, f) > controlled_count(cx, of, f))
@@ -565,6 +582,8 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "cast_before",
     "commander_casts",
     "kicks",
+    "controlled_at_cast",
+    "damage_sources",
     "party",
     "life_lost",
     "opponents_attacked",
@@ -597,6 +616,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "distinct_mana_costs",
     "spells_cast_this_game",
     "starting_life",
+    "dungeons_completed",
     "drawn_this_turn",
     "tapped_this_way",
     "counters_among",
@@ -632,6 +652,8 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "unlocked_doors",
     "keywords_among",
     "color_pairs_among",
+    "energy_spent_this_turn",
+    "counters_you_put",
 ];
 
 /// The number an ability means: a number, X, or something counted.
@@ -880,7 +902,14 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             }
             len(types.len())
         }
-        k::colors_among => len(colors_among(g, you, f, cx.source).len()),
+        k::colors_among => {
+            let mut there = colors_among(g, you, f, cx.source);
+            // First Family: "among permanents you control and spells you've cast this turn".
+            if e[k::castToo].t() {
+                there.extend(casts(g, false, cx.fresh).iter().filter(|c| c.player == you).filter_map(|c| c.spell).flat_map(|s| s.colors.iter().copied()));
+            }
+            len(uniq(there).len())
+        }
         // CR 205.3j.
         k::creature_types_among if e[k::planeswalker].t() => {
             let there = fitting(true);
@@ -889,6 +918,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         // CR 702.73a.
         k::creature_types_among => len(uniq(fitting(true).iter().flat_map(|o| creature_types_of(chars(g, o)).into_owned())).len()),
         k::spells_cast_this_game => first(k::player).map_or(0, |p| g.p(p).casts.or0()),
+        // Ellywick Tumblestrum: "each differently named dungeon you've completed" (CR 309.7).
+        k::dungeons_completed => g.players.get(you).map_or(0, |p| len(uniq(p.completed.iter().copied()).len())),
         k::starting_life => g.config.starting_life,
         k::spells_cast_this_turn => {
             let Some(p) = first(k::player) else { return 0 };
@@ -955,7 +986,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::dice_rolled_this_turn => g.turn_log.dice.n(you),
         // Nyota Uhura: "equal to the chosen number".
         k::chosen_number => chosen_for(g, cx.source).and_then(|c| c.number).unwrap_or(-1),
-        k::devoured => cx.source.map_or(0, |s| s.devoured.or0()),
+        k::devoured => cx.source.map_or(0, |s| match e[k::subtype].word() {
+            // Voracious Dragon: "the number of Goblins it devoured".
+            Some(w) => len(s.devoured_kinds.iter().filter(|x| **x == w).count()),
+            None => s.devoured.or0(),
+        }),
         k::drawn_this_way => res.map_or(0, |r| if e.has(k::player) { first(k::player).map_or(0, |p| r.drew.n(p)) } else { r.drew.values().sum() }),
         k::drawn_this_turn => {
             let drawn = |p: Pid| g.turn_log.drawn.n(p);
@@ -989,6 +1024,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             dealt_to(g, o).iter().filter(|d| (!e[k::byOthersNamed].t() || named(d)) && theirs(d)).map(|d| d.amount).sum()
         }
         // CR 709.5.
+        k::unlocked_doors if e[k::names].t() => {
+            let open =
+                |o: &GameObject| o.unlocked.into_iter().flatten().enumerate().filter(|(_, u)| *u).filter_map(|(i, _)| Some(g.card(o.card)?.faces.get(i)?.name)).collect::<Vec<_>>();
+            len(uniq(g.board().filter(|o| o.controller == you).flat_map(open)).len())
+        }
         k::unlocked_doors => g.board().filter(|o| o.controller == you).flat_map(|o| o.unlocked.into_iter().flatten()).filter(|u| *u).count() as i32,
         k::keywords_among => {
             let there = fitting(true);
@@ -1124,12 +1164,18 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             if e[k::discardedThisWay].t() {
                 return len(uniq(discarded_now(cx).flat_map(|m| m.types.iter().copied())).len());
             }
+            // Korvold, Gleeful Glutton: "among permanents you've sacrificed this turn".
+            if e[k::sacrificedThisTurn].t() {
+                return len(uniq(happened(g, k::sacrificed, false, cx.fresh).iter().filter(|h| h.was.controller == you).flat_map(|h| h.was.types.iter().copied())).len());
+            }
             let whose = g.order.iter().filter(|p| match e[k::whose].a() {
                 k::all => true,
                 k::opponents => **p != you,
                 _ => **p == you,
             });
-            len(uniq(whose.flat_map(|p| in_zone(g, k::graveyard, *p)).flat_map(|o| face_of(g, o).types.iter().copied())).len())
+            let kinds = whose.flat_map(|p| in_zone(g, k::graveyard, *p)).flat_map(|o| face_of(g, o).types.iter().copied());
+            // CR 110.4: "permanent types".
+            len(uniq(kinds.filter(|t| !e[k::permanentTypes].t() || PERMANENT_TYPES.contains(t))).len())
         }
         k::x => cx.x * if e.has(k::doubledAtLeast) && cx.x >= e[k::doubledAtLeast].n() { 2 } else { 1 },
         k::event => cx.trigger.map_or(0, |t| match e[k::stat].a() {
@@ -1166,7 +1212,12 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             (0..16u8).filter(|u| sets[*u as usize]).map(|u| u.count_ones() as i32).max().unwrap_or(0)
         }
         // CR 702.101a.
+        k::life_lost if e.has(k::who) => res.map_or(0, |r| first(k::who).map_or(0, |p| r.lost_by.n(p))),
         k::life_lost => res.map_or(0, |r| r.life_lost.or0()),
+        // CR 107.14: paid or lost.
+        k::energy_spent_this_turn => energy_spent(g, you, cx.fresh),
+        // Iridescent Hornbeetle: how many counters, on what was yours as they were put there.
+        k::counters_you_put => counters_put_by(g, e, you, None, cx.fresh),
         k::opponents_attacked => {
             let player = |t: AttackTarget| if let AttackTarget::Player { player } = t { Some(player).filter(|p| *p != you) } else { None };
             if e[k::thisTurn].t() {
@@ -1204,6 +1255,15 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::colors_spent => how_cast(cx, e[k::of].opt()).map_or(0, |h| h.colors.or0()),
         // CR 702.56a, 702.157a.
         k::paid_times => how_cast(cx, None).map_or(0, |h| len(h.paid.iter().filter(|p| e[k::cost].is(**p)).count())),
+        k::controlled_at_cast => counted_at_cast(cx, e),
+        // Inferno Trap: how many creatures dealt damage to you this turn; the Case of the Burning Masks: how many sources you controlled dealt any.
+        k::damage_sources => {
+            let to = if e.has(k::to) { ref_players(cx, e[k::to].node()) } else { vec![] };
+            let hit = damage_dealt(g, false, cx.fresh)
+                .into_iter()
+                .filter(|d| d.amount > 0 && (!e.has(k::to) || matches!(d.to, DamageRecipient::Player { player } if to.contains(&player))));
+            len(uniq(hit.filter(|d| d.was.is_some_and(|w| was_matches(w, e[k::filter].opt(), you, false))).map(|d| (d.source, d.zcc))).len())
+        }
         // CR 702.33c.
         k::kicks => how_cast(cx, e[k::of].opt()).map_or(0, |h| h.kicks.unwrap_or(h.kicked as i32)),
         k::total_power => (if f[k::zone].is(k::exile) {
@@ -1337,11 +1397,26 @@ fn players_who(cx: &Cx, e: &Node) -> i32 {
             && (e[k::landsEntered].none() || lands(p) >= e[k::landsEntered].n())
             && (!e[k::drewThisWay].t() || cx.resolution.is_some_and(|r| r.drew.n(p) > 0))
             && (!e[k::discardedNone].t() || cx.resolution.is_none_or(|r| r.discarded.n(p) == 0))
+            // Garruk, Veiled Butcher: "who didn't discard two nonland cards this way".
+            && e[k::discardedFewer].opt().is_none_or(|w| {
+                let theirs = |m: &&MovedWas| m.effect == k::discard && m.from == k::hand && g.get(m.id).is_some_and(|o| o.owner == p);
+                let like = |m: &&MovedWas| w[k::filter][k::notTypes].atoms().all(|t| !m.types.contains(&t));
+                len(cx.resolution.into_iter().flat_map(|r| &r.moves).filter(theirs).filter(like).count()) < w[k::n].n()
+            })
+            // Shai-Hulud: "who controlled a permanent destroyed this way".
+            && e[k::lostThisWay].word().is_none_or(|how| moved_this_way(cx, &node! { how: how }).iter().any(|m| m.controller == p))
+            // Undercellar Sweep: "a player you're attacking has the initiative".
+            && (!e[k::initiative].t() || g.initiative == Some(p))
+            // Azula, Ruthless Firebender: "who discarded a card this turn".
+            && (!e[k::discardedThisTurn].t() || discards(g, false, cx.fresh).iter().any(|d| d.1 == p))
             && (e[k::graveyardAtLeast].none() || len(zone_list(g, k::graveyard, p).len()) >= e[k::graveyardAtLeast].n())
             && (e[k::handAtMost].none() || hand(p) <= e[k::handAtMost].n())
             && (e[k::handAtLeast].none() || hand(p) >= e[k::handAtLeast].n())
             && (!e[k::handMoreThanYou].t() || hand(p) > hand(you))
             && e[k::controlsSome].opt().is_none_or(|f| controlled_count(cx, p, f) > 0)
+            // Anya, Merciless Angel: "whose life total is less than half their starting life total".
+            && (!e[k::underHalfStarting].t() || g.p(p).life * 2 < g.config.starting_life)
+            && e[k::controlsNone].opt().is_none_or(|f| controlled_count(cx, p, f) == 0)
             && e[k::controlsMore].opt().is_none_or(|f| controlled_count(cx, p, f) >= controlled_count(cx, you, f) + e[k::controlsMoreBy].n_or(1))
             && e[k::controlsFewer].opt().is_none_or(|f| controlled_count(cx, p, f) < controlled_count(cx, you, f))
             && (!e[k::combatDamaged].t() || combat_hits(g, false, cx.fresh).iter().any(|d| d.0 == p))
@@ -1422,7 +1497,8 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
             continue;
         }
         let those: Vec<Atom> = if whom.tag == k::self_ {
-            cx.source.iter().map(|o| f!("{}@{}", o.id, cx.source_zcc.unwrap_or(o.zcc))).collect()
+            // (Cathedral Membrane speaks of itself once it has died.)
+            cx.source.iter().flat_map(|o| uniq([cx.source_zcc.unwrap_or(o.zcc), battlefield_zcc(cx.g, o)]).into_iter().map(|z| f!("{}@{z}", o.id))).collect()
         } else {
             ref_refs(cx, whom).iter().map(|r| f!("{}@{}", r.id, r.zcc)).collect()
         };
@@ -1514,6 +1590,11 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
         };
         f = f.without(&[k::sharesColorWith]).with(k::colors, if colors.is_empty() { vec![NOBODY] } else { colors });
     }
+    // Thought Prison: "that shares a mana value with the exiled card".
+    if f[k::sameManaValueAs].opt().is_some() {
+        let its = ref_refs(cx, f[k::sameManaValueAs].node()).first().and_then(|r| as_it_last_was(g, *r)).map_or(-1, |o| mana_value_of(g, o));
+        f = f.without(&[k::sameManaValueAs]).with(k::manaValue, node! { op: k::eq, n: its });
+    }
     // CR 201.2: the name it has, or last had; with several of them, the names of all.
     let names = |r: &Val| -> Val {
         let those: Vec<Atom> = match ref_objects(cx, r.node())[..] {
@@ -1544,6 +1625,12 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     if f.has(k::sharesCreatureTypeWith) {
         let o = ref_as_last(cx, f[k::sharesCreatureTypeWith].node());
         f = f.with(k::sharesCreatureTypes, o.map_or(vec![], |o| creature_types_of(chars(g, o)).into_owned()));
+    }
+    // Winnowing: "… that don't share a creature type with the chosen creature they control".
+    if f[k::unlikeTheirPicked].t() {
+        let picked = cx.resolution.into_iter().flat_map(|r| &r.picked).filter_map(|x| g.at(*x));
+        let of: Vec<Val> = picked.map(|o| node! { controller: o.controller, types: creature_types_of(chars(g, o)).into_owned() }.into()).collect();
+        f = f.without(&[k::unlikeTheirPicked]).with(k::unlike, of);
     }
     // Ride Down: "creatures that were blocked by that creature" (CR 509.1g).
     if let Some(p) = f[k::combatPartner].opt().filter(|p| p[k::those].node().tag.some()) {

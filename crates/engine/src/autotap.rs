@@ -123,7 +123,7 @@ fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: 
     let (any, basic) = mana_multipliers(g, player);
     let extra = dear && adds_as_tapped(g, player);
     for o in g.board().filter(|o| o.controller == player && !exclude.contains(&o.id)) {
-        if activation_prohibited(g, player, o, true) {
+        if activation_prohibited(g, player, o, k::mana) {
             continue;
         }
         let n = if basic == 1 || !is_basic_land(g, o) { any } else { any * basic } as usize;
@@ -219,7 +219,7 @@ fn dear_modes(g: &Game, player: Pid, o: &GameObject, ab: &Node, now: &[&Node], p
     let mut adds = now.iter().filter(|e| e.tag == k::add_mana);
     let rest: Vec<&&Node> = now.iter().filter(|e| e.tag != k::add_mana).collect();
     let Some(add) = adds.next() else { return nothing };
-    if ab[k::timing].is(k::sorcery) || cost.has(k::untap) || ab.has(k::oncePerTurn) || ab[k::maxPerTurn].t() || (tap && !taps) || add.has(k::combination) {
+    if matches!(ab[k::timing].a(), k::sorcery | k::instant) || cost.has(k::untap) || ab.has(k::oncePerTurn) || ab[k::maxPerTurn].t() || (tap && !taps) || add.has(k::combination) {
         return nothing;
     }
     let shows = |c: &&&Node| c.tag == k::reveal_from_hand && c[k::amount].is(k::any);
@@ -718,12 +718,12 @@ impl Try {
 fn tries(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, done: &[(Oid, usize)], extra: bool) -> Vec<Try> {
     let mut out = Vec::new();
     for o in g.board().filter(|o| o.controller == player && !exclude.contains(&o.id)) {
-        if activation_prohibited(g, player, o, true) {
+        if activation_prohibited(g, player, o, k::mana) {
             continue;
         }
         for (ability, ab) in mana_abilities(g, o).iter().enumerate() {
             let cost = ab[k::cost].node();
-            if done.contains(&(o.id, ability)) || cost.has(k::untap) || ab.has(k::oncePerTurn) || ab[k::maxPerTurn].t() || ab[k::timing].is(k::sorcery) {
+            if done.contains(&(o.id, ability)) || cost.has(k::untap) || ab.has(k::oncePerTurn) || ab[k::maxPerTurn].t() || matches!(ab[k::timing].a(), k::sorcery | k::instant) {
                 continue;
             }
             let other: Vec<&Node> = cost[k::other].nodes().collect();

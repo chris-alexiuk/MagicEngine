@@ -4,7 +4,12 @@
 use crate::*;
 
 pub fn target_cost_modifiers_in_play(g: &Game) -> bool {
-    statics_of(g, k::cost_modifier).iter().any(|(_, a)| a[k::effect][k::targets].t() || a[k::effect][k::perTarget].t())
+    statics_of(g, k::cost_modifier).iter().any(|(_, a)| a[k::effect][k::targets].t() || a[k::effect][k::perTarget].t()) || from_the_stack(g).next().is_some()
+}
+/// Kaervek's Torch: "As long as ~ is on the stack, spells that target it cost {2} more to cast."
+fn from_the_stack(g: &Game) -> impl Iterator<Item = (&GameObject, &Node)> {
+    let spells = g.stack.iter().filter_map(|e| g.get(e.object?));
+    spells.flat_map(|o| printed_statics(face_of(g, o), k::cost_modifier).iter().filter(|a| a[k::zone].is(k::stack)).map(move |a| (o, a)))
 }
 /// Can something at work make this player's spells cost less mana, or pay for them another way? (Not what they say themselves.)
 pub fn spells_may_cost_less(g: &Game, player: Pid) -> bool {
@@ -75,7 +80,7 @@ pub fn apply_cost_modifiers(g: &Game, way: &CastWay, spell: &GameObject, face: &
         .filter(|o| !o.emblem)
         .flat_map(|o| printed_statics(face_of(g, o), k::cost_modifier).iter().map(move |a| (o, a)))
         .filter(|(_, a)| a[k::effect][k::eminence].t());
-    for (source, a) in statics_of(g, k::cost_modifier).iter().copied().chain(eminent) {
+    for (source, a) in statics_of(g, k::cost_modifier).iter().copied().chain(eminent).chain(from_the_stack(g)) {
         let e = a[k::effect].node();
         let others = match e[k::who].a() {
             k::you => player != source.controller,
@@ -360,8 +365,13 @@ fn activation_bans<'a>(g: &'a Game, player: Pid, about: &'a GameObject) -> impl 
             && what[k::filter].opt().is_none_or(|f| matches_filter(g, about, f, &Fx::new(s.controller, Some(s)).anywhere(), None))
     })
 }
-/// CR 101.2: "players can't activate abilities of …". `mana`: it is a mana ability.
-pub fn activation_prohibited(g: &Game, player: Pid, source: &GameObject, mana: bool) -> bool {
+/// CR 606.1.
+pub fn kind_of_ability(ability: &Node) -> Atom {
+    if ability[k::cost].node().has(k::loyalty) { k::loyalty } else { Atom::NONE }
+}
+/// CR 101.2: "players can't activate abilities of …". `kind`: it is a mana ability, or a loyalty ability.
+pub fn activation_prohibited(g: &Game, player: Pid, source: &GameObject, kind: Atom) -> bool {
+    let mana = kind == k::mana;
     if !any_prohibitions(g) {
         return false;
     }
@@ -373,9 +383,11 @@ pub fn activation_prohibited(g: &Game, player: Pid, source: &GameObject, mana: b
         let now = match e[k::during].a() {
             k::your_turn => g.active == src.controller,
             k::combat => in_combat_steps(g.step),
+            // City of Solitude: "only during their own turns".
+            k::others_turns => g.active != player,
             _ => true,
         };
-        now && !what[k::loyalty].t() && !(mana && what[k::nonMana].t())
+        now && !what[k::loyalty].t() && !(mana && what[k::nonMana].t()) && !(kind == k::loyalty && what[k::nonLoyalty].t())
     })
 }
 pub fn loyalty_prohibited(g: &Game, player: Pid, source: &GameObject) -> bool {

@@ -287,7 +287,12 @@ pub fn aura_target_spec(face: &FaceDef) -> Option<Node> {
     let x = face.keywords.iter().find(|x| x.tag == k::enchant && (x[k::filter].t() || x[k::player].t()))?;
     let text = f!("{} to enchant", x[k::text].a());
     Some(if !x[k::player].t() {
-        node! { what: k::object, filter: &x[k::filter], text: text }
+        let spec = node! { what: k::object, filter: &x[k::filter], text: text };
+        // Dream Leash: "You can't choose an untapped permanent as this spell's target as you cast it."
+        match statics(face, k::cast_target).next() {
+            Some(e) => spec.with(k::asCast, e[k::filter].clone()),
+            None => spec,
+        }
     } else if x[k::player].is(k::opponent) {
         node! { what: k::player, player: k::opponent, text: text }
     } else {
@@ -568,6 +573,11 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
     let mut those = Vec::new();
     for added in [false, true] {
         for l in settled.lots.iter().filter(|l| l.added == added) {
+            // CR 303.4f, 303.4g: a token that's an Aura enters attached to what its controller chooses, and isn't created if there is nothing.
+            let hosts = if opts.attach_to.is_none() || added { token_hosts(g, l, settled.player) } else { None };
+            if hosts.as_ref().is_some_and(Hosts::none) {
+                continue;
+            }
             for _ in 0..l.n {
                 let id = put_token(
                     g,
@@ -581,6 +591,10 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
                         opts
                     },
                 )?;
+                if let Some(h) = &hosts {
+                    let zcc = g.o(id).zcc;
+                    enters_enchanting(g, ObjectRef::new(id, zcc), h.clone());
+                }
                 if !added {
                     those.push(id);
                 }
@@ -588,6 +602,14 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
         }
     }
     Ok(those)
+}
+fn token_hosts(g: &mut Game, lot: &TokenLot, controller: Pid) -> Option<Hosts> {
+    if !lot.face[k::subtypes].lists(k::Aura) {
+        return None;
+    }
+    let of = lot.copy.unwrap_or_else(|| CardFace { card: token_card(g, &lot.face), face: 0 });
+    let entering = GameObject { card: of.card, face: of.face, controller, owner: controller, token: true, ..d() };
+    hosts_for_entering_aura(g, &entering, controller, of.face)
 }
 /// CR 111.2.
 fn put_token(g: &mut Game, face: Option<&Node>, copy: Option<CardFace>, controller: Pid, ev: &mut Events, opts: &TokenOptions) -> R<Oid> {

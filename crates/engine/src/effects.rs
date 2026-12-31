@@ -274,6 +274,14 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::name_sticker => fx_choice::name_sticker(a, e),
         k::next_spell => fx_choice::next_spell(a, e),
         k::ninjutsu => fx_board::ninjutsu(a),
+        k::stop_process => {
+            if let Some(r) = a.res() {
+                r.process_over = true;
+            }
+            Ok(Done::Yes)
+        }
+        k::lock_or_unlock => fx_board::lock_or_unlock(a, e),
+        k::note_number => fx_choice::note_number(a, e),
         k::note_mana => fx_choice::note_mana(a),
         k::opponents_may => fx_choice::opponents_may(a, e),
         k::paradigm => fx_spells::paradigm(a, e),
@@ -616,6 +624,7 @@ fn loses_life(a: &mut Act, e: &Node) -> R<Done> {
         lose_life(a.g, *p, lost, a.ev);
         if let Some(r) = a.res().filter(|_| lost > 0) {
             r.life_lost = Some(r.life_lost.or0() + lost);
+            r.lost_by.add(*p, lost);
         }
     }
     Ok(Done::Yes)

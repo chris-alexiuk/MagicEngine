@@ -32,7 +32,8 @@ fn fits(g: &Game, e: &Node, card: &GameObject, player: Pid, source: &GameObject)
 }
 /// The effects on this player that last this turn.
 fn effects_on(g: &Game, player: Pid, rule: Atom) -> impl Iterator<Item = &PlayerEffect> {
-    g.player_effects.iter().filter(move |e| e.player == player && e.rule == rule && e.last_turn >= g.turn)
+    let there = |e: &PlayerEffect| e.while_there.is_none_or(|r| g.at(r).is_some_and(|o| o.zone == k::battlefield));
+    g.player_effects.iter().filter(move |e| e.player == player && e.rule == rule && e.last_turn >= g.turn && there(e))
 }
 /// CR 702.8a: may this card be cast any time an instant can?
 pub fn flash_permission(g: &Game, player: Pid, card: &GameObject) -> bool {
@@ -118,6 +119,14 @@ pub fn untap_limits(g: &Game, player: Pid) -> Vec<(i32, Option<&Node>, &GameObje
 /// Does the rule allow it for this card?
 pub fn rule_allows(g: &Game, player: Pid, rule: Atom, card: &GameObject) -> bool {
     player_rule(g, player, rule) > 0 || rules(g, player, rule).any(|(s, e)| e.has(k::filter) && !e[k::oncePerTurn].t() && fits(g, e, card, player, s))
+}
+/// Is there a rule of this kind for this player?
+pub fn under_rule(g: &Game, player: Pid, rule: Atom) -> bool {
+    rules(g, player, rule).next().is_some()
+}
+/// … and one about such an object?
+pub fn rule_about(g: &Game, player: Pid, rule: Atom, o: &GameObject) -> bool {
+    rules(g, player, rule).any(|(s, e)| fits(g, e, o, player, s))
 }
 /// CR 708.5: "You may look at face-down creatures you don't control any time."
 pub fn may_look_face_down(g: &Game, player: Pid, o: &GameObject) -> bool {

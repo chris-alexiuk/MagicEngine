@@ -35,7 +35,11 @@ pub fn said<T: Clone>(l: &[T]) -> Option<Vec<T>> {
 }
 pub fn per_turn_limit(g: &Game, o: &GameObject, ability: &Node) -> Option<i32> {
     // Dragonlord's Prerogative and its kin: boast twice.
-    if ability[k::boast].t() && g.active == o.controller && player_rule(g, o.controller, k::boast_twice) > 0 { Some(2) } else { ability[k::maxPerTurn].num() }
+    if ability[k::boast].t() && g.active == o.controller && player_rule(g, o.controller, k::boast_twice) > 0 {
+        Some(2)
+    } else {
+        ability[k::maxPerTurn].num().or_else(|| ability[k::maxPerTurn].opt().map(|_| amount_of(&Cx::of(g, o), &ability[k::maxPerTurn]).max(0)))
+    }
 }
 pub fn activations_this_turn(g: &Game, o: &GameObject, key: i64) -> i32 {
     o.activations.get(key).filter(|a| a.turn == g.turn).map_or(0, |a| a.n)
@@ -125,12 +129,12 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
     let name = name_of(g, o);
     let Some(ability) = ability else { bail!("{name} has no such ability.") };
     // CR 101.2.
-    if !ability[k::special].t() && activation_prohibited(g, player, o, false) {
+    if !ability[k::special].t() && activation_prohibited(g, player, o, kind_of_ability(ability)) {
         bail!("You can’t activate {name}’s abilities now.");
     }
     let (key, copies) = uses_of(g, o, index, ability, all);
     let used = activations_this_turn(g, o, key);
-    if let Some(limit) = per_turn_limit(g, o, ability).filter(|l| *l > 0) {
+    if let Some(limit) = per_turn_limit(g, o, ability) {
         if used >= limit * copies {
             if limit == 1 {
                 bail!("That ability can be activated only once each turn.");
@@ -232,7 +236,7 @@ pub struct ActivationChosen {
 pub fn activation_targets(g: &Game, player: Pid, way: &ActivationWay, c: &ActivationChoices) -> R<ActivationChosen> {
     let o = g.o(way.id);
     let program = flatten(std::slice::from_ref(&way.ability), c.modes.as_deref(), None, false)?;
-    let targets = choose_targets(&Aim::new(g, player, Some(o)).ability().at_x(c.x), &program.specs, c.targets.as_ref())?;
+    let targets = own_targets(&Aim::new(g, player, Some(o)).ability().at_x(c.x), &program.specs, c.targets.as_ref())?;
     let cx = Cx { x: c.x, targets: &targets, ..Cx::new(g, player, Some(o)) };
     let division = division_for(&program.effects, &targets, c.x, c.divide.as_ref(), &|v| amount_of(&cx, v))?;
     check_modes(g, ObjectRef::new(o.id, o.zcc), &way.ability, c.modes.as_deref())?;
@@ -443,6 +447,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
         x: c.x,
         cost_lki: lki,
         division,
+        loyalty: cost.has(k::loyalty),
         ..d()
     }));
     ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), taps: cost.has(k::tap), from });

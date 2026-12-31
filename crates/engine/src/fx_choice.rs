@@ -233,11 +233,18 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
     });
     let turn = a.g.turn;
     a.g.player_effects.retain(|x| x.last_turn >= turn);
+    let while_there = if e[k::until].is(k::source_present) { a.source.map(|id| ObjectRef::new(id, a.source_zcc.or0())) } else { None };
+    // CR 611.2b: it's over before it begins.
+    if while_there.is_some_and(|r| !a.g.at(r).is_some_and(|o| o.zone == k::battlefield)) {
+        return Ok(Done::Yes);
+    }
+    let last_turn = if while_there.is_some() { i32::MAX } else { last_turn };
     for player in players {
         a.g.player_effects.push(PlayerEffect {
             player,
             rule: e[k::rule].a(),
             last_turn,
+            while_there,
             end_of_combat: e[k::until].is(k::eoc),
             filter: e[k::filter].opt().cloned(),
             amount,
@@ -319,7 +326,9 @@ pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
         let ignored = if e[k::random].t() { 0 } else { player_rule(a.g, player, k::extra_die) };
         let n = if e.has(k::count) { a.amount(&e[k::count]) } else { 1 };
         rolls = (0..if n > 0 { n + ignored } else { 0 }).map(|_| 1 + a.g.random_below(sides as usize) as i32).collect();
-        for _ in 0..ignored.min(rolls.len() as i32) + e[k::greatest].t() as i32 {
+        // Iron Mastiff: "ignore all but the highest roll".
+        let low = if e[k::greatest].is(k::all) { (rolls.len() as i32 - 1 - ignored).max(0) } else { e[k::greatest].t() as i32 };
+        for _ in 0..ignored.min(rolls.len() as i32) + low {
             let low = rolls.iter().enumerate().min_by_key(|x| x.1).map(|x| x.0).unwrap();
             rolls.remove(low);
         }
@@ -509,6 +518,14 @@ pub fn name_sticker(a: &mut Act, e: &Node) -> R<Done> {
     a.ev.push(EvStickered { object: on, player: you, sticker });
     Ok(Done::Yes)
 }
+/// Sigarda's Splendor: "note your life total"; Phyrexian Processor: the life paid. (`chosen_number` reads it.)
+pub fn note_number(a: &mut Act, e: &Node) -> R<Done> {
+    let n = a.amount(&e[k::amount]);
+    if let Some(o) = a.source.and_then(|id| a.g.om_if(id)) {
+        o.chosen.get_or_insert_default().number = Some(n);
+    }
+    Ok(Done::Yes)
+}
 pub fn note_mana(a: &mut Act) -> R<Done> {
     let kind = a.cx().resolution.and_then(|r| r.entry.cost_lki.as_ref()).and_then(|l| l.mana_types.first().copied());
     if let (Some(kind), Some(o)) = (kind, a.source.and_then(|id| a.g.om_if(id))) {
@@ -557,6 +574,7 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
             (names, "Choose one of the names.")
         }
         k::card_name => (card_names(a.g, e[k::filter].opt()), "Choose a card name."),
+        k::color | k::creature_type if e.has(k::options) => (e[k::options].to_atoms(), "Choose one."),
         k::color => (COLORS.to_vec(), "Choose a color."),
         k::land_type => (BASIC_TYPES.to_vec(), "Choose a basic land type."),
         k::word => (e[k::options].to_atoms(), "Choose one."),
@@ -572,6 +590,8 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
         }
         return Ok(Done::Yes);
     }
+    // (Sarpadian Empires: what goes with the choice made.)
+    let said = said.or_else(|| options.first().copied().filter(|_| e.has(k::options) && options.len() == 1));
     let Some(said) = said else { return a.ask_option(you, options, text) };
     if !options.contains(&said) {
         bail!("Choose one of the options.");
@@ -713,6 +733,7 @@ pub fn opponents_may(a: &mut Act, e: &Node) -> R<Done> {
             }
             if let Some(r) = a.res().filter(|_| yes) {
                 r.accepted = Some(r.accepted.or0() + 1);
+                r.accepted_by.push(p);
             }
             i += 1;
         }
@@ -810,6 +831,15 @@ pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
     let r = a.res().unwrap();
     r.chosen_opponent = Some(chosen);
     r.chosen_before.push(chosen);
+    // Triarch Stalker: "the last chosen player".
+    if let Some(id) = a.source.filter(|id| a.on_board(*id)) {
+        let o = a.g.o(id);
+        if a.g.card(o.card).is_some_and(|c| mentions(&c.raw[k::faces], k::chosen_player))
+            && !printed_statics(face_of(a.g, o), k::as_enters).iter().any(|x| x[k::effect].node().has(k::choice))
+        {
+            a.g.om(id).chosen.get_or_insert_default().player = Some(chosen);
+        }
+    }
     Ok(Done::Yes)
 }
 
@@ -1254,6 +1284,9 @@ pub fn unless_does(a: &mut Act, e: &Node) -> R<Done> {
 }
 pub fn repeat_may(a: &mut Act, e: &Node) -> R<Done> {
     let effects = e[k::effects].to_nodes();
+    if e[k::ask].t() && a.res().is_some_and(|r| std::mem::take(&mut r.process_over)) {
+        return Ok(Done::Yes);
+    }
     if e[k::ask].t() {
         match a.yes() {
             None => return a.ask_may(a.controller, "Repeat the process?"),
@@ -1525,18 +1558,32 @@ pub fn choose_object(a: &mut Act, e: &Node) -> R<Done> {
     };
     let one = refer(a.g.o(pick));
     a.res().unwrap().chosen_object = Some(one);
+    if let Some(o) = a.source.filter(|_| e[k::scope].is(k::source)).and_then(|id| a.g.om_if(id)) {
+        o.chosen.get_or_insert_default().object = Some(one);
+    }
     Ok(Done::Yes)
 }
 /// CR 122.1.
 pub fn player_counters_lost(a: &mut Act, e: &Node) -> R<Done> {
+    // Leeches, Survivor's Med Kit: only those of one kind.
+    let only = e[k::counter].word();
+    let mut lost = 0;
     for player in a.players(&e[k::who]) {
         let ps = a.g.pm(player);
-        let all: Vec<(Atom, i32)> = [(k::poison, ps.poison)].into_iter().chain(ps.counters.iter().map(|(c, n)| (c, *n))).filter(|x| x.1 != 0).collect();
-        ps.poison = 0;
-        ps.counters = d();
+        let all: Vec<(Atom, i32)> =
+            [(k::poison, ps.poison)].into_iter().chain(ps.counters.iter().map(|(c, n)| (c, *n))).filter(|x| x.1 != 0 && only.is_none_or(|c| c == x.0)).collect();
         for (counter, n) in all {
+            if counter == k::poison {
+                ps.poison = 0;
+            } else {
+                ps.counters.add(counter, -n);
+            }
+            lost += n;
             a.ev.push(EvPlayerCounters { player, counter, delta: -n, by: None });
         }
+    }
+    if let Some(r) = a.res() {
+        r.counters_removed = Some(r.counters_removed.or0() + lost);
     }
     Ok(Done::Yes)
 }
@@ -1625,7 +1672,16 @@ fn shields(a: &mut Act, e: &Node, from: Option<TargetRef>) -> R<Done> {
         ref_recipients(&a.cx(), v.node()).into_iter().map(|r| Some(of(a.g, r))).collect()
     };
     // ("Creatures target opponent controls": whose, as it resolves.)
-    let filter = |v: &Val| if filtered && every(v) { v[k::filter].opt().map(|f| a.filter(&f.clone().v())) } else { None };
+    let filter = |v: &Val| {
+        let f = v[k::filter].opt().filter(|_| filtered && every(v)).map(|f| a.filter(&f.clone().v()))?;
+        // Avacyn, Guardian Angel: "of the color of your choice", chosen as this resolves.
+        let said = a.cx().resolution.and_then(|r| r.chosen.as_ref()?.color).or_else(|| chosen_for(a.g, a.src())?.color);
+        let color = said.filter(|_| f[k::chosenColor].t());
+        Some(match color {
+            Some(c) => f.without(&[k::chosenColor]).with(k::colors, vec![c]),
+            None => f,
+        })
+    };
     // A spell as the source ("damage target sorcery spell would deal").
     let sources = |v: &Val| -> Vec<Option<TargetRef>> {
         if !v.t() || (filtered && every(v)) {
@@ -1802,7 +1858,14 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
         candidates.iter().map(|id| (*id, (0..sorts).filter(|i| fits(id, *i)).map(|i| i as i32).collect())).collect()
     };
     let by_power = |a: &Act, l: &[Oid]| TotalMv { max: a.signed(&e[k::totalPower]), of: l.iter().map(|id| (*id, power(a.g, a.g.o(*id)))).collect() };
-    let limit = if e.has(k::totalPower) { Some(by_power(a, &candidates)) } else { e.has(k::totalMV).then(|| a.total_mv(&e[k::totalMV], &candidates)) };
+    let least = e[k::totalPower][k::atLeast].num();
+    let limit = if least.is_some() {
+        None
+    } else if e.has(k::totalPower) {
+        Some(by_power(a, &candidates))
+    } else {
+        e.has(k::totalMV).then(|| a.total_mv(&e[k::totalMV], &candidates))
+    };
     let within = limit.as_ref().map(|t| f!(" with total {} {} or less", if e.has(k::totalPower) { "power" } else { "mana value" }, t.max));
     let mut chosen = if max == 0 {
         vec![]
@@ -1823,7 +1886,9 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
                 format!("up to {max}")
             };
             let text = e[k::text].word().unwrap_or_else(|| {
-                if e.has(k::typesAmong) {
+                if let Some(n) = least {
+                    f!("Choose any number with total power {n} or greater, or none.")
+                } else if e.has(k::typesAmong) {
                     f!("Choose any number with {} or more card types among them.", e[k::typesAmong].n())
                 } else if !powers.is_empty() {
                     f!("Choose any number with different {}.", if kind == k::power { "powers" } else { "mana values" })
@@ -1834,8 +1899,10 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
                 }
             });
             let types = |id: &Oid| (*id, chars(a.g, a.g.o(*id)).types.to_vec());
+            let power_at_least = least.map(|max| TotalMv { max, of: candidates.iter().map(|id| (*id, power(a.g, a.g.o(*id)))).collect() });
             return ask(AskChooseObjects {
                 player,
+                power_at_least,
                 types_among: e.has(k::typesAmong).then(|| TypesAmong { min: e[k::typesAmong].n(), of: candidates.iter().map(types).collect() }),
                 candidates,
                 min,
@@ -1857,6 +1924,9 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
         }
         if limit.as_ref().is_some_and(|t| l.iter().map(|id| t.of.n(*id)).sum::<i32>() > t.max) {
             bail!("Choose some{}.", within.unwrap_or_default());
+        }
+        if !l.is_empty() && least.is_some_and(|n| l.iter().map(|id| power(a.g, a.g.o(*id))).sum::<i32>() < n) {
+            bail!("Choose some with total power {} or greater, or none.", least.unwrap_or(0));
         }
         // Winter, Cynical Opportunist: "with four or more card types among them".
         if !l.is_empty() && e.has(k::typesAmong) && types_among(a.g, &l) < e[k::typesAmong].n() {

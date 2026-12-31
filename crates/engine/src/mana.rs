@@ -33,9 +33,16 @@ pub fn branch_now<'a>(g: &Game, player: Pid, o: &GameObject, node: &'a Node) -> 
 fn producible(g: &Game, player: Pid, yours: bool, any_type: bool, only: Option<&Node>) -> Vec<Atom> {
     let mut out = Vec::new();
     for land in g.board().filter(|o| yours == (o.controller == player) && has_type(g, o, k::Land)) {
-        if only.is_some_and(|f| !matches_filter(g, land, f, &Fx::new(player, None), None)) {
-            continue;
+        if only.is_none_or(|f| matches_filter(g, land, f, &Fx::new(player, None), None)) {
+            out.extend(land_produces(g, land));
         }
+    }
+    MANA.into_iter().filter(|c| out.contains(c) && (any_type || *c != k::C)).collect()
+}
+/// CR 106.7: the types of mana this land could produce.
+pub fn land_produces(g: &Game, land: &GameObject) -> Vec<Atom> {
+    let mut out = Vec::new();
+    {
         for a in mana_abilities(g, land) {
             for e in a[k::effects].nodes().flat_map(|x| branch_now(g, land.controller, land, x).unwrap_or(vec![x])) {
                 if e.tag != k::add_mana || e.has(k::couldProduce) {
@@ -48,11 +55,15 @@ fn producible(g: &Game, player: Pid, yours: bool, any_type: bool, only: Option<&
             }
         }
     }
-    MANA.into_iter().filter(|c| out.contains(c) && (any_type || *c != k::C)).collect()
+    MANA.into_iter().filter(|c| out.contains(c)).collect()
 }
 /// The colors "any color" can be here.
 pub fn any_color_choices(g: &Game, player: Pid, identity: bool, effect: Option<&Node>, source: Option<&GameObject>) -> Vec<Atom> {
     if let Some(e) = effect {
+        // Squandered Resources: whichever land is sacrificed (`legal` goes through them; paying for it checks).
+        if e[k::couldProduce].is(k::sacrificed) {
+            return producible(g, player, true, true, None);
+        }
         if let Some(who) = e[k::couldProduce].word() {
             return producible(g, player, who == k::you, e[k::anyType].t(), e[k::couldProduceFilter].opt());
         }

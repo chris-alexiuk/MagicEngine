@@ -454,6 +454,7 @@ Kilnmouth Dragon [ability 0] none: damage
 Kithkin Spellduster [ability 0] reanimate: says 0, was 1
 Knollspine Invocation [ability 0] none: damage
 Lavaball Trap [cast] dies: says 2, was 21
+Leeches [cast] none: damage
 Leonardo, Cutting Edge [it attacks and is blocked] +1/+1: says 1, was 0
 Leonardo, Cutting Edge [it blocks] +1/+1: says 1, was 0
 Lightning Reaver [it blocks a flyer] none: damage
@@ -705,6 +706,7 @@ Soulcatcher [it blocks] +1/+1: says 1, was 0
 Soulcatcher [it is destroyed] +1/+1: says 1, was 0
 Soulcatcher [it is stung] +1/+1: says 1, was 0
 Soulherder [it is exiled] +1/+1: says 1, was 0
+Spiteful Repossession [cast] none: tokens
 Spontaneous Combustion [cast] damage: says 63, was 60
 Spontaneous Flight [cast] pump: says 4, was 0
 Stingblade Assassin [cast] dies: says 1, was 0

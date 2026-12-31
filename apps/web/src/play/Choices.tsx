@@ -40,8 +40,9 @@ import { liveCandidates, pickOf, promptRange, type Pick } from './pick';
 type SetPick = (p: Pick | null) => void;
 
 /** What is wrong with choosing these together, if anything ("with total mana value 5 or less"). */
-function wrongTogether(p: { totalMV?: { max: number; of: Record<string, number> }; typesAmong?: { min: number; of: Record<string, string[]> } }, ids: readonly string[]): string | null {
+function wrongTogether(p: { totalMV?: { max: number; of: Record<string, number> }; typesAmong?: { min: number; of: Record<string, string[]> }; powerAtLeast?: { max: number; of: Record<string, number> } }, ids: readonly string[]): string | null {
   if (p.totalMV && ids.reduce((n, id) => n + (p.totalMV!.of[id] ?? 0), 0) > p.totalMV.max) return `Total mana value must be ${p.totalMV.max} or less.`;
+  if (p.powerAtLeast && ids.length && ids.reduce((n, id) => n + (p.powerAtLeast!.of[id] ?? 0), 0) < p.powerAtLeast.max) return `Total power must be ${p.powerAtLeast.max} or greater.`;
   if (p.typesAmong && ids.length && new Set(ids.flatMap((id) => p.typesAmong!.of[id] ?? [])).size < p.typesAmong.min) return `Choose cards with ${p.typesAmong.min} or more card types among them.`;
   return null;
 }
@@ -98,12 +99,15 @@ export function ModePicker({
   initial,
   onDone,
   onCancel,
+  onNone,
   feasible,
 }: {
   menu: ModeMenu;
   initial?: number[];
   onDone: (modes: number[]) => void;
   onCancel?: () => void;
+  /** "You may choose two": none of them. */
+  onNone?: () => void;
   /** Whether these modes can be chosen now (CR 700.2: not a mode whose targets can't be chosen). */
   feasible?: (modes: number[]) => boolean;
 }) {
@@ -158,6 +162,11 @@ export function ModePicker({
             Clear
           </button>
         )}
+        {onNone && (
+          <button type="button" className="ghost" onClick={onNone}>
+            Choose none
+          </button>
+        )}
         {onCancel && (
           <button type="button" className="ghost" onClick={onCancel}>
             Cancel
@@ -173,7 +182,7 @@ export function ModePicker({
 // ---------------------------------------------------------------------------
 
 /** Damage or counters divided among targets, at least 1 each (CR 601.2d): as even as it goes until the player says otherwise. */
-function DividePicker({ g, targets, total, doneLabel, onDone, onBack }: { g: GameState; targets: Target[]; total: number; doneLabel: string; onDone: (divide: number[]) => void; onBack: () => void }) {
+function DividePicker({ g, targets, total, less, doneLabel, onDone, onBack }: { g: GameState; targets: Target[]; total: number; less?: boolean; doneLabel: string; onDone: (divide: number[]) => void; onBack: () => void }) {
   const n = targets.length;
   const [list, setList] = useState<number[]>(() => targets.map((_, i) => Math.floor(total / n) + (i < total % n ? 1 : 0)));
   const used = list.reduce((a, b) => a + b, 0);
@@ -181,8 +190,8 @@ function DividePicker({ g, targets, total, doneLabel, onDone, onBack }: { g: Gam
   return (
     <div className="flow-step">
       <p className="flow-title">
-        Divide {total} among them
-        <span className={used === total ? 'muted' : 'warn-text'}> · {used} given</span>
+        Divide {less ? `up to ${total}` : total} among them
+        <span className={used === total || less ? 'muted' : 'warn-text'}> · {used} given</span>
       </p>
       <ul className="damage-rows">
         {targets.map((t, i) => {
@@ -203,7 +212,7 @@ function DividePicker({ g, targets, total, doneLabel, onDone, onBack }: { g: Gam
           );
         })}
       </ul>
-      <Confirm ok={used === total} label={doneLabel} onClick={() => onDone(list)}>
+      <Confirm ok={used === total || (less === true && used < total)} label={doneLabel} onClick={() => onDone(list)}>
         <button type="button" className="ghost" onClick={onBack}>
           Back
         </button>
@@ -261,7 +270,7 @@ export function TargetPicker({
   const split = prompts.findIndex((p, i) => p.divide !== undefined && (picked[i]?.length ?? 0) > 1);
   const next = () => (!last ? setAt(at + 1) : split >= 0 ? setDividing(true) : onDone(picked));
   if (dividing && split >= 0)
-    return <DividePicker g={g} targets={picked[split]!} total={prompts[split]!.divide!} doneLabel={doneLabel} onDone={(divide) => onDone(picked, divide)} onBack={() => setDividing(false)} />;
+    return <DividePicker g={g} targets={picked[split]!} total={prompts[split]!.divide!} less={prompts[split]!.divideLess} doneLabel={doneLabel} onDone={(divide) => onDone(picked, divide)} onBack={() => setDividing(false)} />;
   const players = candidates.filter((t) => t.kind === 'player');
   // Cards on the table are picked there; only the ones elsewhere (graveyards, exile) get tiles here.
   const objects = candidates.filter((t) => t.kind === 'object' && !['battlefield', 'hand', 'stack', 'command'].includes(g.objects[t.object]?.zone ?? ''));
@@ -1303,6 +1312,7 @@ function TriggerPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pla
           }}
           feasible={(m) => m.every((i) => (p.modes?.options[i]?.prompts ?? []).every((pr) => pr.candidates.length >= promptRange(pr)[0]))}
           onDone={setModes}
+          {...(p.modes.none ? { onNone: () => answer({ kind: 'trigger_targets', modes: [], targets: [] }) } : {})}
         />
       </div>
     );
@@ -1475,11 +1485,12 @@ function AsEntersPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pl
     case 'size':
     case 'loyalty':
       return <SetByHand key={`ae-${p.object}`} head={head} lines={p.lines ?? []} loyalty={p.choice === 'loyalty'} onSet={(a) => answer({ kind: 'as_enters', ...a })} />;
+    case 'behold':
     case 'reveal':
     case 'discard_or_leave':
     case 'exchange_text':
     case 'copy': {
-      const verb = p.choice === 'copy' ? 'Enter as a copy of' : p.choice === 'exchange_text' ? 'Exchange text boxes with' : p.choice === 'reveal' ? 'Reveal' : 'Discard';
+      const verb = p.choice === 'copy' ? 'Enter as a copy of' : p.choice === 'exchange_text' ? 'Exchange text boxes with' : p.choice === 'reveal' ? 'Reveal' : p.choice === 'behold' ? 'Behold' : 'Discard';
       return (
         <ObjectPicker
           key={`ae-${p.choice}`}

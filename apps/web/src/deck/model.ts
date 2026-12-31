@@ -2,6 +2,35 @@ import type { AltName, Automation, CardDef, Color } from '@mtg/schema';
 import { COLORS } from '@mtg/schema';
 import type { Printing } from '../skins';
 
+/** What a Rulebreaker commander lets into its deck: cards like this whatever their colors, or a deck of any size (CR 113.6n). */
+interface Allowed {
+  types?: string[];
+  allTypes?: string[];
+  subtypes?: string[];
+  supertypes?: string[];
+  manaValue?: { op: 'ge'; n: number };
+  /** Tolabow: "can include one color of your choice not in your commander's color identity". */
+  oneMoreColor?: true;
+  /** Whtz: "no maximum deck size". */
+  anySize?: true;
+}
+const allowed = (commanders: readonly (CardDef | undefined)[]): Allowed[] =>
+  commanders.flatMap((c) =>
+    (c?.faces ?? []).flatMap((f) => f.abilities.flatMap((a) => (a.kind === 'static' && a.effect.type === 'deck_rule' ? ((a.effect as { allows?: Allowed[] }).allows ?? []) : []))),
+  );
+/** May this card be in the deck of these commanders, as far as its colors go (CR 903.5c)? `more`: the color chosen besides, where one may be. */
+export function colorsFit(c: CardDef, commanders: readonly (CardDef | undefined)[], more?: Color): boolean {
+  const identity = commanders.flatMap((x) => x?.colorIdentity ?? []);
+  const outside = c.colorIdentity.filter((x) => !identity.includes(x));
+  if (!commanders.length || !outside.length) return true;
+  const f = c.faces[0]!;
+  const some = (want: string[] | undefined, has: readonly string[]) => !want || want.some((t) => has.includes(t));
+  const every = (want: string[] | undefined, has: readonly string[]) => !want || want.every((t) => has.includes(t));
+  return allowed(commanders).some(
+    (a) => !a.anySize && some(a.types, f.types) && every(a.allTypes, f.types) && some(a.subtypes, f.subtypes) && every(a.supertypes, f.supertypes) && (!a.manaValue || c.cmc >= a.manaValue.n) && (!a.oneMoreColor || (outside.length === 1 && (!more || outside[0] === more))),
+  );
+}
+
 /** A saved deck. Cards are referenced by their name in the card DB. */
 export interface DeckCard {
   name: string;
@@ -211,16 +240,25 @@ export function validateDeck(deck: Pick<Deck, 'commanders' | 'main'>, lookup: (n
   // CR 903.4: the commanders' combined color identity.
   const identity = COLORS.filter((x) => commanders.some(({ c }) => c?.colorIdentity.includes(x)));
 
-  if (total !== 100) problems.push({ kind: 'size', message: `A Commander deck has exactly 100 cards, commanders included (this one has ${total}).` });
+  const rules = allowed(commanders.map(({ c }) => c));
+  if (total !== 100 && !(total > 100 && rules.some((a) => a.anySize))) problems.push({ kind: 'size', message: `A Commander deck has exactly 100 cards, commanders included (this one has ${total}).` });
+
+  const counts = new Map<string, number>();
+  for (const n of deck.commanders) counts.set(n, (counts.get(n) ?? 0) + 1);
+  for (const e of deck.main) counts.set(e.name, (counts.get(e.name) ?? 0) + e.count);
+  // Tolabow: the one color its spells may have besides — the one that lets the most of them in.
+  const besides = [...counts].flatMap(([n, count]) => {
+    const c = lookup(n);
+    const outside = c && rules.some((a) => a.oneMoreColor) ? c.colorIdentity.filter((x) => !identity.includes(x)) : [];
+    return outside.length === 1 && colorsFit(c!, commanders.map((x) => x.c)) && !c!.faces[0]!.types.includes('Land') ? [[outside[0]!, count] as const] : [];
+  });
+  const chosen = COLORS.map((x) => [x, besides.reduce((n, b) => n + (b[0] === x ? b[1] : 0), 0)] as const).sort((a, b) => b[1] - a[1]).find((x) => x[1] > 0)?.[0];
 
   const unknown: string[] = [];
   const offColor: string[] = [];
   const extra: string[] = [];
   const banned: string[] = [];
   const notLegal: string[] = [];
-  const counts = new Map<string, number>();
-  for (const n of deck.commanders) counts.set(n, (counts.get(n) ?? 0) + 1);
-  for (const e of deck.main) counts.set(e.name, (counts.get(e.name) ?? 0) + e.count);
 
   for (const [name, count] of counts) {
     const c = lookup(name);
@@ -232,7 +270,7 @@ export function validateDeck(deck: Pick<Deck, 'commanders' | 'main'>, lookup: (n
     automation[c.automation] += count;
     if (c.gameChanger) gameChangers.push(name);
     // CR 903.5c: every card's color identity within the commanders'.
-    if (commanders.length && !c.colorIdentity.every((x) => identity.includes(x))) {
+    if (!colorsFit(c, commanders.map((x) => x.c), chosen)) {
       offColor.push(name);
       mark(name, 'identity');
     }

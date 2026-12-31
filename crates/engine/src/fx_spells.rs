@@ -983,6 +983,8 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
             Some(_) => a.players(&e[k::who]).first().copied(),
         };
         let Some(player) = player else { continue };
+        // Casey & Raph: "Until that player's next end step".
+        let last_turn = if until == k::next_end_step { fx_cards::next_end_step_turn(a.g, player) } else { last_turn };
         let object = refer(a.g.o(id));
         let exile_on_leave = exiles_it(a.g, you, a.g.o(id), &e[k::exileOnLeave]);
         a.g.may_play.push(MayPlay {

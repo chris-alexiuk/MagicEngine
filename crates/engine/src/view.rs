@@ -104,9 +104,13 @@ fn visible(g: &Game, eyes: Eyes, hand: &mut Vec<(Pid, HandSeen)>, tops: &mut Vec
     }
     seen
 }
+/// CR 406.3: "You may look at cards exiled with this creature."
+fn told_of(g: &Game, o: &GameObject, eyes: Eyes) -> bool {
+    statics_of(g, k::look_exiled).iter().any(|(s, _)| s.zone == k::battlefield && eyes.has(s.controller) && o.exiled_by == Some(ObjectRef::new(s.id, s.zcc)))
+}
 /// CR 708.5: others see only a face-down card.
 fn is_hidden(g: &Game, o: &GameObject, eyes: Eyes) -> bool {
-    if o.zone == k::exile && o.hidden_for.is_some_and(|p| !eyes.has(p)) {
+    if o.zone == k::exile && o.hidden_for.is_some_and(|p| !eyes.has(p)) && !told_of(g, o, eyes) {
         return true;
     }
     let down = (o.face_down.is_some() && matches!(o.zone, k::battlefield | k::stack)) || (o.foretold.is_some() && o.zone == k::exile);

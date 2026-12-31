@@ -307,15 +307,49 @@ struct SettledMove {
     hosts: Option<Hosts>,
     meld: Option<Melded>,
 }
-struct Hosts {
-    hosts: Vec<ObjectRef>,
-    players: Vec<Pid>,
+#[derive(Clone, Default)]
+pub struct Hosts {
+    pub hosts: Vec<ObjectRef>,
+    pub players: Vec<Pid>,
+}
+impl Hosts {
+    /// CR 303.4g: there is nothing it could enchant.
+    pub fn none(&self) -> bool {
+        self.hosts.is_empty() && self.players.is_empty()
+    }
 }
 /// CR 400.7, 400.3: to another zone, as a new object. None if it can't, or doesn't, go anywhere.
 pub fn move_object(g: &mut Game, id: Oid, to: Atom, ev: &mut Events, opts: MoveOptions) -> R<Option<Move>> {
     match settle_move(g, id, to, opts)? {
-        Some(m) => make_move(g, id, m, ev).map(Some),
+        Some(m) => {
+            if m.from == k::battlefield {
+                see_before_it_goes(g, &[id], ev);
+            }
+            make_move(g, id, m, ev).map(Some)
+        }
         None => Ok(None),
+    }
+}
+/// CR 603.2: what enters is seen as it enters, though the same spell takes it away again (Flash), or takes whoever would have seen it.
+fn see_before_it_goes(g: &mut Game, going: &[Oid], ev: &mut Events) {
+    let fresh = &ev.list[ev.logged.min(ev.list.len())..];
+    let came = |e: &GameEvent| match e {
+        GameEvent::Created(m) => Some(m.object),
+        GameEvent::Moved(m) if m.to == k::battlefield && m.from != k::battlefield => Some(m.object),
+        _ => None,
+    };
+    let mut some = false;
+    let mut left = false;
+    let mut own = false;
+    for e in fresh {
+        let came = came(e);
+        some |= came.is_some();
+        own |= came.is_some_and(|id| going.contains(&id));
+        left |= matches!(&**e, GameEvent::Moved(m) if m.from == k::battlefield);
+    }
+    // (What leaves one by one leaves at once.)
+    if own || (some && !left) {
+        crate::triggers::collect_triggers(g, ev);
     }
 }
 type Before = Box<dyn FnOnce(&mut Game, &mut Events)>;
@@ -340,6 +374,10 @@ pub fn move_together(g: &mut Game, moves: Vec<PlannedMove>, ev: &mut Events) -> 
         settled.push((p, m));
     }
     let entering = settled.iter().filter(|(_, m)| m.as_ref().is_some_and(|m| m.mv.to == k::battlefield && m.from != k::battlefield)).map(|(p, _)| p.id).collect();
+    let going: Vec<Oid> = settled.iter().filter(|(_, m)| m.as_ref().is_some_and(|m| m.from == k::battlefield)).map(|(p, _)| p.id).collect();
+    if !going.is_empty() {
+        see_before_it_goes(g, &going, ev);
+    }
     let was = std::mem::replace(&mut g.alongside, entering);
     for (p, m) in settled {
         let made = match m.filter(|m| g.o(p.id).zone == m.from) {
@@ -372,7 +410,7 @@ fn settle_move(g: &Game, id: Oid, to: Atom, mut opts: MoveOptions) -> R<Option<S
     } else {
         None
     };
-    if hosts.as_ref().is_some_and(|h| h.hosts.is_empty() && h.players.is_empty()) {
+    if hosts.as_ref().is_some_and(Hosts::none) {
         return Ok(None);
     }
     // CR 712.21.
@@ -433,6 +471,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
     let (enchanted, equipped, attached) = attachment_kinds(g, o);
     LastKnown {
         zcc: o.zcc,
+        made_by: o.made_by,
         power: c.power,
         toughness: c.toughness,
         base_power: c.base_power.filter(|b| *b != c.power),
@@ -695,7 +734,7 @@ fn arrive(g: &mut Game, id: Oid, face_before: i32, opts: &MoveOptions, hosts: Op
     on_enter_battlefield(g, id, ev, Which::All)?;
     if let Some(h) = hosts.filter(|_| g.o(id).zone == k::battlefield) {
         let zcc = g.o(id).zcc;
-        g.as_enters.push(EnteringNow { object: id, zcc, node: node! { type_: k::as_enters, choice: k::enchant }, hosts: h.hosts, players: h.players, ..d() });
+        enters_enchanting(g, ObjectRef::new(id, zcc), h);
     }
     Ok(())
 }
@@ -714,8 +753,12 @@ pub fn exiled_face_down(g: &mut Game, id: Oid, who: Pid, ev: &mut Events) {
         }
     }
 }
+/// CR 303.4f: its controller says what it enchants.
+pub fn enters_enchanting(g: &mut Game, aura: ObjectRef, h: Hosts) {
+    g.as_enters.push(EnteringNow { object: aura.id, zcc: aura.zcc, node: node! { type_: k::as_enters, choice: k::enchant }, hosts: h.hosts, players: h.players, ..d() });
+}
 /// CR 303.4f: what an Aura put onto the battlefield could enter attached to; none if it isn't one.
-fn hosts_for_entering_aura(g: &Game, o: &GameObject, controller: Pid, face_index: i32) -> Option<Hosts> {
+pub fn hosts_for_entering_aura(g: &Game, o: &GameObject, controller: Pid, face_index: i32) -> Option<Hosts> {
     let def = g.card(o.card)?;
     let face = def.faces.get(face_index as usize).unwrap_or(&def.faces[0]);
     if !face.subtypes.has(k::Aura) {
@@ -726,7 +769,7 @@ fn hosts_for_entering_aura(g: &Game, o: &GameObject, controller: Pid, face_index
     if enchant[k::player].t() {
         return Some(Hosts { hosts: vec![], players: live_players(g).into_iter().filter(|p| can_enchant_player(g, entering, *p)).collect() });
     }
-    let together: Vec<Oid> = g.resolving.iter().flat_map(|r| &r.moves).filter(|m| m.to == k::battlefield).map(|m| m.id).collect();
+    let together: Vec<Oid> = g.resolving.iter().flat_map(|r| &r.moves[(r.earlier.or0() as usize).min(r.moves.len())..]).filter(|m| m.to == k::battlefield).map(|m| m.id).collect();
     let zone = enchant[k::filter][k::zone].word().unwrap_or(k::battlefield);
     let pool: Vec<Oid> = match zone {
         k::graveyard => g.zones.graveyard.values().flatten().copied().collect(),
@@ -850,7 +893,11 @@ pub fn shuffle_library(g: &mut Game, player: Pid, ev: &mut Events) {
     let mut list = std::mem::take(zone_list_mut(g, k::library, player));
     shuffle(g, &mut list);
     *zone_list_mut(g, k::library, player) = list;
-    ev.push(EvShuffled { player });
+    ev.push(EvShuffled { player, by: made_by(g, player) });
+}
+/// Whose spell or ability is making this player do it, if not their own.
+pub fn made_by(g: &Game, player: Pid) -> Option<Pid> {
+    g.resolving.as_ref().map(|r| r.entry.controller).filter(|p| *p != player)
 }
 pub fn entering_banned(g: &Game, o: &GameObject, from: Atom) -> bool {
     statics_of(g, k::cant_enter).iter().any(|(s, a)| {
@@ -861,6 +908,10 @@ pub fn entering_banned(g: &Game, o: &GameObject, from: Atom) -> bool {
 pub fn set_tapped(g: &mut Game, id: Oid, tapped: bool, ev: &mut Events) {
     set_tapped_by(g, id, tapped, None, ev);
 }
+/// Can no counter of this kind be removed from it?
+pub fn counter_stays(g: &Game, o: &GameObject, counter: Atom) -> bool {
+    counter == k::stun && has_rule(g, o, k::stun_stays)
+}
 /// `by`: whose spell or ability does it.
 pub fn set_tapped_by(g: &mut Game, id: Oid, tapped: bool, by: Option<Pid>, ev: &mut Events) {
     if g.o(id).tapped == tapped {
@@ -868,6 +919,10 @@ pub fn set_tapped_by(g: &mut Game, id: Oid, tapped: bool, by: Option<Pid>, ev: &
     }
     // Frozen in Ice: "can't become untapped" (CR 101.2).
     if !tapped && has_rule(g, g.o(id), k::cant_become_untapped) {
+        return;
+    }
+    // Fear of Sleep Paralysis: the counter stays, and so it stays tapped.
+    if !tapped && counter_stays(g, g.o(id), k::stun) && g.o(id).counters.n(k::stun) > 0 {
         return;
     }
     let o = g.om(id);
@@ -1062,8 +1117,10 @@ fn entering_face<'a>(g: &'a Game, o: &GameObject) -> Option<&'a FaceDef> {
 fn own_rules(g: &mut Game, id: Oid) -> Vec<Replacement<Enter>> {
     let mut todo: Vec<(Atom, Node)> = Vec::new();
     let o = g.o(id);
+    // CR 614.12: as it would be there, without the abilities it loses (Blood Moon, Humility).
+    let lost = lost_abilities(g).contains(&id);
     let face = entering_face(g, o);
-    if let Some(f) = face {
+    if let Some(f) = face.filter(|_| !lost) {
         todo.extend(f.index().all.iter().enumerate().filter(|(_, a)| a.tag == k::static_).map(|(i, a)| (f!("own:{i}"), a.clone())));
     }
     // CR 614.12: what it is given by others counts too.
@@ -1327,7 +1384,7 @@ pub fn draw_now(g: &mut Game, player: Pid, ev: &mut Events) -> R {
         log.draw_step_cards = Some(log.draw_step_cards.or0() + 1);
     }
     // Keranos, Primitive Etchings.
-    if nth == 1 && player_rule(g, player, k::reveals_first_draw) > 0 {
+    if (nth == 1 && player_rule(g, player, k::reveals_first_draw) > 0) || player_rule(g, player, k::reveals_draws) > 0 {
         ev.push(EvRevealed { player, objects: vec![top], ..d() });
     }
     ev.push(EvDrew { player, object: top, nth: Some(nth), first_in_draw_step: first_card, ..d() });

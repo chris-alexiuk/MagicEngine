@@ -747,7 +747,7 @@ pub fn cast_targets(g: &Game, a: &CastArgs, way: &CastWay) -> R<CastChosen> {
         }
     }
     let targets = match &program {
-        Some(p) => choose_targets(&Aim { kicks: way.kicks, x: Some(way.x), ..Aim::new(g, a.player, Some(o)) }, &p.specs, a.targets.as_ref())?,
+        Some(p) => own_targets(&Aim { kicks: way.kicks, x: Some(way.x), ..Aim::new(g, a.player, Some(o)) }, &p.specs, a.targets.as_ref())?,
         None if a.targets.iter().flatten().any(|l| !l.is_empty()) => bail!("{name} is resolved by hand; it doesn’t take targets here."),
         None => vec![],
     };
@@ -1163,6 +1163,8 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let lki = cost_lki_of(g, player, o, additional, &costs);
     let was_commander = o.commander && o.owner == player;
     let mut given: Vec<Node> = g.next_spell.iter().zip(&next_used).filter(|(_, used)| **used).flat_map(|(n, _)| n.gives.iter().cloned()).collect();
+    // Domri, Chaos Bringer: "it gains riot".
+    given.extend(riders.iter().flat_map(|x| x[k::keywords].nodes().cloned()));
     // Hatchery Sliver, Djinn Illuminatus: "each … spell you cast has replicate": what triggers as it's cast is the spell's own.
     for e in spell_keywords(g, player, o) {
         let has = |x: &Node, t: Atom| x[k::abilities].nodes().any(|a| a.tag == t);
@@ -1227,20 +1229,24 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     if way.added.iter().any(|a| !a[k::required].t()) && !way.extras.contains(&k::additional) {
         paid.push(k::additional);
     }
-    fn asked_types(v: &Val, out: &mut Vec<Atom>) {
+    fn asked_types(v: &Val, out: &mut Vec<Atom>, like: &mut Vec<Node>) {
         match v {
-            Val::List(l) => l.iter().for_each(|v| asked_types(v, out)),
+            Val::List(l) => l.iter().for_each(|v| asked_types(v, out, like)),
             Val::Node(n) => {
                 if n.tag == k::controlled_at_cast {
                     n[k::subtypes].atoms().for_each(|t| out.note(t));
+                    like.extend(n[k::filter].opt().cloned());
                 }
-                n.fields.iter().for_each(|(_, v)| asked_types(v, out));
+                n.fields.iter().for_each(|(_, v)| asked_types(v, out, like));
             }
             _ => {}
         }
     }
     let mut controlled_at_cast = Vec::new();
-    asked_types(&g.card(g.o(id).card).unwrap().raw[k::faces], &mut controlled_at_cast);
+    let mut like = Vec::new();
+    asked_types(&g.card(g.o(id).card).unwrap().raw[k::faces], &mut controlled_at_cast, &mut like);
+    let how_many = |f: &Node| g.board().filter(|x| x.controller == player && matches_filter(g, x, f, &Fx::new(player, g.get(id)), None)).count() as i32;
+    let counted_at_cast = Map(like.iter().map(|f| (Atom::new(&json(f)), how_many(f))).collect());
     controlled_at_cast.retain(|t| g.board().any(|x| x.controller == player && chars(g, x).subtypes.has(*t)));
     let main = in_main_phase(g, player);
     let spent_now = spent.total();
@@ -1273,6 +1279,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
         // CR 307.5.
         off_sorcery_timing: !(main && g.stack.is_empty()),
         controlled_at_cast,
+        counted_at_cast,
         mana_from: restricted.iter().filter_map(|r| r.made.clone()).collect(),
         mana_spent: Some(spent_now),
         ..d()
@@ -1332,6 +1339,8 @@ pub fn cast_restriction_problem(g: &Game, player: Pid, face: &FaceDef, spell: &G
             k::before_blockers => matches!(step, k::beginning_of_combat | k::declare_attackers),
             k::after_blockers => matches!(step, k::declare_blockers | k::combat_damage | k::end_of_combat),
             k::before_damage => at(step) < at(k::combat_damage),
+            // Reset: "after their upkeep step".
+            k::after_upkeep => at(step) > at(k::upkeep),
             k::after_combat => matches!(step, k::main2 | k::end | k::cleanup),
             k::before_combat => at(step) <= at(k::declare_attackers),
             w => !w.some(),

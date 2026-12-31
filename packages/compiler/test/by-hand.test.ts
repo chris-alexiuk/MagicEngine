@@ -65,7 +65,7 @@ describe('one sentence left to the player', () => {
 
 describe('a triggered ability the engine knows only the trigger of', () => {
   it('the trigger is compiled, what it does is its controller\'s, and the line stays an unread one', () => {
-    const text = 'Whenever this creature attacks, add {C}{C} at the beginning of your next main phase this turn.';
+    const text = 'Whenever this creature attacks, conjure a card named Probe into your hand.';
     const r = read(text, 'Creature — Werewolf');
     expect([r.grade, r.unread]).toEqual(['manual', [text]]);
     expect(r.abilities).toMatchObject([{ kind: 'triggered', text, trigger: { type: 'attacks', subject: { ref: 'self' } }, effects: [], manual: true }]);
@@ -102,7 +102,7 @@ describe('a triggered ability the engine knows only the trigger of', () => {
   });
 
   it('not inside a quoted ability: what a card gives is all read, or the line isn\'t', () => {
-    const r = read('Creatures you control have "Whenever this creature attacks, add {C}{C} at the beginning of your next main phase this turn."', 'Enchantment');
+    const r = read('Creatures you control have "Whenever this creature attacks, conjure a card named Probe into your hand."', 'Enchantment');
     expect([r.abilities, r.unread.length, r.grade]).toEqual([[], 1, 'manual']);
   });
 });

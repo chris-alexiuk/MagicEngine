@@ -343,6 +343,12 @@ impl Tester {
                         objects = if enough(&p.candidates) { p.candidates.clone() } else { vec![] };
                     }
                 }
+                if let Some(t) = &p.power_at_least {
+                    let enough = |l: &[Oid]| l.iter().map(|id| t.of.n(*id)).sum::<i32>() >= t.max;
+                    if !enough(&objects) {
+                        objects = if enough(&p.candidates) { p.candidates.clone() } else { vec![] };
+                    }
+                }
                 AnsChooseObjects { objects }.into()
             }
             PendingChoice::AsEnters(p) => self.as_it_enters(g, p),

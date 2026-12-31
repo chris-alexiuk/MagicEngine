@@ -171,7 +171,8 @@ pub fn exile_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) ->
     let mut out: Vec<Oid> = whose.into_iter().flat_map(|p| in_hand_or(g, k::graveyard, p, o, &c[k::filter])).collect();
     // CR 404.2: "the top creature card of your graveyard" — the last one put there.
     if c[k::top].t() {
-        out = out.pop().into_iter().collect();
+        // Spinning Darkness: "the top three black cards".
+        out = out.split_off(out.len().saturating_sub(c[k::amount].n_or(1).max(1) as usize));
     }
     out
 }
@@ -1297,7 +1298,7 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
     let all = mana_abilities(g, o);
     let Some(ability) = all.get(index) else { bail!("{} has no such mana ability.", name()) };
     let cost = ability[k::cost].node();
-    if activation_prohibited(g, player, o, true) {
+    if activation_prohibited(g, player, o, k::mana) {
         bail!("You can’t activate {}’s abilities now.", name());
     }
     if cost.has(k::tap) {
@@ -1386,7 +1387,8 @@ pub fn mana_made(g: &Game, player: Pid, id: Oid, index: usize) -> (i32, bool) {
     let all = mana_abilities(g, o);
     let ability = &all[index];
     let cx = Cx::new(g, player, Some(o));
-    let count = |v: &Val| if v.none() { 1 } else { amount_of(&cx, v) };
+    // (Selvala: as many as nobody can know yet.)
+    let count = |v: &Val| if v.none() || mentions(v, k::library_top) { 1 } else { amount_of(&cx, v) };
     let made = ability[k::effects].nodes().filter(|e| e.tag == k::add_mana).map(|e| match e[k::combination].opt() {
         Some(c) => count(&c[k::amount]),
         None => e[k::anyColor].num().unwrap_or_else(|| e[k::options].l().iter().map(|m| m.l().len() as i32).max().unwrap_or(0)) * count(&e[k::times]),
@@ -1439,6 +1441,17 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
     if cost.has(k::untap) {
         set_tapped(g, id, false, ev);
     }
+    // Squandered Resources: "one mana of any type the sacrificed land could produce" — as it was (CR 608.2h).
+    let made_of_it = if ability[k::effects].nodes().any(|e| e[k::couldProduce].is(k::sacrificed)) {
+        let could = costs.sacrifice.first().and_then(|id| g.get(*id)).map_or(vec![], |o| land_produces(g, o));
+        match step.choice.as_ref().and_then(Val::word) {
+            Some(c) if could.contains(&c) => Some(vec![node! { type_: k::add_mana, options: vec![vec![c]] }]),
+            None if could.is_empty() => Some(vec![]),
+            _ => bail!("That land couldn’t make that mana."),
+        }
+    } else {
+        None
+    };
     // CR 608.2h.
     let lki = cost_lki_of(g, player, g.o(id), cost, costs);
     pay_other_costs(g, player, id, cost, ev, costs)?;
@@ -1454,7 +1467,7 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
     // CR 106.12b.
     let times = tap.as_ref().map_or(1, |t| t.times);
     let trigger = lki.map(|l| TriggerInfo { lki_this_way: Some(l), ..d() });
-    let mut queue: std::collections::VecDeque<Node> = ability[k::effects].to_nodes().into();
+    let mut queue: std::collections::VecDeque<Node> = made_of_it.unwrap_or_else(|| ability[k::effects].to_nodes()).into();
     let run = |g: &mut Game, e: &Node, key: Option<Atom>, ev: &mut Events| {
         let mut fx = Doing { controller: player, source: Some(id), choice: step.choice.clone(), x, trigger: trigger.clone(), mana_ability_key: key, ..d() };
         run_effect(g, e, &mut fx, ev)
@@ -1527,7 +1540,9 @@ fn mana_triggers_of<'a>(g: &'a Game, tapped: &GameObject) -> Vec<(&'a GameObject
     }
     let hit = |src: &GameObject, a: &Node| {
         let t = a[k::trigger].node();
-        if src.zone != k::battlefield || t[k::while_].opt().is_some_and(|c| !eval_condition(c, &Cx::of(g, src))) {
+        // (Barbflare Gremlin: "…, if this creature is tapped, …" — CR 603.4; one that uses the stack asks as it does.)
+        let asks = [t[k::while_].opt(), a[k::condition].opt().filter(|_| mana_trigger(a))];
+        if src.zone != k::battlefield || asks.into_iter().flatten().any(|c| !eval_condition(c, &Cx::of(g, src))) {
             return false;
         }
         let subject = t[k::subject].node();
@@ -1682,6 +1697,10 @@ fn tapped_for_mana(g: &mut Game, id: Oid, on: &Tapping, produced: &[Atom], ev: &
             if e[k::produced].t() {
                 let named = if made.len() > 1 { name().word() } else { None };
                 run = node! { type_: k::add_mana, options: vec![vec![named.filter(|c| made.contains(c)).unwrap_or(made[0])]] };
+                // Sasaya's Essence: "for each other land you control with the same name".
+                if e.has(k::times) {
+                    run = run.with(k::times, e[k::times].clone());
+                }
             }
             // CR 605.3b.
             let mut choice = None;
@@ -1696,7 +1715,7 @@ fn tapped_for_mana(g: &mut Game, id: Oid, on: &Tapping, produced: &[Atom], ev: &
                     named.num().filter(|n| *n >= 0 && *n < run[k::options].l().len() as i32).unwrap_or(0).into()
                 });
             }
-            run_effect(g, &run, &mut Doing { controller, source: Some(*src), choice, ..d() }, ev)?;
+            run_effect(g, &run, &mut Doing { controller, source: Some(*src), choice, trigger: Some(info.clone()), ..d() }, ev)?;
         }
     }
     // CR 514.2.

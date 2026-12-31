@@ -108,19 +108,23 @@ function parseProgramText(text: string, b: Binder): Program | null {
   const [head, ...bullets] = text.split('\n');
   // "Choose one. If you control a commander as you cast this spell, you may choose both instead."
   const bonus =
-    /^Choose (one|two)\. If (.+?)(?: as you cast ~)?, you may choose (both|any number|two|three) instead\.$/.exec(head!.trim()) ??
+    /^Choose (one|two)\. If (.+?)(?: as you cast ~)?, you may choose (both|any number|two|three) instead\.$/i.exec(head!.trim()) ??
+    // Captain James T. Kirk: "choose one. If you have no cards in hand, choose one or more instead."
+    /^Choose (one)\. If (.+?)(?: as you cast ~)?, choose (one or more) instead\.$/i.exec(head!.trim()) ??
     // CR 702.194b: "Choose one. If this spell was cast using teamwork, choose both instead."
     /^Choose (one|two)\. If ~ (was cast using teamwork), choose (both|any number|three) instead\.$/.exec(head!.trim()) ??
     // Pyrrhic Strike: "Choose one. If this spell's additional cost was paid, choose both instead."
     /^Choose (one|two)\. If (~'s additional cost was paid), choose (both|any number|three) instead\.$/.exec(head!.trim()) ??
     // Inscription of Abundance: "Choose one. If this spell was kicked, choose any number instead."
-    /^Choose (one|two)\. If (~ was kicked), choose (both|any number|three) instead\.$/.exec(head!.trim());
+    /^Choose (one|two)\. If (~ was kicked), choose (both|any number|three) instead\.$/.exec(head!.trim()) ??
+    // Prophetic Titan, Depth Defiler.
+    /^Choose (one)\. If (.+?), choose (both) instead\.$/i.exec(head!.trim());
   if (bonus) {
     const cond = bonus[2] === 'was cast using teamwork' ? ({ type: 'paid', cost: 'teamwork' } as ConditionNode) : parseCondition(bonus[2]!, b);
     const inner = cond && parseProgram([`Choose ${bonus[1]} —`, ...bullets].join('\n'), b);
     if (!cond || !inner?.modes) return null;
     const max = bonus[3] === 'both' || bonus[3] === 'two' ? 2 : bonus[3] === 'three' ? 3 : inner.modes.options.length;
-    return { ...inner, modes: { ...inner.modes, bonus: { condition: cond, max, ...(/, you may choose /.test(head!) || bonus[3] === 'any number' ? {} : { exact: true as const }) } } };
+    return { ...inner, modes: { ...inner.modes, bonus: { condition: cond, max, ...(/, you may choose /.test(head!) || ['any number', 'one or more'].includes(bonus[3]!) ? {} : { exact: true as const }) } } };
   }
   // CR 706.3: a die roll and its results table ("1—9 | Draw a card.", "20 | …"), all one ability (CR 706.3b).
   const ROW = /^(\d+)(?:—(\d+)|(\+))? \| (.+)$/;
@@ -140,7 +144,8 @@ function parseProgramText(text: string, b: Binder): Program | null {
       const made = those && table[0]?.effects.length === 1 && table[0].effects[0]!.type === 'create_token' ? table[0].effects[0]! : null;
       const effects = made ? [{ ...made, amount: parseAmount(those![1]!)! }] : parseEffectText(m[4]!.replace(/^[A-Z][a-z]+! — /, ''), b);
       if (!effects) return null;
-      table.push({ min: Number(m[1]), max: m[3] ? 999 : Number(m[2] ?? m[1]), effects });
+      // ("9 or less", which the parser says as "0—9".)
+      table.push({ min: Number(m[1]) || -999, max: m[3] ? 999 : Number(m[2] ?? m[1]), effects });
     }
     roll.table = table;
     return { ...(b.targets.length ? { targets: b.targets } : {}), effects: top.effects };
@@ -158,12 +163,12 @@ function parseProgramText(text: string, b: Binder): Program | null {
     return { ...inner, modes: { ...inner.modes, options, min: 1, max: budget, repeat: true, budget } };
   }
   // CR 700.2d: "Choose three. You may choose the same mode more than once."
-  const repeat = /^Choose (one|two|three|four|five)\. You may choose the same mode more than once\.$/.exec(head!.trim());
+  const repeat = /^Choose (up to )?(one|two|three|four|five)\. You may choose the same mode more than once\.$/.exec(head!.trim());
   if (repeat) {
     // With repeats, there can be more choices than modes ("Choose three" of two).
     const inner = parseProgram(['Choose one —', ...bullets].join('\n'), b);
-    const n = modeCount(repeat[1]!, 99).min;
-    return inner?.modes ? { ...inner, modes: { ...inner.modes, min: n, max: n, repeat: true } } : null;
+    const n = modeCount(repeat[2]!, 99).min;
+    return inner?.modes ? { ...inner, modes: { ...inner.modes, min: repeat[1] ? 0 : n, max: n, repeat: true } } : null;
   }
   const modal = MODAL_HEADER.exec(head!.trim());
   if (modal) {
@@ -171,7 +176,7 @@ function parseProgramText(text: string, b: Binder): Program | null {
     const options: ModeChoice['options'] = [];
     for (const bullet of bullets) {
       // A mode's name ("• Sell Contraband — Create a Treasure token.") has no rules meaning.
-      const text = bullet.slice(2).replace(/^[A-Z][\w' ,!-]{1,40} — (?=[A-Z])/, '');
+      const text = bullet.slice(2).replace(/^(?:[A-Z][\w' ,!-]{1,40}|~) — (?=[A-Z~])/, '');
       const reads = (shared: boolean) => {
         const mb = b.clone();
         mb.targets = [];
@@ -2684,6 +2689,8 @@ export const triggeredRule: GrammarRule = {
         if (byHandOn() && !goesOn && b.selfZone !== 'hand' && b.selfZone !== 'command') triggers.push({ kind: 'triggered', text: original, trigger: trig.trigger, effects: [], manual: true, ...(b.selfZone ? { zone: b.selfZone } : {}) });
         b.it = trig.it;
         b.player = trig.player;
+        // CR 107.3m: "When Orcus enters, … total mana value X or less": the X it was cast for.
+        if (trig.trigger.type === 'enters' && (trig.trigger.subject as Ref | undefined)?.ref === 'self' && /\{X\}/.test(env.manaCost ?? '')) b.xAllowed = true;
         // God-Eternal Bontu: "When ~ dies or is put into exile from the battlefield, you may put her into her owner's library"
         // — the card where it went (CR 603.10a), as "it" would be.
         const leavesSelf = (t: TriggerNode): boolean =>
@@ -2819,7 +2826,7 @@ export const triggeredRule: GrammarRule = {
         if (r.trig.trigger.type === 'becomes_monstrous') for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'event' }));
         // The Rollercrusher Ride, Lost in the Maze: the X it was cast with (CR 107.3m).
         if (r.trig.trigger.type === 'enters' && (r.trig.trigger as { subject?: Ref }).subject?.ref === 'self' && /\{X\}/.test(env.manaCost ?? ''))
-          for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'x' }));
+          for (const t of [...(r.program.targets ?? []), ...(r.program.modes?.options ?? []).flatMap((o) => o.targets ?? [])]) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'x' }));
         // Rampaging War Mammoth: the X its cycling cost was paid with (CR 107.3k).
         if (r.trig.trigger.type === 'activate' && (r.trig.trigger as { self?: true; keyword?: string }).self && (r.trig.trigger as { keyword?: string }).keyword === 'cycling')
           for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'x' }));

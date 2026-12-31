@@ -162,6 +162,8 @@ export function parseForEach(text: string, b: Binder): AmountExpr | null {
     const two = one ? parseForEach(added[2]!, b.clone()) : null;
     if (one && two && !one.times && !two.times && !one.plus && !two.plus) return { kind: 'sum', parts: [one, two] };
   }
+  // Ellywick Tumblestrum (CR 309.7).
+  if (/^differently named dungeon you've completed$/.test(t)) return { kind: 'dungeons_completed' };
   // Malcolm, Keen-Eyed Navigator: "for each opponent dealt damage" — what the trigger counts.
   if (/^opponent dealt damage(?: this way)?$/.test(t)) return { kind: 'event' };
   const moved = movedThisWay(t, b) ?? happenedAmount(t, b);

@@ -412,6 +412,7 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
             x.away = e[k::fromGraveyard].t();
         }
         k::attached => x.only = Some(source.attached_to.iter().map(|r| r.id).collect()),
+        k::chosen_permanent => x.only = Some(chosen.and_then(|c| c.object).iter().map(|r| r.id).collect()),
         k::all => {
             x.spells = affected[k::filter][k::zone].is(k::stack);
             x.away = crate::kinds::gives_away(affected);
@@ -491,6 +492,7 @@ fn affected_by(g: &Game, r: &Node, source: &GameObject, o: &GameObject, c: &Char
     match r.tag {
         k::self_ => o.id == source.id,
         k::attached => source.attached_to.is_some_and(|a| a.id == o.id && a.zcc == o.zcc),
+        k::chosen_permanent => known_to(g, Some(source)).is_some_and(|a| a.id == o.id && a.zcc == o.zcc),
         // CR 702.95: "as long as it's paired, each of those creatures".
         k::pair => paired_partner(g, source).is_some_and(|p| o.id == source.id || o.id == p.id),
         k::all => matches_filter(g, o, r[k::filter].node(), &Fx::new(source.controller, Some(source)), Some(c)),
@@ -724,6 +726,7 @@ fn first_layers(g: &Game, o: &GameObject, fx: &Effects, near: &Option<Vec<usize>
         if let Some(lose) = &t.lose {
             c.types = c.types.without(|x| lose.contains(&x));
             c.supertypes = c.supertypes.without(|x| lose.contains(&x));
+            c.subtypes = c.subtypes.without(|x| lose.contains(&x));
         }
         if t.retain {
             c.types = c.types.plus(t.types.iter().copied());
@@ -1152,6 +1155,8 @@ impl Elsewhere {
         self.who.is_none_or(|p| p == whose)
             && match self.kind {
                 k::creature => types.has(k::Creature),
+                // Ashes of the Fallen: "each creature card in your graveyard".
+                k::graveyard => o.zone == k::graveyard && types.has(k::Creature),
                 k::land => types.has(k::Land),
                 k::permanent_spell => o.zone == k::stack && types.iter().any(|t| PERMANENT_TYPES.contains(t)),
                 k::nonland_permanent => !types.has(k::Land) && types.iter().any(|t| matches!(*t, k::Creature | k::Enchantment | k::Planeswalker | k::Battle | k::Artifact)),
@@ -1399,6 +1404,7 @@ fn touched(g: &Game) -> &Touched {
                 match e[k::affected].node().tag {
                     k::self_ => out.ids.push(source.id),
                     k::attached => out.ids.extend(source.attached_to.map(|r| r.id)),
+                    k::chosen_permanent => out.ids.extend(known_to(g, Some(source)).map(|r| r.id)),
                     k::all => out.fitting.push((e[k::affected][k::filter].node().clone(), source.controller)),
                     _ => out.all = true,
                 }
@@ -1448,9 +1454,10 @@ pub fn as_printed(g: &Game, o: &GameObject) -> bool {
 }
 /// Its activated abilities that work where it is and that the engine runs (mana abilities are asked for apart).
 pub fn usable_abilities<'a>(g: &'a Game, o: &'a GameObject, runs: impl Fn(&Node) -> bool) -> &'a [Node] {
-    let pick = |all: &[Node]| {
-        all.iter().filter(|a| a.tag == k::activated && !a.has(k::mana) && a[k::zone].word().unwrap_or(k::battlefield) == o.zone && runs(a)).cloned().collect::<Vec<_>>()
-    };
+    // CR 114.4: an emblem's abilities work where it is.
+    let here = if o.emblem { k::command } else { k::battlefield };
+    let pick =
+        |all: &[Node]| all.iter().filter(|a| a.tag == k::activated && !a.has(k::mana) && a[k::zone].word().unwrap_or(here) == o.zone && runs(a)).cloned().collect::<Vec<_>>();
     if !untouched(g, o) && !as_printed(g, o) {
         return g.keep(pick(abilities_of(g, o)));
     }
@@ -1465,17 +1472,28 @@ pub fn usable_abilities<'a>(g: &'a Game, o: &'a GameObject, runs: impl Fn(&Node)
 pub struct Lost {
     pub ids: Vec<Oid>,
     pub retyped: Vec<Oid>,
+    /// Those that keep their mana abilities (Blood Sun).
+    pub but_mana: Vec<Oid>,
     /// When, for those that lose them to a static ability (its source's timestamp).
     since: Vec<(Oid, i32)>,
 }
 pub fn lost_abilities(g: &Game) -> &[Oid] {
     &lost_sets(g).ids
 }
+/// CR 305.7: a land that lost its abilities has those of a type it was given.
+pub fn has_land_mana(g: &Game, o: &GameObject) -> bool {
+    keeps_mana_abilities(g, o) || lost_sets(g).retyped.contains(&o.id)
+}
+/// Has it lost its abilities, and its mana abilities too? (Blood Sun leaves those.)
+pub fn keeps_mana_abilities(g: &Game, o: &GameObject) -> bool {
+    let lost = lost_sets(g);
+    !lost.ids.contains(&o.id) || lost.but_mana.contains(&o.id)
+}
 fn removes_abilities(e: &Node) -> bool {
     e.has(k::loseAbilities) || e.has(k::landTypes)
 }
 fn lost_sets(g: &Game) -> &Lost {
-    static NOTHING: Lost = Lost { ids: vec![], retyped: vec![], since: vec![] };
+    static NOTHING: Lost = Lost { ids: vec![], retyped: vec![], but_mana: vec![], since: vec![] };
     if let Some(l) = g.memo.with(|m| m.lost) {
         return l;
     }
@@ -1488,7 +1506,12 @@ fn lost_sets(g: &Game) -> &Lost {
 }
 fn lost_now(g: &Game, locked: &dyn Fn(&ContinuousEffect) -> bool) -> Lost {
     let mut out = Lost::default();
-    fn mark(out: &mut Lost, id: Oid, all: bool) {
+    fn mark(out: &mut Lost, id: Oid, all: bool, but_mana: bool) {
+        if !but_mana {
+            out.but_mana.retain(|x| *x != id);
+        } else if !out.ids.contains(&id) {
+            out.but_mana.push(id);
+        }
         out.ids.note(id);
         if !all {
             out.retyped.note(id);
@@ -1496,7 +1519,7 @@ fn lost_now(g: &Game, locked: &dyn Fn(&ContinuousEffect) -> bool) -> Lost {
     }
     for e in g.effects.iter().filter(|e| locked(e)) {
         for r in e.objects.iter().filter(|r| g.at(**r).is_some()) {
-            mark(&mut out, r.id, e.lose_abilities);
+            mark(&mut out, r.id, e.lose_abilities, false);
         }
     }
     let printed = |o: &'_ GameObject| printed_statics(face_of(g, g.o(o.id)), k::continuous);
@@ -1521,7 +1544,7 @@ fn lost_now(g: &Game, locked: &dyn Fn(&ContinuousEffect) -> bool) -> Lost {
                     kept.set(o.id, typed(g, o, &adders));
                 }
                 if affected_by(g, e[k::affected].node(), source, o, &kept[o.id]) {
-                    mark(&mut out, o.id, e[k::loseAbilities].t());
+                    mark(&mut out, o.id, e[k::loseAbilities].t(), e[k::loseAbilities].is(k::nonmana));
                     out.since.push((o.id, source.timestamp));
                 }
             }
@@ -1838,7 +1861,7 @@ fn its_mana_abilities(g: &Game, o: &GameObject) -> Vec<Node> {
     let mut out = Vec::new();
     // CR 613.1f, 305.7: a land whose type was set has only the mana ability of its new type.
     let lost = lost_sets(g);
-    let gone = on_board && lost.ids.contains(&o.id);
+    let gone = on_board && lost.ids.contains(&o.id) && !lost.but_mana.contains(&o.id);
     let retyped = on_board && lost.retyped.contains(&o.id);
     let adds = on_board && any_adds_land_types(g);
     let land_now = face.types.has(k::Land) || (adds && chars(g, o).types.has(k::Land));
@@ -2094,6 +2117,8 @@ pub fn source_has_quality(g: &Game, holder: &GameObject, source: &GameObject, q:
         }
         Quality::ItsColors => chars(g, holder).colors.iter().any(|x| c.colors.has(*x)),
         Quality::ColorsAmongYours => yours().any(|o| chars(g, o).colors.iter().any(|x| c.colors.has(*x))),
+        Quality::ManaValueNotChosen => chosen.and_then(|x| x.number).is_some_and(|n| mana_value_of(g, source) != n),
+        Quality::ManaValueOfChosenKind => chosen.and_then(|x| x.word).is_some_and(|w| (mana_value_of(g, source) % 2 == 0) == (w == k::even)),
         Quality::ManaValuesAmongYours(t) => {
             let mv = mana_value_of(g, source);
             yours().any(|o| (!t.some() || chars(g, o).types.has(*t)) && mana_value_of(g, o) == mv)

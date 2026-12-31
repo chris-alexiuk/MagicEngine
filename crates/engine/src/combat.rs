@@ -423,14 +423,22 @@ fn free_attacks(g: &Game, o: &GameObject, attacks: &[AttackDecl]) -> Vec<AttackT
     out.retain(|t| open(t) && attack_restriction(g, o, *t).is_none() && attack_tax(g, &[AttackDecl { attacker: o.id, target: *t }]).is_empty());
     out
 }
+/// Okk: "can't attack unless a creature with greater power also attacks" (or blocks), and none of these is one.
+fn lonely(g: &Game, o: &GameObject, how: Atom, others: impl Iterator<Item = Oid> + Clone) -> bool {
+    let fx = Fx::new(o.controller, Some(o));
+    let such = |f: &Node| others.clone().filter(|id| *id != o.id).filter_map(|id| g.get(id)).any(|x| matches_filter(g, x, f, &fx, None));
+    chars(g, o).combat.iter().filter_map(|r| r[how].opt()).any(|f| !such(f))
+}
 /// CR 508.1d: one that has to attack and doesn't.
 fn unmet_attacker<'a>(g: &'a Game, attacks: &[AttackDecl]) -> Option<&'a GameObject> {
     let full = attacks.len() >= combat_limits(g).attack;
     g.board().find(|o| {
-        if attacks.iter().any(|a| a.attacker == o.id) || !can_attack(g, o) || !must_attack(g, o) || free_attacks(g, o, attacks).is_empty() {
+        // War's Toll: one of theirs attacks, so all of them do.
+        let made = |o: &GameObject| must_attack(g, o) || (!attacks.is_empty() && player_rule(g, o.controller, k::attack_together) > 0);
+        if attacks.iter().any(|a| a.attacker == o.id) || !can_attack(g, o) || !made(o) || free_attacks(g, o, attacks).is_empty() {
             return false;
         }
-        if full && attacks.iter().all(|a| must_attack(g, g.o(a.attacker))) {
+        if lonely(g, o, k::attackOnlyWith, attacks.iter().map(|a| a.attacker)) || (full && attacks.iter().all(|a| must_attack(g, g.o(a.attacker)))) {
             return false;
         }
         // (With one that can only attack alone, no other can be made to.)
@@ -505,6 +513,9 @@ fn check_attack(g: &Game, a: &AnsDeclareAttackers) -> R {
     // CR 506.5.
     if attacks.len() == 1 && has_rule(g, g.o(attacks[0].attacker), k::cant_attack_alone) {
         bail!("{} can’t attack alone.", name_of(g, g.o(attacks[0].attacker)));
+    }
+    if let Some(a) = attacks.iter().find(|a| lonely(g, g.o(a.attacker), k::attackOnlyWith, attacks.iter().map(|a| a.attacker))) {
+        bail!("{} can’t attack unless a creature like the one it asks for also attacks.", name_of(g, g.o(a.attacker)));
     }
     // Errantry, Master of Cruelties: "can only attack alone".
     if attacks.len() > 1
@@ -714,7 +725,11 @@ fn blocker_limits(g: &Game, attacker: &GameObject) -> (usize, usize) {
     let c = chars(g, attacker);
     let mut out = (if c.has_keyword(k::menace) { 2 } else { 1 }, usize::MAX);
     for r in &c.combat {
-        if r[k::minBlockers].t() {
+        // Tromokratis: "can't be blocked unless all creatures defending player controls block it."
+        if r[k::minBlockers].is(k::all) {
+            let theirs = attacked_by(g, attacker).map_or(0, |p| g.board().filter(|o| o.controller == p && chars(g, o).types.has(k::Creature)).count());
+            out.0 = out.0.max(theirs);
+        } else if r[k::minBlockers].t() {
             out.0 = out.0.max(r[k::minBlockers].n() as usize);
         }
         if r[k::maxBlockers].t() {
@@ -794,6 +809,9 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     if used.len() == 1 && has_rule(g, g.o(used[0].0), k::cant_block_alone) {
         return Some(format!("{} can’t block alone.", name_of(g, g.o(used[0].0))));
     }
+    if let Some(u) = used.iter().find(|u| lonely(g, g.o(u.0), k::blockOnlyWith, used.iter().map(|u| u.0))) {
+        return Some(format!("{} can’t block unless a creature like the one it asks for also blocks.", name_of(g, g.o(u.0))));
+    }
     let limits = combat_limits(g);
     if let Some((_, n)) = limits.block_player.iter().find(|(p, n)| *p == player && used.len() > *n) {
         return Some(format!("{} can’t block with more than {} this combat.", player_name(g, player), creatures(*n)));
@@ -835,7 +853,8 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     };
     // Marble Priest: "all Walls able to block it do so"; Slayer's Cleaver: "must be blocked by an Eldrazi if able".
     let wants = |a: &GameObject, b: &GameObject, kind: Atom| {
-        let such = |r: &Node| r[k::mustBeBlockedBy].opt().is_none_or(|f| matches_filter(g, b, f, &Fx::new(a.controller, Some(a)), None));
+        // (You Look Upon the Tarrasque: "creatures your opponents control", whoever's creature it is.)
+        let such = |r: &Node| r[k::mustBeBlockedBy].opt().is_none_or(|f| matches_filter(g, b, f, &Fx::new(r[k::by].word().unwrap_or(a.controller), Some(a)), None));
         chars(g, a).combat.iter().any(|r| r[k::mustBeBlocked].is(kind) && such(r))
     };
     let picky = |a: &GameObject| chars(g, a).combat.iter().any(|r| r[k::mustBeBlocked].is(k::one) && r.has(k::mustBeBlockedBy));

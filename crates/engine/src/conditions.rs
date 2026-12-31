@@ -208,6 +208,13 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             at == Some(zcc)
         }
         k::was_type => {
+            // Soul Exchange: "if the exiled creature was a Thrull" — exiled to pay for it.
+            if c[k::of].node().tag == k::exiled_with {
+                let paid = cx.resolution.and_then(|r| r.entry.cost_lki.as_ref()).map_or(&[][..], |l| &l.exiled);
+                return paid.iter().any(|x| {
+                    c[k::subtype].word().is_none_or(|t| x.subtypes.contains(&t) || x.creature_types.contains(&t)) && c[k::cardType].word().is_none_or(|t| x.types.contains(&t))
+                });
+            }
             if c.has(k::of) {
                 let Some(TargetRef::Object { id, zcc }) = target_of() else { return false };
                 let r = ObjectRef::new(*id, *zcc);
@@ -238,6 +245,10 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
                     k::Equipment => last.equipped,
                     _ => last.enchanted || last.equipped,
                 };
+            }
+            // Xira, the Golden Sting: "if it has an egg counter on it".
+            if let Some(x) = c[k::counter].word() {
+                return last.counters.n(x) > 0;
             }
             match c[k::subtype].word() {
                 Some(t) => last.subtypes.contains(&t),
@@ -476,8 +487,15 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         // "If two cards that share a color were milled this way", "if two or more of those cards have the same name".
         k::alike => {
             let l: Vec<&GameObject> = ref_objects(cx, c[k::of].node()).into_iter().filter(|o| c[k::filter].none() || matches_filter(g, o, f, &fx.anywhere(), None)).collect();
-            let same =
-                |a: &GameObject, b: &GameObject| if c[k::by].is(k::name) { name_of(g, a) == name_of(g, b) } else { chars(g, a).colors.iter().any(|x| chars(g, b).colors.has(*x)) };
+            let same = |a: &GameObject, b: &GameObject| {
+                if c[k::by].is(k::name) {
+                    name_of(g, a) == name_of(g, b)
+                } else if c[k::by].is(k::card_type) {
+                    chars(g, a).types.iter().any(|x| chars(g, b).types.has(*x))
+                } else {
+                    chars(g, a).colors.iter().any(|x| chars(g, b).colors.has(*x))
+                }
+            };
             l.iter().enumerate().any(|(i, a)| l[i + 1..].iter().any(|b| same(a, b)))
         }
         // CR 404.2: a graveyard is in order.
@@ -490,6 +508,7 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         }),
         k::first_step => (if c[k::step].is(k::end) { g.turn_log.end_steps } else { g.turn_log.upkeep_steps }).or0() <= 1,
         k::first_combat => g.turn_log.combat_phases.or0() <= 1,
+        k::controlled_at_cast if c.has(k::filter) => counted_at_cast(cx, c) > 0,
         k::controlled_at_cast => how_cast(cx, None).is_some_and(|h| c[k::subtypes].atoms().any(|t| h.controlled_at_cast.contains(&t))),
         k::most_common_color => {
             let mut n = Pool::default();
@@ -673,6 +692,8 @@ fn this_turn(c: &Node, cx: &Cx) -> bool {
         }
         k::opponent_noncombat_damaged => dealt().iter().any(|x| to_other(x.to, you) && !x.combat && x.amount > 0),
         k::you_attacked => attacks_made(g, last, fresh).iter().any(|a| a.by == you),
+        // Visions of Phyrexia: a card, whether cast or a land.
+        k::played_from_exile => casts(g, last, fresh).iter().any(|s| s.player == you && s.from == Some(k::exile)) || lands_played(g, last, fresh).contains(&(you, Some(k::exile))),
         k::plus_counters_on_yours => log.plus_counters_on.contains(&you),
         k::anyone_attacked => !attacks_made(g, last, fresh).is_empty(),
         k::you_gained_life => life_changed(g, 1, last, fresh).contains(&you),
@@ -705,6 +726,8 @@ fn this_turn(c: &Node, cx: &Cx) -> bool {
         k::self_dealt_damage_to_opponent => dealt().iter().any(|x| to_other(x.to, you) && own(x)),
         k::self_dealt_combat_damage => dealt().iter().any(|x| x.combat && matches!(x.to, DamageRecipient::Player { .. }) && own(x)),
         k::opponent_searched => searched_own(g, last).iter().any(|p| *p != you),
+        // Laboratory Drudge: "activated an ability of a card in a graveyard".
+        k::you_activated_from_graveyard => activated(g, last, fresh).iter().any(|a| a.player == you && a.from == Some(k::graveyard)),
         k::you_scried => log.scried.contains(&you),
         k::you_surveilled => log.surveilled.contains(&you),
         // "If a source you controlled dealt 5 or more damage this turn": one source, all of its damage.

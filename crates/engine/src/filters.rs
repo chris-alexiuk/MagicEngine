@@ -38,6 +38,8 @@ pub fn compare(v: i32, op: Atom, n: i32) -> bool {
         k::gt => v > n,
         k::even => v % 2 == 0,
         k::odd => v % 2 != 0,
+        // Zimone, All-Questioning.
+        k::prime => v > 1 && (2..v).take_while(|d| d * d <= v).all(|d| v % d != 0),
         _ => v == n,
     }
 }
@@ -136,11 +138,19 @@ pub fn chosen_for<'a>(g: &'a Game, s: Option<&'a GameObject>) -> Option<&'a Chos
     let s = s?;
     s.chosen.as_ref().or_else(|| just_left(g, s)?.chosen.as_ref())
 }
+/// The permanent it was told to remember as it entered (Dauntless Bodyguard).
+pub fn known_to(g: &Game, s: Option<&GameObject>) -> Option<ObjectRef> {
+    chosen_for(g, s)?.object
+}
 /// CR 508.5: what it attacks, or attacked before it was removed from combat.
 pub fn attack_of(g: &Game, id: Oid, zcc: Option<i32>) -> Option<(i32, AttackTarget)> {
     let c = g.combat.as_ref()?;
     let a = c.attackers.get(id).map(|a| (a.zcc, a.target)).or_else(|| c.removed.get(id).map(|a| (a.zcc, a.target)))?;
     (zcc.is_none_or(|z| z == a.0)).then_some(a)
+}
+/// CR 506.4: the creatures that are attacking, and still there.
+pub fn attacking_now<'a>(g: &'a Game, c: &'a Combat) -> impl Iterator<Item = (&'a GameObject, &'a AttackerState)> {
+    c.attackers.iter().filter_map(|(id, a)| g.at(ObjectRef::new(id, a.zcc)).filter(|o| o.zone == k::battlefield).map(|o| (o, a)))
 }
 /// CR 506.4c: it was attacked, and isn't any more.
 pub fn spared(g: &Game, id: Oid) -> Option<&NoLongerAttacked> {
@@ -410,6 +420,10 @@ impl Ask<'_> {
                 !v.t() || source(&to)
             }
             k::notCopy => !v.t() || !o.spell_copy,
+            // Errant, Street Artist: "that wasn't cast" (CR 707.10, 601.2).
+            k::uncast => !v.t() || (o.zone == k::stack && own_cast(&casts(g, false, &[]), o, o.zcc).is_none()),
+            // Uphill Battle: "creatures played by".
+            k::wasCast => (o.cast.is_some() && !o.token) == v.t(),
             // (As it's paid for, a spell is still where it's cast from: CR 106.6.)
             k::castFromZone => !v.t() || if o.zone == k::stack { o.cast.as_ref().is_some_and(|x| v.is(x.from)) } else { cx.any_zone && v.is(o.zone) },
             k::notCastFromHand => {
@@ -463,10 +477,18 @@ impl Ask<'_> {
                 };
                 o.zone == k::graveyard && from.is_some_and(there)
             }
+            // Cut Short: "that was activated this turn".
+            k::activatedThisTurn => !v.t() || (o.zone == k::battlefield && o.loyalty_activated_turn == Some(g.turn)),
+            // Storrev, Devkarin Lich.
+            k::notPutThereThisCombat => !v.t() || !buried_this_combat(g, cx.fresh, o.id),
             // CR 701.60.
             k::suspected => (o.zone == k::battlefield && o.suspected.is_some()) == v.t(),
             k::dealtDamage => (o.zone == k::battlefield && if v.is(k::combat) { o.dealt_combat_damage } else { o.dealt_damage }) == v.t(),
-            k::createdWithSource => !v.t() || source(&|s| o.made_by == Some(ObjectRef::new(s.id, battlefield_zcc(g, s)))),
+            k::createdWithSource => {
+                // (A token that has left is asked what it was.)
+                let by = o.made_by.or_else(|| g.lk_at(o.id, o.zcc - 1).filter(|_| o.zone != k::battlefield)?.made_by);
+                !v.t() || source(&|s| by == Some(ObjectRef::new(s.id, battlefield_zcc(g, s))))
+            }
             // CR 701.27f: a double-faced permanent with its back face up.
             k::transformed => (o.face == 1 && o.zone == k::battlefield && g.card(o.card).is_some_and(|d| d.layout == k::transform)) == v.t(),
             k::renowned => (o.zone == k::battlefield && o.renowned) == v.t(),
@@ -516,13 +538,19 @@ impl Ask<'_> {
             k::notCombat => v.none() || !((!v.is(k::blocking) && self.attacks().is_some()) || (!v.is(k::attacking) && self.blocks())),
             k::combat => v.none() || (self.in_combat(v.a()) && self.combat_as_asked()),
             // Seifer, Balamb Rival: "a creature attacking one of your opponents", with no other word of combat.
-            k::attackingOpponent | k::attackingYou | k::attackingYouOrYours | k::attackingAlone | k::attackingPlayer | k::blockedState => {
-                f.has(k::combat) || self.combat_as_asked()
-            }
+            k::attackingBattle
+            | k::attacksAnotherPlayer
+            | k::attackingOpponent
+            | k::attackingYou
+            | k::attackingYouOrYours
+            | k::attackingAlone
+            | k::attackingPlayer
+            | k::blockedState => f.has(k::combat) || self.combat_as_asked(),
             // CR 509.1g.
             k::combatPartner => {
                 v.none() || {
-                    let cx = Fx { any_zone: false, ..*cx };
+                    // (Abu Ja'far speaks of himself once he has died.)
+                    let cx = Fx { any_zone: v.node().has(k::among), ..*cx };
                     combat_partners(g, o.id).iter().filter_map(|id| g.get(*id)).any(|p| matches_filter(g, p, v.node(), &cx, None))
                 }
             }
@@ -549,6 +577,14 @@ impl Ask<'_> {
             k::manaValueParity => {
                 let said = if v.is(k::chosen) { chosen_for(g, src).and_then(|x| x.word) } else { v.word() };
                 v.none() || said.is_some_and(|w| (self.mv() % 2 == 0) == (w == k::even))
+            }
+            // Boxing Ring: "a creature that fought this turn" (CR 701.14).
+            k::foughtThisTurn => !v.t() || did_this_turn(g, k::fought, ObjectRef::new(o.id, o.zcc)),
+            // Obsidian Charmaw: "that could produce {C}" (CR 106.7).
+            k::producesType => v.none() || (c.types.has(k::Land) && land_produces(g, o).contains(&v.a())),
+            // Zimone's Hypothesis: "with power of the chosen quality" (zero is even).
+            k::powerParity => {
+                v.none() || if v.is(k::chosen) { chosen_for(g, src).and_then(|x| x.word) } else { v.word() }.is_some_and(|w| (c.power.rem_euclid(2) == 0) == (w == k::even))
             }
             // Grisly Sigil: "if it was dealt noncombat damage this turn".
             k::damagedThisTurn if v.is(k::noncombat) => {
@@ -629,7 +665,17 @@ impl Ask<'_> {
             k::uniqueName => {
                 !v.t() || !g.board().any(|x| x.id != o.id && x.controller == o.controller && x.face_down.is_none() && o.face_down.is_none() && name_of(g, x) == name_of(g, o))
             }
+            // Eye of Singularity: "with the same name as another permanent".
+            k::sameNameAsAnother => !v.t() || (o.face_down.is_none() && g.board().any(|x| x.id != o.id && x.face_down.is_none() && has_name(g, x, name_of(g, o)))),
+            // Tallowisp: "an Aura card with enchant creature" (CR 702.5).
+            k::enchants => v.none() || c.keywords.iter().any(|x| x.tag == k::enchant && x[k::filter][k::types].to_atoms() == [v.a()]),
+            // Twinning Glass: "the same name as a spell that was cast this turn".
+            k::castNameThisTurn => !v.t() || casts(g, false, &[]).iter().any(|x| x.spell.is_some_and(|s| s.name == name_of(g, o))),
             k::activatedAbility => {
+                if v.is(k::nonmana) {
+                    // Ravager Wurm (CR 605.1a).
+                    return abilities_of(g, o).iter().any(|a| a.tag == k::activated && !a[k::mana].t());
+                }
                 let such = |a: &Node| a.tag == k::activated && (!v.is(k::tap) || a[k::cost][k::tap].t());
                 let unread = |l: &Atom| l.s().split('"').next().is_some_and(|l| l.contains(": ") && (!v.is(k::tap) || l.contains("{T}")));
                 // CR 305.6.
@@ -683,7 +729,8 @@ impl Ask<'_> {
                 !v.t()
                     || chosen_for(g, src).is_some_and(|x| match x.card_type {
                         Some(t) => c.types.has(t),
-                        None => x.creature_type.is_some_and(|t| c.subtypes.has(t)),
+                        // (Shimmer: "each land of the chosen type".)
+                        None => [x.creature_type, x.land_type].into_iter().flatten().any(|t| c.subtypes.has(t)),
                     })
             }
             k::notChosenType => !v.t() || !chosen_for(g, src).and_then(|x| x.creature_type).is_some_and(|t| c.subtypes.has(t)),
@@ -725,6 +772,9 @@ impl Ask<'_> {
                     })
             }
             k::sharesCreatureTypes => v.none() || any(&c.subtypes) || creature_types_of(c).iter().any(|t| v.lists(*t)),
+            k::unlike => v.nodes().filter(|x| x[k::controller].is(o.controller)).all(|x| !creature_types_of(c).iter().any(|t| x[k::types].lists(*t))),
+            // Kid Loki: "that you've put one or more +1/+1 counters on this turn" (CR 122.6).
+            k::countersPutThisTurn => v.none() || counters_put_by(g, &node! { counter: v.clone() }, cx.controller, Some(o), &[]) > 0,
             // CR 201.2a.
             k::sameName => v.none() || std::iter::once(name_of(g, o)).chain(halves_of(name_of(g, o))).any(|n| n.some() && (v.is(n) || v.lists(n))),
             // (What the source exiled is known wherever it's asked: a trigger, a rule about casting, a count.)
@@ -765,7 +815,6 @@ impl Ask<'_> {
             k::controlledBy
             | k::ownedBy
             | k::attachedToRef
-            | k::attackingPlayerRef
             | k::subtypesChosenThisWay
             | k::sharesCreatureTypeWithSacrificed
             | k::sharesCardTypeWithSacrificed
@@ -773,6 +822,7 @@ impl Ask<'_> {
             | k::sharesPermanentTypeWith
             | k::sharesColorWith
             | k::couldEnchant
+            | k::unlikeTheirPicked
             | k::notPicked => v.none(),
             k::those => !v.node().tag.some(),
             _ => true,
@@ -784,7 +834,8 @@ impl Ask<'_> {
         let at = self.attacks().map(|a| a.target);
         let combat = g.combat.as_ref();
         // CR 506.5.
-        if f[k::attackingAlone].t() && combat.is_none_or(|c| c.attackers.len() != 1) {
+        // (One that has died or left since isn't attacking.)
+        if f[k::attackingAlone].t() && combat.is_none_or(|c| attacking_now(g, c).count() != 1) {
             return false;
         }
         // CR 509.1h.
@@ -808,6 +859,27 @@ impl Ask<'_> {
         }
         if f[k::attackingOpponent].t() && !matches!(at, Some(AttackTarget::Player { player }) if player != cx.controller) {
             return false;
+        }
+        if f[k::attackingBattle].t() && !matches!(at, Some(AttackTarget::Battle { .. })) {
+            return false;
+        }
+        // Canal Courier: "~ and another creature attack different players".
+        if f[k::attacksAnotherPlayer].t() {
+            let its = cx.source.and_then(|s| attack_of(g, s.id, Some(s.zcc))).map(|a| a.1);
+            let (Some(AttackTarget::Player { player: a }), Some(AttackTarget::Player { player: b })) = (at, its) else { return false };
+            if a == b {
+                return false;
+            }
+        }
+        // Curse of Hospitality: "creatures attacking enchanted player" (asked by what is always so, which binds nothing).
+        if f[k::attackingPlayerRef].node().tag == k::enchanted_player {
+            let whom = cx.source.and_then(|s| s.attached_to_player);
+            return whom.is_some() && matches!(at, Some(AttackTarget::Player { player }) if whom == Some(player));
+        }
+        // Triarch Stalker: "attacking the last chosen player".
+        if f[k::attackingPlayerRef].node().tag == k::chosen_player {
+            let whom = cx.source.and_then(|s| s.chosen.as_ref()?.player);
+            return whom.is_some() && matches!(at, Some(AttackTarget::Player { player }) if whom == Some(player));
         }
         if f.has(k::attackingPlayer) || f.has(k::attackingPlayerRef) {
             return matches!(at, Some(AttackTarget::Player { player }) if f[k::attackingPlayer].is(player));
@@ -873,10 +945,14 @@ impl Ask<'_> {
     fn has_mana_ability(&self) -> bool {
         let Ask { g, o, c, .. } = *self;
         let is = |a: &Node| a.tag == k::activated && a.has(k::mana);
+        // CR 305.6, 305.7.
+        if c.types.has(k::Land) && c.subtypes.iter().any(|s| basic_land_mana(*s).is_some()) && (o.zone != k::battlefield || has_land_mana(g, o)) {
+            return true;
+        }
         if o.zone != k::battlefield {
             return face_of(g, o).index().all.iter().any(is);
         }
-        (!lost_abilities(g).contains(&o.id) && face_of(g, o).abilities.iter().any(|a| is(a) && gate_open(g, o, a))) || keyword_abilities(&c.keywords).any(is)
+        (keeps_mana_abilities(g, o) && face_of(g, o).abilities.iter().any(|a| is(a) && gate_open(g, o, a))) || keyword_abilities(&c.keywords).any(is)
     }
 }
 
@@ -906,6 +982,15 @@ pub fn fits_target(g: &Game, spec: &Node, target: &TargetRef, controller: Pid, h
             k::enchanted => holder.attached_to_player == Some(*player),
             _ => spec[k::you].t() && *player == controller,
         },
+        // Not of This World: "if it targets a spell or ability that targets a creature you control with power 7 or greater".
+        _ if spec.has(k::targeting) => {
+            let entry = match *target {
+                TargetRef::Object { id, .. } => g.stack.iter().find(|s| s.object == Some(id)),
+                TargetRef::Ability { entry } => g.stack.iter().find(|s| s.kind == k::ability && s.id == Some(entry)),
+                _ => None,
+            };
+            entry.is_some_and(|e| targets_such(g, e, spec[k::targeting].node(), controller, Some(holder)))
+        }
         // CR 400.7: the object it was when it became the target.
         TargetRef::Object { id, zcc } => {
             let Some(f) = spec[k::objects].opt() else { return false };
@@ -946,7 +1031,10 @@ pub fn fits_damage(g: &Game, spec: Option<&Node>, holder: &GameObject, d: &Damag
     }
     let fx = Fx::new(holder.controller, Some(holder));
     if let Some(by) = spec[k::by].opt() {
-        if !matches_filter(g, d.source, by, &fx.anywhere(), None) {
+        // Well-Laid Plans: "to a creature by another creature if they share a color".
+        let to = if let DamageRecipient::Permanent { object } = d.to { g.get(object) } else { None };
+        let told = [k::sharesColorWith, k::otherThan].iter().any(|w| by.has(*w)).then(|| bind_filter(&Cx { affected: to, ..Cx::of(g, holder) }, by));
+        if !matches_filter(g, d.source, told.as_ref().unwrap_or(by), &fx.anywhere(), None) {
             return false;
         }
     }
