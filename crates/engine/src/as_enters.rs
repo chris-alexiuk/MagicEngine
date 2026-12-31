@@ -57,6 +57,12 @@ fn as_itself(g: &mut Game, id: Oid, node: &Node, ev: &mut Events) -> R {
     }
     Ok(())
 }
+/// Each two players, as a choice.
+fn player_pairs(g: &Game) -> Vec<(Atom, [Pid; 2])> {
+    let l = live_players(g);
+    let name = |p: Pid| g.p(p).name;
+    l.iter().enumerate().flat_map(|(i, p)| l[i + 1..].iter().map(move |q| (f!("{} and {}", name(*p), name(*q)), [*p, *q]))).collect()
+}
 /// Ask what is to be chosen next as something enters. True if a player has a choice to make.
 pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
     while g.pending.is_none() {
@@ -75,6 +81,12 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
         let you = o.controller;
         let name = name_of(g, o);
         let choice = node[k::choice].a();
+        // Deification: "choose a planeswalker type". (If no planeswalker in this game has one, any that is named says as much.)
+        let walkers = || node[k::filter][k::types].atoms().any(|t| t == k::Planeswalker);
+        if choice == k::creature_type && walkers() && planeswalker_types(g).is_empty() {
+            g.as_enters.remove(0);
+            continue;
+        }
         // "As this creature enters, mill three cards for each time it was kicked.": done as anything else is, before it has entered for others to see.
         if choice == k::do_ {
             if next.doing {
@@ -135,8 +147,15 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 AskAsEnters { text: f!("Sacrifice {n} for {name} to enter."), candidates, amount: Some(n), ..ask }
             }
             k::color => AskAsEnters { text: a!("Choose a color."), options: COLORS.into_iter().filter(|c| !node[k::except].is(*c)).collect(), ..ask },
+            // Deification.
+            k::creature_type if walkers() => AskAsEnters { text: a!("Choose a planeswalker type."), options: planeswalker_types(g), ..ask },
             k::creature_type => AskAsEnters { text: a!("Choose a creature type."), options: if given.is_empty() { creature_types().to_vec() } else { given }, ..ask },
             // CR 800.4a.
+            // Sower of Discord: "choose two players".
+            k::player if n == 2 => {
+                let options = player_pairs(g).iter().map(|x| x.0).collect();
+                AskAsEnters { text: a!("Choose two players."), options, ..ask }
+            }
             k::player => {
                 let opponent = node[k::opponent].t();
                 let text = if opponent { a!("Choose an opponent.") } else { a!("Choose a player.") };
@@ -504,6 +523,7 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             let Some(choice) = a.choice.filter(|x| p.options.contains(x)) else {
                 bail!("Choose one of: {}…", p.options.iter().take(6).map(|w| w.s()).collect::<Vec<_>>().join(", "))
             };
+            let pair = player_pairs(g).into_iter().find(|x| p.choice == k::player && node[k::amount].is_num() && x.0 == choice).map(|x| x.1);
             let c = g.om(id).chosen.get_or_insert_default();
             let of = match p.choice {
                 k::color => &mut c.color,
@@ -516,6 +536,8 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             };
             if p.choice == k::number {
                 c.number = choice.s().parse().ok()
+            } else if let Some([one, other]) = pair {
+                (c.player, c.second_player) = (Some(one), Some(other));
             } else {
                 *of = Some(choice)
             }
@@ -550,6 +572,13 @@ fn enter_as_copy(g: &mut Game, id: Oid, of: Oid, node: &Node, ev: &mut Events) -
     let mut settled = settle_except(own.as_ref().or(except), lacks);
     if !node[k::copyByHand].l().is_empty() {
         settled = Some(settled.unwrap_or_default().with(k::byHand, node[k::copyByHand].clone()));
+    }
+    // Hulking Metamorph: "its power and toughness are equal to this creature's power and toughness" (CR 718.3b: those it was cast with).
+    if settled.as_ref().is_some_and(|x| x[k::ownSize].t()) {
+        let f = face_of(g, o);
+        let whole = |t: Option<Atom>| t.and_then(|t| t.s().parse::<i32>().ok()).unwrap_or(0);
+        let (p, t) = (whole(f.power), whole(f.toughness));
+        settled = settled.map(|x| x.without(&[k::ownSize]).with(k::power, p).with(k::toughness, t));
     }
     let base = copiable(original);
     let copy = with_exceptions(g, base, settled.as_ref());

@@ -39,6 +39,6 @@ export const DID = [
   // A player (CR 702.174, 700.2, 119.4, 701.24, 104.3).
   'gave_gift', 'foretold', 'faced_dilemma', 'finished_voting', 'paid_life', 'shuffled', 'lost_game', 'targeted', 'discovered', 'solved',
   // (CR 701.62a: the object is the card it put into the graveyard.)
-  'manifested_dread',
+  'manifested_dread', 'investigated',
 ] as const;
 export type Did = (typeof DID)[number];

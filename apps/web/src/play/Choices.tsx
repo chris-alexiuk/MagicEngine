@@ -40,7 +40,8 @@ import { liveCandidates, pickOf, promptRange, type Pick } from './pick';
 type SetPick = (p: Pick | null) => void;
 
 /** What is wrong with choosing these together, if anything ("with total mana value 5 or less"). */
-function wrongTogether(p: { totalMV?: { max: number; of: Record<string, number> }; typesAmong?: { min: number; of: Record<string, string[]> }; powerAtLeast?: { max: number; of: Record<string, number> } }, ids: readonly string[]): string | null {
+function wrongTogether(p: { totalMV?: { max: number; of: Record<string, number> }; typesAmong?: { min: number; of: Record<string, string[]> }; powerAtLeast?: { max: number; of: Record<string, number> }; exactly?: true; count?: number }, ids: readonly string[]): string | null {
+  if (p.exactly && ids.length && ids.length !== p.count) return `Choose ${p.count} cards, or none.`;
   if (p.totalMV && ids.reduce((n, id) => n + (p.totalMV!.of[id] ?? 0), 0) > p.totalMV.max) return `Total mana value must be ${p.totalMV.max} or less.`;
   if (p.powerAtLeast && ids.length && ids.reduce((n, id) => n + (p.powerAtLeast!.of[id] ?? 0), 0) < p.powerAtLeast.max) return `Total power must be ${p.powerAtLeast.max} or greater.`;
   if (p.typesAmong && ids.length && new Set(ids.flatMap((id) => p.typesAmong!.of[id] ?? [])).size < p.typesAmong.min) return `Choose cards with ${p.typesAmong.min} or more card types among them.`;

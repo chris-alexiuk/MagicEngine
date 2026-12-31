@@ -571,7 +571,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     let flashback = if o.zone == k::graveyard && own && !escape && !permitted && during.is_none() { flashback_cost_of(g, o, face) } else { None };
     // CR 702.127a.
     let aftermath = face.keywords.iter().any(|x| x.tag == k::aftermath);
-    let from_exile = ((o.zone == k::exile || o.zone == k::library) && may_play_from(g, player, o, false)) || permitted;
+    let from_exile = ((o.zone == k::exile || o.zone == k::library || (o.zone == k::hand && !own)) && may_play_from(g, player, o, false)) || permitted;
     // CR 118.9, 107.3b.
     let plain = during.is_none() && alt.is_none();
     let by_life = pass.as_ref().is_some_and(|p| p[k::life].t());
@@ -643,6 +643,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
             // Silver Scrutiny: "as though it had flash if X is 3 or less".
             || statics(&cast_face, k::flash_if).any(|e| e.has(k::maxX) && x <= e[k::maxX].n())
             || pass.as_ref().is_some_and(|p| p[k::flash].t())
+            || (is_alt(k::free) && fast_for_free(g, player, o))
             || is_alt(k::sneak)
             || alt.iter().chain(&added).any(|a| a[k::flash].t()));
     // CR 601.3, 101.2.
@@ -719,7 +720,7 @@ fn spell_program(g: &Game, way: &CastWay) -> R<Option<CompiledProgram>> {
         }
         return Ok(None);
     };
-    flatten(&programs, modes, Some(&|c| way.holds(g, c)), way.all_modes).map(Some)
+    flatten(&modes_at_x(&programs, way.x), modes, Some(&|c| way.holds(g, c)), way.all_modes).map(Some)
 }
 /// CR 601.2b–c.
 #[derive(Clone, Default)]
@@ -853,9 +854,9 @@ fn with_discounts(
     spare: &[Oid],
     whether: bool,
 ) -> CostChoices {
-    let per = |key: Atom| statics(face, k::cost_modifier).filter(|e| e[key].t()).map(|e| e[k::amount].n()).sum::<i32>();
-    let kinds: Vec<_> =
-        [(k::sacrifice, CostList::Sacrifice, per(k::perSacrificed)), (k::exile_cards, CostList::Exile, per(k::perExiled))].into_iter().filter(|x| x.2 > 0).collect();
+    let per = |kind: Atom| statics(face, k::cost_modifier).filter(|e| e[k::perPaid].is(kind)).map(|e| e[k::amount].n()).sum::<i32>();
+    let lists = [(k::sacrifice, CostList::Sacrifice), (k::exile_cards, CostList::Exile), (k::tap_creatures, CostList::Crew)];
+    let kinds: Vec<_> = lists.into_iter().map(|(kind, list)| (kind, list, per(kind))).filter(|x| x.2 > 0).collect();
     let payable =
         |less: i32| plan_mana_only(g, player, &ManaCost { generic: (cost.generic - less).max(0), ..cost.clone() }, x, &choices.crew, Purpose::Spell(o.id, d()), whether).is_some();
     if kinds.is_empty() || payable(0) {
@@ -869,7 +870,11 @@ fn with_discounts(
         let order = [first, last].concat();
         if let Some(n) = (1..=order.len()).find(|n| payable(each * *n as i32)) {
             let ids = [&taken[..], &order[..n]].concat();
-            return if kind == k::sacrifice { CostChoices { sacrifice: ids, ..choices } } else { CostChoices { exile: ids, ..choices } };
+            return match list {
+                CostList::Sacrifice => CostChoices { sacrifice: ids, ..choices },
+                CostList::Crew => CostChoices { crew: ids, ..choices },
+                _ => CostChoices { exile: ids, ..choices },
+            };
         }
     }
     choices
@@ -891,6 +896,10 @@ pub struct CastCosted {
     pub gift_to: Option<Pid>,
 }
 /// The permanents that can be tapped to waterbend (CR 701.67a).
+/// Heirloom Epic: "you may tap an untapped creature you control rather than pay that mana".
+pub fn bends_for(g: &Game, player: Pid, o: &GameObject, cost: &Node) -> bool {
+    bends(g, player, o) && (!cost[k::creature].t() || is_creature(g, o))
+}
 pub fn bends(g: &Game, player: Pid, o: &GameObject) -> bool {
     o.zone == k::battlefield && o.controller == player && !o.tapped && (has_type(g, o, k::Artifact) || is_creature(g, o))
 }
@@ -927,7 +936,10 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     }
     cost.generic += permission_tax(g, player, o);
     if let Some(p) = &way.pass {
-        cost.generic = (cost.generic + p[k::generic].n_or(0)).max(0);
+        // Chiss-Goria, Forge Tyrant: "it has affinity for artifacts".
+        let more =
+            if p[k::generic].is_num() { p[k::generic].n() } else { p[k::generic].opt().map_or(0, |_| amount_of(&Cx { controller: player, ..Cx::of(g, o) }, &p[k::generic])) };
+        cost.generic = (cost.generic + more).max(0);
     }
     let mut kicked_with = Vec::new();
     if way.kicked {
@@ -1045,13 +1057,20 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     };
     let any_sacrificed = settle(k::sacrifice, costs.sacrifice.len());
     let any_exiled = settle(k::exile_cards, costs.exile.len());
-    settle(k::tap_creatures, costs.crew.len());
+    let any_tapped = settle(k::tap_creatures, costs.crew.len());
+    let any_removed = settle(k::remove_counters, costs.removed.iter().map(|r| r.n).sum::<i32>().max(0) as usize);
     // CR 601.2f.
     for e in statics(cast_face, k::cost_modifier) {
-        let less = if e[k::perSacrificed].t() { any_sacrificed } else { 0 } + if e[k::perExiled].t() { any_exiled } else { 0 };
-        cost.generic = (cost.generic - e[k::amount].n() * less).max(0);
+        let paid = match e[k::perPaid].a() {
+            k::sacrifice => any_sacrificed,
+            k::exile_cards => any_exiled,
+            k::tap_creatures => any_tapped,
+            k::remove_counters => any_removed,
+            _ => 0,
+        };
+        cost.generic = (cost.generic - e[k::amount].n() * paid).max(0);
     }
-    if any_sacrificed > 0 || any_exiled > 0 {
+    if any_sacrificed + any_exiled + any_tapped + any_removed > 0 {
         apply_cost_floor(g, &mut cost);
     }
     let additional = node! { other: other };

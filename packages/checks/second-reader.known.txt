@@ -590,6 +590,7 @@ Phyrexian Etchings [it blocks] none: draw
 Phyrexian Etchings [it is destroyed] none: lose
 Phyrexian Etchings [my spells in their turn] none: draw
 Phyrexian Pegasus [it attacks alone] triggered 0, should 1
+Plague of Vermin [cast] none: tokens
 Porcuparrot [ability 0] none: damage
 Pride of the Road [a round of turns] triggered 0, should 1
 Pride of the Road [it attacks alone] triggered 0, should 1

@@ -120,6 +120,10 @@ pub fn untap_limits(g: &Game, player: Pid) -> Vec<(i32, Option<&Node>, &GameObje
 pub fn rule_allows(g: &Game, player: Pid, rule: Atom, card: &GameObject) -> bool {
     player_rule(g, player, rule) > 0 || rules(g, player, rule).any(|(s, e)| e.has(k::filter) && !e[k::oncePerTurn].t() && fits(g, e, card, player, s))
 }
+/// Aluren: "… without paying their mana costs and as though they had flash".
+pub fn fast_for_free(g: &Game, player: Pid, card: &GameObject) -> bool {
+    rules(g, player, k::free_cast).any(|(s, e)| e[k::flash].t() && !e[k::oncePerTurn].t() && fits(g, e, card, player, s))
+}
 /// Is there a rule of this kind for this player?
 pub fn under_rule(g: &Game, player: Pid, rule: Atom) -> bool {
     rules(g, player, rule).next().is_some()

@@ -700,6 +700,8 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 // Silver Surfer: "if a land enters this way, it enters tapped".
                 tapped: e[k::tapped].opt().map_or(e[k::tapped].t(), |f| a.fits(id, &f.with(k::zone, a.zone_of(id)))),
                 attached: attach_to.is_some() || attach_to_player.is_some(),
+                // (What an Aura may be put onto.)
+                enchants: e[k::filter].opt().cloned(),
                 face_down: down,
                 ..d()
             };
@@ -738,7 +740,13 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             plan.push(PlannedMove { then: Some(Box::new(then)), ..PlannedMove::new(id, k::exile) });
         } else if until == k::source_leaves {
             // CR 610.3a.
-            let Some(source) = a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer) else { continue };
+            // Calix, Destiny's Hand: "until target enchantment you control leaves the battlefield".
+            let source = if e.has(k::of) {
+                a.objects(&e[k::of]).first().map(|id| a.g.o(*id)).filter(|o| o.zone == k::battlefield).map(refer)
+            } else {
+                a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer)
+            };
+            let Some(source) = source else { continue };
             // Idol of Endurance, Angel of Sanctions' kind: cards from a graveyard go back there (CR 610.3).
             // (Cloak and Dagger, Entwined: one from a hand too.)
             if !matches!(zone, k::battlefield | k::graveyard | k::hand) {
@@ -1749,6 +1757,7 @@ pub fn exile_top(a: &mut Act, e: &Node) -> R<Done> {
                 last_turn,
                 first_turn: (until == k::during_next_turn).then_some(last_turn),
                 until_end_step: until == k::next_end_step,
+                until_combat_ends: until == k::your_next_combat,
                 free: play[k::free].t(),
                 any_color: Some(play[k::anyColor].clone()).filter(Val::t),
                 ..d()
@@ -1948,7 +1957,16 @@ fn describe_search(e: &Node, count: i32) -> Atom {
     let many = match count {
         999.. => "any number of cards".to_string(),
         1 => format!("{}a card", if e[k::upTo].t() { "up to " } else { "" }),
-        n => format!("{}{n} cards", if e[k::upTo].t() { "up to " } else { "" }),
+        n => format!(
+            "{}{n} cards",
+            if e[k::upTo].t() {
+                "up to "
+            } else if e[k::exactly].t() {
+                "exactly "
+            } else {
+                ""
+            }
+        ),
     };
     if e.has(k::then) {
         return f!("Search your library for {many}.");
@@ -2042,6 +2060,7 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
                 text: describe_search(e, count),
                 same_land_type: e[k::sameLandType].t(),
                 distinct_names: e[k::distinct].is(k::name),
+                exactly: e[k::exactly].t(),
                 kinds: kinds.or(powers).unwrap_or_default(),
             });
         };
@@ -2062,6 +2081,10 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
                 bail!("Choose {need} card(s).");
             }
             bail!("Choose up to {count} matching card(s).");
+        }
+        // Burning-Rune Demon: "exactly two cards".
+        if e[k::exactly].t() && n != 0 && n != count {
+            bail!("Choose {count} cards, or none.");
         }
         if e.has(k::totalMV) {
             let max = a.amount(&e[k::totalMV]);

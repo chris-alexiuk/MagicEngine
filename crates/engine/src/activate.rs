@@ -338,7 +338,7 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
     let has_mana = cost[k::mana].t() || mana.generic > 0;
     // CR 701.67a.
     if c.auto_costs && has_mana && !costs.free_equip && bendable > 0 && plan_auto_tap(g, player, &mana, c.x, &busy, purpose, c.whether).is_none() {
-        let tappable: Vec<Oid> = g.board().filter(|t| bends(g, player, t) && !busy.contains(&t.id)).map(|t| t.id).collect();
+        let tappable: Vec<Oid> = g.board().filter(|t| bends_for(g, player, t, cost) && !busy.contains(&t.id)).map(|t| t.id).collect();
         for n in 1..=(bendable.min(mana.generic).max(0) as usize).min(tappable.len()) {
             let less = ManaCost { generic: mana.generic - n as i32, ..mana.clone() };
             if plan_auto_tap(g, player, &less, c.x, &[&busy[..], &tappable[..n]].concat(), purpose, c.whether).is_some() {
@@ -355,7 +355,7 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
         if bent.len() as i32 > bendable.min(mana.generic) || uniq(bent.iter()).len() != bent.len() {
             bail!("Tap at most {bendable} artifacts and creatures to waterbend.");
         }
-        if !bent.iter().all(|b| !busy.contains(b) && g.get(*b).is_some_and(|t| bends(g, player, t))) {
+        if !bent.iter().all(|b| !busy.contains(b) && g.get(*b).is_some_and(|t| bends_for(g, player, t, cost))) {
             bail!("Waterbend by tapping untapped artifacts and creatures you control.");
         }
         mana.generic -= bent.len() as i32;
@@ -492,7 +492,9 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
         loyalty: cost.has(k::loyalty),
         ..d()
     }));
-    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), taps: cost.has(k::tap), has_x: cost[k::mana].a().s().contains("{X}"), from });
+    let has_x = cost[k::mana].a().s().contains("{X}");
+    let removed = cost.has(k::loyalty).then(|| -loyalty_cost(g, player, cost, c.x)).filter(|n| *n > 0);
+    ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), removed, taps: cost.has(k::tap), has_x, from, ..d() });
     if c.modes.as_ref().is_some_and(|m| !m.is_empty()) {
         face_dilemma(g, player, ev);
     }

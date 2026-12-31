@@ -8,6 +8,7 @@ pub fn permission_live(g: &Game, p: &MayPlay) -> bool {
         && p.first_turn.or0() <= g.turn
         && !(p.until_end_step && p.last_turn == g.turn && matches!(g.step, k::end | k::cleanup))
         && !(p.until_upkeep && p.last_turn == g.turn && g.step != k::untap)
+        && !(p.until_combat_ends && p.last_turn == g.turn && matches!(g.step, k::main2 | k::end | k::cleanup))
         && still_held(g, p)
 }
 /// CR 611.2b: "for as long as you control ~".
@@ -63,7 +64,9 @@ fn passes<'a>(g: &'a Game, player: Pid, o: &'a GameObject, land: bool) -> impl I
         }
         // CR 401.5: of a library, the top card.
         let there = match o.zone {
-            k::library => on_top(g, player, o),
+            k::library => on_top(g, if e[k::owner].is(k::any) { o.owner } else { player }, o),
+            // Sen Triplets: "You may play lands and cast spells from that player's hand this turn."
+            k::hand => o.owner == player || e[k::owner].is(k::any),
             k::graveyard => o.owner == player || e[k::owner].is(k::any),
             _ => true,
         };
@@ -84,16 +87,16 @@ pub fn pay_pass(g: &Game, player: Pid, o: &GameObject) -> Option<(Atom, Node)> {
     let l = passes(g, player, o, false);
     // (From a library or a graveyard, only if it may be cast from there otherwise too: this permission is how it is cast there.)
     let as_well = || (o.zone == k::library && by_top_rule(g, player, o, false)) || effect_permission(g, player, o, false);
-    l.filter(|(_, e)| !e.has(k::zones) || o.zone == k::hand || ((e[k::free].t() || e[k::life].t()) && as_well())).min_by_key(|(_, e)| (!e[k::free].t(), e[k::life].t())).map(
-        |(key, e)| {
+    l.filter(|(_, e)| !e.has(k::zones) || (o.zone == k::hand && o.owner == player) || ((e[k::free].t() || e[k::life].t()) && as_well()))
+        .min_by_key(|(_, e)| (!e[k::free].t(), e[k::life].t()))
+        .map(|(key, e)| {
             // Kentaro, the Smiling Cat: "you may pay {X} …, where X is that spell's mana value".
             if !e[k::cost][k::mana].is(k::generic) {
                 return (key, e.clone());
             }
             let cost = e[k::cost].node().with(k::mana, f!("{{{}}}", mana_value_of(g, o)));
             (key, e.with(k::cost, cost))
-        },
-    )
+        })
 }
 /// "If that spell would be put into a graveyard, exile it instead": of any such spell, or only of a kind.
 pub fn exiles_it(g: &Game, player: Pid, o: &GameObject, v: &Val) -> bool {
@@ -218,6 +221,9 @@ pub fn graveyard_permission_used(g: &Game, player: Pid, o: &GameObject) -> Optio
     if o.zone == k::library {
         return if effect_permission(g, player, o, false) || by_top_rule(g, player, o, false) { None } else { by_pass() };
     }
+    if o.zone == k::hand && o.owner != player {
+        return by_pass();
+    }
     if o.zone == k::graveyard && !effect_permission(g, player, o, false) { graveyard_permission(g, player, o) } else { None }
 }
 /// CR 709.3a, 712.11c, 715.3a: the card as the half or face of it that would be cast or played, which is all that is asked whether it may be.
@@ -244,6 +250,7 @@ fn any_way(g: &Game, o: &GameObject, may: impl Fn(&GameObject) -> bool) -> bool 
 pub fn may_play_from(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool {
     match o.zone {
         k::library => return from_top(g, player, o, land),
+        k::hand if o.owner != player => return play_pass(g, player, o, land).is_some(),
         k::graveyard if !land && graveyard_permission(g, player, o).is_some() => return true,
         // (Lands in your own graveyard: `graveyard_land_permission`.)
         k::graveyard if land && o.owner != player && play_pass(g, player, o, true).is_some() => return true,
@@ -307,6 +314,9 @@ pub fn any_color_permission(g: &Game, player: Pid, o: &GameObject) -> AnyColor {
         AnyColor::Type
     } else if how.is_empty() {
         AnyColor::No
+    } else if how.iter().all(|v| v.is(k::C)) {
+        // Abstruse Appropriation: "you may spend colorless mana as though it were mana of any color".
+        AnyColor::Of(vec![k::C])
     } else {
         AnyColor::Color
     }
@@ -378,8 +388,18 @@ pub fn top_life_only(g: &Game, player: Pid, o: &GameObject) -> bool {
     ways.peek().is_some() && ways.all(|(_, e)| e[k::lifeCost].t())
 }
 pub fn playable_from_top(g: &Game, player: Pid) -> Vec<Oid> {
-    let top = zone_list(g, k::library, player).first().and_then(|id| g.get(*id));
-    top.filter(|o| any_way(g, o, |x| from_top(g, player, x, true) || from_top(g, player, x, false))).map(|o| o.id).into_iter().collect()
+    // (Another player's only by a permission that says so: Xanathar, Guild Kingpin.)
+    let whose = g.order.iter().filter(|p| **p == player || !statics_of(g, k::play_pass).is_empty());
+    let top = whose.filter_map(|p| zone_list(g, k::library, *p).first().and_then(|id| g.get(*id)));
+    top.filter(|o| any_way(g, o, |x| from_top(g, player, x, true) || from_top(g, player, x, false))).map(|o| o.id).collect()
+}
+/// Cards in other players' hands, where something lets them be played from there.
+pub fn playable_from_hands(g: &Game, player: Pid) -> Vec<Oid> {
+    if statics_of(g, k::play_pass).is_empty() {
+        return vec![];
+    }
+    let theirs = g.order.iter().filter(|p| **p != player).flat_map(|p| in_zone(g, k::hand, *p));
+    theirs.filter(|o| any_way(g, o, |x| may_play_from(g, player, x, false) || may_play_from(g, player, x, true))).map(|o| o.id).collect()
 }
 pub fn playable_from_exile(g: &Game, player: Pid) -> Vec<Oid> {
     // CR 722.3c: a prepared spell's copy is cast while the creature is prepared.

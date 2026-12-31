@@ -416,7 +416,7 @@ fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) ->
     let def = g.card(o.card).unwrap();
     let Some(face) = def.faces.get(index as usize) else { bail!("That card has no such face.") };
     let from = o.zone;
-    let by_permission = matches!(from, k::exile | k::library | k::graveyard) && may_play_from(g, player, o, true);
+    let by_permission = (matches!(from, k::exile | k::library | k::graveyard) || (from == k::hand && o.owner != player)) && may_play_from(g, player, o, true);
     let from_graveyard = from == k::graveyard && o.owner == player && rule_allows(g, player, k::lands_from_graveyard, o);
     let key = if from_graveyard || g.may_play.iter().any(|p| p.player == player && p.object.id == id && p.mode == k::play && permission_live(g, p)) {
         None
@@ -586,7 +586,7 @@ fn activate_manual(g: &mut Game, a: &ActActivateManual, ev: &mut Events) -> R {
     let on_stack =
         StackEntry { kind: k::ability, id: Some(entry), source: Some(ObjectRef::new(id, zcc)), source_name: Some(name), controller: player, text: Some(line), manual: true, ..d() };
     g.stack.push(Arc::new(on_stack));
-    ev.push(EvAbilityActivated { player, source: id, text: line, entry, loyalty: loyalty.is_some(), taps: line.s().contains("{T}"), has_x: false, from: None });
+    ev.push(EvAbilityActivated { player, source: id, text: line, entry, loyalty: loyalty.is_some(), taps: line.s().contains("{T}"), ..d() });
     // CR 117.3c.
     give_priority(g, player);
     Ok(())

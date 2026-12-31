@@ -177,6 +177,10 @@ pub fn life_loss(g: &Game, player: Pid, n: i32) -> i32 {
     if cant_lose_life(g, player) { 0 } else { settle_life(g, Life { player, n, loss: true, drawn: false }).n }
 }
 pub fn lose_life(g: &mut Game, player: Pid, lost: i32, ev: &mut Events) {
+    // Enduring Angel: "If your life total would be reduced to 0 or less, instead …" (once for damage dealt at the same time).
+    if lost > 0 && in_game(g, k::does_instead) && (g.life_kept.contains(&player) || (g.p(player).life <= lost && acts::kept_alive(g, player, lost, ev))) {
+        return;
+    }
     let p = g.pm(player);
     p.life -= lost;
     let life = p.life;

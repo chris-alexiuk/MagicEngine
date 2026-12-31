@@ -63,6 +63,8 @@ pub struct Game {
     pub(crate) alongside: Vec<Oid>,
     /// CR 510.2: while damage is dealt all at once, what has been done once for all of it.
     pub(crate) together: Option<Vec<Atom>>,
+    /// Whose life total something kept from running out, of damage being dealt at the same time.
+    pub(crate) life_kept: Vec<Pid>,
 }
 impl Clone for Game {
     /// A copy to look ahead with, or to go on with.

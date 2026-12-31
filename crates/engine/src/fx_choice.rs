@@ -1038,6 +1038,90 @@ pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 
+/// Volo's Journal: "note one of its creature types that hasn't been noted for ~".
+pub fn note_type(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(me) = a.src().map(|o| o.id) else { return Ok(Done::Yes) };
+    let noted = a.g.o(me).chosen.as_ref().map_or(vec![], |c| c.noted_types.to_vec());
+    let of = ref_as_last(&a.cx(), e[k::of].node()).map_or(vec![], |o| creature_types_of(chars(a.g, o)).into_owned());
+    let open: Vec<Atom> = of.into_iter().filter(|t| !noted.contains(t)).collect();
+    let said = a.said().or_else(|| open.first().copied().filter(|_| open.len() == 1));
+    if open.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let Some(t) = said else { return a.ask_option(a.controller, open, "Note one of its creature types.") };
+    if !open.contains(&t) {
+        bail!("Choose one of the options.");
+    }
+    a.g.om(me).chosen.get_or_insert_default().noted_types.push(t);
+    a.ev.push(EvChosen { object: me, choice: t });
+    Ok(Done::Yes)
+}
+/// Master of the Wild Hunt: "deals damage equal to its power divided as its controller chooses among any number of those Wolves" — nothing is targeted.
+pub fn divide_damage(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(from) = a.here(&e[k::from]).first().copied() else { return Ok(Done::Yes) };
+    let Some(chooser) = a.players(&e[k::chooser]).first().copied() else { return Ok(Done::Yes) };
+    let among = a.here(&e[k::among]);
+    let total = a.memo.get(k::total).map_or_else(|| a.amount(&e[k::amount]).max(0), Val::n);
+    let mut shares: Vec<i32> = a.memo.get(k::shares).map_or(vec![], |v| v.l().iter().map(Val::n).collect());
+    let mut said = a.said();
+    while shares.len() + 1 < among.len() {
+        let left = total - shares.iter().sum::<i32>();
+        if left == 0 {
+            break;
+        }
+        let numbers: Vec<Atom> = (0..=left).map(|n| f!("{n}")).collect();
+        let Some(x) = said.take() else {
+            a.memo.set(k::total, total.into());
+            a.memo.set(k::shares, shares.iter().map(|n| Val::from(*n)).collect::<Vec<_>>().into());
+            let text = f!("How much of the {left} damage to {}?", name_of(a.g, a.g.o(among[shares.len()])));
+            return a.ask_option(chooser, numbers, text);
+        };
+        let Some(n) = numbers.iter().position(|l| *l == x) else { bail!("Choose one of the numbers.") };
+        shares.push(n as i32);
+    }
+    if shares.len() + 1 == among.len() {
+        shares.push(total - shares.iter().sum::<i32>());
+    }
+    let parts: Vec<(Oid, i32)> = among.into_iter().zip(shares).filter(|x| x.1 > 0).collect();
+    let mut dealt = 0;
+    for (object, n) in parts {
+        dealt += crate::deal_damage(a.g, from, DamageRecipient::Permanent { object }, n, false, a.ev, false)?;
+    }
+    let source = a.g.o(from).clone();
+    crate::fx_board::lifelink(a, &source, dealt)?;
+    Ok(Done::Yes)
+}
+/// Plague of Vermin: "Starting with you, each player may pay any amount of life. Repeat this process until no one pays life."
+pub fn pay_any_life(a: &mut Act, e: &Node) -> R<Done> {
+    let who = a.players(&e[k::who]);
+    let mut at = a.memo.get(k::next).map_or(0, Val::n) as usize;
+    let mut paid = a.memo.get(k::paid).is_some_and(Val::t);
+    let mut said = a.said();
+    while let Some(p) = who.get(at).copied() {
+        let most = if player_rule(a.g, p, k::life_cant_change) > 0 || cant_lose_life(a.g, p) { 0 } else { a.g.p(p).life.max(0) };
+        if most > 0 {
+            let numbers: Vec<Atom> = (0..=most).map(|n| f!("{n}")).collect();
+            let Some(x) = said.take() else {
+                a.memo.set(k::next, (at as i32).into());
+                a.memo.set(k::paid, paid.into());
+                return a.ask_option(p, numbers, "Pay how much life?");
+            };
+            let Some(n) = numbers.iter().position(|l| *l == x) else { bail!("Choose one of the numbers.") };
+            if n > 0 {
+                paid = true;
+                pay_life(a.g, p, n as i32, a.ev);
+                if let Some(r) = a.res() {
+                    r.lost_by.add(p, n as i32);
+                }
+            }
+        }
+        at += 1;
+        if at == who.len() && paid {
+            (at, paid) = (0, false);
+        }
+    }
+    Ok(Done::Yes)
+}
 /// "Each player may bid life. … In turn order, each player may top the high bid. The bidding ends if the high bid stands. The high bidder
 /// loses life equal to the high bid …": who won is then the player chosen (`chosen_opponent`). `amount`: your first bid (`any`: your choice).
 pub fn bid_life(a: &mut Act, e: &Node) -> R<Done> {
@@ -1718,7 +1802,7 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
     };
     let abilities: Vec<Node> = e[k::abilities]
         .nodes()
-        .map(|x| match x[k::effect].opt().filter(|p| stands && p.tag == k::play_pass) {
+        .map(|x| match x[k::effect].opt().filter(|p| p.tag == k::play_pass) {
             Some(p) => {
                 let p = [k::lands, k::spells].iter().fold(p.clone(), |p, key| {
                     if p.has(*key) {
@@ -2194,6 +2278,11 @@ pub fn choose_among(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// "For each opponent, …": the same effects for each of them in turn, who is "that player" in it; you remain "you".
 pub fn for_each(a: &mut Act, e: &Node) -> R<Done> {
+    // Whirlwind Denial: "For each spell and ability your opponents control, …": each in turn is what the effects aim at.
+    if e[k::objects][k::ref_].is(k::stack_abilities) {
+        let those: Vec<Val> = ref_entries(&a.cx(), e[k::objects].node()).iter().map(|x| fx_spells::entry_id(x).into()).collect();
+        return Ok(Done::Expand(those.into_iter().flat_map(|id| e[k::effects].nodes().map(move |x| x.with(k::eachEntry, id.clone())).collect::<Vec<_>>()).collect()));
+    }
     // "For each creature you control, …": it by it, as they were when the effect began.
     if e.has(k::objects) {
         let those: Vec<Val> = a.objects(&e[k::objects]).into_iter().map(|id| Val::from(vec![Val::from(id), Val::from(a.g.o(id).zcc)])).collect();

@@ -156,7 +156,11 @@ impl Active {
             To::Static { affected, source } => affected_by(g, affected, g.o(*source), o, c),
             To::Locked(e) => match &e.filter {
                 Some(f) => o.zone == k::battlefield && o.phased_out.is_none() && matches_filter(g, o, f, &Fx::new(e.controller, g.get(e.source.id)), Some(c)),
-                None => e.objects.iter().any(|r| r.id == o.id && r.zcc == o.zcc) && e.while_counter.is_none_or(|w| o.counters.n(w) > 0),
+                None => {
+                    e.objects.iter().any(|r| r.id == o.id && r.zcc == o.zcc)
+                        && e.while_counter.is_none_or(|w| o.counters.n(w) > 0)
+                        && e.next_combat.is_none_or(|x| g.active == x.player && g.p(x.player).combats.or0() > x.after)
+                }
             },
         }
     }
@@ -1174,6 +1178,8 @@ impl Elsewhere {
                 // Ashes of the Fallen: "each creature card in your graveyard".
                 k::graveyard => o.zone == k::graveyard && types.has(k::Creature),
                 k::land => types.has(k::Land),
+                // Rootpath Purifier: "land cards in your library are basic".
+                k::library => o.zone == k::library && types.has(k::Land),
                 k::permanent_spell => o.zone == k::stack && types.iter().any(|t| PERMANENT_TYPES.contains(t)),
                 k::nonland_permanent => !types.has(k::Land) && types.iter().any(|t| matches!(*t, k::Creature | k::Enchantment | k::Planeswalker | k::Battle | k::Artifact)),
                 _ => true,
@@ -1210,6 +1216,7 @@ fn more_types_elsewhere(g: &Game, o: &GameObject, c: &mut Chars) {
         if let Some(t) = &e.types {
             c.types = c.types.plus(t.types.iter().copied());
             c.subtypes = c.subtypes.plus(t.subtypes.iter().copied());
+            c.supertypes = c.supertypes.plus(t.supertypes.iter().copied());
         }
         if let Some(t) = &e.creature_types {
             c.subtypes = c.subtypes.without(is_creature_type).plus(t.iter().copied());

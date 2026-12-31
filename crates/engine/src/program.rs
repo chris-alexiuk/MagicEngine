@@ -18,6 +18,14 @@ fn shift(n: &Node, by: i32) -> Node {
     if by == 0 { n.clone() } else { shifted(&n.v(), by).node().clone() }
 }
 /// Put programs together, with the modes chosen. `holds`: what is so as this is cast ("if it was kicked").
+/// Doomsday Confluence: "Choose X. You may choose the same mode more than once."
+pub fn modes_at_x(programs: &[Node], x: i32) -> std::borrow::Cow<'_, [Node]> {
+    if !programs.iter().any(|p| p[k::modes][k::min].is(k::X)) {
+        return programs.into();
+    }
+    let at = |p: &Node| if p.has(k::modes) { p.with(k::modes, p[k::modes].node().with(k::min, x).with(k::max, x)) } else { p.clone() };
+    programs.iter().map(at).collect::<Vec<_>>().into()
+}
 pub fn flatten(programs: &[Node], modes: Option<&[i32]>, holds: Option<&dyn Fn(&Node) -> bool>, all_modes: bool) -> R<CompiledProgram> {
     let mut out = CompiledProgram::default();
     let add = |targets: &Val, effects: &[Node], out: &mut CompiledProgram| {

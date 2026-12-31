@@ -68,7 +68,7 @@ pub fn apply_cost_modifiers(g: &Game, way: &CastWay, spell: &GameObject, face: &
         let cx = cx(player, spell);
         // CR 601.2b: "if it's bargained", "to cast this way".
         if e[k::self_].t()
-            && !e[k::perSacrificed].t()
+            && !e.has(k::perPaid)
             && !e[k::perExiled].t()
             && e[k::condition].opt().is_none_or(|c| way.holds(g, c))
             && e[k::targets].opt().is_none_or(|t| fits_targets(g, t, targets, player, spell))
@@ -344,6 +344,15 @@ pub fn cast_prohibition(g: &Game, player: Pid, face: &FaceDef, spell: &GameObjec
             k::others_turns => g.active == player,
             // Angelic Arbiter: "who attacked with a creature this turn".
             k::they_attacked => !attacks_made(g, false, &[]).iter().any(|a| a.by == player),
+            // Sandswirl Wanderglyph: "who attacked you or a planeswalker you control this turn".
+            k::they_attacked_you => !attacks_made(g, false, &[]).iter().any(|a| {
+                let at = match a.target {
+                    AttackTarget::Player { player } => Some(player),
+                    AttackTarget::Planeswalker { object } => g.get(object).map(|o| o.controller),
+                    _ => None,
+                };
+                a.by == player && at == Some(source.controller)
+            }),
             _ => false,
         };
         if not_now || (e.has(k::fromZones) && !e[k::fromZones].lists(spell.zone)) {

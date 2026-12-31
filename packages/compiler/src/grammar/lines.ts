@@ -162,6 +162,11 @@ function parseProgramText(text: string, b: Binder): Program | null {
     const options = inner.modes.options.map((o, i) => ({ ...o, weight: rows[i]![1]!.length / 3 }));
     return { ...inner, modes: { ...inner.modes, options, min: 1, max: budget, repeat: true, budget } };
   }
+  // Doomsday Confluence: "Choose X. You may choose the same mode more than once." (X is announced first: CR 601.2b.)
+  if (/^Choose X\. You may choose the same mode more than once\.$/.test(head!.trim()) && b.env.manaCost?.includes('{X}')) {
+    const inner = parseProgram(['Choose one —', ...bullets].join('\n'), b);
+    return inner?.modes ? { ...inner, modes: { ...inner.modes, min: 'X', max: 'X', repeat: true } as never } : null;
+  }
   // CR 700.2d: "Choose three. You may choose the same mode more than once."
   const repeat = /^Choose (up to )?(one|two|three|four|five)\. You may choose the same mode more than once\.$/.exec(head!.trim());
   if (repeat) {
@@ -510,11 +515,12 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
     const among = removeFrom[3] === 'among';
     const other = removeFrom[3] === 'another' || /^other /.test(removeFrom[4]!);
     const pf = parseFilter(removeFrom[4]!.replace(/^other /, '').replace(/, and /g, ', or ').replace(/ and (?=\w+ you control$)/, ' or '), b);
-    if ((typeof amount !== 'number' && (amount !== 'X' || !among)) || !pf || pf.plural !== among || pf.filter.zone || pf.filter.controller !== 'you') return null;
+    if ((typeof amount !== 'number' && amount !== 'X') || !pf || pf.plural !== among || pf.filter.zone || pf.filter.controller !== 'you') return null;
     if (other) pf.filter.other = true;
-    if (!among && amount !== 1) return null;
+    // Moxite Refinery: "Remove X counters from an artifact or creature you control" — all of them from the one.
+    const one = !among && amount !== 1;
     const counter = removeFrom[2]?.replace(/−/g, '-');
-    return { type: 'remove_counters', amount, filter: pf.filter, ...(counter ? { counter } : {}), ...(amount === 'X' ? { xAnnounced: true } : {}) };
+    return { type: 'remove_counters', amount, filter: pf.filter, ...(counter ? { counter } : {}), ...(one ? { one: true } : {}), ...(amount === 'X' ? { xAnnounced: true } : {}) };
   }
   // Glen Elendra Guardian: "Remove a counter from this creature" — any kind, the player's choice (CR 118.3).
   const removeAny = /^[Rr]emove (a|an|one|two|three) counters? from ~$/.exec(item);
@@ -5226,7 +5232,7 @@ export const chapterRule: GrammarRule = {
     b.it = { ref: 'self' };
     // Summon: Bahamut: "IV — Mega Flare — This creature deals …" — a name for the chapter, with no rules meaning (CR 207.2c).
     const named = /^([A-Z][A-Za-z' ]*?!?) — (.+)$/s.exec(m[2]!);
-    const body = named && !/^Choose\b/.test(named[1]!) ? named[2]! : m[2]!;
+    const body = named && !/^Choose\b|\bchoice$/.test(named[1]!) ? named[2]! : m[2]!;
     const program = parseProgram(body.replace(/^\w/, (c) => c.toUpperCase()), b);
     if (!program) return null;
     const node: TriggeredAbility = { kind: 'triggered', text: original, trigger: { type: 'chapter', chapters }, ...program };

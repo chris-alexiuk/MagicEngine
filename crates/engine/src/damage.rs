@@ -336,6 +336,7 @@ pub fn dealt_together<T>(g: &mut Game, f: impl FnOnce(&mut Game) -> T) -> T {
     let was = g.together.replace(vec![]);
     let out = f(g);
     g.together = was;
+    g.life_kept.clear();
     out
 }
 /// CR 615.12: "damage can't be prevented".
@@ -383,7 +384,10 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
         return Ok(0);
     }
     let to_zcc = if let DamageRecipient::Permanent { object } = to { g.get(object).map(|o| o.zcc) } else { None };
-    let said = EvDamage { source: id, source_zcc: Some(zcc), to, to_zcc, amount, combat, spell, excess };
+    // Imodane, the Pyrohammer: "a spell … that targets only a single creature deals damage to that creature".
+    let aims = g.resolving.as_ref().filter(|r| spell && r.entry.object == Some(id)).map_or(vec![], |r| uniq(r.targets.iter().flatten().copied()));
+    let sole_target = matches!((&aims[..], to), ([TargetRef::Object { id, .. }], DamageRecipient::Permanent { object }) if *id == object);
+    let said = EvDamage { source: id, source_zcc: Some(zcc), to, to_zcc, amount, combat, spell, excess, sole_target };
     // Palladia-Mors, the Ruiner: "if it hasn't dealt damage yet".
     if g.get(id).is_some_and(|o| o.zcc == zcc && !o.dealt_damage) {
         g.om(id).dealt_damage = true;
@@ -440,12 +444,14 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
                 None
             };
             let blocked = wither && counter_blocked(g, o, a!("-1/-1"));
+            let kept = off == Some(k::loyalty) && in_game(g, a!("rule:loyalty_floor")) && rule_about(g, o.controller, k::loyalty_floor, o);
             let turn = g.turn;
             let o = g.om(object);
             o.damaged_turn = Some(turn);
             if let Some(counter) = off {
                 let had = o.counters.n(counter);
-                let left = (had - amount).max(0);
+                // Deification: "instead all but one of those counters are removed".
+                let left = (had - amount).max(if kept { 1.min(had) } else { 0 });
                 o.counters.set(counter, left);
                 if had > left {
                     ev.push(EvCounters { object, counter, delta: left - had, ..d() });

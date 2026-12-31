@@ -7237,7 +7237,7 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
   // CR 701.16a: "Investigate" means "Create a Clue token."
   if (/^investigate$/i.test(c)) {
     const clue = parseTokenPhrase('a Clue token', b);
-    return clue ? [{ type: 'create_token', amount: 1, token: clue.face, who: { ref: 'you' } }] : null;
+    return clue ? [{ type: 'create_token', amount: 1, token: clue.face, who: { ref: 'you' }, investigate: true }] : null;
   }
   // Fateful Absence: "Destroy target creature or planeswalker. Its controller investigates."
   const theyInvestigate = /^(.+?) investigates$/i.exec(c);
@@ -7245,7 +7245,7 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
     // No Witnesses: "Each player who controls the most creatures investigates." — each of them.
     const who = parsePlayerRef(theyInvestigate[1]!.replace(/^Each /, 'each '), b);
     const clue = who && (who.ref !== 'players' || who.controlsMost) ? parseTokenPhrase('a Clue token', b) : null;
-    if (clue) return [{ type: 'create_token', amount: 1, token: clue.face, who }];
+    if (clue) return [{ type: 'create_token', amount: 1, token: clue.face, who, investigate: true }];
   }
   // CR 701.65a: "Airbend target nonland permanent", "airbend up to one other target creature or spell".
   const airbend = /^airbend (.+)$/i.exec(c);

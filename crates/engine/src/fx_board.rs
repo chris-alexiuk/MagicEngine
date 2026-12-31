@@ -7,7 +7,7 @@ use crate::*;
 // --- damage (CR 120) ------------------------------------------------------------------------------------------------
 
 /// CR 702.15b.
-fn lifelink(a: &mut Act, source: &GameObject, dealt: i32) -> R {
+pub fn lifelink(a: &mut Act, source: &GameObject, dealt: i32) -> R {
     if dealt > 0 && has_keyword(a.g, source, k::lifelink) {
         apply_life_gain(a.g, source.controller, dealt, a.ev)?;
     }
@@ -334,7 +334,7 @@ pub fn reselect_attack(a: &mut Act, e: &Node) -> R<Done> {
     let now = |a: &Act, r: &ObjectRef| a.g.at(*r).and_then(|o| a.g.combat.as_ref()?.attackers.get(o.id)).map(|x| x.target);
     let those: Vec<(ObjectRef, AttackTarget)> = those.into_iter().filter_map(|r| Some((r, now(a, &r)?))).collect();
     let Some((first, at)) = those.first().copied() else { return Ok(Done::Yes) };
-    let mut all = could_attack(a.g, a.g.o(first.id).controller, e[k::whose].word(), e[k::playersOnly].t());
+    let mut all = could_attack(a.g, a.g.o(first.id).controller, e[k::whose].word(), e[k::players].t());
     // What it attacks as things stand comes first.
     all.sort_by_key(|t| *t != at);
     let name = |t: &AttackTarget| match t {
@@ -382,6 +382,9 @@ pub fn now_attacking(a: &mut Act, e: &Node) -> R<Done> {
     for id in a.here(&e[k::what]) {
         if let Some(x) = a.g.combat.as_mut().and_then(|c| c.attackers.get_mut(id)) {
             x.target = AttackTarget::Player { player };
+        } else if e[k::attacking].t() {
+            // Midnight Crusader Shuttle: "tap it, and it's attacking that player" (CR 508.4).
+            enter_attacking(a.g, id, Attacking { with: None, at: Some(AttackTarget::Player { player }) });
         }
     }
     Ok(Done::Yes)
@@ -856,7 +859,9 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
             keywords = Some(bind_quality_keywords(keywords.take().unwrap(), &bind));
         }
     }
-    let base = ContinuousEffect { source: a.me(), controller: you, ..lasting(e, a.g, you, a.src(), k::eot) };
+    let their = objects.first().filter(|_| e[k::until].is(k::their_next_combat)).map(|id| a.g.o(*id).controller);
+    let next_combat = their.map(|player| NextCombat { player, after: a.g.p(player).combats.or0() });
+    let base = ContinuousEffect { source: a.me(), controller: you, next_combat, ..lasting(e, a.g, you, a.src(), k::eot) };
     // CR 701.10a, 701.10c, 701.11a.
     if e[k::double].t() {
         let times = if e[k::triple].t() { 2 } else { 1 };
@@ -1363,6 +1368,11 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
     }
     // CR 608.2h.
     let mut except = e[k::except].opt().cloned();
+    // Hofri Ghostforge: "it has 'When this token leaves the battlefield, return the exiled card …'": that card and no other.
+    if let Some(x) = except.as_ref().filter(|x| x[k::granter].opt().is_some()) {
+        let Some(it) = a.objects(&x[k::granter]).first().map(|id| refer(a.g.o(*id))) else { return Ok(Done::Yes) };
+        except = Some(with_granter(x.with(k::granter, true), it).without(&[k::granter, k::granterIs]));
+    }
     if let Some(x) = except.as_ref().filter(|x| x[k::halfStats].t() && e.has(k::copyOf)) {
         let half = |stat: Atom| a.amount(&node! { kind: k::stat, stat: stat, of: e[k::copyOf].clone(), half: k::up }.v()).max(0);
         except = Some(x.without(&[k::halfStats]).with(k::power, half(k::power)).with(k::toughness, half(k::toughness)));
@@ -1423,6 +1433,10 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
         for id in &created {
             enter_blocking(a.g, *id, attacker, a.ev);
         }
+    }
+    // CR 701.16a.
+    if e[k::investigate].t() {
+        players.iter().for_each(|p| player_did(a.g, k::investigated, *p, a.ev));
     }
     let created = a.refs(&created);
     if let Some(r) = a.res() {

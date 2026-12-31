@@ -857,6 +857,10 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
                         bail!("Choose {n} {}counter(s) to remove from permanents you control.", kind.map_or(String::new(), |w| format!("{w} ")));
                     }
                 }
+                // Moxite Refinery: "from an artifact or creature you control".
+                if c[k::one].t() && uniq(choices.removed.iter().map(|p| p.object)).len() > 1 {
+                    bail!("Remove them all from the same permanent.");
+                }
                 if choices.removed.iter().map(|p| p.n).sum::<i32>() != n {
                     bail!("Choose {n} counter(s) to remove.");
                 }
@@ -980,6 +984,9 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
                 for id in counter_cost_candidates(g, player, source, c) {
                     let mut kinds: Vec<(Atom, i32)> =
                         g.o(id).counters.iter().filter(|(w, v)| **v > 0 && c[k::counter].word().is_none_or(|x| *w == x)).map(|(w, v)| (w, *v)).collect();
+                    if c[k::one].t() && kinds.iter().map(|x| x.1).sum::<i32>() < n {
+                        continue;
+                    }
                     kinds.sort_by_key(|x| rank(x.0));
                     for (counter, v) in kinds {
                         let used: i32 = out.removed.iter().filter(|r| r.object == id && r.counter == counter).map(|r| r.n).sum();
@@ -1537,7 +1544,8 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
         }
     }
     if in_game(g, a!("when:mana_ability")) {
-        ev.push(EvAbilityActivated { player, source: id, text: ability[k::text].a(), entry: Atom::NONE, taps: cost.has(k::tap), ..d() });
+        let n = made(ev).len() as i32;
+        ev.push(EvAbilityActivated { player, source: id, text: ability[k::text].a(), entry: Atom::NONE, taps: cost.has(k::tap), made: Some(n), ..d() });
     }
     // CR 106.12a.
     if let Some(tap) = tap {

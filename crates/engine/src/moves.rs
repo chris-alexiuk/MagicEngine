@@ -306,6 +306,8 @@ pub struct MoveOptions {
     pub tapped: bool,
     /// CR 303.4f: the effect says what it is attached to.
     pub attached: bool,
+    /// Retether: "Only creatures can be enchanted this way."
+    pub enchants: Option<Node>,
     pub discard: bool,
     /// Whose spell or ability has it discarded (none: a cost, or the hand size).
     pub by: Option<Pid>,
@@ -418,7 +420,12 @@ fn settle_move(g: &Game, id: Oid, to: Atom, mut opts: MoveOptions) -> R<Option<S
     // CR 303.4f, 303.4g.
     let arrives = to == k::battlefield && from != k::battlefield;
     let hosts = if arrives && from != k::stack && opts.face_down.is_none() && !opts.attached {
-        hosts_for_entering_aura(g, o, opts.controller.unwrap_or(o.controller), opts.face.or0())
+        let mut hosts = hosts_for_entering_aura(g, o, opts.controller.unwrap_or(o.controller), opts.face.or0());
+        if let Some((h, only)) = hosts.as_mut().zip(opts.enchants.as_ref()) {
+            h.players.clear();
+            h.hosts.retain(|r| g.at(*r).is_some_and(|x| matches_filter(g, x, only, &Fx::new(o.controller, None), None)));
+        }
+        hosts
     } else {
         None
     };
@@ -1195,14 +1202,27 @@ fn rules_of_others(g: &Game, o: &GameObject) -> Vec<Replacement<Enter>> {
         }
         // CR 614.1c.
         let subtypes = e[k::asSubtypes].to_atoms();
-        let mut change = EnterChange { counters: vec![(e[k::counter].a(), n)], ..d() };
+        let mut change = EnterChange { counters: e[k::counter].word().map(|c| (c, n)).into_iter().collect(), ..d() };
         if !subtypes.is_empty() {
+            // Displaced Dinosaurs: "it becomes a 7/7 Dinosaur creature in addition to its other types".
+            let (types, set_power, set_toughness) = (e[k::types].to_atoms(), e[k::setPower].num(), e[k::setToughness].num());
             let (source, controller) = (ObjectRef::new(s.id, s.zcc), s.controller);
             change.also.push(Also::new(Atom::NONE, When::Now, move |g, id, _| {
                 let objects = vec![ObjectRef::new(id, g.o(id).zcc)];
                 add_effect(
                     g,
-                    ContinuousEffect { source, controller, objects, types: Some(vec![]), subtypes: Some(subtypes.clone()), retain_types: Some(true), until: k::game, ..d() },
+                    ContinuousEffect {
+                        source,
+                        controller,
+                        objects,
+                        types: Some(types.clone()),
+                        subtypes: Some(subtypes.clone()),
+                        retain_types: Some(true),
+                        set_power,
+                        set_toughness,
+                        until: k::game,
+                        ..d()
+                    },
                 );
                 Ok(())
             }));

@@ -275,6 +275,14 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             each_object: e[k::eachObject].is_list().then(|| ObjectRef::new(Oid::from(e[k::eachObject].l()[0].a()), e[k::eachObject].l()[1].n())),
             ..d()
         };
+        if let Some(id) = e[k::eachEntry].word() {
+            let at = g.stack.iter().find(|s| fx_spells::entry_id(s) == Oid::from(id));
+            let it = at.map(|s| match s.object {
+                Some(o) if s.kind == k::spell => TargetRef::Object { id: o, zcc: g.o(o).zcc },
+                _ => TargetRef::Ability { entry: id },
+            });
+            fx.targets = vec![it.into_iter().collect()];
+        }
         fx.source_zcc = match entry.kind {
             k::ability => entry.source.map(|s| s.zcc),
             _ => fx.source.and_then(|id| ability_source(g, id)).map(|o| o.zcc),
@@ -295,7 +303,7 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             }
             Done::Expand(list) => {
                 let mut list = list;
-                for key in [k::asPlayer, k::eachPlayer, k::eachObject] {
+                for key in [k::asPlayer, k::eachPlayer, k::eachObject, k::eachEntry] {
                     if e[key].t() {
                         list.iter_mut().filter(|x| !x[key].t()).for_each(|x| *x = x.with(key, e[key].clone()));
                     }
@@ -689,8 +697,11 @@ pub fn end_step(g: &mut Game, ev: &mut Events) -> R {
             g.om(id).attacks_player = None;
         }
     }
-    if step == k::end_of_combat && g.effects.iter().any(|e| e.end_of_combat) {
-        g.effects.retain(|e| !e.end_of_combat);
+    let combats = g.p(g.active).combats.or0();
+    let over = |g: &GameState, e: &ContinuousEffect| e.end_of_combat || e.next_combat.is_some_and(|x| x.player == g.active && combats > x.after);
+    if step == k::end_of_combat && g.effects.iter().any(|e| over(g, e)) {
+        let kept: Vec<_> = g.effects.iter().filter(|e| !over(g, e)).cloned().collect();
+        g.effects = kept.into();
         apply_copies(g);
     }
     if step == k::cleanup {
@@ -917,6 +928,10 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
             l.drain(..l.len() - 1);
         }
         l.push(clock);
+    }
+    if step == k::end && g.effects.iter().any(|e| e.until_end_step) {
+        g.effects.retain(|e| !e.until_end_step);
+        apply_copies(g);
     }
     if step == k::beginning_of_combat {
         control_as_combat_begins(g);
@@ -2011,6 +2026,7 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
         until_cast: src.filter(|_| until == k::cast_from_exile).map(|r| r.id),
         until_turn_of: (until == k::your_next_turn).then_some(controller),
         until_upkeep_of: (until == k::your_next_upkeep).then_some(controller),
+        until_end_step: until == k::next_end_step,
         // CR 514.2.
         through_turn: matches!(until, k::end_of_your_next_turn | k::end_of_their_next_turn).then(|| next_turn_of(g, controller)),
         while_counter: e[k::whileCounter].word(),
@@ -2018,7 +2034,9 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
         ..d()
     }
 }
-const DURATIONS: [Atom; 12] = [
+const DURATIONS: [Atom; 14] = [
+    k::next_end_step,
+    k::their_next_combat,
     k::your_next_upkeep,
     k::cast_from_exile,
     k::eot,

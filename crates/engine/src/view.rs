@@ -81,7 +81,9 @@ fn visible(g: &Game, eyes: Eyes, hand: &mut Vec<(Pid, HandSeen)>, tops: &mut Vec
     // CR 401.5.
     for p in &g.order {
         let Some(top) = zone_list(g, k::library, *p).first() else { continue };
-        if (eyes.has(*p) && player_rule(g, *p, k::look_at_top) > 0) || player_rule(g, *p, k::top_revealed) > 0 {
+        // Xanathar, Guild Kingpin: "you may look at the top card of their library any time" (it goes with playing it).
+        let theirs = || g.order.iter().any(|q| q != p && eyes.has(*q) && [false, true].iter().any(|land| play_pass(g, *q, g.o(*top), *land).is_some()));
+        if (eyes.has(*p) && player_rule(g, *p, k::look_at_top) > 0) || player_rule(g, *p, k::top_revealed) > 0 || theirs() {
             seen.push(*top);
             if !tops.iter().any(|t| t.0 == *p) {
                 tops.push((*p, vec![*top]));

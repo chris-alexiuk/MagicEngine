@@ -314,6 +314,14 @@ pub fn card_names(g: &Game, kinds: Option<&Node>) -> Vec<Atom> {
     names.dedup();
     names
 }
+/// CR 205.3j: the planeswalker types there are in this game.
+pub fn planeswalker_types(g: &Game) -> Vec<Atom> {
+    let faces = g.cards.iter().flat_map(|(_, d)| d.faces.iter()).filter(|f| f.types.has(k::Planeswalker));
+    let mut types: Vec<Atom> = faces.flat_map(|f| f.subtypes.iter().copied()).collect();
+    types.sort_by_key(|n| n.s());
+    types.dedup();
+    types
+}
 /// The symbols of a cost: `{2}{W/U}` is "2" and "W/U".
 pub fn cost_symbols(cost: &str) -> impl Iterator<Item = &str> {
     cost.split('{').skip(1).filter_map(|s| s.split_once('}').map(|x| x.0)).filter(|s| !s.is_empty())

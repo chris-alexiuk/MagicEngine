@@ -310,6 +310,9 @@ impl Tester {
                 }
                 let mut objects = together(g, pool, &p.kinds, p.distinct_names, p.total_mv.as_ref());
                 objects.truncate(n);
+                if p.exactly && objects.len() as i32 != p.count {
+                    objects.clear();
+                }
                 AnsSearch { objects }.into()
             }
             PendingChoice::Scry(p) => {

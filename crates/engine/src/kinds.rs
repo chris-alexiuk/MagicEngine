@@ -32,6 +32,10 @@ fn kinds_of(a: &Node, out: &mut Vec<Atom>) {
     out.push(e.tag);
     if e.tag == k::player_rule {
         out.push(f!("rule:{}", e[k::rule].a()));
+        // Aluren: "and as though they had flash".
+        if e[k::flash].t() {
+            out.push(a!("rule:flash"));
+        }
     }
     if e.tag != k::continuous {
         return;
@@ -93,6 +97,14 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
             _ => false,
         }
     }
+    /// "The total power of Daleks that died this turn."
+    fn asks_power_then(v: &Val) -> bool {
+        match v {
+            Val::List(l) => l.iter().any(asks_power_then),
+            Val::Node(n) => (n[k::kind].is(k::happened) && n.has(k::stat)) || n.fields.iter().any(|(_, v)| asks_power_then(v)),
+            _ => false,
+        }
+    }
     /// Does any ability of it, or one it gives, trigger on that?
     fn hears(v: &Val) -> bool {
         match v {
@@ -128,6 +140,9 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     out.extend([k::couldHaveAttacked, k::lastDrawnThisTurn, k::tappedLandForMana].into_iter().filter(|w| has_key(&def.raw[k::faces], *w)));
     if asks_excess(&def.raw[k::faces]) {
         out.push(a!("when:excess"));
+    }
+    if asks_power_then(&def.raw[k::faces]) {
+        out.push(a!("was:power"));
     }
     out.extend([k::exchange_text, k::grouped_this_turn, k::after_roll].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
     out.extend([k::life_as_turn_began, k::untapped_lands_as_turn_began].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));

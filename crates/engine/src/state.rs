@@ -312,8 +312,12 @@ pub struct Chosen {
     pub land_type: Option<Atom>,
     pub number: Option<i32>,
     pub noted: Option<Atom>,
+    /// Sower of Discord: "choose two players".
+    pub second_player: Option<Pid>,
     /// Dauntless Bodyguard: the permanent chosen as it entered.
     pub object: Option<ObjectRef>,
+    /// Volo's Journal: the creature types noted for it.
+    pub noted_types: OptVec<Atom>,
     /// The Toymaker's Trap: the numbers chosen for it so far.
     pub numbers: OptVec<i32>,
     /// "Secretly choose an opponent": only its controller knows, until it is revealed.
@@ -1368,6 +1372,8 @@ pub struct AskSearch {
     pub same_land_type: Flag,
     pub total_mv: Option<TotalMv>,
     pub distinct_names: Flag,
+    /// Burning-Rune Demon: "for exactly two cards": as many, or none.
+    pub exactly: Flag,
     pub kinds: OptMap<Oid, Vec<i32>>,
 }
 
@@ -1627,6 +1633,16 @@ pub struct ContinuousEffect {
     pub until_upkeep_of: Option<Pid>,
     /// "until the end of your next turn": it ends in the cleanup step of this turn.
     pub through_turn: Option<i32>,
+    /// "until the next end step": it ends as that begins.
+    pub until_end_step: Flag,
+    /// Trench Behemoth: "during its controller's next combat phase", and only then.
+    pub next_combat: Option<NextCombat>,
+}
+/// That player's combat phases, of which this many have begun already.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NextCombat {
+    pub player: Pid,
+    pub after: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2153,6 +2169,8 @@ pub struct MayPlay {
     pub until_end_step: Flag,
     /// "Until the beginning of your next upkeep": gone once the untap step of its last turn is over.
     pub until_upkeep: Flag,
+    /// "Until end of combat on your next turn."
+    pub until_combat_ends: Flag,
     pub free: Flag,
     /// "Pay life equal to its mana value rather than pay its mana cost."
     pub life: Flag,
@@ -2685,6 +2703,10 @@ pub struct EvAbilityActivated {
     pub text: Atom,
     pub entry: Atom,
     pub loyalty: Flag,
+    /// Of a mana ability: how much mana it made.
+    pub made: Option<i32>,
+    /// How many loyalty counters were removed to activate it.
+    pub removed: Option<i32>,
     /// {T} is in its cost.
     pub taps: Flag,
     /// {X} is in its cost.
@@ -2752,6 +2774,8 @@ pub struct EvDamage {
     pub spell: Flag,
     /// CR 120.10: how much of it was excess damage.
     pub excess: Option<i32>,
+    /// It was dealt by a spell to the only thing that targeted.
+    pub sole_target: Flag,
 }
 
 /// Something the rules have a word for (CR 701, 702: "evolves", "becomes crewed", "faces a dilemma"), done by a player or a
@@ -3029,6 +3053,8 @@ pub struct Was {
     pub commander: Flag,
     /// CR 700.9: whether it was modified as it left the battlefield.
     pub modified: Flag,
+    /// The power it had as it left the battlefield; only in a game where a card asks.
+    pub power: Option<i32>,
     /// Who controlled the permanent counters were put on (`controller` is who put them there).
     pub under: Option<Pid>,
 }

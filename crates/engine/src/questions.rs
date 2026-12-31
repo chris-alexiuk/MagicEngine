@@ -470,7 +470,12 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
                 p.total_mv.as_ref(),
             );
             let text = format!("Search your library: {}{l}", p.text);
-            AnsSearch { objects: by.some(kind, text, &p.candidates, if p.must_find { p.count } else { 0 }, p.count, false)? }.into()
+            let mut objects = by.some(kind, text, &p.candidates, if p.must_find { p.count } else { 0 }, p.count, false)?;
+            // (Fewer than "exactly two" is none.)
+            if p.exactly && objects.len() as i32 != p.count {
+                objects.clear();
+            }
+            AnsSearch { objects }.into()
         }
         PendingChoice::Scry(p) => {
             let n = p.objects.len() as i32;

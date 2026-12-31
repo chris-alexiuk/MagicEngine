@@ -154,7 +154,7 @@ pub fn miracle_cast(a: &mut Act) -> R<Done> {
 fn entry_of(g: &Game, id: Oid) -> Option<usize> {
     g.stack.iter().position(|s| if s.kind == k::spell { s.object == Some(id) } else { s.id.map(Oid::from) == Some(id) })
 }
-fn entry_id(e: &StackEntry) -> Oid {
+pub fn entry_id(e: &StackEntry) -> Oid {
     e.object.unwrap_or_else(|| e.id.unwrap_or_default().into())
 }
 fn is_ability(e: &StackEntry) -> bool {
@@ -539,6 +539,33 @@ pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
     let mut prompts = as_many(target_prompts(&aim_of(a.g, who, &entry), specs), &current);
     for p in &mut prompts {
         p.candidates.retain(|t| !matches!(t, Target::Ability { entry } if Oid::from(*entry) == id) && *t != Target::Object { object: id });
+    }
+    // Chef's Kiss: "reselect the targets at random …. The new targets can't be you or a permanent you control."
+    if e[k::random].t() {
+        let open = |a: &Act, t: &Target| match *t {
+            Target::Player { player } => !e[k::players].is(k::opponents) || player != you,
+            // (A filter is about permanents: a spell can be any.)
+            Target::Object { object } => {
+                a.g.get(object).is_some_and(|o| o.zone != k::battlefield || e[k::filter].opt().is_none_or(|f| matches_filter(a.g, o, f, &a.cx().fx(), None)))
+            }
+            Target::Ability { .. } => true,
+        };
+        let mut anew = Vec::new();
+        for p in prompts {
+            let mut l: Vec<Target> = p.candidates.into_iter().filter(|t| open(a, t)).collect();
+            if (l.len() as i32) < p.count {
+                return Ok(Done::Yes);
+            }
+            let mut some = Vec::new();
+            for _ in 0..p.count {
+                some.push(l.swap_remove(a.g.random_below(l.len())));
+            }
+            anew.push(some);
+        }
+        set_targets(a, at, who, &anew)?;
+        let entry = a.g.stack[at].clone();
+        announce(a.g, &entry, a.ev);
+        return Ok(Done::Yes);
     }
     let must_change = e[k::change].t();
     if must_change {
@@ -1032,7 +1059,7 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
             more: e[k::generic].num().filter(|n| *n != 0 && !(e[k::each].is(k::opponents) && player == you)),
             mode: if e[k::mode].is(k::play) { k::play } else { k::cast },
             last_turn,
-            any_color: e[k::anyColor].t().then(|| if e[k::anyColor].is(k::type_) { k::type_.into() } else { true.into() }),
+            any_color: e[k::anyColor].t().then(|| if e[k::anyColor].is(k::type_) || e[k::anyColor].is(k::C) { e[k::anyColor].clone() } else { true.into() }),
             exile_on_leave,
             free: e[k::free].t(),
             life: e[k::life].t(),
@@ -1091,6 +1118,10 @@ pub fn discover(a: &mut Act, e: &Node) -> R<Done> {
     Ok(done)
 }
 pub fn spell_enter_counters(a: &mut Act, e: &Node) -> R<Done> {
+    // Lightstall Inquisitor: "Each land played this way enters tapped."
+    if e[k::lands].t() {
+        return Ok(Done::Yes);
+    }
     let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
     for id in a.objects(&e[k::what]) {
         if a.zone_of(id) == k::stack {

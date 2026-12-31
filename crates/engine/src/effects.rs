@@ -363,6 +363,9 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::secret_numbers => fx_choice::secret_numbers(a, e),
         k::split => fx_group::split(a, e),
         k::exile_piles => fx_group::exile_piles(a, e),
+        k::pay_any_life => fx_choice::pay_any_life(a, e),
+        k::note_type => fx_choice::note_type(a, e),
+        k::divide_damage => fx_choice::divide_damage(a, e),
         k::guess_number => fx_group::guess_number(a, e),
         k::flip_for_life => fx_group::flip_for_life(e),
         k::set_life => fx_cards::set_life(a, e),
@@ -436,6 +439,10 @@ thread_local! {
 // --- mana (CR 106.4) -----------------------------------------------------------------------------------------------
 
 fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
+    // Victory Chimes: "a player of your choice adds {C}".
+    if let Some(p) = a.choice.as_ref().filter(|_| e[k::anyPlayer].t()).and_then(Val::word).filter(|p| live_players(a.g).contains(p)) {
+        (a.fx.controller, a.fx.choice) = (p, None);
+    }
     let you = a.controller;
     if e[k::eachColor].t() && e.has(k::colorsAmong) {
         let colors = colors_among(a.g, you, e[k::colorsAmong].node(), a.src());

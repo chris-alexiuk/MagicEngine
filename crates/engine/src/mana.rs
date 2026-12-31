@@ -224,6 +224,8 @@ pub fn shortfall(pool: &Pool, cost: &ManaCost, x: i32) -> Option<(Vec<Atom>, i32
         match options.iter().find(|c| **c != a!("2") && left[**c] > 0) {
             Some(c) => left[*c] -= 1,
             None if options.contains(&a!("2")) => generic += 2,
+            // ({P} of no color: only life pays for it.)
+            None if options.is_empty() => return None,
             None => specific.push(options[0]),
         }
     }

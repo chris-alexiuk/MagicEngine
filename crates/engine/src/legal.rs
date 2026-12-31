@@ -81,8 +81,15 @@ impl<'a> Lister<'a> {
         }
         // CR 903.8.
         let commanders = g.zones.command.iter().copied().filter(|c| g.get(*c).is_some_and(|o| o.commander && o.owner == player && !o.emblem));
-        let from: Vec<Oid> =
-            hand.iter().copied().chain(playable_from_exile(g, player)).chain(playable_from_top(g, player)).chain(playable_from_graveyard(g, player)).chain(commanders).collect();
+        let from: Vec<Oid> = hand
+            .iter()
+            .copied()
+            .chain(playable_from_hands(g, player))
+            .chain(playable_from_exile(g, player))
+            .chain(playable_from_top(g, player))
+            .chain(playable_from_graveyard(g, player))
+            .chain(commanders)
+            .collect();
         for id in from {
             let o = g.o(id);
             let def = g.card(o.card).unwrap();
@@ -562,6 +569,10 @@ impl<'a> Lister<'a> {
             listed.extend(options.iter().enumerate().filter(|(_, opt)| mana_option(opt, Some(o)).is_some()).map(|(i, _)| action(Some(i.into()))));
         } else if options.first().is_none_or(|opt| mana_option(opt, Some(o)).is_some()) {
             listed.push(action(None));
+            // Victory Chimes: "a player of your choice", you unless it is said.
+            if effect.is_some_and(|e| e[k::anyPlayer].t()) {
+                listed.extend(live_players(g).into_iter().filter(|p| *p != player).map(|p| action(Some(p.into()))));
+            }
         }
         let asks = cost[k::tap].t() && mana_bonus_asks(g, o);
         for a in listed {
@@ -718,6 +729,7 @@ fn mode_sets(options: usize, count: usize, repeat: bool) -> Vec<Vec<i32>> {
     out
 }
 fn default_program_choices(aim: &Aim, programs: &[Node], holds: Option<&dyn Fn(&Node) -> bool>, limit: usize) -> Vec<Chosen_> {
+    let programs = &modes_at_x(programs, aim.x.or0())[..];
     let mut found = Vec::new();
     let modal = programs.iter().find(|p| p.has(k::modes));
     let mut sets: Vec<Option<Vec<i32>>> = vec![None];

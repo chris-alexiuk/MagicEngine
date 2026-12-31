@@ -54,6 +54,16 @@ pub fn acts_instead(a: &mut Act, action: Atom, player: Pid, object: Option<Oid>,
     let effects = entry.program.as_ref().map_or(vec![], |p| p.effects.clone());
     Ok(Some(Done::Enter(Box::new(Resolution { entry: Arc::new(entry), effects, draws_applied: applied, ..d() }))))
 }
+/// "If your life total would be reduced to 0 or less, instead transform this creature and your life total becomes 3." True if that is what happens.
+pub fn kept_alive(g: &mut Game, player: Pid, lost: i32, ev: &mut Events) -> bool {
+    let Some((_, _, entry)) = insteads(g, k::run_out_of_life, player, None, lost).into_iter().next() else { return false };
+    let effects = entry.program.as_ref().map_or(vec![], |p| p.effects.clone());
+    let done = run_through(g, &effects, Doing::new(entry.controller, entry.source.map(|s| s.id)), ev).is_ok();
+    if g.together.is_some() {
+        g.life_kept.push(player);
+    }
+    done
+}
 /// "If you would lose the game, instead exile this artifact and your life total becomes 1." True if that is what happens.
 pub fn saved(g: &mut Game, player: Pid, ev: &mut Events) -> R<bool> {
     let Some((_, _, entry)) = insteads(g, k::lose_the_game, player, None, 1).into_iter().next() else { return Ok(false) };

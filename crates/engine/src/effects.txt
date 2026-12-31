@@ -56,6 +56,7 @@ destroy
 dig
 discard
 discover
+divide_damage
 double_counters
 double_mana
 double_x
@@ -153,9 +154,11 @@ next_spell
 ninjutsu
 note_mana
 note_number
+note_type
 now_attacking
 opponents_may
 paradigm
+pay_any_life
 pay_energy
 phase_out
 phase_out_proliferated

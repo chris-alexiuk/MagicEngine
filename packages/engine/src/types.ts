@@ -898,7 +898,7 @@ export type PendingChoice =
   | { kind: 'pay'; player: PlayerId; cost: string; text: string; sourceName: string; x?: { max?: number } }
   /** CR 701.23a: the player looks through their library for cards matching the description. */
   /** sameLandType: the cards found must share a land type (Myriad Landscape). */
-  | { kind: 'search'; player: PlayerId; candidates: ObjectId[]; count: number; mustFind: boolean; text: string; sameLandType?: true; totalMV?: { max: number; of: Record<ObjectId, number> }; distinctNames?: true; /** Krosan Verge, Shard Convergence: one card for each description — the descriptions each candidate fits. */ kinds?: Record<ObjectId, number[]> }
+  | { kind: 'search'; player: PlayerId; candidates: ObjectId[]; count: number; mustFind: boolean; text: string; sameLandType?: true; totalMV?: { max: number; of: Record<ObjectId, number> }; distinctNames?: true; /** Burning-Rune Demon, "for exactly two cards": as many, or none. */ exactly?: true; /** Krosan Verge, Shard Convergence: one card for each description — the descriptions each candidate fits. */ kinds?: Record<ObjectId, number[]> }
   /** CR 701.21a: the player chooses permanents they control to sacrifice. */
   | { kind: 'sacrifice'; player: PlayerId; candidates: ObjectId[]; count: number }
   /** CR 701.34a: any number of permanents and players that have counters. */
@@ -1244,7 +1244,7 @@ export type GameEvent =
   /** CR 509.1: every defending player has declared blockers (or had none to declare). */
   | { type: 'blockers_done' }
   /** `entry`: the ability on the stack; `loyalty`: a loyalty ability (CR 606). Mana abilities don't use the stack and aren't reported. */
-  | { type: 'ability_activated'; player: PlayerId; source: ObjectId; text: string; entry: string; loyalty?: true; /** {X} is in its cost. */ hasX?: true; /** Where its source was, if not on the battlefield. */ from?: ZoneName }
+  | { type: 'ability_activated'; player: PlayerId; source: ObjectId; text: string; entry: string; loyalty?: true; /** How many loyalty counters were removed to activate it. */ removed?: number; /** {X} is in its cost. */ hasX?: true; /** Where its source was, if not on the battlefield. */ from?: ZoneName }
   | { type: 'resolved'; entry: StackEntry }
   /** `firstGain`: the first time this player gained life this turn (set as the turn log records it). */
   | { type: 'life'; player: PlayerId; delta: number; life: number; firstGain?: true; firstLoss?: true }

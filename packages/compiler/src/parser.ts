@@ -417,7 +417,7 @@ export class ParserRegistry {
           cost.amount = 'any';
           result.abilities.push(base!);
           if (sacAny[2]) {
-            result.abilities.push({ kind: 'static', text: line, effect: { type: 'cost_modifier', self: true, change: 'less', amount: Number(sacAny[2]), perSacrificed: true } } as AbilityNode);
+            result.abilities.push({ kind: 'static', text: line, effect: { type: 'cost_modifier', self: true, change: 'less', amount: Number(sacAny[2]), perPaid: 'sacrifice' } } as AbilityNode);
           } else {
             result.abilities.push({
               kind: 'triggered',
@@ -453,7 +453,7 @@ export class ParserRegistry {
         const cost = base?.kind === 'static' && base.effect.type === 'additional_cost' ? (base.effect as unknown as { cost: { type: string; amount?: unknown; from?: string } }).cost : null;
         if (cost?.type === 'exile_cards' && (cost.from ?? 'graveyard') === exileAny[2] && cost.amount === 1) {
           cost.amount = 'any';
-          result.abilities.push(base!, { kind: 'static', text: line, effect: { type: 'cost_modifier', self: true, change: 'less', amount: Number(exileAny[3]), perExiled: true } } as AbilityNode);
+          result.abilities.push(base!, { kind: 'static', text: line, effect: { type: 'cost_modifier', self: true, change: 'less', amount: Number(exileAny[3]), perPaid: 'exile_cards' } } as AbilityNode);
         } else result.unparsed.push(line);
         continue;
       }
@@ -852,7 +852,7 @@ export class ParserRegistry {
         /\bchoose (?:one|two|three|four|five|one or both|one or more|any number|up to one|up to two) —$/i.test(line) ||
         /\bchoose one that hasn['’]t been chosen(?: this turn)?(?: —|\.)$/i.test(line) ||
         /(?:^C|, c| — C)hoose (?:one|two)\. If .+ instead\.$/.test(line) ||
-        /\b[Cc]hoose (?:up to )?(?:one|two|three|four|five)\. You may choose the same mode more than once\.$/.test(line) ||
+        /\b[Cc]hoose (?:up to )?(?:one|two|three|four|five|X)\. You may choose the same mode more than once\.$/.test(line) ||
         /^Choose up to \w+ \{P\} worth of modes\. You may choose the same mode more than once\.$/.test(line)
       ) {
         while (i + 1 < lines.length && (lines[i + 1]!.startsWith('• ') || /^(?:\{P\})+ — /.test(lines[i + 1]!))) block.push(lines[++i]!);

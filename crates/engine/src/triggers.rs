@@ -457,7 +457,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 face_of(g, c.source).keywords.iter().any(|x| x.tag == k::read_ahead) && g.turn_log.entered.get(c.source.controller).is_some_and(|l| l.contains(&c.source.id));
             if t[k::chapters].l().iter().map(Val::n).any(|n| before < n && after >= n && (!exact || after == n)) { one(about(c.source)) } else { none() }
         }
-        (k::deals_damage, GameEvent::Damage(x)) if of_kind(t, x) => deals(c, t, x),
+        (k::deals_damage, GameEvent::Damage(x)) if of_kind(t, x) && (x.sole_target || !t[k::targets].is(k::only)) => deals(c, t, x),
         (k::dealt_damage, GameEvent::Damage(x)) => {
             let Some(to) = hurt_object(x) else { return none() };
             let excess = t[k::excess].t();
@@ -484,6 +484,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             let wrong = match t[k::who].a() {
                 k::opponent => player == you,
                 k::enchanted => c.source.attached_to_player != Some(player),
+                k::chosen => !c.source.chosen.as_ref().is_some_and(|x| [x.player, x.second_player].contains(&Some(player))),
                 _ => player != you,
             };
             if wrong {
@@ -701,6 +702,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         (k::scry, GameEvent::Scried(_) | GameEvent::Surveilled(_) | GameEvent::Foraged(_) | GameEvent::EvidenceCollected(_)) => {
             // Elvish Mariner: "the number of cards looked at while scrying this way".
             let (player, kind, first, looked) = match e {
+                GameEvent::Scried(x) if t[k::bottom].t() => (x.player, if x.bottom > 0 { k::scry } else { k::none }, false, Some(x.bottom)),
                 GameEvent::Scried(x) => (x.player, k::scry, false, Some(x.top + x.bottom)),
                 GameEvent::Surveilled(x) => (x.player, k::surveil, x.first, None),
                 GameEvent::Foraged(x) => (x.player, k::forage, false, None),
@@ -801,6 +803,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             let me = x.source == c.source.id;
             if c.not_by(&t[k::who], x.player)
                 || (t[k::loyalty].t() && !x.loyalty)
+                || (t.has(k::atLeast) && x.removed.or0() < t[k::atLeast].n())
                 || (t[k::keyword].some() && !t[k::keyword].word().into_iter().chain(t[k::keyword].atoms()).any(|w| ability_of_keyword(x.text, w)))
                 || (t[k::withoutTap].t() && x.taps)
                 // CR 107.3: "if that ability's activation cost contains {X}".
@@ -809,6 +812,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 || t[k::targets].opt().is_some_and(|f| !g.stack.iter().any(|s| s.id == Some(x.entry) && fits_targets(g, f, &s.targets, you, c.source)))
                 // CR 702.29c.
                 || (t[k::self_].t() && !me)
+                // Tyvar the Bellicose: "whenever a mana ability of this creature resolves".
+                || (t[k::produced].t() && x.made.is_none())
                 || (t[k::other].t() && me)
             {
                 return none();
@@ -827,7 +832,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                     return none();
                 }
             }
-            one(TriggerInfo { entry: Some(x.entry).filter(|e| e.some()), ..of_player(x.player) })
+            one(TriggerInfo { entry: Some(x.entry).filter(|e| e.some()), amount: x.made, ..of_player(x.player) })
         }
         // CR 707.10.
         (k::cast, GameEvent::Copied(x)) if t[k::orCopy].t() && x.controller == you => {

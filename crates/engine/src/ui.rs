@@ -214,7 +214,8 @@ pub fn cost_prompts(g: &Game, a: &Action) -> R<Vec<CostPrompt>> {
             let c = ActivationChoices { x: a.x.or0(), auto_tap: a.auto_tap == Some(true), targets: said(&a.targets), modes: said(&a.modes), costs: choices.clone(), ..d() };
             let way = activation_way(g, player, o.id, a.ability as usize, &c)?;
             let bend = way.cost[k::waterbend].n();
-            optional(k::waterbend, untapped(&|p| p.id != o.id && (is(p, k::Artifact) || is(p, k::Creature))), bend, k::tap, bend_text(bend), &choices.waterbend);
+            let only = way.cost[k::creature].t();
+            optional(k::waterbend, untapped(&|p| p.id != o.id && ((!only && is(p, k::Artifact)) || is(p, k::Creature))), bend, k::tap, bend_text(bend), &choices.waterbend);
             way.cost
         }
         Action::TurnFaceUp(a) => match face_up_costs(g, o).into_iter().nth(a.way.or0() as usize) {

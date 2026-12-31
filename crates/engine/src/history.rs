@@ -99,6 +99,7 @@ fn moved_was(g: &Game, e: &EvMoved) -> Was {
         supertypes: there.map_or_else(|| of(|f| &f.supertypes), |l| l.supertypes.clone()),
         name: there.and_then(|l| l.name).or_else(|| face.filter(|_| left).map(|f| f.name)),
         modified: there.is_some_and(|l| l.modified == Some(true)),
+        power: there.filter(|_| in_game(g, a!("was:power"))).map(|l| l.power),
         printed,
         ..d()
     }
@@ -347,7 +348,11 @@ pub fn count_happened(g: &Game, asked: &Node, you: Pid, on: Option<ObjectRef>, f
             // Dimir Strandcatcher: "from anywhere other than the battlefield".
             && (asked[k::notFrom].none() || matches!(&**h.e, GameEvent::Moved(m) if !asked[k::notFrom].is(m.from)))
     };
-    happened(g, asked[k::what].a(), asked[k::lastTurn].t(), fresh).iter().filter(fits).count() as i32
+    let all = happened(g, asked[k::what].a(), asked[k::lastTurn].t(), fresh);
+    if asked[k::stat].is(k::power) {
+        return all.iter().filter(fits).map(|h| h.was.power.or0()).sum();
+    }
+    all.iter().filter(fits).count() as i32
 }
 /// CR 107.14: how much {E} this player paid or lost this turn.
 pub fn energy_spent(g: &Game, player: Pid, fresh: &[Arc<GameEvent>]) -> i32 {

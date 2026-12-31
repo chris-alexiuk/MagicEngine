@@ -529,6 +529,11 @@ impl Ask<'_> {
             k::controllerHitBySource => {
                 !v.t() || source(&|s| dealt_by(g, ObjectRef::new(s.id, s.zcc), false, cx.fresh).iter().any(|d| d.combat && d.to == DamageRecipient::Player { player: controller }))
             }
+            // Admiral Beckett Brass: "controlled by a player who was dealt combat damage by three or more Pirates this turn".
+            k::controllerHitBy => {
+                let by = combat_hits(g, false, cx.fresh).into_iter().filter(|(p, w)| *p == controller && was_matches(w, v[k::filter].opt(), cx.controller, false));
+                uniq(by.map(|(_, w)| (w.id, w.zcc))).len() as i32 >= v[k::min].n_or(1)
+            }
             k::controller => match v.a() {
                 k::enchanted => source(&|s| s.attached_to_player == Some(controller)),
                 // CR 506.2: the player its source (or what that is attached to) attacks.

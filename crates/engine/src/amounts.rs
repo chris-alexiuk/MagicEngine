@@ -61,6 +61,7 @@ pub fn ref_entries<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a Arc<StackEntry>> {
             _ => vec![],
         },
         k::self_ => cx.source.filter(|s| s.zone == k::stack).map_or(vec![], |s| spell(s.id, None).collect()),
+        k::spell_copies => cx.resolution.map_or(vec![], |x| x.copies.iter().flat_map(|s| spell(s.id, Some(s.zcc))).collect()),
         // Cmdr. Troi: "If they do, you copy that spell."
         k::cast_this_way => cx.resolution.map_or(vec![], |x| x.cast_spells.iter().flat_map(|s| spell(s.id, Some(s.zcc))).collect()),
         // "Counter all abilities your opponents control." (Not the one that says so.)
@@ -71,7 +72,8 @@ pub fn ref_entries<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a Arc<StackEntry>> {
                 k::you => s.controller == cx.controller,
                 _ => true,
             };
-            g.stack.iter().filter(|s| s.kind == k::ability && s.id != own).filter(whose).collect()
+            let me = |s: &Arc<StackEntry>| if s.kind == k::ability { s.id == own } else { !r[k::spells].t() || s.object == cx.source.map(|x| x.id) };
+            g.stack.iter().filter(|s| !me(s)).filter(whose).collect()
         }
         // Ulalek, Fused Atrocity: "copy all spells you control".
         k::all if r[k::filter][k::zone].is(k::stack) => {
@@ -259,8 +261,10 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         k::unpicked => res.map_or(vec![], |r| at_all(g, r.unpicked.iter().copied())),
         k::library_top => {
             let whose = r[k::of].opt().map_or(vec![cx.controller], |x| ref_players(cx, x));
-            let end = |l: &[Oid]| if r[k::bottom].t() { l.last().copied() } else { l.first().copied() };
-            whose.into_iter().filter_map(|p| g.get(end(zone_list(g, k::library, p))?)).collect()
+            // The Temporal Anchor: "that many cards from the bottom of your library".
+            let n = if r.has(k::amount) { amount_of(cx, &r[k::amount]).max(0) as usize } else { 1 };
+            let end = |l: &[Oid]| if r[k::bottom].t() { l.iter().rev().take(n).copied().collect() } else { l.iter().take(n).copied().collect::<Vec<_>>() };
+            whose.into_iter().flat_map(|p| end(zone_list(g, k::library, p))).filter_map(|id| g.get(id)).collect()
         }
         k::ring_bearer => g.board().filter(|o| o.ring_bearer == Some(cx.controller)).collect(),
         k::looked_at => res.map_or(vec![], |r| at_all(g, r.looked_at.iter().copied())),
@@ -505,7 +509,14 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
             let direction = r[k::direction].word().unwrap_or_else(|| chosen_direction(g, cx.resolution, cx.source));
             live(of.and_then(|p| beside(g, p, direction)))
         }
-        k::chosen_player => live(cx.source.and_then(|s| s.chosen.as_ref().and_then(|c| c.player).or_else(|| g.lk(s.id)?.chosen.as_ref()?.player))),
+        k::chosen_player => {
+            let of = |of: fn(&Chosen) -> Option<Pid>| live(cx.source.and_then(|s| s.chosen.as_ref().and_then(of).or_else(|| of(g.lk(s.id)?.chosen.as_ref()?))));
+            let first = of(|c| c.player);
+            // Sower of Discord: "the other chosen player".
+            let Some(not) = r[k::except].opt().map(|x| ref_players(cx, x)) else { return first };
+            let both = [first, of(|c| c.second_player)].concat();
+            both.into_iter().filter(|p| !not.contains(p)).collect()
+        }
         k::chosen_opponent => live(cx.resolution.and_then(|r| r.chosen_opponent)),
         k::active_player => live(g.combat.as_ref().map(|_| g.active)),
         k::turn_player => live(Some(g.active)),
@@ -681,6 +692,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "flips_won",
     "grouped_this_turn",
     "starting_deck",
+    "noted_types",
     "ring_tempted",
     "speed",
     "drawn_this_way",
@@ -1103,7 +1115,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::sticker_vowels => res.and_then(|r| r.sticker).map_or(0, unique_vowels),
         k::highest_chosen => res.and_then(|r| r.numbers.values().max().copied()).unwrap_or(0).max(0),
         // CR 708.2.
-        k::distinct_names => len(uniq(fitting(false).iter().filter(|o| o.face_down.is_none()).map(|o| chars(g, o).name)).len()),
+        k::distinct_names => len(uniq(fitting(true).iter().filter(|o| o.face_down.is_none()).map(|o| chars(g, o).name)).len()),
         k::moved_this_way => {
             let moved = moved_this_way(cx, e);
             let stat = e[k::stat].a();
@@ -1186,6 +1198,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         k::grouped_this_turn => g.turn_log.grouped.or0(),
         k::starting_deck => g.p(you).deck_size.or0(),
+        k::noted_types => ref_objects(cx, e[k::of].node()).first().and_then(|o| o.chosen.as_ref()).map_or(0, |c| c.noted_types.len() as i32),
         // CR 706.2.
         k::die_result if e[k::other].t() => res.and_then(|r| r.die_other).or0(),
         k::die_result if e.has(k::each) => {
