@@ -1485,6 +1485,8 @@ pub struct OpeningBottom {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Opening {
+    /// Commanders whose color is chosen before the game begins.
+    pub colors: OptVec<Oid>,
     pub undecided: Vec<Pid>,
     pub mulligans: Vec<Pid>,
     pub bottoms: Vec<OpeningBottom>,

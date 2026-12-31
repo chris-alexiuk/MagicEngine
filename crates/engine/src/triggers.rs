@@ -168,7 +168,10 @@ fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
     let at_least = |n: i32| !t[k::atLeast].is_num() || n >= t[k::atLeast].n();
     let subject = &t[k::subject];
     // CR 603.6c, 603.10a: only these look back at a source that has left.
-    if c.left && !matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::either | k::milled | k::control_lost) && !t[k::what].is(k::unpaid_upkeep) {
+    if c.left
+        && !matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::either | k::milled | k::control_lost)
+        && !matches!(t[k::what].a(), k::unpaid_upkeep | k::exiled_to_craft)
+    {
         return none();
     }
     match (t.tag, e) {
@@ -1258,7 +1261,7 @@ fn heard(g: &Game, e: &GameEvent) -> bool {
 fn looks_back(t: &Node) -> bool {
     matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::control_lost)
         // (Thought Lash: sacrificed because it wasn't paid.)
-        || t[k::what].is(k::unpaid_upkeep)
+        || matches!(t[k::what].a(), k::unpaid_upkeep | k::exiled_to_craft)
         || (t.tag == k::either && t[k::of].nodes().any(looks_back))
 }
 fn about_host(t: &Node) -> bool {
@@ -1350,6 +1353,7 @@ fn collect(g: &Game, batch: &[Arc<GameEvent>]) -> Vec<Triggered> {
         return out;
     }
     let extras = trigger_extras(g, &candidates_left(g, batch));
+    let again = g.effects.iter().any(|e| e.rules.contains(&k::triggers_again));
     let mut spent: Vec<(Oid, i32)> = Vec::new();
     let asks_cause = in_game(g, a!("when:caused"));
     for event in batch {
@@ -1397,7 +1401,7 @@ fn collect(g: &Game, batch: &[Arc<GameEvent>]) -> Vec<Triggered> {
                     let info = TriggerInfo { host: host.or(info.host), ..info };
                     // CR 603.2d.
                     let cause = if asks_cause { cause_of(event, &info) } else { None };
-                    let times = if extras.is_empty() || info.state { 1 } else { trigger_times(g, &extras, event, &info, c, ability) };
+                    let times = if (extras.is_empty() && !again) || info.state { 1 } else { trigger_times(g, &extras, event, &info, c, ability) };
                     for _ in 0..times {
                         out.push((
                             Some(PendingTrigger {
@@ -1687,7 +1691,8 @@ fn cause_of(event: &GameEvent, info: &TriggerInfo) -> Option<(Oid, bool)> {
 }
 fn trigger_times(g: &Game, extras: &[Extra], event: &GameEvent, info: &TriggerInfo, c: &Candidate, ability: &Node) -> i32 {
     let name_of_ability = ability[k::text].a().s().to_ascii_lowercase();
-    let mut n = 1;
+    // Lwaxana Troi: "for as long as ~ remains tapped, if a triggered ability of that creature triggers, that ability triggers an additional time".
+    let mut n = 1 + (c.o.zone == k::battlefield && has_rule(g, c.o, k::triggers_again)) as i32;
     for x in extras {
         let e = x.node;
         if e[k::permanent].t() && (c.o.emblem || !(c.left || c.o.zone == k::battlefield)) {

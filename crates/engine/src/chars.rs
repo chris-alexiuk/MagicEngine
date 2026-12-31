@@ -113,7 +113,7 @@ pub struct Active {
     cant_have: Vec<Atom>,
     keywords: Vec<Node>,
     /// "Has all activated abilities of …": whose, and which not; or which keywords of theirs (CR 702.1c).
-    borrows: Option<(Node, Atom, Vec<Atom>)>,
+    borrows: Option<Node>,
     rules: Vec<Atom>,
     combat: Option<Node>,
     switch_pt: bool,
@@ -370,11 +370,13 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
             player: chosen.and_then(|c| c.player),
         };
         let me = ObjectRef::new(source.id, source.zcc);
-        x.keywords = bind_quality_keywords(e[k::keywords].nodes().map(|x| with_granter(x.clone(), me)).collect(), &bind);
+        // Traveler's Cloak: "landwalk of the chosen type".
+        let walks = |x: &Node| x.tag == k::landwalk && x[k::text].is(a!("the chosen type"));
+        let land = chosen.and_then(|c| c.land_type);
+        let given = e[k::keywords].nodes().filter_map(|x| if walks(x) { land.map(|t| x.with(k::text, t)) } else { Some(x.clone()) });
+        x.keywords = bind_quality_keywords(given.map(|x| with_granter(x, me)).collect(), &bind);
     }
-    if let Some(of) = e[k::abilitiesOf].opt() {
-        x.borrows = Some((of.clone(), e[k::except].a(), e[k::only].to_atoms()));
-    }
+    x.borrows = e.has(k::abilitiesOf).then(|| e.clone());
     x.rules = e[k::rules].to_atoms();
     if let Some(c) = e[k::combat].opt() {
         let c = c.with(k::from, source.id);
@@ -395,6 +397,10 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
         x.types = Some(TypeChange { types: t[k::types].to_atoms(), subtypes: t[k::subtypes].to_atoms(), supertypes: vec![], retain: false, lose: None });
     }
     x.name = e[k::setName].word().filter(|n| n.some());
+    if e[k::setName].is(k::chosen) {
+        // Psychic Paper.
+        x.name = chosen.and_then(|c| c.card_name);
+    }
     if e.has(k::loseTypes) {
         // Luxior: "isn't a planeswalker and is a creature in addition to its other types".
         let lose = Some(e[k::loseTypes].to_atoms());
@@ -919,9 +925,9 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
             c.keywords = c.keywords.iter().filter_map(|x| after_losing(x, &e.lose_keywords)).collect();
         }
         c.keywords.extend(e.keywords.iter().cloned());
-        if let Some((of, except, only)) = &e.borrows {
+        if let Some(what) = &e.borrows {
             let To::Static { source, .. } = &e.to else { continue };
-            c.keywords.extend(borrowed(g, of, *except, only, g.o(*source)));
+            c.keywords.extend(borrowed(g, what, g.o(*source)));
         }
         e.rules.iter().for_each(|r| c.rule(*r));
         c.combat.extend(e.combat.clone());
@@ -1645,7 +1651,26 @@ fn lent_keywords<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>
     }
     out
 }
-pub fn lent_by<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, except: Atom, only: &[Atom]) -> Vec<Node> {
+/// `what` lends them: `except` some, `only` those, paid for with mana of `anyColor`.
+pub fn lent_by<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, what: &Node) -> Vec<Node> {
+    let mut out = all_lent(g, objects, what[k::except].a(), &what[k::only].to_atoms());
+    // Scheming Fence: "You may spend mana as though it were mana of any color to activate those abilities."
+    if what[k::anyColor].some() {
+        out.iter_mut().for_each(|x| *x = x.with(k::abilities, x[k::abilities].nodes().map(|a| a.with(k::anyColor, &what[k::anyColor])).collect::<Vec<_>>()));
+    }
+    out
+}
+fn all_lent<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, except: Atom, only: &[Atom]) -> Vec<Node> {
+    // Koh, the Face Stealer: "all activated and triggered abilities".
+    if only.contains(&k::triggered) {
+        let of = |o: &GameObject| {
+            let own = if o.zone == k::battlefield { abilities_of(g, o) } else { &face_of(g, o).index().all };
+            let such = |a: &&Node| a.tag == k::triggered && a[k::zone].word().is_none_or(|z| z == k::battlefield);
+            let triggered: Vec<Node> = own.iter().filter(such).map(|a| node! { id: k::ability, text: &a[k::text], abilities: vec![a.clone()] }).collect();
+            lent_abilities(g, o, except).into_iter().chain(triggered).collect::<Vec<_>>()
+        };
+        return objects.into_iter().flat_map(of).collect();
+    }
     if !only.is_empty() {
         return lent_keywords(g, objects, only);
     }
@@ -1663,7 +1688,8 @@ pub fn lent_by<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, 
     }
     out
 }
-fn borrowed(g: &Game, of: &Node, except: Atom, only: &[Atom], source: &GameObject) -> Vec<Node> {
+fn borrowed(g: &Game, what: &Node, source: &GameObject) -> Vec<Node> {
+    let of = what[k::abilitiesOf].node();
     let key = (source.id, of.addr());
     let (cut, cuts) = g.memo.with(|m| {
         let cut = m.borrowing.contains(&key);
@@ -1690,7 +1716,7 @@ fn borrowed(g: &Game, of: &Node, except: Atom, only: &[Atom], source: &GameObjec
     let named = if of.tag == k::all { None } else { Some(ref_objects(&Cx::of(g, source), of)) };
     let lenders: Vec<&GameObject> =
         if let Some(l) = named { l } else { ids.iter().map(|id| g.o(*id)).filter(|o| o.phased_out.is_none() && matches_filter(g, o, &filter, &fx, None)).collect() };
-    let out = lent_by(g, lenders, except, only);
+    let out = lent_by(g, lenders, what);
     let whole = g.memo.with(|m| {
         let whole = cuts == m.cuts || m.borrowing.len() == 1;
         m.borrowing.pop();
@@ -2090,6 +2116,10 @@ pub fn with_granter(x: Node, by: ObjectRef) -> Node {
         return x;
     }
     fix(&x.v(), &vec![Val::from(by.id), Val::from(by.zcc)].into()).node().clone()
+}
+/// This very object, in words an effect made here can use.
+pub fn that_very(r: ObjectRef) -> Node {
+    node! { ref_: k::granter, granterIs: vec![Val::from(r.id), Val::from(r.zcc)] }
 }
 /// The object a part of an ability means by the name of what gave it.
 pub fn granter_of(x: &Node) -> Option<ObjectRef> {

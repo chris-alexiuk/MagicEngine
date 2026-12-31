@@ -136,6 +136,14 @@ export class ParserRegistry {
     text = text.replace(new RegExp(`\\n(If a (?:creature|permanent) dealt damage by ${selfName} would die this turn, exile it instead\\.)$`), ' $1');
     // Mathise: "1-9 | …"; Druid of the Emerald Grove: "9 or less | …".
     text = text.replace(/^(\d+)-(\d+) \|/gm, '$1—$2 |').replace(/^(\d+) or less \|/gm, '0—$1 |');
+    // Comet, Stellar Pup: "1 or 2 — [+2], then …".
+    if (/^\d+(?: or \d+)? — .*\[[+−]\d\]/m.test(text)) {
+      const counters = (sign: string, n: string) => `${sign === '+' ? 'put' : 'remove'} ${n === '1' ? 'a loyalty counter' : `${['', '', 'two', 'three', 'four'][Number(n)]} loyalty counters`} ${sign === '+' ? 'on' : 'from'} this planeswalker`;
+      text = text
+        .replace(/^(\d+)(?: or (\d+))? — (?=.*\[[+−]\d\])/gm, (_, a: string, b?: string) => `${a}${b ? `—${b}` : ''} | `)
+        .replace(/ \| \[([+−])(\d)\]/g, (_, s: string, n: string) => ` | ${counters(s, n).replace(/^./, (c) => c.toUpperCase())}`)
+        .replace(/\[([+−])(\d)\]/g, (_, s: string, n: string) => counters(s, n));
+    }
     // Celebr-8000: a die's results in bullets, each with an ability.
     if (/For each other result, it gains the indicated ability until end of turn\./.test(text)) text = text.replace(/\n• /g, ' • ');
     // Wood Elemental.
@@ -867,12 +875,12 @@ export class ParserRegistry {
         if (same && block.length > 2 && block.slice(1).every((l) => l.endsWith(same))) for (let k = 1; k < block.length - 1; k++) block[k] = block[k]!.slice(0, -same.length);
       }
       // CR 706.3b: a die roll and its results table are one ability.
-      // (Wizard's Spellbook: … "Activate only as a sorcery.")
-      if (/\b[Rr]oll (?:a|two) d\d+(?: and ignore the lower roll| and add [^.]+)?\.(?: Activate only as a sorcery\.)?$/.test(line)) {
+      // (Wizard's Spellbook: … "Activate only as a sorcery."; Loathsome Troll: "… if this card is in your graveyard.")
+      if (/\b[Rr]oll (?:a|two) d\d+(?: and ignore the lower roll| and add [^.]+)?\.(?: Activate only (?:as a sorcery|if this card is in your graveyard)\.)?$/.test(line)) {
         while (i + 1 < lines.length && /^\d+(?:—\d+|\+)? \| /.test(lines[i + 1]!)) block.push(lines[++i]!);
       }
       // Six-Sided Die: "1 — It has base toughness 1 until end of turn."
-      if (/[Rr]oll an? [\w-]+ die\.$/.test(line)) while (/^\d+ — /.test(lines[i + 1] ?? '')) block.push(lines[++i]!.replace(/^(\d+) — /, '$1 | '));
+      if (/[Rr]oll an? [\w-]+ die\.$/.test(line)) while (/^\d+(?: —|(?:—\d+)? \|) /.test(lines[i + 1] ?? '')) block.push(lines[++i]!.replace(/^(\d+) — /, '$1 | '));
 
       let node = this.parseBlock(block, env);
       // Elenda, Saint of Dusk: "As long as …, Elenda gets +1/+1 and has menace. Elenda gets an additional +5/+5 as long as …"

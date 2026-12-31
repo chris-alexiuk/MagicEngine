@@ -116,7 +116,9 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
             draw_card(g, *p, &mut ev)?;
         }
     }
-    g.opening = Some(Opening { undecided: turn_order_from(g, first), ..d() });
+    let colored = |id: &Oid| opening_static(g, *id, k::commander_color).next().is_some();
+    let colors = turn_order_from(g, first).iter().flat_map(|p| in_zone(g, k::command, *p).filter(move |o| o.commander && o.owner == *p)).map(|o| o.id).filter(colored).collect();
+    g.opening = Some(Opening { undecided: turn_order_from(g, first), colors, ..d() });
     prompt_opening(g, false);
     Ok((game, ev))
 }
@@ -211,6 +213,12 @@ fn opening_battlefield_cards(g: &Game, player: Pid) -> Vec<Oid> {
 /// `acted`: a player has just acted with their opening hand; the others go on from there.
 fn prompt_opening(g: &mut Game, acted: bool) {
     let o = g.opening.clone().expect("opening hands");
+    // The Prismatic Piper: "if ~ is your commander, choose a color before the game begins".
+    if let Some(id) = o.colors.first() {
+        let (player, name) = (g.o(*id).owner, name_of(g, g.o(*id)));
+        g.pending = Some(AskChooseOption { player, options: COLORS.to_vec(), text: f!("Choose the color {name} is."), source_name: name, ..d() }.into());
+        return;
+    }
     if let Some(b) = o.bottoms.first() {
         g.pending = Some(AskBottomCards { player: b.player, count: b.count }.into());
         return;
@@ -242,6 +250,18 @@ pub fn answer_opening(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut
     let Some(mut o) = g.opening.clone() else { bail!("The opening-hand process is over.") };
     let size = g.config.starting_hand_size;
     match answer {
+        ChoiceAnswer::ChooseOption(a) => {
+            let Some(id) = o.colors.first().copied().filter(|id| g.o(*id).owner == player && COLORS.contains(&a.choice)) else { bail!("Choose a color.") };
+            // (It is that color wherever it is from now on: a card like it, but for the color.)
+            let def = g.card(g.o(id).card).unwrap().clone();
+            let key = f!("{}:{}", def.id, a.choice);
+            made_card(g, key, || {
+                let faces: Vec<Node> = def.raw[k::faces].nodes().map(|f| f.with(k::colors, vec![a.choice])).collect();
+                def.raw.with(k::id, key).with(k::faces, faces).with(k::colorIdentity, vec![a.choice])
+            });
+            g.om(id).card = key;
+            o.colors.remove(0);
+        }
         ChoiceAnswer::Mulligan(a) => {
             if a.keep {
                 g.pm(player).kept_hand = true;

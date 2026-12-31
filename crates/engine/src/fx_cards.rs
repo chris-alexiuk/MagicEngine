@@ -96,6 +96,17 @@ pub fn draw(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+/// God-Eternal Kefnet: the first card its controller drew this turn, revealed as they drew it.
+pub fn reveal_as_drawn(a: &mut Act) -> R<Done> {
+    let player = a.controller;
+    let first = a.g.turn_log.drawn_ids.get(player).and_then(|l| l.first().copied());
+    if let Some(id) = first.filter(|id| a.zone_of(*id) == k::hand) {
+        a.ev.push(EvRevealed { player, objects: vec![id], ..d() });
+        let zcc = Some(a.g.o(id).zcc);
+        say_did(a.g, EvDid { what: k::revealed_draw, player, object: Some(id), zcc, ..d() }, a.ev);
+    }
+    Ok(Done::Yes)
+}
 /// "Draw a card and reveal it": the cards this resolution drew, still in hand (CR 701.20a).
 pub fn reveal_drawn(a: &mut Act) -> R<Done> {
     let mut ids = a.cx().resolution.map_or(vec![], |r| r.drawn_ids.clone());

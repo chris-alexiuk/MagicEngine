@@ -67,6 +67,9 @@ pub struct Game {
     pub(crate) life_kept: Vec<Pid>,
     /// The card being discarded to cycle it.
     pub(crate) cycling: Option<Oid>,
+    /// What is entering as a copy because something else says so, and what said so for once.
+    pub(crate) copying: Option<Oid>,
+    pub(crate) copied_by: Vec<Oid>,
 }
 impl Clone for Game {
     /// A copy to look ahead with, or to go on with.

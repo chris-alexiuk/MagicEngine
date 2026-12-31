@@ -135,9 +135,13 @@ impl<'a> Lister<'a> {
             self.option_casts(o, true);
         }
         // CR 116.2.
-        for o in in_zone(g, k::hand, player) {
+        let top = zone_list(g, k::library, player).first().map(|id| g.o(*id)).filter(|o| plots_from_top(g, player, o));
+        for o in in_zone(g, k::hand, player).chain(top) {
             let face = face0(o);
             for kind in [k::foretell, k::plot, k::suspend] {
+                if o.zone == k::library && kind != k::plot {
+                    continue;
+                }
                 let Some(cost) = exile_action_cost(g, o, kind).filter(|_| exile_action_timing(g, player, face, kind)) else { continue };
                 let mana = exile_action_mana(g, player, cost, kind);
                 if mana.x > 0 {

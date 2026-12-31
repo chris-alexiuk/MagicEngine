@@ -491,6 +491,11 @@ export const BLOCKS: BlockWords[] = [
     /^(.+ Roll a d20\.) Activate only as a sorcery\.$/,
     (m, rows) => ({ text: [m[1]!, ...rows].join('\n'), add: (a) => (a.kind === 'activated' ? void Object.assign(a, { timing: 'sorcery' }) : false) }),
   ],
+  // Loathsome Troll.
+  [
+    /^(.+ Roll a d20\.) Activate only if (?:this card|~) is in your graveyard\.$/,
+    (m, rows) => ({ text: [m[1]!, ...rows].join('\n'), add: (a) => (a.kind === 'activated' ? void Object.assign(a, { zone: 'graveyard' }) : false) }),
+  ],
   // Call Damage Control.
   [
     /^Choose up to (\w+)\. Return those cards from your graveyard to your hand\.$/,

@@ -630,8 +630,52 @@ fn most_mana(g: &Game, player: Pid) -> Most {
 fn plain_effect(e: &Node) -> bool {
     matches!(e.tag, k::deal_damage | k::gain_life | k::lose_life | k::skip_untap | k::add_counters | k::remove_counters)
 }
+/// CR 107.4e: each way the hybrid symbols of that cost could be paid with mana the player has or could make, those with the least mana first.
+fn hybrid_ways(g: &Game, player: Pid, cost: &ManaCost, purpose: Purpose) -> Vec<ManaCost> {
+    let most: &Most = g.once(k::most, player.0, || most_mana(g, player));
+    let pool = spendable(g, player, purpose, cost).pool;
+    let could = |c: Atom| most.as_ref().is_none_or(|(_, of)| of[c] + pool[c] > 0);
+    let mut ways = vec![ManaCost { hybrid: vec![], ..cost.clone() }];
+    for options in &cost.hybrid {
+        let mut next: Vec<ManaCost> = Vec::new();
+        for w in &ways {
+            for c in options {
+                let mut w = w.clone();
+                if *c == a!("2") {
+                    w.generic += 2;
+                } else if could(*c) {
+                    w.specific[*c] += 1;
+                } else {
+                    continue;
+                }
+                if !next.contains(&w) {
+                    next.push(w);
+                }
+            }
+        }
+        next.truncate(300);
+        ways = next;
+    }
+    ways.sort_by_key(|w| w.generic);
+    ways
+}
 /// A plan from what each source makes, without trying anything out; and whether something was left out that might help.
 fn plan_quick(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, dear: bool) -> (Option<Vec<PlannedActivation>>, bool) {
+    let (plan, mut more) = plan_settled(g, player, cost, x, exclude, purpose, dear);
+    // ({2/W}: two generic mana only if there is no white.)
+    if !cost.hybrid.iter().any(|h| h.len() > 1) || (plan.is_some() && !cost.hybrid.iter().any(|h| h.contains(&a!("2")))) {
+        return (plan, more);
+    }
+    for way in hybrid_ways(g, player, cost, purpose) {
+        let (p, skipped) = plan_settled(g, player, &way, x, exclude, purpose, dear);
+        if p.is_some() {
+            return (p, skipped);
+        }
+        more |= skipped;
+    }
+    (plan, more)
+}
+fn plan_settled(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, dear: bool) -> (Option<Vec<PlannedActivation>>, bool) {
     let Some((specific, generic)) = lacks(g, player, cost, x, purpose) else { return (None, false) };
     let ask = asking(g, player, exclude.to_vec(), purpose, What::Sources(dear));
     let made;
@@ -723,6 +767,7 @@ struct Try {
     choices: Vec<Option<Val>>,
     options: Vec<Option<Vec<Atom>>>,
     mana: Option<Atom>,
+    how: Paying,
     shows: Option<Vec<Oid>>,
     dear: bool,
     /// CR 106.6: its mana can't pay for this, only what tapping it adds.
@@ -787,7 +832,7 @@ fn tries(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, done: &[(Oid,
                 continue;
             }
             let dear = !other.is_empty() || now.len() > 1;
-            out.push(Try { object: o.id, ability, choices, options, mana: cost[k::mana].word(), shows, dear, only_for_bonus });
+            out.push(Try { object: o.id, ability, choices, options, mana: cost[k::mana].word(), how: paying(ab), shows, dear, only_for_bonus });
         }
     }
     out
@@ -858,7 +903,7 @@ fn plan_by_trying(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid
         let undo = t.only_for_bonus.then(|| (sim.clone(), ev.len(), plan.len(), need.0.len() as i32 + need.1));
         if let Some(m) = t.mana {
             let without = [exclude, &[t.object]].concat();
-            let Some(pay) = plan_quick(&sim, player, &ManaCost::parse(m), 0, &without, Purpose::Ability(t.object, d()), false).0 else { continue };
+            let Some(pay) = plan_quick(&sim, player, &ManaCost::parse(m), 0, &without, Purpose::Ability(t.object, t.how), false).0 else { continue };
             if !pay.into_iter().all(|s| run(&mut sim, player, s, &mut ev, &mut plan)) {
                 continue;
             }

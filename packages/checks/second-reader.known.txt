@@ -120,6 +120,7 @@ Clammy Prowler [it attacks alone] triggered 0, should 1
 Cleanfall [cast] dies: says 5, was 3
 Clock of Omens [ability 0] untap: says 0, was 1
 Collector's Cage [ability 0] draw: says 0, was 1
+Comet, Stellar Pup [ability 0] none: damage
 Commissar Severina Raine [it attacks alone] none: lose
 Condescend [cast] tap: says 0, was 2
 Consul's Shieldguard [it attacks alone] triggered 0, should 1

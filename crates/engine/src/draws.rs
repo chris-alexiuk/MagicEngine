@@ -18,6 +18,8 @@ struct Instead {
 pub fn draws_are_open(g: &Game) -> bool {
     g.next_draw.iter().any(|x| x.turn == g.turn)
         || statics_of(g, k::draw_replacement).iter().any(|(_, a)| a[k::effect].node().has(k::effects))
+        // God-Eternal Kefnet asks about the first before the second is drawn.
+        || (g.cards.has_rule(k::may_reveal_first_draw) && statics_of(g, k::player_rule).iter().any(|(_, a)| a[k::effect][k::rule].is(k::may_reveal_first_draw)))
         || statics_of(g, k::replace_quantity).iter().any(|(_, a)| a[k::effect][k::event].is(k::draw))
 }
 fn insteads(g: &Game, player: Pid, first: bool, applied: &[Atom]) -> Vec<Instead> {

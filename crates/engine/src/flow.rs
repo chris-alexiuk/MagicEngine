@@ -7,6 +7,7 @@ use crate::*;
 pub const STEPS: [Atom; 12] =
     [k::untap, k::upkeep, k::draw, k::main1, k::beginning_of_combat, k::declare_attackers, k::declare_blockers, k::combat_damage, k::end_of_combat, k::main2, k::end, k::cleanup];
 pub fn give_priority(g: &mut Game, player: Pid) {
+    used_up(g);
     g.priority = Some(player);
     g.passed.clear();
 }
@@ -290,6 +291,7 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
         };
         let before = ev.list.len();
         let done = run_effect(g, &e, &mut fx, ev)?;
+        used_up(g);
         if in_game(g, k::caused) {
             let source = entry.source.or(fx.source.and_then(|id| g.get(id)).map(|o| ObjectRef::new(o.id, o.zcc))).unwrap_or_default();
             let it = Cause { player: entry.controller, source, spell: entry.kind == k::spell };
@@ -334,6 +336,17 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
                 }
                 if g.over {
                     break;
+                }
+                // "… as you draw it", "as ~ becomes attached": asked now, and then this goes on.
+                let at_once = |x: &EnteringNow| !x.doing && x.node[k::now].t() && x.node[k::choice].is(k::do_);
+                if let Some(i) = g.as_enters.iter().position(at_once) {
+                    let x = g.as_enters.remove(i);
+                    if let Some(o) = g.at(ObjectRef::new(x.object, x.zcc)) {
+                        let (controller, source, source_name) = (o.controller, Some(ObjectRef::new(x.object, x.zcc)), Some(name_of(g, o)));
+                        let entry = Arc::new(StackEntry { kind: k::as_enters, controller, source, source_name, ..d() });
+                        let outer = g.resolving.take();
+                        g.resolving = Some(Box::new(Resolution { entry, effects: x.node[k::effects].to_nodes(), outer, ..d() }));
+                    }
                 }
             }
         }

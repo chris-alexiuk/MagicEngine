@@ -558,6 +558,16 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
     g.pending = None;
     Ok(())
 }
+/// CR 306.5b, 310.4b: the loyalty or defense printed on what it is a copy of.
+pub fn counters_of_its_face(g: &mut Game, id: Oid) {
+    let face = face_of(g, g.o(id));
+    let digits = |t: Option<Atom>| t.filter(|t| !t.s().is_empty() && t.s().bytes().all(|b| b.is_ascii_digit())).and_then(|t| t.s().parse::<i32>().ok());
+    for (counter, n) in [(k::loyalty, digits(face.loyalty)), (k::defense, digits(face.defense))] {
+        if let Some(n) = n.filter(|_| g.o(id).counters.n(counter) == 0) {
+            g.om(id).counters.set(counter, n);
+        }
+    }
+}
 /// CR 707.2, 707.5, 707.9: it enters as a copy of that.
 fn enter_as_copy(g: &mut Game, id: Oid, of: Oid, node: &Node, ev: &mut Events) -> R {
     let except = node[k::copyExcept].opt();
@@ -589,14 +599,7 @@ fn enter_as_copy(g: &mut Game, id: Oid, of: Oid, node: &Node, ev: &mut Events) -
     }
     g.om(id).tapped |= node[k::copyTapped].t();
     ev.push(EvBecameCopy { object: id, of });
-    // CR 306.5b.
-    let face = face_of(g, g.o(id));
-    let digits = |t: Option<Atom>| t.filter(|t| !t.s().is_empty() && t.s().bytes().all(|b| b.is_ascii_digit())).and_then(|t| t.s().parse::<i32>().ok());
-    for (counter, n) in [(k::loyalty, digits(face.loyalty)), (k::defense, digits(face.defense))] {
-        if let Some(n) = n.filter(|_| g.o(id).counters.n(counter) == 0) {
-            g.om(id).counters.set(counter, n);
-        }
-    }
+    counters_of_its_face(g, id);
     // CR 707.5. (Something turned face up doesn't enter: CR 708.8.)
     if !node[k::now].t() {
         on_enter_battlefield(g, id, ev, Which::All)?;

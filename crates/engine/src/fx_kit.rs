@@ -258,6 +258,7 @@ pub fn describe_effects(list: &[Node]) -> String {
         k::tap_choice => format!("tap {}", some(e, &e[k::amount], permanents)),
         k::discard if !e[k::all].t() => format!("discard {}", some(&node! { type_: k::discard }, &e[k::amount], ("card", "cards"))),
         k::sacrifice if e[k::what][k::ref_].is(k::self_) => "sacrifice it".into(),
+        k::reveal_as_drawn => "reveal the card you just drew".into(),
         // Champion.
         k::choose_among if e[k::then].l().iter().any(|x| x[k::to].is(k::exile)) => format!("exile {}", some(e[k::from].node(), &e[k::amount], permanents)),
         k::choose_among if e[k::then].l().iter().any(|x| x.node().tag == k::remove_counters) => {

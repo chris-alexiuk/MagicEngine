@@ -1317,7 +1317,7 @@ export interface GameState {
   started: boolean;
   /** Progress of the London mulligan (CR 103.5) while hands are being decided. */
   /** `actions`: players still to take opening-hand actions (CR 103.6), in turn order. */
-  opening: { undecided: PlayerId[]; mulligans: PlayerId[]; bottoms: { player: PlayerId; count: number }[]; actions?: PlayerId[] } | null;
+  opening: { /** Commanders whose color is chosen first (The Prismatic Piper). */ colors?: ObjectId[]; undecided: PlayerId[]; mulligans: PlayerId[]; bottoms: { player: PlayerId; count: number }[]; actions?: PlayerId[] } | null;
   /** A cleanup step in which SBAs happened gets another cleanup step. */
   extraCleanup: boolean;
   /** CR 723.1: a resolving "End the turn." — done once the spell or ability has finished resolving. */

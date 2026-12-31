@@ -47,7 +47,10 @@ pub fn activations_this_turn(g: &Game, o: &GameObject, key: i64) -> i32 {
 /// CR 606.3.
 pub fn loyalty_ability_available(g: &Game, player: Pid, o: &GameObject) -> bool {
     let used = if o.loyalty_activated_turn == Some(g.turn) { o.loyalty_activations.unwrap_or(1) } else { 0 };
-    used < if player_rule(g, player, k::loyalty_twice) > 0 || has_rule(g, o, k::loyalty_twice) { 2 } else { 1 } + player_rule(g, player, k::loyalty_more)
+    // Comet, Stellar Pup: "you may activate Comet's loyalty ability two more times this turn".
+    let its = g.effects.iter().filter(|e| e.objects.iter().any(|r| r.id == o.id && r.zcc == o.zcc)).flat_map(|e| e.rules.iter());
+    let more = its.filter(|r| **r == k::loyalty_again).count() as i32;
+    used < more + if player_rule(g, player, k::loyalty_twice) > 0 || has_rule(g, o, k::loyalty_twice) { 2 } else { 1 } + player_rule(g, player, k::loyalty_more)
 }
 fn note_loyalty_activation(g: &mut Game, id: Oid) {
     let turn = g.turn;
@@ -57,8 +60,10 @@ fn note_loyalty_activation(g: &mut Game, id: Oid) {
 }
 /// CR 702.6a.
 /// CR 106.6: what the mana for it is spent on.
-fn paying(a: &Node) -> Paying {
+pub fn paying(a: &Node) -> Paying {
     Paying::of(&[
+        (k::any_color, a[k::anyColor].t() && a[k::anyColor].word().is_none()),
+        (k::U, a[k::anyColor].is(k::U)),
         (k::x, a[k::cost][k::mana].a().s().contains("{X}")),
         (k::equip, is_equip_ability(a)),
         (k::power_up, a[k::powerUp].t()),
@@ -577,8 +582,16 @@ fn is_cycling(text: Atom) -> bool {
 
 /// What foretelling, plotting or suspending the card costs; none if it can't be.
 pub fn exile_action_cost(g: &Game, o: &GameObject, kind: Atom) -> Option<Atom> {
+    // Fblthp, Lost on the Range: "The top card of your library has plot. The plot cost is equal to its mana cost."
+    if kind == k::plot && o.zone == k::library && player_rule(g, o.owner, k::top_has_plot) > 0 {
+        return Some(face_of(g, o).mana_cost).filter(|c| mana_text(*c));
+    }
     let x = chars(g, o).keywords.iter().find(|x| x.tag == kind && x[k::cost].word().is_some_and(mana_text) && (kind != k::suspend || x[k::n].t()))?;
     Some(if kind == k::foretell { a!("{2}") } else { x[k::cost].a() })
+}
+/// "You may plot nonland cards from the top of your library."
+pub fn plots_from_top(g: &Game, player: Pid, o: &GameObject) -> bool {
+    o.zone == k::library && zone_list(g, k::library, player).first() == Some(&o.id) && !face_of(g, o).types.has(k::Land) && player_rule(g, player, k::plot_from_top) > 0
 }
 /// CR 601.2f.
 pub fn exile_action_mana(g: &Game, player: Pid, cost: Atom, kind: Atom) -> ManaCost {

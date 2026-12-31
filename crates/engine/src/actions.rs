@@ -141,6 +141,7 @@ fn choose(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut Events) -> 
     let all_of = |chosen: &[Oid], of: &[Oid]| distinct(chosen) && chosen.iter().all(|id| of.contains(id));
     match (answer, p) {
         (ChoiceAnswer::Mulligan(_) | ChoiceAnswer::BottomCards(_) | ChoiceAnswer::OpeningBattlefield(_), _) => answer_opening(g, player, answer, ev)?,
+        (ChoiceAnswer::ChooseOption(_), _) if g.opening.as_ref().is_some_and(|o| !o.colors.is_empty()) => answer_opening(g, player, answer, ev)?,
         (ChoiceAnswer::DiscardToHandSize(a), PendingChoice::DiscardToHandSize(p)) => {
             if a.objects.len() as i32 != p.count || !all_of(&a.objects, zone_list(g, k::hand, player)) {
                 bail!("Choose exactly {} card(s) from your hand to discard.", p.count);
@@ -251,7 +252,7 @@ fn there(g: &Game, id: Oid) -> R<&GameObject> {
 }
 fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, x: Option<i32>, auto: bool, ev: &mut Events) -> R {
     let o = there(g, id)?;
-    if o.zone != k::hand || o.owner != player {
+    if (o.zone != k::hand && !(kind == k::plot && plots_from_top(g, player, o))) || o.owner != player {
         bail!("You can only {kind} a card from your hand.");
     }
     let face = face_of(g, o);

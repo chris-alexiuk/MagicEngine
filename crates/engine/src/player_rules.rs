@@ -27,6 +27,10 @@ fn rules<'a>(g: &'a Game, player: Pid, rule: Atom) -> impl Iterator<Item = (&'a 
         .map(|(s, a)| (*s, a[k::effect].node()))
         .filter(move |(s, e)| e[k::rule].is(rule) && rules_for(&e[k::who], s, player) && static_condition_holds(g, e, s) && !ignores(g, player, s))
 }
+/// The permanent that says so.
+pub fn who_says(g: &Game, player: Pid, rule: Atom) -> Option<Oid> {
+    rules(g, player, rule).next().map(|(s, _)| s.id)
+}
 fn fits(g: &Game, e: &Node, card: &GameObject, player: Pid, source: &GameObject) -> bool {
     e[k::filter].opt().is_none_or(|f| matches_filter(g, card, f, &Fx::new(player, Some(source)).anywhere(), None))
 }

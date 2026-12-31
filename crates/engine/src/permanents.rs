@@ -337,6 +337,12 @@ pub fn attach(g: &mut Game, id: Oid, to: Oid, ev: &mut Events) -> bool {
     a.attached_to = Some(there);
     a.timestamp = timestamp;
     ev.push(EvAttached { object: id, to, ..d() });
+    // Sanctuary Blade: "as this Equipment becomes attached to a creature, choose a color".
+    if in_game(g, k::as_attached) && is_creature(g, g.o(to)) {
+        let asks: Vec<Vec<Node>> =
+            object_abilities(g, g.o(id)).iter().filter(|a| a.tag == k::static_ && a[k::effect].node().tag == k::as_attached).map(|a| a[k::effect][k::effects].to_nodes()).collect();
+        asks.into_iter().for_each(|effects| ask_at_once(g, id, effects));
+    }
     true
 }
 

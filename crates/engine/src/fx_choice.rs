@@ -479,7 +479,8 @@ pub fn reflexive(a: &mut Act, e: &Node) -> R<Done> {
     }
     let mut ability = e[k::abilities].l()[0].node().clone();
     // Strax: "choose a player at random. When you do, … another target creature that player controls".
-    let chosen = |s: &Node| [k::controlledBy, k::ownedBy].iter().any(|w| s[k::filter][*w].node().tag == k::chosen_opponent);
+    // Nihiloor: "for each opponent, …. When you do, … target creature that player controls …".
+    let chosen = |s: &Node| [k::controlledBy, k::ownedBy].iter().any(|w| matches!(s[k::filter][*w].node().tag, k::chosen_opponent | k::each_player));
     if ability[k::targets].nodes().any(chosen) {
         let specs: Vec<Node> = ability[k::targets].nodes().map(|s| if chosen(s) { s.with(k::filter, a.filter(&s[k::filter])) } else { s.clone() }).collect();
         ability = ability.with(k::targets, specs);
@@ -1894,6 +1895,15 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
             None => x.clone(),
         })
         .collect();
+    // Mystic Reflection: "copies of the chosen creature".
+    let copying = |x: Node| match x[k::effect][k::of].opt().filter(|_| x[k::effect].node().tag == k::enters_copying) {
+        Some(of) => match ref_refs(&a.cx(), of).first() {
+            Some(r) => x.with(k::effect, x[k::effect].node().with(k::of, that_very(*r))),
+            None => x,
+        },
+        None => x,
+    };
+    let abilities: Vec<Node> = abilities.into_iter().map(copying).collect();
     // Jeska: "if that creature would deal combat damage".
     let abilities: Vec<Node> =
         if stands { abilities.iter().map(|x| fx_board::with_those(&x.v(), &|v| fx_board::these(a, v), &Val::Undef).node().clone()).collect() } else { abilities };

@@ -921,6 +921,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::stat => ref_refs(cx, e[k::of].node()).first().map_or(0, |x| stat_of(cx, e[k::of].node(), *x, e[k::stat].a())),
         // "… if no mana was spent to cast them": on all of them.
         k::mana_spent if e[k::of].node().tag == k::created => ref_objects(cx, e[k::of].node()).iter().map(|o| o.cast.as_ref().map_or(0, |c| c.mana_spent.or0())).sum(),
+        // Bladecoil Serpent: "for each {U}{U} spent to cast it".
+        k::mana_spent if e.has(k::colors) => how_cast(cx, e[k::of].opt()).map_or(0, |h| e[k::colors].atoms().map(|c| h.spent.n(c)).sum()),
         k::mana_spent => match (how_cast(cx, e[k::of].opt()), cx.trigger.and_then(|t| t.mana_spent)) {
             (None, Some(n)) if e[k::of].node().tag == k::trigger_object => n,
             // Unravel: "Counter target spell. If the amount of mana spent to cast that spell …" — it was cast this turn.

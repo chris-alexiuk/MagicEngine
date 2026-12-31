@@ -1215,7 +1215,13 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
                 // (Itself once, however many kinds of materials there are.)
                 let itself = (g.o(id).zone != k::exile).then_some(id);
                 for x in itself.into_iter().chain(chosen) {
+                    let was = ObjectRef::new(x, g.o(x).zcc);
+                    let there = g.o(x).zone == k::battlefield;
                     move_object(g, x, k::exile, ev, d())?;
+                    // Market Gnome: "exiled from the battlefield while you're activating a craft ability".
+                    if there && g.get(x).is_none_or(|o| o.zone == k::exile) {
+                        say_did(g, EvDid { what: k::exiled_to_craft, player, object: Some(x), zcc: Some(was.zcc), ..d() }, ev);
+                    }
                 }
             }
             k::pay_energy => pay_energy(g, player, n, ev)?,
@@ -1383,7 +1389,7 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
         m
     });
     // CR 605.3a.
-    let purpose = Purpose::Ability(id, d());
+    let purpose = Purpose::Ability(id, paying(ability));
     let mut payment = Vec::new();
     if let Some(m) = &mana {
         if tap_for_cost {
@@ -1461,7 +1467,7 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
     run_payment(g, player, &way.payment, ev)?;
     let mut paid = None;
     if let Some(m) = &way.mana {
-        paid = pay_mana(g, player, m, 0, Purpose::Ability(id, d()));
+        paid = pay_mana(g, player, m, 0, Purpose::Ability(id, paying(&way.ability)));
         if paid.is_none() {
             bail!("Not enough mana in your pool to activate that.");
         }

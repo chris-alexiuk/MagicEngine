@@ -170,6 +170,24 @@ impl ManaCost {
         self.specific.total() + self.snow + (self.hybrid.len() + self.phyrexian.len()) as i32
     }
 }
+/// CR 107.4e: one of its colors for each hybrid symbol: the one there is most of (of equals, the first), unless that leaves another symbol
+/// unpaid. How much generic mana is still to be paid then.
+fn pay_hybrid(left: &mut Pool, hybrid: &[Vec<Atom>], generic: i32) -> Option<i32> {
+    let Some((options, rest)) = hybrid.split_first() else { return (left.total() >= generic).then_some(generic) };
+    if left.total() < hybrid.len() as i32 {
+        return None;
+    }
+    let mut ways: Vec<Atom> = options.iter().copied().filter(|c| *c != a!("2") && left[*c] > 0).collect();
+    ways.sort_by_key(|c| -left[*c]);
+    for c in ways {
+        left[c] -= 1;
+        if let Some(n) = pay_hybrid(left, rest, generic) {
+            return Some(n);
+        }
+        left[c] += 1;
+    }
+    if options.contains(&a!("2")) { pay_hybrid(left, rest, generic + 2) } else { None }
+}
 /// CR 118.3: what is left of the pool once the cost is paid from it; none if it can't be.
 /// (With {S} in the cost it takes `take_snow`: which of the mana is from a snow source, the pool alone doesn't tell.)
 pub fn pay_from_pool(pool: &Pool, cost: &ManaCost, x: i32) -> Option<Pool> {
@@ -190,16 +208,7 @@ pub fn pay_from_pool(pool: &Pool, cost: &ManaCost, x: i32) -> Option<Pool> {
             return None;
         }
     }
-    let mut generic = cost.generic + cost.x * x;
-    for options in &cost.hybrid {
-        // The color there is most of; of equals, the first.
-        let best = options.iter().copied().filter(|c| *c != a!("2") && left[*c] > 0).reduce(|a, b| if left[b] > left[a] { b } else { a });
-        match best {
-            Some(c) => left[c] -= 1,
-            None if options.contains(&a!("2")) => generic += 2,
-            None => return None,
-        }
-    }
+    let mut generic = pay_hybrid(&mut left, &cost.hybrid, cost.generic + cost.x * x)?;
     let mut order = [k::C, k::W, k::U, k::B, k::R, k::G];
     order[1..].sort_by_key(|c| -left[*c]);
     for c in order {
@@ -215,6 +224,9 @@ pub fn shortfall(pool: &Pool, cost: &ManaCost, x: i32) -> Option<(Vec<Atom>, i32
         return None;
     }
     let cost = cost.mana_only(&[]);
+    if !cost.hybrid.is_empty() && pay_from_pool(pool, &cost, x).is_some() {
+        return Some((vec![], 0));
+    }
     let mut left = *pool;
     let mut specific = Vec::new();
     for c in MANA {
@@ -239,14 +251,17 @@ pub fn shortfall(pool: &Pool, cost: &ManaCost, x: i32) -> Option<(Vec<Atom>, i32
 
 /// What else there is to it: "costs that contain {X}", "kicked spells", "equip abilities" (`marked` in what the mana can be spent on).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Paying(u8);
+pub struct Paying(u16);
 impl Paying {
-    const WORDS: [Atom; 7] = [k::x, k::kicked, k::equip, k::power_up, k::face_down, k::disturb, k::class_level];
+    const WORDS: [Atom; 9] = [k::x, k::kicked, k::equip, k::power_up, k::face_down, k::disturb, k::class_level, k::any_color, k::U];
     pub fn of(marks: &[(Atom, bool)]) -> Paying {
         Paying(marks.iter().filter(|m| m.1).map(|m| 1 << Self::WORDS.iter().position(|w| *w == m.0).unwrap()).sum())
     }
+    fn has(self, w: Atom) -> bool {
+        Self::WORDS.iter().position(|x| *x == w).is_some_and(|i| self.0 & (1 << i) != 0)
+    }
     fn is_any(self, wanted: &Val) -> bool {
-        self.0 != 0 && wanted.atoms().any(|w| Self::WORDS.iter().position(|x| *x == w).is_some_and(|i| self.0 & (1 << i) != 0))
+        self.0 != 0 && wanted.atoms().any(|w| self.has(w))
     }
 }
 /// What mana is being spent on.
@@ -381,7 +396,16 @@ pub fn as_though_any_color(g: &Game, player: Pid, purpose: Purpose) -> AnyColor 
     if let Some(p) = spell.map(|o| any_color_permission(g, player, o)).filter(|p| *p != AnyColor::No) {
         return p;
     }
-    spend_any_color(g, player, spell, if let Purpose::Ability(id, _) = purpose { g.get(id) } else { None })
+    let Purpose::Ability(id, how) = purpose else { return spend_any_color(g, player, spell, None) };
+    // Scheming Fence: "… to activate those abilities"; Grell Philosopher: blue mana.
+    if how.has(k::any_color) {
+        return AnyColor::Color;
+    }
+    match spend_any_color(g, player, spell, g.get(id)) {
+        AnyColor::No if how.has(k::U) => AnyColor::Of(vec![k::U]),
+        AnyColor::Of(these) if how.has(k::U) => AnyColor::Of(uniq(these.into_iter().chain([k::U]))),
+        way => way,
+    }
 }
 pub fn any_color_cost(cost: &ManaCost, how: &AnyColor) -> ManaCost {
     // CR 107.4f.

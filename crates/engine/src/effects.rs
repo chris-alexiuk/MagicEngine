@@ -345,6 +345,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::retarget => fx_spells::retarget(a, e),
         k::return_chosen => fx_cards::return_chosen(a, e),
         k::return_from_each_graveyard => fx_cards::return_from_each_graveyard(a, e),
+        k::reveal_as_drawn => fx_cards::reveal_as_drawn(a),
         k::reveal_choose => fx_cards::reveal_choose(a, e),
         k::reveal_drawn => fx_cards::reveal_drawn(a),
         k::reveal_random => fx_cards::reveal_random(a, e),

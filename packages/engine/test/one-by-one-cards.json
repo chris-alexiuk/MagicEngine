@@ -37625,5 +37625,219 @@
 "mana_cost": "{3}{U}",
 "oracle_text": "Draw three cards. Then discard a card unless you waterbend {2}. (While paying a waterbend cost, you can tap your artifacts and creatures to help. Each one pays for {1}.)",
 "cmc": 4
+},
+{
+"name": "Bladecoil Serpent",
+"type_line": "Artifact Creature — Serpent",
+"mana_cost": "{X}{6}",
+"oracle_text": "When this creature enters, for each {U}{U} spent to cast it, draw a card.\nWhen this creature enters, for each {B}{B} spent to cast it, each opponent discards a card.\nWhen this creature enters, for each {R}{R} spent to cast it, it gets +1/+0 and gains trample and haste until end of turn.",
+"power": "5",
+"toughness": "4",
+"cmc": 6
+},
+{
+"name": "Clara Oswald",
+"type_line": "Legendary Creature — Human Advisor",
+"mana_cost": "{6}",
+"oracle_text": "Impossible Girl — If Clara Oswald is your commander, choose a color before the game begins. Clara Oswald is the chosen color.\nIf a triggered ability of a Doctor you control triggers, that ability triggers an additional time.\nDoctor's companion (You can have two commanders if the other is the Doctor.)",
+"power": "2",
+"toughness": "6",
+"cmc": 6
+},
+{
+"name": "Clay Champion",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{X}{4}",
+"oracle_text": "This creature enters with three +1/+1 counters on it for each {G}{G} spent to cast it.\nWhen this creature enters, choose up to two other target creatures you control. For each {W}{W} spent to cast this creature, put a +1/+1 counter on each of them.",
+"power": "2",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Comet, Stellar Pup",
+"type_line": "Legendary Planeswalker — Comet",
+"mana_cost": "{2}{R}{W}",
+"oracle_text": "0: Roll a six-sided die.\n1 or 2 — [+2], then create two 1/1 green Squirrel creature tokens. They gain haste until end of turn.\n3 — [−1], then return a card with mana value 2 or less from your graveyard to your hand.\n4 or 5 — Comet deals damage equal to the number of loyalty counters on him to a creature or player, then [−2].\n6 — [+1], and you may activate Comet's loyalty ability two more times this turn.",
+"loyalty": "5",
+"cmc": 4
+},
+{
+"name": "Essence of the Wild",
+"type_line": "Creature — Avatar",
+"mana_cost": "{3}{G}{G}{G}",
+"oracle_text": "Creatures you control enter as a copy of this creature.",
+"power": "6",
+"toughness": "6",
+"cmc": 6
+},
+{
+"name": "Faceless One",
+"type_line": "Legendary Enchantment Creature — Background",
+"mana_cost": "{5}",
+"oracle_text": "If Faceless One is your commander, choose a color before the game begins. Faceless One is the chosen color.\nChoose a Background (You can have a Background as a second commander.)",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Fblthp, Lost on the Range",
+"type_line": "Legendary Creature — Homunculus",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "Ward {2}\nYou may look at the top card of your library any time.\nThe top card of your library has plot. The plot cost is equal to its mana cost.\nYou may plot nonland cards from the top of your library.",
+"power": "1",
+"toughness": "1",
+"cmc": 3
+},
+{
+"name": "God-Eternal Kefnet",
+"type_line": "Legendary Creature — Zombie God",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "Flying\nYou may reveal the first card you draw each turn as you draw it. Whenever you reveal an instant or sorcery card this way, copy that card and you may cast the copy. That copy costs {2} less to cast.\nWhen God-Eternal Kefnet dies or is put into exile from the battlefield, you may put it into its owner's library third from the top.",
+"power": "4",
+"toughness": "5",
+"cmc": 4
+},
+{
+"name": "Grell Philosopher",
+"type_line": "Creature — Horror Wizard",
+"mana_cost": "{2}{U}",
+"oracle_text": "Aberrant Tinkering — When this creature enters and at the beginning of your upkeep, each Horror you control gains all activated abilities of target artifact an opponent controls until end of turn. You may spend blue mana as though it were mana of any color to activate those abilities.",
+"power": "1",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Idris, Soul of the TARDIS",
+"type_line": "Legendary Creature — Human Incarnation",
+"mana_cost": "{1}{U}{R}",
+"oracle_text": "Vanishing 3\nImprint — When Idris enters, exile another artifact you control until Idris leaves the battlefield.\nIdris has all activated and triggered abilities of the exiled card and gets +X/+X, where X is the exiled card's mana value.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Infinite Reflection",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{5}{U}",
+"oracle_text": "Enchant creature\nWhen this Aura enters attached to a creature, each other nontoken creature you control becomes a copy of that creature.\nNontoken creatures you control enter as a copy of enchanted creature.",
+"cmc": 6
+},
+{
+"name": "Inquisitor Eisenhorn",
+"type_line": "Legendary Creature — Human Inquisitor",
+"mana_cost": "{2}{U}{B}",
+"oracle_text": "You may reveal the first card you draw each turn as you draw it. Whenever you reveal an instant or sorcery card this way, create Cherubael, a legendary 4/4 black Demon creature token with flying.\nWhenever Inquisitor Eisenhorn deals combat damage to a player, investigate that many times. (Create a Clue token. It's an artifact with \"{2}, Sacrifice this token: Draw a card.\")",
+"power": "2",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Koh, the Face Stealer",
+"type_line": "Legendary Creature — Shapeshifter Spirit",
+"mana_cost": "{4}{B}{B}",
+"oracle_text": "When Koh enters, exile up to one other target creature.\nWhenever another nontoken creature dies, you may exile it.\nPay 1 life: Choose a creature card exiled with Koh.\nKoh has all activated and triggered abilities of the last chosen card.",
+"power": "6",
+"toughness": "6",
+"cmc": 6
+},
+{
+"name": "Loathsome Troll",
+"type_line": "Creature — Troll",
+"mana_cost": "{3}{G}{G}",
+"oracle_text": "{3}{G}: Roll a d20. Activate only if this card is in your graveyard.\n1—9 | Put this card on top of your library.\n10—19 | Return this card to your hand.\n20 | Return this card to the battlefield tapped.",
+"power": "6",
+"toughness": "2",
+"cmc": 5
+},
+{
+"name": "Lwaxana Troi, Charming Guest",
+"type_line": "Legendary Creature — Betazoid Advisor",
+"mana_cost": "{1}{R}",
+"oracle_text": "You may choose not to untap Lwaxana Troi during your untap step.\n{2}, {T}: Choose another target creature you control. For as long as Lwaxana Troi remains tapped, if a triggered ability of that creature triggers, that ability triggers an additional time.",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Market Gnome",
+"type_line": "Artifact Creature — Gnome",
+"mana_cost": "{W}",
+"oracle_text": "When this creature dies, you gain 1 life and draw a card.\nWhen this creature is exiled from the battlefield while you're activating a craft ability, you gain 1 life and draw a card.",
+"power": "0",
+"toughness": "3",
+"cmc": 1
+},
+{
+"name": "Mystic Reflection",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Choose target nonlegendary creature. The next time one or more creatures or planeswalkers enter this turn, they enter as copies of the chosen creature.\nForetell {U} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)",
+"cmc": 2
+},
+{
+"name": "Nihiloor",
+"type_line": "Legendary Creature — Horror",
+"mana_cost": "{2}{W}{U}{B}",
+"oracle_text": "When Nihiloor enters, for each opponent, tap up to one untapped creature you control. When you do, gain control of target creature that player controls with power less than or equal to the tapped creature's power for as long as you control Nihiloor.\nWhenever you attack with a creature an opponent owns, you gain 2 life and that player loses 2 life.",
+"power": "3",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Psychic Paper",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{2}",
+"oracle_text": "As this Equipment becomes attached to a creature, choose a creature card name and a creature type.\nEquipped creature has ward {1}, it can't be blocked, and its name and creature type are the last chosen name and creature type.\nEquip {2}",
+"cmc": 2
+},
+{
+"name": "Sanctuary Blade",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{2}",
+"oracle_text": "As this Equipment becomes attached to a creature, choose a color.\nEquipped creature gets +2/+0 and has protection from the last chosen color.\nEquip {3}",
+"cmc": 2
+},
+{
+"name": "Scheming Fence",
+"type_line": "Creature — Human Citizen",
+"mana_cost": "{W}{U}",
+"oracle_text": "As this creature enters, you may choose a nonland permanent.\nActivated abilities of the chosen permanent can't be activated.\nThis creature has all activated abilities of the chosen permanent except for loyalty abilities. You may spend mana as though it were mana of any color to activate those abilities.",
+"power": "2",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Squall, Gunblade Duelist",
+"type_line": "Legendary Creature — Human Mercenary",
+"mana_cost": "{R}{W}{B}",
+"oracle_text": "First strike\nAs Squall enters, choose a number.\nWhenever one or more creatures attack one of your opponents, if any of those creatures have power or toughness equal to the chosen number, Squall deals damage equal to its power to defending player.",
+"power": "3",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "The Prismatic Piper",
+"type_line": "Legendary Creature — Shapeshifter",
+"mana_cost": "{5}",
+"oracle_text": "If The Prismatic Piper is your commander, choose a color before the game begins. The Prismatic Piper is the chosen color.\nPartner (You can have two commanders if both have partner.)",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Traveler's Cloak",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{2}{U}",
+"oracle_text": "Enchant creature\nAs this Aura enters, choose a land type.\nWhen this Aura enters, draw a card.\nEnchanted creature has landwalk of the chosen type. (It can't be blocked as long as defending player controls a land of that type.)",
+"cmc": 3
+},
+{
+"name": "Vizier of Many Faces",
+"type_line": "Creature — Shapeshifter Cleric",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "You may have this creature enter as a copy of any creature on the battlefield, except if this creature was embalmed, the token has no mana cost, it's white, and it's a Zombie in addition to its other types.\nEmbalm {3}{U}{U}",
+"power": "0",
+"toughness": "0",
+"cmc": 4
 }
 ]

@@ -609,7 +609,11 @@ impl Ask<'_> {
             k::firstCastThisTurn => v.none() || self.first_cast(v.node()),
             k::combatWithSource => v.none() || self.combat_with_source(v.a()),
             k::statIsChosenNumber => {
-                !v.t() || chosen_for(g, src).and_then(|x| x.number).is_some_and(|n| self.mv() == n || (c.types.has(k::Creature) && (c.power == n || c.toughness == n)))
+                // (Squall, Gunblade Duelist: "power or toughness".)
+                !v.t()
+                    || chosen_for(g, src)
+                        .and_then(|x| x.number)
+                        .is_some_and(|n| (self.mv() == n && !v.is(k::size)) || (c.types.has(k::Creature) && (c.power == n || c.toughness == n)))
             }
             k::manaValueAtMostControllersGraveyard => !v.t() || self.mv() <= zone_list(g, k::graveyard, o.controller).len() as i32,
             k::manaValueParity => {
@@ -790,6 +794,8 @@ impl Ask<'_> {
             }
             // Kraven the Hunter: "with the greatest power among creatures that player controls", as it died.
             k::greatestPowerTheirs => !v.t() || if o.zone == k::battlefield { greatest_power_theirs(g, o) } else { g.lk(o.id).is_some_and(|l| l.greatest) },
+            // Vizier of Many Faces: a token made by its own embalm ability (CR 702.128a), so without a mana cost.
+            k::embalmed => v.t() == (o.token && !face_of(g, o).mana_cost.some() && face_of(g, o).subtypes.has(k::Zombie) && face_of(g, o).colors.has(k::W)),
             k::cycled => v.t() == (g.cycling == Some(o.id)),
             k::powerAboveOthers => !v.t() || !g.board().any(|x| x.id != o.id && chars(g, x).types.has(k::Creature) && power(g, x) >= c.power),
             k::modified => !v.t() || then.map_or_else(|| is_modified(g, o), |t| t.modified == Some(true)),

@@ -1289,6 +1289,10 @@ fn apply_enter_replacements(g: &mut Game, id: Oid, ev: &mut Events, which: Which
     Ok(())
 }
 pub fn on_enter_battlefield(g: &mut Game, id: Oid, ev: &mut Events, which: Which) -> R {
+    // CR 616.1e: what makes it a copy goes first.
+    if which == Which::All && in_game(g, k::enters_copying) && g.copying != Some(id) && enters_copying(g, id, ev)? {
+        return Ok(());
+    }
     // CR 122.6.
     let before = g.o(id).counters.clone();
     apply_enter_replacements(g, id, ev, which)?;
@@ -1313,6 +1317,41 @@ pub fn on_enter_battlefield(g: &mut Game, id: Oid, ev: &mut Events, which: Which
         g.as_enters.push(EnteringNow { object: id, zcc, node: node! { type_: k::as_enters, choice: choice }, ..d() });
     }
     Ok(())
+}
+/// Essence of the Wild: "creatures you control enter as a copy of this creature"; Mystic Reflection, once and for all that enter together.
+fn enters_copying(g: &mut Game, id: Oid, ev: &mut Events) -> R<bool> {
+    let o = g.o(id);
+    let found = statics_of(g, k::enters_copying).iter().find_map(|(s, a)| {
+        let e = a[k::effect].node();
+        if s.id == id || g.alongside.contains(&s.id) || !matches_filter(g, o, e[k::filter].node(), &Fx::new(s.controller, Some(s)), None) {
+            return None;
+        }
+        let of = ref_refs(&Cx::of(g, s), e[k::of].node()).first().copied()?;
+        Some((s.id, of.id, copiable(as_it_last_was(g, of)?)))
+    });
+    let Some((rule, of, copy)) = found else { return Ok(false) };
+    if g.o(rule).stands.is_some() {
+        g.copied_by.note(rule);
+    }
+    let before = g.copying.replace(id);
+    for counter in [k::loyalty, k::defense] {
+        g.om(id).counters.remove(counter);
+    }
+    become_copy_of(g, id, copy, None);
+    ev.push(EvBecameCopy { object: id, of });
+    counters_of_its_face(g, id);
+    on_enter_battlefield(g, id, ev, Which::All)?;
+    g.copying = before;
+    Ok(true)
+}
+/// What says so of the next to enter has been used up, now that they have.
+pub fn used_up(g: &mut Game) {
+    if !g.copied_by.is_empty() {
+        let done = std::mem::take(&mut g.copied_by);
+        g.zones.command.retain(|id| !done.contains(id));
+        done.into_iter().for_each(|id| _ = g.objects.remove(id));
+        g.clock += 1;
+    }
 }
 pub fn queue_as_enters(g: &mut Game, id: Oid, e: &Node) {
     let o = g.om(id);
@@ -1446,7 +1485,16 @@ pub fn draw_now(g: &mut Game, player: Pid, ev: &mut Events) -> R {
         ev.push(EvRevealed { player, objects: vec![top], ..d() });
     }
     ev.push(EvDrew { player, object: top, nth: Some(nth), first_in_draw_step: first_card, ..d() });
+    // God-Eternal Kefnet: "you may reveal the first card you draw each turn as you draw it".
+    if let Some(id) = who_says(g, player, k::may_reveal_first_draw).filter(|_| nth == 1) {
+        ask_at_once(g, id, vec![node! { type_: k::may, effects: vec![node! { type_: k::reveal_as_drawn }] }]);
+    }
     Ok(())
+}
+/// Ask about something right after it has happened, before anything triggers from it.
+pub fn ask_at_once(g: &mut Game, source: Oid, effects: Vec<Node>) {
+    let node = node! { type_: k::as_enters, choice: k::do_, now: true, effects: effects };
+    queue_as_enters(g, source, &node);
 }
 
 // --- chance -------------------------------------------------------------------------------------------------------

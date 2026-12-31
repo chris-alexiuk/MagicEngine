@@ -458,10 +458,10 @@ describe('copy effects (CR 707)', () => {
     const wall = parse("You may have this creature enter as a copy of any creature on the battlefield, except it's a Wall in addition to its other types and has defender. When you do, juggle the copied creature.", 'Creature — Shapeshifter Wall', 'Juggling Wall');
     expect(wall.abilities[0]).toMatchObject({ effect: { copyExcept: { addSubtypes: ['Wall'], keywords: [{ id: 'defender' }] }, copyByHand: ["When you do, juggle the copied creature."] } });
     expect(wall.unparsed).toHaveLength(1);
-    // Vizier of Many Faces: an unread part that isn't a quoted ability might govern the others ("if this creature was
-    // embalmed, …"), so none of them is applied.
-    const vizier = parse("You may have this creature enter as a copy of any creature on the battlefield, except if this creature was embalmed, the token has no mana cost, it's white, and it's a Zombie in addition to its other types.", 'Creature — Human Cleric', 'Vizier of Many Faces');
-    expect((vizier.abilities[0] as { effect: { copyExcept?: unknown; copyByHand?: string[] } }).effect).toMatchObject({ copyByHand: ["Except if this creature was embalmed, the token has no mana cost, it's white, and it's a Zombie in addition to its other types."] });
+    // Vizier of Many Faces' like: an unread part that isn't a quoted ability might govern the others ("if this creature was
+    // juggled, …"), so none of them is applied.
+    const vizier = parse("You may have this creature enter as a copy of any creature on the battlefield, except if this creature was juggled, the token has no mana cost, it's white, and it's a Zombie in addition to its other types.", 'Creature — Human Cleric', 'Juggled Vizier');
+    expect((vizier.abilities[0] as { effect: { copyExcept?: unknown; copyByHand?: string[] } }).effect).toMatchObject({ copyByHand: ["Except if this creature was juggled, the token has no mana cost, it's white, and it's a Zombie in addition to its other types."] });
     expect((vizier.abilities[0] as { effect: { copyExcept?: unknown } }).effect.copyExcept).toBeUndefined();
     // A clone read whole has nothing left by hand and no unread line.
     const clone = parse("You may have this creature enter as a copy of any creature on the battlefield, except it isn't legendary.", 'Creature — Shapeshifter');
