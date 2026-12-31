@@ -120,7 +120,21 @@ class Seat {
   act(action: Action | object): Promise<string | null> {
     return this.ask({ t: 'act', action });
   }
+  /** What it may still send at once: a little less than the server allows (src/socket.rs: 60, and 20 more a second). */
+  private allowed = 50;
+  private counted = Date.now();
+  private async paced(): Promise<void> {
+    const count = (): void => {
+      const now = Date.now();
+      this.allowed = Math.min(50, this.allowed + ((now - this.counted) / 1000) * 18);
+      this.counted = now;
+    };
+    for (count(); this.allowed < 1; count()) await new Promise((done) => setTimeout(done, 60));
+    this.allowed -= 1;
+  }
   async ask(m: object): Promise<string | null> {
+    // (A quick machine plays a long run of one player's decisions faster than anyone may send them.)
+    await this.paced();
     const id = Math.random();
     this.send({ ...m, id });
     await this.until(() => this.closed !== null || this.messages.some((m) => m.id === id));
