@@ -587,7 +587,7 @@ export class ParserRegistry {
         if (n && id === 'firebending') {
           result.keywords.push({
             id: 'firebending',
-            abilities: [{ kind: 'triggered', text: line, trigger: { type: 'attacks', subject: { ref: 'self' } }, effects: [{ type: 'add_mana', options: [['R']], times: n, keep: 'end_of_combat' }] }],
+            abilities: [{ kind: 'triggered', text: line, trigger: { type: 'attacks', subject: { ref: 'self' } }, effects: [{ type: 'add_mana', options: [['R']], times: n, keep: 'end_of_combat', bend: 'fire' }] }],
           } as KeywordInstance);
         } else if (kw?.abilities?.length) {
           result.keywords.push({ id: kw.id, abilities: put(kw.abilities) } as KeywordInstance);
@@ -1037,8 +1037,15 @@ export class ParserRegistry {
       if (spells.length !== 1 || result.unparsed.length) continue;
       const counters = kw.n === 1 ? 'a +1/+1 counter' : `${kw.n} +1/+1 counters`;
       const awakened = this.parse(`${spells[0]!.text} Put ${counters} on target land you control. That land becomes a 0/0 Elemental creature with haste. It's still a land.`, ctx);
-      const spell = awakened.abilities.find((a): a is SpellAbility => a.kind === 'spell');
-      if (!spell || awakened.unparsed.length || awakened.abilities.length !== 1) continue;
+      let spell = awakened.abilities.find((a): a is SpellAbility => a.kind === 'spell');
+      const first = spells[0] as SpellAbility;
+      if ((!spell || awakened.unparsed.length || awakened.abilities.length !== 1) && !first.targets?.length && !first.modes) {
+        // Ondu Rising: what the spell does can't be read with something after it, and has no targets.
+        const land = this.parse(`Put ${counters} on target land you control. That land becomes a 0/0 Elemental creature with haste. It's still a land.`, ctx);
+        const then = land.abilities.find((a): a is SpellAbility => a.kind === 'spell');
+        spell = then && !land.unparsed.length && land.abilities.length === 1 ? { ...then, text: `${first.text} ${then.text}`, effects: [...first.effects, ...then.effects] } : undefined;
+      } else if (awakened.unparsed.length || awakened.abilities.length !== 1) continue;
+      if (!spell) continue;
       kw.abilities = [{ kind: 'static', text: `Awaken ${kw.n}—${kw.cost}`, effect: { type: 'cast_option', id: 'awaken', kind: 'alternative', cost: { mana: kw.cost }, spell } as CastOptionNode }];
       result.manualKeywords = result.manualKeywords.filter((l) => !/^Awaken\b/.test(l));
     }
@@ -1098,7 +1105,7 @@ const materials = craft ? craftMaterials(craft[3]!, new Binder(env as GrammarEnv
           kind: 'triggered',
           text: `Firebending ${kw.n}`,
           trigger: { type: 'attacks', subject: { ref: 'self' } },
-          effects: [{ type: 'add_mana', options: [Array.from({ length: kw.n }, () => 'R')], keep: 'end_of_combat' }],
+          effects: [{ type: 'add_mana', options: [Array.from({ length: kw.n }, () => 'R')], keep: 'end_of_combat', bend: 'fire' }],
         }];
         result.manualKeywords = result.manualKeywords.filter((l) => !/^Firebending\b/.test(l));
       }
@@ -1212,6 +1219,13 @@ const materials = craft ? craftMaterials(craft[3]!, new Binder(env as GrammarEnv
     // its line is unread as far as the card's grade goes, and is shown that way.
     for (const a of result.abilities) {
       if (a.kind === 'static' && a.effect.type === 'as_enters' && (a.effect as AsEntersNode).copyByHand && a.text && !result.unparsed.includes(a.text)) result.unparsed.push(a.text);
+    }
+    // Diabolic Servitude, Havengul Mystery: "the creature put onto the battlefield with ~" is kept in mind by what puts it there.
+    if (/ the creature put onto the battlefield with /.test(text)) {
+      for (const a of result.abilities) {
+        const last = a.kind === 'triggered' && a.effects.length === 1 ? (a.effects[0] as EffectNode & { to?: unknown }) : null;
+        if (last?.type === 'move' && last.to === 'battlefield' && a.kind === 'triggered') a.effects = [last, { type: 'choose_object', among: { ref: 'moved_onto' }, scope: 'source' } as EffectNode];
+      }
     }
     return apartFromEarlier(this.inOtherWords(result, ctx, env, gates));
   }

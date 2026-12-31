@@ -435,6 +435,9 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     let paid = spent.as_ref().filter(|_| watched).map(|s| s.0.total()).filter(|n| *n > 0);
     let says = |r: &RestrictedMana| Some((r.source.unwrap_or_default(), r.on_spent.clone().filter(|x| x[k::trigger][k::abilities].t())?));
     let on_spent: Vec<(ObjectRef, Node)> = spent.iter().flat_map(|s| &s.1).filter_map(says).collect();
+    if cost.has(k::waterbend) {
+        crate::fx_cards::note_bend(g, player, k::water, ev);
+    }
     if costed.phyrexian_life > 0 {
         pay_life(g, player, costed.phyrexian_life, ev);
     }

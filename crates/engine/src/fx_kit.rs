@@ -281,7 +281,7 @@ pub fn life_can_become(g: &Game, p: Pid, to: i32) -> bool {
     let life = g.p(p).life;
     to == life || (player_rule(g, p, k::life_cant_change) == 0 && (to < life || player_rule(g, p, k::cant_gain_life) == 0))
 }
-fn refs_of(v: &Val) -> Vec<Val> {
+pub fn refs_of(v: &Val) -> Vec<Val> {
     if v.is_list() { v.l().to_vec() } else { vec![v.clone()] }
 }
 /// CR 701.12a.
@@ -321,6 +321,7 @@ pub fn feasible(a: &mut Act, e: &Node, chooser: Pid) -> bool {
         k::process => process_cost_candidates(a.g, chooser).len() as i32 >= if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 },
         k::players_do => a.players(&e[k::players]).into_iter().all(|p| e[k::effects].to_nodes().iter().all(|x| as_player(a, p, x, p))),
         // CR 701.12a.
+        k::exchange_control if e[k::batch].t() => true,
         k::exchange_control => exchange_pair(a, e).is_some(),
         k::exchange_life => life_exchange(a, e).is_some(),
         k::choose_from_hand if a.players(&e[k::who]).contains(&chooser) => {

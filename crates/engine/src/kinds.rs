@@ -133,6 +133,17 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     if has_key(&def.raw[k::faces], k::manaToo) {
         out.push(a!("when:mana_ability"));
     }
+    // Azula, Cunning Usurper: "you may cast them as though they had flash", of cards something lets a player cast.
+    fn passes_fast(v: &Val) -> bool {
+        match v {
+            Val::List(l) => l.iter().any(passes_fast),
+            Val::Node(n) => (n.tag == k::play_pass && n[k::flash].t()) || n.fields.iter().any(|(_, v)| passes_fast(v)),
+            _ => false,
+        }
+    }
+    if passes_fast(&def.raw[k::faces]) {
+        out.push(a!("rule:flash"));
+    }
     // (Wherever it is said: within "whenever … or …", or in what an ability sets up.)
     fn watches(v: &Val) -> bool {
         match v {
@@ -164,12 +175,15 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
         out.push(a!("was:power"));
     }
     out.extend([k::counters_removed, k::exchange_text, k::grouped_this_turn, k::after_roll].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
-    out.extend([k::life_as_turn_began, k::untapped_lands_as_turn_began].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
+    out.extend([k::life_as_turn_began, k::hand_as_turn_began, k::bends_this_turn, k::untapped_lands_as_turn_began].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
     if asks_what_made_it(&def.raw[k::faces]) {
         out.push(k::mana_from);
     }
     for face in &def.faces {
-        all_printed(face).iter().for_each(|a| kinds_of(a, &mut out));
+        let printed = all_printed(face);
+        printed.iter().for_each(|a| kinds_of(a, &mut out));
+        // Titania's Song.
+        out.extend(printed.iter().any(|a| a.tag == k::static_ && a[k::effect][k::until].is(k::eot)).then_some(k::lingers));
         out.extend(face.keywords.iter().map(|x| f!("keyword:{}", x.tag)));
     }
     /// Static abilities its effects give.

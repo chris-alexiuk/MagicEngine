@@ -70,6 +70,8 @@ pub struct Game {
     /// What is entering as a copy because something else says so, and what said so for once.
     pub(crate) copying: Option<Oid>,
     pub(crate) copied_by: Vec<Oid>,
+    /// Whose other damage was healed by the damage being dealt now, all at once.
+    pub(crate) healed: Vec<Oid>,
 }
 impl Clone for Game {
     /// A copy to look ahead with, or to go on with.

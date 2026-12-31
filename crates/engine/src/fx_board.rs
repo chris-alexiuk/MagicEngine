@@ -1409,7 +1409,8 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
     let per_moved = e[k::forEachMoved].opt().map(|m| moved_this_way(&a.cx(), m).iter().map(|m| m.controller).collect::<Vec<_>>());
     let players = per_moved.unwrap_or_else(|| if e.has(k::who) { a.players(&e[k::who]) } else { vec![you] });
     let attach_to = if e.has(k::attachTo) { a.objects(&e[k::attachTo]).first().copied() } else { None };
-    if e.has(k::attachTo) && attach_to.is_none() {
+    let attach_to_player = if e.has(k::attachTo) && attach_to.is_none() { a.players(&e[k::attachTo]).first().copied() } else { None };
+    if e.has(k::attachTo) && attach_to.is_none() && attach_to_player.is_none() {
         return Ok(Done::Yes);
     }
     // CR 608.2h.
@@ -1456,7 +1457,7 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
     }
     for (copy, attacking) in copies.iter().flat_map(|c| attacking.iter().map(move |at| (c, *at))) {
         for p in players.iter().filter(|p| !own || copy.as_ref().is_some_and(|c| c.1 == **p)) {
-            let mut opts = TokenOptions { tapped: e[k::tapped].t(), attach_to, attacking, by: Some(a.me()), ..d() };
+            let mut opts = TokenOptions { tapped: e[k::tapped].t(), attach_to, attach_to_player, attacking, by: Some(a.me()), ..d() };
             // Printlifter Ooze: "The token enters with X +1/+1 counters on it" (CR 614.12).
             let enter_with = fx_cards::counters_of(a, &e[k::counters]);
             let event = Some(adds.at(*p));
@@ -2884,6 +2885,26 @@ pub fn gain_control(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// CR 701.12a, 613.1b.
 pub fn exchange_control(a: &mut Act, e: &Node) -> R<Done> {
+    // Cultural Exchange: all that one of them controls for all that the other does, or none of it (CR 701.12a).
+    if e[k::batch].t() {
+        let those: Vec<(Oid, Pid)> =
+            uniq(crate::fx_kit::refs_of(&e[k::what]).iter().flat_map(|r| a.objects(r))).into_iter().filter(|id| a.on_board(*id)).map(|id| (id, a.g.o(id).controller)).collect();
+        let who = uniq(those.iter().map(|x| x.1));
+        let [one, two] = who[..] else { return Ok(Done::Yes) };
+        let other = |p: Pid| if p == one { two } else { one };
+        let theirs = |p: Pid| those.iter().filter(|x| x.1 == p).count();
+        if theirs(one) != theirs(two) || those.iter().any(|(id, p)| kept_from(a.g, *id, other(*p))) {
+            return Ok(Done::Yes);
+        }
+        a.g.clock += 1;
+        let timestamp = a.g.clock;
+        for (id, p) in those {
+            let effect = given(a, vec![refer(a.g.o(id))], other(p));
+            add_effect_at(a.g, effect, timestamp);
+        }
+        apply_control_effects(a.g, a.ev)?;
+        return Ok(Done::Yes);
+    }
     let Some((x, y)) = exchange_pair(a, e) else { return Ok(Done::Yes) };
     let who = |id: Oid| a.g.o(id).controller;
     let (of_x, of_y) = (who(x), who(y));

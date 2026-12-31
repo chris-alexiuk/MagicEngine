@@ -51,6 +51,11 @@ fn can_attack(g: &Game, o: &GameObject) -> bool {
         // CR 702.3b.
         && (!has_keyword(g, o, k::defender) || has_rule(g, o, k::can_attack_with_defender) || attacks_back(g, o))
         && !has_rule(g, o, k::cant_attack)
+        && picked(g, o).unwrap_or(true)
+}
+/// Was it chosen to attack, if somebody else chose?
+fn picked(g: &Game, o: &GameObject) -> Option<bool> {
+    g.combat.as_ref()?.chosen.as_ref().map(|l| l.contains(&ObjectRef::new(o.id, o.zcc)))
 }
 pub fn attack_targets(g: &Game) -> Vec<AttackTarget> {
     let defenders = defending_players(g);
@@ -65,6 +70,29 @@ pub fn attack_targets(g: &Game) -> Vec<AttackTarget> {
 /// "~ can attack players who attacked you during their last turn as though it didn't have defender."
 fn attacks_back(g: &Game, o: &GameObject) -> bool {
     chars(g, o).combat.iter().any(|r| r[k::attacksBack].t())
+}
+/// Master Warcraft: "You choose which creatures attack this turn": who does, if there is anything to choose and it isn't up to the active player anyway.
+pub fn who_picks_attackers(g: &Game) -> Option<Pid> {
+    let last = g.player_effects.iter().rfind(|e| e.rule == k::chooses_attackers && e.last_turn >= g.turn && !g.p(e.player).lost)?;
+    (last.player != g.active && combat(g).chosen.is_none() && g.board().any(|o| can_attack(g, o))).then_some(last.player)
+}
+pub fn choose_attackers(a: &mut Act) -> R<Done> {
+    let able: Vec<Oid> = a.g.board().filter(|o| can_attack(a.g, o)).map(|o| o.id).collect();
+    let Some(ChoiceAnswer::ChooseObjects(x)) = a.fx.answer.take() else {
+        let max = able.len() as i32;
+        return crate::fx_kit::ask(AskChooseObjects { player: a.controller, candidates: able, min: 0, max, text: "Choose which creatures attack.".into(), ..d() });
+    };
+    if !distinct(&x.objects) || !x.objects.iter().all(|id| able.contains(id)) {
+        bail!("Choose among the creatures that can attack.");
+    }
+    let chosen = a.refs(&x.objects);
+    combat_mut(a.g).chosen = Some(chosen);
+    // CR 508.1: their controller says whom they attack, and pays what it costs.
+    if !prompt_attackers(a.g) {
+        let active = a.g.active;
+        give_priority(a.g, active);
+    }
+    Ok(Done::Yes)
 }
 /// CR 508.1: ask for attackers, if there can be any.
 pub fn prompt_attackers(g: &mut Game) -> bool {
@@ -205,7 +233,7 @@ fn sent_at(g: &Game, o: &GameObject) -> Vec<Vec<AttackTarget>> {
 }
 /// CR 508.1d.
 pub fn must_attack(g: &Game, o: &GameObject) -> bool {
-    has_rule(g, o, k::attacks_each_combat) || !goaders(g, o).is_empty() || sent_at(g, o).iter().any(|l| l.iter().any(|t| could_attack(g, o, *t)))
+    picked(g, o) == Some(true) || has_rule(g, o, k::attacks_each_combat) || !goaders(g, o).is_empty() || sent_at(g, o).iter().any(|l| l.iter().any(|t| could_attack(g, o, *t)))
 }
 /// CR 702.141a, 508.1d: that player, not a planeswalker of theirs. (One it can't attack without paying needn't be.)
 fn could_attack(g: &Game, o: &GameObject, at: AttackTarget) -> bool {
@@ -417,9 +445,18 @@ fn pay_dues(g: &mut Game, player: Pid, dues: Vec<Node>, those: &[Oid]) {
 pub fn extra_blocks(g: &Game, o: &GameObject) -> i32 {
     chars(g, o).combat.iter().map(|r| if r[k::extraBlocks].is_num() { r[k::extraBlocks].n() } else { amount_of(&Cx::of(g, o), &r[k::extraBlocks]) }).sum()
 }
-pub fn block_tax(g: &Game, blockers: &[Oid]) -> String {
+pub fn block_tax(g: &Game, blocks: &[(Oid, Vec<Oid>)]) -> String {
     let mut out = String::new();
+    let blockers: Vec<Oid> = blocks.iter().map(|b| b.0).collect();
     for (src, e) in taxes(g).filter(|(_, e)| e[k::blocks].t() || e[k::alsoBlocks].t()) {
+        // Awesome Presence: "… for each creature they control that's blocking it".
+        if let Some(of) = e[k::attacker].opt() {
+            for a in ref_objects(&Cx::of(g, src), of) {
+                let n = blocks.iter().filter(|b| b.1.contains(&a.id)).count();
+                out.extend((0..n).filter_map(|_| tax_cost(g, e, src, a.id)));
+            }
+            continue;
+        }
         let subject = if e[k::subject].t() { tax_subject(g, e, src) } else { None };
         for b in uniq(blockers.iter().copied()) {
             if subject.is_none_or(|s| s == b) && g.get(b).is_some_and(|o| e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(src.controller, Some(src)), None))) {
@@ -760,6 +797,8 @@ pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events)
         let x = power(g, g.o(e.tap));
         set_tapped(g, e.tap, true, ev);
         did(g, k::enlisted, e.attacker, Some(e.tap), ev);
+        let by = ObjectRef::new(e.attacker, g.o(e.attacker).zcc);
+        combat_mut(g).enlisted.push(by);
         let o = g.o(e.attacker);
         let ability = node! {
             kind: k::triggered, text: "Enlist", trigger: node! { type_: k::enlisted },
@@ -1005,7 +1044,7 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
         }
     }
     // CR 509.1d.
-    let tax = block_tax(g, &used.iter().map(|u| u.0).collect::<Vec<_>>());
+    let tax = block_tax(g, &used);
     // (Someone else chooses the blocks: the creatures' controller isn't made to pay, and wouldn't.)
     let another = matches!(&g.pending, Some(PendingChoice::DeclareBlockers(p)) if p.defending.is_some());
     if !tax.is_empty() && (another || plan_auto_tap(g, player, &ManaCost::parse(Atom::new(&tax)), 0, &[], Purpose::Other, false).is_none()) {
@@ -1017,8 +1056,9 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     }
     // CR 509.1c, 509.1d.
     let attackers: Vec<&GameObject> = attacking_creatures(g).into_iter().filter(|o| attacked_by(g, o) == Some(player)).collect();
-    let potential: Vec<&GameObject> = g.board().filter(|o| can_block_at_all(g, o, player) && block_tax(g, &[o.id]).is_empty() && dues(g, &[o.id], true).is_empty()).collect();
-    let able = |b: &GameObject, a: &GameObject| evasion_problem(g, b, a).is_none();
+    let potential: Vec<&GameObject> =
+        g.board().filter(|o| can_block_at_all(g, o, player) && block_tax(g, &[(o.id, vec![])]).is_empty() && dues(g, &[o.id], true).is_empty()).collect();
+    let able = |b: &GameObject, a: &GameObject| evasion_problem(g, b, a).is_none() && block_tax(g, &[(b.id, vec![a.id])]).is_empty();
     let requires = |a: &GameObject, kind: Atom| {
         let must = |r: &Node| r[k::mustBeBlocked].is(kind) || (kind == k::one && (r[k::mustBeBlocked].is(k::exactly_one) || r[k::mustBeBlocked].is(k::two)));
         chars(g, a).combat.iter().any(must)
@@ -1124,7 +1164,7 @@ pub fn declare_blockers(g: &mut Game, player: Pid, blocks: &[BlockDecl], ev: &mu
         bail!("{problem}");
     }
     // CR 509.1d.
-    let tax = block_tax(g, &blocks.iter().map(|x| x.blocker).collect::<Vec<_>>());
+    let tax = block_tax(g, &blocks.iter().map(|x| (x.blocker, vec![x.attacker])).collect::<Vec<_>>());
     if !tax.is_empty() && pay_during_resolution(g, player, Atom::new(&tax), ev, 0).is_err() {
         bail!("Blocking with those creatures costs {tax}, which can’t be paid.");
     }
@@ -1199,6 +1239,25 @@ fn target_recipient(g: &Game, target: AttackTarget) -> Option<DamageRecipient> {
         }
     }
 }
+/// CR 702.19c, 702.19e: with trample over planeswalkers, the planeswalker it attacks (while there is one) and that one's controller past it.
+fn past_planeswalker(g: &Game, o: &GameObject, target: AttackTarget) -> (Option<DamageRecipient>, Option<DamageRecipient>) {
+    let at = target_recipient(g, target);
+    let AttackTarget::Planeswalker { object } = target else { return (at, None) };
+    if !has_keyword(g, o, k::trample_over_planeswalkers) {
+        return (at, None);
+    }
+    let there = g.get(object).filter(|x| x.zone == k::battlefield).map(|x| x.controller);
+    let whose = there.or_else(|| g.lk(object)?.controller).filter(|p| live_players(g).contains(p)).map(|player| DamageRecipient::Player { player });
+    if at.is_some() { (at, whose) } else { (whose, None) }
+}
+fn tramples(g: &Game, o: &GameObject) -> bool {
+    has_keyword(g, o, k::trample) || has_keyword(g, o, k::trample_over_planeswalkers)
+}
+/// CR 702.19c: how much more this planeswalker has to be dealt, given what else is assigned to it in this step.
+fn loyalty_left(g: &Game, at: Option<DamageRecipient>, assigned: &[PlannedDamage]) -> i32 {
+    let Some(to @ DamageRecipient::Permanent { object }) = at else { return 0 };
+    g.o(object).counters.n(k::loyalty) - assigned.iter().filter(|d| d.to == to).map(|d| d.amount).sum::<i32>()
+}
 struct PlannedDamage {
     source: Oid,
     to: DamageRecipient,
@@ -1242,13 +1301,18 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
             continue;
         }
         // (Outmaneuver leaves no choice.)
-        if let Some(a) = c.attackers.get(o.id).filter(|a| a.blocked && !has_rule(g, o, k::assigns_as_unblocked)) {
-            let blockers = blockers_of(g, a);
-            let trample = has_keyword(g, o, k::trample);
-            let target = target_recipient(g, a.target);
+        if let Some(a) = c.attackers.get(o.id) {
+            let free = !a.blocked || has_rule(g, o, k::assigns_as_unblocked);
+            let blockers = if free { vec![] } else { blockers_of(g, a) };
+            let trample = tramples(g, o);
+            let (target, beyond) = past_planeswalker(g, o, a.target);
             // CR 510.1c.
-            let unblocked = target.filter(|_| has_rule(g, o, k::assign_as_unblocked));
-            if blockers.len() > 1 || (trample && !blockers.is_empty()) || unblocked.is_some() {
+            let unblocked = target.filter(|_| !free && has_rule(g, o, k::assign_as_unblocked));
+            // (With nothing past the planeswalker's loyalty there is nothing to ask.)
+            let others = |id: &Oid| *id != o.id && c.attackers.get(*id).is_some_and(|x| x.target == a.target);
+            let at_it = || amount + dealers.iter().filter(|id| others(id)).map(|id| combat_damage_of(g, g.o(*id)).max(0)).sum::<i32>();
+            let over = beyond.is_some() && blockers.is_empty() && at_it() > loyalty_left(g, target, &[]);
+            if blockers.len() > 1 || (trample && !blockers.is_empty()) || unblocked.is_some() || over {
                 let through = target.filter(|_| trample);
                 let choice = DamageChoice {
                     attacker: o.id,
@@ -1256,7 +1320,8 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
                     blockers: blockers.iter().map(|b| b.id).collect(),
                     trample_target: through,
                     unblocked_target: unblocked,
-                    suggested: suggest_assignment(g, o, &blockers, through, amount),
+                    beyond_target: beyond,
+                    suggested: suggest_assignment(g, o, &blockers, through, beyond, amount),
                 };
                 if banding(&blockers) { give(&mut theirs, blockers[0].controller, choice) } else { choices.push(choice) }
             }
@@ -1269,7 +1334,7 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
                     attacker: o.id,
                     power: amount,
                     blockers: blocked.iter().map(|b| b.id).collect(),
-                    suggested: suggest_assignment(g, o, &blocked, None, amount),
+                    suggested: suggest_assignment(g, o, &blocked, None, None, amount),
                     ..d()
                 };
                 if banding(&blocked) { choices.push(choice) } else { give(&mut theirs, o.controller, choice) }
@@ -1288,7 +1353,14 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
     }
     out
 }
-fn suggest_assignment(g: &Game, attacker: &GameObject, blockers: &[&GameObject], trample: Option<DamageRecipient>, amount: i32) -> Vec<DamageAssignment> {
+fn suggest_assignment(
+    g: &Game,
+    attacker: &GameObject,
+    blockers: &[&GameObject],
+    trample: Option<DamageRecipient>,
+    beyond: Option<DamageRecipient>,
+    amount: i32,
+) -> Vec<DamageAssignment> {
     let mut out: Vec<DamageAssignment> = Vec::new();
     let mut left = amount;
     for (i, b) in blockers.iter().enumerate() {
@@ -1299,8 +1371,13 @@ fn suggest_assignment(g: &Game, attacker: &GameObject, blockers: &[&GameObject],
         left -= give;
     }
     if left > 0 {
+        // CR 702.19c.
+        let past = beyond.map_or(0, |_| left - loyalty_left(g, trample, &[]).clamp(0, left));
         match (trample, out.last_mut()) {
-            (Some(to), _) => out.push(DamageAssignment { to, amount: left }),
+            (Some(to), _) => {
+                out.extend((left > past).then_some(DamageAssignment { to, amount: left - past }));
+                out.extend(beyond.filter(|_| past > 0).map(|to| DamageAssignment { to, amount: past }));
+            }
             (None, Some(last)) => last.amount += left,
             _ => {}
         }
@@ -1325,7 +1402,7 @@ pub fn assign_combat_damage(g: &mut Game, assignments: &Map<Oid, Vec<DamageAssig
         let at = |d: &DamageAssignment| if let DamageRecipient::Permanent { object } = d.to { Some(object) } else { None };
         let past: Vec<&DamageAssignment> = given.iter().filter(|d| d.amount > 0 && !at(d).is_some_and(|o| choice.blockers.contains(&o))).collect();
         // CR 510.1c, 702.19b.
-        if past.iter().any(|d| choice.trample_target != Some(d.to)) {
+        if past.iter().any(|d| choice.trample_target != Some(d.to) && choice.beyond_target != Some(d.to)) {
             bail!("{name} can only assign damage to its blockers{}.", if choice.trample_target.is_some() { " or what it’s attacking" } else { "" });
         }
         if !past.is_empty() {
@@ -1335,6 +1412,14 @@ pub fn assign_combat_damage(g: &mut Game, assignments: &Map<Oid, Vec<DamageAssig
                 if given.iter().filter(|d| at(d) == Some(*id)).map(|d| d.amount).sum::<i32>() < lethal_for(g, b, attacker) {
                     bail!("{name} must assign lethal damage to {} before trampling over.", name_of(g, b));
                 }
+            }
+        }
+        // CR 702.19c.
+        if choice.beyond_target.is_some_and(|b| past.iter().any(|d| d.to == b)) {
+            let mut all = combat(g).assigned.clone().unwrap_or_default();
+            assignments.iter().for_each(|(id, l)| all.set(id, l.clone()));
+            if loyalty_left(g, choice.trample_target, &plan_damage(g, &dealers_for_current_step(g), &all)) > 0 {
+                bail!("{name} must assign damage equal to the planeswalker’s loyalty before trampling over it.");
             }
         }
     }
@@ -1372,14 +1457,14 @@ fn plan_damage(g: &Game, dealers: &[Oid], chosen: &Map<Oid, Vec<DamageAssignment
         }
         let to = if let Some(a) = attacks {
             let blockers = blockers_of(g, a);
-            let target = target_recipient(g, a.target);
+            let target = past_planeswalker(g, o, a.target).0;
             match blockers.len() {
                 // CR 510.1b.
                 _ if !a.blocked || has_rule(g, o, k::assigns_as_unblocked) => target,
                 // CR 510.1c.
                 1 => Some(DamageRecipient::Permanent { object: blockers[0].id }),
                 // CR 702.19d.
-                0 if has_keyword(g, o, k::trample) => target,
+                0 if tramples(g, o) => target,
                 _ => None,
             }
         } else {

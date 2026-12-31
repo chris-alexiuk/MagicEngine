@@ -302,6 +302,10 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
                 }
             }
         }
+        // Earthbending, and a firebending ability that has resolved.
+        if let Some(how) = e[k::bend].word().filter(|_| matches!(done, Done::Yes)) {
+            fx_cards::note_bend(g, entry.controller, how, ev);
+        }
         let r = g.resolving.as_mut().unwrap();
         for e in &ev.list[before.min(ev.list.len())..] {
             if let GameEvent::Revealed(x) = &**e {
@@ -903,6 +907,9 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
         let lands = |p: Pid| g.board().filter(|o| o.controller == p && !o.tapped && has_type(g, o, k::Land)).count() as i32;
         g.turn_log.untapped_then = g.order.iter().map(|p| (*p, lands(*p))).collect();
     }
+    if in_game(g, k::hand_as_turn_began) {
+        g.turn_log.hand_then = g.order.iter().map(|p| (*p, zone_list(g, k::hand, *p).len() as i32)).collect();
+    }
     if in_game(g, k::life_as_turn_began) {
         g.turn_log.life_then = g.order.iter().map(|p| (*p, g.p(*p).life)).collect();
     }
@@ -1013,6 +1020,10 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
                 }
                 return begin_step(g, k::upkeep, ev);
             }
+            // Storage Matrix: a type is chosen first.
+            if player_rule(g, active, k::untaps_one_type) > 0 && g.turn_log.untap_type.is_none() {
+                return ask_alone(g, active, node! { type_: k::choose_untap_type }, ev);
+            }
             // CR 502.1.
             phasing_step(g, ev);
             // CR 502.3.
@@ -1054,6 +1065,10 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
         }
         // CR 508.1.
         k::declare_attackers => {
+            if let Some(chooser) = who_picks_attackers(g) {
+                ask_alone(g, chooser, node! { type_: k::choose_attackers }, ev)?;
+                return Ok(());
+            }
             if prompt_attackers(g) {
                 return Ok(());
             }
@@ -1083,6 +1098,12 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
     give_priority(g, active);
     Ok(())
 }
+/// A question of a turn-based action: a resolution of its own, that goes on with the turn once it is answered.
+pub fn ask_alone(g: &mut Game, player: Pid, effect: Node, ev: &mut Events) -> R {
+    let entry = StackEntry { kind: k::owed_draws, controller: player, ..d() };
+    g.resolving = Some(Box::new(Resolution { entry: Arc::new(entry), effects: vec![effect], ..d() }));
+    continue_resolution(g, ev, None)
+}
 /// Is what keeps it from untapping still there?
 fn lock_holds(g: &Game, l: &UntapLock) -> bool {
     g.at(ObjectRef::new(l.id, l.zcc)).filter(|s| s.zone == k::battlefield).is_some_and(|s| match l.while_ {
@@ -1095,7 +1116,9 @@ fn lock_holds(g: &Game, l: &UntapLock) -> bool {
 pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid>]) -> R {
     let active = g.active;
     let still = g.p(active).skip_next.as_ref().is_some_and(|s| s.creature_untap.or0() > 0);
-    let held: Vec<Oid> = g.board().filter(|o| o.controller == active && (has_rule(g, o, k::doesnt_untap) || (still && is_creature(g, o)))).map(|o| o.id).collect();
+    let only = g.turn_log.untap_type.take();
+    let other = |o: &GameObject| only.is_some_and(|t| !has_type(g, o, t));
+    let held: Vec<Oid> = g.board().filter(|o| o.controller == active && (has_rule(g, o, k::doesnt_untap) || other(o) || (still && is_creature(g, o)))).map(|o| o.id).collect();
     let mut allowed: Option<Vec<Oid>> = None;
     let limits = untap_limits(g, active);
     if !limits.is_empty() {

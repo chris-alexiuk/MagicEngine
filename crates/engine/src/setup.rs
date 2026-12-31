@@ -117,7 +117,18 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
         }
     }
     let colored = |id: &Oid| opening_static(g, *id, k::commander_color).next().is_some();
-    let colors = turn_order_from(g, first).iter().flat_map(|p| in_zone(g, k::command, *p).filter(move |o| o.commander && o.owner == *p)).map(|o| o.id).filter(colored).collect();
+    let mut colors: Vec<Oid> =
+        turn_order_from(g, first).iter().flat_map(|p| in_zone(g, k::command, *p).filter(move |o| o.commander && o.owner == *p)).map(|o| o.id).filter(colored).collect();
+    // CR 207.5: circled "as you create your deck", so of each such card in one.
+    if in_game(g, k::circled_colors) {
+        for p in turn_order_from(g, first) {
+            let deck = zone_list(g, k::hand, p).iter().chain(zone_list(g, k::library, p));
+            let mut there: Vec<Oid> = deck.copied().filter(|id| opening_static(g, *id, k::circled_colors).next().is_some()).collect();
+            // (In no order that tells where in the library one is.)
+            there.sort_unstable();
+            colors.extend(there);
+        }
+    }
     g.opening = Some(Opening { undecided: turn_order_from(g, first), colors, ..d() });
     prompt_opening(g, false);
     Ok((game, ev))
@@ -145,7 +156,7 @@ pub fn companion_problem(g: &Game, player: Pid, key: Atom) -> Option<String> {
 fn face0_name(g: &Game, o: &GameObject) -> Atom {
     g.card(o.card).map_or(o.card, |c| c.name)
 }
-fn turn_order_from(g: &GameState, first: Pid) -> Vec<Pid> {
+pub fn turn_order_from(g: &GameState, first: Pid) -> Vec<Pid> {
     let mut out = vec![first];
     let mut p = next_player(g, first);
     while p != first {
@@ -210,13 +221,34 @@ fn opening_effect(g: &Game, id: Oid, player: Pid) -> Option<&Node> {
 fn opening_battlefield_cards(g: &Game, player: Pid) -> Vec<Oid> {
     zone_list(g, k::hand, player).iter().copied().filter(|id| opening_effect(g, *id, player).is_some() || opening_reveal(g, *id).is_some()).collect()
 }
+/// What can be chosen for a card before the game: its color (The Prismatic Piper), or the two circled on it (Cryptic Spires).
+fn colors_to_choose(g: &Game, id: Oid) -> Vec<Atom> {
+    if opening_static(g, id, k::circled_colors).next().is_none() {
+        return COLORS.to_vec();
+    }
+    // CR 207.5, 903.4, 903.5c: they are in its color identity.
+    let owner = g.o(id).owner;
+    let leader = |c: &Atom| in_zone(g, k::command, owner).any(|o| o.commander && o.owner == owner && g.card(o.card).is_some_and(|d| d.raw[k::colorIdentity].lists(*c)));
+    let may: Vec<Atom> = COLORS.into_iter().filter(|c| g.config.format != k::commander || leader(c)).collect();
+    let may = if may.len() < 2 { COLORS.to_vec() } else { may };
+    may.iter().enumerate().flat_map(|(i, one)| may[i + 1..].iter().map(move |two| f!("{{{one}}}{{{two}}}"))).collect()
+}
+/// CR 207.5: "Add one mana of either of the circled colors."
+fn circled_face(face: &Node, two: &[Atom]) -> Node {
+    let options: Vec<Val> = two.iter().map(|c| vec![*c].into()).collect();
+    let filled = |e: &Node| if e.tag == k::add_mana && e[k::options].l().is_empty() { e.with(k::options, options.clone()) } else { e.clone() };
+    let ability = |x: &Node| if x[k::effects].is_list() { x.with(k::effects, x[k::effects].nodes().map(filled).collect::<Vec<_>>()) } else { x.clone() };
+    face.with(k::abilities, face[k::abilities].nodes().map(ability).collect::<Vec<_>>())
+}
 /// `acted`: a player has just acted with their opening hand; the others go on from there.
 fn prompt_opening(g: &mut Game, acted: bool) {
     let o = g.opening.clone().expect("opening hands");
     // The Prismatic Piper: "if ~ is your commander, choose a color before the game begins".
     if let Some(id) = o.colors.first() {
         let (player, name) = (g.o(*id).owner, name_of(g, g.o(*id)));
-        g.pending = Some(AskChooseOption { player, options: COLORS.to_vec(), text: f!("Choose the color {name} is."), source_name: name, ..d() }.into());
+        let options = colors_to_choose(g, *id);
+        let text = if options.len() == COLORS.len() && options[0].s().len() == 1 { f!("Choose the color {name} is.") } else { f!("Choose the two colors circled on {name}.") };
+        g.pending = Some(AskChooseOption { player, options, text, source_name: name, ..d() }.into());
         return;
     }
     if let Some(b) = o.bottoms.first() {
@@ -251,13 +283,14 @@ pub fn answer_opening(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut
     let size = g.config.starting_hand_size;
     match answer {
         ChoiceAnswer::ChooseOption(a) => {
-            let Some(id) = o.colors.first().copied().filter(|id| g.o(*id).owner == player && COLORS.contains(&a.choice)) else { bail!("Choose a color.") };
+            let Some(id) = o.colors.first().copied().filter(|id| g.o(*id).owner == player && colors_to_choose(g, *id).contains(&a.choice)) else { bail!("Choose one of those.") };
             // (It is that color wherever it is from now on: a card like it, but for the color.)
             let def = g.card(g.o(id).card).unwrap().clone();
             let key = f!("{}:{}", def.id, a.choice);
             made_card(g, key, || {
-                let faces: Vec<Node> = def.raw[k::faces].nodes().map(|f| f.with(k::colors, vec![a.choice])).collect();
-                def.raw.with(k::id, key).with(k::faces, faces).with(k::colorIdentity, vec![a.choice])
+                let two: Vec<Atom> = COLORS.into_iter().filter(|c| a.choice.s().contains(c.s())).collect();
+                let faces: Vec<Node> = def.raw[k::faces].nodes().map(|f| if two.len() == 1 { f.with(k::colors, two.clone()) } else { circled_face(f, &two) }).collect();
+                def.raw.with(k::id, key).with(k::faces, faces).with(k::colorIdentity, two)
             });
             g.om(id).card = key;
             o.colors.remove(0);

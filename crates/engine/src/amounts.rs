@@ -156,7 +156,8 @@ pub fn ref_copiables(cx: &Cx, r: &Node, card: bool) -> Vec<(CardFace, Pid)> {
         // "a copy of the sacrificed creature" — as it was sacrificed, to pay for this or by it.
         k::sacrificed => {
             let r = cx.resolution;
-            let lki = [r.and_then(|r| r.entry.cost_lki.as_ref()), r.and_then(|r| r.lki_this_way.as_ref())];
+            // Three Dog: "When you sacrifice an Aura this way, … that Aura" (CR 603.12).
+            let lki = [r.and_then(|r| r.entry.cost_lki.as_ref()), r.and_then(|r| r.lki_this_way.as_ref()), cx.trigger.and_then(|t| t.lki_this_way.as_ref())];
             lki.into_iter().flatten().map(|l| &l.sacrificed).find(|l| !l.is_empty()).into_iter().flat_map(|l| l.iter()).filter_map(|x| Some((x.copy?, cx.controller))).collect()
         }
         _ => now(),
@@ -650,6 +651,8 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "ability_mana",
     "life_as_turn_began",
     "untapped_lands_as_turn_began",
+    "hand_as_turn_began",
+    "bends_this_turn",
     "excess_this_turn",
     "sharing_mana_value",
     "dilemmas_faced",
@@ -1344,6 +1347,9 @@ fn count(cx: &Cx, e: &Node) -> i32 {
                     .sum()
             })
         }
+        k::hand_as_turn_began => g.turn_log.hand_then.n(cx.controller),
+        // Avatar Aang: "if you've done all four this turn".
+        k::bends_this_turn => uniq(g.turn_log.bent.iter().filter(|x| x.0 == cx.controller).map(|x| x.1)).len() as i32,
         // CR 702.44a.
         k::untapped_lands_as_turn_began => cx.trigger.and_then(|t| t.player).map_or(0, |p| g.turn_log.untapped_then.n(p)),
         // Overclocked Electromancer: "where X is that excess damage".
@@ -1636,6 +1642,16 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
             ref_refs(cx, whom).iter().map(|r| f!("{}@{}", r.id, r.zcc)).collect()
         };
         f = f.with(key, node! { among: those });
+    }
+    // Mana Web: "that could produce any type of mana that land could produce" (CR 106.7).
+    if let Some(of) = f[k::producesLike].opt() {
+        let types = ref_objects(cx, of).first().map_or(vec![], |l| land_produces(g, l));
+        f = f.with(k::producesLike, types);
+    }
+    // Long List of the Ents: "a creature spell of that type".
+    if f[k::noted].is(k::last) {
+        let last = cx.source.and_then(|s| s.chosen.as_ref()).and_then(|x| x.noted_types.last().copied());
+        f = f.without(&[k::noted]).with(k::subtypes, last.into_iter().collect::<Vec<Atom>>());
     }
     // "Those cards": the ones meant, and only as the objects they are (CR 400.7).
     // Exterminator Magmarch: "nonland permanents that spell could target".

@@ -58,7 +58,9 @@ pub struct AmountEffect {
 pub fn amount_effects(g: &Game, event: Atom, s: &Subject) -> Vec<AmountEffect> {
     let of = |(src, a): &(&GameObject, &Node)| {
         let e = a[k::effect].node();
-        let fits = e[k::event].is(event) && !matches!(e[k::op].a(), k::extra | k::swap) && applies(g, e, src, s) && static_condition_holds(g, e, src);
+        // Zabaz: "if a modular triggered ability would put …".
+        let caused = e[k::cause].word().is_none_or(|w| g.resolving.as_ref().and_then(|r| r.entry.text).is_some_and(|t| t.s().to_ascii_lowercase().starts_with(w.s())));
+        let fits = caused && e[k::event].is(event) && !matches!(e[k::op].a(), k::extra | k::swap) && applies(g, e, src, s) && static_condition_holds(g, e, src);
         fits.then(|| {
             // "that much damage plus X, where X is …"
             let node = if e[k::n].is_num() || !e.has(k::n) { e.clone() } else { e.with(k::n, static_amount(g, &e[k::n], src, None)) };
@@ -96,6 +98,7 @@ fn applies(g: &Game, e: &Node, source: &GameObject, s: &Subject) -> bool {
     let you = source.controller;
     let who = |p: Option<Pid>| match e[k::who].a() {
         k::you => p == Some(you),
+        k::enchanted => p.is_some() && p == source.attached_to_player,
         w => !w.some() || w == k::each || p.is_some_and(|p| p != you),
     };
     match e[k::event].a() {
@@ -188,6 +191,13 @@ pub fn lose_life(g: &mut Game, player: Pid, lost: i32, ev: &mut Events) {
 }
 /// CR 119.4: life paid is life lost, and "whenever you pay life" sees it.
 pub fn pay_life(g: &mut Game, player: Pid, n: i32, ev: &mut Events) {
+    // Ashiok, Wicked Manipulator: "… exile that many cards from the top of your library instead".
+    if n > 0 && zone_list(g, k::library, player).len() as i32 >= n && player_rule(g, player, k::pays_life_with_library) > 0 {
+        let top: Vec<PlannedMove> = zone_list(g, k::library, player)[..n as usize].iter().map(|id| PlannedMove::new(*id, k::exile)).collect();
+        // (Nothing asks to be paid for while cards go to exile from a library.)
+        _ = move_together(g, top, ev);
+        return;
+    }
     let lost = life_loss(g, player, n);
     lose_life(g, player, lost, ev);
     if n > 0 {

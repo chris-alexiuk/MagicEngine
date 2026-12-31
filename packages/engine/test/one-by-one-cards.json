@@ -37839,5 +37839,413 @@
 "power": "0",
 "toughness": "0",
 "cmc": 4
+},
+{
+"name": "Aminatou's Augury",
+"type_line": "Sorcery",
+"mana_cost": "{6}{U}{U}",
+"oracle_text": "Exile the top eight cards of your library. You may put a land card from among them onto the battlefield. Until end of turn, for each nonland card type, you may cast a spell of that type from among the exiled cards without paying its mana cost.",
+"cmc": 8
+},
+{
+"name": "Aradesh, the Founder",
+"type_line": "Legendary Creature — Human Soldier",
+"mana_cost": "{2}{W}",
+"oracle_text": "Enlist (As this creature attacks, you may tap a nonattacking creature you control without summoning sickness. When you do, add its power to this creature's until end of turn.)\nWhenever a creature you control attacks, if it enlisted a creature this combat, the creature that attacked gains double strike until end of turn. If that creature's power is 4 or greater, draw a card.",
+"power": "1",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Ashiok, Wicked Manipulator",
+"type_line": "Legendary Planeswalker — Ashiok",
+"mana_cost": "{3}{B}{B}",
+"oracle_text": "If you would pay life while your library has at least that many cards in it, exile that many cards from the top of your library instead.\n+1: Look at the top two cards of your library. Exile one of them and put the other into your hand.\n−2: Create two 1/1 black Nightmare creature tokens with \"At the beginning of combat on your turn, if a card was put into exile this turn, put a +1/+1 counter on this token.\"\n−7: Target player exiles the top X cards of their library, where X is the total mana value of cards you own in exile.",
+"loyalty": "5",
+"cmc": 5
+},
+{
+"name": "Avatar Aang // Aang, Master of Elements",
+"layout": "transform",
+"cmc": 4,
+"type_line": "Legendary Creature — Human Avatar Ally // Legendary Creature — Avatar Ally",
+"card_faces": [
+{
+"name": "Avatar Aang",
+"type_line": "Legendary Creature — Human Avatar Ally",
+"mana_cost": "{R}{G}{W}{U}",
+"oracle_text": "Flying, firebending 2\nWhenever you waterbend, earthbend, firebend, or airbend, draw a card. Then if you've done all four this turn, transform Avatar Aang.",
+"power": "4",
+"toughness": "4"
+},
+{
+"name": "Aang, Master of Elements",
+"type_line": "Legendary Creature — Avatar Ally",
+"mana_cost": "",
+"oracle_text": "Flying\nSpells you cast cost {W}{U}{B}{R}{G} less to cast. (This can reduce generic costs.)\nAt the beginning of each upkeep, you may transform Aang, Master of Elements. If you do, you gain 4 life, draw four cards, put four +1/+1 counters on him, and he deals 4 damage to each opponent.",
+"power": "6",
+"toughness": "6",
+"colors": []
+}
+]
+},
+{
+"name": "Awesome Presence",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{U}",
+"oracle_text": "Enchant creature\nEnchanted creature can't be blocked unless defending player pays {3} for each creature they control that's blocking it.",
+"cmc": 1
+},
+{
+"name": "Bargaining Table",
+"type_line": "Artifact",
+"mana_cost": "{5}",
+"oracle_text": "{X}, {T}: Draw a card. X is the number of cards in an opponent's hand.",
+"cmc": 5
+},
+{
+"name": "Blue, Loyal Raptor",
+"type_line": "Legendary Creature — Dinosaur",
+"mana_cost": "{2}{G}{U}",
+"oracle_text": "Partner with Owen Grady, Raptor Trainer (When this creature enters, target player may put Owen into their hand from their library, then shuffle.)\nFor each kind of counter on Blue, Loyal Raptor, each other Dinosaur you control enters with a counter of that kind on it.",
+"power": "5",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Bomb Squad",
+"type_line": "Creature — Dwarf",
+"mana_cost": "{3}{R}",
+"oracle_text": "{T}: Put a fuse counter on target creature.\nAt the beginning of your upkeep, put a fuse counter on each creature with a fuse counter on it.\nWhenever a creature has four or more fuse counters on it, remove all fuse counters from it and destroy it. That creature deals 4 damage to its controller.",
+"power": "1",
+"toughness": "1",
+"cmc": 4
+},
+{
+"name": "Channel",
+"type_line": "Sorcery",
+"mana_cost": "{G}{G}",
+"oracle_text": "Until end of turn, any time you could activate a mana ability, you may pay 1 life. If you do, add {C}.",
+"cmc": 2
+},
+{
+"name": "Codie, Ravenous Codex",
+"type_line": "Legendary Artifact Creature — Book Construct",
+"mana_cost": "{3}",
+"oracle_text": "Whenever you cast a prepared spell, copy it. You may choose new targets for the copy.\n{W}{U}{B}{R}{G}, {T}: Each creature you control becomes prepared. (Only creatures with prepare spells can become prepared.)",
+"power": "1",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Cryptic Spires",
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "As you create your deck, circle two of the colors below.\nThis land enters tapped.\n{T}: Add one mana of either of the circled colors.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Cultural Exchange",
+"type_line": "Sorcery",
+"mana_cost": "{4}{U}{U}",
+"oracle_text": "Choose any number of creatures target player controls. Choose the same number of creatures another target player controls. Those players exchange control of those creatures. (This effect lasts indefinitely.)",
+"cmc": 6
+},
+{
+"name": "Diabolic Servitude",
+"type_line": "Enchantment",
+"mana_cost": "{3}{B}",
+"oracle_text": "When this enchantment enters, return target creature card from your graveyard to the battlefield.\nWhen the creature put onto the battlefield with this enchantment dies, exile it and return this enchantment to its owner's hand.\nWhen this enchantment leaves the battlefield, exile the creature put onto the battlefield with this enchantment.",
+"cmc": 4
+},
+{
+"name": "Dominion Saboteur",
+"type_line": "Creature — Shapeshifter",
+"mana_cost": "{4}{U}",
+"oracle_text": "You may have this creature enter as a copy of any artifact or creature on the battlefield, except it isn't legendary. If you do, it enters with additional counters on it equal to the same number and kinds of counters the copied permanent has on it.",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Gather Specimens",
+"type_line": "Instant",
+"mana_cost": "{3}{U}{U}{U}",
+"oracle_text": "If a creature would enter the battlefield under an opponent's control this turn, it enters under your control instead.",
+"cmc": 6
+},
+{
+"name": "Guile",
+"type_line": "Creature — Elemental Incarnation",
+"mana_cost": "{3}{U}{U}{U}",
+"oracle_text": "This creature can't be blocked except by three or more creatures.\nIf a spell or ability you control would counter a spell, instead exile that spell and you may play that card without paying its mana cost.\nWhen Guile is put into a graveyard from anywhere, shuffle it into its owner's library.",
+"power": "6",
+"toughness": "6",
+"cmc": 6
+},
+{
+"name": "Havengul Laboratory // Havengul Mystery",
+"layout": "transform",
+"cmc": 0,
+"type_line": "Legendary Land // Legendary Land",
+"card_faces": [
+{
+"name": "Havengul Laboratory",
+"type_line": "Legendary Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add {C}.\n{4}, {T}: Investigate. (Create a colorless Clue artifact token with \"{2}, Sacrifice this artifact: Draw a card.\")\nAt the beginning of your end step, if you sacrificed three or more Clues this turn, transform Havengul Laboratory.",
+"colors": []
+},
+{
+"name": "Havengul Mystery",
+"type_line": "Legendary Land",
+"mana_cost": "",
+"oracle_text": "When this land transforms into Havengul Mystery, return target creature card from your graveyard to the battlefield.\nWhen the creature put onto the battlefield with Havengul Mystery leaves the battlefield, transform Havengul Mystery.\n{T}, Pay 1 life: Add {B}.",
+"colors": []
+}
+]
+},
+{
+"name": "Kindle the Inner Flame",
+"type_line": "Kindred Sorcery — Elemental",
+"mana_cost": "{3}{R}",
+"oracle_text": "Create a token that's a copy of target creature you control, except it has haste and \"At the beginning of the end step, sacrifice this token.\"\nFlashback—{1}{R}, Behold three Elementals. (You may cast this card from your graveyard for its flashback cost. Then exile it. To behold an Elemental, choose an Elemental you control or reveal an Elemental card from your hand.)",
+"cmc": 4
+},
+{
+"name": "Kira Nerys, Firebrand",
+"type_line": "Legendary Creature — Bajoran Soldier",
+"mana_cost": "{1}{R}{W}",
+"oracle_text": "Trample\nIf a creature you control would enter while you control an attacking creature, instead it enters tapped and attacking.\nWhenever another creature you control enters, it gets +1/+1 until end of turn.",
+"power": "4",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Long List of the Ents",
+"type_line": "Enchantment — Saga",
+"mana_cost": "{G}",
+"oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after VI.)\nI, II, III, IV, V, VI — Note a creature type that hasn't been noted for this Saga. When you next cast a creature spell of that type this turn, that creature enters with an additional +1/+1 counter on it.",
+"cmc": 1
+},
+{
+"name": "Mana Web",
+"type_line": "Artifact",
+"mana_cost": "{3}",
+"oracle_text": "Whenever a land an opponent controls is tapped for mana, tap all lands that player controls that could produce any type of mana that land could produce.",
+"cmc": 3
+},
+{
+"name": "Master Warcraft",
+"type_line": "Instant",
+"mana_cost": "{2}{R/W}{R/W}",
+"oracle_text": "Cast this spell only before attackers are declared.\nYou choose which creatures attack this turn.\nYou choose which creatures block this turn and how those creatures block.",
+"cmc": 4
+},
+{
+"name": "Mindstorm Crown",
+"type_line": "Artifact",
+"mana_cost": "{3}",
+"oracle_text": "At the beginning of your upkeep, draw a card if you had no cards in hand at the beginning of this turn. If you had a card in hand, this artifact deals 1 damage to you.",
+"cmc": 3
+},
+{
+"name": "Ondu Rising",
+"type_line": "Sorcery",
+"mana_cost": "{1}{W}",
+"oracle_text": "Whenever a creature attacks this turn, it gains lifelink until end of turn.\nAwaken 4—{4}{W} (If you cast this spell for {4}{W}, also put four +1/+1 counters on target land you control and it becomes a 0/0 Elemental creature with haste. It's still a land.)",
+"cmc": 2
+},
+{
+"name": "Plagiarize",
+"type_line": "Instant",
+"mana_cost": "{3}{U}",
+"oracle_text": "Until end of turn, if target player would draw a card, instead that player skips that draw and you draw a card.",
+"cmc": 4
+},
+{
+"name": "Reverse the Sands",
+"type_line": "Sorcery",
+"mana_cost": "{6}{W}{W}",
+"oracle_text": "Redistribute any number of players' life totals. (Each of those players gets one life total back.)",
+"cmc": 8
+},
+{
+"name": "Selenia, the Cursed Heart",
+"type_line": "Legendary Creature — Angel Warrior",
+"mana_cost": "{4}{W}{B}",
+"oracle_text": "Flying, lifelink\nIf you would gain life, you gain twice that much life instead.\nWhen Selenia dies, create a legendary black Aura Curse enchantment token named Selenia's Curse attached to target opponent. The token has enchant player and \"If enchanted player would lose life, they lose twice that much life instead.\"",
+"power": "2",
+"toughness": "5",
+"cmc": 6
+},
+{
+"name": "Siren's Call",
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Cast this spell only during an opponent's turn, before attackers are declared.\nCreatures the active player controls attack this turn if able.\nAt the beginning of the next end step, destroy all non-Wall creatures that player controls that didn't attack this turn. Ignore this effect for each creature the player didn't control continuously since the beginning of the turn.",
+"cmc": 1
+},
+{
+"name": "Soulflayer",
+"type_line": "Creature — Demon",
+"mana_cost": "{4}{B}{B}",
+"oracle_text": "Delve (Each card you exile from your graveyard while casting this spell pays for {1}.)\nIf a creature card with flying was exiled with this creature's delve ability, this creature has flying. The same is true for first strike, double strike, deathtouch, haste, hexproof, indestructible, lifelink, reach, trample, and vigilance.",
+"power": "4",
+"toughness": "4",
+"cmc": 6
+},
+{
+"name": "Spirit of Resilience",
+"type_line": "Creature — Spirit Warrior",
+"mana_cost": "{2}{R}",
+"oracle_text": "Whenever one or more cards leave your graveyard, put a +1/+1 counter on this creature, then you may have this creature become a copy of an artifact or creature card from among those cards until end of turn.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Storage Matrix",
+"type_line": "Artifact",
+"mana_cost": "{3}",
+"oracle_text": "As long as this artifact is untapped, each player chooses artifact, creature, or land during their untap step. That player can untap only permanents of the chosen type this step.",
+"cmc": 3
+},
+{
+"name": "Taunt",
+"type_line": "Sorcery",
+"mana_cost": "{U}",
+"oracle_text": "During target player's next turn, creatures that player controls attack you if able.",
+"cmc": 1
+},
+{
+"name": "The Dragon-Kami Reborn // Dragon-Kami's Egg",
+"layout": "transform",
+"cmc": 3,
+"type_line": "Enchantment — Saga // Enchantment Creature — Egg",
+"card_faces": [
+{
+"name": "The Dragon-Kami Reborn",
+"type_line": "Enchantment — Saga",
+"mana_cost": "{2}{G}",
+"oracle_text": "(As this Saga enters and after your draw step, add a lore counter.)\nI, II — You gain 2 life. Look at the top three cards of your library. Exile one of them face down with a hatching counter on it, then put the rest on the bottom of your library in any order.\nIII — Exile this Saga, then return it to the battlefield transformed under your control."
+},
+{
+"name": "Dragon-Kami's Egg",
+"type_line": "Enchantment Creature — Egg",
+"mana_cost": "",
+"oracle_text": "Whenever this creature or a Dragon you control dies, you may cast a creature spell from among cards you own in exile with hatching counters on them without paying its mana cost.",
+"power": "0",
+"toughness": "1",
+"colors": [
+"G"
+]
+}
+]
+},
+{
+"name": "The Fourteenth Doctor",
+"type_line": "Legendary Creature — Time Lord Doctor",
+"mana_cost": "{R/G}{W}{U}",
+"oracle_text": "When you cast this spell, reveal the top fourteen cards of your library. Put all Doctor cards revealed this way into your graveyard and the rest on the bottom of your library in a random order.\nYou may have The Fourteenth Doctor enter as a copy of a Doctor card in your graveyard that was put there from your library this turn. If you do, it gains haste until end of turn.",
+"power": "3",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Thrasta, Tempest's Roar",
+"type_line": "Legendary Creature — Dinosaur",
+"mana_cost": "{10}{G}{G}",
+"oracle_text": "This spell costs {3} less to cast for each other spell cast this turn.\nTrample, haste\nTrample over planeswalkers (This creature can deal excess combat damage to the controller of the planeswalker it's attacking.)\nThrasta has hexproof as long as it entered this turn.",
+"power": "7",
+"toughness": "7",
+"cmc": 12
+},
+{
+"name": "Three Dog, Galaxy News DJ",
+"type_line": "Legendary Creature — Human Bard",
+"mana_cost": "{1}{R}{W}",
+"oracle_text": "Whenever you attack, you may pay {2} and sacrifice an Aura attached to Three Dog. When you sacrifice an Aura this way, for each other attacking creature you control, create a token that's a copy of that Aura attached to that creature.",
+"power": "1",
+"toughness": "5",
+"cmc": 3
+},
+{
+"name": "Titania's Song",
+"type_line": "Enchantment",
+"mana_cost": "{3}{G}",
+"oracle_text": "Each noncreature artifact loses all abilities and becomes an artifact creature with power and toughness each equal to its mana value. If this enchantment leaves the battlefield, this effect continues until end of turn.",
+"cmc": 4
+},
+{
+"name": "Touch of Moonglove",
+"type_line": "Instant",
+"mana_cost": "{B}",
+"oracle_text": "Target creature you control gets +1/+0 and gains deathtouch until end of turn. Whenever a creature dealt damage by that creature dies this turn, its controller loses 2 life. (Any amount of damage a creature with deathtouch deals to a creature is enough to destroy it.)",
+"cmc": 1
+},
+{
+"name": "Triton Tactics",
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Up to two target creatures each get +0/+3 until end of turn. Untap those creatures. At this turn's next end of combat, tap each creature that was blocked by one of those creatures this turn and it doesn't untap during its controller's next untap step.",
+"cmc": 1
+},
+{
+"name": "Valleymaker",
+"type_line": "Creature — Giant Shaman",
+"mana_cost": "{5}{R/G}",
+"oracle_text": "{T}, Sacrifice a Mountain: This creature deals 3 damage to target creature.\n{T}, Sacrifice a Forest: Choose a player. That player adds {G}{G}{G}.",
+"power": "5",
+"toughness": "5",
+"cmc": 6
+},
+{
+"name": "Voodoo Doll",
+"type_line": "Artifact",
+"mana_cost": "{6}",
+"oracle_text": "At the beginning of your upkeep, put a pin counter on this artifact.\nAt the beginning of your end step, if this artifact is untapped, destroy this artifact and it deals damage to you equal to the number of pin counters on it.\n{X}{X}, {T}: This artifact deals damage equal to the number of pin counters on it to any target. X is the number of pin counters on this artifact.",
+"cmc": 6
+},
+{
+"name": "Wolverine, Fierce Fighter",
+"type_line": "Legendary Creature — Mutant Berserker Hero",
+"mana_cost": "{2}{R}{G}",
+"oracle_text": "Haste\nWhen Wolverine enters, he fights up to one other target creature.\nIf damage would be dealt to Wolverine, instead that damage is dealt, but all other damage already dealt to him is healed.",
+"power": "3",
+"toughness": "5",
+"cmc": 4
+},
+{
+"name": "Yavimaya Bloomsage // Channel",
+"layout": "prepare",
+"cmc": 3,
+"type_line": "Creature — Dryad Druid // Sorcery",
+"card_faces": [
+{
+"name": "Yavimaya Bloomsage",
+"type_line": "Creature — Dryad Druid",
+"mana_cost": "{2}{G}",
+"oracle_text": "At the beginning of your end step, put a +1/+1 counter on target creature you control. Then if that creature has power 7 or greater, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+"power": "2",
+"toughness": "2"
+},
+{
+"name": "Channel",
+"type_line": "Sorcery",
+"mana_cost": "{G}{G}",
+"oracle_text": "Until end of turn, any time you could activate a mana ability, you may pay 1 life. If you do, add {C}."
+}
+]
+},
+{
+"name": "Zabaz, the Glimmerwasp",
+"type_line": "Legendary Artifact Creature — Insect",
+"mana_cost": "{1}",
+"oracle_text": "Modular 1\nIf a modular triggered ability would put one or more +1/+1 counters on a creature you control, that many plus one +1/+1 counters are put on it instead.\n{R}: Destroy target artifact you control.\n{W}: Zabaz gains flying until end of turn.",
+"power": "0",
+"toughness": "0",
+"cmc": 1
 }
 ]

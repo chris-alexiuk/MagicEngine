@@ -251,6 +251,8 @@ pub struct CantBlockThis {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CastInfo {
     pub by: Pid,
+    /// CR 722.3c: it is a prepared spell.
+    pub prepared: Flag,
     pub from: Atom,
     pub kicked: Flag,
     pub kicks: Option<i32>,
@@ -712,6 +714,8 @@ pub struct DamageChoice {
     pub trample_target: Nullable<DamageRecipient>,
     /// "as though it weren't blocked" (CR 510.1c): all of it may go to what it's attacking instead.
     pub unblocked_target: Option<DamageRecipient>,
+    /// CR 702.19c: with trample over planeswalkers, the controller of the planeswalker it's attacking.
+    pub beyond_target: Option<DamageRecipient>,
     pub suggested: Vec<DamageAssignment>,
 }
 
@@ -1543,12 +1547,16 @@ pub struct Combat {
     pub damage_queue: Option<Vec<CombatDamageQueue>>,
     pub assigned: Option<Map<Oid, Vec<DamageAssignment>>>,
     pub attackers_declared: bool,
+    /// Master Warcraft: the creatures somebody else chose to attack.
+    pub chosen: Option<Vec<ObjectRef>>,
     /// CR 508.5: attackers since removed from combat, and what each was attacking.
     pub removed: OptMap<Oid, CombatRemoved>,
     /// CR 506.4c: planeswalkers and battles removed from combat while they were attacked.
     pub spared: OptVec<NoLongerAttacked>,
     /// Kytheon: the creatures declared as attackers this combat (CR 508.1).
     pub declared: OptVec<ObjectRef>,
+    /// Aradesh: those that enlisted a creature this combat (CR 702.154a).
+    pub enlisted: OptVec<ObjectRef>,
     /// Pack tactics: the attackers' total power as they were declared.
     pub declared_power: Option<i32>,
     /// Defending players still to declare blockers, in APNAP order (CR 802.4).
@@ -2970,6 +2978,10 @@ pub struct TurnLog {
     pub monarch_then: Option<Pid>,
     /// Sengir, the Dark Baron: each player's life total as this turn began (only in a game with a card that asks).
     pub life_then: OptMap<Pid, i32>,
+    /// Mindstorm Crown: how many cards were in each hand as the turn began.
+    pub hand_then: OptMap<Pid, i32>,
+    /// CR 701.65b, 701.66b, 701.67c, 702.189b: who bent what this turn; only in a game where a card asks.
+    pub bent: OptVec<(Pid, Atom)>,
     /// Power Surge: the untapped lands each player controlled as it began.
     pub untapped_then: OptMap<Pid, i32>,
     /// How many cards each player foretold; only in a game where that changes what it costs.
@@ -3025,6 +3037,8 @@ pub struct TurnLog {
     pub plus_counters_on: OptVec<Pid>,
     /// Lurrus: the "once during each of your turns" graveyard permissions used this turn (source id:zcc).
     pub graveyard_casts: OptVec<Atom>,
+    /// Storage Matrix: the type of permanents that untap in this untap step.
+    pub untap_type: Option<Atom>,
     /// Darksteel Monolith: the once-each-turn free-cast permissions used this turn (source id:zcc).
     pub free_once: OptVec<Atom>,
     /// CR 116.2d: who ignores the effect of which permanent's static ability until end of turn.

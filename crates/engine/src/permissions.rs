@@ -42,6 +42,19 @@ fn effect_permission(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool 
 fn own_passes<'a>(g: &'a Game, o: &GameObject) -> &'a [Node] {
     g.card(o.card).map_or(&[], |c| printed_statics(&c.faces[0], k::play_pass))
 }
+/// Can each of these have a type of its own?
+fn one_each(those: &[Vec<Atom>], taken: &mut Vec<Atom>) -> bool {
+    let Some((first, rest)) = those.split_first() else { return true };
+    first.iter().any(|t| {
+        if taken.contains(t) {
+            return false;
+        }
+        taken.push(*t);
+        let ok = one_each(rest, taken);
+        taken.pop();
+        ok
+    })
+}
 /// The standing permissions (`play_pass`) that reach this card where it is, with the key each goes by for "once a turn".
 fn passes<'a>(g: &'a Game, player: Pid, o: &'a GameObject, land: bool) -> impl Iterator<Item = (Atom, &'a Node)> {
     let statics = statics_of(g, k::play_pass);
@@ -70,7 +83,17 @@ fn passes<'a>(g: &'a Game, player: Pid, o: &'a GameObject, land: bool) -> impl I
             k::graveyard => o.owner == player || e[k::owner].is(k::any),
             _ => true,
         };
-        let key = f!("{}:{}:pass{nth}", src.id, src.zcc);
+        let mut key = f!("{}:{}:pass{nth}", src.id, src.zcc);
+        // Aminatou's Augury: "for each nonland card type, you may cast a spell of that type": each spell cast takes one of its types.
+        if e[k::eachType].t() {
+            let types: Vec<Atom> = face_of(g, o).types.iter().copied().filter(|t| *t != k::Land).collect();
+            let before = f!("{key}:");
+            let used = g.turn_log.graveyard_casts.iter().filter_map(|x| x.s().strip_prefix(before.s())).map(|x| x.split('+').map(Atom::new).collect::<Vec<_>>());
+            if !one_each(&used.chain([types.clone()]).collect::<Vec<_>>(), &mut vec![]) {
+                return None;
+            }
+            key = f!("{before}{}", types.iter().map(|t| t.s()).collect::<Vec<_>>().join("+"));
+        }
         let spent = e[k::once].some() && ((e[k::once].is(k::yours) && g.active != player) || g.turn_log.graveyard_casts.contains(&key));
         let fits = |f: &Node| matches_filter(g, o, f, &Fx::new(player, Some(src)).anywhere(), None);
         (there && !spent && what.opt().is_none_or(fits)).then_some((key, e))

@@ -536,6 +536,24 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
 pub fn whole(t: Option<Atom>) -> Option<i32> {
     t.filter(|t| !t.s().is_empty() && t.s().bytes().all(|b| b.is_ascii_digit())).map(|t| js_number(t.s()))
 }
+/// Titania's Song: "If this enchantment leaves the battlefield, this effect continues until end of turn." (As old as it was: CR 613.7a.)
+fn linger(g: &mut Game, id: Oid) {
+    let o = g.o(id);
+    let (controller, name, timestamp) = (o.controller, name_of(g, o), o.timestamp);
+    let abilities: Vec<Node> = object_abilities(g, o).iter().filter(|a| a.tag == k::static_ && a[k::effect][k::until].is(k::eot)).cloned().collect();
+    if abilities.is_empty() {
+        return;
+    }
+    let none = Vec::<Atom>::new;
+    let face = node! {
+        name: name, manaCost: "", typeLine: "Emblem", supertypes: none(), types: none(), subtypes: none(), oracle: "", colors: none(),
+        keywords: none(), abilities: abilities, unparsed: none()
+    };
+    let emblem = create_emblem(g, &face, controller);
+    let o = g.om(emblem);
+    o.timestamp = timestamp;
+    o.stands = Some(Stands { until: k::eot, ..d() });
+}
 fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<Move> {
     let SettledMove { from, opts, mv, hosts, meld, silenced, greatest } = settled;
     let to = mv.to;
@@ -549,6 +567,9 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     }
     let controller_before = g.o(id).controller;
     let counters_before = if from == k::battlefield { g.o(id).counters.clone() } else { d() };
+    if from == k::battlefield && in_game(g, k::lingers) {
+        linger(g, id);
+    }
     if from == k::battlefield {
         let last = LastKnown { silenced: silenced.then_some(true), greatest, ..as_it_leaves(g, g.o(id)) };
         g.last_known.set(id, Arc::new(last));
@@ -695,8 +716,20 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     run_also(g, id, &mv.also, When::Late, ev)?;
     Ok(mv)
 }
+/// Gather Specimens: "If a creature would enter the battlefield under an opponent's control this turn, it enters under your control instead."
+pub fn enters_for_another(g: &mut Game, id: Oid) {
+    let takers: Vec<Pid> = g.player_effects.iter().filter(|e| e.rule == k::takes_creatures && e.last_turn >= g.turn).map(|e| e.player).collect();
+    for p in takers {
+        if g.o(id).controller != p && !g.p(p).lost && is_creature(g, g.o(id)) {
+            let o = g.om(id);
+            o.controller = p;
+            o.base_controller = Some(p);
+        }
+    }
+}
 /// What is so of a permanent as it enters (CR 110.5b, 122.6, 306.5b, 310.4b).
 fn arrive(g: &mut Game, id: Oid, face_before: i32, opts: &MoveOptions, hosts: Option<Hosts>, ev: &mut Events) -> R {
+    enters_for_another(g, id);
     let o = g.om(id);
     // CR 110.2.
     o.base_controller = Some(o.controller);
@@ -1192,7 +1225,20 @@ fn rules_of_others(g: &Game, o: &GameObject) -> Vec<Replacement<Enter>> {
     let mut out = Vec::new();
     // CR 614.1d.
     for (s, a) in others(k::enter_tapped_others) {
-        out.push(EnterChange { tapped: Some(true), ..d() }.on(ability_key(g, "enter_tapped_others:", s, a), a[k::text].a()));
+        let mut change = EnterChange { tapped: Some(true), ..d() };
+        // Kira Nerys: "… tapped and attacking".
+        if a[k::effect][k::attacking].t() {
+            let by = s.id;
+            change.also.push(Also::new(Atom::NONE, When::Now, move |g, id, _| {
+                enter_attacking(g, id, d());
+                if g.combat.as_ref().is_some_and(|c| c.attackers.has(id)) {
+                    let what = that_very(ObjectRef::new(id, g.o(id).zcc));
+                    ask_at_once(g, by, vec![node! { type_: k::reselect_attack, what: what }]);
+                }
+                Ok(())
+            }));
+        }
+        out.push(change.on(ability_key(g, "enter_tapped_others:", s, a), a[k::text].a()));
     }
     // CR 113.6b: "As long as this creature is in your graveyard, each Human creature you control enters with …"
     let yard = |s: &&GameObject| s.id != o.id && in_game(g, k::enter_counters_others) && !g.alongside.contains(&s.id);
@@ -1210,6 +1256,10 @@ fn rules_of_others(g: &Game, o: &GameObject) -> Vec<Replacement<Enter>> {
         // CR 614.1c.
         let subtypes = e[k::asSubtypes].to_atoms();
         let mut change = EnterChange { counters: e[k::counter].word().map(|c| (c, n)).into_iter().collect(), ..d() };
+        // Blue, Loyal Raptor: "for each kind of counter on ~, … a counter of that kind".
+        if e[k::counter].is(k::those) {
+            change.counters = s.counters.iter().filter(|x| *x.1 > 0).map(|x| (x.0, n)).collect();
+        }
         if !subtypes.is_empty() {
             // Displaced Dinosaurs: "it becomes a 7/7 Dinosaur creature in addition to its other types".
             let (types, set_power, set_toughness) = (e[k::types].to_atoms(), e[k::setPower].num(), e[k::setToughness].num());
@@ -1387,7 +1437,9 @@ pub fn draw_rules(g: &Game, h: &Draw) -> Vec<Replacement<Draw>> {
         let label = || says(g, s, text);
         if e[k::steal].t() {
             let thief = s.controller;
-            if !h.first && !mine && !g.players.get(thief).is_some_and(|p| p.lost) {
+            // Plagiarize: "if target player would draw a card": the first in their draw step too.
+            let robbed = if e[k::who].is(k::chosen) { s.chosen.as_ref().and_then(|c| c.player) == Some(h.player) } else { !h.first };
+            if robbed && !mine && !g.players.get(thief).is_some_and(|p| p.lost) {
                 stolen.push(Replacement::new(key, label(), move |x: &Draw| Draw { player: thief, first: false, ..*x }));
             }
         } else if e[k::emptyWin].t() {

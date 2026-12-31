@@ -1080,7 +1080,21 @@ pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
 pub fn note_type(a: &mut Act, e: &Node) -> R<Done> {
     let Some(me) = a.src().map(|o| o.id) else { return Ok(Done::Yes) };
     let noted = a.g.o(me).chosen.as_ref().map_or(vec![], |c| c.noted_types.to_vec());
-    let of = ref_as_last(&a.cx(), e[k::of].node()).map_or(vec![], |o| creature_types_of(chars(a.g, o)).into_owned());
+    let of = match e[k::choice].word() {
+        // Long List of the Ents: any type; Day of the Moon: a creature card's name (the same one again, too).
+        Some(k::creature_type) => creature_types().to_vec(),
+        Some(_) => {
+            let all = card_names(a.g, Some(&node! { types: vec![k::Creature] }));
+            let Some(t) = a.said() else { return a.ask_option(a.controller, all, "Choose a creature card name.") };
+            if !all.contains(&t) {
+                bail!("Choose one of the options.");
+            }
+            a.g.om(me).chosen.get_or_insert_default().noted_types.push(t);
+            a.ev.push(EvChosen { object: me, choice: t });
+            return Ok(Done::Yes);
+        }
+        None => ref_as_last(&a.cx(), e[k::of].node()).map_or(vec![], |o| creature_types_of(chars(a.g, o)).into_owned()),
+    };
     let open: Vec<Atom> = of.into_iter().filter(|t| !noted.contains(t)).collect();
     let said = a.said().or_else(|| open.first().copied().filter(|_| open.len() == 1));
     if open.is_empty() {
@@ -1375,6 +1389,9 @@ fn waterbend(a: &mut Act, e: &Node, n: i32) -> R<Done> {
             if paid {
                 set_tapped_by(a.g, id, true, Some(payer), a.ev);
             }
+        }
+        if paid {
+            fx_cards::note_bend(a.g, payer, k::water, a.ev);
         }
     }
     Ok(done)
@@ -1773,8 +1790,9 @@ pub fn delayed(a: &mut Act, e: &Node) -> R<Done> {
     let effects = e[k::effects].to_nodes();
     let text = f!("{} (delayed)", describe_effects(&effects));
     let frozen = freeze_target_amounts(a, &effects);
-    let on = e[k::on].opt();
-    let effects = if on.is_some_and(|o| o[k::filter][k::xInCost].t()) { frozen } else { bind_x(&frozen, a.x) };
+    // Long List of the Ents: "a creature spell of that type".
+    let on = e[k::on].opt().map(|o| if o[k::filter][k::noted].t() { o.with(k::filter, a.filter(&o[k::filter])) } else { o.clone() });
+    let effects = if on.as_ref().is_some_and(|o| o[k::filter][k::xInCost].t()) { frozen } else { bind_x(&frozen, a.x) };
     // CR 603.7c.
     let now = |t: &TargetRef| match t {
         TargetRef::Object { id, zcc } => TargetRef::Object { id: *id, zcc: found.get(*id).copied().unwrap_or(*zcc) },
@@ -2011,6 +2029,43 @@ fn life_to(a: &Act, p: Pid, to: i32) -> Option<Node> {
 pub fn exchange_life(a: &mut Act, e: &Node) -> R<Done> {
     let out: Vec<Node> = life_exchange(a, e).into_iter().flatten().filter_map(|(p, to)| life_to(a, p, to)).collect();
     Ok(if out.is_empty() { Done::Yes } else { Done::Expand(out) })
+}
+/// Reverse the Sands: "Redistribute any number of players' life totals. (Each of those players gets one life total back.)"
+pub fn redistribute_life(a: &mut Act) -> R<Done> {
+    let players = crate::setup::turn_order_from(a.g, a.controller).into_iter().filter(|p| !a.g.p(*p).lost).collect::<Vec<_>>();
+    let mut given: Vec<Atom> = a.memo.get(k::said).map_or(vec![], Val::to_atoms);
+    let left = |given: &[Atom]| {
+        let mut left: Vec<Atom> = players.iter().map(|p| f!("{}", a.g.p(*p).life)).collect();
+        for x in given {
+            left.remove(left.iter().position(|y| y == x)?);
+        }
+        Some(left)
+    };
+    let said = a.fx.answer.take().and_then(|x| if let ChoiceAnswer::ChooseOption(x) = x { Some(x.choice) } else { None });
+    given.extend(said);
+    let Some(mut open) = left(&given) else { bail!("Choose one of the life totals left.") };
+    // (With only one kind left there is nothing to choose.)
+    while !open.is_empty() && open.iter().all(|x| *x == open[0]) {
+        given.push(open.remove(0));
+    }
+    if let Some(p) = players.get(given.len()) {
+        let text = f!("Which life total does {} get? ({} now.)", a.g.p(*p).name, a.g.p(*p).life);
+        a.memo.set(k::said, given.into());
+        return a.ask_option(a.controller, uniq(open), text);
+    }
+    let to: Vec<Node> = players.iter().zip(&given).filter_map(|(p, to)| life_to(a, *p, to.s().parse().unwrap_or(0))).collect();
+    Ok(if to.is_empty() { Done::Yes } else { Done::Expand(to) })
+}
+/// Storage Matrix: "each player chooses artifact, creature, or land during their untap step".
+pub fn choose_untap_type(a: &mut Act) -> R<Done> {
+    let types = [k::Artifact, k::Creature, k::Land];
+    let Some(said) = a.said() else { return a.ask_option(a.controller, types.to_vec(), "What do you untap this step: artifacts, creatures, or lands?") };
+    if !types.contains(&said) {
+        bail!("Choose artifact, creature, or land.");
+    }
+    a.g.turn_log.untap_type = Some(said);
+    begin_step(a.g, k::untap, a.ev)?;
+    Ok(Done::Yes)
 }
 /// CR 701.12g, 613.4b.
 pub fn exchange_life_stat(a: &mut Act, e: &Node) -> R<Done> {

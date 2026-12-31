@@ -611,6 +611,19 @@ fn enter_as_copy(g: &mut Game, id: Oid, of: Oid, node: &Node, ev: &mut Events) -
         if (w[k::ifType].t() && !chars(g, o).types.has(w[k::ifType].a())) || (w[k::ifControlled].t() && theirs != you) {
             continue;
         }
+        // Dominion Saboteur: "the same number and kinds of counters the copied permanent has on it".
+        if w[k::counter].is(k::those) {
+            let its: Vec<(Atom, i32)> = g.o(of).counters.iter().filter(|x| *x.1 > 0).map(|x| (x.0, *x.1)).collect();
+            its.into_iter().for_each(|(counter, n)| _ = put_counters(g, id, you, counter, n, None));
+            continue;
+        }
+        // The Fourteenth Doctor: "it gains haste until end of turn".
+        if w.has(k::keywords) {
+            let source = ObjectRef::new(id, o.zcc);
+            let effect = ContinuousEffect { source, controller: you, objects: vec![source], keywords: w[k::keywords].to_nodes(), until: k::eot, ..d() };
+            add_effect(g, effect);
+            continue;
+        }
         let n = if w[k::amount].is(k::X) { o.x.or0() } else { w[k::amount].n() };
         put_counters(g, id, you, w[k::counter].a(), n, None);
     }

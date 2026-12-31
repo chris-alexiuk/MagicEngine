@@ -31,12 +31,14 @@ cast_paid
 chain_copy
 change_words
 choose_among
+choose_attackers
 choose_counter
 choose_from_hand
 choose_number
 choose_object
 choose_one
 choose_opponent
+choose_untap_type
 choose_value
 clash
 class_level
@@ -183,6 +185,7 @@ put_lki_counters
 put_same_counters
 radiation
 reanimate_attach
+redistribute_life
 reflexive
 regenerate
 remove_counters

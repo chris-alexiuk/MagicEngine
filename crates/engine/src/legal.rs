@@ -249,7 +249,8 @@ impl<'a> Lister<'a> {
         }
         // CR 605.1a.
         let mana = self.mana;
-        for id in hand.iter().chain(yard).filter(|_| mana) {
+        let emblems = g.zones.command.iter().filter(|c| g.get(**c).is_some_and(|o| o.emblem && o.controller == player));
+        for id in hand.iter().chain(yard).chain(emblems).filter(|_| mana) {
             let o = g.o(*id);
             mana_abilities(g, o).iter().enumerate().for_each(|(i, ab)| self.mana_ability(o, ab, i));
         }
@@ -537,6 +538,10 @@ impl<'a> Lister<'a> {
             }
             e => e,
         };
+        // CR 207.5: Cryptic Spires with no colors circled on it makes no mana.
+        if effect.is_some_and(|e| e.tag == k::add_mana && e[k::options].is_list() && e[k::options].l().is_empty() && !e.has(k::combination)) {
+            return;
+        }
         let mut listed: Vec<ActActivateMana> = Vec::new();
         let options = effect.map_or(&[][..], |e| e[k::options].l());
         if let Some(c) = effect.and_then(|e| e[k::combination].opt()) {

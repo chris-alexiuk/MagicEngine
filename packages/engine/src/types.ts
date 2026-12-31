@@ -455,6 +455,8 @@ export interface DamageChoice {
   trampleTarget: DamageRecipient | null;
   /** "as though it weren't blocked" (CR 510.1c): all of it may go to what it's attacking instead. */
   unblockedTarget?: DamageRecipient;
+  /** CR 702.19c: with trample over planeswalkers, the controller of the planeswalker it's attacking. */
+  beyondTarget?: DamageRecipient;
   suggested: DamageAssignment[];
 }
 

@@ -7272,7 +7272,7 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
     return [
       { type: 'modify', what: land, types: ['Creature'], subtypes: [], retainTypes: true, setPower: 0, setToughness: 0, keywords: [{ id: 'haste' }], until: 'game' },
       { type: 'add_counters', what: land, counter: '+1/+1', amount },
-      { type: 'delayed_leave', what: land, effects: [{ type: 'move', what: { ref: 'trigger_object' }, to: 'battlefield', tapped: true, under: 'you' }] },
+      { type: 'delayed_leave', what: land, effects: [{ type: 'move', what: { ref: 'trigger_object' }, to: 'battlefield', tapped: true, under: 'you' }], bend: 'earth' },
     ];
   }
   // CR 701.37a: "Monstrosity N".

@@ -405,6 +405,8 @@ impl Ask<'_> {
                         let spell = |d: &Dealt| g.get(d.source).is_none() || all.iter().any(|c| c.id == d.source && (d.zcc.is_none() || c.zcc == d.zcc));
                         hurt.any(|d| spell(d) && d.was.is_some_and(|w| was_matches(w, Some(&f), cx.controller, false)))
                     }
+                    // Touch of Moonglove: "dealt damage by that creature".
+                    Some(f) if f.has(k::among) => hurt.any(|d| f[k::among].atoms().any(|x| x == f!("{}@{}", d.source, d.zcc.unwrap_or(battlefield_zcc(g, g.o(d.source)))))),
                     Some(f) => hurt.any(|d| d.was.is_some_and(|w| was_matches(w, Some(f), cx.controller, false))),
                     None => source(&|s| s.attached_to.is_some_and(|r| hurt.clone().any(|d| d.source == r.id && d.zcc.is_none_or(|z| z == r.zcc)))),
                 }
@@ -427,6 +429,14 @@ impl Ask<'_> {
             k::gotBlockedThisTurn => !v.t() || in_blocks(g, o, true),
             // CR 702.62b.
             k::suspended => !v.t() || (o.zone == k::exile && o.counters.n(k::time) > 0 && (o.suspended || c.has_keyword(k::suspend))),
+            // Codie, Ravenous Codex: "a prepared spell".
+            k::preparedSpell => v.t() == o.cast.as_ref().is_some_and(|x| x.prepared),
+            // Aradesh: "if it enlisted a creature this combat".
+            k::enlisted => v.t() == g.combat.as_ref().is_some_and(|c| c.enlisted.contains(&ObjectRef::new(o.id, o.zcc))),
+            // Mana Web: "that could produce any type of mana that land could produce" (CR 106.7).
+            k::producesLike => land_produces(g, o).iter().any(|t| v.lists(*t)),
+            // Day of the Moon: "with a name chosen for ~".
+            k::noted => chosen_for(g, src).is_some_and(|x| x.noted_types.contains(&name_of(g, o))),
             k::kicked => !v.t() || o.cast.as_ref().is_some_and(|x| x.kicked),
             k::paidCost => v.none() || o.cast.as_ref().is_some_and(|x| x.paid.contains(&v.a())),
             // Giant Albatross: "that dealt damage to ~ this turn", also when it has died since.
@@ -546,6 +556,8 @@ impl Ask<'_> {
             }
             k::controller => match v.a() {
                 k::enchanted => source(&|s| s.attached_to_player == Some(controller)),
+                // Taunt, Siren's Call: "creatures the active player controls".
+                k::active => controller == g.active,
                 // CR 506.2: the player its source (or what that is attached to) attacks.
                 k::defending => match src.and_then(|s| attack_of(g, s.id, None).or_else(|| host_of(g, src).and_then(|h| attack_of(g, h.id, Some(h.zcc))))) {
                     Some((_, t)) => defender_of(g, t) == Some(controller),

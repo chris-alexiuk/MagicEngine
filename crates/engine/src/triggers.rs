@@ -383,6 +383,20 @@ fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             if fits { one(TriggerInfo { player: Some(player), amount: Some(x.amount), ..about(src) }) } else { none() }
         }
         // CR 603.8.
+        // Bomb Squad: "whenever a creature has four or more fuse counters on it": of each of them.
+        (k::state, _) if t.has(k::each) => {
+            if !Arc::ptr_eq(c.event, &c.batch[0]) {
+                return none();
+            }
+            let src = c.source.id;
+            let waits = |id: Oid| {
+                let of = |i: &TriggerInfo| i.state && i.object.is_some_and(|o| o.id == id);
+                g.triggers.iter().any(|x| x.source.id == src && of(&x.info))
+                    || g.stack.iter().any(|x| x.kind == k::ability && x.source.is_some_and(|s| s.id == src) && x.trigger.as_ref().is_some_and(&of))
+            };
+            let those = ref_objects(&Cx::new(g, you, Some(c.source)), t[k::each].node());
+            those.into_iter().filter(|o| !waits(o.id)).map(|o| TriggerInfo { state: true, ..about(o) }).collect()
+        }
         (k::state, _) => {
             if !Arc::ptr_eq(c.event, &c.batch[0]) || !eval_condition(t[k::condition].node(), &Cx::new(g, you, Some(c.source))) {
                 return none();
@@ -642,7 +656,12 @@ fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             } else {
                 // (Amzu: "the greatest mana value among those cards".)
                 let mv = |e: &GameEvent| if let GameEvent::Moved(m) = e { g.get(m.object).map(|o| mana_value_of(g, o)) } else { None };
-                let about = |l: Vec<&Arc<GameEvent>>| TriggerInfo { amount: Some(l.len() as i32), mv: l.iter().filter_map(|e| mv(e)).max(), ..d() };
+                // Spirit of Resilience: "from among those cards", where they can be found (CR 400.7j).
+                let at = |e: &GameEvent| if let GameEvent::Moved(m) = e { g.get(m.object).filter(|o| !hidden_zone(o.zone)).and_then(refer) } else { None };
+                let about = |l: Vec<&Arc<GameEvent>>| {
+                    let those = if t[k::batch].t() { l.iter().filter_map(|e| at(e)).collect() } else { d() };
+                    TriggerInfo { amount: Some(l.len() as i32), mv: l.iter().filter_map(|e| mv(e)).max(), created: those, ..d() }
+                };
                 c.first_of(|x| matches!(x, GameEvent::Moved(m) if mine(m))).map(about).into_iter().collect()
             }
         }

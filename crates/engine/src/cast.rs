@@ -1227,6 +1227,9 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     if way.from_command {
         g.commander_casts.add(id, 1);
     }
+    if !printed_waterbends(&way).is_empty() {
+        crate::fx_cards::note_bend(g, player, k::water, ev);
+    }
     let palace = if was_commander { restricted.iter().filter(|r| r.commander_counters).count() as i32 * g.commander_casts.n(id) } else { 0 } + more_counters;
     let cast_from = g.o(id).zone;
     if cast_from == k::exile {
@@ -1302,6 +1305,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let spent_now = spent.total();
     let info = CastInfo {
         by: player,
+        prepared: way.prepared.is_some(),
         from: cast_from,
         // CR 702.33c.
         kicked: way.kicked || way.extras.contains(&k::kicker),
@@ -1386,6 +1390,7 @@ pub fn cast_restriction_problem(g: &Game, player: Pid, face: &FaceDef, spell: &G
         let ok = match r[k::during].a() {
             k::combat => in_combat_steps(step),
             k::declare_attackers | k::declare_blockers | k::upkeep | k::end => r[k::during].is(step),
+            k::before_attackers => at(step) < at(k::declare_attackers),
             k::before_blockers => matches!(step, k::beginning_of_combat | k::declare_attackers),
             k::after_blockers => matches!(step, k::declare_blockers | k::combat_damage | k::end_of_combat),
             k::before_damage => at(step) < at(k::combat_damage),

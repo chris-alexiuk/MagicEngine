@@ -1326,7 +1326,7 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
     };
     let name = || name_of(g, o);
     // CR 602.2.
-    let elsewhere = (o.zone == k::hand || o.zone == k::graveyard) && o.owner == player;
+    let elsewhere = ((o.zone == k::hand || o.zone == k::graveyard) && o.owner == player) || (o.emblem && o.controller == player);
     if !elsewhere && (o.zone != k::battlefield || o.controller != player) {
         bail!("You don’t control that permanent.");
     }

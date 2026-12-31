@@ -2904,7 +2904,15 @@ pub fn process(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 /// CR 701.65a.
+/// CR 701.65b, 701.66b, 701.67c, 702.189b: somebody airbends, earthbends, waterbends or firebends.
+pub fn note_bend(g: &mut Game, player: Pid, how: Atom, ev: &mut Events) {
+    if in_game(g, k::bends_this_turn) {
+        g.turn_log.bent.push((player, how));
+        say_did(g, EvDid { what: k::bent, player, ..d() }, ev);
+    }
+}
 pub fn airbend(a: &mut Act, e: &Node) -> R<Done> {
+    let mut any = false;
     for id in a.objects(&e[k::what]) {
         let o = a.g.o(id);
         if !matches!(o.zone, k::battlefield | k::stack) {
@@ -2912,11 +2920,15 @@ pub fn airbend(a: &mut Act, e: &Node) -> R<Done> {
         }
         let token = o.token || o.spell_copy;
         a.move_to(id, k::exile)?;
+        any |= a.g.get(id).is_none_or(|o| o.zone == k::exile);
         // CR 111.7.
         if let Some(o) = a.g.get(id).filter(|o| o.zone == k::exile && !token) {
             let (object, player) = (refer(o), o.owner);
             a.g.may_play.push(MayPlay { object, player, mode: k::cast, last_turn: i32::MAX, cost: Some(a!("{2}")), ..d() });
         }
+    }
+    if any {
+        note_bend(a.g, a.controller, k::air, a.ev);
     }
     Ok(Done::Yes)
 }

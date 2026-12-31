@@ -29,6 +29,8 @@ fn insteads(g: &Game, player: Pid, first: bool, applied: &[Atom]) -> Vec<Instead
         let theirs = match e[k::who].a() {
             k::opponents => s.controller != player,
             k::each => true,
+            // Plagiarize: "if target player would draw a card".
+            k::chosen => s.chosen.as_ref().and_then(|c| c.player) == Some(player),
             _ => s.controller == player,
         };
         // Scion of Halaster: "the first time you would draw a card each turn".

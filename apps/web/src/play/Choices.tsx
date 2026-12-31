@@ -848,6 +848,7 @@ function DamagePanel({ g, view, p, answer }: { g: GameState; view: PlayerView; p
   const recipients = (c: (typeof p.choices)[number]) => {
     const out: DamageAssignment['to'][] = c.blockers.map((object) => ({ kind: 'permanent', object }));
     if (c.trampleTarget) out.push(c.trampleTarget);
+    if (c.beyondTarget) out.push(c.beyondTarget);
     if (c.unblockedTarget && !out.some((r) => JSON.stringify(r) === JSON.stringify(c.unblockedTarget))) out.push(c.unblockedTarget);
     return out;
   };

@@ -500,11 +500,13 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
     return { type: 'reveal_from_hand', amount: reveal[1] === 'X' ? 'X' : 1, filter };
   }
   // Champions of the Perfect: "behold an Elf and exile it".
-  const behold = /^[Bb]ehold (a|an) (.+?)( and exile it)?$/.exec(item);
+  // Kindle the Inner Flame: "Behold three Elementals".
+  const behold = /^[Bb]ehold (a|an|two|three|four) (.+?)( and exile it)?$/.exec(item);
   if (behold && b) {
     const pf = parseFilter(behold[2]!, b);
-    if (!pf || pf.plural || pf.filter.zone || pf.filter.controller) return null;
-    return { type: 'behold', amount: 1, filter: pf.filter, ...(behold[3] ? { exile: true } : {}) };
+    const amount = { two: 2, three: 3, four: 4 }[behold[1]!] ?? 1;
+    if (!pf || pf.plural !== amount > 1 || pf.filter.zone || pf.filter.controller) return null;
+    return { type: 'behold', amount, filter: pf.filter, ...(behold[3] ? { exile: true } : {}) };
   }
   // O'aka: "Remove a counter from a nonland permanent you control"; Hopeful Initiate: "Remove two +1/+1 counters from among
   // creatures you control"; Tekuthal: "Remove three counters from among other artifacts, creatures, and planeswalkers you

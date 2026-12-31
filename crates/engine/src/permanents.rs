@@ -538,6 +538,8 @@ pub struct TokenOptions {
     /// CR 122.6: are effects on counters asked?
     pub replace: bool,
     pub attach_to: Option<Oid>,
+    /// Selenia's Curse: "attached to target opponent".
+    pub attach_to_player: Option<Pid>,
     /// CR 508.4: it enters attacking.
     pub attacking: Option<Attacking>,
     /// CR 702.141a: it has haste, and attacks this player this turn if able.
@@ -603,7 +605,7 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
                 continue;
             }
             // CR 303.4f, 303.4g: a token that's an Aura enters attached to what its controller chooses, and isn't created if there is nothing.
-            let hosts = if opts.attach_to.is_none() || added { token_hosts(g, l, settled.player) } else { None };
+            let hosts = if (opts.attach_to.is_none() && opts.attach_to_player.is_none()) || added { token_hosts(g, l, settled.player) } else { None };
             if hosts.as_ref().is_some_and(Hosts::none) {
                 continue;
             }
@@ -615,7 +617,7 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
                     settled.player,
                     ev,
                     if added {
-                        const { &TokenOptions { tapped: false, counters: vec![], replace: false, attach_to: None, attacking: None, encore: None, by: None } }
+                        const { &TokenOptions { tapped: false, counters: vec![], replace: false, attach_to: None, attach_to_player: None, attacking: None, encore: None, by: None } }
                     } else {
                         opts
                     },
@@ -651,6 +653,7 @@ fn put_token(g: &mut Game, face: Option<&Node>, copy: Option<CardFace>, controll
     o.sick = true;
     o.tapped = opts.tapped;
     note_fleeting(g, id);
+    enters_for_another(g, id);
     // CR 614.1c, 122.6.
     for (counter, n) in &opts.counters {
         if opts.replace {
@@ -670,6 +673,9 @@ fn put_token(g: &mut Game, face: Option<&Node>, copy: Option<CardFace>, controll
     ev.push(EvCreated { object: id, controller });
     if let Some(to) = opts.attach_to {
         attach(g, id, to, ev);
+    }
+    if let Some(p) = opts.attach_to_player.filter(|p| can_enchant_player(g, g.o(id), *p)) {
+        g.om(id).attached_to_player = Some(p);
     }
     if let Some(how) = opts.attacking {
         enter_attacking(g, id, how);

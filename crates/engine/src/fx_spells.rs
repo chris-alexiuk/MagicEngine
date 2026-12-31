@@ -50,6 +50,15 @@ pub fn counter(a: &mut Act, e: &Node) -> R<Done> {
             continue;
         }
         let caster = o.controller;
+        // Guile: "instead exile that spell and you may play that card without paying its mana cost" (it isn't countered).
+        if let Some(rule) = who_says(a.g, you, k::exiles_countered) {
+            a.move_to(id, k::exile)?;
+            if a.zone_of(id) == k::exile {
+                let it = that_very(ObjectRef::new(id, a.g.o(id).zcc));
+                ask_at_once(a.g, rule, vec![node! { type_: k::cast_among_free, what: it, amount: 1 }]);
+            }
+            continue;
+        }
         // CR 701.6a.
         match to {
             k::hand => a.move_to(id, k::hand)?,

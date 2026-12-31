@@ -337,6 +337,7 @@ pub fn dealt_together<T>(g: &mut Game, f: impl FnOnce(&mut Game) -> T) -> T {
     let out = f(g);
     g.together = was;
     g.life_kept.clear();
+    g.healed.clear();
     out
 }
 /// CR 615.12: "damage can't be prevented".
@@ -445,6 +446,11 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
             };
             let blocked = wither && counter_blocked(g, o, a!("-1/-1"));
             let kept = off == Some(k::loyalty) && in_game(g, a!("rule:loyalty_floor")) && rule_about(g, o.controller, k::loyalty_floor, o);
+            // Wolverine, Fierce Fighter: "all other damage already dealt to him is healed" — not what is dealt at the same time.
+            let heals = has_rule(g, o, k::heals_as_damaged) && !g.healed.contains(&object);
+            if heals && g.together.is_some() {
+                g.healed.push(object);
+            }
             let turn = g.turn;
             let o = g.om(object);
             o.damaged_turn = Some(turn);
@@ -457,6 +463,9 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
                     ev.push(EvCounters { object, counter, delta: left - had, ..d() });
                 }
                 return Ok(amount);
+            }
+            if heals {
+                o.damage = 0;
             }
             if !wither {
                 // CR 120.3e.
