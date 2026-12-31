@@ -79,6 +79,7 @@ exchange_zones
 exile_chosen
 exile_if_dies
 exile_on_leave
+exile_piles
 exile_top
 exile_until
 explore
@@ -92,6 +93,7 @@ fight_distinct
 fight_each_other
 flip
 flip_coin
+flip_for_life
 for_each
 for_each_counter_kind
 forage
@@ -107,6 +109,7 @@ goad
 grant_graveyard_cast
 grant_play
 grant_rebound
+guess_number
 harness
 haunt
 hideaway
@@ -218,6 +221,7 @@ skip_untap
 solve
 soulbond_pair
 spell_enter_counters
+split
 standing_rule
 stop_blocking
 stop_process

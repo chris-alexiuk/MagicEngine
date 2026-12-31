@@ -1548,6 +1548,7 @@ fn an_opponent(a: &mut Act, ask: impl Into<Atom>, wrong: &str) -> R<Result<Pid, 
 /// CR 700.3, 700.3a.
 pub fn piles(a: &mut Act, e: &Node) -> R<Done> {
     let me = a.controller;
+    fx_group::note_grouping(a);
     let all = match a.memo.get(k::cards) {
         Some(v) => oids(Some(v)),
         None => {

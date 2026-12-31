@@ -32,6 +32,7 @@ pub mod flow;
 pub mod fx_board;
 pub mod fx_cards;
 pub mod fx_choice;
+pub mod fx_group;
 pub mod fx_kit;
 pub mod fx_spells;
 pub mod game;

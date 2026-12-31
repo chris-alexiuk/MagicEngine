@@ -363,6 +363,7 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
             creature_type: chosen.and_then(|c| c.creature_type),
             card_type: None,
             chosen_card_type: chosen.and_then(|c| c.card_type),
+            player: chosen.and_then(|c| c.player),
         };
         let me = ObjectRef::new(source.id, source.zcc);
         x.keywords = bind_quality_keywords(e[k::keywords].nodes().map(|x| with_granter(x.clone(), me)).collect(), &bind);
@@ -2052,6 +2053,8 @@ pub struct Bind {
     pub creature_type: Option<Atom>,
     pub card_type: Option<Atom>,
     pub chosen_card_type: Option<Atom>,
+    /// The player chosen for what gives it.
+    pub player: Option<Pid>,
 }
 /// What a granted ability, or a token's, says of the object that gave it ("Sacrifice Blazing Torch"): that object.
 pub fn with_granter(x: Node, by: ObjectRef) -> Node {
@@ -2097,6 +2100,7 @@ pub fn bind_quality_keywords(keywords: Vec<Node>, bind: &Bind) -> Vec<Node> {
                     let c = bind.color?;
                     if c == k::colorless || c == k::artifacts { c } else { color_name(c).unwrap_or(*q) }
                 }
+                Some(Quality::ChosenPlayer) if bind.player.is_some() => f!("player {}", bind.player.unwrap()),
                 Some(Quality::TypeChoice) => bind.card_type?,
                 Some(Quality::ChosenCardType) => bind.chosen_card_type.and_then(qualities::card_type_plural)?,
                 Some(Quality::Objects(m)) if m.chosen_type => Atom::new(&format!("{} creatures", bind.creature_type?).to_lowercase()),
@@ -2139,6 +2143,7 @@ pub fn source_has_quality(g: &Game, holder: &GameObject, source: &GameObject, q:
         Quality::Opponents => source.controller != you,
         Quality::Abilities => by_ability,
         // CR 702.16k.
+        Quality::ThatPlayer(p) => source.controller == *p,
         Quality::ChosenPlayer => chosen.and_then(|x| x.player).is_some_and(|p| source.controller == p),
         Quality::ChosenCardType => chosen.and_then(|x| x.card_type).is_some_and(|t| c.types.has(t)),
         Quality::ChosenName => {

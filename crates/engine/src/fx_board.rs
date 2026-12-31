@@ -776,7 +776,7 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
     let mut live = None;
     if rules_only && what[k::ref_].is(k::all) && what.has(k::filter) {
         let mut f = what[k::filter].node().clone();
-        if f[k::otherThan].t() {
+        if f[k::otherThan].t() || f[k::notPicked].t() {
             f = a.filter(&f.v()).without(&[k::otherThan]);
         }
         // "Creatures target player controls can't block this turn": also those that player comes to control.
@@ -851,7 +851,8 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
                 }
             }
             let creature_type = chosen.creature_type.or(before.and_then(|c| c.creature_type));
-            let bind = Bind { you, granted_by: a.src().map(|s| s.id), color, creature_type, card_type, chosen_card_type: None };
+            let bind =
+                Bind { you, granted_by: a.src().map(|s| s.id), color, creature_type, card_type, chosen_card_type: None, player: a.src().and_then(|s| s.chosen.as_ref()?.player) };
             keywords = Some(bind_quality_keywords(keywords.take().unwrap(), &bind));
         }
     }
@@ -890,6 +891,9 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
             // The Black Gate: "creatures the player with the most life or tied for most life controls".
             let by = c[k::cantBeBlockedBy].opt().filter(|f| f.has(k::controlledBy)).map(|f| a.filter(&f.clone().v()));
             let c = by.map_or_else(|| c.clone(), |f| c.with(k::cantBeBlockedBy, f));
+            // Raging River: "creatures in a pile with the chosen label".
+            let but = c[k::blockableOnlyBy].opt().filter(|f| has_ref(&(*f).clone().v(), None)).map(|f| a.filter(&f.clone().v()));
+            let c = but.map_or_else(|| c.clone(), |f| c.with(k::blockableOnlyBy, f));
             // "Until your next turn, each creature they control attacks the other chosen player": whoever that is now.
             let c = if c.has(k::attacking) { c.with(k::attacking, a.players(&c[k::attacking])) } else { c };
             bind_combat(&c, you, combat_color)

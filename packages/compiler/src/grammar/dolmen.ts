@@ -104,7 +104,7 @@ export const DOLMEN: Reader[] = [
       const wrong = (c: object) => [node('may_do', { effects: [node('look_at_hand', { who: YOU, reveal: true })], then: [when(c, [node('draw', { amount: 1, who: YOU })])] })];
       return [
         node('choose_value', { choice: 'card_name' }),
-        node('choose_one', { chooser, labels: ['It is in their hand', "It isn't in their hand"], options: [wrong(cond('not', { cond: there })), wrong(there)] }),
+        node('choose_one', { chooser, guess: true, labels: ['It is in their hand', "It isn't in their hand"], options: [wrong(cond('not', { cond: there })), wrong(there)] }),
       ];
     },
   ],

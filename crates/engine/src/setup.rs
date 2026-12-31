@@ -61,6 +61,7 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
         g.zones.hand.set(p.id, vec![]);
         g.zones.graveyard.set(p.id, vec![]);
         // CR 108.3.
+        g.pm(p.id).deck_size = Some(p.deck.len() as i32);
         let mut list = p.deck.clone();
         if !o.seed.is_num() {
             shuffle(g, &mut list);
@@ -307,6 +308,17 @@ pub fn answer_opening(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut
                     let source_name = g.card(o.card).map_or(o.card, |c| c.faces[0].name);
                     ev.push(EvRevealed { player, objects: vec![id], ..d() });
                     let text = f!("{source_name} (revealed from the opening hand)");
+                    // Chancellor of the Annex: a rule that stands from the start, not something at a step.
+                    if x.has(k::abilities) {
+                        let none = Vec::<Atom>::new;
+                        let face = node! {
+                            name: source_name, manaCost: "", typeLine: "Emblem", supertypes: none(), types: none(), subtypes: none(), oracle: text, colors: none(),
+                            keywords: none(), abilities: x[k::abilities].clone(), unparsed: none()
+                        };
+                        let object = create_emblem(g, &face, player);
+                        g.om(object).stands = Some(Stands { until: k::game, ..d() });
+                        continue;
+                    }
                     let effects = x[k::effects].to_nodes();
                     delay(g, DelayedTrigger { controller: player, source, source_name, text, step: x[k::step].a(), whose: x[k::whose].word(), effects, ..d() });
                     continue;

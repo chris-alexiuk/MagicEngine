@@ -147,7 +147,8 @@ fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
     let of = of.filter(|_| x.entry.is_none() || x.what == k::targeted);
     // "Whenever you become the target of a spell or ability an opponent controls": "that player" is whose it was.
     let player = if (x.what == k::targeted && t[k::who].is(k::you)) || (x.what == k::destroyed && t[k::by].t()) { x.by.unwrap_or(x.player) } else { x.player };
-    vec![TriggerInfo { object: of.and_then(|id| g.get(id)).and_then(refer), entry: x.entry, amount: x.n, ..of_player(player) }]
+    let votes = if x.what == k::finished_voting { g.turn_log.said.clone() } else { d() };
+    vec![TriggerInfo { object: of.and_then(|id| g.get(id)).and_then(refer), entry: x.entry, amount: x.n, said: votes, ..of_player(player) }]
 }
 /// CR 603.2c: how often it triggers, and about what each time.
 fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
@@ -2297,10 +2298,11 @@ fn put_on_stack(g: &mut Game, mut t: PendingTrigger, ev: &mut Events, answer: Op
 pub fn opponents_pick(g: &Game) -> Option<(usize, Pid)> {
     let e = g.stack.last()?;
     let i = e.program.as_ref()?.specs.iter().position(opponent_picks)?;
-    match e.targets.get(i)?.first()? {
-        TargetRef::Player { player } => Some((i, *player)),
-        _ => None,
-    }
+    let TargetRef::Player { player } = e.targets.get(i)?.first()? else { return None };
+    // Mogg Assassin: "… target creature an opponent controls, and that opponent chooses target creature".
+    let whose = e.program.as_ref()?.specs[i][k::byControllerOf].num().and_then(|n| e.targets.get(n as usize)?.first().copied());
+    let that = whose.and_then(|t| if let TargetRef::Object { id, .. } = t { g.get(id).map(|o| o.controller) } else { None });
+    Some((i, that.unwrap_or(*player)))
 }
 fn ask_opponents_pick(g: &mut Game, ev: &mut Events) -> R {
     while let Some((i, player)) = opponents_pick(g).filter(|_| g.pending.is_none()) {

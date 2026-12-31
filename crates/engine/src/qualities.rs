@@ -27,6 +27,7 @@ pub enum Quality {
     Opponents,
     Abilities,
     ChosenPlayer,
+    ThatPlayer(Pid),
     ChosenCardType,
     ChosenName,
     ItsColors,
@@ -227,6 +228,10 @@ fn read_now(q: &str) -> Option<Quality> {
         "each mana value among creatures you control" => ManaValuesAmongYours(k::Creature),
         "each mana value among permanents you control" => ManaValuesAmongYours(Atom::NONE),
         _ => {
+            // (Whose player that is was read as it was given: Guardian Archon.)
+            if let Some(p) = q.strip_prefix("player ") {
+                return Some(ThatPlayer(Atom::new(p)));
+            }
             if let Some(r) = q.strip_prefix("mana value ") {
                 let (n, how) = r.split_once(' ').unwrap_or((r, ""));
                 let cmp = match how {

@@ -135,9 +135,11 @@ export class ParserRegistry {
     text = text.replace(new RegExp(`\\n(If a (?:creature|permanent) dealt damage by ${selfName} would die this turn, exile it instead\\.)$`), ' $1');
     // Mathise: "1-9 | …"; Druid of the Emerald Grove: "9 or less | …".
     text = text.replace(/^(\d+)-(\d+) \|/gm, '$1—$2 |').replace(/^(\d+) or less \|/gm, '0—$1 |');
-    // Laquatus's Champion: "that player" is whom its other line made lose life.
+    // Celebr-8000: a die's results in bullets, each with an ability.
+    if (/For each other result, it gains the indicated ability until end of turn\./.test(text)) text = text.replace(/\n• /g, ' • ');
     // Wood Elemental.
     text = text.replace(/^(As .+ enters, sacrifice any number of .+\.)\n(?=.+ power and toughness are each equal to the number of \w+ sacrificed as it entered\.$)/m, '$1 ');
+    // Laquatus's Champion: "that player" is whom its other line made lose life.
     text = text.replace(/^(When .+ enters, target player loses \d+ life\.)\n(?=When .+ leaves the battlefield, that player gains \d+ life\.)/m, '$1 ');
     // Beastie Beatdown: the creatures chosen first are those of its last line.
     if (/^Choose target creature you control and target creature an opponent controls\.\n/.test(text)) text = text.replace(/\n(?:Delirium — )?/g, ' ');

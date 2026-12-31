@@ -152,6 +152,7 @@ export const BEACON: Reader[] = [
           when(amountIs({ kind: 'count_of', of: PICKED }, 'ge', 1), [
             node('choose_one', {
               chooser: PLAYER,
+              guess: true,
               labels: ['Its mana value is greater', "Its mana value isn't greater"],
               options: [[when(is('le'), [cast])], [when(is('gt'), [cast])]],
             }),

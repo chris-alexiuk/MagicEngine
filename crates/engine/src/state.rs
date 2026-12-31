@@ -194,6 +194,8 @@ pub struct PlayerState {
     pub companion: Option<Atom>,
     /// CR 400.11a: the cards they own outside the game (a sideboard).
     pub outside: OptVec<Atom>,
+    /// How many cards were in their starting deck (CR 103.2a), commanders and all.
+    pub deck_size: Option<i32>,
     pub mulligans: i32,
     pub kept_hand: bool,
     /// Clock values at the beginning of this player's last two upkeeps (CR 702.30a echo).
@@ -312,6 +314,10 @@ pub struct Chosen {
     pub noted: Option<Atom>,
     /// Dauntless Bodyguard: the permanent chosen as it entered.
     pub object: Option<ObjectRef>,
+    /// The Toymaker's Trap: the numbers chosen for it so far.
+    pub numbers: OptVec<i32>,
+    /// "Secretly choose an opponent": only its controller knows, until it is revealed.
+    pub secret: Flag,
 }
 
 /// The components of a merged permanent, topmost first; one of them is the object itself.
@@ -433,6 +439,8 @@ pub struct GameObject {
     pub text_box: Option<Nullable<CardFace>>,
     /// Exchange of Words: as long as that is there; and what was in the box before.
     pub text_while: Option<TextWhile>,
+    /// Night Shift of the Living Dead: the turn it last changed the result of a roll.
+    pub adjusted_on: Option<i32>,
     /// CR 612.1: words of its text that were changed to others, in that order (layer 3).
     pub reworded: OptVec<Reworded>,
     /// Only of an object as it last existed (`asItLastWas`), which is in no zone: the characteristics it had.
@@ -1297,6 +1305,8 @@ pub struct AskChooseOption {
     pub text: Atom,
     pub source_name: Atom,
     pub resume: Option<Resume>,
+    /// The answer is for this player alone to know.
+    pub secret: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1694,6 +1704,8 @@ pub struct TriggerInfo {
     pub lki: Option<TriggerInfoLki>,
     /// How much happened ("that much life", "that many +1/+1 counters"): damage dealt, life gained or lost.
     pub amount: Option<i32>,
+    /// Players finished voting: what each voted for.
+    pub said: OptMap<Atom, Vec<Atom>>,
     /// A cast trigger: the mana spent to cast the spell (CR 601.2h), as it was cast — if it's countered, still known.
     pub mana_spent: Option<i32>,
     /// A cast trigger: the spell's mana value on the stack (X included, CR 202.3e) — if it's countered, still known.
@@ -1886,6 +1898,14 @@ pub struct Resolution {
     pub copies: OptVec<ObjectRef>,
     /// What was chosen as it resolved, by one player after another ("each permanent chosen this way", "all other …").
     pub picked: OptVec<ObjectRef>,
+    /// What is in the piles that weren't chosen.
+    pub unpicked: OptVec<ObjectRef>,
+    /// It had players guess, or part something into piles.
+    pub grouped: Flag,
+    /// Whose coin came up tails.
+    pub tails: OptVec<Pid>,
+    /// What each player rolled.
+    pub rolled: OptMap<Atom, i32>,
     /// What this resolution unattached an Equipment from ("tap that creature").
     pub was_attached: Option<ObjectRef>,
     /// The kind of counter chosen ("another counter of that kind").
@@ -2906,6 +2926,10 @@ pub struct TurnLog {
     /// Cards each player has drawn this turn.
     pub drawn: OptMap<Atom, i32>,
     /// Which cards ("cards in your hand drawn this turn", Sylvan Library).
+    /// What each player voted for, the last time players voted.
+    pub said: OptMap<Atom, Vec<Atom>>,
+    /// How many spells and abilities had players guess, or part cards into piles (only where a card asks).
+    pub grouped: Option<i32>,
     pub drawn_ids: OptMap<Atom, Vec<Oid>>,
     /// The last card each player drew (only in a game with a card that asks: Jandor's Ring).
     pub last_drawn: OptMap<Atom, ObjectRef>,
@@ -3053,6 +3077,8 @@ pub struct Happening {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GameState {
+    /// The last choice made was made in secret: only who made it is told what it was.
+    pub secret_answer: Flag,
     /// "Choose one that hasn't been chosen": the modes each object's ability had chosen (keyed by object, zcc and text).
     pub modes_chosen: OptMap<Atom, ModesChosen>,
     /// High Tide: triggered mana abilities a resolved spell set up for the rest of this turn.

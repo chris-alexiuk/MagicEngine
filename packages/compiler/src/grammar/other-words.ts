@@ -47,6 +47,7 @@ import { CAIRN_LINES } from './cairn.js';
 import { DOLMEN_LINES } from './dolmen.js';
 import { EMBER_LINES } from './ember.js';
 import { FLINT_LINES } from './flint.js';
+import { GRANITE_LINES } from './granite.js';
 import { SUMMIT_LINES } from './summit.js';
 import { VERGE_LINES } from './verge.js';
 import { FRINGE_LINES } from './fringe.js';
@@ -142,6 +143,7 @@ export const OTHER_WORDS: OtherWords[] = [
   ...DOLMEN_LINES,
   ...EMBER_LINES,
   ...FLINT_LINES,
+  ...GRANITE_LINES,
   // What lasts for the turn (this-turn.ts).
   ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).

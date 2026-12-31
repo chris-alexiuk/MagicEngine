@@ -358,6 +358,8 @@ function hasFreeX(v: unknown): boolean {
   if ((v as { kind?: unknown }).kind === 'x') return true;
   // Yusri, Fortune's Flame: "choose a number between 1 and 5 …" — X is the number chosen.
   if ((v as { type?: unknown }).type === 'choose_number') return hasFreeX((v as { max?: unknown }).max);
+  // (The number guessed.)
+  if ((v as { type?: unknown }).type === 'guess_number') return false;
   // "You may pay {X}. If you do, draw X cards." — that X is the one paid.
   if ((v as { type?: unknown }).type === 'may_pay' && (String((v as { cost?: unknown }).cost).includes('{X}') || 'xIs' in v || 'lifeX' in v || 'energyX' in v)) return false;
   return Object.entries(v).some(([k, x]) => k !== 'token' && k !== 'abilities' && k !== 'grant' && hasFreeX(x));
@@ -589,6 +591,8 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
     else if (/^(?:sacrifice|unattach|exile|tap) §$/i.test(item))
       (cost.other ??= []).push({ type: { s: 'sacrifice_self', u: 'unattach_self', e: 'exile_self_battlefield', t: 'tap_self' }[item[0]!.toLowerCase()]!, granter: true });
     else if (/^[Ss]acrifice ~$/.test(item)) (cost.other ??= []).push({ type: 'sacrifice_self' });
+    // Stalking Leonin, A Killer Among Us. (Told before the card itself goes.)
+    else if (/^[Rr]eveal the (?:player|creature type) you chose$/.test(item)) (cost.other ??= []).unshift({ type: 'reveal_chosen' });
     // Sunforger: "{R}{W}, Unattach this Equipment" (CR 701.3d).
     else if (/^[Uu]nattach ~$/.test(item) && /\bEquipment\b/.test(b?.env.typeLine ?? '')) (cost.other ??= []).push({ type: 'unattach_self' });
     // CR 701.43a: Arena of Glory: "{R}, {T}, Exert this land: Add {R}{R}."

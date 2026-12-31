@@ -4,6 +4,7 @@ use crate::*;
 
 pub const COST_TYPES: &[&str] = &[
     "exert_self",
+    "reveal_chosen",
     "sacrifice_self",
     "pay_life",
     "discard_self",
@@ -822,6 +823,8 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
             // CR 701.43a.
             k::unattach_self if !here || o.attached_to.is_none() => bail!("{} isn’t attached to anything.", name()),
             k::exert_self if !here => bail!("You can’t exert {}.", name()),
+            // Stalking Leonin.
+            k::reveal_chosen if o.chosen.as_ref().is_none_or(|x| x.player.is_none() && x.creature_type.is_none()) => bail!("Nothing was chosen for {}.", name()),
             k::exile_self_battlefield if !here => bail!("You can’t exile {}.", name()),
             k::return_self if !here => bail!("You can’t return {} to its owner's hand.", name()),
             k::put_self if !here && !(c[k::from].is(o.zone) && o.owner == player) => bail!("{} isn’t there to put on the bottom of your library.", name()),
@@ -1144,6 +1147,13 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             k::sacrifice_self => sacrifice(g, id, ev)?,
             // CR 701.43a.
             k::unattach_self => unattach_now(g, id, ev),
+            k::reveal_chosen => {
+                if let Some(c) = g.om(id).chosen.as_mut() {
+                    c.secret = false;
+                    let choice = c.player.or(c.creature_type).unwrap_or_default();
+                    ev.push(EvChosen { object: id, choice });
+                }
+            }
             k::exert_self => {
                 let turn = g.turn;
                 let o = g.om(id);

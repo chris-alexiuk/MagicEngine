@@ -256,6 +256,7 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         k::paired_with => ref_objects(cx, r[k::of].node()).into_iter().filter_map(|o| paired_partner(g, o)).collect(),
         k::created => at_all(g, created(cx).iter().copied()),
         k::picked => res.map_or(vec![], |r| at_all(g, r.picked.iter().copied())),
+        k::unpicked => res.map_or(vec![], |r| at_all(g, r.unpicked.iter().copied())),
         k::library_top => {
             let whose = r[k::of].opt().map_or(vec![cx.controller], |x| ref_players(cx, x));
             let end = |l: &[Oid]| if r[k::bottom].t() { l.last().copied() } else { l.first().copied() };
@@ -437,6 +438,23 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
                 let lives = all.iter().map(|p| g.p(*p).life);
                 let best = if r[k::mostLife].is(k::least) { lives.min() } else { lives.max() };
                 all.retain(|p| Some(g.p(*p).life) == best);
+            }
+            // Erestor: "each opponent who voted for a choice you voted for", "for a choice you didn't vote for".
+            if r.has(k::votedAlike) {
+                let alike = r[k::votedAlike].t();
+                let of = |p: Pid| cx.trigger.and_then(|t| t.said.get(p)).cloned().unwrap_or_default();
+                let mine = of(cx.controller);
+                all.retain(|p| of(*p).iter().any(|c| mine.contains(c) == alike));
+            }
+            // Chaos Dragon: "if one or more opponents had the highest result".
+            if r[k::rolledHighest].t() {
+                let of = |p: &Pid| cx.resolution.and_then(|x| x.rolled.get(*p)).copied();
+                let best = live_players(g).iter().filter_map(of).max();
+                all.retain(|p| best.is_some() && of(p) == best);
+            }
+            // Goblin Assassin.
+            if r[k::tails].t() {
+                all.retain(|p| cx.resolution.is_some_and(|x| x.tails.contains(p)));
             }
             // "For each player who chose fame", "for each money vote": once for each time they said it.
             if let Some(w) = r[k::said].word() {
@@ -661,6 +679,8 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "discarded_this_turn",
     "distinct_names",
     "flips_won",
+    "grouped_this_turn",
+    "starting_deck",
     "ring_tempted",
     "speed",
     "drawn_this_way",
@@ -805,6 +825,10 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         k::count_of => {
             let f = e[k::filter].opt().map(|f| bind_filter(cx, f));
+            // Erestor: "the number of opponents who voted for a choice you didn't vote for".
+            if e[k::of].node().tag == k::players {
+                return len(ref_players(cx, e[k::of].node()).len());
+            }
             let there = ref_objects(cx, e[k::of].node());
             let fits = there.iter().filter(|o| f.as_ref().is_none_or(|f| matches_filter(g, o, f, &fx.anywhere(), None)));
             match e[k::stat].word() {
@@ -1152,8 +1176,16 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         // (For a player, or for the object this is about.)
         k::votes => {
             let whom = e[k::of].opt().and_then(|r| ref_players(cx, r).first().copied().or_else(|| Some(ref_objects(cx, r).first()?.id.a())));
+            // Elrond: "for each fellowship vote, the voter …".
+            if let Some(by) = e[k::by].opt() {
+                let by = ref_players(cx, by);
+                let of = |r: &Resolution| by.iter().filter_map(|p| r.said.get(*p)).flatten().filter(|c| e[k::option].is(**c)).count();
+                return res.map_or(0, |r| len(of(r)));
+            }
             res.map_or(0, |r| r.votes.n(whom.unwrap_or(e[k::option].a())))
         }
+        k::grouped_this_turn => g.turn_log.grouped.or0(),
+        k::starting_deck => g.p(you).deck_size.or0(),
         // CR 706.2.
         k::die_result if e[k::other].t() => res.and_then(|r| r.die_other).or0(),
         k::die_result if e.has(k::each) => {

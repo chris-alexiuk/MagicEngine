@@ -56,8 +56,17 @@ fn attempt(before: &Game, a: &Action, answers: Option<Vec<Atom>>) -> Result<(Gam
                 pending: before.pending.clone().map(Box::new),
             };
             let mut g = before.clone();
-            g.pending =
-                Some(AskChooseOption { player: o.player, options: unique_labels(&labels), text: Atom::new(&o.text), source_name: o.source_name, resume: Some(resume) }.into());
+            g.pending = Some(
+                AskChooseOption {
+                    player: o.player,
+                    options: unique_labels(&labels),
+                    text: Atom::new(&o.text),
+                    secret: Flag::default(),
+                    source_name: o.source_name,
+                    resume: Some(resume),
+                }
+                .into(),
+            );
             Ok((g, vec![]))
         }
     }
@@ -128,6 +137,7 @@ fn choose(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut Events) -> 
     if p.tag() != answer.tag() {
         bail!("Expected a {} answer.", p.tag());
     }
+    g.secret_answer = matches!(&p, PendingChoice::ChooseOption(x) if x.secret);
     let all_of = |chosen: &[Oid], of: &[Oid]| distinct(chosen) && chosen.iter().all(|id| of.contains(id));
     match (answer, p) {
         (ChoiceAnswer::Mulligan(_) | ChoiceAnswer::BottomCards(_) | ChoiceAnswer::OpeningBattlefield(_), _) => answer_opening(g, player, answer, ev)?,

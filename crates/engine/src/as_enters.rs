@@ -519,7 +519,9 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             } else {
                 *of = Some(choice)
             }
-            ev.push(EvChosen { object: id, choice });
+            c.secret = node[k::secret].t();
+            let secret = c.secret;
+            ev.push(EvChosen { object: id, choice: if secret { a!("something in secret") } else { choice } });
             // CR 122.6.
             if let Some(then) = node[k::thenCounters].opt() {
                 let o = g.o(id);

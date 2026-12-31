@@ -131,6 +131,10 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
         let Some(o) = g.s.objects.get(id).filter(|_| !objects.has(id)) else { continue };
         let shown = if is_hidden(g, o, eyes) {
             Arc::new(GameObject { card: face_down_key(o), face: 0, copy_of: None, text_box: None, cast: None, commander: false, ..(**o).clone() })
+        } else if o.chosen.as_ref().is_some_and(|c| c.secret) && !eyes.has(o.controller) {
+            // "Secretly choose an opponent."
+            let chosen = o.chosen.clone().map(|c| Chosen { numbers: c.numbers, secret: true, ..d() });
+            Arc::new(GameObject { chosen, ..(**o).clone() })
         } else {
             o.clone()
         };
@@ -346,7 +350,7 @@ fn is_open(a: &ChoiceAnswer) -> bool {
 pub fn action_for<'a>(action: &'a Action, viewer: Option<Pid>, after: Option<&GameState>) -> Option<&'a Action> {
     let me = Some(action.player()) == viewer || after.is_some_and(|g| Eyes::of(g, viewer).has(action.player()));
     match action {
-        Action::Choose(a) if !me && !is_open(&a.answer) => None,
+        Action::Choose(a) if !me && (!is_open(&a.answer) || after.is_some_and(|g| g.secret_answer)) => None,
         a => Some(a),
     }
 }

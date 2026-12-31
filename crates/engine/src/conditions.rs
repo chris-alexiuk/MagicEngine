@@ -69,6 +69,7 @@ pub const CONDITION_TYPES: &[&str] = &[
     "cast_off_sorcery_timing",
     "chosen_word",
     "most_of",
+    "entry_is",
     "lki_was",
     "cast_named_before",
     "same_name",
@@ -183,6 +184,10 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         k::max_speed => yes(me.is_some_and(|p| p.speed.or0() >= 4)),
         // CR 702.131c, 702.195b.
         k::has_designation => me.is_some_and(|p| p.designations.has(c[k::name].a())),
+        // Emissary of Grudges: "if it's controlled by the chosen player and if it targets you or a permanent you control".
+        k::entry_is => ref_entries(cx, c[k::of].node())
+            .iter()
+            .any(|e| c[k::who].opt().is_none_or(|p| ref_players(cx, p).contains(&e.controller)) && c[k::targets].opt().is_none_or(|t| targets_such(g, e, t, you, source))),
         // CR 603.10a, 608.2h.
         k::lki_was => {
             let what = c[k::what].a();

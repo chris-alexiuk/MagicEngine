@@ -129,7 +129,7 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     if asks_excess(&def.raw[k::faces]) {
         out.push(a!("when:excess"));
     }
-    out.extend(mentions(&def.raw[k::faces], k::exchange_text).then_some(k::exchange_text));
+    out.extend([k::exchange_text, k::grouped_this_turn, k::after_roll].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
     out.extend([k::life_as_turn_began, k::untapped_lands_as_turn_began].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
     if asks_what_made_it(&def.raw[k::faces]) {
         out.push(k::mana_from);

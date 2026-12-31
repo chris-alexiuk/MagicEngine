@@ -190,6 +190,7 @@ pub fn player_protected_from(g: &Game, player: Pid, source: &GameObject) -> bool
             creature_type: chosen.and_then(|c| c.creature_type),
             card_type: None,
             chosen_card_type: chosen.and_then(|c| c.card_type),
+            player: None,
         };
         let bound = bind_quality_keywords(e[k::keywords].nodes().filter(|x| x.tag == k::protection).cloned().collect(), &bind);
         if bound.iter().any(|x| x[k::text].t() && by(holder, x[k::text].a())) {

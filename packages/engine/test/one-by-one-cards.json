@@ -36097,5 +36097,334 @@
 "mana_cost": "{U}",
 "oracle_text": "Buyback {2} (You may pay an additional {2} as you cast this spell. If you do, put this card into your hand as it resolves.)\nChange the text of target permanent by replacing all instances of one color word with another or one basic land type with another until end of turn. (For example, you may change \"nonred creature\" to \"nongreen creature\" or \"plainswalk\" to \"swampwalk.\")",
 "cmc": 1
+},
+{
+"name": "A Killer Among Us",
+"type_line": "Enchantment",
+"mana_cost": "{4}{G}",
+"oracle_text": "When this enchantment enters, create a 1/1 white Human creature token, a 1/1 blue Merfolk creature token, and a 1/1 red Goblin creature token. Then secretly choose Human, Merfolk, or Goblin.\nSacrifice this enchantment, Reveal the creature type you chose: If target attacking creature token is the chosen type, put three +1/+1 counters on it and it gains deathtouch until end of turn.",
+"cmc": 5
+},
+{
+"name": "Bend or Break",
+"type_line": "Sorcery",
+"mana_cost": "{3}{R}",
+"oracle_text": "Each player separates all nontoken lands they control into two piles. For each player, one of their piles is chosen by one of their opponents of their choice. Destroy all lands in the chosen piles. Tap all lands in the other piles.",
+"cmc": 4
+},
+{
+"name": "Call to the Void",
+"type_line": "Sorcery",
+"mana_cost": "{4}{B}",
+"oracle_text": "Each player secretly chooses a creature they control and a creature they don't control. Then those choices are revealed. Destroy each creature chosen this way.",
+"cmc": 5
+},
+{
+"name": "Elrond of the White Council",
+"type_line": "Legendary Creature — Elf Noble",
+"mana_cost": "{3}{G}{U}",
+"oracle_text": "Secret council — When Elrond enters, each player secretly votes for fellowship or aid, then those votes are revealed. For each fellowship vote, the voter chooses a creature they control. You gain control of each creature chosen this way, and they gain \"This creature can't attack its owner.\" Then for each aid vote, put a +1/+1 counter on each creature you control.",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Emissary of Grudges",
+"type_line": "Creature — Efreet",
+"mana_cost": "{5}{R}",
+"oracle_text": "Flying, haste\nAs this creature enters, secretly choose an opponent.\nReveal the player you chose: Choose new targets for target spell or ability if it's controlled by the chosen player and if it targets you or a permanent you control. Activate only once.",
+"power": "6",
+"toughness": "5",
+"cmc": 6
+},
+{
+"name": "Erestor of the Council",
+"type_line": "Legendary Creature — Elf Noble",
+"mana_cost": "{1}{G}{U}",
+"oracle_text": "Whenever players finish voting, each opponent who voted for a choice you voted for creates a Treasure token. You scry X, where X is the number of opponents who voted for a choice you didn't vote for. Draw a card.",
+"power": "2",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Expert-Level Safe",
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "When this artifact enters, exile the top two cards of your library face down.\n{1}, {T}: You and target opponent each secretly choose 1, 2, or 3. Then those choices are revealed. If they match, sacrifice this artifact and put all cards exiled with it into their owners' hands. Otherwise, exile the top card of your library face down.",
+"cmc": 2
+},
+{
+"name": "Fiery Gambit",
+"type_line": "Sorcery",
+"mana_cost": "{2}{R}",
+"oracle_text": "Flip a coin until you lose a flip or choose to stop flipping. If you lose a flip, Fiery Gambit has no effect. If you win one or more flips, Fiery Gambit deals 3 damage to target creature. If you win two or more flips, Fiery Gambit deals 6 damage to each opponent. If you win three or more flips, draw nine cards and untap all lands you control.",
+"cmc": 3
+},
+{
+"name": "Fight or Flight",
+"type_line": "Enchantment",
+"mana_cost": "{3}{W}",
+"oracle_text": "At the beginning of combat on each opponent's turn, separate all creatures that player controls into two piles. Only creatures in the pile of their choice can attack this turn.",
+"cmc": 4
+},
+{
+"name": "Game of Chaos",
+"type_line": "Sorcery",
+"mana_cost": "{R}{R}{R}",
+"oracle_text": "Flip a coin. If you win the flip, you gain 1 life and target opponent loses 1 life, and you decide whether to flip again. If you lose the flip, you lose 1 life and that opponent gains 1 life, and that player decides whether to flip again. Double the life stakes with each flip.",
+"cmc": 3
+},
+{
+"name": "Goblin Assassin",
+"type_line": "Creature — Goblin Assassin",
+"mana_cost": "{3}{R}{R}",
+"oracle_text": "Whenever this creature or another Goblin enters, each player flips a coin. Each player whose coin comes up tails sacrifices a creature of their choice.",
+"power": "2",
+"toughness": "2",
+"cmc": 5
+},
+{
+"name": "Grudge Keeper",
+"type_line": "Creature — Zombie Wizard",
+"mana_cost": "{1}{B}",
+"oracle_text": "Whenever players finish voting, each opponent who voted for a choice you didn't vote for loses 2 life.",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Guardian Archon",
+"type_line": "Creature — Archon",
+"mana_cost": "{4}{W}{W}",
+"oracle_text": "Flying\nAs this creature enters, secretly choose an opponent.\nReveal the player you chose: You and target permanent you control each gain protection from the chosen player until end of turn. Activate only once.",
+"power": "5",
+"toughness": "5",
+"cmc": 6
+},
+{
+"name": "Itazura, Lingering Wick",
+"type_line": "Legendary Creature — Spirit",
+"mana_cost": "{2}{U}{R}",
+"oracle_text": "At the beginning of your upkeep, exile the top three cards of your library. Each opponent secretly chooses a number 0 or greater. Then those numbers are revealed. Choose an opponent with the highest number. Itazura deals that much damage to them, then they may cast a spell from among those cards without paying its mana cost. You put a card from among them that wasn't cast this way into your hand.",
+"power": "1",
+"toughness": "5",
+"cmc": 4
+},
+{
+"name": "Make an Example",
+"type_line": "Sorcery",
+"mana_cost": "{3}{B}",
+"oracle_text": "Each opponent separates the creatures they control into two piles. For each opponent, you choose one of their piles. Each opponent sacrifices the creatures in their chosen pile. (Piles can be empty.)",
+"cmc": 4
+},
+{
+"name": "Malik, Grim Manipulator",
+"type_line": "Legendary Creature — Human Rogue",
+"mana_cost": "{2}{R}{W}{B}",
+"oracle_text": "When Malik, Grim Manipulator enters, you and target opponent each secretly choose a creature that player controls. Then those choices are revealed, and that player sacrifices those creatures.\nWhenever an opponent sacrifices a creature, you create a Treasure token.",
+"power": "4",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Mana Clash",
+"type_line": "Sorcery",
+"mana_cost": "{R}",
+"oracle_text": "You and target opponent each flip a coin. Mana Clash deals 1 damage to each player whose coin comes up tails. Repeat this process until both players' coins come up heads on the same flip.",
+"cmc": 1
+},
+{
+"name": "Mob Verdict",
+"type_line": "Sorcery",
+"mana_cost": "{2}{R}{R}",
+"oracle_text": "Secret council — Each player secretly votes for another player, then those votes are revealed. For each vote an opponent received, Mob Verdict deals 2 damage to that player and each creature that player controls. For each vote you received, draw a card.",
+"cmc": 4
+},
+{
+"name": "Model of Unity",
+"type_line": "Artifact",
+"mana_cost": "{3}",
+"oracle_text": "Whenever players finish voting, you and each opponent who voted for a choice you voted for may scry 2.\n{T}: Add one mana of any color.",
+"cmc": 3
+},
+{
+"name": "Mogg Assassin",
+"type_line": "Creature — Goblin Assassin",
+"mana_cost": "{2}{R}",
+"oracle_text": "{T}: You choose target creature an opponent controls, and that opponent chooses target creature. Flip a coin. If you win the flip, destroy the creature you chose. If you lose the flip, destroy the creature your opponent chose.",
+"power": "2",
+"toughness": "1",
+"cmc": 3
+},
+{
+"name": "Raging River",
+"type_line": "Enchantment",
+"mana_cost": "{R}{R}",
+"oracle_text": "Whenever one or more creatures you control attack, each defending player divides all creatures without flying they control into a \"left\" pile and a \"right\" pile. Then, for each attacking creature you control, choose \"left\" or \"right.\" That creature can't be blocked this combat except by creatures with flying and creatures in a pile with the chosen label.",
+"cmc": 2
+},
+{
+"name": "Risky Move",
+"type_line": "Enchantment",
+"mana_cost": "{3}{R}{R}{R}",
+"oracle_text": "At the beginning of each player's upkeep, that player gains control of this enchantment.\nWhen you gain control of this enchantment from another player, choose a creature you control and an opponent. Flip a coin. If you lose the flip, that opponent gains control of that creature.",
+"cmc": 6
+},
+{
+"name": "Sail into the West",
+"type_line": "Instant",
+"mana_cost": "{2}{G}{U}",
+"oracle_text": "Will of the council — Starting with you, each player votes for return or embark. If return gets more votes, each player returns up to two cards from their graveyard to their hand, then you exile Sail into the West. If embark gets more votes or the vote is tied, each player may discard their hand and draw seven cards.",
+"cmc": 4
+},
+{
+"name": "Stalking Leonin",
+"type_line": "Creature — Cat Archer",
+"mana_cost": "{2}{W}",
+"oracle_text": "When this creature enters, secretly choose an opponent.\nReveal the player you chose: Exile target creature that's attacking you if it's controlled by the chosen player. Activate only once.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Stand or Fall",
+"type_line": "Enchantment",
+"mana_cost": "{3}{R}",
+"oracle_text": "At the beginning of combat on your turn, for each defending player, separate all creatures that player controls into two piles and that player chooses one. Only creatures in the chosen piles can block this turn.",
+"cmc": 4
+},
+{
+"name": "The Toymaker's Trap",
+"type_line": "Enchantment",
+"mana_cost": "{2}{B}",
+"oracle_text": "At the beginning of your upkeep, secretly choose a number between 1 and 5 that hasn't been chosen. If you do, an opponent guesses which number you chose, then you reveal the number you chose. If they guessed wrong, they lose life equal to the number they guessed and you draw a card. If they guessed right, sacrifice this enchantment.",
+"cmc": 3
+},
+{
+"name": "Vault 11: Voter's Dilemma",
+"type_line": "Enchantment — Saga",
+"mana_cost": "{2}{W}{B}",
+"oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — For each opponent, you create a 1/1 white Human Soldier creature token.\nII, III — Each player secretly votes for up to one creature, then those votes are revealed. If no creature got votes, each player draws a card. Otherwise, destroy each creature with the most votes or tied for most votes.",
+"cmc": 4
+},
+{
+"name": "Whims of the Fates",
+"type_line": "Sorcery",
+"mana_cost": "{5}{R}",
+"oracle_text": "Starting with you, each player separates all permanents they control into three piles. Then each player chooses one of their piles at random and sacrifices those permanents. (Piles can be empty.)",
+"cmc": 6
+},
+{
+"name": "Truth or Consequences",
+"type_line": "Sorcery",
+"mana_cost": "{2}{U}{R}",
+"oracle_text": "Secret council — Each player secretly votes for truth or consequences, then those votes are revealed. You draw cards equal to the number of truth votes. Then choose an opponent at random. Truth or Consequences deals 3 damage to that player for each consequences vote.",
+"cmc": 4
+},
+{
+"name": "Celebr-8000",
+"type_line": "Artifact Creature — Clown Robot",
+"mana_cost": "{5}",
+"oracle_text": "At the beginning of combat on your turn, roll two six-sided dice. For each result of 1, this creature gets +1/+1 until end of turn. For each other result, it gains the indicated ability until end of turn. If you rolled doubles, it also gains double strike until end of turn.\n• 2 — menace\n• 3 — vigilance\n• 4 — lifelink\n• 5 — flying\n• 6 — indestructible",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Chancellor of the Annex",
+"type_line": "Creature — Phyrexian Angel",
+"mana_cost": "{4}{W}{W}{W}",
+"oracle_text": "You may reveal this card from your opening hand. If you do, when each opponent casts their first spell of the game, counter that spell unless that player pays {1}.\nFlying\nWhenever an opponent casts a spell, counter it unless that player pays {1}.",
+"power": "5",
+"toughness": "6",
+"cmc": 7
+},
+{
+"name": "Chaos Dragon",
+"type_line": "Creature — Dragon",
+"mana_cost": "{1}{R}{R}",
+"oracle_text": "Flying, haste\nThis creature attacks each combat if able.\nAt the beginning of combat on your turn, each player rolls a d20. If one or more opponents had the highest result, this creature can't attack those players or planeswalkers they control this combat.",
+"power": "4",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Desperate Gambit",
+"type_line": "Instant",
+"mana_cost": "{R}",
+"oracle_text": "Choose a source you control and flip a coin. If you win the flip, the next time that source would deal damage this turn, it deals double that damage instead. If you lose the flip, the next time it would deal damage this turn, prevent that damage.",
+"cmc": 1
+},
+{
+"name": "Invasion of Arcavios // Invocation of the Founders",
+"layout": "transform",
+"cmc": 5,
+"type_line": "Battle — Siege // Enchantment",
+"card_faces": [
+{
+"name": "Invasion of Arcavios",
+"type_line": "Battle — Siege",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library, graveyard, and/or outside the game for an instant or sorcery card you own, reveal it, and put it into your hand. If you search your library this way, shuffle.",
+"defense": "7"
+},
+{
+"name": "Invocation of the Founders",
+"type_line": "Enchantment",
+"mana_cost": "",
+"oracle_text": "Whenever you cast an instant or sorcery spell from your hand, you may copy that spell. You may choose new targets for the copy.",
+"colors": [
+"U"
+]
+}
+]
+},
+{
+"name": "Journey to the Lost City",
+"type_line": "Enchantment",
+"mana_cost": "{3}{G}",
+"oracle_text": "At the beginning of your upkeep, exile the top four cards of your library, then roll a d20.\n1—9 | You may put a land card from among those cards onto the battlefield.\n10—19 | Create a 2/2 green Wolf creature token, then put a +1/+1 counter on it for each creature card among those cards.\n20 | Put all permanent cards exiled with this enchantment onto the battlefield, then sacrifice it.",
+"cmc": 4
+},
+{
+"name": "Night Shift of the Living Dead",
+"type_line": "Enchantment",
+"mana_cost": "{3}{B}",
+"oracle_text": "After you roll a die, you may pay 1 life. If you do, increase or decrease the result by 1. Do this only once each turn.\nWhenever you roll a 6, create a 2/2 black Zombie Employee creature token.",
+"cmc": 4
+},
+{
+"name": "Priority Boarding",
+"type_line": "Enchantment",
+"mana_cost": "{2}{R}",
+"oracle_text": "Whenever you roll a die, you may reveal the top card of your library. Do this only once each turn. Whenever you reveal a card with mana value less than the result this way, you may exile it. If you do, you may play it this turn.",
+"cmc": 3
+},
+{
+"name": "The Celestial Toymaker",
+"type_line": "Legendary Creature — Rogue Artificer",
+"mana_cost": "{W}{U}{B}",
+"oracle_text": "Whenever The Celestial Toymaker attacks, look at the top three cards of your library. Exile any number of them in a face-down pile and the rest in a face-up pile. Defending player chooses one of those piles. Put that pile into your hand.\nAt the beginning of each end step, each opponent loses 2 life for each spell or ability that caused one or more players to guess or to group cards or permanents into a pile this turn.",
+"power": "2",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Whtz, the Bibliophile",
+"type_line": "Legendary Creature — Homunculus",
+"mana_cost": "{1}{W}{U}",
+"oracle_text": "Rulebreaker — A deck with this commander has no maximum deck size.\n{3}, {T}: You draw a card and gain 1 life. This ability costs {3} less to activate if you had 200 or more cards in your starting deck.",
+"power": "1",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Xenosquirrels",
+"type_line": "Creature — Alien Squirrel",
+"mana_cost": "{1}{B}",
+"oracle_text": "This creature enters with two +1/+1 counters on it.\nAfter you roll a die, you may remove a +1/+1 counter from this creature. If you do, increase or decrease the result by 1.",
+"power": "0",
+"toughness": "0",
+"cmc": 2
 }
 ]

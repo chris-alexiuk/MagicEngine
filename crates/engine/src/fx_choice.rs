@@ -7,7 +7,10 @@ use crate::*;
 pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let none = a!("Don't vote");
-    let among = e[k::among].opt();
+    // Call to the Void: "a creature they control and a creature they don't control": each voter has candidates of their own.
+    let own = e[k::among].l().to_vec();
+    let among = e[k::among].opt().cloned().or_else(|| own.first().map(|f| f.node().clone()));
+    let among = among.as_ref();
     // Círdan: "each player secretly votes for a player".
     let voted_players = e[k::players].t();
     let options = if voted_players { live_players(a.g) } else { e[k::options].to_atoms() };
@@ -21,8 +24,18 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
         for _ in 0..a.g.order.len() {
             if live.contains(&p) {
                 let ballot = |optional: bool| node! { player: p, optional: optional };
-                // CR 701.38d.
-                ballots.push(ballot(false));
+                if !own.is_empty() {
+                    for f in &own {
+                        let its = as_player(a, p, |a| a.objects(&node! { ref_: k::all, filter: f.clone() }.v()));
+                        if !its.is_empty() {
+                            ballots.push(ballot(false).with(k::candidates, listed(&its)));
+                        }
+                    }
+                    p = next_player(a.g, p);
+                    continue;
+                }
+                // CR 701.38d. ("Up to one creature": or for none.)
+                ballots.push(ballot(e[k::optional].t()));
                 if said_by.is_some() {
                     p = next_player(a.g, p);
                     continue;
@@ -33,7 +46,7 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
             p = next_player(a.g, p);
         }
         // (For cards too: "votes for an artifact card in your graveyard".)
-        let candidates = among.map(|f| a.objects(&node! { ref_: k::all, filter: f }.v()));
+        let candidates = among.filter(|_| own.is_empty()).map(|f| a.objects(&node! { ref_: k::all, filter: f }.v()));
         if candidates.as_ref().is_some_and(Vec::is_empty) {
             ballots.clear();
         }
@@ -53,7 +66,11 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
     let ballots = a.memo[k::ballots].to_nodes();
     let candidates = oids(a.memo.get(k::candidates));
     let mut hidden: Vec<GameEvent> = Js::read(&a.memo[k::hidden]);
+    // Mob Verdict: "each player votes for another player".
+    let options_of = |voter: Pid| -> Vec<Atom> { options.iter().copied().filter(|o| !e[k::other].t() || *o != voter).collect() };
     if let Some(b) = ballots.get(next as usize) {
+        let candidates = if b.has(k::candidates) { oids(Some(&b[k::candidates])) } else { candidates.clone() };
+        let options = options_of(b[k::player].a());
         let optional = b[k::optional].t();
         let cast: Option<Option<Atom>> = if among.is_some() {
             match a.picked() {
@@ -101,14 +118,23 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
         let whose = if player == voter { String::new() } else { format!("For {}: ", a.g.p(voter).name) };
         let extra = if next > 0 && ballots[next as usize - 1][k::player].is(voter) { " (an additional vote)" } else { "" };
         if among.is_some() {
-            return ask(AskChooseObjects { player, candidates, min: !optional as i32, max: 1, text: f!("{whose}Vote for one{extra}."), ..d() });
+            let candidates = if now.has(k::candidates) { oids(Some(&now[k::candidates])) } else { candidates };
+            let text = f!("{whose}{} one{}{extra}.", if e.has(k::who) || !own.is_empty() { "Choose" } else { "Vote for" }, if optional { " or none" } else { "" });
+            return ask(AskChooseObjects { player, candidates, min: !optional as i32, max: 1, text, ..d() });
         }
+        let options = options_of(voter);
         let options: Vec<Atom> = if voted_players { options.iter().map(|p| a.g.p(*p).name).collect() } else { options };
         let text = f!("{whose}{} {}{extra}.", if e.has(k::who) { "Choose" } else { "Vote for" }, options.iter().map(|o| o.s()).collect::<Vec<_>>().join(" or "));
-        return a.ask_option(player, options.into_iter().chain(optional.then_some(none)).collect(), text);
+        let options = options.into_iter().chain(optional.then_some(none)).collect();
+        return ask(AskChooseOption { player, options, text, source_name: a.source_name(), secret: e[k::secret].t(), ..d() });
     }
     for x in hidden {
         a.ev.push(x);
+    }
+    // "Whenever players finish voting."
+    if !e.has(k::who) && own.is_empty() && in_game(a.g, kinds::HEARD) {
+        a.g.turn_log.said = a.cx().resolution.map_or(d(), |r| r.said.clone());
+        player_did(a.g, k::finished_voting, you, a.ev);
     }
     if among.is_some() && a.resolving {
         let counts = a.cx().resolution.unwrap().votes.clone();
@@ -162,6 +188,9 @@ pub fn choose_number(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Expand(bind_x(&e[k::effects].to_nodes(), said.s().parse().unwrap())))
 }
 pub fn choose_one(a: &mut Act, e: &Node) -> R<Done> {
+    if e[k::guess].t() || e[k::piles].t() {
+        fx_group::note_grouping(a);
+    }
     // CR 701.55a: a villainous choice is the opponent's, whoever does what's chosen.
     let you = if e.has(k::chooser) {
         match a.players(&e[k::chooser]).first() {
@@ -242,6 +271,7 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Yes);
     }
     let last_turn = if while_there.is_some() { i32::MAX } else { last_turn };
+    let filter = e[k::filter].opt().map(|f| if f.has(k::controlledBy) { bind_filter(&a.cx(), f) } else { f.clone() });
     for player in players {
         a.g.player_effects.push(PlayerEffect {
             player,
@@ -250,7 +280,7 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
             while_there,
             while_yours,
             end_of_combat: e[k::until].is(k::eoc),
-            filter: e[k::filter].opt().cloned(),
+            filter: filter.clone(),
             amount,
             timestamp,
         });
@@ -325,6 +355,7 @@ pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
     let player = a.controller;
     let sides = e[k::sides].n();
     let mut rolls = a.memo.get(k::rolls).map_or(vec![], |v| v.l().iter().map(Val::n).collect::<Vec<i32>>());
+    let numbers = |l: &[i32]| -> Val { l.iter().map(|r| Val::from(*r)).collect::<Vec<_>>().into() };
     if !a.memo.has(k::rolls) {
         // CR 706.6: a roll that is ignored never happened.
         let ignored = if e[k::random].t() { 0 } else { player_rule(a.g, player, k::extra_die) };
@@ -339,15 +370,57 @@ pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
         // CR 706.2.
         let plus = if e.has(k::plus) { a.signed(&e[k::plus]) } else { 0 };
         rolls.iter_mut().for_each(|r| *r += plus);
+        a.memo.set(k::natural, numbers(&rolls.iter().map(|r| r - plus).collect::<Vec<_>>()));
+        a.memo.set(k::rolls, numbers(&rolls));
+    }
+    if !a.memo.has(k::told) {
+        // Xenosquirrels: "After you roll a die, you may remove a +1/+1 counter from this creature. If you do, increase or decrease the
+        // result by 1."
+        if !e[k::random].t() && in_game(a.g, k::after_roll) {
+            let by: Vec<(Oid, Node)> = statics_of(a.g, k::after_roll).iter().filter(|(s, _)| s.controller == player).map(|(s, x)| (s.id, x[k::effect].node().clone())).collect();
+            let mut said = a.said();
+            for i in a.memo.get(k::next).map_or(0, Val::n)..(rolls.len() * by.len()) as i32 {
+                let (die, (id, x)) = (i as usize / by.len(), &by[i as usize % by.len()]);
+                let o = a.g.o(*id);
+                let open = match x[k::counter].word() {
+                    Some(c) => o.counters.n(c) > 0,
+                    None => a.g.p(player).life >= x[k::life].n() && !cant_lose_life(a.g, player),
+                };
+                if !open || (x[k::oncePerTurn].t() && o.adjusted_on == Some(a.g.turn)) {
+                    continue;
+                }
+                let (n, name) = (rolls[die], name_of(a.g, o));
+                let options = vec![f!("Keep {n}"), f!("Make it {}", n + 1), f!("Make it {}", n - 1)];
+                let Some(word) = said.take() else {
+                    a.memo.set(k::next, i.into());
+                    a.memo.set(k::rolls, numbers(&rolls));
+                    return a.ask_option(player, options, f!("{name}: change the {n} you rolled?"));
+                };
+                let Some(at) = options.iter().position(|o| *o == word) else { bail!("Choose one of the options.") };
+                if at > 0 {
+                    match x[k::counter].word() {
+                        Some(c) => {
+                            a.g.om(*id).counters.add(c, -1);
+                            a.ev.push(EvCounters { object: *id, counter: c, delta: -1, ..d() });
+                        }
+                        None => pay_life(a.g, player, x[k::life].n(), a.ev),
+                    }
+                    a.g.om(*id).adjusted_on = Some(a.g.turn);
+                    rolls[die] += if at == 1 { 1 } else { -1 };
+                }
+            }
+            a.memo.set(k::rolls, numbers(&rolls));
+        }
         // CR 706.1.
         if !e[k::random].t() {
-            for r in &rolls {
+            let natural: Vec<i32> = a.memo.get(k::natural).map_or(vec![], |v| v.l().iter().map(Val::n).collect());
+            for (r, natural) in rolls.iter().zip(natural) {
                 a.g.turn_log.dice.add(player, 1);
                 let nth = a.g.turn_log.dice.n(player);
-                a.ev.push(EvDieRolled { player, sides, result: *r, natural: *r - plus, nth });
+                a.ev.push(EvDieRolled { player, sides, result: *r, natural, nth });
             }
         }
-        a.memo.set(k::rolls, rolls.iter().map(|r| Val::from(*r)).collect::<Vec<_>>().into());
+        a.memo.set(k::told, true.into());
     }
     let mut result: i32 = rolls.iter().sum();
     let mut other = 0;
@@ -365,6 +438,7 @@ pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
         r.die_result = Some(result);
         r.die_other = Some(other);
         r.die_results = rolls;
+        r.rolled.set(player, result);
     }
     let row = e[k::table].nodes().find(|r| (r[k::min].n()..=r[k::max].n()).contains(&result));
     Ok(row.map_or(Done::Yes, |r| Done::Expand(r[k::effects].to_nodes())))
@@ -435,9 +509,9 @@ pub fn end_combat(a: &mut Act) -> R<Done> {
     }
     Ok(Done::Yes)
 }
-pub fn secret_numbers(a: &mut Act) -> R<Done> {
+pub fn secret_numbers(a: &mut Act, e: &Node) -> R<Done> {
     let mut chose: Map<Atom, i32> = a.memo.get(k::chose).map_or(d(), Js::read);
-    let players = apnap(a.g);
+    let players: Vec<Pid> = if e.has(k::who) { a.players(&e[k::who]) } else { apnap(a.g) };
     let most = players.iter().map(|p| a.g.p(*p).life).max().unwrap_or(0).max(20) + 1;
     let next = |chose: &Map<Atom, i32>| players.iter().copied().find(|p| !chose.has(*p));
     if let Some(said) = a.said() {
@@ -447,8 +521,8 @@ pub fn secret_numbers(a: &mut Act) -> R<Done> {
     }
     if let Some(p) = next(&chose) {
         a.memo.set(k::chose, parse(&json(&chose)).unwrap());
-        let text = "Choose a number in secret. The highest deals that much damage to whoever chose it; everyone but the lowest gets a new hand of seven.";
-        return a.ask_option(p, (0..=most).map(|i| f!("{i}")).collect(), text);
+        let options = (0..=most).map(|i| f!("{i}")).collect();
+        return ask(AskChooseOption { player: p, options, text: a!("Choose a number in secret."), source_name: a.source_name(), secret: true, ..d() });
     }
     let object = a.source.unwrap_or(Oid::new(""));
     for (p, n) in chose.iter() {
@@ -684,7 +758,8 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
     }
     // (Sarpadian Empires: what goes with the choice made.)
     let said = said.or_else(|| options.first().copied().filter(|_| e.has(k::options) && options.len() == 1));
-    let Some(said) = said else { return a.ask_option(you, options, text) };
+    let secret = e[k::secret].t();
+    let Some(said) = said else { return ask(AskChooseOption { player: you, options, text: text.into(), source_name: a.source_name(), secret, ..d() }) };
     if !options.contains(&said) {
         bail!("Choose one of the options.");
     }
@@ -720,8 +795,9 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
                     _ => &mut c.creature_type,
                 };
                 *of = Some(said);
+                c.secret = secret;
             }
-            a.ev.push(EvChosen { object: a.source.unwrap_or(Oid::new("")), choice: said });
+            a.ev.push(EvChosen { object: a.source.unwrap_or(Oid::new("")), choice: if secret { a!("something in secret") } else { said } });
         }
     }
     Ok(Done::Yes)
@@ -750,6 +826,12 @@ pub fn flip_coin(a: &mut Act, e: &Node) -> R<Done> {
         if flipped >= times {
             break;
         }
+        if a.memo.has(k::stopping) {
+            a.memo.remove(k::stopping);
+            if a.said().is_none_or(|x| x == a!("Stop")) {
+                break;
+            }
+        }
         let labels = [a!("Win the flip"), a!("Lose the flip")];
         let won = if a.memo.has(k::coins) {
             let Some(said) = a.said().filter(|t| labels.contains(t)) else { bail!("Choose which coin counts.") };
@@ -776,6 +858,8 @@ pub fn flip_coin(a: &mut Act, e: &Node) -> R<Done> {
             r.flip_won = Some(won);
             let n = if won { &mut r.flips_won } else { &mut r.flips_lost };
             *n = Some(n.or0() + 1);
+            // Goblin Assassin: "each player whose coin comes up tails".
+            if won { r.tails.retain(|p| *p != player) } else { r.tails.push(player) }
         }
         a.ev.push(EvCoinFlip { player, won, sides: e[k::sides].t() && !a.memo.has(k::sure) });
         if !e[k::untilLose].t() || !won || e.has(k::times) {
@@ -784,6 +868,11 @@ pub fn flip_coin(a: &mut Act, e: &Node) -> R<Done> {
         // Squee's Revenge: "that many times or until you lose a flip, whichever comes first".
         if e[k::untilLose].t() && !won {
             break;
+        }
+        // Fiery Gambit: "until you lose a flip or choose to stop flipping".
+        if e[k::optional].t() {
+            a.memo.set(k::stopping, true.into());
+            return a.ask_option(player, vec![a!("Flip again"), a!("Stop")], "Flip another coin?");
         }
     }
     Ok(Done::Yes)
@@ -922,8 +1011,18 @@ pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
         }
     } else {
         let names = of.iter().map(|p| a.g.p(*p).name).collect();
-        return a.ask_option(you, names, if any { "Choose a player." } else { "Choose an opponent." });
+        let text = if any { a!("Choose a player.") } else { a!("Choose an opponent.") };
+        return ask(AskChooseOption { player: you, options: names, text, source_name: a.source_name(), secret: e[k::secret].t(), ..d() });
     };
+    // Stalking Leonin.
+    if e[k::secret].t() {
+        if let Some(id) = a.source.filter(|id| a.on_board(*id)) {
+            let c = a.g.om(id).chosen.get_or_insert_default();
+            (c.player, c.secret) = (Some(chosen), true);
+            a.ev.push(EvChosen { object: id, choice: a!("something in secret") });
+        }
+        return Ok(Done::Yes);
+    }
     let r = a.res().unwrap();
     r.chosen_opponent = Some(chosen);
     r.chosen_before.push(chosen);
