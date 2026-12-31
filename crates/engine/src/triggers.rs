@@ -2106,11 +2106,61 @@ pub fn stack_triggers(g: &mut Game, ev: &mut Events) -> R {
         let live = live_players(g);
         g.triggers.retain(|t| live.contains(&t.controller));
         let next = apnap(g).into_iter().find_map(|p| g.triggers.iter().find(|t| t.controller == p)).cloned();
+        if next.as_ref().is_some_and(|t| g.p(t.controller).orders_triggers && !t.ordered && ask_trigger_order(g, t.controller)) {
+            break;
+        }
+        // (Those just put in order.)
+        let next = next.and_then(|t| g.triggers.iter().find(|x| x.controller == t.controller).cloned());
         match next {
             Some(t) => put_on_stack(g, t, ev, None)?,
             None => break,
         }
     }
+    Ok(())
+}
+const ANY_ORDER: &str = "The others in any order";
+fn trigger_label(t: &PendingTrigger) -> Atom {
+    f!("{}: {}", t.source_name, t.ability[k::text].a())
+}
+/// CR 603.3b: this player's waiting triggers that aren't in order yet, the one that would resolve first at the front.
+fn unordered(g: &Game, player: Pid) -> Vec<(Atom, Atom)> {
+    let named = g.trigger_order.as_deref().unwrap_or(&[]);
+    g.triggers.iter().rev().filter(|t| t.controller == player && !named.contains(&t.id)).map(|t| (t.id, trigger_label(t))).collect()
+}
+/// CR 603.3b: which of their triggers resolves first, which next, and so on; true while there is something to ask. Then they are in that order.
+fn ask_trigger_order(g: &mut Game, player: Pid) -> bool {
+    let left = unordered(g, player);
+    let mut options: Vec<Atom> = uniq(left.iter().map(|x| x.1));
+    if options.len() >= 2 {
+        let first = g.trigger_order.get_or_insert_default().is_empty();
+        if options.len() > 2 {
+            options.push(ANY_ORDER.into());
+        }
+        let text = if first { "Which of these abilities resolves first?" } else { "Which of these abilities resolves next?" };
+        g.pending = Some(AskChooseOption { player, options, text: text.into(), source_name: a!("Triggered abilities"), ..d() }.into());
+        return true;
+    }
+    in_that_order(g, player);
+    false
+}
+/// The last to resolve goes on the stack first.
+fn in_that_order(g: &mut Game, player: Pid) {
+    let rest = unordered(g, player);
+    let order: Vec<Atom> = g.trigger_order.take().unwrap_or_default().into_iter().chain(rest.into_iter().map(|x| x.0)).collect();
+    let (mut theirs, others): (Vec<PendingTrigger>, Vec<PendingTrigger>) = std::mem::take(&mut g.triggers).into_iter().partition(|t| t.controller == player);
+    theirs.sort_by_key(|t| std::cmp::Reverse(order.iter().position(|id| *id == t.id)));
+    theirs.iter_mut().for_each(|t| t.ordered = true);
+    g.triggers = theirs.into_iter().chain(others).collect();
+}
+pub fn answer_trigger_order(g: &mut Game, player: Pid, choice: Atom) -> R {
+    let left = unordered(g, player);
+    if choice == Atom::new(ANY_ORDER) && uniq(left.iter().map(|x| x.1)).len() > 2 {
+        in_that_order(g, player);
+    } else {
+        let Some((id, _)) = left.into_iter().find(|x| x.1 == choice) else { bail!("Choose one of the abilities waiting.") };
+        g.trigger_order.get_or_insert_default().push(id);
+    }
+    g.pending = None;
     Ok(())
 }
 fn push_ability(

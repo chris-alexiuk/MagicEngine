@@ -122,7 +122,13 @@ fn fits_in(c: &CardDef) -> bool {
     let strange = |sym: &str| {
         sym.contains(['P', 'S', 'H', 'X']) || sym.contains("C/") || sym.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && w[1] == b'/' && b"WUBRG".contains(&w[2]))
     };
-    if f.types.has(k::Land) || c.cmc > 6 || c.raw[k::automation].is(k::manual) || !(legal[k::commander].t() || legal[a!("legacy")].t()) || f.mana_cost.s().split('{').any(strange) {
+    if f.types.has(k::Land)
+        || attraction(c)
+        || c.cmc > 6
+        || c.raw[k::automation].is(k::manual)
+        || !(legal[k::commander].t() || legal[a!("legacy")].t())
+        || f.mana_cost.s().split('{').any(strange)
+    {
         return false;
     }
     match c.layout.s() {
@@ -195,7 +201,7 @@ impl Decks<'_> {
             let commander = if legends.is_empty() { None } else { dice.pick(&legends).copied() };
             deck.extend(commander);
             deck.iter().for_each(|n| cards.add(*n, self.by_name.get(n).map(|c| Arc::clone(c)).unwrap_or_else(|| panic!("the pool has no {n}"))));
-            PlayerSetup { id, name: id, deck, commanders: commander.into_iter().collect(), companion: None, stickers: vec![], passes: None, ..d() }
+            PlayerSetup { id, name: id, deck, commanders: commander.into_iter().collect(), companion: None, stickers: vec![], passes: None, orders_triggers: true, ..d() }
         };
         ([a!("p1"), a!("p2"), a!("p3"), a!("p4")][..count].iter().map(|id| seat(*id)).collect(), cards)
     }

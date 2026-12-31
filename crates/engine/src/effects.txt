@@ -40,6 +40,7 @@ choose_one
 choose_opponent
 choose_untap_type
 choose_value
+claim_prize
 clash
 class_level
 collect_evidence
@@ -158,6 +159,7 @@ note_mana
 note_number
 note_type
 now_attacking
+open_attraction
 opponents_may
 paradigm
 pay_any_life
@@ -257,6 +259,8 @@ unlock
 untap
 untap_chosen
 venture
+visit_attractions
+visited
 vote
 wheel
 wish

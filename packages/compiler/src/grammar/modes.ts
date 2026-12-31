@@ -419,6 +419,11 @@ const withCharacteristics = (bullets: string[], make: (pt: string, colors: strin
 };
 
 export const BLOCKS: BlockWords[] = [
+  // Balloon Stand (CR 702.159a).
+  [
+    /^Visit — Choose one\.$/,
+    (_m, rows) => block('When ~ enters, choose one —', rows, (a) => void Object.assign(a, { trigger: { type: 'did', what: 'visited', subject: { ref: 'self' } } })),
+  ],
   // Iron Mastiff (CR 706.6).
   [
     /^(Whenever ~ attacks, roll a d20) for each player being attacked and ignore all but the highest roll\.$/,

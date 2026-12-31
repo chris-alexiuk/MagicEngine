@@ -31,6 +31,10 @@ export interface PlayerSetup {
   stickers?: string[];
   /** For simulations: when this player passes without being asked (PlayerState.passes). */
   passes?: 'always' | 'between_mains';
+  /** CR 603.3b: this player is asked for the order of their own triggers that go on the stack together; otherwise they go as they triggered. */
+  ordersTriggers?: true;
+  /** CR 717.2: their Attraction deck, ten or more with different names; if none is said, a deck that opens Attractions has every one among `cards`. */
+  attractions?: string[];
 }
 export interface NewGameOptions {
   players: PlayerSetup[];

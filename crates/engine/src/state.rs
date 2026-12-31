@@ -188,6 +188,8 @@ pub struct PlayerState {
     /// For simulations: this player passes without being asked — `always`, a seat nobody plays; `between_mains`, whenever it isn't their own main phase or
     /// there is nothing to answer in their own turn. The game goes on to the next thing somebody decides.
     pub passes: Option<Atom>,
+    /// CR 603.3b: this player is asked for the order of their own triggered abilities that go on the stack together. (Otherwise: as they triggered.)
+    pub orders_triggers: Flag,
     /// The players they attacked during their last turn.
     pub attacked_last_turn: OptVec<Pid>,
     /// How many combat phases of theirs have begun.
@@ -196,6 +198,8 @@ pub struct PlayerState {
     pub companion: Option<Atom>,
     /// CR 400.11a: the cards they own outside the game (a sideboard).
     pub outside: OptVec<Atom>,
+    /// CR 717.2: their Attraction deck, from the top.
+    pub attractions: OptVec<Atom>,
     /// How many cards were in their starting deck (CR 103.2a), commanders and all.
     pub deck_size: Option<i32>,
     pub mulligans: i32,
@@ -557,6 +561,8 @@ pub struct GameObject {
     pub out_through: Option<i32>,
     /// The Phasing of Zhalfir: "It can't phase in for as long as you control this Saga."
     pub out_while: Option<OutWhile>,
+    /// What has phased it out so far (Ferris Wheel: "that hasn't been phased out with this Attraction").
+    pub phased_by: OptVec<ObjectRef>,
     /// Combat Celebrant: the turn it was last exerted ("if this creature hasn't been exerted this turn").
     pub exerted_turn: Option<i32>,
     /// CR 607.2a: the permanent whose ability exiled this card (for "the exiled card").
@@ -1660,6 +1666,8 @@ pub struct ContinuousEffect {
     pub through_turn: Option<i32>,
     /// "until the next end step": it ends as that begins.
     pub until_end_step: Flag,
+    /// Drop Tower: "or until any player rolls a 1, whichever comes first".
+    pub until_one_rolled: Flag,
     /// Trench Behemoth: "during its controller's next combat phase", and only then.
     pub next_combat: Option<NextCombat>,
 }
@@ -1789,6 +1797,8 @@ pub struct PendingTrigger {
     pub bound_targets: Option<Vec<Vec<TargetRef>>>,
     /// A delayed one: when it was made, as the number it was given then (CR 701.27f).
     pub since: Option<i32>,
+    /// Its controller has said when it goes on the stack (CR 603.3b).
+    pub ordered: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2142,6 +2152,9 @@ pub struct ExiledUntil {
     pub tapped: Flag,
     /// The Pandorica: also once its source becomes untapped.
     pub while_tapped: Flag,
+    /// Ferris Wheel: until this player rolls a 3 or less to visit their Attractions; and whether they have.
+    pub low_roll_of: Option<Pid>,
+    pub rolled_low: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2982,6 +2995,8 @@ pub struct TurnLog {
     pub hand_then: OptMap<Pid, i32>,
     /// CR 701.65b, 701.66b, 701.67c, 702.189b: who bent what this turn; only in a game where a card asks.
     pub bent: OptVec<(Pid, Atom)>,
+    /// CR 701.52a: which Attractions were visited, by whom.
+    pub visited: OptVec<(Pid, Atom)>,
     /// Power Surge: the untapped lands each player controlled as it began.
     pub untapped_then: OptMap<Pid, i32>,
     /// How many cards each player foretold; only in a game where that changes what it costs.
@@ -3224,6 +3239,8 @@ pub struct GameState {
     pub effects: Long<Arc<ContinuousEffect>>,
     /// Triggered abilities waiting to go on the stack (CR 603.3).
     pub triggers: Vec<PendingTrigger>,
+    /// CR 603.3b: while a player is asked for the order of theirs, those named so far: the first resolves first.
+    pub trigger_order: Option<Vec<Atom>>,
     /// The spell or ability that is resolving, when it stopped for a choice.
     pub resolving: Nullable<Box<Resolution>>,
     /// CR 613.7: the timestamp clock.

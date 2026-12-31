@@ -164,6 +164,8 @@ fn new_game<'a>(o: &Val, cards: &'a Arc<Cards>) -> NewGame<'a> {
         outside: p[k::outside].to_atoms(),
         stickers: p[k::stickers].to_atoms(),
         passes: p[k::passes].word(),
+        orders_triggers: p[k::ordersTriggers].t(),
+        attractions: p[k::attractions].to_atoms(),
     };
     NewGame { players: o[k::players].l().iter().map(player).collect(), cards, format: o[k::format].word(), seed: o[k::seed].clone(), first_player: o[k::firstPlayer].word() }
 }

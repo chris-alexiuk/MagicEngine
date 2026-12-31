@@ -653,6 +653,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "untapped_lands_as_turn_began",
     "hand_as_turn_began",
     "bends_this_turn",
+    "attractions_visited",
     "excess_this_turn",
     "sharing_mana_value",
     "dilemmas_faced",
@@ -1349,6 +1350,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         k::hand_as_turn_began => g.turn_log.hand_then.n(cx.controller),
         // Avatar Aang: "if you've done all four this turn".
+        k::attractions_visited => attractions_visited(g, cx.controller),
         k::bends_this_turn => uniq(g.turn_log.bent.iter().filter(|x| x.0 == cx.controller).map(|x| x.1)).len() as i32,
         // CR 702.44a.
         k::untapped_lands_as_turn_began => cx.trigger.and_then(|t| t.player).map_or(0, |p| g.turn_log.untapped_then.n(p)),

@@ -16,6 +16,9 @@ pub struct PlayerSetup {
     /// CR 123.2a.
     pub stickers: Vec<Atom>,
     pub passes: Option<Atom>,
+    pub orders_triggers: Flag,
+    /// CR 717.2: their Attraction deck.
+    pub attractions: Vec<Atom>,
 }
 pub struct NewGame<'a> {
     pub players: Vec<PlayerSetup>,
@@ -42,6 +45,14 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
         let Some(def) = o.cards.get(key) else { bail!("Unknown card {key}.") };
         cards.add(key, def.clone());
     }
+    // CR 717.2.
+    let opens = |p: &PlayerSetup| p.deck.iter().chain(&p.outside).any(|key| o.cards.get(*key).is_some_and(|c| opens_attractions(c)));
+    let rides = o.players.iter().any(|p| !p.attractions.is_empty() || opens(p));
+    for (key, def) in o.cards.iter() {
+        if rides && attraction(def) && cards.get(key).is_none() {
+            cards.add(key, def.clone());
+        }
+    }
     // CR 309.2.
     for (key, def) in o.cards.iter() {
         if def.faces.first().is_some_and(|f| f.types.has(k::Dungeon)) && cards.get(key).is_none() {
@@ -56,7 +67,7 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
     let g = &mut game;
     let mut ev = Events::default();
     for p in &o.players {
-        g.players.set(p.id, PlayerState { id: p.id, name: p.name, life, passes: p.passes, ..d() });
+        g.players.set(p.id, PlayerState { id: p.id, name: p.name, life, passes: p.passes, orders_triggers: p.orders_triggers, ..d() });
         g.zones.library.set(p.id, vec![]);
         g.zones.hand.set(p.id, vec![]);
         g.zones.graveyard.set(p.id, vec![]);
@@ -109,6 +120,10 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
     // CR 103.3, 401.1.
     for p in &ids {
         shuffle_library(g, *p, &mut ev);
+    }
+    // CR 103.3a, 717.2.
+    for p in o.players.iter().filter(|_| rides) {
+        deal_attractions(g, p.id, &p.attractions, opens(p))?;
     }
     // CR 103.5.
     for p in &ids {

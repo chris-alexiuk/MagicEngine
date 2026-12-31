@@ -573,6 +573,8 @@ impl Ask<'_> {
                 _ => true,
             },
             k::other => !v.t() || !source(&|s| s.id == o.id),
+            // Ferris Wheel.
+            k::notPhasedBySource => !v.t() || !source(&|s| o.phased_by.contains(&ObjectRef::new(s.id, battlefield_zcc(g, s)))),
             // CR 702.140a.
             k::sameOwner => source(&|s| s.owner == o.owner),
             k::tapped => v.none() || then.map_or(o.tapped, |t| t.tapped) == v.t(),

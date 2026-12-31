@@ -411,6 +411,8 @@ export function Piles({ g, view, player, h }: { g: GameState; view: PlayerView; 
   const yard = g.zones.graveyard[player] ?? [];
   const exiled = g.zones.exile.filter((id) => g.objects[id]?.owner === player);
   const lib = (g.zones.library[player] ?? []).length;
+  // CR 717.2.
+  const rides = (g.players[player]?.attractions ?? []).length;
   const lit = (ids: string[]) => ids.some((id) => h.actionable.has(id) && !h.manaOnly.has(id));
   const top = (ids: string[]) => {
     const id = ids[ids.length - 1];
@@ -427,6 +429,15 @@ export function Piles({ g, view, player, h }: { g: GameState; view: PlayerView; 
         </span>
         <span className="pile-name">Library</span>
       </span>
+      {rides > 0 && (
+        <span className="pile" title={`Attraction deck: ${rides}`} aria-label={`Attraction deck, ${rides} cards`}>
+          <span className={`pile-card${rides > 1 ? ' deep' : ''}`}>
+            <CardBackFace />
+            <span className="pile-n">{rides}</span>
+          </span>
+          <span className="pile-name">Attractions</span>
+        </span>
+      )}
       <button type="button" data-pile={`${player}:graveyard`} className={`pile${lit(yard) ? ' lit' : ''}`} onClick={() => h.onZone(player, 'graveyard')} title={`Graveyard: ${yard.length}`} aria-label={`Graveyard, ${yard.length} cards`}>
         <span className="pile-card">
           {top(yard)}

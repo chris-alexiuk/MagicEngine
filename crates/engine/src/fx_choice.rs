@@ -440,6 +440,9 @@ pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
                 a.g.turn_log.dice.add(player, 1);
                 let nth = a.g.turn_log.dice.n(player);
                 a.ev.push(EvDieRolled { player, sides, result: *r, natural, nth });
+                if *r == 1 && a.g.effects.iter().any(|e| e.until_one_rolled) {
+                    a.g.effects.retain(|e| !e.until_one_rolled);
+                }
             }
         }
         a.memo.set(k::told, true.into());
@@ -1298,6 +1301,10 @@ pub fn become_monarch(a: &mut Act, e: &Node) -> R<Done> {
 pub fn extra_combat(a: &mut Act, e: &Node) -> R<Done> {
     // CR 500.10a: "you get" one only in your own turn.
     if e[k::phase].is(k::upkeep_alone) && a.g.active != a.controller {
+        return Ok(Done::Yes);
+    }
+    // Swinging Ship: "After the first combat phase this turn": there may be none to come after any more.
+    if e[k::phase].is(k::after_combat) && a.g.turn_log.combat_phases.or0() > in_combat_steps(a.g.step) as i32 {
         return Ok(Done::Yes);
     }
     let begin = e.has(k::begin).then(|| ExtraPhaseBegin { effects: e[k::begin].to_nodes(), controller: a.controller, source: a.me(), source_name: a.source_name() });

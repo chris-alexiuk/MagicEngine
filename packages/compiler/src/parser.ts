@@ -144,6 +144,8 @@ export class ParserRegistry {
         .replace(/ \| \[([+−])(\d)\]/g, (_, s: string, n: string) => ` | ${counters(s, n).replace(/^./, (c) => c.toUpperCase())}`)
         .replace(/\[([+−])(\d)\]/g, (_, s: string, n: string) => counters(s, n));
     }
+    // CR 702.159b: a prize is part of the visit ability before it.
+    text = text.replace(/^(Visit — .+ claim the prize!)\n(?=Prize — )/m, '$1 ');
     // Celebr-8000: a die's results in bullets, each with an ability.
     if (/For each other result, it gains the indicated ability until end of turn\./.test(text)) text = text.replace(/\n• /g, ' • ');
     // Wood Elemental.
@@ -1287,7 +1289,7 @@ const materials = craft ? craftMaterials(craft[3]!, new Binder(env as GrammarEnv
         const quotes: string[] = [];
         const masked = setAsideQuotes(stripReminder(line), quotes);
         // (Those that say how often it can be activated stay: CR 702.142a, 702.177a, 702.193a.)
-        const said = normaliseSelf(/^(?:Boast|Exhaust|Power-up) — /.test(masked) ? masked : stripAbilityWord(masked), env).replace(/[‘’]/g, "'");
+        const said = normaliseSelf(/^(?:Boast|Exhaust|Power-up|Visit) — /.test(masked) ? masked : stripAbilityWord(masked), env).replace(/[‘’]/g, "'");
         const held = quotes.length ? this.held(said, quotes, ctx, env) : null;
         if (held) {
           const r = held.rest ? this.parse(putQuotesBack(held.rest, quotes), ctx) : null;
@@ -1344,7 +1346,7 @@ const materials = craft ? craftMaterials(craft[3]!, new Binder(env as GrammarEnv
     const quotes: string[] = [];
     const [header, ...bullets] = block.map((l, n) => {
       const masked = setAsideQuotes(stripReminder(l), quotes);
-      return normaliseSelf(n === 0 ? stripAbilityWord(masked) : masked, env).replace(/[‘’]/g, "'");
+      return normaliseSelf(n === 0 && !masked.startsWith('Visit — ') ? stripAbilityWord(masked) : masked, env).replace(/[‘’]/g, "'");
     });
     const grammar = envOf(quotes.length ? { ...env, quotes } : env);
     for (const [re, words] of grammar ? BLOCKS : []) {

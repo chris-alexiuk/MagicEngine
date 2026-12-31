@@ -19,12 +19,16 @@ struct File {
 struct Head {
     name: String,
     faces: Vec<Face>,
+    #[serde(default)]
+    automation: String,
 }
 #[derive(Deserialize)]
 struct Face {
     name: String,
     #[serde(default)]
     types: Vec<String>,
+    #[serde(default)]
+    subtypes: Vec<String>,
 }
 
 struct Card {
@@ -36,7 +40,7 @@ pub struct Cards {
     all: Vec<Card>,
     /// By name, and by the name of a face where no card is called that.
     by: HashMap<String, usize>,
-    /// Dungeons start outside the game: every game has them.
+    /// Dungeons start outside the game (CR 309.2), and Attractions in decks of their own (CR 717.2): every game knows them.
     dungeons: Vec<Card>,
     pub count: usize,
 }
@@ -63,7 +67,8 @@ impl Cards {
         let mut faces = vec![];
         for (i, definition) in file.cards.into_iter().chain(file.tokens).enumerate() {
             let head: Head = serde_json::from_str(definition.get())?;
-            if head.faces.first().is_some_and(|f| f.types.iter().any(|t| t == "Dungeon")) {
+            let is = |f: &Face| f.types.iter().any(|t| t == "Dungeon") || (head.automation == "full" && f.subtypes.iter().any(|t| t == "Attraction"));
+            if head.faces.first().is_some_and(is) {
                 out.dungeons.push(Card { name: head.name.clone(), definition });
             }
             if i < count {

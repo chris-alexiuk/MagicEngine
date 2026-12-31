@@ -103,6 +103,8 @@ export interface PlayerState {
   companion?: string;
   /** CR 400.11a: the cards (keys) they own outside the game, their sideboard. None in a Commander game (CR 903.11). */
   outside?: string[];
+  /** CR 717.2: their Attraction deck, from the top (in a view, only how many cards there are). */
+  attractions?: string[];
   landsPlayedThisTurn: number;
   /** How many combat phases of theirs have begun. */
   combats?: number;
@@ -130,6 +132,8 @@ export interface PlayerState {
    * their own main phase or there is nothing to answer in their own turn. The game goes on to the next thing somebody decides.
    */
   passes?: 'always' | 'between_mains';
+  /** CR 603.3b: this player is asked for the order of their own triggered abilities that go on the stack together. */
+  ordersTriggers?: true;
   mulligans: number;
   keptHand: boolean;
   /** Clock values at the beginning of this player's last two upkeeps (CR 702.30a echo). */
@@ -1478,6 +1482,8 @@ export interface TurnLog {
   /** Who activated an exhaust ability this turn (CR 702.177). */
   exhausted?: PlayerId[];
   dice?: Record<PlayerId, number>;
+  /** CR 701.52a: the Attractions visited, each with who did. */
+  visited?: [PlayerId, string][];
   /** Forge Anew: the players who activated an equip ability this turn. */
   equipped?: PlayerId[];
   /** Active players who have drawn in this turn's draw step ("except the first one you draw in each of your draw steps"). */

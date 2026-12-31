@@ -2177,6 +2177,16 @@ pub fn phase_out(a: &mut Act, e: &Node) -> R<Done> {
     let bound = e.has(k::until) && through.is_none() && !controlled;
     let here = a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer);
     let while_tapped = e[k::until].is(k::source_untaps);
+    if e[k::until].is(k::low_visit_roll) {
+        let (source, low_roll_of) = (a.me(), Some(a.controller));
+        for id in a.here(&e[k::what]).into_iter().filter(|id| a.g.o(*id).phased_out.is_none()).collect::<Vec<_>>() {
+            crate::phase_out(a.g, id, a.ev, false);
+            a.g.om(id).phased_by.push(source);
+            let object = refer(a.g.o(id));
+            a.g.exiled_until.push(ExiledUntil { source, object, phased: true, low_roll_of, ..d() });
+        }
+        return Ok(Done::Yes);
+    }
     if (bound && here.is_none()) || (while_tapped && !a.src().is_some_and(|s| s.tapped)) {
         return Ok(Done::Yes);
     }

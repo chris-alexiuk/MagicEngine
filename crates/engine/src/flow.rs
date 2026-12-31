@@ -99,7 +99,7 @@ fn return_exiled_until(g: &mut Game, ev: &mut Events) -> R<bool> {
                 i += 1;
                 continue;
             }
-        } else if g.at(link.source).is_some_and(|s| s.zone == k::battlefield && (s.tapped || !link.while_tapped)) {
+        } else if if link.low_roll_of.is_some() { !link.rolled_low } else { g.at(link.source).is_some_and(|s| s.zone == k::battlefield && (s.tapped || !link.while_tapped)) } {
             i += 1;
             continue;
         }
@@ -626,13 +626,15 @@ fn extra_phase_step(g: &mut Game, next: Option<Atom>) -> Option<Atom> {
         return next;
     }
     let end_of_combat = g.step == k::end_of_combat;
+    let now = |x: &ExtraPhase| !matches!(x.phase, Some(k::upkeep | k::end)) && (end_of_combat || x.phase != Some(k::after_combat));
     if let Some(x) = g.in_extra.as_mut().filter(|x| end_of_combat && x.main && !x.main_now) {
         x.main_now = true;
         return Some(k::main2);
     }
     let was = g.in_extra.as_ref().map(|x| x.then);
-    if let Some(i) = g.extra_phases.iter().position(|x| !matches!(x.phase, Some(k::upkeep | k::end))) {
-        let queued = g.extra_phases.remove(i);
+    if let Some(i) = g.extra_phases.iter().position(now) {
+        let mut queued = g.extra_phases.remove(i);
+        queued.phase = queued.phase.filter(|p| *p != k::after_combat);
         if queued.phase == Some(k::upkeep_alone) {
             g.in_extra = Some(InExtra { alone: true, then: was.or(next).unwrap_or(k::end), ..d() });
             return Some(k::upkeep);
@@ -1056,6 +1058,10 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
                 if g.o(id).controller == active {
                     add_lore(g, id, ev, false);
                 }
+            }
+            // CR 703.4g, 717.4.
+            if yours_to_visit(g, active) {
+                return ask_alone(g, active, node! { type_: k::visit_attractions, turn: true }, ev);
             }
         }
         k::beginning_of_combat => {
@@ -2103,7 +2109,7 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
     let yours = matches!(until, k::source_controlled | k::source_controlled_tapped);
     ContinuousEffect {
         // CR 611.2a, 514.2.
-        until: if matches!(until, k::eot | k::eoc) { k::eot } else { k::game },
+        until: if matches!(until, k::eot | k::eoc | k::one_rolled) { k::eot } else { k::game },
         end_of_combat: until == k::eoc,
         // CR 611.2b.
         while_tapped: src.filter(|_| matches!(until, k::source_tapped | k::source_controlled_tapped)),
@@ -2112,6 +2118,7 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
         until_turn_of: (until == k::your_next_turn).then_some(controller),
         until_upkeep_of: (until == k::your_next_upkeep).then_some(controller),
         until_end_step: until == k::next_end_step,
+        until_one_rolled: until == k::one_rolled,
         // CR 514.2.
         through_turn: matches!(until, k::end_of_your_next_turn | k::end_of_their_next_turn).then(|| next_turn_of(g, controller)),
         while_counter: e[k::whileCounter].word(),
@@ -2119,7 +2126,8 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
         ..d()
     }
 }
-const DURATIONS: [Atom; 14] = [
+const DURATIONS: [Atom; 15] = [
+    k::one_rolled,
     k::next_end_step,
     k::their_next_combat,
     k::your_next_upkeep,

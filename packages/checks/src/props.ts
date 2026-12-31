@@ -1,6 +1,6 @@
 import { compileCard, type ScryfallCard } from '@mtg/compiler';
 import type { Props } from '@mtg/engine/checks';
-import type { CardDB, CardDef, FaceDef } from '@mtg/schema';
+import { startsOutside, type CardDB, type CardDef, type FaceDef } from '@mtg/schema';
 
 /** The sandbox's own cards (crates/engine/src/sandbox.rs puts them on its boards). */
 export function make(name: string, type_line: string, mana_cost = '', oracle_text = '', extra: Partial<ScryfallCard> = {}): CardDef {
@@ -101,7 +101,8 @@ const TOUR: Record<string, CardDef> = Object.fromEntries(
   ).map(([name, type, text, cost]) => [name, make(name, type, cost ?? '{0}', text, type.includes('Creature') ? { power: cost ? '7' : '3', toughness: cost ? '7' : '3', colors: cost ? ['W', 'U', 'B', 'R', 'G'] : [] } : cost ? { colors: ['W', 'U', 'B', 'R', 'G'] } : {})]),
 );
 
-/** The dungeons players can venture into (CR 309.2). */
-export const dungeonsOf = (db: Pick<CardDB, 'cards' | 'tokens'>): CardDef[] => [...db.cards, ...db.tokens].filter((c) => c.faces[0]!.types.includes('Dungeon'));
+/** The dungeons players can venture into (CR 309.2), and the Attractions there are to open (CR 717.2). */
+export const dungeonsOf = (db: Pick<CardDB, 'cards' | 'tokens'>): CardDef[] =>
+  [...db.cards, ...db.tokens].filter(startsOutside);
 /** What the sandbox's boards are made of; `known`: cards a game should know from the start, such as the dungeons. */
 export const props = (known: readonly CardDef[] = []): Props => ({ cards: { ...Object.fromEntries(known.map((c) => [c.name, c])), ...sandboxCards() }, soldier: SOLDIER, treasure: TREASURE, tour: TOUR });

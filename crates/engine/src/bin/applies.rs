@@ -266,6 +266,8 @@ fn main() {
                         commanders: p[k::commanders].to_atoms(),
                         stickers: p[k::stickers].to_atoms(),
                         passes: p[k::passes].word(),
+                        orders_triggers: p[k::ordersTriggers].t(),
+                        attractions: p[k::attractions].to_atoms(),
                     });
                     let cards = &seen.tables[v[k::cards].a().s()];
                     let new = NewGame { players: players.collect(), cards, format: o[k::format].word(), seed: o[k::seed].clone(), first_player: o[k::firstPlayer].word() };

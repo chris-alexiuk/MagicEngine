@@ -130,6 +130,7 @@ export function compileCard(card: ScryfallCard, id: string, registry: ParserRegi
   };
   if (card.game_changer) def.gameChanger = true;
   if (typeof card.edhrec_rank === 'number') def.rank = card.edhrec_rank;
+  if (card.attraction_lights?.length) def.lights = [...card.attraction_lights];
   return def;
 }
 

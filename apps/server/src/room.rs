@@ -363,11 +363,14 @@ impl Room {
             commanders: &'a [String],
             #[serde(skip_serializing_if = "Option::is_none")]
             companion: Option<&'a str>,
+            /// CR 603.3b: whoever plays says in what order their triggers go on the stack.
+            #[serde(rename = "ordersTriggers")]
+            orders_triggers: bool,
         }
         // Who sits where, and the seed: from the system's own randomness.
         let mut order: Vec<_> = self.r.seats.iter().map(|s| (random_hex::<8>(), s)).collect();
         order.sort_by(|a, b| a.0.cmp(&b.0));
-        let seats: Vec<_> = order.iter().map(|(_, s)| Player { id: &s.id, name: &s.name, deck: &s.cards, commanders: &s.commanders, companion: s.companion.as_deref() }).collect();
+        let seats: Vec<_> = order.iter().map(|(_, s)| Player { id: &s.id, name: &s.name, deck: &s.cards, commanders: &s.commanders, companion: s.companion.as_deref(), orders_triggers: true }).collect();
         let setup = raw(format!(r#"{{"seed":"{}","format":"commander","seats":{}}}"#, random_hex::<16>(), serde_json::to_string(&seats)?));
         let cards = self.shared.cards.definitions(self.r.seats.iter().flat_map(|s| s.cards.iter().chain(&s.companion)).map(String::as_str));
         let request = self.request(&setup, &cards, &[], None);

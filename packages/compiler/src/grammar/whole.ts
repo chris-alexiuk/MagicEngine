@@ -57,6 +57,7 @@ import { ONYX } from './onyx.js';
 import { OPAL } from './opal.js';
 import { PEARL } from './pearl.js';
 import { QUARTZ } from './quartz.js';
+import { RIDES } from './rides.js';
 import { SLATE } from './slate.js';
 import { BASALT } from './basalt.js';
 import { GRANITE } from './granite.js';
@@ -798,7 +799,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
 }
 
 /** The readers by subject, in the order they are tried. */
-const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM, FEWER, SCARCE, PILES, SPARSE, LESSER, STRAY, LOOSE, FRINGE, BRIM, VERGE, RIM, EDGE, BRINK, CREST, PEAK, MODES, APEX, SUMMIT, CROWN, ZENITH, ACME, ATLAS, BEACON, CAIRN, DOLMEN, EMBER, FLINT, GRANITE, BASALT, SLATE, MARBLE, ONYX, OPAL, PEARL, QUARTZ];
+const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM, FEWER, SCARCE, PILES, SPARSE, LESSER, STRAY, LOOSE, FRINGE, BRIM, VERGE, RIM, EDGE, BRINK, CREST, PEAK, MODES, APEX, SUMMIT, CROWN, ZENITH, ACME, ATLAS, BEACON, CAIRN, DOLMEN, EMBER, FLINT, GRANITE, BASALT, SLATE, MARBLE, ONYX, OPAL, PEARL, QUARTZ, RIDES];
 const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {

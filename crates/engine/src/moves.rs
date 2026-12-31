@@ -448,6 +448,8 @@ fn settle_move(g: &Game, id: Oid, to: Atom, mut opts: MoveOptions) -> R<Option<S
     let chooser = if from == k::battlefield || from == k::stack { o.controller } else { o.owner };
     let about = || move_question(g, &asked);
     let mv = replaced(g, asked.clone(), &|h| move_rules(g, h), Choice::By { player: chooser, about: &about, no_worse: None }, &mut vec![])?;
+    // CR 717.6.
+    let mv = Move { to: junkyard(g, g.o(id), mv.to), ..mv };
     opts.position = mv.position;
     let silenced = from == k::battlefield && lost_abilities(g).contains(&id);
     let greatest = from == k::battlefield && in_game(g, k::greatestPowerTheirs) && greatest_power_theirs(g, g.o(id));

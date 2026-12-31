@@ -38247,5 +38247,345 @@
 "power": "0",
 "toughness": "0",
 "cmc": 1
+},
+{
+"name": "\"Lifetime\" Pass Holder",
+"type_line": "Creature — Zombie Guest",
+"mana_cost": "{B}",
+"oracle_text": "This creature enters tapped.\nWhen this creature dies, open an Attraction.\nWhenever you roll to visit your Attractions, if you roll a 6, you may return this card from your graveyard to the battlefield.",
+"power": "2",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Balloon Stand",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Choose one.\n• Create a 1/1 red Balloon creature token with flying.\n• Sacrifice a Balloon. If you do, target creature gains flying until end of turn.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Black Hole",
+"type_line": "Sorcery",
+"mana_cost": "{3}{B}",
+"oracle_text": "Destroy target creature and up to X other target creatures, where X is the number of Attractions you've visited this turn.",
+"cmc": 4
+},
+{
+"name": "Bounce Chamber",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Return a creature you don't control with the lowest toughness among creatures you don't control to its owner's hand. (If multiple creatures are tied, choose any one of them.)",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Bumper Cars",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Target creature must be blocked this turn if able.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Clown Extruder",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Create a 1/1 white Clown Robot artifact creature token.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Coming Attraction",
+"type_line": "Sorcery",
+"mana_cost": "{2}{G}",
+"oracle_text": "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle. Open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)",
+"cmc": 3
+},
+{
+"name": "Complaints Clerk",
+"type_line": "Creature — Sloth Beast Employee",
+"mana_cost": "{3}{W}",
+"oracle_text": "When this creature enters, open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)\nWhenever you roll a 1, create a 1/1 white Clown Robot artifact creature token.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Concession Stand",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this artifact: You gain 3 life.\")",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Deadbeat Attendant",
+"type_line": "Creature — Vampire Employee",
+"mana_cost": "{1}{B}",
+"oracle_text": "When this creature enters, open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)",
+"power": "1",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Dee Kay, Finder of the Lost",
+"type_line": "Legendary Creature — Zombie Employee",
+"mana_cost": "{1}{U}{B}",
+"oracle_text": "When Dee Kay enters, open an Attraction.\nWhenever you roll a 2, each opponent loses 1 life and you gain 1 life.\nWhenever you roll a 4, you may tap or untap target artifact or creature.\nWhenever you roll a 6, return target creature card from your graveyard to your hand.",
+"power": "1",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Discourtesy Clerk",
+"type_line": "Creature — Vampire Employee",
+"mana_cost": "{3}{B}",
+"oracle_text": "When this creature enters, open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)\nAt the beginning of your end step, if you control three or more Attractions, you draw a card and you lose 1 life.",
+"power": "3",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Draconian Gate-Bot",
+"type_line": "Artifact Creature — Robot",
+"mana_cost": "{5}",
+"oracle_text": "When this creature enters, choose one —\n• Open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)\n• Destroy target Attraction. (It's put into its owner's junkyard.)",
+"power": "4",
+"toughness": "2",
+"cmc": 5
+},
+{
+"name": "Drop Tower",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Target creature gains flying until end of turn, or until any player rolls a 1, whichever comes first.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Ferris Wheel",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Choose target creature that hasn't been phased out with this Attraction. That creature phases out until you roll a 3 or less while rolling to visit your Attractions.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Foam Weapons Kiosk",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Put a +1/+1 counter on target creature you control. That creature gains vigilance until end of turn.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Fortune Teller",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Scry 1.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Hall of Mirrors",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Choose target creature you control. Each other creature you control becomes a copy of that creature until end of turn, except it isn't legendary.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Haunted House",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Return target creature card from your graveyard to the battlefield. It gains haste. Exile it at the beginning of your next end step.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Information Booth",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Draw a card.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Kiddie Coaster",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Creatures you control get +1/+0 until end of turn.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Line Cutter",
+"type_line": "Creature — Human Rogue Guest",
+"mana_cost": "{3}{B}",
+"oracle_text": "When this creature enters, roll to visit your Attractions.",
+"power": "3",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Merry-Go-Round",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Creatures you control with power 2 or less gain horsemanship until end of turn. (They can't be blocked except by creatures with horsemanship.)",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Motion Sickness",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{3}{U}",
+"oracle_text": "Enchant creature\nWhen this Aura enters, tap enchanted creature.\nEnchanted creature doesn't untap during its controller's untap step.\nWhenever you visit an Attraction, you may attach this Aura to target tapped creature.",
+"cmc": 4
+},
+{
+"name": "Petting Zookeeper",
+"type_line": "Creature — Elf Employee",
+"mana_cost": "{2}{G}",
+"oracle_text": "Reach\nWhen this creature enters, open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)",
+"power": "0",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Pick-a-Beeble",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Roll a six-sided die. Put a number of luck counters on Pick-a-Beeble equal to the result and create a Treasure token. Then if there are six or more luck counters on Pick-a-Beeble, claim the prize!\nPrize — Create two Treasure tokens, then sacrifice Pick-a-Beeble and open an Attraction.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Quick Fixer",
+"type_line": "Creature — Azra Employee",
+"mana_cost": "{2}{B}",
+"oracle_text": "Menace\nWhenever this creature deals combat damage to a player, open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Rad Rascal",
+"type_line": "Creature — Devil Employee",
+"mana_cost": "{3}{R}",
+"oracle_text": "When this creature enters, open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Ride Guide",
+"type_line": "Creature — Human Employee",
+"mana_cost": "{4}{W}",
+"oracle_text": "When this creature enters, open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Roller Coaster",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Creatures you control get +2/+0 until end of turn.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Seasoned Buttoneer",
+"type_line": "Creature — Vedalken Employee",
+"mana_cost": "{2}{U}",
+"oracle_text": "When this creature enters, open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Soul Swindler",
+"type_line": "Creature — Demon Employee",
+"mana_cost": "{4}{B}",
+"oracle_text": "As long as you've visited an Attraction this turn, this creature has indestructible. (Damage and effects that say \"destroy\" don't destroy it.)\nWhen this creature enters, open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)",
+"power": "5",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Spinnerette, Arachnobat",
+"type_line": "Legendary Creature — Spider Performer",
+"mana_cost": "{3}{B}{G}",
+"oracle_text": "Reach\nWhen Spinnerette enters, open an Attraction.\nAs long as you control three or more Attractions, Spinnerette gets +2/+0 and has menace.",
+"power": "2",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Spinny Ride",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Tap target creature an opponent controls.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Squirrel Squatters",
+"type_line": "Creature — Squirrel",
+"mana_cost": "{3}{G}{G}",
+"oracle_text": "When this creature enters, open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)\nWhenever this creature attacks, create a 1/1 green Squirrel creature token that's tapped and attacking for each Attraction you've visited this turn.",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Step Right Up",
+"type_line": "Sorcery",
+"mana_cost": "{3}{B}",
+"oracle_text": "Open two Attractions. (Put the top two cards of your Attraction deck onto the battlefield.)",
+"cmc": 4
+},
+{
+"name": "Storybook Ride",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Exile the top X cards of your library, where X is the number of Attractions you've visited this turn (including this one). You may play those cards this turn. At the beginning of the next end step, if any of those cards remain exiled, put them on the bottom of your library in any order.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Swinging Ship",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — After the first combat phase this turn, there's an additional combat phase. At the beginning of that combat, untap all creatures that attacked this turn.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "The Most Dangerous Gamer",
+"type_line": "Legendary Creature — Human Gamer Guest",
+"mana_cost": "{2}{B}{G}",
+"oracle_text": "Deathtouch\nWhenever The Most Dangerous Gamer enters or attacks, open an Attraction.\nWhenever you open an Attraction, put a +1/+1 counter on The Most Dangerous Gamer.\nWhenever you claim the prize of an Attraction, destroy target permanent.",
+"power": "2",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Trash Bin",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Mill two cards, then return a card at random from your graveyard to your hand. (To mill a card, a player puts the top card of their library into their graveyard.)",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Tunnel of Love",
+"type_line": "Artifact — Attraction",
+"mana_cost": "",
+"oracle_text": "Visit — Choose an opponent. They choose a creature they control, then you choose a creature you control. You may exile the chosen creatures. If you do, return them to the battlefield under their owners' control at the beginning of the next end step. Otherwise, the chosen creatures fight each other.",
+"colors": [],
+"cmc": 0
 }
 ]

@@ -141,6 +141,7 @@ fn choose(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut Events) -> 
     let all_of = |chosen: &[Oid], of: &[Oid]| distinct(chosen) && chosen.iter().all(|id| of.contains(id));
     match (answer, p) {
         (ChoiceAnswer::Mulligan(_) | ChoiceAnswer::BottomCards(_) | ChoiceAnswer::OpeningBattlefield(_), _) => answer_opening(g, player, answer, ev)?,
+        (ChoiceAnswer::ChooseOption(a), _) if g.trigger_order.is_some() => answer_trigger_order(g, player, a.choice)?,
         (ChoiceAnswer::ChooseOption(_), _) if g.opening.as_ref().is_some_and(|o| !o.colors.is_empty()) => answer_opening(g, player, answer, ev)?,
         (ChoiceAnswer::DiscardToHandSize(a), PendingChoice::DiscardToHandSize(p)) => {
             if a.objects.len() as i32 != p.count || !all_of(&a.objects, zone_list(g, k::hand, player)) {

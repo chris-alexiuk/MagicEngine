@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import type { CardDB, CardDef } from '@mtg/schema';
+import { startsOutside, type CardDB, type CardDef } from '@mtg/schema';
 
 /** The compiled card database (`pnpm cards:build`), looked up by name. */
 export interface Cards {
@@ -21,6 +21,6 @@ export function cardsFrom(db: Pick<CardDB, 'cards' | 'tokens'> & { version?: unk
   for (const c of db.cards) by.set(c.name, c);
   // "Ral, Monsoon Mage" for a card with two faces.
   for (const c of db.cards) for (const f of c.faces) if (!by.has(f.name)) by.set(f.name, c);
-  const dungeons = Object.fromEntries([...db.cards, ...db.tokens].filter((c) => c.faces[0]?.types.includes('Dungeon')).map((c) => [c.name, c]));
+  const dungeons = Object.fromEntries([...db.cards, ...db.tokens].filter(startsOutside).map((c) => [c.name, c]));
   return { find: (name) => by.get(name), dungeons, version: String(db.version ?? '') };
 }

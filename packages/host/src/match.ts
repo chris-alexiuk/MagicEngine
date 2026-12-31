@@ -38,6 +38,8 @@ export interface MatchSeat {
   stickers?: string[];
   /** For simulations: when this seat passes without being asked (PlayerState.passes). */
   passes?: 'always' | 'between_mains';
+  /** CR 603.3b: asked for the order of its triggers (PlayerState.ordersTriggers). */
+  ordersTriggers?: true;
 }
 
 export interface MatchSetup {
@@ -90,7 +92,7 @@ export class Match {
       this.turnStart = { ...from.turnStart };
     } else {
       const game = createGame({
-        players: setup.seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck, ...(s.commanders?.length ? { commanders: s.commanders } : {}), ...(s.companion ? { companion: s.companion } : {}), ...(s.stickers?.length ? { stickers: s.stickers } : {}), ...(s.passes ? { passes: s.passes } : {}) })),
+        players: setup.seats.map((s) => ({ id: s.id, name: s.name, deck: s.deck, ...(s.commanders?.length ? { commanders: s.commanders } : {}), ...(s.companion ? { companion: s.companion } : {}), ...(s.stickers?.length ? { stickers: s.stickers } : {}), ...(s.passes ? { passes: s.passes } : {}), ...(s.ordersTriggers ? { ordersTriggers: s.ordersTriggers } : {}) })),
         cards: opts.cards,
         format: setup.format ?? 'commander',
         seed: setup.seed,

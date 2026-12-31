@@ -55,6 +55,8 @@ export interface ScryfallCard {
   card_faces?: ScryfallFace[];
   game_changer?: boolean;
   edhrec_rank?: number;
+  /** The numbers lit up on this printing of an Attraction. */
+  attraction_lights?: number[];
   /** Printing details — on every card object, read from the all-printings file (see printings.ts). */
   lang?: string;
   collector_number?: string;

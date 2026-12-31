@@ -201,7 +201,14 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
     if !triggers.iter().all(|t| followed(&t.source)) {
         triggers.retain(|t| followed(&t.source));
     }
+    // CR 717.2: nobody knows what is in an Attraction deck, or in what order; everybody how many cards.
+    let mut players = g.players.clone();
+    for p in g.order.iter().filter(|p| !g.p(**p).attractions.is_empty()) {
+        let n = g.p(*p).attractions.len();
+        players.get_mut(*p).unwrap().attractions = vec![a!("?"); n];
+    }
     let s = GameState {
+        players,
         delayed,
         stack,
         triggers,

@@ -94,10 +94,10 @@ describe('effects', () => {
   it('is all-or-nothing', () => {
     expect(parse('Draw a card for each creature card with a name sticker on it.').unparsed).toHaveLength(1);
     // A modal spell keeps the modes it can read; the others are left to players (CR 700.2).
-    const modal = parse('Choose one —\n• Destroy target artifact.\n• Open an Attraction.');
+    const modal = parse('Choose one —\n• Destroy target artifact.\n• Juggle an Attraction.');
     expect(modal.unparsed).toEqual([]);
     expect(modal.abilities[0]).toMatchObject({ modes: { options: [{ effects: [{ type: 'destroy' }] }, { manual: true, effects: [] }] } });
-    expect(parse('Choose one —\n• Roll to visit your Attractions.\n• Open an Attraction.').unparsed).toHaveLength(3);
+    expect(parse('Choose one —\n• Juggle your Attractions.\n• Juggle an Attraction.').unparsed).toHaveLength(3);
     // Bare instructions only make sense on instants and sorceries.
     expect(parse('Draw a card.', 'Creature — Elf').unparsed).toEqual(['Draw a card.']);
   });

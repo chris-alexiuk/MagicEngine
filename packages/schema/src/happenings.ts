@@ -36,7 +36,7 @@ export const DID = [
   // A permanent (CR 702.100b, 702.112b, 701.50, 701.14, 702.170, 702.154, 702.171b, 702.122e, 702.171c, 702.122b, 702.26).
   'evolved', 'trained', 'renowned', 'connived', 'fought', 'plotted', 'enlisted', 'saddled', 'crewed', 'saddles', 'crews', 'phased_in', 'phased_out', 'resolved',
   // (CR 702.134c, 702.72, 702.24, 702.30, 701.8, 714.2d, 603.2: what an entering or attacking creature had trigger, and whether that was its own.)
-  'mentored', 'championed', 'paid_upkeep', 'unpaid_upkeep', 'exiled_to_craft', 'revealed_draw', 'bent', 'destroyed', 'final_chapter', 'final_chapter_resolved', 'entering_triggered', 'own_entering_triggered', 'own_attack_triggered',
+  'mentored', 'championed', 'paid_upkeep', 'unpaid_upkeep', 'exiled_to_craft', 'revealed_draw', 'bent', 'visited', 'rolled_to_visit', 'opened_attraction', 'claimed_prize', 'destroyed', 'final_chapter', 'final_chapter_resolved', 'entering_triggered', 'own_entering_triggered', 'own_attack_triggered',
   // A player (CR 702.174, 700.2, 119.4, 701.24, 104.3).
   'gave_gift', 'foretold', 'faced_dilemma', 'finished_voting', 'paid_life', 'shuffled', 'lost_game', 'targeted', 'discovered', 'solved',
   // (CR 701.62a: the object is the card it put into the graveyard.)
