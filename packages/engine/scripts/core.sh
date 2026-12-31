@@ -7,6 +7,9 @@ set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 crates=$here/../../crates
 mkdir -p "$here/core"
+case "$(rustc --version 2>/dev/null)" in
+"rustc 1.97.0 "*) echo "Warning: Rust 1.97.0 gets nested Options wrong when it optimizes (rust-lang/rust#159035): use 1.97.1 or later." >&2 ;;
+esac
 case "${1:-node}" in
 node)
   profile=${2:-release}

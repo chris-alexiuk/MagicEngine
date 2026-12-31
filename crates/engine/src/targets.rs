@@ -323,6 +323,14 @@ fn stack_entry_ok(a: &Aim, spec: &Node, entry: Option<&StackEntry>) -> bool {
     if spec[k::singleTarget].t() && entry.is_none_or(|e| e.targets.iter().map(Vec::len).sum::<usize>() != 1) {
         return false;
     }
+    // Radiate: "that targets only a single permanent or player".
+    let on_board = |t: &TargetRef| match t {
+        TargetRef::Object { id, zcc } => g.at(ObjectRef::new(*id, *zcc)).is_some_and(|o| o.zone == k::battlefield),
+        t => matches!(t, TargetRef::Player { .. }),
+    };
+    if spec[k::singleTarget].is(k::on_board) && !entry.is_some_and(|e| e.targets.iter().flatten().all(on_board)) {
+        return false;
+    }
     let Some(want) = spec[k::targeting].opt() else { return true };
     entry.is_some_and(|e| targets_such(g, e, want, a.controller, a.source))
 }

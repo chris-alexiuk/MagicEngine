@@ -373,6 +373,8 @@ impl Ask<'_> {
             k::supertypes => v.atoms().all(|t| c.supertypes.has(t)),
             k::notSupertypes => !any(&c.supertypes),
             k::colors => any(&c.colors),
+            // Evolving Door: "exactly that many colors plus one".
+            k::colorCount => self.compares(v, c.colors.len() as i32),
             k::notColors => !any(&c.colors),
             k::colorless => !v.t() || c.colors.is_empty(),
             k::multicolored => !v.t() || c.colors.len() >= 2,
@@ -505,6 +507,18 @@ impl Ask<'_> {
                 };
                 !v.t() || g.history.iter().map(|h| &h.e).chain(cx.fresh).any(|e| crewed(e))
             }
+            // Balthier and Fran: "a Vehicle crewed by ~ this turn".
+            k::crewedBySource => {
+                let crewed = |e: &GameEvent| {
+                    matches!(e, GameEvent::Did(d) if d.what == k::crews && d.other == Some(o.id) && d.other_zcc == Some(o.zcc)
+                        && src.is_some_and(|s| d.object == Some(s.id) && d.zcc == Some(battlefield_zcc(g, s))))
+                };
+                !v.t() || g.history.iter().map(|h| &h.e).chain(cx.fresh).any(|e| crewed(e))
+            }
+            // Evelyn, the Covetous: "if it was exiled by an ability you controlled".
+            k::exiledByPlayer => o.exiled_player.is_some_and(|p| (p == cx.controller) == v.is(k::you)),
+            // Weftwalking: "the first spell each player casts during each of their turns".
+            k::firstOnOwnTurn => !v.t() || (g.active == cx.controller && !casts(g, false, &[]).iter().any(|s| s.player == cx.controller)),
             k::controllerHitBySource => {
                 !v.t() || source(&|s| dealt_by(g, ObjectRef::new(s.id, s.zcc), false, cx.fresh).iter().any(|d| d.combat && d.to == DamageRecipient::Player { player: controller }))
             }
@@ -708,12 +722,12 @@ impl Ask<'_> {
             k::activatedAbility => {
                 if v.is(k::nonmana) {
                     // Ravager Wurm (CR 605.1a).
-                    return abilities_of(g, o).iter().any(|a| a.tag == k::activated && !a[k::mana].t());
+                    return has_ability(g, o, c, |a| a.tag == k::activated && !a[k::mana].t());
                 }
                 let such = |a: &Node| a.tag == k::activated && (!v.is(k::tap) || a[k::cost][k::tap].t());
                 let unread = |l: &Atom| l.s().split('"').next().is_some_and(|l| l.contains(": ") && (!v.is(k::tap) || l.contains("{T}")));
                 // CR 305.6.
-                c.subtypes.iter().any(|t| BASIC_TYPES.contains(t)) || abilities_of(g, o).iter().any(such) || (self.lines_count(o) && face_of(g, o).unparsed.iter().any(unread))
+                c.subtypes.iter().any(|t| BASIC_TYPES.contains(t)) || has_ability(g, o, c, such) || (self.lines_count(o) && face_of(g, o).unparsed.iter().any(unread))
             }
             // Jegantha: "more than one of the same mana symbol in its mana cost".
             k::repeatedSymbol => {

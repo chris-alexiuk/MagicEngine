@@ -90,6 +90,7 @@ forage
 friend_or_foe
 gain_control
 gain_life
+gain_suspend
 game_result
 get_counters
 get_designation
@@ -141,6 +142,7 @@ next_spell
 ninjutsu
 note_mana
 note_number
+now_attacking
 opponents_may
 paradigm
 pay_energy
@@ -187,6 +189,7 @@ reveal_random
 reveal_top
 reveal_top_card
 reveal_until
+reverse_turn_order
 ring_tempts
 ripple
 roll_die

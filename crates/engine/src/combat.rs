@@ -499,7 +499,9 @@ fn unmet_attacker<'a>(g: &'a Game, attacks: &[AttackDecl]) -> Option<&'a GameObj
         // War's Toll: one of theirs attacks, so all of them do.
         // Viashino Bey: all of them with it. Ekundu Cyclops: it with any of them.
         let along = |o: &GameObject| has_rule(g, o, k::attacks_with_any) || attacks.iter().any(|a| has_rule(g, g.o(a.attacker), k::all_attack_with));
-        let made = |o: &GameObject| must_attack(g, o) || (!attacks.is_empty() && (player_rule(g, o.controller, k::attack_together) > 0 || along(o)));
+        // Seeker of Slaanesh: "must attack with at least one creature each combat if able".
+        let one = |o: &GameObject| attacks.is_empty() && player_rule(g, o.controller, k::attacks_with_one) > 0;
+        let made = |o: &GameObject| must_attack(g, o) || one(o) || (!attacks.is_empty() && (player_rule(g, o.controller, k::attack_together) > 0 || along(o)));
         if attacks.iter().any(|a| a.attacker == o.id) || !can_attack(g, o) || !made(o) || free_attacks(g, o, attacks).is_empty() {
             return false;
         }

@@ -310,6 +310,9 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
             fx_board::put_counters(a, onto)
         }
         k::put_from_milled => fx_cards::put_from_milled(a, e),
+        k::now_attacking => fx_board::now_attacking(a, e),
+        k::gain_suspend => fx_cards::gain_suspend(a, e),
+        k::reverse_turn_order => fx_cards::reverse_turn_order(a),
         k::put_lki_counters => fx_board::put_lki_counters(a, e),
         k::put_same_counters => fx_board::put_same_counters(a, e),
         k::radiation => fx_board::radiation(a),

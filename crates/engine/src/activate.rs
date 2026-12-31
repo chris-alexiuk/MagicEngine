@@ -212,6 +212,8 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
     }
     // Wonder Man: "Each power-up ability of permanents you control can be activated an additional time."
     let again = if ability[k::powerUp].t() { player_rule(g, o.controller, k::power_up_again) } else { 0 };
+    // Elvish Refueler: "as though they haven't been activated".
+    let again = if ability_of_keyword(ability[k::text].a(), k::exhaust) && player_rule(g, player, k::exhaust_again) > 0 { i32::MAX } else { again };
     if ability[k::oncePerGame].t() && o.activated_once.get(key).copied().or0() > again {
         bail!("That ability can be activated only once.");
     }
@@ -418,6 +420,9 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     if ability[k::oncePerGame].t() {
         let n = g.o(id).activated_once.get(*key).copied().or0();
         g.om(id).activated_once.set(*key, n + 1);
+        if ability_of_keyword(ability[k::text].a(), k::exhaust) {
+            g.turn_log.exhausted.note(player);
+        }
     }
     if mentions(&ability[k::effects], k::activated_times) {
         g.turn_log.ability_activations.add(f!("{}:{}:{}", id, source.zcc, ability[k::text].a()), 1);

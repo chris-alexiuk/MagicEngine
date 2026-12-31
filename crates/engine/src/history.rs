@@ -150,6 +150,13 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
                 let last = g.lk(c.object);
                 list.push(with(e, Was { zcc: last.map(|l| l.zcc), ..made_was(g, c.object, c.player, last) }));
             }
+            // Cobra Trap, Summoning Trap: "was destroyed", "was countered by a spell or ability an opponent controlled".
+            GameEvent::Did(x) if x.what == k::destroyed && x.object.is_some() => {
+                let id = x.object.unwrap();
+                list.push(with(e, made_was(g, id, x.player, g.lk(id))));
+            }
+            GameEvent::Countered(x) if x.by.is_some() => list.push(with(e, made_was(g, x.object, x.caster.unwrap_or(NOBODY), None))),
+            GameEvent::Regenerated(_) => list.push(plain(e)),
             GameEvent::Cast(c) => {
                 let (was, spell) = as_cast(g, c);
                 list.push(Happening { spell: spell.map(Arc::new), ..with(e, was) });
@@ -248,7 +255,7 @@ pub fn turn_history(g: &mut Game) {
 // --- asking ------------------------------------------------------------------------------------------------------
 
 /// What happened that `want` is about, this turn or last, with what isn't on record yet.
-fn happenings<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>], want: fn(&GameEvent) -> bool) -> Vec<&'a Happening> {
+pub fn happenings<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>], want: fn(&GameEvent) -> bool) -> Vec<&'a Happening> {
     if last_turn {
         return g.last_history.iter().map(|h| &**h).filter(|h| want(&h.e)).collect();
     }

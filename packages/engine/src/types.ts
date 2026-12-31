@@ -357,6 +357,8 @@ export interface GameObject {
   exertedTurn?: number;
   /** CR 607.2a: the permanent whose ability exiled this card (for "the exiled card"). */
   exiledBy?: ObjectRef;
+  /** Who controlled what exiled it (Evelyn, the Covetous). */
+  exiledPlayer?: PlayerId;
   /** When it last transformed or converted, as the number the next ability would have been given then (CR 701.27f). */
   turned?: number;
   /** CR 702.55b: the creature this card, in exile, haunts. */
@@ -1268,6 +1270,8 @@ export interface GameState {
   players: Record<PlayerId, PlayerState>;
   /** Seating / turn order. */
   order: PlayerId[];
+  /** Aeon Engine: it goes the other way round the table. */
+  reversed?: true;
   objects: Record<ObjectId, GameObject>;
   zones: {
     library: Record<PlayerId, ObjectId[]>; // index 0 is the top
@@ -1445,6 +1449,8 @@ export interface TurnLog {
   /** Whispering Snitch: the players who've surveilled this turn. */
   surveilled?: PlayerId[];
   scried?: PlayerId[];
+  /** Who activated an exhaust ability this turn (CR 702.177). */
+  exhausted?: PlayerId[];
   dice?: Record<PlayerId, number>;
   /** Forge Anew: the players who activated an equip ability this turn. */
   equipped?: PlayerId[];

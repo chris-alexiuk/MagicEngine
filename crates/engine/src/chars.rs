@@ -666,10 +666,17 @@ pub fn chars<'a>(g: &'a Game, o: &'a GameObject) -> &'a Chars {
     if let Some(c) = hit {
         return c;
     }
+    // One that is never done being worked out would take the whole program down with it; a panic is only a refused move.
+    let deep = g.memo.with(|m| {
+        m.deep += 1;
+        if m.deep > 60 { std::mem::take(&mut m.deep) } else { m.deep }
+    });
+    assert!(deep <= 60, "What {} is depends on what it is.", face_of(g, o).name);
     let c = match layered(g, o) {
         Ok(c) => c,
         Err(c) => g.keep(c),
     };
+    g.memo.with(|m| m.deep = m.deep.saturating_sub(1));
     if mine {
         g.memo.with(|m| {
             if !m.busy() && (cuts == m.cuts || m.borrowing.is_empty()) {
@@ -1362,6 +1369,12 @@ pub fn abilities_of<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
     out.extend(keyword_abilities(&chars(g, o).keywords).cloned());
     g.keep(out)
 }
+/// Has it an ability like that? `c`: what it is so far. (A continuous effect may ask while that is being worked out, and must
+/// not have it worked out again: Tsabo's Web, beside anything that gives permanents keywords.)
+pub fn has_ability(g: &Game, o: &GameObject, c: &Chars, such: impl Fn(&Node) -> bool) -> bool {
+    let lost = o.zone == k::battlefield && lost_abilities(g).contains(&o.id);
+    (!lost && face_of(g, o).abilities.iter().any(|a| such(a) && gate_open(g, o, a))) || keyword_abilities(&c.keywords).any(such)
+}
 /// What is left of a keyword as it "loses swampwalk", or "loses protection from black" but not from red (CR 613.1f, 702.16g–h).
 fn after_losing(x: &Node, lost: &[Atom]) -> Option<Node> {
     // CR 702.11e.
@@ -1809,6 +1822,7 @@ pub fn lki_stats(g: &Game, o: &GameObject) -> LkiStats {
         colors: c.colors.to_vec(),
         token: o.token,
         commander: o.commander,
+        modified: is_modified(g, o),
         creature_types: if c.types.has(k::Creature) || c.has_keyword(k::changeling) { creature_types_of(c).to_vec() } else { vec![] },
     }
 }

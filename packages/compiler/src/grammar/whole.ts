@@ -49,6 +49,7 @@ import { ACME } from './acme.js';
 import { ATLAS } from './atlas.js';
 import { BEACON } from './beacon.js';
 import { CAIRN } from './cairn.js';
+import { DOLMEN } from './dolmen.js';
 import { SUMMIT } from './summit.js';
 import { MODES } from './modes.js';
 import { PEAK } from './peak.js';
@@ -787,7 +788,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
 }
 
 /** The readers by subject, in the order they are tried. */
-const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM, FEWER, SCARCE, PILES, SPARSE, LESSER, STRAY, LOOSE, FRINGE, BRIM, VERGE, RIM, EDGE, BRINK, CREST, PEAK, MODES, APEX, SUMMIT, CROWN, ZENITH, ACME, ATLAS, BEACON, CAIRN];
+const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM, FEWER, SCARCE, PILES, SPARSE, LESSER, STRAY, LOOSE, FRINGE, BRIM, VERGE, RIM, EDGE, BRINK, CREST, PEAK, MODES, APEX, SUMMIT, CROWN, ZENITH, ACME, ATLAS, BEACON, CAIRN, DOLMEN];
 const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {

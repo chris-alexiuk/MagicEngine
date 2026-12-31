@@ -281,6 +281,9 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 let f = &node[k::filter];
                 let candidates: Vec<Oid> = if choice == k::copy && f[k::zone].is(k::graveyard) {
                     g.zones.graveyard.values().flatten().map(|x| g.o(*x)).filter(|x| x.id != id && fits(x, f)).map(|x| x.id).collect()
+                } else if choice == k::copy && f[k::zone].is(k::exile) {
+                    // The Master, Formed Anew: "a creature card in exile with a takeover counter on it".
+                    g.zones.exile.iter().map(|x| g.o(*x)).filter(|x| x.id != id && x.hidden_for.is_none() && fits(x, f)).map(|x| x.id).collect()
                 } else {
                     others(f, false)
                 };

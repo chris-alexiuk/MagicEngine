@@ -100,7 +100,9 @@ pub fn tap_cost_candidates(g: &Game, player: Pid, source: &GameObject, c: &Node)
 /// How much of a crew or a saddle cost it is (`saddling`: that of a Mount).
 pub fn crew_power(g: &Game, o: &GameObject, saddling: bool) -> i32 {
     let by_toughness = has_rule(g, o, if saddling { k::saddles_by_toughness } else { k::crews_by_toughness });
-    (if by_toughness { toughness(g, o) } else { power(g, o) }) + if has_rule(g, o, k::crews_plus_2) { 2 } else { 0 }
+    // Sulu, Heroic Helmsman: "as though his power were tripled".
+    let times = if has_rule(g, o, k::crews_tripled) && !saddling { 3 } else { 1 };
+    (if by_toughness { toughness(g, o) } else { power(g, o) }) * times + if has_rule(g, o, k::crews_plus_2) { 2 } else { 0 }
 }
 /// CR 702.122a.
 pub fn crew_candidates(g: &Game, player: Pid, vehicle: &GameObject) -> Vec<Oid> {
@@ -1075,7 +1077,11 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
             .map(|(t, o)| {
                 let s = lki_stats(g, o);
                 // Tapestry Warden (CR 702.184a).
-                if t == k::station && has_rule(g, o, k::stations_by_toughness) { LkiStats { power: s.toughness, ..s } } else { s }
+                match t {
+                    k::station if has_rule(g, o, k::stations_by_toughness) => LkiStats { power: s.toughness, ..s },
+                    k::station if has_rule(g, o, k::crews_tripled) => LkiStats { power: s.power * 3, ..s },
+                    _ => s,
+                }
             })
             .collect(),
         attack_target: of(k::return_unblocked, None).first().and_then(|o| Some(g.combat.as_ref()?.attackers.get(o.id)?.target)),

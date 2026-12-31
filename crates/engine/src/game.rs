@@ -190,6 +190,8 @@ pub(crate) struct Kept {
     pub spells: Vec<Oid>,
     pub borrowing: Vec<(Oid, usize)>,
     pub cuts: u32,
+    /// How many characteristics are being worked out, one for the sake of another.
+    pub deep: u32,
     /// Everything the above points at.
     arena: Vec<Box<dyn Any + Send + Sync>>,
 }
@@ -221,6 +223,7 @@ impl Kept {
         self.away_grants = None;
         self.flags = [None; 8];
         self.elsewhere = None;
+        self.deep = 0;
         self.conditions.clear();
         self.amounts.clear();
         self.likes.clear();

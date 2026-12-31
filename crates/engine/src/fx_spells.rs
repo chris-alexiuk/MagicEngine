@@ -311,6 +311,12 @@ pub fn double_x(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+/// CR 707.10d: its targets, with that in place of everything it is aimed at, if it could be.
+pub fn turned_to(g: &Game, you: Pid, entry: &StackEntry, to: Target) -> Option<Vec<Vec<TargetRef>>> {
+    let program = entry.program.as_ref().filter(|_| entry.targets.iter().any(|l| !l.is_empty()))?;
+    let every: Vec<Vec<Target>> = entry.targets.iter().map(|l| l.iter().map(|_| to).collect()).collect();
+    choose_targets(&Aim { x: Some(entry.x), ..aim_of(g, you, entry) }, &program.specs, Some(&every)).ok()
+}
 pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
     // "Each other player copies that spell": each of them, for themselves.
     if e.has(k::who) {
@@ -345,13 +351,14 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
         let mut those: Vec<_> = those.into_iter().map(|(entry, orig)| (entry, orig, None)).collect();
         if aimed {
             let at: Vec<Oid> = if e.has(k::aim) { a.objects(&e[k::aim]) } else { a.objects(&node! { ref_: k::all, filter: e[k::eachOther].clone() }.v()) };
+            // Radiate: "for each other permanent or player".
+            let players = if e[k::eachOther][k::orPlayer].t() { live_players(a.g) } else { vec![] };
+            let at: Vec<Target> = at.into_iter().map(|object| Target::Object { object }).chain(players.into_iter().map(|player| Target::Player { player })).collect();
             let all = std::mem::take(&mut those);
             for (entry, orig, _) in all {
-                let already = |id: Oid| e.has(k::eachOther) && entry.targets.iter().flatten().any(|t| matches!(t, TargetRef::Object { id: x, .. } if *x == id));
-                let Some(program) = entry.program.clone().filter(|_| entry.targets.iter().any(|l| !l.is_empty())) else { continue };
-                for id in at.iter().copied().filter(|id| !already(*id)) {
-                    let every: Vec<Vec<Target>> = entry.targets.iter().map(|l| l.iter().map(|_| Target::Object { object: id }).collect()).collect();
-                    if let Ok(t) = choose_targets(&Aim { x: Some(entry.x), ..aim_of(a.g, you, &entry) }, &program.specs, Some(&every)) {
+                let now: Vec<Target> = plain_all(&entry.targets).into_iter().flatten().collect();
+                for to in at.iter().copied().filter(|t| !e.has(k::eachOther) || !now.contains(t)) {
+                    if let Some(t) = turned_to(a.g, you, &entry, to) {
                         those.push((entry.clone(), orig.clone(), Some(t)));
                     }
                 }
@@ -452,7 +459,9 @@ pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
     let current = plain_all(&entry.targets);
     // CR 115.7c.
     if e[k::toSelf].t() {
-        let Some(me) = a.source.filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
+        // Captured by the Consulate: "to enchanted creature".
+        let to = if e[k::toSelf].is(k::attached) { a.objects(&node! { ref_: k::attached }.v()).first().copied() } else { a.source };
+        let Some(me) = to.filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
         let mut options: Vec<(Target, Vec<Vec<TargetRef>>)> = Vec::new();
         for (i, l) in current.iter().enumerate() {
             for (j, t) in l.iter().enumerate() {

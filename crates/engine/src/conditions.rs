@@ -767,6 +767,17 @@ fn this_turn(c: &Node, cx: &Cx) -> bool {
             let mine = |x: &&Dealt| x.was.is_some_and(|w| w.controller == you);
             all.iter().filter(mine).any(|x| all.iter().filter(mine).filter(|y| (y.source, y.zcc) == (x.source, x.zcc)).map(|y| y.amount).sum::<i32>() >= min)
         }
+        k::opponent_destroyed_yours | k::opponent_countered_yours => {
+            let theirs = |h: &Happening| match &*h.e {
+                GameEvent::Did(x) => x.what == k::destroyed && c[k::event].is(k::opponent_destroyed_yours) && x.player == you && x.by.is_some_and(|p| p != you),
+                GameEvent::Countered(x) => c[k::event].is(k::opponent_countered_yours) && x.caster == Some(you) && x.by.is_some_and(|p| p != you),
+                _ => false,
+            };
+            happenings(g, last, fresh, |e| matches!(e, GameEvent::Did(_) | GameEvent::Countered(_)))
+                .iter()
+                .any(|h| theirs(h) && h.was.as_ref().is_some_and(|w| was_matches(w, f, you, false)))
+        }
+        k::you_exhausted => log.exhausted.contains(&you),
         // CR 700.11.
         k::you_descended => descended(g, you, last) > 0,
         _ => false,

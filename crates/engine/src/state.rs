@@ -506,6 +506,8 @@ pub struct GameObject {
     pub exerted_turn: Option<i32>,
     /// CR 607.2a: the permanent whose ability exiled this card (for "the exiled card").
     pub exiled_by: Option<ObjectRef>,
+    /// Who controlled the spell or ability that exiled it (Evelyn, the Covetous).
+    pub exiled_player: Option<Pid>,
     /// When it last transformed or converted, as the number the next ability would have been given then (CR 701.27f).
     pub turned: Option<i32>,
     /// CR 702.55b: the creature this card, in exile, haunts.
@@ -1611,6 +1613,8 @@ pub struct LkiStats {
     pub colors: OptVec<Atom>,
     pub token: Flag,
     pub commander: Flag,
+    /// CR 700.9.
+    pub modified: Flag,
     /// Its creature types (every one, with changeling — CR 702.73a).
     pub creature_types: OptVec<Atom>,
 }
@@ -2030,6 +2034,8 @@ pub struct ExiledUntil {
     pub phased: Flag,
     /// "Tap that creature as it phases in this way."
     pub tapped: Flag,
+    /// The Pandorica: also once its source becomes untapped.
+    pub while_tapped: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2846,6 +2852,8 @@ pub struct TurnLog {
     /// Whispering Snitch: the players who've surveilled this turn.
     pub surveilled: OptVec<Pid>,
     pub scried: OptVec<Pid>,
+    /// Who activated an exhaust ability this turn (CR 702.177).
+    pub exhausted: OptVec<Pid>,
     /// How many dice each player has rolled this turn.
     pub dice: OptMap<Atom, i32>,
     /// Forge Anew: the players who activated an equip ability this turn.
@@ -3018,6 +3026,8 @@ pub struct GameState {
     pub players: Map<Pid, PlayerState>,
     /// Seating / turn order.
     pub order: Vec<Pid>,
+    /// Aeon Engine: it goes the other way round the table.
+    pub reversed: Flag,
     pub objects: Objects,
     pub zones: Zones,
     /// Last entry is the top of the stack.

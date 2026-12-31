@@ -1427,7 +1427,7 @@ pub fn delayed(a: &mut Act, e: &Node) -> R<Done> {
         }
     }
     let step = match e[k::step].a() {
-        s @ (k::upkeep | k::end_of_combat | k::main | k::main1 | k::beginning_of_combat | k::cleanup) => s,
+        s @ (k::upkeep | k::end_of_combat | k::main | k::main1 | k::beginning_of_combat | k::declare_attackers | k::cleanup) => s,
         _ => k::end,
     };
     let whose = &e[k::whose];

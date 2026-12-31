@@ -740,12 +740,13 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             // CR 610.3a.
             let Some(source) = a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer) else { continue };
             // Idol of Endurance, Angel of Sanctions' kind: cards from a graveyard go back there (CR 610.3).
-            if !matches!(zone, k::battlefield | k::graveyard) {
+            // (Cloak and Dagger, Entwined: one from a hand too.)
+            if !matches!(zone, k::battlefield | k::graveyard | k::hand) {
                 continue;
             }
             let then = move |g: &mut Game, _: Option<&Move>, _: &mut Events| -> R {
                 let object = refer(g.o(id));
-                g.exiled_until.push(ExiledUntil { source, object, return_to: (zone == k::graveyard).then_some(zone), ..d() });
+                g.exiled_until.push(ExiledUntil { source, object, return_to: (zone != k::battlefield).then_some(zone), ..d() });
                 Ok(())
             };
             plan.push(PlannedMove { then: Some(Box::new(then)), ..PlannedMove::new(id, k::exile) });
@@ -1723,7 +1724,9 @@ pub fn exile_top(a: &mut Act, e: &Node) -> R<Done> {
             if from_board {
                 if let Some(s) = a.src().filter(|s| s.id != id) {
                     let by = ObjectRef::new(s.id, battlefield_zcc(a.g, s));
-                    a.g.om(id).exiled_by = Some(by);
+                    let who = a.controller;
+                    let o = a.g.om(id);
+                    (o.exiled_by, o.exiled_player) = (Some(by), Some(who));
                 }
             }
             let object = refer(a.g.o(id));
@@ -1771,6 +1774,21 @@ pub fn become_foretold(a: &mut Act, e: &Node) -> R<Done> {
         o.foretold = Some(turn);
         o.foretell_cost = cost;
     }
+    Ok(Done::Yes)
+}
+/// CR 702.62: "If it doesn't have suspend, it gains suspend."
+pub fn gain_suspend(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.objects(&e[k::what]) {
+        if a.zone_of(id) == k::exile {
+            a.g.om(id).suspended = true;
+        }
+    }
+    Ok(Done::Yes)
+}
+/// Aeon Engine: "Reverse the game's turn order." (CR 103.1: who sits where stays as it is.)
+pub fn reverse_turn_order(a: &mut Act) -> R<Done> {
+    a.g.order.reverse();
+    a.g.reversed = !a.g.reversed;
     Ok(Done::Yes)
 }
 /// CR 702.170.
@@ -2194,7 +2212,7 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
         if to == k::exile {
             // CR 406.3.
             if e[k::faceDown].t() {
-                exiled_face_down(a.g, id, player, a.ev);
+                exiled_face_down(a.g, id, if e[k::faceDown].is(k::nobody) { a!("") } else { player }, a.ev);
             }
             // CR 607.2a.
             if a.src().is_some_and(|s| s.zone != k::stack) {

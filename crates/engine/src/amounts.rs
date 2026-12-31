@@ -61,6 +61,8 @@ pub fn ref_entries<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a Arc<StackEntry>> {
             _ => vec![],
         },
         k::self_ => cx.source.filter(|s| s.zone == k::stack).map_or(vec![], |s| spell(s.id, None).collect()),
+        // Cmdr. Troi: "If they do, you copy that spell."
+        k::cast_this_way => cx.resolution.map_or(vec![], |x| x.cast_spells.iter().flat_map(|s| spell(s.id, Some(s.zcc))).collect()),
         // "Counter all abilities your opponents control." (Not the one that says so.)
         k::stack_abilities => {
             let own = cx.resolution.and_then(|r| r.entry.id);
@@ -280,6 +282,11 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
                 }
             }
             out
+        }
+        // Exterminator Magmarch: "that spell targets only a single nonland permanent an opponent controls".
+        k::targets_of => {
+            let object = |t: &TargetRef| if let TargetRef::Object { id, zcc } = t { Some(ObjectRef::new(*id, *zcc)) } else { None };
+            at_all(g, ref_entries(cx, r[k::of].node()).iter().flat_map(|x| &x.targets).flatten().filter_map(object))
         }
         k::spell_copies => res.map_or(vec![], |r| at_all(g, r.copies.iter().copied())),
         // CR 701.38.
@@ -607,6 +614,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "untapped_lands_as_turn_began",
     "excess_this_turn",
     "sharing_mana_value",
+    "regenerated_this_turn",
     "cost_lki",
     "paid_times",
     "domain",
@@ -751,7 +759,7 @@ fn most_or_all(e: &Node, each: impl Iterator<Item = i32>) -> i32 {
 }
 /// The cards discarded by this resolution.
 fn discarded_now<'a>(cx: &Cx<'a>) -> impl Iterator<Item = &'a MovedWas> {
-    cx.resolution.into_iter().flat_map(|r| &r.moves).filter(|m| m.effect == k::discard && m.from == k::hand)
+    cx.resolution.into_iter().flat_map(|r| &r.moves).filter(|m| matches!(m.effect, k::discard | k::wheel) && m.from == k::hand && m.to != k::library)
 }
 fn len(n: usize) -> i32 {
     n as i32
@@ -1263,8 +1271,12 @@ fn count(cx: &Cx, e: &Node) -> i32 {
                 }
                 l.iter()
                     .map(|x| match e[k::stat].a() {
+                        // CR 608.2h: a creature chosen as it was cast, and still there, has the power it has now (Dragon's Fire).
+                        k::power if cost == k::revealed => x.at.and_then(|r| g.at(r)).filter(|o| o.zone == k::battlefield).map_or(x.power, |o| power(g, o)),
                         k::power => x.power,
                         k::toughness => x.toughness,
+                        k::modified => x.modified as i32,
+                        k::colors => x.colors.len() as i32,
                         _ => x.mana_value,
                     })
                     .sum()
@@ -1277,6 +1289,12 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             let to = ref_refs(cx, e[k::of].node());
             let hurt = |d: &Dealt| matches!(d.to, DamageRecipient::Permanent { object } if to.iter().any(|r| r.id == object && d.to_zcc.is_none_or(|z| z == r.zcc)));
             damage_dealt(g, false, cx.fresh).into_iter().filter(hurt).map(|d| d.excess).sum()
+        }
+        // Spiny Starfish: "for each time it regenerated this turn".
+        k::regenerated_this_turn => {
+            let it = ref_refs(cx, e[k::of].node());
+            let its = |h: &Happening| matches!(&*h.e, GameEvent::Regenerated(x) if it.iter().any(|r| r.id == x.object));
+            len(happenings(g, false, cx.fresh, |e| matches!(e, GameEvent::Regenerated(_))).iter().filter(|h| its(h)).count())
         }
         // Vault 21: "for each of those cards that has the same mana value as another card revealed this way".
         k::sharing_mana_value => {
@@ -1557,6 +1575,13 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
         f = f.with(key, node! { among: those });
     }
     // "Those cards": the ones meant, and only as the objects they are (CR 400.7).
+    // Exterminator Magmarch: "nonland permanents that spell could target".
+    if let Some(r) = f[k::couldTarget].opt() {
+        let entry = ref_entries(cx, r).first().copied();
+        let could = |o: &&GameObject| entry.is_some_and(|x| crate::fx_spells::turned_to(g, cx.controller, x, Target::Object { object: o.id }).is_some());
+        let those: Vec<Atom> = g.board().filter(could).map(|o| f!("{}@{}", o.id, o.zcc)).collect();
+        f = f.without(&[k::couldTarget]).with(k::among, those);
+    }
     if f[k::those].node().tag.some() {
         let those: Vec<Atom> = ref_refs(cx, f[k::those].node()).iter().map(|r| f!("{}@{}", r.id, r.zcc)).collect();
         f = f.without(&[k::those]).with(k::among, those);
@@ -1569,7 +1594,7 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
         }
     }
     // CR 608.2h.
-    for key in [k::power, k::toughness, k::manaValue, k::totalPT] {
+    for key in [k::power, k::toughness, k::manaValue, k::totalPT, k::colorCount] {
         let n = &f[key][k::n];
         if matches!(n, Val::Node(_)) || n.is(k::X) {
             let to = f[key].node().with(k::n, amount_of(cx, n));

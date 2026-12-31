@@ -95,7 +95,7 @@ fn return_exiled_until(g: &mut Game, ev: &mut Events) -> R<bool> {
                 i += 1;
                 continue;
             }
-        } else if g.at(link.source).is_some_and(|s| s.zone == k::battlefield) {
+        } else if g.at(link.source).is_some_and(|s| s.zone == k::battlefield && (s.tapped || !link.while_tapped)) {
             i += 1;
             continue;
         }

@@ -369,6 +369,16 @@ pub fn reselect_attack(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+/// Portal Manipulator: "Those creatures are now attacking that player."
+pub fn now_attacking(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(player) = a.players(&e[k::who]).first().copied() else { return Ok(Done::Yes) };
+    for id in a.here(&e[k::what]) {
+        if let Some(x) = a.g.combat.as_mut().and_then(|c| c.attackers.get_mut(id)) {
+            x.target = AttackTarget::Player { player };
+        }
+    }
+    Ok(Done::Yes)
+}
 /// CR 701.26a, 701.26b.
 pub fn tap(a: &mut Act, e: &Node, tapped: bool) -> R<Done> {
     for id in a.here(&e[k::what]) {
@@ -2047,16 +2057,18 @@ pub fn lock_or_unlock(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 702.26.
 pub fn phase_out(a: &mut Act, e: &Node) -> R<Done> {
     // CR 610.3a: "until ~ leaves the battlefield", and it already has.
-    let until = e.has(k::until).then(|| a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer));
-    if until == Some(None) {
+    let bound = e.has(k::until);
+    let here = a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer);
+    let while_tapped = e[k::until].is(k::source_untaps);
+    if (bound && here.is_none()) || (while_tapped && !a.src().is_some_and(|s| s.tapped)) {
         return Ok(Done::Yes);
     }
     for id in a.here(&e[k::what]) {
         if a.g.o(id).phased_out.is_none() {
             crate::phase_out(a.g, id, a.ev, false);
-            if let Some(source) = until.flatten() {
+            if let Some(source) = here.filter(|_| bound) {
                 let object = refer(a.g.o(id));
-                a.g.exiled_until.push(ExiledUntil { source, object, phased: true, tapped: e[k::tapped].t(), ..d() });
+                a.g.exiled_until.push(ExiledUntil { source, object, phased: true, tapped: e[k::tapped].t(), while_tapped, ..d() });
             }
         }
     }

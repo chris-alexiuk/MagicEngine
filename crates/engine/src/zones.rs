@@ -406,7 +406,8 @@ pub fn next_player(g: &GameState, after: Pid) -> Pid {
 /// The next player still in the game to someone's left (turn order goes that way, CR 101.4) or right; none if they are alone.
 pub fn beside(g: &GameState, of: Pid, direction: Atom) -> Option<Pid> {
     let mut p = next_player(g, of);
-    if direction == k::right {
+    // Aeon Engine: with the turn order reversed, the next player sits to the right.
+    if (direction == k::right) != g.reversed {
         while next_player(g, p) != of {
             p = next_player(g, p);
             if p == of {

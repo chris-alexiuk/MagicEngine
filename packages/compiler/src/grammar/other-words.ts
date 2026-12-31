@@ -44,6 +44,7 @@ import { ACME_LINES } from './acme.js';
 import { ATLAS_LINES } from './atlas.js';
 import { BEACON_LINES } from './beacon.js';
 import { CAIRN_LINES } from './cairn.js';
+import { DOLMEN_LINES } from './dolmen.js';
 import { SUMMIT_LINES } from './summit.js';
 import { VERGE_LINES } from './verge.js';
 import { FRINGE_LINES } from './fringe.js';
@@ -136,6 +137,7 @@ export const OTHER_WORDS: OtherWords[] = [
   ...CROWN_LINES, ...ZENITH_LINES, ...ACME_LINES, ...ATLAS_LINES,
   ...BEACON_LINES,
   ...CAIRN_LINES,
+  ...DOLMEN_LINES,
   // What lasts for the turn (this-turn.ts).
   ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).

@@ -327,6 +327,8 @@ export class ParserRegistry {
           /^[A-Z][^.]* instead if [^.]+\.$/.test(next) ||
           // Talent of the Telepath.
           /^If [^.]+ from among the revealed cards instead of one\.$/.test(next) ||
+          // Savage Punch.
+          /^(?:Ferocious — )?The creature you control gets [^.]+ before it fights if [^.]+\.$/.test(next) ||
           /^If (?![^,]* would )[^.]+, [^.]+ instead\.$/.test(next) ||
           /^If (?![^,]* would )[^,]+, instead [^.]+\.$/.test(next) ||
           (wordless && refersBack && /^(?:If|That|Those)\b[^.]*\.(?: You may choose new targets for the copy\.)?$/.test(next));

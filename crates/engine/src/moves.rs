@@ -551,6 +551,9 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
         let effect = r.effects.get(r.index as usize).map_or(Atom::NONE, |e| e.tag);
         r.moves.push(MovedWas { id, effect, from, to, types, subtypes, controller, token, mv: mana_value });
     }
+    // Skullbriar, the Walking Grave: "any zone other than a player's hand or library".
+    let keeps = |a: &Node| a.tag == k::static_ && a[k::effect].node().tag == k::keeps_counters;
+    let kept = !hidden_zone(to) && !silenced && in_game(g, k::keeps_counters) && g.o(id).face_down.is_none() && face_of(g, g.o(id)).index().all.iter().any(keeps);
     remove_from_current_zone(g, id);
     // CR 613.7d.
     g.clock += 1;
@@ -623,6 +626,7 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
         cast,
         // "Whenever a player plays a card exiled with ~." (Of a land: where it is played.)
         exiled_by: was.exiled_by.filter(|_| from == k::exile && to == k::stack),
+        counters: if kept { was.counters.clone() } else { d() },
         ..d()
     };
     run_also(g, id, &mv.also, When::Now, ev)?;
