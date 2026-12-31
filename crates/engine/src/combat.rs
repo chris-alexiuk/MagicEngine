@@ -78,9 +78,59 @@ pub fn prompt_attackers(g: &mut Game) -> bool {
     let enlisters: Vec<Oid> = attackers.iter().copied().filter(|id| has_keyword(g, g.o(*id), k::enlist)).collect();
     let enlistable = if enlisters.is_empty() { vec![] } else { enlist_candidates(g) };
     let both = !enlistable.is_empty();
-    let ask = AskDeclareAttackers { player: g.active, attackers, targets: attack_targets(g), exertable, enlisters: if both { enlisters } else { vec![] }, enlistable };
+    let banders: Vec<Oid> = attackers.iter().copied().filter(|id| bands(g, g.o(*id))).collect();
+    let ask = AskDeclareAttackers { player: g.active, attackers, targets: attack_targets(g), exertable, enlisters: if both { enlisters } else { vec![] }, enlistable, banders };
     g.pending = Some(ask.into());
     true
+}
+/// CR 702.22a, 702.22b.
+fn bands(g: &Game, o: &GameObject) -> bool {
+    has_keyword(g, o, k::banding) || has_keyword(g, o, k::bands_with_other)
+}
+/// CR 702.22c, 702.22j, 702.22k: is there one with "bands with other [quality]" among them, with others of that quality (`all`: only such)?
+fn banded_by_quality(g: &Game, those: &[&GameObject], all: bool) -> bool {
+    those.iter().any(|o| {
+        chars(g, o).keywords.iter().filter(|x| x.tag == k::bands_with_other).any(|x| {
+            let is = |y: &GameObject| matches_filter(g, y, x[k::filter].node(), &Fx::new(o.controller, Some(o)), None);
+            is(o) && if all { those.iter().all(|y| is(y)) } else { those.iter().any(|y| y.id != o.id && is(y)) }
+        })
+    })
+}
+/// CR 702.22c–d: can these attack as a band?
+pub fn band_problem(g: &Game, attacks: &[AttackDecl], band: &[Oid]) -> Option<&'static str> {
+    let at: Vec<Option<AttackTarget>> = band.iter().map(|id| attacks.iter().find(|a| a.attacker == *id).map(|a| a.target)).collect();
+    if at.iter().any(|t| t.is_none()) || uniq(band.iter()).len() != band.len() {
+        return Some("Only attacking creatures form a band.");
+    }
+    if at.iter().any(|t| *t != at[0]) {
+        return Some("A band attacks one player, planeswalker or battle.");
+    }
+    let those: Vec<&GameObject> = band.iter().map(|id| g.o(*id)).collect();
+    let without = those.iter().filter(|o| !has_keyword(g, o, k::banding)).count();
+    let fits = (without <= 1 && without < those.len()) || banded_by_quality(g, &those, true);
+    (!fits).then_some("A band is of creatures with banding, and at most one without.")
+}
+/// The others in its band (CR 702.22f: one removed from combat is no longer in it).
+fn band_of(c: &Combat, id: Oid) -> Vec<Oid> {
+    let Some(band) = c.attackers.get(id).and_then(|a| a.band) else { return vec![] };
+    c.attackers.iter().filter(|(x, a)| *x != id && a.band == Some(band)).map(|(x, _)| x).collect()
+}
+/// Two attackers of the same band (CR 702.22e).
+pub fn banded(g: &Game, a: &GameObject, b: &GameObject) -> bool {
+    let of = |o: &GameObject| g.combat.as_ref()?.attackers.get(o.id).filter(|x| x.zcc == o.zcc)?.band;
+    of(a).is_some() && of(a) == of(b)
+}
+/// An effect makes this attacker blocked, and with it its band (CR 509.1h, 702.22i).
+pub fn become_blocked(g: &mut Game, id: Oid, ev: &mut Events) {
+    let Some(c) = g.combat.as_ref() else { return };
+    let Some(target) = c.attackers.get(id).filter(|a| !a.blocked).map(|a| a.target) else { return };
+    let open: Vec<Oid> = std::iter::once(id).chain(band_of(c, id)).filter(|x| c.attackers.get(*x).is_some_and(|a| !a.blocked)).collect();
+    let player = defender_of(g, target).unwrap_or(g.active);
+    let c = combat_mut(g);
+    for x in &open {
+        c.attackers.get_mut(*x).expect("it attacks").blocked = true;
+    }
+    ev.push(EvBlocksDeclared { player, put: true, unblocked: true, by_effect: open, ..d() });
 }
 /// CR 702.154a.
 fn enlist_candidates(g: &Game) -> Vec<Oid> {
@@ -105,6 +155,8 @@ fn combat_damage_of(g: &Game, o: &GameObject) -> i32 {
         0
     } else if has_rule(g, o, k::damage_by_toughness) {
         toughness(g, o)
+    } else if has_rule(g, o, k::negative_power_assigned) {
+        power(g, o).abs()
     } else {
         power(g, o)
     }
@@ -377,6 +429,11 @@ fn unmet_attacker<'a>(g: &'a Game, attacks: &[AttackDecl]) -> Option<&'a GameObj
         if full && attacks.iter().all(|a| must_attack(g, g.o(a.attacker))) {
             return false;
         }
+        // (With one that can only attack alone, no other can be made to.)
+        let alone = |x: &GameObject| has_rule(g, x, k::attacks_only_alone);
+        if !attacks.is_empty() && (alone(o) || attacks.iter().any(|a| alone(g.o(a.attacker)))) {
+            return false;
+        }
         !(has_rule(g, o, k::cant_attack_alone) && attacks.is_empty() && !g.board().any(|x| x.id != o.id && !free_attacks(g, x, attacks).is_empty()))
     })
 }
@@ -397,7 +454,8 @@ fn creatures(n: usize) -> String {
     if n == 1 { "one creature".into() } else { format!("{n} creatures") }
 }
 /// CR 508.1a–d.
-fn check_attack(g: &Game, attacks: &[AttackDecl], exert: &[Oid], enlist: &[Enlist]) -> R {
+fn check_attack(g: &Game, a: &AnsDeclareAttackers) -> R {
+    let (attacks, exert, enlist) = (&a.attacks, &a.exert, &a.enlist);
     let attacks_with = |id: Oid| attacks.iter().any(|x| x.attacker == id);
     // CR 702.154a.
     for e in enlist {
@@ -444,6 +502,21 @@ fn check_attack(g: &Game, attacks: &[AttackDecl], exert: &[Oid], enlist: &[Enlis
     if attacks.len() == 1 && has_rule(g, g.o(attacks[0].attacker), k::cant_attack_alone) {
         bail!("{} can’t attack alone.", name_of(g, g.o(attacks[0].attacker)));
     }
+    // Errantry, Master of Cruelties: "can only attack alone".
+    if attacks.len() > 1
+        && let Some(a) = attacks.iter().find(|a| has_rule(g, g.o(a.attacker), k::attacks_only_alone))
+    {
+        bail!("{} can only attack alone.", name_of(g, g.o(a.attacker)));
+    }
+    // CR 702.22c.
+    for band in a.bands.iter() {
+        if let Some(problem) = band_problem(g, attacks, band) {
+            bail!("{problem}");
+        }
+    }
+    if uniq(a.bands.iter().flatten()).len() != a.bands.iter().flatten().count() {
+        bail!("Each creature is in one band.");
+    }
     // CR 506.4.
     let limits = combat_limits(g);
     if attacks.len() > limits.attack {
@@ -466,7 +539,7 @@ fn check_attack(g: &Game, attacks: &[AttackDecl], exert: &[Oid], enlist: &[Enlis
 }
 pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events) -> R {
     let attacks = &a.attacks;
-    check_attack(g, attacks, &a.exert, &a.enlist)?;
+    check_attack(g, a)?;
     // CR 702.20b.
     let stay: Vec<Oid> = attacks.iter().map(|a| a.attacker).filter(|id| has_keyword(g, g.o(*id), k::vigilance)).collect();
     for a in attacks {
@@ -483,7 +556,13 @@ pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events)
             g.om(a.attacker).attacked_in = Some(AttackedIn { player, combat });
         }
         // CR 508.1k.
-        combat_mut(g).attackers.set(a.attacker, AttackerState { zcc, target: a.target, blocked: false, blockers: vec![] });
+        combat_mut(g).attackers.set(a.attacker, AttackerState { zcc, target: a.target, blocked: false, ..d() });
+    }
+    // CR 702.22e.
+    for (i, band) in a.bands.iter().enumerate().filter(|(_, b)| b.len() > 1) {
+        for id in band {
+            combat_mut(g).attackers.get_mut(*id).expect("it attacks").band = Some(i as i32);
+        }
     }
     // CR 508.1h, 508.1i.
     let tax = attack_tax(g, attacks);
@@ -834,6 +913,16 @@ pub fn declare_blockers(g: &mut Game, player: Pid, blocks: &[BlockDecl], ev: &mu
     if !tax.is_empty() && pay_during_resolution(g, player, Atom::new(&tax), ev, 0).is_err() {
         bail!("Blocking with those creatures costs {tax}, which can’t be paid.");
     }
+    // CR 702.22h: what blocks one of a band blocks the others in it.
+    let mut all = blocks.to_vec();
+    for x in blocks {
+        for other in band_of(combat(g), x.attacker) {
+            if !all.iter().any(|y| y.blocker == x.blocker && y.attacker == other) {
+                all.push(BlockDecl { blocker: x.blocker, attacker: other });
+            }
+        }
+    }
+    let blocks = &all[..];
     for x in blocks {
         // CR 509.1g, 509.1h.
         let zcc = g.o(x.blocker).zcc;
@@ -921,6 +1010,12 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
     let c = combat(g);
     let mut choices: Vec<DamageChoice> = Vec::new();
     let mut theirs: Vec<(Pid, Vec<DamageChoice>)> = Vec::new();
+    let give = |theirs: &mut Vec<(Pid, Vec<DamageChoice>)>, p: Pid, choice: DamageChoice| match theirs.iter_mut().find(|x| x.0 == p) {
+        Some(x) => x.1.push(choice),
+        None => theirs.push((p, vec![choice])),
+    };
+    // CR 702.22j, 702.22k: against one with banding, or some that band by a quality, their side divides the damage.
+    let banding = |those: &[&GameObject]| those.iter().any(|o| has_keyword(g, o, k::banding)) || banded_by_quality(g, those, false);
     for o in dealers.iter().map(|id| g.o(*id)) {
         let amount = combat_damage_of(g, o);
         // CR 510.1a.
@@ -936,14 +1031,15 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
             let unblocked = target.filter(|_| has_rule(g, o, k::assign_as_unblocked));
             if blockers.len() > 1 || (trample && !blockers.is_empty()) || unblocked.is_some() {
                 let through = target.filter(|_| trample);
-                choices.push(DamageChoice {
+                let choice = DamageChoice {
                     attacker: o.id,
                     power: amount,
                     blockers: blockers.iter().map(|b| b.id).collect(),
                     trample_target: through,
                     unblocked_target: unblocked,
                     suggested: suggest_assignment(g, o, &blockers, through, amount),
-                });
+                };
+                if banding(&blockers) { give(&mut theirs, blockers[0].controller, choice) } else { choices.push(choice) }
             }
         }
         // CR 510.1d.
@@ -957,10 +1053,7 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
                     suggested: suggest_assignment(g, o, &blocked, None, amount),
                     ..d()
                 };
-                match theirs.iter_mut().find(|x| x.0 == o.controller) {
-                    Some(x) => x.1.push(choice),
-                    None => theirs.push((o.controller, vec![choice])),
-                }
+                if banding(&blocked) { choices.push(choice) } else { give(&mut theirs, o.controller, choice) }
             }
         }
     }
@@ -1097,7 +1190,7 @@ fn deal_combat_damage(g: &mut Game, plan: Vec<PlannedDamage>, ev: &mut Events) -
         Ok(())
     })?;
     for (player, n) in gain {
-        apply_life_gain(g, player, n, ev);
+        apply_life_gain(g, player, n, ev)?;
     }
     Ok(())
 }
@@ -1127,12 +1220,18 @@ pub fn enter_blocking(g: &mut Game, id: Oid, attacker: ObjectRef, ev: &mut Event
     let (zcc, player) = (o.zcc, o.controller);
     let at = g.combat.as_ref().and_then(|c| c.attackers.get(attacker.id)).filter(|a| a.zcc == attacker.zcc);
     let Some(unblocked) = at.filter(|a| is_creature(g, o) && defender_of(g, a.target) == Some(player)).map(|a| !a.blocked) else { return };
+    // CR 702.22h.
+    let others = band_of(combat(g), attacker.id);
     let c = combat_mut(g);
-    c.blockers.set(id, CombatBlocker { zcc, blocking: attacker.id, ..d() });
-    let a = c.attackers.get_mut(attacker.id).expect("it attacks");
-    a.blockers.push(ObjectRef::new(id, zcc));
-    a.blocked = true;
-    ev.push(EvBlocksDeclared { player, blocks: vec![BlockDecl { blocker: id, attacker: attacker.id }], put: true, unblocked });
+    c.blockers.set(id, CombatBlocker { zcc, blocking: attacker.id, also_blocking: others.clone(), ..d() });
+    let all: Vec<Oid> = std::iter::once(attacker.id).chain(others).collect();
+    for x in &all {
+        let a = c.attackers.get_mut(*x).expect("it attacks");
+        a.blockers.push(ObjectRef::new(id, zcc));
+        a.blocked = true;
+    }
+    let blocks = all.into_iter().map(|attacker| BlockDecl { blocker: id, attacker }).collect();
+    ev.push(EvBlocksDeclared { player, blocks, put: true, unblocked, ..d() });
 }
 pub fn enter_attacking(g: &mut Game, id: Oid, how: Attacking) {
     let o = g.o(id);
@@ -1142,5 +1241,5 @@ pub fn enter_attacking(g: &mut Game, id: Oid, how: Attacking) {
     let Some(target) = how.at.or(with).or_else(first) else { return };
     // CR 508.4d.
     let zcc = o.zcc;
-    g.combat.as_mut().unwrap().attackers.set(id, AttackerState { zcc, target, blocked: false, blockers: vec![] });
+    g.combat.as_mut().unwrap().attackers.set(id, AttackerState { zcc, target, blocked: false, ..d() });
 }

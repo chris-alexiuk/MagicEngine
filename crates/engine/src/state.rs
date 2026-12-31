@@ -366,6 +366,10 @@ pub struct GameObject {
     pub renowned: Flag,
     /// It has dealt damage since it became this object.
     pub dealt_damage: Flag,
+    /// Ruric Thar, Magecrusher: the same of combat damage.
+    pub dealt_combat_damage: Flag,
+    /// What made this token ("tokens created with this enchantment", CR 607.2).
+    pub made_by: Option<ObjectRef>,
     /// CR 719.3b: a Case that became solved.
     pub solved: Flag,
     /// CR 702.95b: the creature it's paired with (soulbond), as that object.
@@ -596,6 +600,8 @@ pub struct AskDeclareAttackers {
     pub exertable: OptVec<Oid>,
     pub enlisters: OptVec<Oid>,
     pub enlistable: OptVec<Oid>,
+    /// Attackers with banding or "bands with other" (CR 702.22c): there are bands to declare only with one of these.
+    pub banders: OptVec<Oid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -822,6 +828,8 @@ pub struct AnsDeclareAttackers {
     pub attacks: Vec<AttackDecl>,
     pub exert: OptVec<Oid>,
     pub enlist: OptVec<Enlist>,
+    /// CR 702.22c: the attacking bands, each its creatures.
+    pub bands: OptVec<Vec<Oid>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1404,6 +1412,8 @@ pub struct AttackerState {
     /// CR 509.1h: stays blocked even if its blockers leave combat.
     pub blocked: bool,
     pub blockers: Vec<ObjectRef>,
+    /// CR 702.22e: the band it was declared in, for the rest of combat.
+    pub band: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1558,6 +1568,8 @@ pub struct LkiStats {
     pub power: i32,
     pub toughness: i32,
     pub mana_value: i32,
+    /// Which object it was (CR 400.7j: what moved it can find it where it went).
+    pub at: Option<ObjectRef>,
     /// CR 608.2h: what a copy of it would be.
     pub copy: Option<CardFace>,
     pub types: OptVec<Atom>,
@@ -2534,6 +2546,8 @@ pub struct EvDieRolled {
     pub result: i32,
     /// Before anything was added (CR 706.2).
     pub natural: i32,
+    /// Which of the dice that player rolled this turn it is.
+    pub nth: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2602,6 +2616,8 @@ pub struct EvBlocksDeclared {
     pub unblocked: Flag,
     pub player: Pid,
     pub blocks: Vec<BlockDecl>,
+    /// Attackers an effect made blocked, by no creature (CR 509.1h).
+    pub by_effect: OptVec<Oid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2763,6 +2779,8 @@ pub struct TurnLog {
     /// Whispering Snitch: the players who've surveilled this turn.
     pub surveilled: OptVec<Pid>,
     pub scried: OptVec<Pid>,
+    /// How many dice each player has rolled this turn.
+    pub dice: OptMap<Atom, i32>,
     /// Forge Anew: the players who activated an equip ability this turn.
     pub equipped: OptVec<Pid>,
     /// Moonlit Meditation: the players who have created a token this turn.

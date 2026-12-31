@@ -395,7 +395,9 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
     // (Conspiracy: the one chosen; none if none was.)
     let one = |t: Atom| if t == k::chosen { chosen.and_then(|c| c.creature_type) } else { Some(t) };
     x.creature_types = list(&e[k::creatureTypes]).map(|l| l.into_iter().filter_map(one).collect());
-    x.land_types = list(&e[k::landTypes]);
+    // Convincing Mirage: the basic land type chosen as it entered; with none chosen the land stays what it is.
+    let basic = |t: Atom| if t == k::chosen { chosen.and_then(|c| c.land_type) } else { Some(t) };
+    x.land_types = list(&e[k::landTypes]).and_then(|l| l.into_iter().map(basic).collect());
     if e.has(k::colors) {
         x.colors = Some(e[k::colors].atoms().filter_map(|c| if c == k::chosen { chosen.and_then(|c| c.color) } else { Some(c) }).collect());
     }
@@ -1768,6 +1770,7 @@ pub fn lki_stats(g: &Game, o: &GameObject) -> LkiStats {
         power: c.power,
         toughness: c.toughness,
         mana_value: mana_value_of(g, o),
+        at: Some(ObjectRef::new(o.id, o.zcc)),
         copy: Some(copiable(o)),
         types: c.types.to_vec(),
         subtypes: c.subtypes.to_vec(),

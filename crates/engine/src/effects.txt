@@ -6,6 +6,7 @@ airbend
 amass
 attach
 attacks_player
+become_blocked
 become_copy
 become_foretold
 become_monarch

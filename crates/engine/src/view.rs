@@ -154,11 +154,14 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
         }
         log
     };
-    // (What the effect being carried out has worked out so far, the cards it looks at, is the engine's own.)
-    let resolving = g
-        .resolving
-        .as_ref()
-        .map(|r| Box::new(Resolution { entry: r.entry.clone(), effects: r.effects.clone(), index: r.index, targets: r.targets.clone(), lki: r.lki.clone(), ..d() }));
+    // (What the effect being carried out has worked out so far, the cards it looks at, is the engine's own: Moonlight Bargain
+    // asks about one card of the library after the other.)
+    let hidden_from = |id: Oid| objects.get(id).is_none() && g.get(id).is_some_and(|o| [k::hand, k::library].contains(&o.zone));
+    let told = |x: &Node| if x[k::eachObject].is_list() && hidden_from(Oid::from(x[k::eachObject].l()[0].a())) { x.without(&[k::eachObject]) } else { x.clone() };
+    let resolving = g.resolving.as_ref().map(|r| {
+        let effects = r.effects.iter().map(told).collect();
+        Box::new(Resolution { entry: r.entry.clone(), effects, index: r.index, targets: r.targets.clone(), lki: r.lki.clone(), ..d() })
+    });
     let z = &g.zones;
     // A delayed ability remembers what its spell found (Summoner's Pact), also a card this player has no way to follow.
     let mut delayed = g.delayed.clone();

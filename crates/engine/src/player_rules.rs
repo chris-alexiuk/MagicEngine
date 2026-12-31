@@ -8,6 +8,8 @@ fn rules_for(who: &Val, source: &GameObject, player: Pid) -> bool {
         k::each => true,
         k::enchanted => source.attached_to_player == Some(player),
         k::you => player == source.controller,
+        // Cursed Rack: "the chosen player's maximum hand size is four".
+        k::chosen => source.chosen.as_ref().is_some_and(|c| c.player == Some(player)),
         _ => player != source.controller,
     }
 }

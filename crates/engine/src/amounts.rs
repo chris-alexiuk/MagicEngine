@@ -160,6 +160,9 @@ fn created<'a>(cx: &Cx<'a>) -> &'a [ObjectRef] {
         _ => &[],
     }
 }
+fn paid_with<'a>(r: &'a Resolution, which: fn(&CostLki) -> &OptVec<LkiStats>) -> impl Iterator<Item = &'a LkiStats> {
+    r.entry.cost_lki.as_ref().into_iter().flat_map(move |l| which(l).iter())
+}
 /// CR 608.2h: the objects meant.
 pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
     let g = cx.g;
@@ -174,7 +177,10 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         // CR 400.7j.
         k::chosen_object => still(cx, res.and_then(|r| r.chosen_object)),
         k::affected => cx.affected.into_iter().collect(),
-        k::tapped_this_way => on_board(res.map_or(&[], |r| &r.tapped)),
+        // Swallow Whole: "the creature tapped to pay this spell's additional cost".
+        k::tapped_this_way => on_board(&res.map_or(vec![], |r| if r.tapped.is_empty() { paid_with(r, |l| &l.tapped).filter_map(|x| x.at).collect() } else { r.tapped.to_vec() })),
+        // CR 400.7j: "Sacrifice another nontoken creature: Return that card to the battlefield …"
+        k::sacrificed => res.map_or(vec![], |r| paid_with(r, |l| &l.sacrificed).filter_map(|x| x.at).filter_map(|x| g.get(x.id).filter(|o| o.zcc == x.zcc + 1)).collect()),
         k::attached => at_all(g, attached_ref(cx)),
         k::granter => at_all(g, granter_of(r)),
         // "Each Aura you controlled that was attached to it": as they were, and wherever they are now if that is the next place they went.
@@ -457,8 +463,14 @@ pub fn controllers_of(cx: &Cx, of: &Node, owner: bool) -> Vec<Pid> {
     if let Some(id) = trigger.filter(|t| of.tag == k::trigger_object && t.object.is_none()).and_then(|t| t.entry) {
         return g.stack.iter().find(|e| e.kind == k::ability && e.id == Some(id)).map(|e| e.controller).into_iter().collect();
     }
+    // Mirrorshell Crab: "Counter target spell or ability unless its controller pays {3}."
+    if of.tag == k::target && cx.targets.get(index_of(of) as usize).into_iter().flatten().any(|t| matches!(t, TargetRef::Ability { .. })) {
+        return ref_entries(cx, of).iter().map(|e| e.controller).collect();
+    }
     let objects: Vec<ObjectRef> = match of.tag {
         k::target => target_refs(cx, index_of(of)).collect(),
+        // Its owner is the same wherever it went ("~'s owner shuffles it into their library and draws").
+        k::self_ if owner => cx.source.map(|s| ObjectRef::new(s.id, s.zcc)).into_iter().collect(),
         k::attached if attached_ref(cx).is_some() => attached_ref(cx).into_iter().collect(),
         k::trigger_object if trigger.is_some_and(|t| t.object.is_some() && t.entry.is_none()) => trigger.and_then(|t| t.object).into_iter().collect(),
         _ => ref_objects(cx, of).iter().map(|o| ObjectRef::new(o.id, o.zcc)).collect(),
@@ -596,7 +608,11 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "ability_resolutions",
     "counters_put_this_way",
     "countered_this_way",
+    "chosen_number",
     "devoured",
+    "dice_rolled_this_turn",
+    "mana_symbols",
+    "fewest",
     "accepted_this_way",
     "highest_chosen",
     "mutations",
@@ -669,10 +685,13 @@ fn stat_of(cx: &Cx, r: &Node, x: ObjectRef, stat: Atom) -> i32 {
     o.map_or(0, now)
 }
 /// CR 700.5.
+/// CR 202.1: of these colors, in its mana cost.
+fn symbols_of(cx: &Cx, o: &GameObject, colors: &Val) -> usize {
+    cost_symbols(face_of(cx.g, o).mana_cost.s()).filter(|s| s.split('/').any(|c| colors.atoms().any(|x| x.s() == c))).count()
+}
 fn devotion(cx: &Cx, colors: &Val) -> i32 {
     let mine = cx.g.board().filter(|o| o.controller == cx.controller);
-    mine.map(|o| cost_symbols(face_of(cx.g, o).mana_cost.s()).filter(|s| s.split('/').any(|c| colors.atoms().any(|x| x.s() == c))).count()).sum::<usize>() as i32
-        + player_rule(cx.g, cx.controller, k::devotion_up)
+    mine.map(|o| symbols_of(cx, o, colors)).sum::<usize>() as i32 + player_rule(cx.g, cx.controller, k::devotion_up)
 }
 /// "the greatest power among them" with `max`; else all of it together.
 fn most_or_all(e: &Node, each: impl Iterator<Item = i32>) -> i32 {
@@ -835,6 +854,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::mutations => ref_as_last(cx, e[k::of].node()).map_or(0, |o| o.mutated),
         k::players => players_who(cx, e),
         k::devotion => devotion(cx, &e[k::colors]),
+        // Light from Within, Sanity Grinding: "for each white mana symbol in its mana cost".
+        k::mana_symbols => len(ref_objects(cx, e[k::of].node()).into_iter().map(|o| symbols_of(cx, o, &e[k::colors])).sum()),
         // CR 305.6: basic land types among lands.
         k::domain => {
             let who = first(k::player);
@@ -917,6 +938,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::ability_resolutions => g.resolving.as_ref().and_then(|r| r.ability_count).or0(),
         k::countered_this_way => res.map_or(0, |r| r.countered.or0()),
         // CR 702.82b.
+        // Balance: "the number of lands controlled by the player who controls the fewest".
+        k::fewest => live_players(g).into_iter().map(|p| controlled_count(cx, p, f)).min().unwrap_or(0),
+        k::dice_rolled_this_turn => g.turn_log.dice.n(you),
+        // Nyota Uhura: "equal to the chosen number".
+        k::chosen_number => chosen_for(g, cx.source).and_then(|c| c.number).unwrap_or(-1),
         k::devoured => cx.source.map_or(0, |s| s.devoured.or0()),
         k::drawn_this_way => res.map_or(0, |r| if e.has(k::player) { first(k::player).map_or(0, |p| r.drew.n(p)) } else { r.drew.values().sum() }),
         k::drawn_this_turn => {
@@ -1163,7 +1189,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             })
         }
         // CR 702.44a.
-        k::colors_spent => how_cast(cx, None).map_or(0, |h| h.colors.or0()),
+        k::colors_spent => how_cast(cx, e[k::of].opt()).map_or(0, |h| h.colors.or0()),
         // CR 702.56a, 702.157a.
         k::paid_times => how_cast(cx, None).map_or(0, |h| len(h.paid.iter().filter(|p| e[k::cost].is(**p)).count())),
         // CR 702.33c.
@@ -1296,6 +1322,7 @@ fn players_who(cx: &Cx, e: &Node) -> i32 {
             && (e[k::landsEntered].none() || lands(p) >= e[k::landsEntered].n())
             && (!e[k::drewThisWay].t() || cx.resolution.is_some_and(|r| r.drew.n(p) > 0))
             && (!e[k::discardedNone].t() || cx.resolution.is_none_or(|r| r.discarded.n(p) == 0))
+            && (e[k::graveyardAtLeast].none() || len(zone_list(g, k::graveyard, p).len()) >= e[k::graveyardAtLeast].n())
             && (e[k::handAtMost].none() || hand(p) <= e[k::handAtMost].n())
             && (e[k::handAtLeast].none() || hand(p) >= e[k::handAtLeast].n())
             && (!e[k::handMoreThanYou].t() || hand(p) > hand(you))

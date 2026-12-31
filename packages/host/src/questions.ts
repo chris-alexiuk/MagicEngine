@@ -1,5 +1,6 @@
 import {
   attackRestriction,
+  bandProblem,
   blockProblem,
   choiceModes,
   choicePrompts,
@@ -364,7 +365,16 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
         const [tap] = yield* some(g, p.kind, `Enlist: tap a creature for ${objectText(g, attacker)}? (none: don't)`, free, 0, 1);
         if (tap) enlist.push({ attacker, tap });
       }
-      return { kind: p.kind, attacks, ...(exert.length ? { exert } : {}), ...(enlist.length ? { enlist } : {}) };
+      const bands: string[][] = [];
+      for (const lead of attacks.filter((x) => p.banders?.includes(x.attacker))) {
+        if (bands.flat().includes(lead.attacker)) continue;
+        const mates = attacks.filter((x) => x !== lead && !bands.flat().includes(x.attacker) && !bandProblem(g, attacks, [lead.attacker, x.attacker]));
+        const picked = yield* some(g, p.kind, `Which of these attack in a band with ${objectText(g, lead.attacker)}? (none: it attacks on its own)`, mates.map((x) => x.attacker), 0, 99);
+        const band = [lead.attacker];
+        for (const id of picked) if (!bandProblem(g, attacks, [...band, id])) band.push(id);
+        if (band.length > 1) bands.push(band);
+      }
+      return { kind: p.kind, attacks, ...(exert.length ? { exert } : {}), ...(enlist.length ? { enlist } : {}), ...(bands.length ? { bands } : {}) };
     }
     case 'declare_blockers': {
       const pairs = withStableChars(g, () => p.blockers.flatMap((blocker) => p.attackers.filter((a) => !blockProblem(g, g.objects[blocker]!, g.objects[a]!)).map((attacker) => ({ blocker, attacker }))));

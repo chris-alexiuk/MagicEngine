@@ -176,6 +176,8 @@ type Attack = { attacker: ObjectId; target: AttackTarget };
 export const attackTargets = (g: GameState): AttackTarget[] => ask('attack_targets', g);
 export const attackRestriction = (g: GameState, o: GameObject, target: AttackTarget): string | null => ask('attack_restriction', g, o.id, target);
 export const attackTax = (g: GameState, attacks: readonly Attack[]): string => ask('attack_tax', g, attacks);
+/** Why these attackers can't be a band, if they can't (CR 702.22c). */
+export const bandProblem = (g: GameState, attacks: readonly Attack[], band: readonly ObjectId[]): string | null => ask('band_problem', g, attacks, band);
 export const mustAttack = (g: GameState, o: GameObject): boolean => ask('must_attack', g, o.id);
 export const fewestAttackers = (g: GameState): Attack[] => ask('fewest_attackers', g);
 export const defendingPlayers = (g: GameState): PlayerId[] => ask('defending_players', g);

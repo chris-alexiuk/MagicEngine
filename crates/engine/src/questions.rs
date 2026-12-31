@@ -557,7 +557,28 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
                 let text = format!("Enlist: tap a creature for {}? (none: don't)", object_text(g, attacker));
                 enlist.extend(by.some(kind, text, &free, 0, 1, false)?.first().map(|tap| Enlist { attacker, tap: *tap }));
             }
-            AnsDeclareAttackers { attacks, exert, enlist }.into()
+            // CR 702.22c.
+            let mut bands: Vec<Vec<Oid>> = Vec::new();
+            for lead in these(&p.banders) {
+                let free = |id: Oid, bands: &[Vec<Oid>]| !bands.iter().any(|b| b.contains(&id));
+                if !free(lead, &bands) {
+                    continue;
+                }
+                let mates: Vec<Oid> =
+                    attacks.iter().map(|x| x.attacker).filter(|id| *id != lead && free(*id, &bands) && band_problem(g, &attacks, &[lead, *id]).is_none()).collect();
+                let text = format!("Which of these attack in a band with {}? (none: it attacks on its own)", object_text(g, lead));
+                let mut band = vec![lead];
+                for id in by.some(kind, text, &mates, 0, 99, false)? {
+                    band.push(id);
+                    if band_problem(g, &attacks, &band).is_some() {
+                        band.pop();
+                    }
+                }
+                if band.len() > 1 {
+                    bands.push(band);
+                }
+            }
+            AnsDeclareAttackers { attacks, exert, enlist, bands }.into()
         }
         PendingChoice::DeclareBlockers(p) => {
             let mut pairs = Vec::new();

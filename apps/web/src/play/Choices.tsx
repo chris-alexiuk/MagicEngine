@@ -2,6 +2,7 @@ import {
   apply,
   attackRestriction,
   attackTax,
+  bandProblem,
   blockDeclarationProblem,
   blockProblem,
   chars,
@@ -637,6 +638,8 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
   const keys = p.targets.map(atKey);
   const [defender, setDefender] = useState<string>(() => (lastDefender[p.player] && keys.includes(lastDefender[p.player]!) ? lastDefender[p.player]! : (keys[0] ?? '')));
   const [plan, setPlan] = useState<Record<string, string>>(() => Object.fromEntries(p.attackers.filter((id) => mustAttack(g, g.objects[id]!) && options[id]?.length).map((id) => [id, atKey(options[id]![0]!)])));
+  /** Who attacks in a band with it, by the creature with banding (CR 702.22c). */
+  const [mates, setMates] = useState<Record<string, string[]>>({});
   const [exert, setExert] = useState<string[]>([]);
   const setArrows = useContext(PlanArrows);
   const targetFor = (id: string) => {
@@ -682,6 +685,16 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
   }, [JSON.stringify(attacks)]);
   const tax = attacks.length ? attackTax(g, attacks) : '';
   const exertable = attacks.filter((a) => p.exertable?.includes(a.attacker));
+  const bands: string[][] = [];
+  const banding = attacks.flatMap((a) => {
+    if (!p.banders?.includes(a.attacker) || bands.flat().includes(a.attacker)) return [];
+    const open = attacks.filter((x) => x !== a && atKey(x.target) === atKey(a.target) && !bands.flat().includes(x.attacker)).map((x) => x.attacker);
+    const band = [a.attacker];
+    for (const id of mates[a.attacker] ?? []) if (open.includes(id) && !bandProblem(g, attacks, [...band, id])) band.push(id);
+    if (band.length > 1) bands.push(band);
+    const choices = open.map((id) => ({ id, on: band.includes(id), off: !band.includes(id) && !!bandProblem(g, attacks, [...band, id]) }));
+    return choices.some((c) => !c.off) ? [{ lead: a.attacker, choices }] : [];
+  });
   return (
     <div className="flow-step">
       <p className="hint">Click your creatures to attack with them{p.targets.length > 1 ? '. To attack someone else, click their life total (or a planeswalker or battle) first' : ''}.</p>
@@ -705,8 +718,24 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
           ))}
         </div>
       )}
+      {banding.map(({ lead, choices }) => (
+        <div key={lead} className="chip-row" role="group" aria-label={`In a band with ${publicName(lead, g)}`}>
+          <span className="hint">In a band with {publicName(lead, g)}, blocked together:</span>
+          {choices.map((c) => (
+            <label key={c.id} className="check small">
+              <input
+                type="checkbox"
+                checked={c.on}
+                disabled={c.off}
+                onChange={() => setMates({ ...mates, [lead]: c.on ? (mates[lead] ?? []).filter((x) => x !== c.id) : [...(mates[lead] ?? []).filter((x) => x !== c.id), c.id] })}
+              />
+              {publicName(c.id, g)}
+            </label>
+          ))}
+        </div>
+      ))}
       {tax && <p className="hint warn">Attacking this way costs {tax}; it’s paid automatically if you can.</p>}
-      <Confirm ok label={attacks.length ? `Attack with ${attacks.length}` : 'No attack'} onClick={() => answer({ kind: 'declare_attackers', attacks, ...(exert.length ? { exert: exert.filter((x) => plan[x]) } : {}) })}>
+      <Confirm ok label={attacks.length ? `Attack with ${attacks.length}` : 'No attack'} onClick={() => answer({ kind: 'declare_attackers', attacks, ...(exert.length ? { exert: exert.filter((x) => plan[x]) } : {}), ...(bands.length ? { bands } : {}) })}>
         <button type="button" className="secondary" onClick={() => setPlan(Object.fromEntries(p.attackers.flatMap((id) => (targetFor(id) ? [[id, atKey(targetFor(id)!)]] : []))))}>
           Attack with all
         </button>

@@ -457,7 +457,10 @@ impl Ask<'_> {
             }
             // CR 701.60.
             k::suspected => (o.zone == k::battlefield && o.suspected.is_some()) == v.t(),
-            k::dealtDamage => (o.zone == k::battlefield && o.dealt_damage) == v.t(),
+            k::dealtDamage => (o.zone == k::battlefield && if v.is(k::combat) { o.dealt_combat_damage } else { o.dealt_damage }) == v.t(),
+            k::createdWithSource => !v.t() || source(&|s| o.made_by == Some(ObjectRef::new(s.id, battlefield_zcc(g, s)))),
+            // CR 701.27f: a double-faced permanent with its back face up.
+            k::transformed => (o.face == 1 && o.zone == k::battlefield && g.card(o.card).is_some_and(|d| d.layout == k::transform)) == v.t(),
             k::renowned => (o.zone == k::battlefield && o.renowned) == v.t(),
             k::saddled => (o.zone == k::battlefield && o.saddled_turn == Some(g.turn)) == v.t(),
             k::turnedUpThisTurn => {
@@ -549,6 +552,18 @@ impl Ask<'_> {
             k::powerAboveSource => !v.t() || source(&|s| c.power > power(g, s)),
             k::powerAboveBase => !v.t() || c.power > c.base_power.unwrap_or(c.power),
             k::powerNotBase => !v.t() || c.power != c.base_power.unwrap_or(c.power),
+            k::statsDiffer => (c.toughness != c.power) == v.t(),
+            // Seasinger: "target creature whose controller controls an Island".
+            k::controllerControls => v.none() || g.board().any(|x| x.controller == o.controller && matches_filter(g, x, v.node(), cx, None)),
+            // CR 712.1.
+            k::doubleFaced => g.card(o.card).is_some_and(|d| d.layout == k::transform || d.layout == k::modal_dfc) == v.t(),
+            // Kitesail Skirmisher: "attacking the same player or planeswalker".
+            k::attackingWithSource => {
+                let at = |x: &GameObject| g.combat.as_ref()?.attackers.get(x.id).filter(|a| a.zcc == x.zcc).map(|a| a.target);
+                !v.t() || source(&|s| at(s).is_some() && at(s) == at(o))
+            }
+            // CR 702.22e.
+            k::bandedWithSource => !v.t() || source(&|s| s.id != o.id && banded(g, s, o)),
             k::toughnessAbovePower => !v.t() || c.toughness > c.power,
             k::powerEqualsToughness => !v.t() || c.toughness == c.power,
             // CR 208.4b.
@@ -579,7 +594,7 @@ impl Ask<'_> {
             // CR 107.3.
             k::xInCost => v.none() || face_of(g, o).mana_cost.s().contains("{X}") == v.t(),
             // Bane's Contingency: "if that spell targets a commander you control".
-            k::targeting => v.none() || g.stack.iter().find(|s| s.object == Some(o.id)).is_some_and(|e| targets_such(g, e, v.node(), cx.controller)),
+            k::targeting => v.none() || g.stack.iter().find(|s| s.object == Some(o.id)).is_some_and(|e| targets_such(g, e, v.node(), cx.controller, cx.source)),
             k::manaAbility => v.none() || self.has_mana_ability() == v.t(),
             // Yenna: "that doesn't have the same name as another permanent you control".
             k::uniqueName => {

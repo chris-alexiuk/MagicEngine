@@ -329,7 +329,9 @@ pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
         // CR 706.1.
         if !e[k::random].t() {
             for r in &rolls {
-                a.ev.push(EvDieRolled { player, sides, result: *r, natural: *r - plus });
+                a.g.turn_log.dice.add(player, 1);
+                let nth = a.g.turn_log.dice.n(player);
+                a.ev.push(EvDieRolled { player, sides, result: *r, natural: *r - plus, nth });
             }
         }
         a.memo.set(k::rolls, rolls.iter().map(|r| Val::from(*r)).collect::<Vec<_>>().into());
@@ -1102,20 +1104,44 @@ pub fn may_pay(a: &mut Act, e: &Node) -> R<Done> {
     let effects = if has_x || x_is.is_some() { bind_x(&effects, x_is.unwrap_or(x)) } else { effects };
     Ok(Done::Expand(extra.into_iter().chain(effects).collect()))
 }
+fn pay_with_life(a: &mut Act, payer: Pid, cost: Atom, life: i32) -> R {
+    // CR 119.4.
+    if life != 0 && a.g.p(payer).life < life {
+        bail!("You don’t have {life} life to pay.");
+    }
+    if cost.some() {
+        pay_during_resolution(a.g, payer, cost, a.ev, 0)?;
+    }
+    if life != 0 {
+        lose_paid(a, payer, life);
+    }
+    Ok(())
+}
 pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
     let effects = e[k::effects].to_nodes();
     let or = describe_effects(&effects);
+    let life = e[k::life].n();
+    // "For each land, …": which of them this is about.
+    let about = a.cx().affected.map_or(String::new(), |id| format!("{}: ", name_of(a.g, id)));
+    let owed = |cost: Atom| {
+        let all = [cost.to_string(), if life != 0 { format!("{life} life") } else { String::new() }];
+        f!("{about}pay {}, or else: {or}", all.iter().filter(|x| !x.is_empty()).cloned().collect::<Vec<_>>().join(" and "))
+    };
     let mut answer = pays(a);
     if e[k::anyPlayer].t() {
         let cost = e[k::cost].a();
         let players = apnap(a.g);
         for i in a.memo.get(k::i).map_or(0, Val::n) as usize..players.len() {
             let Some(x) = answer.take() else {
+                // CR 119.4.
+                if a.g.p(players[i]).life < life {
+                    continue;
+                }
                 a.memo.set(k::i, i.into());
-                return ask_pay(a, players[i], cost, f!("pay {cost}, or else: {or}"), None);
+                return ask_pay(a, players[i], cost, owed(cost), None);
             };
             if x.pay {
-                pay_during_resolution(a.g, players[i], cost, a.ev, 0)?;
+                pay_with_life(a, players[i], cost, life)?;
                 return Ok(Done::Expand(vec![]));
             }
         }
@@ -1130,21 +1156,11 @@ pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
     } else {
         e[k::cost].a()
     };
-    let Some(answer) = answer else { return ask_pay(a, payer, cost, f!("pay {cost}, or else: {or}"), None) };
+    let Some(answer) = answer else { return ask_pay(a, payer, cost, owed(cost), None) };
     if !answer.pay {
         return Ok(Done::Expand(effects));
     }
-    // CR 119.4.
-    let life = e[k::life].n();
-    if life != 0 && a.g.p(payer).life < life {
-        bail!("You don’t have {life} life to pay.");
-    }
-    if cost.some() {
-        pay_during_resolution(a.g, payer, cost, a.ev, 0)?;
-    }
-    if life != 0 {
-        lose_paid(a, payer, life);
-    }
+    pay_with_life(a, payer, cost, life)?;
     // "If they do, …" (Don't Make a Sound).
     Ok(Done::Expand(e[k::then].to_nodes()))
 }
@@ -1308,6 +1324,15 @@ pub fn may_do(a: &mut Act, e: &Node) -> R<Done> {
     }
 }
 /// CR 603.7, 603.7e.
+/// The same, of what is remembered as "created" and not of the one of several that is looked at now.
+fn said_of_created(v: &Val) -> Val {
+    match v {
+        Val::List(l) => l.iter().map(said_of_created).collect::<Vec<_>>().into(),
+        Val::Node(n) if n[k::ref_].is(k::affected) => node! { ref_: k::created }.into(),
+        Val::Node(n) => Node::new(n.fields.iter().map(|(key, v)| (*key, said_of_created(v))).collect()).into(),
+        v => v.clone(),
+    }
+}
 pub fn delayed(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let found = a.cx().resolution.map_or(d(), |r| r.found.clone());
@@ -1325,7 +1350,15 @@ pub fn delayed(a: &mut Act, e: &Node) -> R<Done> {
     };
     let targets = a.targets.iter().map(|l| l.iter().map(now).collect()).collect();
     // CR 400.7j.
-    let (created, moved_onto) = a.cx().resolution.map_or(d(), |r| (r.created.clone(), r.moved_onto.clone()));
+    let (mut created, moved_onto) = a.cx().resolution.map_or(d(), |r| (r.created.clone(), r.moved_onto.clone()));
+    // Tears of Rage: "Sacrifice those creatures at the beginning of the next end step" — of each of several, that one.
+    let effects = match a.each_object.filter(|_| effects.iter().any(|e| mentions(&e.v(), k::affected))) {
+        Some(each) => {
+            created = vec![each];
+            effects.iter().map(|e| said_of_created(&e.v()).node().clone()).collect()
+        }
+        None => effects,
+    };
     let mut info = a.trigger.clone();
     // Synthetic Destiny: "until you reveal that many creature cards" — as many as now.
     let amount = e.has(k::amount).then(|| a.amount(&e[k::amount]));

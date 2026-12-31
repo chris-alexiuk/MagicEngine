@@ -260,7 +260,17 @@ pub fn describe_effects(list: &[Node]) -> String {
         k::sacrifice if e[k::what][k::ref_].is(k::self_) => "sacrifice it".into(),
         // Champion.
         k::choose_among if e[k::then].l().iter().any(|x| x[k::to].is(k::exile)) => format!("exile {}", some(e[k::from].node(), &e[k::amount], permanents)),
+        k::choose_among if e[k::then].l().iter().any(|x| x.node().tag == k::remove_counters) => {
+            format!("remove a counter from {}", some(e[k::from].node(), &e[k::amount], permanents))
+        }
         k::manual => format!("by hand: “{}”", e[k::text].a()),
+        k::move_ => match e[k::to].a() {
+            k::exile => "exile it".into(),
+            k::hand => "put it into its owner's hand".into(),
+            k::graveyard => "put it into its owner's graveyard".into(),
+            k::battlefield => "put it onto the battlefield".into(),
+            _ => "put it into its owner's library".into(),
+        },
         w => w.s().replace('_', " "),
     };
     list.iter().map(one).collect::<Vec<_>>().join(", ")

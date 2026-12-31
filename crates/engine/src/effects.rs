@@ -136,6 +136,12 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::airbend => fx_cards::airbend(a, e),
         k::amass => fx_board::amass(a, e),
         k::attach => fx_board::attach(a, e),
+        k::become_blocked => {
+            for id in a.here(&e[k::what]) {
+                become_blocked(a.g, id, a.ev);
+            }
+            Ok(Done::Yes)
+        }
         k::become_copy => fx_board::become_copy(a, e),
         k::become_monarch => fx_choice::become_monarch(a, e),
         k::become_prepared => fx_board::become_prepared(a, e, true),
@@ -593,7 +599,7 @@ fn get_designation(a: &mut Act, e: &Node) -> R<Done> {
 fn gain_life(a: &mut Act, e: &Node) -> R<Done> {
     let players = a.players(&e[k::who]);
     for (p, n) in players.iter().zip(a.per_player(&e[k::amount], &players)) {
-        apply_life_gain(a.g, *p, n, a.ev);
+        apply_life_gain(a.g, *p, n, a.ev)?;
     }
     Ok(Done::Yes)
 }

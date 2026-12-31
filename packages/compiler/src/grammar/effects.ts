@@ -137,7 +137,7 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
       }
       const whoText = extirpate[5]!;
       const who: Ref | null = whoText === 'its owner' || whoText === 'its controller'
-        ? nameFrom ? (whoText === 'its owner' || extirpate[4] && /^Counter /.test(extirpate[4]) ? { ref: 'owner_of', of: nameFrom } : { ref: 'controller_of', of: nameFrom }) : null
+        ? nameFrom ? { ref: whoText === 'its owner' ? 'owner_of' : 'controller_of', of: nameFrom } : null
         : parsePlayerRef(whoText, b);
       if (!who) return null;
       const amount = extirpate[6] === 'all' ? 'all' : extirpate[6] === 'any number of' ? 'any' : parseAmount(extirpate[6]!.replace(/^up to /, ''));

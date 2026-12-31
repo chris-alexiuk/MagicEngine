@@ -43,6 +43,8 @@ export interface ParseContext {
   manaCost?: string;
   /** There is an X in what turning it face up costs, which its abilities can speak of (CR 702.37f). */
   faceUpX?: boolean;
+  /** It has power and toughness printed on it (a Spacecraft's are in one of its striations, CR 721.2b). */
+  sized?: boolean;
   /** Filled in by the registry for grammar rules that need to recognise keywords. */
   keywords?: KeywordRegistry;
   /** Filled in by the registry: compiles another ability text (a token's, say). */
@@ -1091,8 +1093,9 @@ const materials = craft ? craftMaterials(craft[3]!, new Binder(env as GrammarEnv
         effects: [{ type: 'add_counters', what: { ref: 'self' }, counter: 'charge', amount: { kind: 'cost_lki', cost: 'tapped', stat: 'power' } }],
       }];
       result.manualKeywords = result.manualKeywords.filter((l) => l !== 'Station');
-      // CR 721.2b: a power/toughness box in a striation — "It's an artifact creature at 8+." (in the reminder text).
-      const at = /It's an artifact creature at (\d+)\+/.exec(text);
+      // CR 721.2b: a power/toughness box in a striation — "It's an artifact creature at 8+." (in the reminder text). Where that isn't
+      // printed (Borg Cube), it is the last one's.
+      const at = /It's an artifact creature at (\d+)\+/.exec(text) ?? (ctx.sized ? [...text.matchAll(/^(\d+)\+ \| /gm)].at(-1) : undefined);
       if (at) {
         result.abilities.push({
           kind: 'static',

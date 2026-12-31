@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import type { CardDef } from '@mtg/schema';
-import type { ScryfallCard } from '@mtg/compiler';
+import { registerPoolSubtypes, type ScryfallCard } from '@mtg/compiler';
 import { legalActions, type Action, type GameState, type PlayerId } from '../src/index.js';
 import { act, give, makeCard, start, toStep } from './helpers.js';
 import { PLAIN, settle, vanilla, type Reply } from './cedh.js';
 
 /** For tests of cards as they are printed (one-by-one-cards.json: their texts), and the plain cards they are played with. */
 export const raw = JSON.parse(readFileSync(new URL('./one-by-one-cards.json', import.meta.url), 'utf8')) as (Partial<ScryfallCard> & { name: string; type_line: string })[];
+registerPoolSubtypes(raw.map((c) => c.type_line));
 export const CARD: Record<string, CardDef> = Object.fromEntries(raw.map((c) => [c.name, makeCard(c)]));
 /** The same card, cast for nothing. */
 export const free = (name: string): CardDef => makeCard({ ...raw.find((c) => c.name === name)!, mana_cost: '{0}' });

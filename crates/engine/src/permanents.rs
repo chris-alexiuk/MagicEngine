@@ -35,10 +35,11 @@ fn destroy_rules(g: &Game, id: Oid, no_regen: bool, h: &Destroy) -> Vec<Replacem
         saves(f!("shield_counter:{id}"), "Its shield counter: remove it instead".into(), k::shield, Also::new(k::shield, When::Now, run));
     }
     // CR 701.19a, 701.19c.
-    if !no_regen && o.regen_shields.or0() > 0 && !has_rule(g, o, k::cant_be_regenerated) {
+    // (Knight of the Holy Nimbus: "If this creature would be destroyed, regenerate it.")
+    if !no_regen && (o.regen_shields.or0() > 0 || has_rule(g, o, k::regenerates)) && !has_rule(g, o, k::cant_be_regenerated) {
         let run = |g: &mut Game, id: Oid, ev: &mut Events| {
             let o = g.om(id);
-            o.regen_shields = Some(o.regen_shields.unwrap_or(1) - 1);
+            o.regen_shields = o.regen_shields.map(|n| (n - 1).max(0));
             o.damage = 0;
             o.deathtouched = false;
             set_tapped(g, id, true, ev);
@@ -498,6 +499,8 @@ pub struct TokenOptions {
     pub attacking: Option<Attacking>,
     /// CR 702.141a: it has haste, and attacks this player this turn if able.
     pub encore: Option<Pid>,
+    /// What makes it.
+    pub by: Option<ObjectRef>,
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Attacking {
@@ -556,7 +559,11 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
                     l.copy,
                     settled.player,
                     ev,
-                    if added { const { &TokenOptions { tapped: false, counters: vec![], replace: false, attach_to: None, attacking: None, encore: None } } } else { opts },
+                    if added {
+                        const { &TokenOptions { tapped: false, counters: vec![], replace: false, attach_to: None, attacking: None, encore: None, by: None } }
+                    } else {
+                        opts
+                    },
                 )?;
                 if !added {
                     those.push(id);
@@ -573,6 +580,7 @@ fn put_token(g: &mut Game, face: Option<&Node>, copy: Option<CardFace>, controll
     let o = g.om(id);
     o.face = of.face;
     o.token = true;
+    o.made_by = opts.by;
     o.sick = true;
     o.tapped = opts.tapped;
     note_fleeting(g, id);

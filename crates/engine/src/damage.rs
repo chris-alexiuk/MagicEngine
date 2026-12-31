@@ -378,6 +378,9 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
     if g.get(id).is_some_and(|o| o.zcc == zcc && !o.dealt_damage) {
         g.om(id).dealt_damage = true;
     }
+    if combat && g.get(id).is_some_and(|o| o.zcc == zcc && !o.dealt_combat_damage) {
+        g.om(id).dealt_combat_damage = true;
+    }
     match to {
         DamageRecipient::Player { player } => {
             if g.players.get(player).is_none_or(|p| p.lost) {

@@ -1607,6 +1607,10 @@ pub fn clash(a: &mut Act, e: &Node) -> R<Done> {
         },
     };
     a.memo.set(k::opponent, opponent.into());
+    // Pollen Lullaby: "creatures that player controls don't untap".
+    if let Some(r) = a.res() {
+        r.chosen_opponent = Some(opponent);
+    }
     let mut asked = a.memo.get(k::asked).map_or(0, Val::n);
     let mut bottom = a.memo.get(k::bottom).map_or(vec![], Val::to_atoms);
     if !a.memo.has(k::cards) {

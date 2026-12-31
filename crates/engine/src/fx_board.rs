@@ -7,10 +7,11 @@ use crate::*;
 // --- damage (CR 120) ------------------------------------------------------------------------------------------------
 
 /// CR 702.15b.
-fn lifelink(a: &mut Act, source: &GameObject, dealt: i32) {
+fn lifelink(a: &mut Act, source: &GameObject, dealt: i32) -> R {
     if dealt > 0 && has_keyword(a.g, source, k::lifelink) {
-        apply_life_gain(a.g, source.controller, dealt, a.ev);
+        apply_life_gain(a.g, source.controller, dealt, a.ev)?;
     }
+    Ok(())
 }
 /// Aurelia's Fury: "each creature dealt damage this way", "players dealt damage this way".
 fn note_damaged(a: &mut Act, to: DamageRecipient, n: i32) {
@@ -68,7 +69,7 @@ pub fn deal_damage(a: &mut Act, e: &Node) -> R<Done> {
         if let Some(r) = a.res() {
             r.damage_dealt = Some(r.damage_dealt.or0() + dealt);
         }
-        lifelink(a, &source, dealt);
+        lifelink(a, &source, dealt)?;
         return Ok(Done::Yes);
     }
     let per_player = mentions(&e[k::amount], k::each_player);
@@ -106,7 +107,7 @@ pub fn deal_damage(a: &mut Act, e: &Node) -> R<Done> {
     if let Some(r) = a.res() {
         r.damage_dealt = Some(r.damage_dealt.or0() + dealt);
     }
-    lifelink(a, &source, dealt);
+    lifelink(a, &source, dealt)?;
     Ok(Done::Yes)
 }
 /// CR 120.3: each of them deals damage.
@@ -127,7 +128,7 @@ pub fn each_deals(a: &mut Act, e: &Node) -> R<Done> {
             r.damage_dealt = Some(r.damage_dealt.or0() + dealt);
         }
         let source = a.g.o(id).clone();
-        lifelink(a, &source, dealt);
+        lifelink(a, &source, dealt)?;
     }
     Ok(Done::Yes)
 }
@@ -142,7 +143,7 @@ fn fight_pair(a: &mut Act, x: Option<Oid>, y: Option<Oid>) -> R {
         let source = a.g.o(from).clone();
         let before = damage_before_excess(a.g, &source, a.g.o(to));
         let dealt = crate::deal_damage(a.g, from, DamageRecipient::Permanent { object: to }, n, false, a.ev, false)?;
-        lifelink(a, &source, dealt);
+        lifelink(a, &source, dealt)?;
         // CR 120.10: what the text asks about is the creature fought.
         if to == y && dealt > before {
             if let Some(r) = a.res() {
@@ -838,7 +839,9 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
             let c = if c.has(k::attacking) { c.with(k::attacking, a.players(&c[k::attacking])) } else { c };
             bind_combat(&c, you, combat_color)
         }),
-        subtypes: types.as_ref().map(|_| if e[k::allCreatureTypes].t() { creature_types().to_vec() } else { e[k::subtypes].to_atoms() }),
+        subtypes: types
+            .as_ref()
+            .map(|_| if e[k::allCreatureTypes].t() { creature_types().to_vec() } else { words(k::subtypes, k::chosen, &some(chosen.creature_type)).unwrap_or_default() }),
         retain_types: types.as_ref().map(|_| e[k::allCreatureTypes].t() || e[k::retainTypes].t()),
         types,
         lose_types: e[k::loseTypes].to_atoms(),
@@ -1303,7 +1306,7 @@ pub fn create_token(a: &mut Act, e: &Node) -> R<Done> {
     }
     for (copy, attacking) in copies.iter().flat_map(|c| attacking.iter().map(move |at| (c, *at))) {
         for p in players.iter().filter(|p| !own || copy.as_ref().is_some_and(|c| c.1 == **p)) {
-            let mut opts = TokenOptions { tapped: e[k::tapped].t(), attach_to, attacking, ..d() };
+            let mut opts = TokenOptions { tapped: e[k::tapped].t(), attach_to, attacking, by: Some(a.me()), ..d() };
             // Printlifter Ooze: "The token enters with X +1/+1 counters on it" (CR 614.12).
             let enter_with = fx_cards::counters_of(a, &e[k::counters]);
             let event = Some(adds.at(*p));
@@ -1656,7 +1659,7 @@ pub fn ninjutsu(a: &mut Act) -> R<Done> {
     let zcc = a.g.o(id).zcc;
     if let Some(target) = target.filter(|_| is_creature(a.g, a.g.o(id))) {
         if let Some(c) = a.g.combat.as_mut() {
-            c.attackers.set(id, AttackerState { zcc, target, blocked: false, blockers: vec![] });
+            c.attackers.set(id, AttackerState { zcc, target, blocked: false, ..d() });
         }
     }
     Ok(Done::Yes)

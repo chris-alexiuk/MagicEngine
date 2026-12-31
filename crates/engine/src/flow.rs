@@ -406,7 +406,7 @@ fn enter_as_it_is(g: &mut Game, entry: &Arc<StackEntry>, id: Oid, ev: &mut Event
         let o = g.o(id);
         let (zcc, creature) = (o.zcc, is_creature(g, o));
         if let Some(c) = g.combat.as_mut().filter(|c| c.attackers_declared && creature) {
-            c.attackers.set(id, AttackerState { zcc, target, blocked: false, blockers: vec![] });
+            c.attackers.set(id, AttackerState { zcc, target, blocked: false, ..d() });
         }
     }
     finish_resolution(g, entry, ev);

@@ -1227,7 +1227,7 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             }
             k::gain_life_others => {
                 for p in others_gaining(g, player, c) {
-                    apply_life_gain(g, p, n, ev);
+                    apply_life_gain(g, p, n, ev)?;
                 }
             }
             k::forage => {

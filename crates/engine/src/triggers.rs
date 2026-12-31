@@ -290,10 +290,12 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                     None => once.push((a.id, info)),
                 }
             }
-            if t[k::batch].t() {
-                each.truncate(1);
+            for a in x.by_effect.iter().filter_map(|id| g.get(*id)).filter(|a| t[k::by].none() && c.subject(subject, a, d())) {
+                once.push((a.id, TriggerInfo { player: Some(x.player), ..about(a) }));
             }
-            if t[k::by].t() { each } else { once.into_iter().map(|y| y.1).collect() }
+            let mut all = if t[k::by].t() { each } else { once.into_iter().map(|y| y.1).collect() };
+            all.truncate(if t[k::batch].t() { 1 } else { all.len() });
+            all
         }
         // CR 702.21a.
         (k::becomes_target, GameEvent::BecameTarget(x)) => {
@@ -587,6 +589,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             let by = uniq(l.iter().filter_map(|y| damage(y)).map(|y| y.source)).into_iter().filter_map(|id| g.get(id).and_then(refer)).collect();
             one(TriggerInfo { amount: dealt(&l), created: by, ..of_player(to) })
         }
+        (k::graveyard_to_hand, GameEvent::Moved(m)) if m.object == c.source.id && m.from == k::graveyard && m.to == k::hand => one(about(c.source)),
         (k::leave_graveyard, GameEvent::Moved(m)) => {
             let from = &t[k::from];
             let left = |m: &EvMoved| {
@@ -647,7 +650,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             }
             let n = &t[k::natural];
             let natural = !n.t() || x.natural == n.num().unwrap_or(x.sides);
-            let fits = natural && t[k::min].num().is_none_or(|n| x.result >= n) && t[k::max].num().is_none_or(|n| x.result <= n);
+            let nth = t[k::nth].num().is_none_or(|n| x.nth == n);
+            let fits = natural && nth && t[k::min].num().is_none_or(|n| x.result >= n) && t[k::max].num().is_none_or(|n| x.result <= n);
             if fits { one(TriggerInfo { die_result: Some(x.result), ..of_player(x.player) }) } else { none() }
         }
         // CR 709.5h, 709.5i.
@@ -1030,7 +1034,8 @@ fn put_into(c: &Check, t: &Node, m: &EvMoved) -> Vec<TriggerInfo> {
         }
         let created =
             if t[k::fromZone].t() { l.iter().filter_map(|x| if let GameEvent::Moved(m) = &***x { g.get(m.object).and_then(refer) } else { None }).collect() } else { vec![] };
-        return vec![TriggerInfo { created, ..d() }];
+        // Voracious Brood: "put that many +1/+1 counters".
+        return vec![TriggerInfo { created, amount: Some(l.len() as i32), ..d() }];
     }
     let me = m.object == c.source.id && c.source.zone == k::graveyard && !(t[k::fromZone].t() && !t[k::fromZone].is(m.from));
     if me { vec![about(c.source)] } else { vec![] }
@@ -1429,6 +1434,16 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
             }
             let f = trigger_face(g, o);
             add(&mut out, o, o.owner, false, f.name, &mut f.index().all.iter());
+        }
+    }
+    // Golgari Brownscale: "When this card is put into your hand from your graveyard" (CR 113.6k).
+    if in_game(g, a!("when:graveyard_to_hand")) {
+        for e in batch {
+            let GameEvent::Moved(m) = &**e else { continue };
+            let Some(o) = g.get(m.object).filter(|o| m.from == k::graveyard && m.to == k::hand && o.zone == k::hand) else { continue };
+            if let Some(f) = own_face(o) {
+                add(&mut out, o, o.owner, false, f.name, &mut f.index().all.iter().filter(|a| a[k::trigger].node().tag == k::graveyard_to_hand));
+            }
         }
     }
     // A suspended card's "whenever a time counter is removed from this card while it's exiled".
@@ -2088,7 +2103,7 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
             let taken = |i: usize| random.get(i).cloned().flatten();
             let candidates: Vec<Vec<Target>> = specs.iter().enumerate().map(|(i, s)| taken(i).unwrap_or_else(|| target_candidates(&aim, s))).collect();
             // CR 603.3d, 601.2c.
-            let short = modes.is_none() && specs.iter().zip(&candidates).any(|(s, c)| available(&aim, s, c) < targets_required(&aim, s, c));
+            let short = modes.is_none() && (specs.iter().zip(&candidates).any(|(s, c)| available(&aim, s, c) < targets_required(&aim, s, c)) || none_goes_with(&aim, &specs));
             let cap = if modes.is_some() { None } else { divided_cap(&ability[k::effects].to_nodes(), 0, &|v| amount_of(&cx, v)) };
             let together = [
                 k::perPlayer,

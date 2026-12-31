@@ -127,6 +127,17 @@ fn goes_with(a: &Aim, specs: &[Node], spec: &Node, target: i32) -> GoesWith {
     };
     GoesWith { target, allowed: first.into_iter().map(|id| (id, allowed(id))).collect() }
 }
+/// CR 601.2c: a target that has to go with an earlier one, and nothing goes with any there is ("target permanent an opponent
+/// controls that shares a card type with it").
+pub fn none_goes_with(a: &Aim, specs: &[Node]) -> bool {
+    let a = &a.at_x(a.x.or0());
+    let needed = |s: &Node| !s[k::upTo].t() && !s[k::random].t() && !s[k::perPlayer].some();
+    specs.iter().filter(|s| needed(s)).any(|s| {
+        compared_to_target(s[k::filter].node())
+            .filter(|n| specs.get(*n as usize).is_some_and(needed))
+            .is_some_and(|n| target_count(a, s) > 0 && goes_with(a, specs, s, n).allowed.values().all(|l| l.is_empty()))
+    })
+}
 /// The filter with what is known now read into it.
 fn counted_filter(a: &Aim, given: &Node) -> Node {
     let g = a.g;
@@ -282,14 +293,14 @@ fn stack_entry_ok(a: &Aim, spec: &Node, entry: Option<&StackEntry>) -> bool {
         return false;
     }
     let Some(want) = spec[k::targeting].opt() else { return true };
-    entry.is_some_and(|e| targets_such(g, e, want, a.controller))
+    entry.is_some_and(|e| targets_such(g, e, want, a.controller, a.source))
 }
 /// Whether a spell or ability has such a target: a player, "you", or an object of a kind.
-pub fn targets_such(g: &Game, e: &StackEntry, want: &Node, controller: Pid) -> bool {
+pub fn targets_such(g: &Game, e: &StackEntry, want: &Node, controller: Pid, source: Option<&GameObject>) -> bool {
     e.targets.iter().flatten().any(|t| match *t {
         TargetRef::Player { player } => want[k::anyPlayer].t() || (want[k::you].t() && player == controller),
         TargetRef::Object { id, zcc } => {
-            want[k::filter].opt().is_some_and(|f| g.at(ObjectRef::new(id, zcc)).is_some_and(|o| matches_filter(g, o, f, &Fx::new(controller, None), None)))
+            want[k::filter].opt().is_some_and(|f| g.at(ObjectRef::new(id, zcc)).is_some_and(|o| matches_filter(g, o, f, &Fx::new(controller, source), None)))
         }
         TargetRef::Ability { .. } => false,
     })
@@ -510,7 +521,7 @@ pub fn can_choose_targets(a: &Aim, specs: &[Node]) -> bool {
         let need = targets_required(a, spec, &candidates);
         let n = if related(spec) { related_pick(a, spec, &candidates, need).len() } else { candidates.len() };
         n as i32 >= need
-    })
+    }) && !none_goes_with(a, specs)
 }
 
 // --- dividing (CR 601.2d) -----------------------------------------------------------------------------------

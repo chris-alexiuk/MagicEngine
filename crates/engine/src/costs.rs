@@ -290,6 +290,8 @@ fn bans(g: &Game, e: &Node, source: &GameObject, player: Pid) -> bool {
         k::you => player == source.controller,
         k::opponents => player != source.controller,
         k::each => true,
+        // "As long as ~ is attacking, defending player can't cast spells" (CR 508.5).
+        k::defending => g.combat.as_ref().and_then(|c| c.attackers.get(source.id)).and_then(|a| defender_of(g, a.target)) == Some(player),
         k::enchanted_player => source.attached_to_player == Some(player),
         k::enchanted_controller => source.attached_to.and_then(|r| g.at(r)).is_some_and(|o| o.controller == player),
         _ => false,

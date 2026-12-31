@@ -130,10 +130,18 @@ struct Life {
     player: Pid,
     n: i32,
     loss: bool,
+    /// Lich: "If you would gain life, draw that many cards instead."
+    drawn: bool,
 }
 impl Life {
     fn change(&self) -> i32 {
-        if self.loss { -self.n } else { self.n }
+        if self.drawn {
+            0
+        } else if self.loss {
+            -self.n
+        } else {
+            self.n
+        }
     }
 }
 impl Happens for Life {
@@ -143,12 +151,15 @@ impl Happens for Life {
 }
 fn settle_life(g: &Game, asked: Life) -> Life {
     let rules = |h: &Life| {
-        if h.n <= 0 {
+        if h.n <= 0 || h.drawn {
             return vec![];
         }
         let mut out = Vec::new();
         if !h.loss && player_rule(g, h.player, k::gain_becomes_loss) > 0 {
             out.push(Replacement::new(f!("gain_becomes_loss:{}", h.player), "An effect: that player loses that much life instead", |l: &Life| Life { loss: true, ..*l }));
+        }
+        if !h.loss && player_rule(g, h.player, k::gain_becomes_draw) > 0 {
+            out.push(Replacement::new(f!("gain_becomes_draw:{}", h.player), "An effect: that player draws that many cards instead", |l: &Life| Life { drawn: true, ..*l }));
         }
         out.extend(
             amount_effects(g, if h.loss { k::lose_life } else { k::gain_life }, &Subject::of(h.player))
@@ -163,7 +174,7 @@ fn settle_life(g: &Game, asked: Life) -> Life {
 /// How much life a player loses for losing this much (CR 614.1a, 120.3a, 119.4).
 pub fn life_loss(g: &Game, player: Pid, n: i32) -> i32 {
     // CR 119.7.
-    if cant_lose_life(g, player) { 0 } else { settle_life(g, Life { player, n, loss: true }).n }
+    if cant_lose_life(g, player) { 0 } else { settle_life(g, Life { player, n, loss: true, drawn: false }).n }
 }
 pub fn lose_life(g: &mut Game, player: Pid, lost: i32, ev: &mut Events) {
     let p = g.pm(player);
@@ -180,11 +191,17 @@ pub fn pay_life(g: &mut Game, player: Pid, n: i32, ev: &mut Events) {
     }
 }
 /// CR 119.3, 119.7, 119.8.
-pub fn apply_life_gain(g: &mut Game, player: Pid, n: i32, ev: &mut Events) -> i32 {
+pub fn apply_life_gain(g: &mut Game, player: Pid, n: i32, ev: &mut Events) -> R<i32> {
     if !g.players.has(player) || n <= 0 || player_rule(g, player, k::cant_gain_life) > 0 || player_rule(g, player, k::life_cant_change) > 0 {
-        return 0;
+        return Ok(0);
     }
-    let life = settle_life(g, Life { player, n, loss: false });
+    let life = settle_life(g, Life { player, n, loss: false, drawn: false });
+    if life.drawn {
+        for _ in 0..life.n {
+            draw_card(g, player, ev)?;
+        }
+        return Ok(0);
+    }
     let change = if !life.loss {
         life.n
     } else if cant_lose_life(g, player) {
@@ -193,7 +210,7 @@ pub fn apply_life_gain(g: &mut Game, player: Pid, n: i32, ev: &mut Events) -> i3
         -life.n
     };
     lose_life(g, player, -change, ev);
-    change
+    Ok(change)
 }
 /// CR 122.1, 614.1a, 122.1f, 104.3d.
 pub fn put_player_counters(g: &mut Game, by: Pid, player: Pid, counter: Atom, n: i32, ev: &mut Events) {

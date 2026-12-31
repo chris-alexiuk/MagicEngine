@@ -143,6 +143,8 @@ export interface LKIStats {
   power: number;
   toughness: number;
   mana_value: number;
+  /** Which object it was. */
+  at?: ObjectRef;
   types?: string[];
   subtypes?: string[];
   supertypes?: string[];
@@ -223,6 +225,9 @@ export interface GameObject {
   renowned?: true;
   /** It has dealt damage since it became this object. */
   dealtDamage?: true;
+  dealtCombatDamage?: true;
+  /** What made this token, as it then was. */
+  madeBy?: ObjectRef;
   /** CR 719.3b: a Case that became solved. */
   solved?: true;
   /** CR 702.95b: the creature it's paired with (soulbond), as that object. */
@@ -389,6 +394,8 @@ export interface AttackerState {
   /** CR 509.1h: stays blocked even if its blockers leave combat. */
   blocked: boolean;
   blockers: ObjectRef[];
+  /** CR 702.22e: the band it was declared in. */
+  band?: number;
 }
 
 export interface CombatState {
@@ -830,8 +837,9 @@ export type PendingChoice =
   | { kind: 'commander_zone'; player: PlayerId; object: ObjectId; zone: ZoneName }
   | { kind: 'manual_resolution'; player: PlayerId; text: string; sourceName: string; /** One sentence of a spell or ability the engine is carrying out: it did what came before and does the rest after. */ step?: true }
   /** `exertable`: attackers that may be exerted as they attack (CR 701.43d). */
+  /** `banders`: attackers with banding, or "bands with other" (CR 702.22c). */
   /** `enlisters`: attackers that may enlist, and `enlistable` the creatures they could tap (CR 702.154a). */
-  | { kind: 'declare_attackers'; player: PlayerId; attackers: ObjectId[]; targets: AttackTarget[]; exertable?: ObjectId[]; enlisters?: ObjectId[]; enlistable?: ObjectId[] }
+  | { kind: 'declare_attackers'; player: PlayerId; attackers: ObjectId[]; targets: AttackTarget[]; exertable?: ObjectId[]; enlisters?: ObjectId[]; enlistable?: ObjectId[]; banders?: ObjectId[] }
   | { kind: 'declare_blockers'; player: PlayerId; /** Whose creatures they are, if someone else chooses how they block. */ defending?: PlayerId; blockers: ObjectId[]; attackers: ObjectId[] }
   | { kind: 'assign_combat_damage'; player: PlayerId; choices: DamageChoice[] }
   /** CR 603.3c / 603.3d: modes and targets for a triggered ability as it goes on the stack. */
@@ -928,7 +936,7 @@ export type ChoiceAnswer =
   | { kind: 'legend_rule'; keep: ObjectId }
   | { kind: 'commander_zone'; move: boolean }
   | { kind: 'manual_resolution'; done: true }
-  | { kind: 'declare_attackers'; attacks: { attacker: ObjectId; target: AttackTarget }[]; exert?: ObjectId[]; enlist?: { attacker: ObjectId; tap: ObjectId }[] }
+  | { kind: 'declare_attackers'; attacks: { attacker: ObjectId; target: AttackTarget }[]; exert?: ObjectId[]; enlist?: { attacker: ObjectId; tap: ObjectId }[]; /** CR 702.22c: the attacking bands, each its creatures. */ bands?: ObjectId[][] }
   | { kind: 'declare_blockers'; blocks: { blocker: ObjectId; attacker: ObjectId }[] }
   | { kind: 'assign_combat_damage'; assignments: Record<ObjectId, DamageAssignment[]> }
   | { kind: 'trigger_targets'; modes?: number[]; targets: Target[][]; divide?: number[] }
@@ -1204,7 +1212,7 @@ export type GameEvent =
   /** CR 701.38: a player voted. */
   | { type: 'voted'; player: PlayerId; choice: string; object?: ObjectId }
   /** CR 706: a player rolled a die (its result after modifiers). */
-  | { type: 'die_rolled'; player: PlayerId; sides: number; result: number; /** Before anything was added (CR 706.2). */ natural: number }
+  | { type: 'die_rolled'; player: PlayerId; sides: number; result: number; /** Before anything was added (CR 706.2). */ natural: number; /** Which of the dice they rolled this turn. */ nth: number }
   /** CR 701.59: a player collected evidence. */
   | { type: 'evidence_collected'; player: PlayerId }
   /** CR 709.5h–i: a Room half was unlocked (`full`: now both are). */
@@ -1220,7 +1228,7 @@ export type GameEvent =
   | { type: 'counters'; object: ObjectId; counter: string; delta: number; by?: PlayerId }
   | { type: 'manual'; player: PlayerId; op: ManualOp }
   | { type: 'attacks_declared'; attacks: { attacker: ObjectId; target: AttackTarget }[] }
-  | { type: 'blocks_declared'; player: PlayerId; blocks: { blocker: ObjectId; attacker: ObjectId }[]; /** CR 509.4: put onto the battlefield blocking. */ put?: true; unblocked?: true }
+  | { type: 'blocks_declared'; player: PlayerId; blocks: { blocker: ObjectId; attacker: ObjectId }[]; /** CR 509.4: put onto the battlefield blocking. */ put?: true; unblocked?: true; /** Attackers an effect made blocked, by no creature. */ byEffect?: ObjectId[] }
   | { type: 'damage'; source: ObjectId; /** CR 400.7: the object it was as it dealt the damage. */ sourceZcc?: number; to: DamageRecipient; /** … and the one that was dealt it. */ toZcc?: number; amount: number; combat: boolean; /** The source was a spell. */ spell?: true; /** CR 120.10: how much of it was excess damage (told only in a game with something that asks). */ excess?: number }
   | { type: 'player_lost'; player: PlayerId; reason: string }
   | { type: 'game_over'; winner: PlayerId | null };
@@ -1419,6 +1427,7 @@ export interface TurnLog {
   /** Whispering Snitch: the players who've surveilled this turn. */
   surveilled?: PlayerId[];
   scried?: PlayerId[];
+  dice?: Record<PlayerId, number>;
   /** Forge Anew: the players who activated an equip ability this turn. */
   equipped?: PlayerId[];
   /** Active players who have drawn in this turn's draw step ("except the first one you draw in each of your draw steps"). */

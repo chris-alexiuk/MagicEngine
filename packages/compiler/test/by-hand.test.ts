@@ -97,7 +97,7 @@ describe('a triggered ability the engine knows only the trigger of', () => {
   });
 
   it('not one that may work from another zone: where it works is in what is unread', () => {
-    const r = read('At the beginning of your upkeep, if this card is in your graveyard, you may exile a black creature card other than this card from your graveyard. If you do, return this card to the battlefield.', 'Creature — Horror');
+    const r = read('At the beginning of your upkeep, if this card is in your graveyard, you may exile a creature card with a purple border from your graveyard. If you do, return this card to the battlefield.', 'Creature — Horror');
     expect([r.abilities, r.unread.length]).toEqual([[], 1]);
   });
 

@@ -1,5 +1,6 @@
 import type { AbilityNode, ContinuousEffectNode, KeywordInstance } from '@mtg/schema';
 import type { Binder } from './binder.js';
+import { parseFilter } from './nouns.js';
 
 /**
  * Quoted abilities (CR 113.1a: an object's abilities are defined by its rules text or by the
@@ -47,6 +48,8 @@ export const GRANTER = '§';
 export function withGranter(said: string, b: Binder): { text: string; name?: string } | null {
   const names = [b.env.cardName, b.env.faceName].filter((n) => n && n.length > 1);
   const short = names.filter((n) => n.includes(',')).map((n) => n.split(',')[0]!);
+  // Deathpact Angel: "Return a card named Deathpact Angel …", and it is said nowhere else.
+  if (names.some((n) => said.includes(`named ${n}`)) && ![...names, ...short].some((n) => said.replaceAll(`named ${n}`, '').includes(n))) return { text: said };
   const name = [...names, ...short].sort((x, y) => y.length - x.length).find((n) => said.includes(n));
   const text = name ? said.replaceAll(name, GRANTER) : said;
   return new RegExp(`\\b(?:named|a|an) ${GRANTER}`).test(text) ? null : { text, ...(name ? { name } : {}) };
@@ -82,6 +85,10 @@ export function parseQuotedAbility(item: string, b: Binder, printed: boolean): K
   // quoted ability one level down.
   // Chandra, Torch of Defiance: an emblem "with 'Whenever you cast a spell, this emblem deals 5 damage to any target.'" — itself
   // (read as the object that has the ability, like "this creature").
+  // CR 702.22b: "bands with other legendary creatures".
+  const other = /^bands with other (.+?)\.?$/.exec(quoted);
+  const band = other && parseFilter(other[1]!, b)?.filter;
+  if (band) return { id: 'bands_with_other', filter: band };
   const whole = closedQuote(quoted);
   const said = innerQuotes(/[.:]["'’]?$/.test(whole) ? whole : `${whole}.`).replace(/\bthis emblem\b/g, 'this creature');
   const given = withGranter(said, b);

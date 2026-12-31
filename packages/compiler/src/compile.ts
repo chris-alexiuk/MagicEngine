@@ -139,7 +139,7 @@ function compileFace(card: ScryfallCard, face: ScryfallFace, index: number, regi
   // CR 710.1c: the bottom half of a flip card has the card's mana cost and color.
   const half = card.layout === 'flip' && index > 0 ? card.card_faces?.[0] : undefined;
   const manaCost = half?.mana_cost ?? face.mana_cost ?? '';
-  const parsed = registry.parse(oracle, { cardName: card.name, faceName: face.name, typeLine, manaCost });
+  const parsed = registry.parse(oracle, { cardName: card.name, faceName: face.name, typeLine, manaCost, sized: face.power !== undefined });
 
   const out: FaceDef = {
     name: face.name,
@@ -180,7 +180,7 @@ export function reparseDB(db: CardDB, registry: ParserRegistry = defaultRegistry
   registerPoolSubtypes([...db.cards, ...db.tokens].flatMap((c) => c.faces.map((f) => f.typeLine)));
   const reparse = (card: CardDef): CardDef => {
     const faces = card.faces.map((f) => {
-      const p = registry.parse(f.oracle, { cardName: card.name, faceName: f.name, typeLine: f.typeLine, manaCost: f.manaCost });
+      const p = registry.parse(f.oracle, { cardName: card.name, faceName: f.name, typeLine: f.typeLine, manaCost: f.manaCost, sized: f.power !== undefined });
       const { manualKeywords: _old, ...rest } = f;
       const subtypes = p.extraSubtypes ? [...new Set([...parseTypeLine(f.typeLine).subtypes, ...p.extraSubtypes])] : parseTypeLine(f.typeLine).subtypes;
       return { ...rest, subtypes, keywords: p.keywords, abilities: p.abilities, unparsed: p.unparsed, ...(p.manualKeywords.length ? { manualKeywords: p.manualKeywords } : {}) };

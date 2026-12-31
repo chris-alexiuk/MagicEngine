@@ -102,6 +102,7 @@ Catti-brie of Mithral Hall [it attacks and is blocked] none: +1/+1
 Celestine, the Living Saint [it blocks a flyer] triggered 0, should 1
 Celestine, the Living Saint [it blocks] triggered 0, should 1
 Celestine, the Living Saint [my spells in their turn] triggered 0, should 1
+Cerebral Eruption [cast] none: damage
 Chandra Nalaar [ability 2] damage: says 10, was 110
 Chandra's Flame Wave [cast] damage: says 2, was 22
 Chandra's Revolution [cast] tap: says 1, was 0
@@ -892,6 +893,7 @@ Wound Reflection [a round of turns] none: lose
 Wound Reflection [it blocks a flyer] none: lose
 Wound Reflection [it blocks] none: lose
 Wound Reflection [my spells in their turn] none: lose
+Wreck Hunter [cast] none: tokens
 Wurmcoil Engine [it is destroyed] tokens: says 1, was 2
 Wurmcoil Larva [it attacks and is blocked] tokens: says 1, was 2
 Wurmcoil Larva [it blocks] tokens: says 1, was 2

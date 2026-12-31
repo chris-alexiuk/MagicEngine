@@ -673,6 +673,7 @@ impl Core {
             "must_attack" => out(&there(0).is_some_and(|o| must_attack(g, o))),
             "fewest_attackers" => out(&fewest_attackers(g)),
             "block_problem" => reason(there(0).zip(there(1)).and_then(|(b, x)| evasion_problem(g, b, x))),
+            "band_problem" => reason(band_problem(g, &Vec::<AttackDecl>::read(a(0)), &Vec::<Oid>::read(a(1))).map(String::from)),
             "blocks_problem" => reason(block_problem(g, a(0).a(), &Vec::<BlockDecl>::read(a(1)))),
             "defending_players" => out(&defending_players(g)),
             "plan_auto_tap" => {

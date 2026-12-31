@@ -450,10 +450,23 @@ impl Tester {
         let home: Vec<Oid> = p.enlistable.iter().copied().filter(|id| !attacks.iter().any(|a| a.attacker == *id)).collect();
         let willing: Vec<Oid> = attacks.iter().map(|a| a.attacker).filter(|id| p.enlisters.contains(id) && self.coin(0.5, true)).collect();
         let enlist: Vec<Enlist> = willing.into_iter().zip(home).map(|(attacker, tap)| Enlist { attacker, tap }).collect();
-        AnsDeclareAttackers { attacks, exert, enlist }.into()
+        // CR 702.22c: a band of one with banding and another that attacks the same.
+        let banding = |id: &Oid| has_keyword(g, g.o(*id), k::banding);
+        let lead = attacks.iter().find(|a| p.banders.contains(&a.attacker) && banding(&a.attacker)).cloned();
+        let with = lead.and_then(|a| Some((a.attacker, attacks.iter().find(|x| x.attacker != a.attacker && x.target == a.target)?.attacker)));
+        let bands = with.filter(|_| self.coin(0.7, true)).map_or(vec![], |(a, b)| vec![vec![a, b]]);
+        AnsDeclareAttackers { attacks, exert, enlist, bands }.into()
     }
     /// CR 506.5: a creature that can't attack alone stays home on its own — or, if it must attack (CR 508.1d), brings a friend.
     fn not_alone(&mut self, g: &Game, p: &AskDeclareAttackers, attacks: &mut Vec<AttackDecl>, open: impl Fn(Oid) -> Vec<AttackTarget>) {
+        // Errantry: one that can only attack alone stays home when others go, or goes and they stay.
+        if attacks.len() > 1 {
+            let only = |a: &AttackDecl| has_rule(g, g.o(a.attacker), k::attacks_only_alone);
+            if attacks.iter().all(only) {
+                attacks.truncate(1);
+            }
+            attacks.retain(|a| !only(a));
+        }
         let [lone] = &attacks[..] else { return };
         let lone = g.o(lone.attacker);
         if !has_rule(g, lone, k::cant_attack_alone) {
