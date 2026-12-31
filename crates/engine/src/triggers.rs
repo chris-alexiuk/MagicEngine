@@ -709,7 +709,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 GameEvent::EvidenceCollected(x) => (x.player, k::collect_evidence, false, None),
                 _ => unreachable!(),
             };
-            if player != you || !t[k::kinds].lists(kind) || (t[k::firstEachTurn].t() && !first) { none() } else { one(TriggerInfo { amount: looked, ..of_player(player) }) }
+            let theirs = if t[k::who].t() { !c.not_by(&t[k::who], player) } else { player == you };
+            if !theirs || !t[k::kinds].lists(kind) || (t[k::firstEachTurn].t() && !first) { none() } else { one(TriggerInfo { amount: looked, ..of_player(player) }) }
         }
         // CR 122.1.
         (k::counters_put, GameEvent::PlayerCounters(x)) if t[k::players].t() && !(t[k::byYou].t() && x.by != Some(you)) && !c.not_by(&t[k::who], x.player) && x.delta > 0 => {
@@ -2019,6 +2020,14 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
                     || (x.next_turn && turn <= x.created_turn)
                     || (x.in_turn.is_some() && x.in_turn != g.extra_turn);
                 if waits {
+                    i += 1;
+                    continue;
+                }
+                // CR 702.50a.
+                if x.kept.is_some() {
+                    let x = x.clone();
+                    let info = TriggerInfo { entry: Some(x.id), ..d() };
+                    g.trigger(ready(x, node! { type_: k::phase, step: k::upkeep, whose: k::you }, info, vec![]));
                     i += 1;
                     continue;
                 }

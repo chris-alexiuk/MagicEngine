@@ -18,7 +18,7 @@ import type { CardDef } from './index.js';
  * against this (scripts/node-fields.ts). Add a word here once the handler of that effect knows it.
  */
 export const UNTIL_WORDS: Readonly<Record<string, readonly string[]>> = {
-  attacks_player: ['eot', 'eoc', 'end_of_your_next_turn'],
+  attacks_player: ['end_of_your_next_turn', 'eoc', 'eot', 'their_next_turn'],
   become_copy: ['eot', 'it_stays_tapped', 'next_end_step', 'source_present', 'your_next_turn'],
   change_words: ['eot'],
   choose_from_hand: ['source_leaves'],
@@ -28,7 +28,7 @@ export const UNTIL_WORDS: Readonly<Record<string, readonly string[]>> = {
   goad: ['game'],
   grant_play: ['eot', 'exiled', 'next_turn', 'your_next_turn', 'next_end_step', 'controlled', 'here', 'another', 'your_next_upkeep'],
   move: ['source_leaves', 'opponent_monarch'],
-  phase_out: ['source_leaves', 'source_untaps', 'end_of_your_next_turn'],
+  phase_out: ['controlled', 'end_of_your_next_turn', 'source_leaves', 'source_untaps'],
   play: ['during_next_turn', 'eot', 'exiled', 'next_end_step', 'next_turn', 'your_next_combat', 'your_next_turn'],
   prevent: ['eoc', 'your_next_turn', 'source_present'],
 };
@@ -336,7 +336,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   made_aura: [],
   mana_ability_cost: ['life'],
   mana_multiplier: ['basicLand', 'factor'],
-  mana_spent: ['filter'],
+  mana_spent: ['abilities', 'filter'],
   mana_trigger_this_turn: ['ability'],
   manifest: ['amount', 'cloak', 'dread', 'from', 'mark', 'tapped', 'what', 'who'],
   manual: ['text'],
@@ -365,7 +365,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   name_and_dig: ['exileFirst'],
   name_sticker: ['what'],
   next_draw_instead: ['effects', 'text', 'who'],
-  next_spell: ['filter', 'flash', 'free', 'keyword', 'keywords', 'reduce', 'reduceBy', 'uncounterable'],
+  next_spell: ['filter', 'flash', 'free', 'keyword', 'keywords', 'life', 'reduce', 'reduceBy', 'uncounterable'],
   ninjutsu: [],
   not: ['cond'],
   note_mana: [],
@@ -389,7 +389,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   piles: ['amount', 'chooser', 'other', 'separator'],
   play_exiled: ['filter', 'free'],
   play_free: ['what'],
-  play_pass: ['alt', 'anyColor', 'condition', 'cost', 'exileOnLeave', 'flash', 'free', 'generic', 'lands', 'life', 'once', 'own', 'owner', 'rider', 'spells', 'whenPlayed', 'who', 'zones'],
+  play_pass: ['alt', 'anyColor', 'condition', 'cost', 'exileOnLeave', 'flash', 'free', 'generic', 'lands', 'life', 'once', 'own', 'owner', 'rider', 'spells', 'targets', 'whenPlayed', 'who', 'zones'],
   player_attacked: ['who'],
   player_counters_lost: ['counter', 'who'],
   player_dealt_damage: ['batch', 'combat', 'while', 'who'],

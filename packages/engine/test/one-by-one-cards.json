@@ -36867,5 +36867,269 @@
 "power": "5",
 "toughness": "6",
 "cmc": 6
+},
+{
+"name": "Chaotic Transformation",
+"type_line": "Sorcery",
+"mana_cost": "{5}{R}",
+"oracle_text": "Exile up to one target artifact, up to one target creature, up to one target enchantment, up to one target planeswalker, and/or up to one target land. For each permanent exiled this way, its controller reveals cards from the top of their library until they reveal a card that shares a card type with it, puts that card onto the battlefield, then shuffles.",
+"cmc": 6
+},
+{
+"name": "Cosima, God of the Voyage // The Omenkeel",
+"layout": "modal_dfc",
+"cmc": 3,
+"type_line": "Legendary Creature — God // Legendary Artifact — Vehicle",
+"card_faces": [
+{
+"name": "Cosima, God of the Voyage",
+"type_line": "Legendary Creature — God",
+"mana_cost": "{2}{U}",
+"oracle_text": "At the beginning of your upkeep, you may exile Cosima. If you do, it gains \"Whenever a land you control enters, if Cosima is exiled, you may put a voyage counter on it. If you don't, return Cosima to the battlefield with X +1/+1 counters on it and draw X cards, where X is the number of voyage counters on it.\"",
+"power": "2",
+"toughness": "4"
+},
+{
+"name": "The Omenkeel",
+"type_line": "Legendary Artifact — Vehicle",
+"mana_cost": "{1}{U}",
+"oracle_text": "Whenever a Vehicle you control deals combat damage to a player, that player exiles that many cards from the top of their library. You may play lands from among those cards for as long as they remain exiled.\nCrew 1",
+"power": "3",
+"toughness": "3"
+}
+]
+},
+{
+"name": "Durnan of the Yawning Portal",
+"type_line": "Legendary Creature — Human Warrior",
+"mana_cost": "{3}{G}",
+"oracle_text": "Whenever Durnan attacks, look at the top four cards of your library. You may exile a creature card from among them. Put the rest on the bottom of your library in any order. For as long as that card remains exiled, you may cast it. That spell has undaunted. (It costs {1} less to cast for each opponent.)\nChoose a Background (You can have a Background as a second commander.)",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Endless Swarm",
+"type_line": "Sorcery",
+"mana_cost": "{5}{G}{G}{G}",
+"oracle_text": "Create a 1/1 green Snake creature token for each card in your hand.\nEpic (For the rest of the game, you can't cast spells. At the beginning of each of your upkeeps, copy this spell except for its epic ability.)",
+"cmc": 8
+},
+{
+"name": "Enduring Ideal",
+"type_line": "Sorcery",
+"mana_cost": "{5}{W}{W}",
+"oracle_text": "Search your library for an enchantment card, put it onto the battlefield, then shuffle.\nEpic (For the rest of the game, you can't cast spells. At the beginning of each of your upkeeps, copy this spell except for its epic ability.)",
+"cmc": 7
+},
+{
+"name": "Esix, Fractal Bloom",
+"type_line": "Legendary Creature — Fractal",
+"mana_cost": "{4}{G}{U}",
+"oracle_text": "Flying\nThe first time you would create one or more tokens during each of your turns, you may instead choose a creature other than Esix and create that many tokens that are copies of that creature.",
+"power": "4",
+"toughness": "4",
+"cmc": 6
+},
+{
+"name": "Eternal Dominion",
+"type_line": "Sorcery",
+"mana_cost": "{7}{U}{U}{U}",
+"oracle_text": "Search target opponent's library for an artifact, creature, enchantment, or land card. Put that card onto the battlefield under your control. Then that player shuffles.\nEpic (For the rest of the game, you can't cast spells. At the beginning of each of your upkeeps, copy this spell except for its epic ability. You may choose a new target for the copy.)",
+"cmc": 10
+},
+{
+"name": "Eye of Duskmantle",
+"type_line": "Creature — Eye",
+"mana_cost": "{5}{B}{B}",
+"oracle_text": "Flying, lifelink\nYou may play lands and cast spells from among cards in your graveyard you've surveilled this turn. If you cast a spell this way, you pay life equal to its mana value rather than paying its mana cost.",
+"power": "3",
+"toughness": "8",
+"cmc": 7
+},
+{
+"name": "Flickerform",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{1}{W}",
+"oracle_text": "Enchant creature\n{2}{W}{W}: Exile enchanted creature and all Auras attached to it. At the beginning of the next end step, return that card to the battlefield under its owner's control. If you do, return the other cards exiled this way to the battlefield under their owners' control attached to that creature.",
+"cmc": 2
+},
+{
+"name": "Hellish Rebuke",
+"type_line": "Instant",
+"mana_cost": "{2}{B}",
+"oracle_text": "Until end of turn, permanents your opponents control gain \"When this permanent deals damage to the player who cast Hellish Rebuke, sacrifice this permanent. You lose 2 life.\"",
+"cmc": 3
+},
+{
+"name": "Herigast, Erupting Nullkite",
+"type_line": "Legendary Creature — Eldrazi Dragon",
+"mana_cost": "{9}",
+"oracle_text": "Emerge {6}{R}{R} (You may cast this spell by sacrificing a creature and paying the emerge cost reduced by that creature's mana value.)\nWhen you cast this spell, you may exile your hand. If you do, draw three cards.\nFlying\nEach creature spell you cast has emerge. The emerge cost is equal to its mana cost.",
+"power": "6",
+"toughness": "6",
+"cmc": 9
+},
+{
+"name": "Ian Malcolm, Chaotician",
+"type_line": "Legendary Creature — Human Scientist",
+"mana_cost": "{1}{U}{R}",
+"oracle_text": "Whenever a player draws their second card each turn, that player exiles the top card of their library.\nDuring each player's turn, that player may cast a spell from among the cards they don't own exiled with Ian Malcolm, and mana of any type can be spent to cast it.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Illusionist's Gambit",
+"type_line": "Instant",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "Cast this spell only during the declare blockers step on an opponent's turn.\nRemove all attacking creatures from combat and untap them. After this phase, there is an additional combat phase. Each of those creatures attacks that combat if able. They can't attack you or planeswalkers you control that combat.",
+"cmc": 4
+},
+{
+"name": "Kytheon, Hero of Akros // Gideon, Battle-Forged",
+"layout": "transform",
+"cmc": 1,
+"type_line": "Legendary Creature — Human Soldier // Legendary Planeswalker — Gideon",
+"card_faces": [
+{
+"name": "Kytheon, Hero of Akros",
+"type_line": "Legendary Creature — Human Soldier",
+"mana_cost": "{W}",
+"oracle_text": "At end of combat, if Kytheon and at least two other creatures attacked this combat, exile Kytheon, then return him to the battlefield transformed under his owner's control.\n{2}{W}: Kytheon gains indestructible until end of turn.",
+"power": "2",
+"toughness": "1"
+},
+{
+"name": "Gideon, Battle-Forged",
+"type_line": "Legendary Planeswalker — Gideon",
+"mana_cost": "",
+"oracle_text": "+2: Up to one target creature an opponent controls attacks Gideon during its controller's next turn if able.\n+1: Until your next turn, target creature gains indestructible. Untap that creature.\n0: Until end of turn, Gideon becomes a 4/4 Human Soldier creature with indestructible that's still a planeswalker. Prevent all damage that would be dealt to him this turn.",
+"loyalty": "3",
+"colors": [
+"W"
+]
+}
+]
+},
+{
+"name": "Leori, Sparktouched Hunter",
+"type_line": "Legendary Creature — Elemental Cat",
+"mana_cost": "{U}{R}{W}",
+"oracle_text": "Flying, vigilance\nWhenever Leori deals combat damage to a player, choose a planeswalker type. Until end of turn, whenever you activate an ability of a planeswalker of that type, copy that ability. You may choose new targets for the copies.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Marshland Bloodcaster",
+"type_line": "Creature — Vampire Warlock",
+"mana_cost": "{4}{B}",
+"oracle_text": "Flying\n{1}{B}, {T}: Rather than pay the mana cost of the next spell you cast this turn, you may pay life equal to that spell's mana value.",
+"power": "3",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Mavinda, Students' Advocate",
+"type_line": "Legendary Creature — Bird Advisor",
+"mana_cost": "{2}{W}",
+"oracle_text": "Flying\n{0}: You may cast target instant or sorcery card from your graveyard this turn. If that spell doesn't target a creature you control, it costs {8} more to cast this way. If that spell would be put into your graveyard, exile it instead. Activate only once each turn. (You still pay the spell's costs. Timing rules for the spell still apply.)",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Neverending Torment",
+"type_line": "Sorcery",
+"mana_cost": "{4}{B}{B}",
+"oracle_text": "Search target player's library for X cards, where X is the number of cards in your hand, and exile them. Then that player shuffles.\nEpic (For the rest of the game, you can't cast spells. At the beginning of each of your upkeeps, copy this spell except for its epic ability. You may choose a new target for the copy.)",
+"cmc": 6
+},
+{
+"name": "Noble Heritage",
+"type_line": "Legendary Enchantment — Background",
+"mana_cost": "{1}{W}",
+"oracle_text": "Commander creatures you own have \"When this creature enters and at the beginning of your upkeep, each player may put two +1/+1 counters on a creature they control. For each opponent who does, you gain protection from that player until your next turn.\" (You can't be targeted, dealt damage, or enchanted by anything controlled by that player.)",
+"cmc": 2
+},
+{
+"name": "Pit Automaton",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{2}",
+"oracle_text": "Defender\n{T}: Add {C}{C}. Spend this mana only to activate abilities.\n{2}, {T}: When you next activate an exhaust ability that isn't a mana ability this turn, copy it. You may choose new targets for the copy.",
+"power": "0",
+"toughness": "4",
+"cmc": 2
+},
+{
+"name": "Quintorius, Loremaster",
+"type_line": "Legendary Creature — Elephant Cleric",
+"mana_cost": "{3}{R}{W}",
+"oracle_text": "Vigilance\nAt the beginning of your end step, exile target noncreature, nonland card from your graveyard. Create a 3/2 red and white Spirit creature token.\n{1}{R}{W}, {T}, Sacrifice a Spirit: Choose target card exiled with Quintorius. You may cast that card this turn without paying its mana cost. If that spell would be put into a graveyard, put it on the bottom of its owner's library instead.",
+"power": "3",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "River Song",
+"type_line": "Legendary Creature — Human Time Lord Rogue",
+"mana_cost": "{1}{U}{R}",
+"oracle_text": "Meet in Reverse — You draw cards from the bottom of your library rather than the top.\nSpoilers — Whenever an opponent scries, surveils, or searches their library, put a +1/+1 counter on River Song. Then River Song deals damage to that player equal to its power.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Share the Spoils",
+"type_line": "Enchantment",
+"mana_cost": "{1}{R}",
+"oracle_text": "When this enchantment enters and whenever an opponent loses the game, exile the top card of each player's library.\nDuring each player's turn, that player may play a land or cast a spell from among cards exiled with this enchantment, and they may spend mana as though it were mana of any color to cast that spell. When they do, exile the top card of their library.",
+"cmc": 2
+},
+{
+"name": "Sunken Palace",
+"type_line": "Land — Cave",
+"mana_cost": "",
+"oracle_text": "This land enters tapped.\n{T}: Add {U}.\n{1}{U}, {T}, Exile seven cards from your graveyard: Add {U}. When you spend this mana to cast a spell or activate an ability, copy that spell or ability. You may choose new targets for the copy. (Mana abilities can't be copied.)",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Symbiote Spider-Man",
+"type_line": "Legendary Creature — Symbiote Spider Hero",
+"mana_cost": "{2}{U/B}",
+"oracle_text": "Whenever this creature deals combat damage to a player, look at that many cards from the top of your library. Put one of them into your hand and the rest into your graveyard.\nFind New Host — {2}{U/B}, Exile this card from your graveyard: Put a +1/+1 counter on target creature you control. It gains this card's other abilities. Activate only as a sorcery.",
+"power": "2",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Teferi's Reproach",
+"type_line": "Instant",
+"mana_cost": "{2}{W}",
+"oracle_text": "Choose target opponent. Until that player's next turn, they gain protection from everything and their life total can't change. All nonland permanents they control phase out. (While they're phased out, they're treated as though they don't exist. They phase in before that player untaps during their next untap step.)\nExile Teferi's Reproach.",
+"cmc": 3
+},
+{
+"name": "The Phasing of Zhalfir",
+"type_line": "Enchantment — Saga",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "Read ahead (Choose a chapter and start with that many lore counters. Add one after your draw step. Skipped chapters don't trigger. Sacrifice after III.)\nI, II — Another target nonland permanent phases out. It can't phase in for as long as you control this Saga.\nIII — Destroy all creatures. For each creature destroyed this way, its controller creates a 2/2 black Phyrexian creature token.",
+"cmc": 4
+},
+{
+"name": "The Wedding of River Song",
+"type_line": "Sorcery",
+"mana_cost": "{2}{W}",
+"oracle_text": "Draw two cards, then you may exile a nonland card from your hand with a number of time counters on it equal to its mana value. Then target opponent does the same. Cards exiled this way that don't have suspend gain suspend.\nTime travel. (For each suspended card you own and each permanent you control with a time counter on it, you may add or remove a time counter.)",
+"cmc": 3
+},
+{
+"name": "Undying Flames",
+"type_line": "Sorcery",
+"mana_cost": "{4}{R}{R}",
+"oracle_text": "Exile cards from the top of your library until you exile a nonland card. Undying Flames deals damage to any target equal to that card's mana value.\nEpic (For the rest of the game, you can't cast spells. At the beginning of each of your upkeeps, copy this spell except for its epic ability. You may choose a new target for the copy.)",
+"cmc": 6
 }
 ]

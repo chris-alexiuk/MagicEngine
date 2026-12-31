@@ -421,6 +421,8 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
             None => bail!("Not enough mana to activate that."),
         }
     }
+    let says = |r: &RestrictedMana| Some((r.source.unwrap_or_default(), r.on_spent.clone().filter(|x| x[k::trigger][k::abilities].t())?));
+    let on_spent: Vec<(ObjectRef, Node)> = spent.iter().flat_map(|s| &s.1).filter_map(says).collect();
     if costed.phyrexian_life > 0 {
         pay_life(g, player, costed.phyrexian_life, ev);
     }
@@ -507,10 +509,15 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     }
     announce_targets(g, ev);
     // CR 117.3c.
+    // Sunken Palace: "When you spend this mana to cast a spell or activate an ability, copy that spell or ability."
+    for (source, ability) in on_spent {
+        let mut t = PendingTrigger { controller: player, source, source_name: g.get(source.id).map_or(k::mana, |s| name_of(g, s)), ability, ..d() };
+        t.info.entry = Some(entry);
+        g.trigger(t);
+    }
     give_priority(g, player);
     Ok(())
 }
-/// CR 606.4.
 /// CR 606.4, 606.5: with what is to be paid besides.
 pub fn loyalty_cost(g: &Game, player: Pid, cost: &Node, x: i32) -> i32 {
     cost[k::loyalty].n() + cost[k::loyaltyX].n() * x + player_rule(g, player, k::loyalty_cost_up)

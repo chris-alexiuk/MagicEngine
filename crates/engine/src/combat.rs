@@ -179,8 +179,14 @@ pub fn goaders(g: &Game, o: &GameObject) -> Vec<Pid> {
 }
 /// Whom it has to attack, if able (CR 702.141a; "attacks that player this combat if able", "attacks an opponent with the
 /// most life … each combat if able": one of these).
-fn sent_at(g: &Game, o: &GameObject) -> Vec<Vec<Pid>> {
-    let now = o.attacks_player.as_ref().filter(|a| a.turn >= g.turn && !g.p(a.player).lost).map(|a| vec![a.player]);
+fn sent_at(g: &Game, o: &GameObject) -> Vec<Vec<AttackTarget>> {
+    let at = |a: &AttacksPlayer| match a.planeswalker {
+        // (Only in that turn, until it has attacked in it.)
+        Some(r) => (a.turn == g.turn && !attacks_made(g, false, &[]).iter().any(|x| x.attacker == o.id)).then_some(AttackTarget::Planeswalker { object: g.at(r)?.id }),
+        None => (a.turn >= g.turn && !g.p(a.player).lost).then_some(AttackTarget::Player { player: a.player }),
+    };
+    let now = o.attacks_player.as_ref().and_then(at).map(|t| vec![t]);
+    let players = |l: Vec<Pid>| l.into_iter().map(|player| AttackTarget::Player { player }).collect::<Vec<_>>();
     let each_combat = chars(g, o).combat.iter().filter_map(|r| {
         let whom = &r[k::attacking];
         if whom.is_list() {
@@ -189,15 +195,14 @@ fn sent_at(g: &Game, o: &GameObject) -> Vec<Vec<Pid>> {
         let by = g.get(Oid::read(&r[k::from])).unwrap_or(o);
         whom.opt().map(|of| ref_players(&Cx::of(g, by), of))
     });
-    now.into_iter().chain(each_combat).filter(|l| !l.is_empty()).collect()
+    now.into_iter().chain(each_combat.map(players)).filter(|l| !l.is_empty()).collect()
 }
 /// CR 508.1d.
 pub fn must_attack(g: &Game, o: &GameObject) -> bool {
-    has_rule(g, o, k::attacks_each_combat) || !goaders(g, o).is_empty() || sent_at(g, o).iter().any(|l| l.iter().any(|p| could_attack(g, o, *p)))
+    has_rule(g, o, k::attacks_each_combat) || !goaders(g, o).is_empty() || sent_at(g, o).iter().any(|l| l.iter().any(|t| could_attack(g, o, *t)))
 }
 /// CR 702.141a, 508.1d: that player, not a planeswalker of theirs. (One it can't attack without paying needn't be.)
-fn could_attack(g: &Game, o: &GameObject, player: Pid) -> bool {
-    let at = AttackTarget::Player { player };
+fn could_attack(g: &Game, o: &GameObject, at: AttackTarget) -> bool {
     attack_targets(g).contains(&at)
         && other_restriction(g, o, at).is_none()
         && attack_tax(g, &[AttackDecl { attacker: o.id, target: at }]).is_empty()
@@ -214,9 +219,12 @@ pub fn attack_restriction(g: &Game, o: &GameObject, target: AttackTarget) -> Opt
         }
     }
     for one_of in sent_at(g, o) {
-        let there = matches!(target, AttackTarget::Player { player } if one_of.contains(&player));
-        if let Some(p) = one_of.iter().find(|p| could_attack(g, o, **p)).filter(|_| !there) {
-            return Some(format!("{} attacks {} if able.", name_of(g, o), player_name(g, *p)));
+        if let Some(t) = one_of.iter().find(|t| could_attack(g, o, **t)).filter(|_| !one_of.contains(&target)) {
+            let whom = match t {
+                AttackTarget::Player { player } => player_name(g, *player),
+                AttackTarget::Planeswalker { object } | AttackTarget::Battle { object } => name_of(g, g.o(*object)),
+            };
+            return Some(format!("{} attacks {whom} if able.", name_of(g, o)));
         }
     }
     other_restriction(g, o, target)

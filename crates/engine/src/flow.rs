@@ -348,9 +348,25 @@ pub fn continue_resolution(g: &mut Game, ev: &mut Events, answer: Option<ChoiceA
 }
 fn spell_resolved(g: &mut Game, entry: &StackEntry, ev: &mut Events) -> R {
     match entry.object.filter(|id| g.get(*id).is_some_and(|o| o.zone == k::stack)) {
-        Some(id) => to_graveyard_after_resolving(g, id, ev),
+        Some(id) => {
+            if face_of(g, g.o(id)).keywords.iter().any(|x| x.tag == k::epic) {
+                epic(g, entry, id);
+            }
+            to_graveyard_after_resolving(g, id, ev)
+        }
         None => Ok(()),
     }
+}
+/// CR 702.50a: "For the rest of the game, you can't cast spells", and a copy of it, "except for its epic ability", in each of your upkeeps.
+fn epic(g: &mut Game, entry: &StackEntry, id: Oid) {
+    let o = g.o(id).clone();
+    let (controller, source, source_name) = (o.controller, ObjectRef::new(id, o.zcc), name_of(g, &o));
+    g.cast_bans.push(CastBan { players: vec![controller], controller, last_turn: i32::MAX, ..d() });
+    let face = with_exceptions(g, copiable(&o), Some(&node! { withoutKeywords: vec![Val::from(k::epic)] }));
+    let kept = KeptSpell { entry: Arc::new(entry.clone()), object: Arc::new(GameObject { copy_of: Some(face), ..o }) };
+    let effects = vec![node! { type_: k::copy_spell, what: node! { ref_: k::epic }, newTargets: true }];
+    let text = a!("At the beginning of each of your upkeeps, copy this spell except for its epic ability.");
+    delay(g, DelayedTrigger { controller, source, source_name, text, step: k::upkeep, whose: Some(k::you), effects, kept: Some(Arc::new(kept)), ..d() });
 }
 fn resolve_permanent_spell(g: &mut Game, entry: &Arc<StackEntry>, id: Oid, ev: &mut Events) -> R {
     // CR 608.3f.
@@ -1886,6 +1902,7 @@ fn phase_in(g: &mut Game, id: Oid, ev: &mut Events) {
     g.phased_out.retain(|x| *x != id);
     g.om(id).phased_out = None;
     g.om(id).out_through = None;
+    g.om(id).out_while = None;
     g.zones.battlefield.push(id);
     ev.push(EvPhased { object: id, out: false });
 }
@@ -1898,10 +1915,15 @@ fn held_with(g: &Game, id: Oid) -> Option<Oid> {
 fn phasing_in_banned(g: &Game) -> bool {
     g.order.iter().any(|p| player_rule(g, *p, k::no_phasing_in) > 0)
 }
+/// "Until the end of your next turn, they can't phase in", "for as long as you control this".
+fn kept_out(g: &Game, o: &GameObject) -> bool {
+    let held = |w: &OutWhile| g.at(w.source).is_some_and(|s| s.zone == k::battlefield && s.controller == w.player);
+    o.out_through.is_some_and(|t| g.turn <= t) || o.out_while.as_ref().is_some_and(held)
+}
 /// Time and Tide: "Simultaneously, all phased-out creatures phase in and all creatures with phasing phase out."
 pub fn swap_phases(g: &mut Game, ev: &mut Events) {
     let out: Vec<Oid> = g.board().filter(|o| is_creature(g, o) && has_keyword(g, o, k::phasing)).map(|o| o.id).collect();
-    let creature = |id: Oid| g.get(id).is_some_and(|o| is_creature(g, o) && o.out_through.is_none_or(|t| g.turn > t));
+    let creature = |id: Oid| g.get(id).is_some_and(|o| is_creature(g, o) && !kept_out(g, o));
     let shut = phasing_in_banned(g);
     let back: Vec<Oid> = g.phased_out.iter().copied().filter(|id| !shut && creature(held_with(g, *id).unwrap_or(*id))).collect();
     for id in back {
@@ -1915,8 +1937,8 @@ pub fn swap_phases(g: &mut Game, ev: &mut Events) {
 fn phasing_step(g: &mut Game, ev: &mut Events) {
     let active = g.active;
     let out: Vec<Oid> = g.board().filter(|o| o.controller == active && has_keyword(g, o, k::phasing)).map(|o| o.id).collect();
-    let through = |id: Oid| g.get(held_with(g, id).unwrap_or(id)).is_some_and(|o| o.out_through.is_some_and(|t| g.turn <= t));
-    let held = |id: Oid| through(id) || g.exiled_until.iter().any(|l| l.phased && (l.object.id == id || held_with(g, id) == Some(l.object.id)));
+    let out_still = |id: Oid| g.get(held_with(g, id).unwrap_or(id)).is_some_and(|o| kept_out(g, o));
+    let held = |id: Oid| out_still(id) || g.exiled_until.iter().any(|l| l.phased && (l.object.id == id || held_with(g, id) == Some(l.object.id)));
     let shut = phasing_in_banned(g);
     let back: Vec<Oid> = g.phased_out.iter().copied().filter(|id| g.get(*id).is_some_and(|o| o.controller == active) && !shut && !held(*id)).collect();
     for id in back {

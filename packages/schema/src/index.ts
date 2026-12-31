@@ -915,6 +915,8 @@ export type Ref =
   /** Coat of Arms: "… that shares at least one creature type with it" — each object a static effect applies to, in turn. */
   | { ref: 'affected' }
   /** Archfiend of Despair: "each opponent loses life equal to the life that player lost this turn" — each of them in turn. */
+  /** The player who gave it (Hellish Rebuke: "the player who cast Hellish Rebuke"). */
+  | { ref: 'caster' }
   | { ref: 'each_player' }
   /** Every object matching (CR 608.2h: determined as the effect is applied). */
   | { ref: 'all'; filter: ObjectFilter }
@@ -2271,7 +2273,7 @@ export const CORE_NODES = {
     'untargetable',
     'indestructible', 'lifelink', 'menace', 'reach', 'trample', 'vigilance', 'fear', 'intimidate', 'shroud', 'skulk',
     'horsemanship', 'protection', 'landwalk', 'infect', 'wither', 'toxic', 'shadow', 'enchant', 'devoid', 'changeling',
-    'flashback', 'convoke', 'delve', 'improvise', 'morph', 'megamorph', 'disguise', 'foretell', 'plot', 'suspend', 'madness', 'rebound', 'split_second', 'daybound', 'nightbound', 'start_your_engines', 'sunburst',
+    'flashback', 'convoke', 'delve', 'improvise', 'morph', 'megamorph', 'disguise', 'foretell', 'plot', 'suspend', 'madness', 'rebound', 'split_second', 'epic', 'daybound', 'nightbound', 'start_your_engines', 'sunburst',
     // Deck-construction rules only (CR 702.124, 702.124h–k): nothing to do during a game.
     'partner', 'friends_forever', 'choose_a_background', 'doctor_s_companion',
     'kicker', 'multikicker', 'partner_with',
@@ -2317,7 +2319,7 @@ export function keywordSupported(kw: KeywordInstance): boolean {
   if (kw.id === 'enchant') return Boolean(kw.filter || kw.player);
   // CR 702.16a / 702.11d: protection and hexproof from qualities the engine can tell apart.
   if (kw.id === 'protection' || kw.id === 'hexproof_from') return Boolean(kw.text && qualitiesRead(kw.text));
-  if (kw.costIsManaCost && ['flashback', 'madness', 'miracle', 'foretell', 'harmonize', 'sneak'].includes(kw.id)) return true;
+  if (kw.costIsManaCost && ['flashback', 'madness', 'miracle', 'foretell', 'harmonize', 'sneak', 'emerge'].includes(kw.id)) return true;
   // CR 702.33c: "Kicker {1}{U} and/or {B}" — two kicker costs.
   if (kw.id === 'kicker' && kw.cost && /^(\{[^}]+\})+ and\/or (\{[^}]+\})+$/.test(kw.cost)) return true;
   if (['flashback', 'kicker', 'multikicker', 'morph', 'megamorph', 'disguise', 'foretell', 'plot', 'madness', 'bestow', 'mutate', 'sneak', 'miracle', 'emerge', 'harmonize', 'escalate', 'splice'].includes(kw.id)) return Boolean(kw.cost && /^(\{[^}]+\})+$/.test(kw.cost));

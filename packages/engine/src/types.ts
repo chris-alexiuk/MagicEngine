@@ -340,7 +340,9 @@ export interface GameObject {
   /** The power and toughness its controller gave it by hand, where its own text would set them (applied as that would be, layer 7a). */
   handPT?: { power: number; toughness: number };
   /** Encore: "attacks that opponent this turn if able" (CR 702.141a). `combat`: Ruhan, "this combat". */
-  attacksPlayer?: { player: PlayerId; turn: number; combat?: true };
+  attacksPlayer?: { player: PlayerId; turn: number; combat?: true; /** Gideon, Battle-Forged: that planeswalker, in that turn. */ planeswalker?: ObjectRef };
+  /** What keeps it from phasing in while this player controls that (The Phasing of Zhalfir). */
+  outWhile?: { source: ObjectRef; player: PlayerId };
   /** Whom it was last sent at, and in which of its controller's combats. */
   attackedIn?: { player: PlayerId; combat: number };
   /** Activations this turn of abilities with a per-turn limit, by what `usesOf` counts them under. */
@@ -631,6 +633,8 @@ export interface DelayedTrigger {
   leaves?: ObjectRef;
   /** Ugin, the Ineffable: "When that token leaves the battlefield" — for any zone. */
   leavesAnyZone?: true;
+  /** CR 702.50a (epic): the spell copied in each of its controller's upkeeps, for the rest of the game. */
+  kept?: { entry: StackEntry; object: GameObject };
 }
 
 /** CR 615: a prevention effect from a resolved spell or ability, this turn only. */
@@ -1188,7 +1192,7 @@ export type GameEvent =
   | { type: 'scried'; player: PlayerId; top: number; bottom: number }
   /** CR 701.61a */
   | { type: 'foraged'; player: PlayerId }
-  | { type: 'surveilled'; player: PlayerId; top: number; graveyard: number; /** The first time this turn. */ first?: true }
+  | { type: 'surveilled'; player: PlayerId; top: number; graveyard: number; /** The first time this turn. */ first?: true; /** The cards put into the graveyard. */ objects?: ObjectId[] }
   /** CR 701.20a: cards shown to every player. */
   /** `cards`: which cards they were, in a player's view of the event (view.ts). */
   | { type: 'revealed'; player: PlayerId; objects: ObjectId[]; cards?: string[] }
@@ -1329,7 +1333,7 @@ export interface GameState {
   /** Malicious Malfunction: "If a creature would die this turn, exile it instead." — the turn it applies to (CR 614.1a). */
   exileDyingTurn?: number;
   /** "The next spell you cast this turn can't be countered" / "costs {1} less to cast" — used up by that spell. */
-  nextSpell?: { id: string; player: PlayerId; turn: number; filter: ObjectFilter; source: ObjectRef; uncounterable?: true; reduce?: number; keyword?: string; flash?: true }[];
+  nextSpell?: { id: string; player: PlayerId; turn: number; filter: ObjectFilter; source: ObjectRef; uncounterable?: true; reduce?: number; keyword?: string; free?: true; life?: true; flash?: true }[];
   /** Rules changes for players that last a while: "you gain protection from everything until your next turn". */
   /** `filter`: a rule for some spells only (Teferi, Time Raveler: "you may cast sorcery spells as though they had flash"). */
   /** The players still to draw in this draw step, in order, while one of them is asked whether to dredge instead. */

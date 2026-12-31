@@ -153,7 +153,7 @@ pub fn cast_options(face: &FaceDef) -> &[Node] {
 pub fn options_given(g: &Game) -> bool {
     [k::grant_escape, k::grant_retrace, k::spell_keyword, k::play_pass, a!("rule:free_from_hand"), a!("rule:free_cast")].iter().any(|x| in_game(g, *x))
         || !g.player_effects.is_empty()
-        || g.next_spell.iter().any(|n| n.free)
+        || g.next_spell.iter().any(|n| n.free || n.life)
         || given_away_now(g)
 }
 /// All the other costs it can be cast for, those other cards give it among them.
@@ -220,6 +220,10 @@ fn options_there(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<N
             if x.tag == k::cast_option && !has(&base, x[k::id].a()) {
                 base.push(x.clone());
             }
+        }
+        // CR 702.119a: Herigast's emerge, besides one of its own.
+        for x in own.iter().filter(|x| x.tag == k::emerge).filter_map(keyword_option) {
+            base.push(if has(&base, k::emerge) { x.with(k::id, "emerge_given") } else { x });
         }
     }
     // What it was given where it is: harmonize, or a cost from its graveyard.
@@ -384,6 +388,8 @@ pub struct CastWay {
     pub modes: Option<Vec<i32>>,
     pub from_command: bool,
     pub graveyard_key: Option<Atom>,
+    /// The permission it is cast from there by, where another says how it is paid for.
+    pub under: Option<Atom>,
     /// What the permission it is cast by says besides: `play_pass`, or the same words of an effect; and what gave that.
     pub pass: Option<Node>,
     pub pass_by: Option<ObjectRef>,
@@ -556,10 +562,15 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     let graveyard_key = if during.is_none() && (permitted || elsewhere) { graveyard_permission_used(g, player, o) } else { None };
     let pass = match graveyard_key {
         _ if during.is_some() => a.pass.clone(),
-        _ if paying.is_some() => paying.as_ref().map(|p| p.1.clone()),
         Some(key) => play_pass(g, player, o, false).filter(|p| p.0 == key).map(|p| p.1),
         None if permitted || elsewhere => given_pass(g, player, o),
         None => None,
+    };
+    // (What lets it be cast from there still says what it says, whatever is paid.)
+    let pass = match (&paying, pass) {
+        (Some(p), Some(there)) if during.is_none() => Some(p.1.fields.iter().fold(there, |n, (key, x)| n.with(*key, x.clone()))),
+        (Some(p), None) => Some(p.1.clone()),
+        (_, pass) => pass,
     };
     // "… using its sneak ability".
     let using = pass.as_ref().and_then(|p| p[k::alt].word());
@@ -567,6 +578,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         bail!("{name} can be cast from there only for its {w} cost.");
     }
     let free_once_key = if is_alt(k::free_once) { once_free_cast_key(g, player, o) } else { None };
+    let under = graveyard_key.filter(|_| paying.is_some());
     let graveyard_key = paying.as_ref().map(|p| p.0).or(graveyard_key);
     let flashback = if o.zone == k::graveyard && own && !escape && !permitted && during.is_none() { flashback_cost_of(g, o, face) } else { None };
     // CR 702.127a.
@@ -683,6 +695,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         modes,
         from_command,
         graveyard_key,
+        under,
         pass_by: match graveyard_key {
             _ if during.is_some() => g.resolving.as_ref().and_then(|r| r.entry.source),
             Some(key) => pass_source(g, key),
@@ -818,7 +831,8 @@ fn escalate_costs(face: &FaceDef, modes: &[i32]) -> Vec<Node> {
 }
 /// What the permission it is cast by asks for besides.
 fn way_costs(g: &Game, way: &CastWay) -> Vec<Node> {
-    way.pass.as_ref().map_or_else(|| graveyard_permission_costs(g, way.graveyard_key), |p| p[k::cost][k::other].to_nodes())
+    let there = || graveyard_permission_costs(g, way.under.or(way.graveyard_key));
+    way.pass.as_ref().map_or_else(there, |p| if p[k::cost][k::other].is_list() { p[k::cost][k::other].to_nodes() } else { there() })
 }
 pub fn cast_cost_parts(g: &Game, way: &CastWay, x: i32) -> Vec<Node> {
     printed_cost_parts(g, way).iter().map(|c| at_x(c, x)).collect()
@@ -939,7 +953,9 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
         // Chiss-Goria, Forge Tyrant: "it has affinity for artifacts".
         let more =
             if p[k::generic].is_num() { p[k::generic].n() } else { p[k::generic].opt().map_or(0, |_| amount_of(&Cx { controller: player, ..Cx::of(g, o) }, &p[k::generic])) };
-        cost.generic = (cost.generic + more).max(0);
+        // Mavinda, Students' Advocate: "If that spell doesn't target a creature you control, it costs {8} more to cast this way."
+        let spared = p[k::targets].opt().is_some_and(|t| !fits_targets(g, t, targets, player, o));
+        cost.generic = (cost.generic + if spared { 0 } else { more }).max(0);
     }
     let mut kicked_with = Vec::new();
     if way.kicked {
@@ -1215,7 +1231,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     }
     // CR 601.2a.
     move_object(g, id, k::stack, ev, MoveOptions { controller: Some(player), face: Some(way.face_index as i32), face_down: way.face_down, ..d() })?;
-    g.turn_log.graveyard_casts.extend(way.graveyard_key);
+    g.turn_log.graveyard_casts.extend(way.graveyard_key.into_iter().chain(way.under));
     g.turn_log.free_once.extend(way.free_once_key);
     if way.face_down.is_some() {
         ensure_face_down_defs(g);
@@ -1240,9 +1256,11 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     } else if during.is_some_and(|x| x.exile_on_leave)
         || way.permitted_exile
         || way.pass.as_ref().is_some_and(|p| exiles_it(g, player, g.o(id), &p[k::exileOnLeave]))
-        || graveyard_permission_exiles(g, way.graveyard_key)
+        || graveyard_permission_exiles(g, way.under.or(way.graveyard_key))
     {
-        g.om(id).exile_on_leave = Some(k::graveyard.into());
+        // Quintorius, Loremaster: "put it on the bottom of its owner's library instead".
+        let below = way.pass.as_ref().is_some_and(|p| p[k::exileOnLeave].is(k::library_bottom));
+        g.om(id).exile_on_leave = Some(if below { k::library_bottom } else { k::graveyard }.into());
     }
     let mut paid: Vec<Atom> = way.alt.iter().map(|a| a[k::id].a()).chain(way.extras.iter().copied()).collect();
     if way.kicked {

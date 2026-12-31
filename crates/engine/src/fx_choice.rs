@@ -273,6 +273,8 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
     let last_turn = if while_there.is_some() { i32::MAX } else { last_turn };
     let filter = e[k::filter].opt().map(|f| if f.has(k::controlledBy) { bind_filter(&a.cx(), f) } else { f.clone() });
     for player in players {
+        // Teferi's Reproach: "until that player's next turn".
+        let last_turn = if e[k::until].is(k::until_their_next_turn) { last_turn_of(a.g, player, true) - 1 } else { last_turn };
         a.g.player_effects.push(PlayerEffect {
             player,
             rule: e[k::rule].a(),
@@ -490,6 +492,7 @@ pub fn next_spell(a: &mut Act, e: &Node) -> R<Done> {
         keyword: e[k::keyword].word(),
         flash: e[k::flash].t(),
         free: e[k::free].t(),
+        life: e[k::life].t(),
         per: e[k::reduceBy].opt().cloned(),
         gives: e[k::keywords].to_nodes(),
     };
@@ -601,6 +604,9 @@ pub fn note_number(a: &mut Act, e: &Node) -> R<Done> {
     let n = a.amount(&e[k::amount]);
     if let Some(o) = a.source.and_then(|id| a.g.om_if(id)) {
         o.chosen.get_or_insert_default().number = Some(n);
+    }
+    if let Some(r) = a.res() {
+        r.noted_number = Some(n);
     }
     Ok(Done::Yes)
 }
@@ -743,6 +749,8 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
         k::color | k::creature_type if e.has(k::options) => (e[k::options].to_atoms(), "Choose one."),
         k::color => (COLORS.to_vec(), "Choose a color."),
         k::land_type => (BASIC_TYPES.to_vec(), "Choose a basic land type."),
+        // Leori: (if no planeswalker in this game has a type, any that is named says as much).
+        k::planeswalker_type => (planeswalker_types(a.g), "Choose a planeswalker type."),
         k::word => (e[k::options].to_atoms(), "Choose one."),
         // CR 205.2a.
         k::card_type if e.has(k::options) => (e[k::options].to_atoms(), "Choose a type."),
@@ -750,6 +758,9 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
         _ => (creature_types().iter().copied().filter(|t| !e[k::except].lists(*t)).collect(), "Choose a creature type."),
     };
     // Whatever the name, no card in this game has it.
+    if options.is_empty() && choice == k::planeswalker_type {
+        return Ok(Done::Yes);
+    }
     if options.is_empty() && choice == k::card_name {
         if let Some(c) = a.source.and_then(|id| a.g.om_if(id)).and_then(|o| o.chosen.as_mut()) {
             c.card_name = None;
@@ -1708,6 +1719,9 @@ pub fn delayed(a: &mut Act, e: &Node) -> R<Done> {
     let targets = a.targets.iter().map(|l| l.iter().map(now).collect()).collect();
     // CR 400.7j.
     let (mut created, moved_onto) = a.cx().resolution.map_or(d(), |r| (r.created.clone(), r.moved_onto.clone()));
+    for r in &mut created {
+        r.zcc = found.get(r.id).copied().unwrap_or(r.zcc);
+    }
     // Tears of Rage: "Sacrifice those creatures at the beginning of the next end step" — of each of several, that one.
     let effects = match a.each_object.filter(|_| effects.iter().any(|e| mentions(&e.v(), k::affected))) {
         Some(each) => {

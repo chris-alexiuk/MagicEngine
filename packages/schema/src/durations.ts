@@ -10,6 +10,7 @@
  *   'end_of_your_next_turn'  until the end of your next turn: that turn's cleanup step
  *   'end_of_their_next_turn' until the end of the next turn of the player a rule is about (`who`): "during their next turn"
  *   'their_next_turn'        during that turn only, not from now on ("can't cast spells during their next turns")
+ *   'until_their_next_turn'  until the next turn of the player it is about: it ends as that turn begins (Teferi's Reproach)
  *   'game'                   no duration stated: for as long as what it affects is there
  *   'source_tapped'          for as long as its source remains tapped
  *   'source_controlled'      for as long as you control its source
@@ -22,11 +23,11 @@
  * One more is said with a parameter and not a name: "for as long as it has a [kind] counter on it" is `until: 'game'`
  * with `whileCounter: kind` on the node, for the kinds of effect in COUNTER_LASTING.
  */
-export const DURATIONS = ['eot', 'eoc', 'your_next_turn', 'your_next_upkeep', 'end_of_your_next_turn', 'end_of_their_next_turn', 'their_next_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped', 'cast_from_exile', 'next_end_step', 'their_next_combat'] as const;
+export const DURATIONS = ['eot', 'eoc', 'your_next_turn', 'your_next_upkeep', 'end_of_your_next_turn', 'end_of_their_next_turn', 'their_next_turn', 'until_their_next_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped', 'cast_from_exile', 'next_end_step', 'their_next_combat'] as const;
 export type Duration = (typeof DURATIONS)[number];
 
 /** What an effect on objects can last: about nobody, so no "their". */
-const ON_OBJECTS: readonly Duration[] = DURATIONS.filter((d) => d !== 'end_of_their_next_turn' && d !== 'their_next_turn');
+const ON_OBJECTS: readonly Duration[] = DURATIONS.filter((d) => !/their_next_turn$/.test(d));
 /** Durations counted in turns: all an effect kept by turn number can last (a rule for a player, a ban on casting). */
 const BY_TURN: readonly Duration[] = ['eot', 'your_next_turn', 'end_of_your_next_turn', 'game'];
 
@@ -37,7 +38,7 @@ const BY_TURN: readonly Duration[] = ['eot', 'your_next_turn', 'end_of_your_next
 export const LASTING_EFFECTS: Readonly<Record<string, readonly Duration[]>> = {
   modify: ON_OBJECTS,
   gain_control: ON_OBJECTS,
-  player_effect: [...BY_TURN, 'eoc', 'source_present', 'source_controlled'],
+  player_effect: [...BY_TURN, 'until_their_next_turn', 'eoc', 'source_present', 'source_controlled'],
   prohibit_casting: [...BY_TURN, 'their_next_turn'],
   // A triggered ability made for a while (CR 603.7): "Until your next turn, whenever a creature attacks you, …".
   turn_trigger: ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'game'],

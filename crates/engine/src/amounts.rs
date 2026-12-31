@@ -86,6 +86,11 @@ pub fn ref_entries<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a Arc<StackEntry>> {
 }
 /// CR 608.2h: a spell that has left the stack, as it was cast.
 pub fn last_known_spell<'a>(cx: &Cx<'a>, r: &Node) -> Option<(&'a Arc<StackEntry>, &'a Arc<GameObject>)> {
+    // CR 702.50a.
+    if r.tag == k::epic {
+        let id = cx.trigger?.entry?;
+        return cx.g.delayed.iter().find(|x| x.id == id)?.kept.as_ref().map(|x| (&x.entry, &x.object));
+    }
     let all = casts(cx.g, false, &[]);
     let at = match r.tag {
         k::self_ => cx.source.and_then(|s| own_cast(&all, s, cx.source_zcc.unwrap_or(s.zcc))),
@@ -387,6 +392,7 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
         k::you => live(Some(cx.controller)),
         k::together => uniq(r[k::of].nodes().flat_map(|x| ref_players(cx, x))),
         k::each_player => live(cx.each_player),
+        k::caster => live(r[k::player].word()),
         k::damaged_this_way => cx.resolution.map_or(vec![], |r| r.damaged_players.iter().flat_map(|p| live(Some(*p))).collect()),
         // (CR 810, 811: only in team games, and there are none here.)
         k::players if r[k::who].is(k::teammates) => vec![],
@@ -1052,7 +1058,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::fewest => live_players(g).into_iter().filter(|p| !e[k::who].is(k::opponents) || *p != you).map(|p| controlled_count(cx, p, f)).min().unwrap_or(0),
         k::dice_rolled_this_turn => g.turn_log.dice.n(you),
         // Nyota Uhura: "equal to the chosen number".
-        k::chosen_number => chosen_for(g, cx.source).and_then(|c| c.number).unwrap_or(-1),
+        // (Cosima, God of the Voyage: noted by what has moved since.)
+        k::chosen_number => chosen_for(g, cx.source).and_then(|c| c.number).or_else(|| res?.noted_number).unwrap_or(-1),
         k::devoured => cx.source.map_or(0, |s| match e[k::subtype].word() {
             // Voracious Dragon: "the number of Goblins it devoured".
             Some(w) => len(s.devoured_kinds.iter().filter(|x| **x == w).count()),

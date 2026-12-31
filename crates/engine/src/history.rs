@@ -208,6 +208,7 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
             GameEvent::Step(x) if x.step == k::beginning_of_combat => list.push(plain(e)),
             GameEvent::LandPlayed(_)
             | GameEvent::Milled(_)
+            | GameEvent::Surveilled(_)
             | GameEvent::Did(_)
             | GameEvent::Life(_)
             | GameEvent::Crime(_)

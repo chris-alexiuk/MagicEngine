@@ -52,6 +52,7 @@ import { CAIRN } from './cairn.js';
 import { DOLMEN } from './dolmen.js';
 import { EMBER } from './ember.js';
 import { FLINT } from './flint.js';
+import { MARBLE } from './marble.js';
 import { SLATE } from './slate.js';
 import { BASALT } from './basalt.js';
 import { GRANITE } from './granite.js';
@@ -793,7 +794,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
 }
 
 /** The readers by subject, in the order they are tried. */
-const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM, FEWER, SCARCE, PILES, SPARSE, LESSER, STRAY, LOOSE, FRINGE, BRIM, VERGE, RIM, EDGE, BRINK, CREST, PEAK, MODES, APEX, SUMMIT, CROWN, ZENITH, ACME, ATLAS, BEACON, CAIRN, DOLMEN, EMBER, FLINT, GRANITE, BASALT, SLATE];
+const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM, FEWER, SCARCE, PILES, SPARSE, LESSER, STRAY, LOOSE, FRINGE, BRIM, VERGE, RIM, EDGE, BRINK, CREST, PEAK, MODES, APEX, SUMMIT, CROWN, ZENITH, ACME, ATLAS, BEACON, CAIRN, DOLMEN, EMBER, FLINT, GRANITE, BASALT, SLATE, MARBLE];
 const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {

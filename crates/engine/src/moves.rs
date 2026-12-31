@@ -166,6 +166,10 @@ fn move_rules(g: &Game, h: &Move) -> Vec<Replacement<Move>> {
     if h.from == k::stack && h.to != k::exile && leaves {
         exile(&mut out, me("leaves_the_stack"), "The way it was cast: exile it instead");
     }
+    if h.from == k::stack && h.to == k::graveyard && o.exile_on_leave.as_ref().is_some_and(|v| v.is(k::library_bottom)) {
+        let label = "The way it was cast: on the bottom of its owner's library instead";
+        out.push(Replacement::new(me("leaves_the_stack"), label, |m: &Move| m.elsewhere(k::library, Position::Bottom, &[])));
+    }
     // CR 702.84a.
     if h.from == k::battlefield && h.to != k::exile && h.to != k::battlefield && o.exile_when_leaves {
         exile(&mut out, me("leaves_the_battlefield"), "The effect that put it there: exile it instead");
@@ -1413,7 +1417,10 @@ pub fn draw_now(g: &mut Game, player: Pid, ev: &mut Events) -> R {
     if in_draw_step {
         g.turn_log.draw_step_drew.note(player);
     }
-    let Some(top) = zone_list(g, k::library, player).first().copied() else {
+    // River Song: "You draw cards from the bottom of your library rather than the top."
+    let library = zone_list(g, k::library, player);
+    let next = if player_rule(g, player, k::draws_from_bottom) > 0 { library.last() } else { library.first() };
+    let Some(top) = next.copied() else {
         g.pm(player).drew_from_empty_library = true;
         return Ok(());
     };

@@ -822,7 +822,8 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
             COLORS.into_iter().filter(|c| as_it_last_was(a.g, r).is_some_and(|o| chars(a.g, o).colors.has(*c))).filter_map(crate::qualities::color_name).map(|c| c.s()).collect();
         (!colors.is_empty()).then(|| x.without(&[k::colorsOf]).with(k::text, colors.join(" and from ").as_str()))
     };
-    let given: Vec<Node> = e[k::keywords].nodes().filter_map(named).collect();
+    // Hellish Rebuke: "the player who cast Hellish Rebuke".
+    let given: Vec<Node> = e[k::keywords].nodes().filter_map(named).map(|x| if mentions(&x.v(), k::caster) { said_by(&x.v(), you).node().clone() } else { x }).collect();
     let mut keywords = (listed_keywords || !lent.is_empty()).then(|| given.into_iter().chain(lent).map(|x| with_granter(x, me)).collect::<Vec<_>>());
     if let Some(l) = &keywords {
         let names = |x: &Node| matches!(x.tag, k::protection | k::hexproof_from) && x[k::text].t();
@@ -981,6 +982,23 @@ pub fn these(a: &Act, v: &Val) -> Val {
     let one = |id: Oid| if a.on_board(id) { f!("{id}@{}", a.g.o(id).zcc) } else { f!("{id}") };
     a.objects(v).into_iter().map(one).collect::<Vec<Atom>>().into()
 }
+/// What an ability given to something says of the player who gave it.
+fn said_by(v: &Val, by: Pid) -> Val {
+    match v {
+        Val::List(l) => l.iter().map(|v| said_by(v, by)).collect::<Vec<_>>().into(),
+        Val::Node(n) if n.tag == k::caster => n.with(k::player, by).into(),
+        Val::Node(n) => Node::new(n.fields.iter().map(|(key, v)| (*key, said_by(v, by))).collect()).into(),
+        v => v.clone(),
+    }
+}
+/// Leori: "a planeswalker of that type" — the type chosen as this resolves, whatever its source is told later.
+fn of_type(v: &Val, t: Atom) -> Val {
+    match v {
+        Val::List(l) => l.iter().map(|v| of_type(v, t)).collect::<Vec<_>>().into(),
+        Val::Node(n) => Node::new(n.fields.iter().map(|(key, v)| if *key == k::chosenType { (k::subtypes, vec![t].into()) } else { (*key, of_type(v, t)) }).collect()).into(),
+        v => v.clone(),
+    }
+}
 /// CR 603.7: a triggered ability for a while.
 pub fn turn_trigger(a: &mut Act, e: &Node) -> R<Done> {
     let Some(src) = a.src().cloned() else { return Ok(Done::Yes) };
@@ -988,7 +1006,8 @@ pub fn turn_trigger(a: &mut Act, e: &Node) -> R<Done> {
     let onto: Vec<Oid> = a.cx().resolution.map_or(vec![], |r| r.moved_onto.iter().map(|r| r.id).collect());
     let among = |v: &Val| if v.opt().is_some_and(|v| v.has(k::ref_)) { these(a, v) } else { listed(&onto) };
     let name: Val = src.chosen.as_ref().and_then(|c| c.card_name).into();
-    let ability = with_those(&e[k::ability], &among, &name).node().clone();
+    let ability = with_those(&e[k::ability], &among, &name);
+    let ability = a.cx().resolution.and_then(|r| r.chosen.as_ref()?.creature_type).map_or(ability.clone(), |t| of_type(&ability, t)).node().clone();
     let bind = to_target(&ability.v()) && ability[k::targets].l().is_empty();
     let you = a.controller;
     let yours = e[k::until].is(k::your_next_turn);
@@ -1044,10 +1063,20 @@ pub fn goad(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// CR 508.1d: "attacks that player this combat if able".
 pub fn attacks_player(a: &mut Act, e: &Node) -> R<Done> {
+    // Gideon, Battle-Forged: "attacks Gideon during its controller's next turn if able".
+    if e[k::until].is(k::their_next_turn) {
+        let Some(it) = a.src().filter(|o| a.source_zcc.is_none_or(|z| z == o.zcc)).map(refer) else { return Ok(Done::Yes) };
+        for id in a.here(&e[k::what]) {
+            let player = a.g.o(id).controller;
+            let turn = last_turn_of(a.g, player, true);
+            a.g.om(id).attacks_player = Some(AttacksPlayer { player, turn, planeswalker: Some(it), ..d() });
+        }
+        return Ok(Done::Yes);
+    }
     let Some(player) = a.players(&e[k::who]).first().copied() else { return Ok(Done::Yes) };
     let turn = last_turn_for(&e[k::until], a.g, a.controller);
     for id in a.here(&e[k::what]) {
-        a.g.om(id).attacks_player = Some(AttacksPlayer { player, turn, combat: e[k::until].is(k::eoc) });
+        a.g.om(id).attacks_player = Some(AttacksPlayer { player, turn, combat: e[k::until].is(k::eoc), ..d() });
     }
     Ok(Done::Yes)
 }
@@ -2126,7 +2155,8 @@ pub fn lock_or_unlock(a: &mut Act, e: &Node) -> R<Done> {
 pub fn phase_out(a: &mut Act, e: &Node) -> R<Done> {
     // CR 610.3a: "until ~ leaves the battlefield", and it already has.
     let through = e[k::until].is(k::end_of_your_next_turn).then(|| last_turn_for(&e[k::until], a.g, a.controller));
-    let bound = e.has(k::until) && through.is_none();
+    let controlled = e[k::until].is(k::controlled);
+    let bound = e.has(k::until) && through.is_none() && !controlled;
     let here = a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer);
     let while_tapped = e[k::until].is(k::source_untaps);
     if (bound && here.is_none()) || (while_tapped && !a.src().is_some_and(|s| s.tapped)) {
@@ -2137,6 +2167,9 @@ pub fn phase_out(a: &mut Act, e: &Node) -> R<Done> {
             crate::phase_out(a.g, id, a.ev, false);
             if through.is_some() {
                 a.g.om(id).out_through = through;
+            }
+            if controlled {
+                a.g.om(id).out_while = here.map(|source| OutWhile { source, player: a.controller });
             }
             if let Some(source) = here.filter(|_| bound) {
                 let object = refer(a.g.o(id));

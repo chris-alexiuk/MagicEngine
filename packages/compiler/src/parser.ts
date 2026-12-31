@@ -145,6 +145,8 @@ export class ParserRegistry {
     if (/^Choose target creature you control and target creature an opponent controls\.\n/.test(text)) text = text.replace(/\n(?:Delirium — )?/g, ' ');
     // Wheel of Potential: "… you may pay any amount of {E}. / Each player may … equal to the amount of {E} paid this way."
     text = text.replace(/(\(three energy counters\), then you may pay any amount of \{E\}\.)\n(?=Each player may exile)/, '$1 ');
+    // Symbiote Spider-Man: "It gains this card's other abilities": the one on the line before.
+    text = text.replace(/^([^\n"]+)(\n.+: .+ )It gains this card's other abilities\./, (_, one: string, before: string) => `${one}${before}It gains "${one}"`);
     // Battle Angels of Tyr: "Flying, myriad" — a keyword line is read once each of its keywords is (myriad's ability is
     // attached below).
     const lineKeywords = new Map<string, KeywordInstance[]>();

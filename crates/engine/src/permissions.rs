@@ -97,6 +97,7 @@ pub fn pay_pass(g: &Game, player: Pid, o: &GameObject) -> Option<(Atom, Node)> {
             let cost = e[k::cost].node().with(k::mana, f!("{{{}}}", mana_value_of(g, o)));
             (key, e.with(k::cost, cost))
         })
+        .or_else(|| next_for_life(g, player, o))
 }
 /// "If that spell would be put into a graveyard, exile it instead": of any such spell, or only of a kind.
 pub fn exiles_it(g: &Game, player: Pid, o: &GameObject, v: &Val) -> bool {

@@ -292,6 +292,15 @@ pub struct AttacksPlayer {
     pub turn: i32,
     /// "This combat".
     pub combat: Flag,
+    /// Gideon, Battle-Forged: "attacks Gideon during its controller's next turn if able" — that planeswalker, in that turn.
+    pub planeswalker: Option<ObjectRef>,
+}
+
+/// What keeps a permanent phased out, while this player controls it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OutWhile {
+    pub source: ObjectRef,
+    pub player: Pid,
 }
 
 /// Whom it attacked last, and in which of that player's combats (Territorial Hellkite).
@@ -540,6 +549,8 @@ pub struct GameObject {
     pub skip_untap: Option<i32>,
     /// Teferi, Timeless Voyager: phased out, and it can't phase in until this turn has ended.
     pub out_through: Option<i32>,
+    /// The Phasing of Zhalfir: "It can't phase in for as long as you control this Saga."
+    pub out_while: Option<OutWhile>,
     /// Combat Celebrant: the turn it was last exerted ("if this creature hasn't been exerted this turn").
     pub exerted_turn: Option<i32>,
     /// CR 607.2a: the permanent whose ability exiled this card (for "the exiled card").
@@ -1805,6 +1816,8 @@ pub struct Resolution {
     pub draws_applied: OptVec<Atom>,
     pub effects: Vec<Node>,
     pub index: i32,
+    /// `note_number`, whatever has become of what noted it.
+    pub noted_number: Option<i32>,
     /// Scratch space for the current effect (cleared as each effect finishes).
     pub memo: Map<Atom, Val>,
     /// Targets still legal as it began to resolve (CR 608.2b).
@@ -1968,6 +1981,15 @@ pub struct DelayedTrigger {
     pub leaves: Option<ObjectRef>,
     /// Ugin, the Ineffable: "When that token leaves the battlefield" — for any zone.
     pub leaves_any_zone: Flag,
+    /// CR 702.50a (epic): "at the beginning of each of your upkeeps for the rest of the game", and the spell to copy then.
+    pub kept: Option<Arc<KeptSpell>>,
+}
+
+/// A spell as it resolved, to be copied from then on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KeptSpell {
+    pub entry: Arc<StackEntry>,
+    pub object: Arc<GameObject>,
 }
 
 /// What a prevention effect does after it prevents damage (CR 615.5): its effects, who controls them, what made them.
@@ -2038,6 +2060,8 @@ pub struct NextSpell {
     pub flash: Flag,
     /// World War Hulk.
     pub free: Flag,
+    /// Marshland Bloodcaster: "you may pay life equal to that spell's mana value".
+    pub life: Flag,
     /// Saheeli: affinity for artifacts — {1} less for each, counted as it is cast.
     pub per: Option<Node>,
     /// "… has cascade": keyword abilities it has as it is cast.
@@ -2520,6 +2544,8 @@ pub struct EvSurveilled {
     pub top: i32,
     pub graveyard: i32,
     pub first: Flag,
+    /// The cards put into the graveyard.
+    pub objects: OptVec<Oid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -476,10 +476,14 @@ impl Ask<'_> {
                 });
                 // CR 701.17a: "that was milled this turn".
                 let milled = || g.history.iter().map(|h| &h.e).chain(cx.fresh).any(|e| matches!(&**e, GameEvent::Milled(m) if m.objects.contains(&o.id)));
+                let surveilled =
+                    || g.history.iter().map(|h| &h.e).chain(cx.fresh).any(|e| matches!(&**e, GameEvent::Surveilled(m) if m.player == cx.controller && m.objects.contains(&o.id)));
                 let there = |z: Atom| match v.a() {
                     k::anywhere => true,
                     k::not_battlefield => z != k::battlefield,
                     k::milled => z == k::library && milled(),
+                    // Eye of Duskmantle: "cards in your graveyard you've surveilled this turn".
+                    k::surveilled => z == k::library && surveilled(),
                     // CR 701.9a, 702.29a: cycling a card discards it.
                     k::discarded => z == k::hand && discards(g, false, cx.fresh).iter().any(|x| x.0.id == o.id),
                     from => from == z,
@@ -1094,6 +1098,10 @@ pub fn fits_target(g: &Game, spec: &Node, target: &TargetRef, controller: Pid, h
     }
 }
 pub fn fits_targets(g: &Game, spec: &Node, targets: &[Vec<TargetRef>], controller: Pid, holder: &GameObject) -> bool {
+    // Mavinda: "if that spell doesn't target a creature you control".
+    if spec[k::none].t() {
+        return !fits_targets(g, &spec.without(&[k::none]), targets, controller, holder);
+    }
     let mut all = targets.iter().flatten();
     // "… that targets only a single creature you control": it is all the spell targets.
     if spec[k::only].t() {

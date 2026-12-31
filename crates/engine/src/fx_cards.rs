@@ -473,7 +473,7 @@ fn look_at_top(a: &mut Act, n: i32, scry: bool, reorder: bool, owner: Option<Pid
             r.moves.extend(kept);
         }
     }
-    let (top, away) = (top.len() as i32, away.len() as i32);
+    let (top, objects, away) = (top.len() as i32, away.clone(), away.len() as i32);
     if scry {
         a.g.turn_log.scried.note(you);
         a.ev.push(EvScried { player: you, top, bottom: away });
@@ -482,7 +482,7 @@ fn look_at_top(a: &mut Act, n: i32, scry: bool, reorder: bool, owner: Option<Pid
         if first {
             a.g.turn_log.surveilled.push(you);
         }
-        a.ev.push(EvSurveilled { player: you, top, graveyard: away, first });
+        a.ev.push(EvSurveilled { player: you, top, graveyard: away, first, objects });
     }
     Ok(Done::Yes)
 }
@@ -791,7 +791,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 }
                 // CR 607.2a.
                 if to == k::exile {
-                    if let Some(s) = mine.filter(|s| *s != id).and_then(|s| g.get(s)) {
+                    if let Some(s) = mine.and_then(|s| g.get(s)).filter(|s| exiled_with(g, s, id)) {
                         let by = ObjectRef::new(s.id, battlefield_zcc(g, s));
                         if g.get(id).is_some() {
                             g.om(id).exiled_by = Some(by);

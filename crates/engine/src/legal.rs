@@ -49,6 +49,10 @@ struct Lister<'a> {
     /// The most mana there is for a spell that nothing makes cheaper; none if that can't be told, or something may.
     purse: Option<i32>,
 }
+/// Mavinda, Students' Advocate: "If that spell doesn't target a creature you control, it costs {8} more to cast this way."
+fn spared_by_targets(way: &CastWay) -> bool {
+    way.pass.as_ref().is_some_and(|p| p[k::targets].t())
+}
 fn list(g: &Game, player: Pid, mana: bool) -> Vec<Action> {
     if g.over || g.pending.is_some() || g.priority != Some(player) {
         return vec![];
@@ -364,7 +368,7 @@ impl<'a> Lister<'a> {
         let less = |x: &Node| x.tag == k::static_ && x[k::effect].node().tag == k::cost_modifier && x[k::effect][k::targets].t();
         let aims = !is_permanent_card(&way.cast_face) || way.cast_face.subtypes.has(k::Aura);
         let mut bare = None;
-        if aims && !way.cast_face.abilities.iter().any(less) && !target_cost_modifiers_in_play(g) {
+        if aims && !way.cast_face.abilities.iter().any(less) && !target_cost_modifiers_in_play(g) && !spared_by_targets(way) {
             bare = Some(cast_cost(g, a, way, &d()).ok()?.costs);
         }
         for choice in self.default_choices(way, a.x) {
@@ -399,7 +403,7 @@ impl<'a> Lister<'a> {
             let e = x[k::effect].node();
             x.tag == k::static_ && (e.tag == k::per_target_cost || (e.tag == k::cost_modifier && e[k::targets].t()))
         };
-        if !way.need_flash_target && !face.abilities.iter().any(counts) && !target_cost_modifiers_in_play(g) {
+        if !way.need_flash_target && !spared_by_targets(way) && !face.abilities.iter().any(counts) && !target_cost_modifiers_in_play(g) {
             return vec![];
         }
         let aura = if is_permanent_card(face) { way.permanent_target() } else { None };

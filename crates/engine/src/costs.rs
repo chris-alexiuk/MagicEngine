@@ -165,6 +165,11 @@ pub fn next_fits(g: &Game, n: &NextSpell, player: Pid, spell: &GameObject) -> bo
 pub fn next_for_free(g: &Game, player: Pid, spell: &GameObject) -> bool {
     g.next_spell.iter().any(|n| n.free && n.player == player && n.turn == g.turn && next_fits(g, n, player, spell))
 }
+/// "Rather than pay the mana cost of the next spell you cast this turn, you may pay life equal to that spell's mana value."
+pub fn next_for_life(g: &Game, player: Pid, spell: &GameObject) -> Option<(Atom, Node)> {
+    let n = g.next_spell.iter().find(|n| n.life && n.player == player && n.turn == g.turn && next_fits(g, n, player, spell))?;
+    Some((n.id, node! { life: true }))
+}
 /// CR 601.2f: "each spell that would cost less than three mana to cast costs three mana".
 pub fn apply_cost_floor(g: &Game, cost: &mut ManaCost) {
     let floors = statics_of(g, k::spell_cost_floor).iter().filter(|(s, a)| static_condition_holds(g, a[k::effect].node(), s)).map(|(_, a)| a[k::effect][k::amount].n());

@@ -147,7 +147,7 @@ impl Act<'_> {
     }
     /// CR 607.2a: exiled with this.
     pub fn exiled_by_this(&mut self, id: Oid) {
-        let by = self.src().filter(|s| s.id != id).map(|s| ObjectRef::new(s.id, battlefield_zcc(self.g, s)));
+        let by = self.src().filter(|s| exiled_with(self.g, s, id)).map(|s| ObjectRef::new(s.id, battlefield_zcc(self.g, s)));
         if by.is_some() && self.zone_of(id) == k::exile {
             self.g.om(id).exiled_by = by;
         }
@@ -418,4 +418,8 @@ pub fn add_mana_cost(a: &mut Act, e: &Node) -> R<Done> {
     let choices = cost.hybrid.iter().chain(&cost.phyrexian).map(|h| h.iter().map(|c| such(*c)).collect::<Vec<_>>());
     let each = Some(vec![all]).filter(|l| !l[0].is_empty()).into_iter().chain(choices);
     Ok(Done::Expand(each.map(|options| node! { type_: k::add_mana, options: options }).collect()))
+}
+/// CR 607.2a: is that a card exiled with this? (Itself only if it speaks from exile — Cosima, God of the Voyage, of having been exiled by itself.)
+pub fn exiled_with(g: &Game, s: &GameObject, id: Oid) -> bool {
+    s.id != id || g.card(s.card).is_some_and(|c| c.faces[0].index().exile_triggers)
 }

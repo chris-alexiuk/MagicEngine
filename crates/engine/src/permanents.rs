@@ -433,8 +433,8 @@ struct TokenEffect {
     key: Atom,
     label: String,
     node: Node,
-    /// "… that many tokens that are copies of enchanted permanent."
-    copy: Option<(Node, CardFace)>,
+    /// "… that many tokens that are copies of enchanted permanent."; Esix: "choose a creature other than Esix …": one of these.
+    copies: Vec<(Node, CardFace)>,
 }
 /// CR 111.1, 616.1: the effects on tokens this player would create.
 fn token_effects(g: &Game, player: Pid) -> Vec<TokenEffect> {
@@ -448,15 +448,15 @@ fn token_effects(g: &Game, player: Pid) -> Vec<TokenEffect> {
     let each = in_force(g, k::token_one_of_each).filter(|(s, ..)| s.controller == player);
     let made = g.turn_log.made_tokens.contains(&player);
     let copy = |s: &GameObject, e: &Node| {
-        let of = ref_copiables(&Cx::of(g, s), e[k::extra][k::copyOf].opt()?, false).first().map(|x| x.0)?;
-        let face = g.card(of.card)?.raw[k::faces].l().get(of.face as usize)?.opt()?.clone();
-        Some((face, of))
+        let faces: Vec<CardFace> = uniq(ref_copiables(&Cx::of(g, s), e[k::extra][k::copyOf].opt()?, false).into_iter().map(|x| x.0));
+        let made = |of: CardFace| Some((g.card(of.card)?.raw[k::faces].l().get(of.face as usize)?.opt()?.clone(), of));
+        Some(faces.into_iter().filter_map(made).collect())
     };
     changes
         .chain(each)
         // "The first time you would create one or more tokens each turn".
         .filter(|(_, e, ..)| !e[k::firstEachTurn].t() || !made)
-        .map(|(s, e, text, key)| TokenEffect { key, label: says(g, s, text), node: e.clone(), copy: copy(s, e) })
+        .map(|(s, e, text, key)| TokenEffect { key, label: says(g, s, text), node: e.clone(), copies: copy(s, e).unwrap_or_default() })
         .collect()
 }
 fn token_rules(effects: &[TokenEffect], h: &Tokens) -> Vec<Replacement<Tokens>> {
@@ -490,9 +490,10 @@ fn token_rules(effects: &[TokenEffect], h: &Tokens) -> Vec<Replacement<Tokens>> 
                 }));
             }
             k::swap => {
-                let offers: Vec<(Node, Option<CardFace>)> = match &x.copy {
-                    Some((face, of)) => vec![(face.clone(), Some(*of))],
-                    None => extra[k::token].opt().into_iter().chain(extra[k::orToken].opt()).map(|f| (f.clone(), None)).collect(),
+                let offers: Vec<(Node, Option<CardFace>)> = if x.copies.is_empty() {
+                    extra[k::token].opt().into_iter().chain(extra[k::orToken].opt()).map(|f| (f.clone(), None)).collect()
+                } else {
+                    x.copies.iter().map(|(face, of)| (face.clone(), Some(*of))).collect()
                 };
                 if h.swapped.contains(&x.key) {
                     continue;
