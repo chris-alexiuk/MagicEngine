@@ -509,6 +509,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
         copy_of: o.copy_of,
         copy: copiable(o),
         text_box: o.text_box,
+        reworded: o.reworded.clone(),
         granted,
         face_down: o.face_down,
         chosen: o.chosen.clone(),
@@ -622,6 +623,8 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
         // CR 702.103b, 718.4.
         bestowed: was.bestowed && resolved,
         prototyped: was.prototyped && resolved,
+        // CR 400.7a.
+        reworded: if resolved { was.reworded.clone() } else { d() },
         x: opts.x,
         cast,
         // "Whenever a player plays a card exiled with ~." (Of a land: where it is played.)
@@ -1095,7 +1098,7 @@ fn own_change(g: &mut Game, id: Oid, e: &Node) -> Option<EnterChange> {
             } else if a[k::kind].is(k::x) {
                 x * a[k::times].n_or(1)
             } else {
-                a.num().unwrap_or(0)
+                a.num().unwrap_or_else(|| amount_of(&cx, a).max(0))
             };
             let cast = o.cast.as_ref();
             let n = if e[k::perColor].t() {
@@ -1132,10 +1135,7 @@ fn entering_face<'a>(g: &'a Game, o: &GameObject) -> Option<&'a FaceDef> {
     let at = o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face });
     let def = g.card(at.card)?;
     let face = def.faces.get(at.face as usize).unwrap_or(&def.faces[0]);
-    Some(match &o.text_box {
-        Some(text) => with_text(g, face, *text),
-        None => face,
-    })
+    Some(own_words(g, face, o.text_box, &o.reworded))
 }
 fn own_rules(g: &mut Game, id: Oid) -> Vec<Replacement<Enter>> {
     let mut todo: Vec<(Atom, Node)> = Vec::new();
@@ -1402,6 +1402,11 @@ pub fn draw_now(g: &mut Game, player: Pid, ev: &mut Events) -> R {
     log.drawn.add(player, 1);
     let nth = log.drawn.n(player);
     log.drawn_ids.at(player).push(top);
+    if in_game(g, k::lastDrawnThisTurn) {
+        let it = ObjectRef::new(top, g.o(top).zcc);
+        *g.turn_log.last_drawn.at(player) = it;
+    }
+    let log = &mut g.turn_log;
     let first_card = in_draw_step && log.draw_step_cards.or0() == 0;
     if in_draw_step {
         log.draw_step_cards = Some(log.draw_step_cards.or0() + 1);

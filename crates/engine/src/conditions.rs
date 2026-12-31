@@ -747,7 +747,7 @@ fn this_turn(c: &Node, cx: &Cx) -> bool {
         }
         k::you_lost_life => life_changed(g, -1, last, fresh).contains(&you),
         k::you_cycled => len(log.cycled.iter().filter(|x| x.player == you).count()) >= min,
-        k::you_played_land => g.players.get(you).is_some_and(|p| p.lands_played_this_turn > 0),
+        k::you_played_land => g.players.get(you).is_some_and(|p| p.lands_played_this_turn >= min),
         k::entered_yours => {
             let whose = if c[k::opponents].t() { live_players(g).into_iter().filter(|p| *p != you).collect() } else { vec![you] };
             let any = node! {};

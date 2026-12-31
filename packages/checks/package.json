@@ -9,6 +9,7 @@
     "cards": "node --import tsx src/cards.ts",
     "games": "node --import tsx src/games.ts",
     "second-reader": "node --import tsx src/second-reader.ts",
+    "reworded": "node --import tsx src/reworded.ts",
     "in-response": "node --import tsx src/in-response.ts",
     "demo": "node --import tsx src/demo-game.ts"
   },

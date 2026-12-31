@@ -1,5 +1,5 @@
 import type { CardDef, FaceDef } from '@mtg/schema';
-import { withCards } from './core.js';
+import { ask, withCards } from './core.js';
 import './node-core.js';
 import type { Action, GameState } from './types.js';
 
@@ -124,4 +124,14 @@ export interface GamesTally {
 /** Random testers play games with random decks from the pool (cards by id), and every action is checked. */
 export function randomGames(pool: Record<string, CardDef>, opts: GamesOptions): GamesTally {
   return JSON.parse(withCards('random_games', pool, opts)) as GamesTally;
+}
+/** A word of a text changed to another, as a game does it (CR 612; crates/engine/src/reword.rs): a color is its letter. */
+export interface WordChange {
+  kind: 'color' | 'land_type' | 'creature_type';
+  from: string;
+  to: string;
+}
+/** The keywords and abilities of a face with that word changed. `name`: the card's, which stays as it is. */
+export function reworded<T extends Pick<FaceDef, 'keywords' | 'abilities'>>(face: T, name: string, w: WordChange): Pick<FaceDef, 'keywords' | 'abilities'> {
+  return ask('reworded', null, { keywords: face.keywords, abilities: face.abilities }, name, w);
 }

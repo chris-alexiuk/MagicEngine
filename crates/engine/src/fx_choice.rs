@@ -141,6 +141,7 @@ pub fn skip_next(a: &mut Act, e: &Node) -> R<Done> {
             k::combat_turn => &mut sk.combat_turn,
             k::turn => &mut sk.turn,
             k::untap => &mut sk.untap,
+            k::creature_untap => &mut sk.creature_untap,
             k::draw => &mut sk.draw,
             _ => &mut sk.combat,
         };
@@ -543,6 +544,94 @@ pub fn control_player(a: &mut Act, e: &Node) -> R<Done> {
     for player in a.players(&e[k::who]) {
         a.g.control_next.push(ControlNext { player, by, extra_turn, combat: e[k::until].is(k::eoc) });
     }
+    Ok(Done::Yes)
+}
+/// CR 612.5: Exchange of Words: "For as long as this remains on the battlefield, exchange the text boxes of those creatures."
+pub fn exchange_text(a: &mut Act, e: &Node) -> R<Done> {
+    let source = a.me();
+    // CR 611.2b, 701.12a.
+    let there = a.on_board(source.id) && a.g.o(source.id).zcc == a.source_zcc.unwrap_or(source.zcc);
+    let [x, y] = a.here(&e[k::what])[..] else { return Ok(Done::Yes) };
+    if !there {
+        return Ok(Done::Yes);
+    }
+    let text = |o: &GameObject| if o.face_down.is_some() { None } else { o.text_box.unwrap_or_else(|| Some(copiable(o))) };
+    let (one, two) = (text(a.g.o(x)), text(a.g.o(y)));
+    for (id, its) in [(x, two), (y, one)] {
+        let o = a.g.om(id);
+        o.text_while = Some(TextWhile { source, before: o.text_box });
+        o.text_box = Some(its);
+    }
+    a.g.clock += 1;
+    Ok(Done::Yes)
+}
+/// CR 611.2b: the boxes as they were, once what exchanged them is gone.
+pub fn end_exchanged_texts(g: &mut Game) {
+    if !in_game(g, k::exchange_text) {
+        return;
+    }
+    let over: Vec<Oid> = g.board().filter(|o| o.text_while.as_ref().is_some_and(|w| g.at(w.source).is_none_or(|s| s.zone != k::battlefield))).map(|o| o.id).collect();
+    for id in over {
+        let o = g.om(id);
+        let before = o.text_while.take().and_then(|w| w.before);
+        o.text_box = before;
+        g.clock += 1;
+    }
+}
+/// CR 612.1, 612.2: "Change the text of … by replacing all instances of one color word with another."
+pub fn change_words(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let words = |kind: Atom| -> Vec<Atom> {
+        match kind {
+            k::color => COLORS.iter().map(|c| word_for(kind, *c)).collect(),
+            k::land_type => BASIC_TYPES.to_vec(),
+            _ => creature_types().to_vec(),
+        }
+    };
+    let those: Vec<Oid> = a.objects(&e[k::what]).into_iter().filter(|id| matches!(a.g.o(*id).zone, k::battlefield | k::stack)).collect();
+    if those.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let kinds = e[k::kinds].to_atoms();
+    let said = a.said();
+    let Some(from) = e[k::from].word() else {
+        let options: Vec<Atom> = kinds.into_iter().flat_map(words).collect();
+        let Some(said) = said else { return a.ask_option(you, options, "Choose the word to change.") };
+        if !options.contains(&said) {
+            bail!("Choose one of the options.");
+        }
+        return Ok(Done::Expand(vec![e.with(k::from, said)]));
+    };
+    let kind = kinds.into_iter().find(|x| words(*x).contains(&from)).unwrap_or_default();
+    let to = match e[k::to].word().or(said) {
+        Some(x) => x,
+        None => {
+            let options = words(kind).into_iter().filter(|x| *x != from && !e[k::except].lists(*x)).collect();
+            return a.ask_option(you, options, f!("Change “{from}” to which word?"));
+        }
+    };
+    if from == to {
+        return Ok(Done::Yes);
+    }
+    if !words(kind).contains(&to) || e[k::except].lists(to) {
+        bail!("Choose one of the options.");
+    }
+    let w = Reworded { kind, from: of_word(kind, from), to: of_word(kind, to), through_turn: e[k::until].is(k::eot).then_some(a.g.turn) };
+    for id in those {
+        let (name, says) = (name_of(a.g, a.g.o(id)), face_of(a.g, a.g.o(id)).oracle);
+        a.g.om(id).reworded.push(w.clone());
+        // What a spell says was taken down as it was cast; its targets are looked at again as it resolves (CR 608.2b).
+        if let Some(at) = a.g.stack.iter().position(|x| x.object == Some(id)) {
+            let entry = Arc::make_mut(&mut a.g.stack[at]);
+            if let Some(p) = &mut entry.program {
+                let was = p.clone();
+                let new = |l: &[Node]| reworded(l, name, Some(says), &w);
+                *p = CompiledProgram { specs: new(&p.specs), effects: new(&p.effects), ..p.clone() };
+                entry.unworded.get_or_insert(was);
+            }
+        }
+    }
+    a.g.clock += 1;
     Ok(Done::Yes)
 }
 pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
@@ -1160,6 +1249,13 @@ fn pay_with_life(a: &mut Act, payer: Pid, cost: Atom, life: i32) -> R {
     }
     Ok(())
 }
+/// That cost with so much less generic mana in it (CR 118.7c).
+fn reduced(cost: Atom, less: &ManaCost) -> Atom {
+    let generic = ManaCost::parse(cost).generic;
+    let rest: String = cost.s().split_inclusive('}').filter(|x| x[1..x.len() - 1].parse::<i32>().is_err()).collect();
+    let left = (generic - less.generic).max(0);
+    Atom::new(&if left > 0 || rest.is_empty() { format!("{{{left}}}{rest}") } else { rest })
+}
 /// The mana cost of a spell or permanent, X as it was chosen (CR 107.3, 202.1).
 fn cost_as_it_is(g: &Game, id: Oid) -> Atom {
     let cost = face_of(g, g.o(id)).mana_cost;
@@ -1167,6 +1263,15 @@ fn cost_as_it_is(g: &Game, id: Oid) -> Atom {
     if cost.s().contains("{X}") { Atom::new(&cost.s().replace("{X}", &format!("{{{x}}}"))) } else { cost }
 }
 pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
+    // Thick-Skinned Goblin: "You may pay {0} rather than pay the echo cost for permanents you control."
+    let echo = a.cx().resolution.and_then(|r| r.entry.text).is_some_and(|t| ability_of_keyword(t, k::echo));
+    let instead;
+    let e = if echo && player_rule(a.g, a.controller, k::free_echo) > 0 {
+        instead = e.with(k::cost, a!("{0}"));
+        &instead
+    } else {
+        e
+    };
     let effects = e[k::effects].to_nodes();
     let or = describe_effects(&effects);
     let life = a.amount(&e[k::life]);
@@ -1214,6 +1319,8 @@ pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
         // Tariff: "unless they pay that creature's mana cost". What has none can't be paid for (CR 118.6).
         let its = a.objects(&e[k::costOf]).first().map(|id| face_of(a.g, a.g.o(*id)).mana_cost);
         match its.filter(|c| c.some()) {
+            // Flash: "unless you pay its mana cost reduced by {2}".
+            Some(c) if e[k::cost].a().s().starts_with('-') => reduced(c, &ManaCost::parse(Atom::new(&e[k::cost].a().s()[1..]))),
             Some(c) => c,
             None => return Ok(Done::Expand(effects)),
         }
@@ -2010,4 +2117,22 @@ pub fn for_each(a: &mut Act, e: &Node) -> R<Done> {
     }
     let its = move |x: &Node| if one { x.with(k::gather, true) } else { x.clone() };
     Ok(Done::Expand(players.into_iter().flat_map(|p| e[k::effects].nodes().map(move |x| its(x).with(k::eachPlayer, p))).collect()))
+}
+/// Timesifter: the greatest mana value among the cards exiled; those tied for it go again.
+pub fn timesift(a: &mut Act) -> R<Done> {
+    let mut who = apnap(a.g);
+    loop {
+        let mut top: Vec<(Pid, i32)> = Vec::new();
+        for p in who {
+            if let Some(id) = zone_list(a.g, k::library, p).first().copied() {
+                a.move_to(id, k::exile)?;
+                top.push((p, mana_value_of(a.g, a.g.o(id))));
+            }
+        }
+        let Some(best) = top.iter().map(|x| x.1).max() else { return Ok(Done::Yes) };
+        who = top.into_iter().filter(|x| x.1 == best).map(|x| x.0).collect();
+        if let [one] = who[..] {
+            return Ok(Done::Expand(vec![node! { type_: k::extra_turn, who: node! { ref_: k::you }, asPlayer: one }]));
+        }
+    }
 }

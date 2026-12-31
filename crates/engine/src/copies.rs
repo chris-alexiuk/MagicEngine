@@ -138,7 +138,12 @@ pub fn copy_spell(g: &mut Game, entry: &StackEntry, controller: Pid, ev: &mut Ev
     };
     g.objects.set(id, Arc::new(o));
     note_fleeting(g, id);
-    g.stack.push(Arc::new(StackEntry { object: Some(id), controller, ..entry.clone() }));
+    // CR 707.2: changed words aren't copied.
+    let mut it = StackEntry { object: Some(id), controller, ..entry.clone() };
+    if let Some(said) = it.unworded.take() {
+        it.program = Some(said);
+    }
+    g.stack.push(Arc::new(it));
     ev.push(EvCopied { object: id, of: orig.id, controller });
     id
 }

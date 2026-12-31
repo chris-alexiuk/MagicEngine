@@ -155,6 +155,7 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
         let mut log = log.clone();
         if log.drawn_ids.keys().any(|p| !eyes.has(p)) {
             log.drawn_ids.0.retain(|(p, _)| eyes.has(*p));
+            log.last_drawn.0.retain(|(p, _)| eyes.has(*p));
         }
         log
     };

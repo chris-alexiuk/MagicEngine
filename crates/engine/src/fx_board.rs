@@ -2190,10 +2190,20 @@ pub fn become_copy(a: &mut Act, e: &Node) -> R<Done> {
     if never_starts(e, a.controller, a.src(), a.source_zcc) {
         return Ok(Done::Yes);
     }
+    // Zygon Infiltrator: "for as long as that creature remains tapped".
+    let tapped = if e[k::until].is(k::it_stays_tapped) { a.here(&e[k::of]).first().map(|id| refer(a.g.o(*id))) } else { None };
+    if e[k::until].is(k::it_stays_tapped) && !tapped.and_then(|r| a.g.at(r)).is_some_and(|o| o.tapped) {
+        return Ok(Done::Yes);
+    }
     let how = (e.has(k::until) || e.has(k::whileAttached)).then(|| ContinuousEffect { source: a.me(), controller: a.controller, ..lasting(e, a.g, a.controller, a.src(), k::eot) });
     for id in a.here(&e[k::what]) {
         let Some(while_attached) = while_attached(a, e, &[refer(a.g.o(id))]) else { continue };
-        let how = how.clone().map(|h| ContinuousEffect { while_attached, until: if while_attached.is_some() { k::game } else { h.until }, ..h });
+        let how = how.clone().map(|h| ContinuousEffect {
+            while_attached,
+            while_tapped: tapped.or(h.while_tapped),
+            until: if while_attached.is_some() || tapped.is_some() { k::game } else { h.until },
+            ..h
+        });
         become_copy_of(a.g, id, to, how);
     }
     Ok(Done::Yes)

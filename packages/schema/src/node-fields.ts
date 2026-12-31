@@ -19,7 +19,8 @@ import type { CardDef } from './index.js';
  */
 export const UNTIL_WORDS: Readonly<Record<string, readonly string[]>> = {
   attacks_player: ['eot', 'eoc', 'end_of_your_next_turn'],
-  become_copy: ['eot', 'your_next_turn', 'source_present'],
+  become_copy: ['eot', 'your_next_turn', 'source_present', 'it_stays_tapped'],
+  change_words: ['eot'],
   choose_from_hand: ['source_leaves'],
   control_player: ['eoc'],
   delayed: ['next_turn', 'eot'],
@@ -33,6 +34,7 @@ export const UNTIL_WORDS: Readonly<Record<string, readonly string[]>> = {
 };
 export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   ability_cost_reduction: ['amount', 'byOpponents', 'byYou', 'condition', 'exceptMana', 'filter', 'firstEachTurn', 'keyword', 'loyalty', 'minOne', 'more', 'targets'],
+  ability_extra_cost: ['cost', 'filter'],
   ability_resolutions: ['max', 'n'],
   activate: ['firstEachTurn', 'from', 'keyword', 'loyalty', 'manaToo', 'other', 'self', 'subject', 'targets', 'who', 'withoutTap', 'xCost'],
   activated_times: ['min'],
@@ -43,6 +45,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   add_mana_cost: ['what'],
   additional_cost: ['cost'],
   block_now: ['attacker', 'what'],
+  counted_as: ['name'],
   end_goad: ['what'],
   enters_blocking: ['attacker', 'what'],
   fight_each_other: ['what'],
@@ -129,6 +132,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   choose_object: ['among', 'chooser', 'filter', 'random', 'scope'],
   choose_one: ['chooser', 'faceDown', 'feasibleOnly', 'labels', 'options', 'piles', 'random', 'villainous'],
   choose_opponent: ['among', 'another', 'anyPlayer', 'else', 'except', 'mostLife', 'random'],
+  change_words: ['except', 'from', 'kinds', 'to', 'until', 'what'],
   choose_value: ['among', 'choice', 'each', 'except', 'filter', 'options', 'scope'],
   chose_other_ring_bearer: [],
   chosen_word: ['word'],
@@ -225,6 +229,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   enters_tapped: ['unless'],
   enters_with_counters: ['amount', 'condition', 'counter', 'doubledIfXAtLeast', 'perColor', 'perEach', 'perKick', 'removeAllCounters', 'tapped'],
   exchange_control: ['what'],
+  exchange_text: ['what'],
   exchange_life: ['who'],
   exchange_life_stat: ['stat', 'what', 'who'],
   exchange_with_card: ['of', 'what'],
@@ -471,7 +476,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   spend_only: ['from'],
   spell_keyword: ['condition', 'filter', 'from', 'keyword', 'keywords'],
   spells_last_turn: ['max', 'perPlayerMin'],
-  spent_colors: ['anyColor', 'need'],
+  spent_colors: ['anyColor', 'inWords', 'need'],
   standing_rule: ['abilities', 'amount', 'text', 'until', 'who'],
   starting_deck: ['all', 'by', 'distinct', 'filter', 'min'],
   state: ['condition'],
@@ -494,6 +499,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   target_life_tax: ['life'],
   tempting_offer: ['mine', 'theirs'],
   this_turn: ['event', 'filter', 'from', 'lastTurn', 'min', 'of', 'opponents', 'other'],
+  timesift: [],
   token_one_of_each: ['tokens'],
   top_card: ['filter'],
   top_permission: ['condition', 'landFilter', 'lands', 'lifeCost', 'spells'],
@@ -546,7 +552,6 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
  */
 export const ONE_CARD_PARAMETERS: Readonly<Record<string, string>> = {
   abilitiesToo: "uncounterable — Spider-Punk",
-  allOne: "add_mana — Brigid, Clachan's Heart // Brigid, Doun's Mind",
   allPlayers: "discard — Hostile Investigator",
   alsoExile: "cast_option — Squee, the Immortal",
   anyController: "keep_choose — Mount Doom",
@@ -580,7 +585,6 @@ export const ONE_CARD_PARAMETERS: Readonly<Record<string, string>> = {
   orElse: "dig — Planar Genesis",
   permanentTypes: "graveyard — Matzalantli, the Great Door // The Core",
   removeAllCounters: "enters_with_counters — Thief of Blood",
-  repeat: "may_do — Cultivator Colossus",
   restCounter: "reveal_choose — Karn, Scion of Urza",
   sameLandType: "search — Myriad Landscape",
   skip: "extra_turn — Savor the Moment",

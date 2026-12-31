@@ -8,9 +8,13 @@ use std::sync::{LazyLock, Mutex, RwLock};
 
 /// The face an object shows: what is printed on it, or on what it copies, in the form it has now.
 pub fn face_of<'a>(g: &'a Game, o: &GameObject) -> &'a FaceDef {
-    match &o.text_box {
-        None => own_face(g, o),
-        Some(b) => with_text(g, own_face_arc(g, o), *b),
+    own_words(g, own_face_arc(g, o), o.text_box, &o.reworded)
+}
+/// CR 613.1c: the face with the text box, and the words, it has now.
+pub fn own_words<'a>(g: &'a Game, face: &'a Arc<FaceDef>, text_box: Option<Option<CardFace>>, words: &[Reworded]) -> &'a FaceDef {
+    match text_box {
+        None => face_reworded(face, Some(face), words),
+        Some(b) => face_reworded(with_text(g, face, b), None, words),
     }
 }
 /// The empty text box (a card without rules text).
@@ -36,9 +40,6 @@ pub fn with_text<'a>(g: &'a Game, face: &'a Arc<FaceDef>, text: Option<CardFace>
             (face.clone(), text.clone(), Box::leak(Box::new(made)))
         })
         .2
-}
-fn own_face<'a>(g: &'a Game, o: &GameObject) -> &'a FaceDef {
-    own_face_arc(g, o)
 }
 fn own_face_arc<'a>(g: &'a Game, o: &GameObject) -> &'a Arc<FaceDef> {
     let showing = o.zone == k::battlefield || o.zone == k::stack;

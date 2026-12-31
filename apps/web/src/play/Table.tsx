@@ -1316,6 +1316,9 @@ function HoverPreview({ view, id, rect }: { view: PlayerView; id: string; rect: 
   );
 }
 
+/** A color by its letter, in words. */
+const WORDS: Record<string, string> = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+
 function CardViewer({ view, id, onClose }: { view: PlayerView; id: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -1340,6 +1343,11 @@ function CardViewer({ view, id, onClose }: { view: PlayerView; id: string; onClo
             </p>
             <TestPlayIssues card={card} />
             {box !== undefined && <p className="viewer-auto">{textFrom ? `Its text box has ${textFrom.name}’s text:` : 'Its text box is empty.'}</p>}
+            {o?.reworded?.map((w, i) => (
+              <p key={i} className="viewer-auto">
+                Its text says “{WORDS[w.to] ?? w.to}” wherever it said “{WORDS[w.from] ?? w.from}”{w.throughTurn === undefined ? '' : ' (until end of turn)'}.
+              </p>
+            ))}
             {(box === undefined || textFrom ? annotateOracle(textFrom ?? card.faces[shown!.face] ?? card.faces[0]!) : []).map((l, i) => (
               <OracleLine key={i} line={l} />
             ))}

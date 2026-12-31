@@ -24,6 +24,7 @@ pub fn settle(g: &mut Game, ev: &mut Events, mut unchanged: bool) -> R {
                 return Ok(());
             }
             return_exiled_until(g, ev)?;
+            fx_choice::end_exchanged_texts(g);
             collect_triggers(g, ev);
             if g.pending.is_some() || !g.started || owed_draws(g, ev)? {
                 return Ok(());
@@ -41,6 +42,7 @@ pub fn settle(g: &mut Game, ev: &mut Events, mut unchanged: bool) -> R {
             if g.over || g.pending.is_some() {
                 return Ok(());
             }
+            fx_choice::end_exchanged_texts(g);
             if return_exiled_until(g, ev)? {
                 continue;
             }
@@ -1024,7 +1026,8 @@ fn lock_holds(g: &Game, l: &UntapLock) -> bool {
 /// CR 502.3. `keep`: left tapped by choice; `chosen`: what is untapped where only so many may be.
 pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid>]) -> R {
     let active = g.active;
-    let held: Vec<Oid> = g.board().filter(|o| o.controller == active && has_rule(g, o, k::doesnt_untap)).map(|o| o.id).collect();
+    let still = g.p(active).skip_next.as_ref().is_some_and(|s| s.creature_untap.or0() > 0);
+    let held: Vec<Oid> = g.board().filter(|o| o.controller == active && (has_rule(g, o, k::doesnt_untap) || (still && is_creature(g, o)))).map(|o| o.id).collect();
     let mut allowed: Option<Vec<Oid>> = None;
     let limits = untap_limits(g, active);
     if !limits.is_empty() {
@@ -1052,6 +1055,9 @@ pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid
             open.retain(|id| !matching.contains(id) || pick.contains(id));
         }
         allowed = Some(open);
+    }
+    if still {
+        g.pm(active).skip_next.get_or_insert_default().creature_untap = None;
     }
     let first = ev.len();
     for id in g.zones.battlefield.clone() {
@@ -1167,6 +1173,7 @@ fn turn_effects_end(g: &mut Game, ev: &mut Events) -> R {
     // CR 514.2.
     s.prevention.retain(|p| p.until_turn_of.is_some() || p.while_there.as_ref().is_some_and(there));
     end_standing(g, |s| s.until == k::eot || s.through_turn.is_some_and(|t| t <= turn));
+    end_rewording(g);
     apply_control_effects(g, ev)
 }
 /// Rules that stood for a while are over.
@@ -1382,6 +1389,15 @@ fn losers(g: &mut Game, f: &mut Found) {
         }
     }
 }
+/// Ogre Enforcer: "can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked on it".
+fn spread_thin(g: &Game, o: &GameObject) -> bool {
+    if o.deathtouched || !has_rule(g, o, k::lethal_by_one_source) {
+        return false;
+    }
+    let all = dealt_to(g, o);
+    let most = all.iter().map(|d| all.iter().filter(|x| x.source == d.source && x.zcc == d.zcc).map(|x| x.amount).sum::<i32>()).max().unwrap_or(0);
+    most.min(o.damage) < lethal_stat(g, o)
+}
 /// CR 704.5f–n, 714.4: permanents that can't stay as they are.
 fn permanents_done(g: &Game, f: &mut Found) {
     let settled = types_settled(g);
@@ -1394,7 +1410,7 @@ fn permanents_done(g: &Game, f: &mut Found) {
             // CR 704.5f, 704.5g, 702.12b, 704.5h.
             if t <= 0 {
                 f.to_graveyard.push(id);
-            } else if (o.deathtouched || o.damage > 0 && o.damage >= lethal_stat(g, o)) && !has_keyword(g, o, k::indestructible) {
+            } else if (o.deathtouched || o.damage > 0 && o.damage >= lethal_stat(g, o)) && !has_keyword(g, o, k::indestructible) && !spread_thin(g, o) {
                 f.to_destroy.push(id);
             }
         }

@@ -265,6 +265,10 @@ export interface GameObject {
   stickers?: string[];
   /** Deadpool, Trading Card: the card (and face) whose rules text is in its text box instead of its own; null: none is (layer 3). */
   textBox?: { card: string; face: number } | null;
+  /** Exchange of Words: as long as that is there; and what was in the box before. */
+  textWhile?: { source: ObjectRef; before?: { card: string; face: number } | null };
+  /** CR 612.1: words of its text that were changed to others, in that order; a color is its letter. */
+  reworded?: { kind: 'color' | 'land_type' | 'creature_type'; from: string; to: string; throughTurn?: number }[];
   /** Only of an object as it last existed (`asItLastWas`), which is in no zone: the characteristics it had. */
   last?: Characteristics;
   /** CR 707.2: the card (and face) whose copiable values this permanent has, if it's a copy. */

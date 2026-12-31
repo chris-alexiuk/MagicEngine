@@ -403,6 +403,7 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
                 (r[k::who].is(k::each) || p != of)
                     && !not.contains(&p)
                     && (!r[k::lostLife].t() || life_change(g, p, -1, false, cx.fresh) > 0)
+                    && (!r[k::tappedLandForMana].t() || g.turn_log.mana_lands.contains(&p))
                     // Gollum: "each opponent dealt combat damage this game by a creature named …".
                     && r[k::hitByNamed].word().is_none_or(|n| g.p(p).hit_by.contains(&n))
                     && (!r[k::accepted].t() || cx.resolution.is_some_and(|x| x.accepted_by.contains(&p)))

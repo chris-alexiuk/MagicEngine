@@ -168,6 +168,16 @@ jobs:
             echo "::warning::The second reader disagrees with how some cards play (second-reader.log on the reports branch)."
             { echo; echo "### The second reader disagrees"; echo; echo '```'; grep -vE '^> |^$' /tmp/second-reader.log | cut -c1-400 | head -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Changed words
+        # A color, a land type or a creature type changed in the text of a card, or in the compiled card as the engine does it
+        # (CR 612): both should come to the same. Reported like the above.
+        if: github.event_name != 'push'
+        run: |
+          set -o pipefail
+          if ! pnpm --silent --filter @mtg/checks reworded ../../apps/web/public/cards.json.gz 2>&1 | tee /tmp/reworded.log; then
+            echo "::warning::Changing a word comes to something else on some cards."
+            { echo; echo "### Changed words"; echo; echo '```'; cut -c1-400 /tmp/reworded.log | tail -60; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: card-db

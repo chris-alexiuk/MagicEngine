@@ -1910,6 +1910,13 @@ fn its_mana_abilities(g: &Game, o: &GameObject) -> Vec<Node> {
             *a = a.with(k::cost, a[k::cost].node().with(k::other, other));
         }
     }
+    let more = if out.is_empty() { vec![] } else { extra_ability_costs(g, o) };
+    if !more.is_empty() {
+        for a in &mut out {
+            let other = a[k::cost][k::other].nodes().cloned().chain(more.iter().cloned()).collect::<Vec<_>>();
+            *a = a.with(k::cost, a[k::cost].node().with(k::other, other));
+        }
+    }
     out
 }
 /// A yes-or-no question about the whole board, asked once until something changes.

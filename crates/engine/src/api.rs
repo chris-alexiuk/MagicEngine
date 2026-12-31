@@ -357,6 +357,11 @@ impl Core {
                 self.cards.retain(|x| x.0 != n);
                 return Json("null".into());
             }
+            // A text with a word changed, as a check asks for it.
+            "reworded" => {
+                let of = |key: Atom| reworded(&a(0)[key].to_nodes(), a(1).a(), None, &Reworded::read(a(2)));
+                return out(&node! { keywords: of(k::keywords), abilities: of(k::abilities) });
+            }
             // A card every game knows: a face-down one, one that isn't known.
             "card" => {
                 return match face_down_def(a(0).a()).or_else(|| (a(0).a() == UNKNOWN_CARD).then(unknown_card)) {

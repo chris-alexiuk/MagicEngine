@@ -125,12 +125,11 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     {
         out.push(HEARD);
     }
-    if has_key(&def.raw[k::faces], k::couldHaveAttacked) {
-        out.push(k::couldHaveAttacked);
-    }
+    out.extend([k::couldHaveAttacked, k::lastDrawnThisTurn, k::tappedLandForMana].into_iter().filter(|w| has_key(&def.raw[k::faces], *w)));
     if asks_excess(&def.raw[k::faces]) {
         out.push(a!("when:excess"));
     }
+    out.extend(mentions(&def.raw[k::faces], k::exchange_text).then_some(k::exchange_text));
     out.extend([k::life_as_turn_began, k::untapped_lands_as_turn_began].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
     if asks_what_made_it(&def.raw[k::faces]) {
         out.push(k::mana_from);

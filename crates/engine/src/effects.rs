@@ -168,6 +168,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::choose_one => fx_choice::choose_one(a, e),
         k::choose_opponent => fx_choice::choose_opponent(a, e),
         k::bid_life => fx_choice::bid_life(a, e),
+        k::change_words => fx_choice::change_words(a, e),
         k::choose_value => fx_choice::choose_value(a, e),
         k::clash => fx_cards::clash(a, e),
         k::class_level => fx_board::class_level(a, e),
@@ -198,6 +199,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::end_turn => fx_choice::end_turn(a),
         k::exchange_control => fx_board::exchange_control(a, e),
         k::exchange_life => fx_choice::exchange_life(a, e),
+        k::exchange_text => fx_choice::exchange_text(a, e),
         k::exchange_life_stat => fx_choice::exchange_life_stat(a, e),
         k::exchange_with_card => fx_cards::exchange_with_card(a, e),
         k::exile_chosen => fx_cards::exile_chosen(a, e),
@@ -323,6 +325,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
             swap_phases(a.g, a.ev);
             Ok(Done::Yes)
         }
+        k::timesift => fx_choice::timesift(a),
         k::now_attacking => fx_board::now_attacking(a, e),
         k::gain_suspend => fx_cards::gain_suspend(a, e),
         k::reverse_turn_order => fx_cards::reverse_turn_order(a),

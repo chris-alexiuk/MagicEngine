@@ -779,7 +779,9 @@ pub fn evasion_problem(g: &Game, blocker: &GameObject, attacker: &GameObject) ->
     // CR 702.14c.
     let theirs = || g.board().filter(|o| o.controller == blocker.controller);
     for walk in ca.keywords.iter().filter(|x| x.tag == k::landwalk).filter_map(|x| x[k::text].word()).filter(|w| w.some()) {
-        let ignored = statics_of(g, k::ignore_landwalk).iter().any(|(s, x)| s.zone == k::battlefield && (x[k::effect][k::walk].is(walk) || x[k::effect][k::walk].is(k::all)));
+        // Street Savvy: "can block creatures with landwalk abilities as though they didn't have those abilities".
+        let ignored = cb.combat.iter().any(|r| r[k::ignoresLandwalk].t())
+            || statics_of(g, k::ignore_landwalk).iter().any(|(s, x)| s.zone == k::battlefield && (x[k::effect][k::walk].is(walk) || x[k::effect][k::walk].is(k::all)));
         let fits = |land: &GameObject| {
             // (What it is now: a Swamp that became an Island is one.)
             let f = chars(g, land);
@@ -857,7 +859,9 @@ pub fn prompt_next_blocker(g: &mut Game, ev: Option<&mut Events>) {
         let attackers: Vec<Oid> = attacking_creatures(g).into_iter().filter(|o| attacked_by(g, o) == Some(player)).map(|o| o.id).collect();
         if !blockers.is_empty() && !attackers.is_empty() {
             // "You choose which creatures block this combat and how those creatures block."
-            let by = live_players(g).into_iter().find(|p| player_rule(g, *p, k::chooses_blocks) > 0).filter(|p| *p != player);
+            let by = live_players(g).into_iter().find(|p| player_rule(g, *p, k::chooses_blocks) > 0);
+            // Invasion Plans: "The attacking player chooses how each creature blocks each combat."
+            let by = by.or_else(|| Some(g.active).filter(|p| player_rule(g, *p, k::attacker_chooses_blocks) > 0)).filter(|p| *p != player);
             g.pending = Some(AskDeclareBlockers { player: by.unwrap_or(player), defending: by.map(|_| player), blockers, attackers }.into());
             return;
         }

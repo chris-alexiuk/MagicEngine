@@ -35656,5 +35656,446 @@
 "power": "2",
 "toughness": "2",
 "cmc": 3
+},
+{
+"name": "Blinding Beam",
+"type_line": "Instant",
+"mana_cost": "{2}{W}",
+"oracle_text": "Choose one —\n• Tap two target creatures.\n• Creatures don't untap during target player's next untap step.\nEntwine {1} (Choose both if you pay the entwine cost.)",
+"cmc": 3
+},
+{
+"name": "Brutal Suppression",
+"type_line": "Enchantment",
+"mana_cost": "{R}",
+"oracle_text": "Activated abilities of nontoken Rebels cost an additional \"Sacrifice a land\" to activate.",
+"cmc": 1
+},
+{
+"name": "Desolation",
+"type_line": "Enchantment",
+"mana_cost": "{1}{B}{B}",
+"oracle_text": "At the beginning of each end step, each player who tapped a land for mana this turn sacrifices a land of their choice. This enchantment deals 2 damage to each player who sacrificed a Plains this way.",
+"cmc": 3
+},
+{
+"name": "Dralnu's Pet",
+"type_line": "Creature — Shapeshifter",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "Kicker—{2}{B}, Discard a creature card. (You may pay {2}{B} and discard a creature card in addition to any other costs as you cast this spell.)\nIf this creature was kicked, it enters with flying and with X +1/+1 counters on it, where X is the discarded card's mana value.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Erayo, Soratami Ascendant // Erayo's Essence",
+"layout": "flip",
+"cmc": 2,
+"type_line": "Legendary Creature — Moonfolk Monk // Legendary Enchantment",
+"card_faces": [
+{
+"name": "Erayo, Soratami Ascendant",
+"type_line": "Legendary Creature — Moonfolk Monk",
+"mana_cost": "{1}{U}",
+"oracle_text": "Flying\nWhenever the fourth spell of a turn is cast, flip Erayo.",
+"power": "1",
+"toughness": "1"
+},
+{
+"name": "Erayo's Essence",
+"type_line": "Legendary Enchantment",
+"mana_cost": "",
+"oracle_text": "Whenever an opponent casts their first spell each turn, counter that spell.",
+"colors": []
+}
+]
+},
+{
+"name": "Fastbond",
+"type_line": "Enchantment",
+"mana_cost": "{G}",
+"oracle_text": "You may play any number of lands on each of your turns.\nWhenever you play a land, if it wasn't the first land you played this turn, this enchantment deals 1 damage to you.",
+"cmc": 1
+},
+{
+"name": "Flame Burst",
+"type_line": "Instant",
+"mana_cost": "{1}{R}",
+"oracle_text": "Flame Burst deals X damage to any target, where X is 2 plus the number of cards named Flame Burst in all graveyards.",
+"cmc": 2
+},
+{
+"name": "Flash",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "You may put a creature card from your hand onto the battlefield. If you do, sacrifice it unless you pay its mana cost reduced by {2}.",
+"cmc": 2
+},
+{
+"name": "Goblin Flotilla",
+"type_line": "Creature — Goblin",
+"mana_cost": "{2}{R}",
+"oracle_text": "Islandwalk (This creature can't be blocked as long as defending player controls an Island.)\nAt the beginning of each combat, unless you pay {R}, whenever this creature blocks or becomes blocked by a creature this combat, that creature gains first strike until end of turn.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Guinan, Ancient Advisor",
+"type_line": "Legendary Creature — El-Aurian Advisor",
+"mana_cost": "{2}{W}",
+"oracle_text": "{1}, {T}: Put a +1/+1 counter on each creature you control that entered this turn. If you put two or more +1/+1 counters on creatures this way, draw a card.",
+"power": "1",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Infinite Authority",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{W}{W}{W}",
+"oracle_text": "Enchant creature\nWhenever enchanted creature blocks or becomes blocked by a creature with toughness 3 or less, destroy the other creature at end of combat. At the beginning of the next end step, if that creature was destroyed this way, put a +1/+1 counter on the first creature.",
+"cmc": 3
+},
+{
+"name": "Invasion Plans",
+"type_line": "Enchantment",
+"mana_cost": "{2}{R}",
+"oracle_text": "All creatures block each combat if able.\nThe attacking player chooses how each creature blocks each combat.",
+"cmc": 3
+},
+{
+"name": "Invoke Prejudice",
+"type_line": "Enchantment",
+"mana_cost": "{U}{U}{U}{U}",
+"oracle_text": "Whenever an opponent casts a creature spell that doesn't share a color with a creature you control, counter that spell unless that player pays {X}, where X is its mana value.",
+"cmc": 4
+},
+{
+"name": "Jandor's Ring",
+"type_line": "Artifact",
+"mana_cost": "{6}",
+"oracle_text": "{2}, {T}, Discard the last card you drew this turn: Draw a card.",
+"cmc": 6
+},
+{
+"name": "Jihad",
+"type_line": "Enchantment",
+"mana_cost": "{W}{W}{W}",
+"oracle_text": "As this enchantment enters, choose a color and an opponent.\nWhite creatures get +2/+1 as long as the chosen player controls a nontoken permanent of the chosen color.\nWhen the chosen player controls no nontoken permanents of the chosen color, sacrifice this enchantment.",
+"cmc": 3
+},
+{
+"name": "Limited Resources",
+"type_line": "Enchantment",
+"mana_cost": "{W}",
+"oracle_text": "When this enchantment enters, each player chooses five lands they control and sacrifices the rest.\nPlayers can't play lands as long as ten or more lands are on the battlefield.",
+"cmc": 1
+},
+{
+"name": "Mysterious Limousine",
+"type_line": "Artifact — Vehicle",
+"mana_cost": "{3}{W}{W}",
+"oracle_text": "Whenever this Vehicle enters or attacks, exile up to one other target creature until this Vehicle leaves the battlefield. If a creature is put into exile this way, return each other card exiled with this Vehicle to the battlefield under its owner's control.\nCrew 2",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Nadu, Winged Wisdom",
+"type_line": "Legendary Creature — Bird Wizard",
+"mana_cost": "{1}{G}{U}",
+"oracle_text": "Flying\nCreatures you control have \"Whenever this creature becomes the target of a spell or ability, reveal the top card of your library. If it's a land card, put it onto the battlefield. Otherwise, put it into your hand. This ability triggers only twice each turn.\"",
+"power": "3",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Noble Benefactor",
+"type_line": "Creature — Human Cleric",
+"mana_cost": "{2}{U}",
+"oracle_text": "When this creature dies, each player may search their library for a card and put that card into their hand. Then each player who searched their library this way shuffles.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Ogre Enforcer",
+"type_line": "Creature — Ogre",
+"mana_cost": "{3}{R}{R}",
+"oracle_text": "This creature can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked on it.",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Pardic Firecat",
+"type_line": "Creature — Elemental Cat",
+"mana_cost": "{3}{R}",
+"oracle_text": "Haste\nIf this card is in a graveyard, effects from spells named Flame Burst count it as a card named Flame Burst.",
+"power": "2",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Personal Incarnation",
+"type_line": "Creature — Avatar Incarnation",
+"mana_cost": "{3}{W}{W}{W}",
+"oracle_text": "{0}: The next 1 damage that would be dealt to this creature this turn is dealt to its owner instead. Only this creature's owner may activate this ability.\nWhen this creature dies, its owner loses half their life, rounded up.",
+"power": "6",
+"toughness": "6",
+"cmc": 6
+},
+{
+"name": "Rowdy Crew",
+"type_line": "Creature — Human Pirate",
+"mana_cost": "{2}{R}{R}",
+"oracle_text": "Trample\nWhen this creature enters, draw three cards, then discard two cards at random. If two cards that share a card type are discarded this way, put two +1/+1 counters on this creature.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Search the City",
+"type_line": "Enchantment",
+"mana_cost": "{4}{U}",
+"oracle_text": "When this enchantment enters, exile the top five cards of your library.\nWhenever you play a card with the same name as one of the exiled cards, you may put one of those cards with that name into its owner's hand. Then if there are no cards exiled with this enchantment, sacrifice it. If you do, take an extra turn after this one.",
+"cmc": 5
+},
+{
+"name": "Splintering Wind",
+"type_line": "Enchantment",
+"mana_cost": "{2}{G}{G}",
+"oracle_text": "{2}{G}: This enchantment deals 1 damage to target creature. Create a 1/1 green Splinter creature token. It has flying and \"Cumulative upkeep {G}.\" When it leaves the battlefield, it deals 1 damage to you and each creature you control. (At the beginning of its controller's upkeep, that player puts an age counter on it, then sacrifices it unless they pay its upkeep cost for each age counter on it.)",
+"cmc": 4
+},
+{
+"name": "Street Savvy",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{G}",
+"oracle_text": "Enchant creature\nEnchanted creature gets +0/+2 and can block creatures with landwalk abilities as though they didn't have those abilities.",
+"cmc": 1
+},
+{
+"name": "Stromgald Spy",
+"type_line": "Creature — Human Rogue",
+"mana_cost": "{3}{B}",
+"oracle_text": "Whenever this creature attacks and isn't blocked, you may have defending player play with their hand revealed for as long as this creature remains on the battlefield. If you do, this creature assigns no combat damage this turn.",
+"power": "2",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Sundering Titan",
+"type_line": "Artifact Creature — Golem",
+"mana_cost": "{8}",
+"oracle_text": "When this creature enters or leaves the battlefield, choose a land of each basic land type, then destroy those lands.",
+"power": "7",
+"toughness": "10",
+"cmc": 8
+},
+{
+"name": "Taste of Paradise",
+"type_line": "Sorcery",
+"mana_cost": "{3}{G}",
+"oracle_text": "As an additional cost to cast this spell, you may pay {1}{G} any number of times.\nYou gain 3 life plus an additional 3 life for each additional {1}{G} you paid.",
+"cmc": 4
+},
+{
+"name": "Thick-Skinned Goblin",
+"type_line": "Creature — Goblin Shaman",
+"mana_cost": "{1}{R}",
+"oracle_text": "You may pay {0} rather than pay the echo cost for permanents you control.\n{R}: This creature gains protection from red until end of turn.",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Timesifter",
+"type_line": "Artifact",
+"mana_cost": "{5}",
+"oracle_text": "At the beginning of each upkeep, each player exiles the top card of their library. The player who exiled the card with the greatest mana value takes an extra turn after this one. If two or more players' cards are tied for greatest, the tied players repeat this process until the tie is broken.",
+"cmc": 5
+},
+{
+"name": "Tizerus Charger",
+"type_line": "Creature — Pegasus",
+"mana_cost": "{2}{B}",
+"oracle_text": "Escape—{4}{B}, Exile five other cards from your graveyard. (You may cast this card from your graveyard for its escape cost.)\nThis creature escapes with your choice of a +1/+1 counter or a flying counter on it.",
+"power": "3",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Trade Secrets",
+"type_line": "Sorcery",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "Target opponent draws two cards, then you draw up to four cards. That opponent may repeat this process as many times as they choose.",
+"cmc": 3
+},
+{
+"name": "Travel Through Caradhras",
+"type_line": "Sorcery",
+"mana_cost": "{5}{G}",
+"oracle_text": "Council's dilemma — Starting with you, each player votes for Redhorn Pass or Mines of Moria. For each Redhorn Pass vote, search your library for a basic land card and put it onto the battlefield tapped. If you search your library this way, shuffle. For each Mines of Moria vote, return a card from your graveyard to your hand.\nExile Travel Through Caradhras.",
+"cmc": 6
+},
+{
+"name": "Wonderscape Sage",
+"type_line": "Creature — Moonfolk Wizard",
+"mana_cost": "{1}{U}",
+"oracle_text": "Flying\n{T}, Return a land you control to its owner's hand: Draw a card. Then discard a card unless that land had a nonbasic land type.",
+"power": "1",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Wood Elemental",
+"type_line": "Creature — Elemental",
+"mana_cost": "{3}{G}",
+"oracle_text": "As this creature enters, sacrifice any number of untapped Forests.\nWood Elemental's power and toughness are each equal to the number of Forests sacrificed as it entered.",
+"power": "*",
+"toughness": "*",
+"cmc": 4
+},
+{
+"name": "Zurgo and Ojutai",
+"type_line": "Legendary Creature — Orc Dragon",
+"mana_cost": "{2}{U}{R}{W}",
+"oracle_text": "Flying, haste\nZurgo and Ojutai has hexproof as long as it entered this turn.\nWhenever one or more Dragons you control deal combat damage to a player or battle, look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order. You may return one of those Dragons to its owner's hand.",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Zygon Infiltrator",
+"type_line": "Creature — Alien Shapeshifter Soldier",
+"mana_cost": "{2}{U}",
+"oracle_text": "Body-print — {2}{U}: Tap another target creature and put a stun counter on it. This creature becomes a copy of that creature for as long as that creature remains tapped. Activate only as a sorcery. (If a permanent with a stun counter would become untapped, remove one from it instead.)",
+"power": "3",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Alter Reality",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Change the text of target spell or permanent by replacing all instances of one color word with another. (This effect lasts indefinitely.)\nFlashback {1}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+"cmc": 2
+},
+{
+"name": "Artificial Evolution",
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Change the text of target spell or permanent by replacing all instances of one creature type with another. The new creature type can't be Wall. (This effect lasts indefinitely.)",
+"cmc": 1
+},
+{
+"name": "Balduvian Shaman",
+"type_line": "Creature — Human Cleric Shaman",
+"mana_cost": "{U}",
+"oracle_text": "{T}: Change the text of target white enchantment you control that doesn't have cumulative upkeep by replacing all instances of one color word with another. (For example, you may change \"black creatures can't attack\" to \"blue creatures can't attack.\") That enchantment gains \"Cumulative upkeep {1}.\" (At the beginning of its controller's upkeep, that player puts an age counter on it, then sacrifices it unless they pay its upkeep cost for each age counter on it.)",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Crystal Spray",
+"type_line": "Instant",
+"mana_cost": "{2}{U}",
+"oracle_text": "Change the text of target spell or permanent by replacing all instances of one color word with another or one basic land type with another until end of turn.\nDraw a card.",
+"cmc": 3
+},
+{
+"name": "Diligent Farmhand",
+"type_line": "Creature — Human Druid",
+"mana_cost": "{G}",
+"oracle_text": "{1}{G}, Sacrifice this creature: Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.\nIf this card is in a graveyard, effects from spells named Muscle Burst count it as a card named Muscle Burst.",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Exchange of Words",
+"type_line": "Enchantment",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "When this enchantment enters, choose two target creatures. For as long as this enchantment remains on the battlefield, exchange the text boxes of those creatures.",
+"cmc": 3
+},
+{
+"name": "Glamerdye",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Change the text of target spell or permanent by replacing all instances of one color word with another.\nRetrace (You may cast this card from your graveyard by discarding a land card in addition to paying its other costs.)",
+"cmc": 2
+},
+{
+"name": "Magical Hack",
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Change the text of target spell or permanent by replacing all instances of one basic land type with another. (For example, you may change \"swampwalk\" to \"plainswalk.\" This effect lasts indefinitely.)",
+"cmc": 1
+},
+{
+"name": "Mind Bend",
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Change the text of target permanent by replacing all instances of one color word with another or one basic land type with another. (For example, you may change \"nonblack creature\" to \"nongreen creature\" or \"forestwalk\" to \"islandwalk.\" This effect lasts indefinitely.)",
+"cmc": 1
+},
+{
+"name": "Muscle Burst",
+"type_line": "Instant",
+"mana_cost": "{1}{G}",
+"oracle_text": "Target creature gets +X/+X until end of turn, where X is 3 plus the number of cards named Muscle Burst in all graveyards.",
+"cmc": 2
+},
+{
+"name": "New Blood",
+"type_line": "Sorcery",
+"mana_cost": "{2}{B}{B}",
+"oracle_text": "As an additional cost to cast this spell, tap an untapped Vampire you control.\nGain control of target creature. Change the text of that creature by replacing all instances of one creature type with Vampire.",
+"cmc": 4
+},
+{
+"name": "Sleight of Mind",
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Change the text of target spell or permanent by replacing all instances of one color word with another. (For example, you may change \"target black spell\" to \"target blue spell.\" This effect lasts indefinitely.)",
+"cmc": 1
+},
+{
+"name": "Spectral Shift",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Choose one —\n• Change the text of target spell or permanent by replacing all instances of one basic land type with another. (This effect lasts indefinitely.)\n• Change the text of target spell or permanent by replacing all instances of one color word with another. (This effect lasts indefinitely.)\nEntwine {2} (Choose both if you pay the entwine cost.)",
+"cmc": 2
+},
+{
+"name": "Trait Doctoring",
+"type_line": "Sorcery",
+"mana_cost": "{U}",
+"oracle_text": "Change the text of target permanent by replacing all instances of one color word with another or one basic land type with another until end of turn.\nCipher (Then you may exile this spell card encoded on a creature you control. Whenever that creature deals combat damage to a player, its controller may cast a copy of the encoded card without paying its mana cost.)",
+"cmc": 1
+},
+{
+"name": "Twincast",
+"type_line": "Instant",
+"mana_cost": "{U}{U}",
+"oracle_text": "Copy target instant or sorcery spell. You may choose new targets for the copy.",
+"cmc": 2
+},
+{
+"name": "Vision Charm",
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Choose one —\n• Target player mills four cards.\n• Choose a land type and a basic land type. Each land of the first chosen type becomes the second chosen type until end of turn.\n• Target artifact phases out. (While it's phased out, it's treated as though it doesn't exist. It phases in before its controller untaps during their next untap step.)",
+"cmc": 1
+},
+{
+"name": "Whim of Volrath",
+"type_line": "Instant",
+"mana_cost": "{U}",
+"oracle_text": "Buyback {2} (You may pay an additional {2} as you cast this spell. If you do, put this card into your hand as it resolves.)\nChange the text of target permanent by replacing all instances of one color word with another or one basic land type with another until end of turn. (For example, you may change \"nonred creature\" to \"nongreen creature\" or \"plainswalk\" to \"swampwalk.\")",
+"cmc": 1
 }
 ]

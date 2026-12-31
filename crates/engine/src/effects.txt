@@ -29,6 +29,7 @@ cast_free
 cast_from_hand
 cast_paid
 chain_copy
+change_words
 choose_among
 choose_counter
 choose_from_hand
@@ -72,6 +73,7 @@ enters_blocking
 exchange_control
 exchange_life
 exchange_life_stat
+exchange_text
 exchange_with_card
 exchange_zones
 exile_chosen
@@ -232,6 +234,7 @@ tap
 tap_choice
 tap_or_untap
 tempting_offer
+timesift
 transform
 turn_face_down
 turn_face_up

@@ -64,6 +64,9 @@ pub fn object_text(g: &Game, id: Oid) -> String {
         if let Some(t) = o.text_box {
             notes.push(t.map_or("with no text".into(), |t| format!("with the text of {}", g.card(t.card).and_then(|c| c.faces.get(t.face as usize)).map_or(t.card, |f| f.name))));
         }
+        for w in &o.reworded {
+            notes.push(format!("“{}” changed to “{}”", word_for(w.kind, w.from), word_for(w.kind, w.to)));
+        }
         if o.tapped {
             notes.push("tapped".into());
         }

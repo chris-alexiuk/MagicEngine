@@ -751,6 +751,8 @@ const ACTIVATION_LIMITS: [RegExp, (a: ActivatedAbility) => void][] = [
   [/ Any player may activate this ability but only during their turn\.$/, (a) => ((a.anyPlayer = true), andIf(a, { type: 'your_turn', value: true }))],
   // Detention Vortex: "Only your opponents may activate this ability and only as a sorcery."
   [/ Only your opponents may activate this ability\.$/, (a) => (a.anyPlayer = 'opponents')],
+  // Personal Incarnation.
+  [/ Only ~'s owner may activate this ability\.$/, (a) => (a.anyPlayer = 'owner')],
   [/ Only your opponents may activate this ability and only as a sorcery\.$/, (a) => ((a.anyPlayer = 'opponents'), (a.timing = 'sorcery'))],
   // CR 702.177a (exhaust)
   [/ Activate only once\.$/, (a) => (a.oncePerGame = true)],
@@ -2785,6 +2787,9 @@ export const triggeredRule: GrammarRule = {
         }
         if (/^unless /i.test(effectText)) return null;
         let oncePerTurn = false;
+        // Nadu, Winged Wisdom.
+        const twice = / This ability triggers only twice each turn\.$/.test(effectText);
+        if (twice) effectText = effectText.replace(/ This ability triggers only twice each turn\.$/, '');
         if (/ This ability triggers only once each turn\.$/.test(effectText)) {
           effectText = effectText.replace(/ This ability triggers only once each turn\.$/, '');
           oncePerTurn = true;
@@ -2819,7 +2824,7 @@ export const triggeredRule: GrammarRule = {
           offers[0]!.doOnce = true;
         }
         if (eminence && b.selfZone) return null;
-        return program ? { trig, program, oncePerTurn, doOnce, condition, zone: eminence ? ('command' as const) : (b.selfZone as 'graveyard' | 'exile' | null) } : null;
+        return program ? { trig, program, oncePerTurn, twice, doOnce, condition, zone: eminence ? ('command' as const) : (b.selfZone as 'graveyard' | 'exile' | null) } : null;
       });
       if (r) {
         // CR 701.37c: Death Kiss: "When ~ becomes monstrous, goad up to X target creatures …" — X is known as it triggers.
@@ -2835,6 +2840,7 @@ export const triggeredRule: GrammarRule = {
         if (unfindable(r.program)) return null;
         const node: TriggeredAbility = { kind: 'triggered', text: original, trigger: r.trig.trigger, ...r.program };
         if (r.oncePerTurn) node.oncePerTurn = true;
+        if (r.twice) node.maxPerTurn = 2;
         if (r.doOnce) node.doOnce = true;
         // (Screams from Within, the Genjus: what it is attached to goes first, and the Aura is in the graveyard only as the ability resolves.)
         if (r.zone && !(r.zone === 'graveyard' && (node.trigger as { subject?: Ref }).subject?.ref === 'attached')) node.zone = r.zone;

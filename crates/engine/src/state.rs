@@ -73,6 +73,8 @@ pub struct GameConfig {
 pub struct SkipNext {
     pub turn: Option<i32>,
     pub untap: Option<i32>,
+    /// Blinding Beam: "Creatures don't untap during target player's next untap step."
+    pub creature_untap: Option<i32>,
     pub draw: Option<i32>,
     pub combat: Option<i32>,
     pub combat_this_turn: Option<i32>,
@@ -81,6 +83,22 @@ pub struct SkipNext {
     /// Fatespinner: every draw step, or main phase, of the turn.
     pub draw_all_turn: Option<i32>,
     pub main_all_turn: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextWhile {
+    pub source: ObjectRef,
+    pub before: Option<Nullable<CardFace>>,
+}
+
+/// CR 612.2: one color (`"B"`), basic land type or creature type (`kind`) for another.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reworded {
+    pub kind: Atom,
+    pub from: Atom,
+    pub to: Atom,
+    /// "Until end of turn": of that turn.
+    pub through_turn: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -413,6 +431,10 @@ pub struct GameObject {
     pub stickers: OptVec<Atom>,
     /// Deadpool, Trading Card: the card (and face) whose rules text is in its text box instead of its own; null: none is (layer 3).
     pub text_box: Option<Nullable<CardFace>>,
+    /// Exchange of Words: as long as that is there; and what was in the box before.
+    pub text_while: Option<TextWhile>,
+    /// CR 612.1: words of its text that were changed to others, in that order (layer 3).
+    pub reworded: OptVec<Reworded>,
     /// Only of an object as it last existed (`asItLastWas`), which is in no zone: the characteristics it had.
     pub last: Option<Arc<Chars>>,
     /// CR 707.2: the card (and face) whose copiable values this permanent has, if it's a copy.
@@ -427,6 +449,8 @@ pub struct GameObject {
     pub regen_then: OptVec<Atom>,
     /// "This ability triggers only once each turn": ability index → turn it last triggered.
     pub triggered_turn: OptMap<i32, i32>,
+    /// How many times that turn.
+    pub triggered_times: OptMap<i32, i32>,
     /// CR 603.2h: "Do this only once each turn." — the turn its controller took that action, by "zcc:ability text" (a new object, CR 400.7, starts over).
     pub done_once: OptMap<Atom, i32>,
     /// CR 107.3m: the X paid for the spell it was, for its enters abilities.
@@ -2079,6 +2103,7 @@ pub struct LastKnown {
     pub copy_of: Option<CardFace>,
     pub copy: CardFace,
     pub text_box: Option<Nullable<CardFace>>,
+    pub reworded: OptVec<Reworded>,
     pub granted: OptVec<Node>,
     pub face_down: Option<Atom>,
     pub chosen: Option<Chosen>,
@@ -2864,6 +2889,8 @@ pub struct TurnLog {
     /// Who faced a dilemma, each time (they chose modes).
     pub dilemmas: OptVec<Pid>,
     pub ventured: OptVec<Pid>,
+    /// Who tapped a land for mana (Desolation).
+    pub mana_lands: OptVec<Pid>,
     /// What could have been declared as an attacker, where a card asks (Season of the Witch).
     pub able: OptVec<ObjectRef>,
     /// How many dice each player has rolled this turn.
@@ -2880,6 +2907,8 @@ pub struct TurnLog {
     pub drawn: OptMap<Atom, i32>,
     /// Which cards ("cards in your hand drawn this turn", Sylvan Library).
     pub drawn_ids: OptMap<Atom, Vec<Oid>>,
+    /// The last card each player drew (only in a game with a card that asks: Jandor's Ring).
+    pub last_drawn: OptMap<Atom, ObjectRef>,
     /// Permanents that entered the battlefield this turn, by controller (celebration).
     pub entered: OptMap<Atom, Vec<Oid>>,
     /// What each of them was as it entered — for a token that has since left and ceased to exist (CR 704.5d).
@@ -3185,6 +3214,8 @@ pub struct StackEntry {
     pub trigger: Option<TriggerInfo>,
     /// For a delayed triggered ability: when it was made, as the number it was given then (CR 701.27f).
     pub since: Option<i32>,
+    /// Of a spell whose words were changed: what it said before, which is what a copy of it says (CR 707.2).
+    pub unworded: Option<CompiledProgram>,
 }
 
 /// What a spell or an ability does, with its modes chosen.

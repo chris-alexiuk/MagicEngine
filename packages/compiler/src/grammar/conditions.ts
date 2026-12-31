@@ -969,7 +969,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   }
   // Adamant (Foreboding Fruit): "If at least three black mana was spent to cast this spell".
   const adamant = /^at least (\w+) (white|blue|black|red|green) mana was spent to cast (?:it|this spell|~)$/.exec(t);
-  if (adamant && typeof parseAmount(adamant[1]!) === 'number') return { type: 'spent_colors', need: { [COLOR_WORDS[adamant[2]!]!]: parseAmount(adamant[1]!) as number } };
+  if (adamant && typeof parseAmount(adamant[1]!) === 'number') return { type: 'spent_colors', need: { [COLOR_WORDS[adamant[2]!]!]: parseAmount(adamant[1]!) as number }, inWords: true };
   // Adamant (Clockwork Servant): "if at least three mana of the same color was spent to cast it".
   const sameColor = /^at least (\w+) mana of the same color was spent to cast (?:it|this spell|~)$/.exec(t);
   if (sameColor && typeof parseAmount(sameColor[1]!) === 'number') return { type: 'spent_colors', need: {}, anyColor: parseAmount(sameColor[1]!) as number } as ConditionNode;

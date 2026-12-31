@@ -161,7 +161,7 @@ The November 2026 audit did this for 120 cards and found 8 played wrongly; its c
 `packages/engine/test/audit-a.test.ts` and `audit-b.test.ts`. A card found wrong is fixed or its
 line goes back to unread — never left full.
 
-Two scripts read and compare without a reviewer (what they do: `docs/ARCHITECTURE.md`, "Checks"). Run them after a change
+Some scripts read and compare without a reviewer (what they do: `docs/ARCHITECTURE.md`, "Checks"). Run them after a change
 to how something common works — triggers, zone changes, last-known information, pronouns — on a pool compiled by this checkout:
 
 ```
@@ -169,10 +169,11 @@ cd packages/checks
 npx tsx src/second-reader.ts /tmp/new.json.gz           # half a minute: spells, abilities, static bonuses
 npx tsx src/second-reader.ts /tmp/new.json.gz --tour    # some minutes: what triggers, how often, and what it does
 npx tsx src/in-response.ts /tmp/new.json.gz             # some minutes: every ability with its source gone
+npx tsx src/reworded.ts /tmp/new.json.gz                # two minutes: a word changed in the text, or in the compiled card (CR 612)
 ```
 
 What they print is a card to read, not a bug. A disagreement read and found right goes on record with `--accept`
-(`second-reader.known.txt`); `--card "Name"` looks at one card, `--text REGEX` at the cards that say something. With `--tour`, `--never`
+(`second-reader.known.txt`, `reworded.known.txt`); `--card "Name"` looks at one card, `--text REGEX` at the cards that say something. With `--tour`, `--never`
 lists the abilities no stop set off and `--silent` those that triggered and changed nothing; `in-response.ts --token` makes the
 source a token, so that nothing of it is left to ask.
 

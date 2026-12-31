@@ -1293,7 +1293,11 @@ pub fn collect_triggers(g: &mut Game, ev: &mut Events) {
     let turn = g.turn;
     for (t, once) in found {
         if let Some((id, i)) = once {
-            g.om(id).triggered_turn.set(i, turn);
+            let again = g.o(id).triggered_turn.get(i) == Some(&turn);
+            let n = if again { g.o(id).triggered_times.n(i) } else { 0 };
+            let o = g.om(id);
+            o.triggered_turn.set(i, turn);
+            o.triggered_times.set(i, n + 1);
         }
         if let Some(t) = t {
             g.trigger(t);
@@ -1318,8 +1322,11 @@ fn collect(g: &Game, batch: &[Arc<GameEvent>]) -> Vec<Triggered> {
                 // Acrobatic Cheerleader: "This ability triggers only once."
                 let ever = ability[k::oncePerGame].t();
                 let had = c.o.triggered_turn.get(*index).is_some_and(|t| ever || *t == g.turn);
-                let once = once || ever;
-                if once && (had || spent.contains(&(c.o.id, *index))) {
+                // Nadu, Winged Wisdom: "This ability triggers only twice each turn."
+                let most = ability[k::maxPerTurn].n_or(1);
+                let once = once || ever || ability[k::maxPerTurn].t();
+                let before = if had { c.o.triggered_times.n(*index).max(1) } else { 0 } + spent.iter().filter(|x| **x == (c.o.id, *index)).count() as i32;
+                if once && before >= most {
                     continue;
                 }
                 // CR 603.2h.
@@ -1338,9 +1345,11 @@ fn collect(g: &Game, batch: &[Arc<GameEvent>]) -> Vec<Triggered> {
                     continue;
                 }
                 if once {
-                    spent.push((c.o.id, *index));
-                    out.push((None, Some((c.o.id, *index))));
-                    infos.truncate(1);
+                    infos.truncate((most - before) as usize);
+                    for _ in &infos {
+                        spent.push((c.o.id, *index));
+                        out.push((None, Some((c.o.id, *index))));
+                    }
                 }
                 let host = if about_host(t) { c.o.attached_to.or_else(|| g.lk(c.o.id).filter(|_| c.left).and_then(|l| l.attached_to)) } else { None };
                 // CR 603.3a, 400.7, 603.10a.
@@ -1428,10 +1437,7 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
         // CR 708.2, 603.10a, 707.2.
         let face = match last {
             Some(l) if l.face_down.is_some() => Some(&*face_down_def(face_down_key(&GameObject { face_down: l.face_down, ..d() })).unwrap().faces[0]),
-            _ => g.card(at.card).and_then(|c| c.faces.get(at.face as usize)).map(|f| match last.and_then(|l| l.text_box) {
-                Some(text) => with_text(g, f, text),
-                None => &**f,
-            }),
+            _ => g.card(at.card).and_then(|c| c.faces.get(at.face as usize)).map(|f| own_words(g, f, last.and_then(|l| l.text_box), last.map_or(&[], |l| &l.reworded))),
         };
         if let Some(f) = face {
             // CR 603.10a: what it has lost says nothing.
@@ -1521,10 +1527,7 @@ fn trigger_face<'a>(g: &'a Game, o: &GameObject) -> &'a FaceDef {
     }
     let at = o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face });
     let Some(f) = g.card(at.card).and_then(|c| c.faces.get(at.face as usize)) else { return face_of(g, o) };
-    match o.text_box {
-        Some(text) => with_text(g, f, text),
-        None => f,
-    }
+    own_words(g, f, o.text_box, &o.reworded)
 }
 /// The keywords it has beyond those printed on it.
 fn granted_keywords<'a>(all: &'a [Node], printed: &[Node]) -> Vec<&'a Node> {
@@ -1973,7 +1976,9 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
                 let zcc = o.map_or(was.zcc + 1, |o| o.zcc);
                 let x = g.delayed.remove(i);
                 if x.leaves_any_zone || matches!(m.to, k::graveyard | k::exile) {
-                    let info = TriggerInfo { object: Some(ObjectRef::new(m.object, zcc)), ..x.info.clone().unwrap_or_default() };
+                    // CR 603.10a: with what it last was (Splintering Wind: "it deals 1 damage").
+                    let lki = Some(TriggerInfoLki { counters: m.counters.clone() });
+                    let info = TriggerInfo { object: Some(ObjectRef::new(m.object, zcc)), lki, ..x.info.clone().unwrap_or_default() };
                     g.trigger(ready(x, node! { type_: k::leaves, subject: node! { ref_: k::self_ } }, info, vec![]));
                 }
             }

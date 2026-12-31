@@ -312,7 +312,14 @@ impl Ask<'_> {
         if v.is(k::any) { counters.values().any(|n| *n > 0) } else { counters.n(v.a()) > 0 }
     }
     fn is_card_named(&self, n: Atom) -> bool {
-        has_name(self.g, self.o, n)
+        has_name(self.g, self.o, n) || self.counted_as(n)
+    }
+    /// Pardic Firecat: "If this card is in a graveyard, effects from spells named Flame Burst count it as a card named Flame Burst."
+    fn counted_as(&self, n: Atom) -> bool {
+        self.o.zone == k::graveyard
+            && in_game(self.g, k::counted_as)
+            && self.cx.source.is_some_and(|s| s.zone == k::stack && has_name(self.g, s, n))
+            && printed_statics(face_of(self.g, self.o), k::counted_as).iter().any(|a| a[k::effect][k::name].is(n))
     }
     fn compares(&self, v: &Val, n: i32) -> bool {
         let to = match &v[k::n] {
@@ -697,6 +704,8 @@ impl Ask<'_> {
             k::attackedBattleThisTurn => !v.t() || attacks_by(g, ObjectRef::new(o.id, o.zcc), &[]).iter().any(|a| matches!(a.target, AttackTarget::Battle { .. })),
             // Corrosion.
             k::manaValueAtMostCounters => v.none() || self.mv() <= o.counters.n(v.a()),
+            // Jandor's Ring: "the last card you drew this turn".
+            k::lastDrawnThisTurn => !v.t() || g.turn_log.last_drawn.values().any(|x| *x == ObjectRef::new(o.id, o.zcc)),
             // Season of the Witch: "except for creatures that couldn't attack".
             k::couldHaveAttacked => !v.t() || g.turn_log.able.contains(&ObjectRef::new(o.id, o.zcc)),
             // Jabari's Influence: "that attacked you this turn".
@@ -751,7 +760,12 @@ impl Ask<'_> {
             }
             // CR 607.2a.
             k::exiledBy => o.zone == k::exile && o.exiled_by.is_some_and(|r| r.id == v[k::id].a().into() && r.zcc == v[k::zcc].n()),
-            k::exiledWithSource => !v.t() || ((o.zone == k::exile || v.is(k::was)) && source(&|s| o.exiled_by == Some(ObjectRef::new(s.id, battlefield_zcc(g, s))))),
+            // CR 607.2a: also what it exiled only "until ~ leaves the battlefield" (Mysterious Limousine).
+            k::exiledWithSource => {
+                let until = |by: ObjectRef| g.exiled_until.iter().any(|x| x.source == by && x.object == ObjectRef::new(o.id, o.zcc));
+                let with = |by: ObjectRef| o.exiled_by == Some(by) || until(by);
+                !v.t() || ((o.zone == k::exile || v.is(k::was)) && source(&|s| with(ObjectRef::new(s.id, battlefield_zcc(g, s)))))
+            }
             k::sharesCardTypeWithExiled => {
                 !v.t()
                     || source(&|s| {

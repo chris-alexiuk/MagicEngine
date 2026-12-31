@@ -1676,6 +1676,10 @@ fn turn_triggers_of(g: &Game, tapped: &GameObject) -> Vec<ManaTrigger> {
     g.mana_triggers.iter().filter(hit).cloned().collect()
 }
 fn tapped_for_mana(g: &mut Game, id: Oid, on: &Tapping, produced: &[Atom], ev: &mut Events, bonus: &[Val]) -> R {
+    if in_game(g, k::tappedLandForMana) && g.get(id).is_some_and(|o| has_type(g, o, k::Land)) {
+        let by = g.o(id).controller;
+        g.turn_log.mana_lands.note(by);
+    }
     let first = ev.len();
     let mut asked = 0;
     let mut name = || {
