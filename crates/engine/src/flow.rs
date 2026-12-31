@@ -101,6 +101,10 @@ fn return_exiled_until(g: &mut Game, ev: &mut Events) -> R<bool> {
         }
         let link = g.exiled_until.remove(i);
         if link.phased {
+            // (It "phases in" now or, while nothing can, in its controller's next untap step.)
+            if phasing_in_banned(g) {
+                continue;
+            }
             let Some(id) = g.at(link.object).filter(|o| o.phased_out.is_some()).map(|o| o.id) else { continue };
             let with: Vec<Oid> = g.phased_out.iter().copied().filter(|x| *x == id || held_with(g, *x) == Some(id)).collect();
             for x in with {
@@ -372,7 +376,9 @@ fn resolve_permanent_spell(g: &mut Game, entry: &Arc<StackEntry>, id: Oid, ev: &
             Some(TargetRef::Object { id, .. }) => g.get(id).map(|o| ObjectRef::new(o.id, o.zcc)),
             _ => None,
         };
-        if let Some(host) = host {
+        // (Guardian Beast: "can't be enchanted", though those there stay.)
+        let shut = |h: &ObjectRef| g.at(*h).is_some_and(|t| has_rule(g, t, k::cant_become_enchanted));
+        if let Some(host) = host.filter(|h| !shut(h)) {
             // CR 608.3c.
             move_object(g, id, k::battlefield, ev, plain)?;
             g.om(id).attached_to = Some(host);
@@ -1072,7 +1078,12 @@ pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid
             continue;
         }
         if allowed.as_ref().is_none_or(|a| !g.o(id).tapped || a.contains(&id)) {
-            set_tapped(g, id, false, ev);
+            // Freyalise's Winds: "would untap during its controller's untap step, remove all wind counters from it instead".
+            let instead = statics_of(g, k::untap_instead).iter().map(|(_, a)| a[k::effect][k::counter].a()).find(|c| g.o(id).tapped && g.o(id).counters.n(*c) > 0);
+            match instead {
+                Some(c) => remove_counters(g, id, c, g.o(id).counters.n(c), ev),
+                None => set_tapped(g, id, false, ev),
+            }
         }
     }
     for e in &mut ev.list[first..] {
@@ -1843,6 +1854,7 @@ pub fn phase_out(g: &mut Game, id: Oid, ev: &mut Events, indirectly: bool) {
 fn phase_in(g: &mut Game, id: Oid, ev: &mut Events) {
     g.phased_out.retain(|x| *x != id);
     g.om(id).phased_out = None;
+    g.om(id).out_through = None;
     g.zones.battlefield.push(id);
     ev.push(EvPhased { object: id, out: false });
 }
@@ -1851,12 +1863,31 @@ fn held_with(g: &Game, id: Oid) -> Option<Oid> {
     let o = g.get(id).filter(|o| o.phased_out == Some(k::indirectly))?;
     o.attached_to.map(|r| held_with(g, r.id).unwrap_or(r.id))
 }
+/// Disciple of Caelus Nin: "Permanents can't phase in."
+fn phasing_in_banned(g: &Game) -> bool {
+    g.order.iter().any(|p| player_rule(g, *p, k::no_phasing_in) > 0)
+}
+/// Time and Tide: "Simultaneously, all phased-out creatures phase in and all creatures with phasing phase out."
+pub fn swap_phases(g: &mut Game, ev: &mut Events) {
+    let out: Vec<Oid> = g.board().filter(|o| is_creature(g, o) && has_keyword(g, o, k::phasing)).map(|o| o.id).collect();
+    let creature = |id: Oid| g.get(id).is_some_and(|o| is_creature(g, o) && o.out_through.is_none_or(|t| g.turn > t));
+    let shut = phasing_in_banned(g);
+    let back: Vec<Oid> = g.phased_out.iter().copied().filter(|id| !shut && creature(held_with(g, *id).unwrap_or(*id))).collect();
+    for id in back {
+        phase_in(g, id, ev);
+    }
+    for id in out {
+        phase_out(g, id, ev, false);
+    }
+}
 /// CR 502.1.
 fn phasing_step(g: &mut Game, ev: &mut Events) {
     let active = g.active;
     let out: Vec<Oid> = g.board().filter(|o| o.controller == active && has_keyword(g, o, k::phasing)).map(|o| o.id).collect();
-    let held = |id: Oid| g.exiled_until.iter().any(|l| l.phased && (l.object.id == id || held_with(g, id) == Some(l.object.id)));
-    let back: Vec<Oid> = g.phased_out.iter().copied().filter(|id| g.get(*id).is_some_and(|o| o.controller == active) && !held(*id)).collect();
+    let through = |id: Oid| g.get(held_with(g, id).unwrap_or(id)).is_some_and(|o| o.out_through.is_some_and(|t| g.turn <= t));
+    let held = |id: Oid| through(id) || g.exiled_until.iter().any(|l| l.phased && (l.object.id == id || held_with(g, id) == Some(l.object.id)));
+    let shut = phasing_in_banned(g);
+    let back: Vec<Oid> = g.phased_out.iter().copied().filter(|id| g.get(*id).is_some_and(|o| o.controller == active) && !shut && !held(*id)).collect();
     for id in back {
         phase_in(g, id, ev);
     }
@@ -1889,9 +1920,11 @@ pub fn dungeon_source(player: Pid) -> Oid {
 pub fn enter_dungeon(g: &mut Game, player: Pid, card: Atom, ev: &mut Events) {
     let room = rooms_of(g.card(card).unwrap())[0].name;
     g.pm(player).dungeon = Some(InDungeon { card, room });
+    g.turn_log.ventured.note(player);
     ev.push(EvRoomEntered { player, card, room });
 }
 pub fn move_to_room(g: &mut Game, player: Pid, room: Atom, ev: &mut Events) {
+    g.turn_log.ventured.note(player);
     let at = g.pm(player).dungeon.as_mut().expect("in a dungeon");
     at.room = room;
     let card = at.card;

@@ -492,6 +492,7 @@ Master Pakku [it attacks alone] none: mill
 Master Pakku [it attacks and is blocked] none: mill
 Master Pakku [it is tapped and untapped] none: mill
 Maw of the Obzedat [ability 0] pump: says 22, was 20
+Menacing Ogre [cast] none: lose
 Mendicant Core, Guidelight [my Aura and Equipment] triggered 0, should 1
 Mendicant Core, Guidelight [my artifact] triggered 0, should 1
 Mendicant Core, Guidelight [my colossus comes and goes] triggered 0, should 1

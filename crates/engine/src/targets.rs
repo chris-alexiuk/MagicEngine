@@ -130,7 +130,7 @@ fn compared_to_target(filter: &Node) -> Option<i32> {
     [k::power, k::toughness, k::manaValue]
         .into_iter()
         .map(of)
-        .chain([filter[k::sharesCardTypeWith].node(), filter[k::sharesNoCreatureTypeWith].node()])
+        .chain([filter[k::sharesCardTypeWith].node(), filter[k::sharesNoCreatureTypeWith].node(), filter[k::blockedWith][k::those].node()])
         .find(|r| r.tag == k::target)
         .map(|r| r[k::index].n())
 }
@@ -217,6 +217,14 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
                 bind_filter(&Cx { targets: &targets, ..a.cx() }, &f.with(k::sharesCardTypeWith, node! { ref_: k::target, index: 0 }))
             }
         };
+    }
+    // Glyph of Delusion: "target creature that target Wall blocked this turn".
+    if f[k::blockedWith][k::those].node().tag == k::target {
+        let before = first_prior(a, f[k::blockedWith][k::those][k::index].n()).and_then(|t| if let Target::Object { object } = t { g.get(*object) } else { None });
+        f = f.without(&[k::blockedWith]);
+        if let Some(o) = before {
+            f = f.with(k::blockedWith, node! { among: vec![f!("{}@{}", o.id, o.zcc)] });
+        }
     }
     // "… that shares a card type with it".
     // The Apprentice's Folly: "that doesn't have the same name as a token you control".

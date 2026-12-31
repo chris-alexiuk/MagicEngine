@@ -388,6 +388,11 @@ pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &
                 continue;
             }
         }
+        // Advancing the Spirit: "You may pay {0} rather than pay the power-up cost of the first power-up ability".
+        if e[k::amount].is(k::all) {
+            *mana = ManaCost::default();
+            continue;
+        }
         let n = amount_of(&Cx::of(g, src), &e[k::amount]);
         if e[k::more].t() {
             mana.generic += n;

@@ -14,7 +14,7 @@ const CARDS = [
   makeCard({ name: 'Stream', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: 'Target player mills four cards. You shuffle up to four cards with five-letter names from your graveyard into your library.' }),
   makeCard({ name: 'Fire', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: "Exile all permanents. Exile all cards with five-letter names from all hands and graveyards. Each player's life total becomes 1." }),
   makeCard({ name: 'Conduit', type_line: 'Creature — Werewolf', mana_cost: '{0}', power: '2', toughness: '3', oracle_text: 'Whenever this creature attacks, conjure a card named Probe into your hand.' }),
-  makeCard({ name: 'Season', type_line: 'Enchantment', mana_cost: '{0}', oracle_text: "At the beginning of the end step, destroy all untapped creatures that didn't attack this turn, except for creatures that couldn't attack." }),
+  makeCard({ name: 'Season', type_line: 'Enchantment', mana_cost: '{0}', oracle_text: 'At the beginning of the end step, destroy all creatures with five-letter names.' }),
   makeCard({ name: 'Charm', type_line: 'Instant', mana_cost: '{0}', oracle_text: 'Choose one or both —\n• You gain 3 life.\n• Roll a d20 and subtract the number of cards in your hand.' }),
   makeCard({ name: 'Aimed Charm', type_line: 'Instant', mana_cost: '{0}', oracle_text: 'Choose one or both —\n• You gain 3 life.\n• Target creature phases out until its controller rolls a 20 on a d20.' }),
   makeCard({ name: 'Rise', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: 'Target noncreature artifact you control becomes a 0/0 artifact creature. Put four +1/+1 counters on each artifact with a five-letter name that became a creature this way.' }),

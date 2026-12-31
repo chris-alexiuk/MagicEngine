@@ -310,6 +310,19 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
             fx_board::put_counters(a, onto)
         }
         k::put_from_milled => fx_cards::put_from_milled(a, e),
+        k::stop_blocking => fx_board::stop_blocking(a, e),
+        k::block_now => fx_board::block_now(a, e, false),
+        k::enters_blocking => fx_board::block_now(a, e, true),
+        k::fight_each_other => fx_board::fight_each_other(a, e),
+        k::end_goad => fx_board::end_goad(a, e),
+        k::for_each_counter_kind => fx_board::for_each_counter_kind(a, e),
+        k::skip_two_untaps => fx_board::skip_two_untaps(a, e),
+        k::set_x => fx_spells::set_x(a, e),
+        k::add_mana_cost => fx_kit::add_mana_cost(a, e),
+        k::swap_phases => {
+            swap_phases(a.g, a.ev);
+            Ok(Done::Yes)
+        }
         k::now_attacking => fx_board::now_attacking(a, e),
         k::gain_suspend => fx_cards::gain_suspend(a, e),
         k::reverse_turn_order => fx_cards::reverse_turn_order(a),

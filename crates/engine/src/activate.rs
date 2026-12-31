@@ -131,6 +131,10 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
     if yours && ability.is_some_and(|a| a[k::anyPlayer].is(k::opponents)) {
         bail!("Only your opponents may activate that ability.");
     }
+    // Merseine: "Only the controller of the enchanted creature may activate this ability."
+    if ability.is_some_and(|a| a[k::anyPlayer].is(k::host_controller)) && o.attached_to.and_then(|h| g.at(h)).is_none_or(|h| h.controller != player) {
+        bail!("Only the controller of what it enchants may activate that ability.");
+    }
     let name = name_of(g, o);
     let Some(ability) = ability else { bail!("{name} has no such ability.") };
     // Stabilizer: "Players can't cycle cards."
@@ -175,6 +179,16 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
         base.with(k::mana, if n == 0 { a!("{0}") } else { Atom::new(&base[k::mana].a().s().repeat(n)) })
     });
     let base = often.as_ref().unwrap_or(base);
+    // Merseine: "Pay enchanted creature's mana cost" (CR 118.6: what has none can't be paid for).
+    let its = match base[k::manaOf].opt() {
+        Some(of) => {
+            let cost = ref_objects(&Cx::new(g, player, Some(o)), of).first().map(|x| face_of(g, x).mana_cost).filter(|c| c.some());
+            let Some(cost) = cost else { bail!("There is no mana cost to pay.") };
+            Some(base.without(&[k::manaOf]).with(k::mana, cost))
+        }
+        None => None,
+    };
+    let base = its.as_ref().unwrap_or(base);
     let cost = if base[k::other].nodes().any(|c| c[k::amount].is(k::X) || c[k::totalMV].is(k::X) || asks_card_of_x(c)) {
         base.with(k::other, base[k::other].nodes().map(|p| at_x(p, c.x)).collect::<Vec<_>>())
     } else {
@@ -468,7 +482,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     }));
     ev.push(EvAbilityActivated { player, source: id, text, entry, loyalty: cost.has(k::loyalty), taps: cost.has(k::tap), has_x: cost[k::mana].a().s().contains("{X}"), from });
     if c.modes.as_ref().is_some_and(|m| !m.is_empty()) {
-        player_did(g, k::faced_dilemma, player, ev);
+        face_dilemma(g, player, ev);
     }
     // CR 702.29.
     if is_cycling(text) {

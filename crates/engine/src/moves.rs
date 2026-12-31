@@ -907,6 +907,11 @@ pub fn say_did(g: &Game, e: EvDid, ev: &mut Events) {
 pub fn player_did(g: &Game, what: Atom, player: Pid, ev: &mut Events) {
     say_did(g, EvDid { what, player, ..d() }, ev);
 }
+/// They chose one or more modes (Star Trek's dilemmas).
+pub fn face_dilemma(g: &mut Game, player: Pid, ev: &mut Events) {
+    g.turn_log.dilemmas.push(player);
+    player_did(g, k::faced_dilemma, player, ev);
+}
 pub fn shuffle_library(g: &mut Game, player: Pid, ev: &mut Events) {
     let mut list = std::mem::take(zone_list_mut(g, k::library, player));
     shuffle(g, &mut list);

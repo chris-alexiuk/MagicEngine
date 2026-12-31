@@ -293,7 +293,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                     }
                     continue;
                 }
-                if x.put && !x.unblocked {
+                if (x.put || x.late) && !x.unblocked {
                     continue;
                 }
                 let info = TriggerInfo { player: Some(b.controller), ..about(a) };
@@ -2283,7 +2283,7 @@ fn put_on_stack(g: &mut Game, mut t: PendingTrigger, ev: &mut Events, answer: Op
     record_modes(g, t.source, &ability, chosen.as_deref())?;
     push_ability(g, &t, program, targets, x, division, ability[k::condition].opt().cloned(), ev);
     if chosen.as_ref().is_some_and(|m| !m.is_empty()) {
-        player_did(g, k::faced_dilemma, t.controller, ev);
+        face_dilemma(g, t.controller, ev);
     }
     announce_targets(g, ev);
     Ok(())

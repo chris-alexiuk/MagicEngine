@@ -125,6 +125,9 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     {
         out.push(HEARD);
     }
+    if has_key(&def.raw[k::faces], k::couldHaveAttacked) {
+        out.push(k::couldHaveAttacked);
+    }
     if asks_excess(&def.raw[k::faces]) {
         out.push(a!("when:excess"));
     }

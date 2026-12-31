@@ -1019,6 +1019,9 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     }
     other.extend(pay_life(phyrexian_life));
     other.extend(pay_life(target_life_tax(g, player, targets)));
+    // Phyrexian Purge: "costs 3 life more to cast for each target".
+    let each: i32 = statics(cast_face, k::life_per_target).map(|e| e[k::life].n()).sum();
+    other.extend(pay_life(each * targets.iter().map(Vec::len).sum::<usize>() as i32));
     let mut other: Vec<Node> = other.iter().map(|c| at_x(c, x)).collect();
     // CR 601.2b: "sacrifice all …".
     if let Some(i) = other.iter().position(|c| c.tag == k::sacrifice && c[k::amount].is(k::all)) {
@@ -1319,7 +1322,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let before = g.p(player).casts.or0();
     g.pm(player).casts = Some(before + 1);
     if way.modes.as_ref().is_some_and(|m| !m.is_empty()) {
-        player_did(g, k::faced_dilemma, player, ev);
+        face_dilemma(g, player, ev);
     }
     announce_targets(g, ev);
     // CR 601.2i.

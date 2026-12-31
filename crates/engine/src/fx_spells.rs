@@ -311,6 +311,15 @@ pub fn double_x(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+/// Glava: "you may have the value of X become 5" (CR 107.3), of a spell or an ability.
+pub fn set_x(a: &mut Act, e: &Node) -> R<Done> {
+    let x = a.amount(&e[k::n]);
+    let ids: Vec<(Option<Oid>, Option<Atom>)> = ref_entries(&a.cx(), e[k::what].node()).into_iter().map(|s| (s.object, s.id)).collect();
+    for s in a.g.stack.iter_mut().filter(|s| ids.contains(&(s.object, s.id))) {
+        Arc::make_mut(s).x = x;
+    }
+    Ok(Done::Yes)
+}
 /// CR 707.10d: its targets, with that in place of everything it is aimed at, if it could be.
 pub fn turned_to(g: &Game, you: Pid, entry: &StackEntry, to: Target) -> Option<Vec<Vec<TargetRef>>> {
     let program = entry.program.as_ref().filter(|_| entry.targets.iter().any(|l| !l.is_empty()))?;

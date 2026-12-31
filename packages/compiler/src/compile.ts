@@ -135,7 +135,8 @@ export function compileCard(card: ScryfallCard, id: string, registry: ParserRegi
 
 function compileFace(card: ScryfallCard, face: ScryfallFace, index: number, registry: ParserRegistry): FaceDef {
   const typeLine = face.type_line ?? card.type_line ?? '';
-  const oracle = face.oracle_text ?? '';
+  // (Those Old Scientists: its reminder text is printed in the data with a line break in it.)
+  const oracle = (face.oracle_text ?? '').replace(/\([^()]*\)/g, (reminder) => reminder.replace(/\s*\n\s*/g, ' '));
   // CR 710.1c: the bottom half of a flip card has the card's mana cost and color.
   const half = card.layout === 'flip' && index > 0 ? card.card_faces?.[0] : undefined;
   const manaCost = half?.mana_cost ?? face.mana_cost ?? '';

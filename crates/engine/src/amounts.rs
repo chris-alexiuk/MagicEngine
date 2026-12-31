@@ -383,6 +383,8 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
         k::together => uniq(r[k::of].nodes().flat_map(|x| ref_players(cx, x))),
         k::each_player => live(cx.each_player),
         k::damaged_this_way => cx.resolution.map_or(vec![], |r| r.damaged_players.iter().flat_map(|p| live(Some(*p))).collect()),
+        // (CR 810, 811: only in team games, and there are none here.)
+        k::players if r[k::who].is(k::teammates) => vec![],
         k::players => {
             let not = r[k::except].opt().map_or(vec![], |x| ref_players(cx, x));
             let of = r[k::opponentsOf].opt().map_or(cx.controller, |x| ref_players(cx, x).first().copied().unwrap_or(NOBODY));
@@ -614,6 +616,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "untapped_lands_as_turn_began",
     "excess_this_turn",
     "sharing_mana_value",
+    "dilemmas_faced",
     "regenerated_this_turn",
     "cost_lki",
     "paid_times",
@@ -1291,6 +1294,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             damage_dealt(g, false, cx.fresh).into_iter().filter(hurt).map(|d| d.excess).sum()
         }
         // Spiny Starfish: "for each time it regenerated this turn".
+        k::dilemmas_faced => len(g.turn_log.dilemmas.iter().filter(|p| **p == you).count()),
         k::regenerated_this_turn => {
             let it = ref_refs(cx, e[k::of].node());
             let its = |h: &Happening| matches!(&*h.e, GameEvent::Regenerated(x) if it.iter().any(|r| r.id == x.object));

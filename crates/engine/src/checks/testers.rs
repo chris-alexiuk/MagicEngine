@@ -461,6 +461,12 @@ impl Tester {
             }
         }
         attacks = attack_together(g, attacks);
+        // (Its company may have had to stay home.)
+        if let [lone] = &attacks[..]
+            && has_rule(g, g.o(lone.attacker), k::cant_attack_alone)
+        {
+            attacks.clear();
+        }
         // CR 701.43d: exert some of those that can be.
         let exert: Vec<Oid> = attacks.iter().map(|a| a.attacker).filter(|id| p.exertable.contains(id) && self.coin(0.6, true)).collect();
         // CR 702.154a: enlist a creature that stays home, sometimes.

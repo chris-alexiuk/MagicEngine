@@ -73,6 +73,10 @@ pub fn prompt_attackers(g: &mut Game) -> bool {
         combat_mut(g).attackers_declared = true;
         return false;
     }
+    if in_game(g, k::couldHaveAttacked) {
+        let able: Vec<ObjectRef> = attackers.iter().map(|id| ObjectRef::new(*id, g.o(*id).zcc)).collect();
+        g.turn_log.able.extend(able);
+    }
     let exertable = attackers.iter().copied().filter(|id| can_exert(g, g.o(*id))).collect();
     // CR 702.154a.
     let enlisters: Vec<Oid> = attackers.iter().copied().filter(|id| has_keyword(g, g.o(*id), k::enlist)).collect();
@@ -128,7 +132,9 @@ pub fn become_blocked(g: &mut Game, id: Oid, ev: &mut Events) {
     let player = defender_of(g, target).unwrap_or(g.active);
     let c = combat_mut(g);
     for x in &open {
-        c.attackers.get_mut(*x).expect("it attacks").blocked = true;
+        let a = c.attackers.get_mut(*x).expect("it attacks");
+        a.blocked = true;
+        a.blocked_by.push(*x);
     }
     ev.push(EvBlocksDeclared { player, put: true, unblocked: true, by_effect: open, ..d() });
 }
@@ -498,7 +504,9 @@ fn unmet_attacker<'a>(g: &'a Game, attacks: &[AttackDecl]) -> Option<&'a GameObj
     g.board().find(|o| {
         // War's Toll: one of theirs attacks, so all of them do.
         // Viashino Bey: all of them with it. Ekundu Cyclops: it with any of them.
-        let along = |o: &GameObject| has_rule(g, o, k::attacks_with_any) || attacks.iter().any(|a| has_rule(g, g.o(a.attacker), k::all_attack_with));
+        // Magnetic Web: those with a magnet counter, if one of them does.
+        let like = |o: &GameObject| has_rule(g, o, k::attacks_with_its_like) && attacks.iter().any(|a| has_rule(g, g.o(a.attacker), k::attacks_with_its_like));
+        let along = |o: &GameObject| like(o) || has_rule(g, o, k::attacks_with_any) || attacks.iter().any(|a| has_rule(g, g.o(a.attacker), k::all_attack_with));
         // Seeker of Slaanesh: "must attack with at least one creature each combat if able".
         let one = |o: &GameObject| attacks.is_empty() && player_rule(g, o.controller, k::attacks_with_one) > 0;
         let made = |o: &GameObject| must_attack(g, o) || one(o) || (!attacks.is_empty() && (player_rule(g, o.controller, k::attack_together) > 0 || along(o)));
@@ -738,7 +746,9 @@ pub fn evasion_problem(g: &Game, blocker: &GameObject, attacker: &GameObject) ->
         return Some(format!("{name} has protection from it."));
     }
     // CR 702.9b, 702.17b.
-    if a(k::flying) && !b(k::flying) && !b(k::reach) {
+    // Dragon Hunter: "can block Dragons as though it had reach".
+    let reaches = || cb.combat.iter().filter_map(|r| r[k::blocksAsReach].opt()).any(|f| matches_filter(g, attacker, f, &Fx::new(blocker.controller, Some(blocker)), None));
+    if a(k::flying) && !b(k::flying) && !b(k::reach) && !reaches() {
         return Some(format!("{name} has flying."));
     }
     // CR 702.36b.
@@ -971,12 +981,13 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     for b in potential.iter().filter(|b| !lured(b)) {
         let target = blocking(b);
         let asked: Vec<&MustBlock> = b.must_block.iter().filter(|m| m.turn == g.turn).collect();
-        for r in asked.iter().filter_map(|m| m.attacker) {
-            if let Some(a) = attackers.iter().find(|x| ObjectRef::new(x.id, x.zcc) == r) {
-                if target != Some(a.id) && able(b, a) && reachable(a) && room(a) {
-                    return Some(format!("{} must block {} if able.", name_of(g, b), name_of(g, a)));
-                }
-            }
+        // As many of those as it can: each of them, if it can block that many (Blaze of Glory).
+        let mine: &[Oid] = used.iter().find(|u| u.0 == b.id).map_or(&[], |u| &u.1);
+        let such = |m: &&&MustBlock| m.attacker.and_then(|r| attackers.iter().find(|x| ObjectRef::new(x.id, x.zcc) == r));
+        let wanted: Vec<&&GameObject> = asked.iter().filter_map(|m| such(&m)).filter(|a| able(b, a) && reachable(a)).collect();
+        let more = mine.len() as i32 <= extra_blocks(g, b) || mine.iter().any(|x| !wanted.iter().any(|a| a.id == *x));
+        if let Some(a) = wanted.iter().find(|a| more && !mine.contains(&a.id) && room(a)) {
+            return Some(format!("{} must block {} if able.", name_of(g, b), name_of(g, a)));
         }
         let any = has_rule(g, b, k::blocks_each_combat) || asked.iter().any(|m| m.attacker.is_none());
         if any && target.is_none() && attackers.iter().any(|a| able(b, a) && reachable(a) && room(a)) {
@@ -1014,8 +1025,8 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
     }
     let spare = |b: &GameObject| used.iter().find(|u| u.0 == b.id).is_none_or(|u| (u.1.len() as i32) <= extra_blocks(g, b));
     let bound = |b: &GameObject| {
-        let now = blocking(b);
-        lured(b) || b.must_block.iter().any(|m| m.turn == g.turn && m.attacker.is_some_and(|r| now == Some(r.id)))
+        let now = used.iter().find(|u| u.0 == b.id);
+        lured(b) || b.must_block.iter().any(|m| m.turn == g.turn && m.attacker.is_some_and(|r| now.is_some_and(|u| u.1.contains(&r.id))))
     };
     let blocks = Blocks {
         potential: &potential,
@@ -1069,6 +1080,7 @@ pub fn declare_blockers(g: &mut Game, player: Pid, blocks: &[BlockDecl], ev: &mu
         }
         let a = c.attackers.get_mut(x.attacker).expect("it attacks");
         a.blockers.push(ObjectRef::new(x.blocker, zcc));
+        a.blocked_by.push(x.blocker);
         a.blocked = true;
     }
     ev.push(EvBlocksDeclared { player, blocks: blocks.to_vec(), ..d() });
@@ -1352,6 +1364,20 @@ pub fn needs_second_damage_step(g: &GameState) -> bool {
 /// CR 508.4, 506.3b: it is put onto the battlefield attacking.
 /// CR 509.4, 509.4a, 506.3e: put onto the battlefield blocking that creature.
 pub fn enter_blocking(g: &mut Game, id: Oid, attacker: ObjectRef, ev: &mut Events) {
+    block_with(g, id, attacker, true, ev);
+}
+/// False Orders: "remove [it] from combat. Creatures it was blocking that had become blocked by only that creature this combat become unblocked."
+pub fn stop_blocking(g: &mut Game, id: Oid, ev: &mut Events) {
+    let _ = ev;
+    remove_from_combat(g, id);
+    let Some(c) = g.combat.as_mut() else { return };
+    for a in c.attackers.values_mut().filter(|a| a.blocked && !a.blocked_by.is_empty() && a.blocked_by.iter().all(|b| *b == id)) {
+        a.blocked = false;
+        a.blocked_by.clear();
+    }
+}
+/// `put`: it comes to the battlefield so (CR 509.4), and never "blocks" (CR 509.3a).
+pub fn block_with(g: &mut Game, id: Oid, attacker: ObjectRef, put: bool, ev: &mut Events) {
     let o = g.o(id);
     let (zcc, player) = (o.zcc, o.controller);
     let at = g.combat.as_ref().and_then(|c| c.attackers.get(attacker.id)).filter(|a| a.zcc == attacker.zcc);
@@ -1364,10 +1390,11 @@ pub fn enter_blocking(g: &mut Game, id: Oid, attacker: ObjectRef, ev: &mut Event
     for x in &all {
         let a = c.attackers.get_mut(*x).expect("it attacks");
         a.blockers.push(ObjectRef::new(id, zcc));
+        a.blocked_by.push(id);
         a.blocked = true;
     }
     let blocks = all.into_iter().map(|attacker| BlockDecl { blocker: id, attacker }).collect();
-    ev.push(EvBlocksDeclared { player, blocks, put: true, unblocked, ..d() });
+    ev.push(EvBlocksDeclared { player, blocks, put, unblocked, late: !put, ..d() });
 }
 pub fn enter_attacking(g: &mut Game, id: Oid, how: Attacking) {
     let o = g.o(id);

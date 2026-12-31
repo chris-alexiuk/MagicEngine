@@ -168,6 +168,13 @@ pub fn fight(a: &mut Act, e: &Node) -> R<Done> {
     fight_pair(a, x, y)?;
     Ok(Done::Yes)
 }
+/// "Those creatures fight each other": two of them.
+pub fn fight_each_other(a: &mut Act, e: &Node) -> R<Done> {
+    if let [x, y] = a.here(&e[k::what])[..] {
+        fight_pair(a, Some(x), Some(y))?;
+    }
+    Ok(Done::Yes)
+}
 pub fn fight_distinct(a: &mut Act, e: &Node) -> R<Done> {
     let creatures = |r: &Val| a.here(r).into_iter().filter(|id| is_creature(a.g, a.g.o(*id))).collect::<Vec<_>>();
     let pairs: Vec<(Oid, Oid)> = creatures(&e[k::a]).into_iter().zip(creatures(&e[k::b])).collect();
@@ -455,6 +462,20 @@ pub fn lock_untap(a: &mut Act, e: &Node) -> R<Done> {
     let controller = while_.map(|_| a.controller);
     for id in a.here(&e[k::what]) {
         a.g.om(id).untap_locks.push(UntapLock { id: me.id, zcc: me.zcc, while_, controller });
+    }
+    Ok(Done::Yes)
+}
+pub fn stop_blocking(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        crate::stop_blocking(a.g, id, a.ev);
+    }
+    Ok(Done::Yes)
+}
+/// "It blocks that creature" (CR 509.3a); `put`: it comes to the battlefield so (CR 509.4).
+pub fn block_now(a: &mut Act, e: &Node, put: bool) -> R<Done> {
+    let Some(attacker) = a.refs(&a.here(&e[k::attacker])).first().copied() else { return Ok(Done::Yes) };
+    for id in a.here(&e[k::what]) {
+        block_with(a.g, id, attacker, put, a.ev);
     }
     Ok(Done::Yes)
 }
@@ -983,6 +1004,15 @@ pub fn mana_trigger_this_turn(a: &mut Act, e: &Node) -> R<Done> {
     let (controller, turn) = (a.controller, a.g.turn);
     a.g.mana_triggers.push(ManaTrigger { controller, ability: e[k::ability].node().clone(), turn });
     a.g.mana_triggers.retain(|t| t.turn == turn);
+    Ok(Done::Yes)
+}
+/// Serene Sleuth: "is no longer goaded".
+pub fn end_goad(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        let o = a.g.om(id);
+        o.goaded_by.clear();
+        o.goaded_for_good.clear();
+    }
     Ok(Done::Yes)
 }
 /// CR 701.15a, 701.15d.
@@ -1666,7 +1696,18 @@ pub fn remove_counters(a: &mut Act, e: &Node) -> R<Done> {
             }
             return Ok(Done::Yes);
         }
+        // Price of Betrayal: "remove up to five counters from target … opponent", one by one.
+        let left = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
+        let some = e[k::upTo].t();
+        if left < 1 {
+            return Ok(Done::Yes);
+        }
+        let mut kinds = kinds;
+        if some && !kinds.is_empty() {
+            kinds.push(a!("no more"));
+        }
         let counter = match (&kinds[..], a.said()) {
+            (_, Some(c)) if some && c == a!("no more") => return Ok(Done::Yes),
             ([], _) => return Ok(Done::Yes),
             ([one], _) => *one,
             (l, Some(c)) if l.contains(&c) => c,
@@ -1683,7 +1724,7 @@ pub fn remove_counters(a: &mut Act, e: &Node) -> R<Done> {
             ps.counters.add(counter, -1);
         }
         a.ev.push(EvPlayerCounters { player: p, counter, delta: -1, by: None });
-        return Ok(Done::Yes);
+        return Ok(if left > 1 { Done::Expand(vec![e.with(k::amount, left - 1)]) } else { Done::Yes });
     }
     // CR 122.8.
     let objects = a.here(&e[k::what]);
@@ -2003,7 +2044,16 @@ pub fn class_level(a: &mut Act, e: &Node) -> R<Done> {
 pub fn skip_untap(a: &mut Act, e: &Node) -> R<Done> {
     for id in a.here(&e[k::what]) {
         let o = a.g.om(id);
-        o.skip_untap = Some(o.skip_untap.or0() + 1);
+        // (Two that each say "its controller's next untap step" mean the same one.)
+        o.skip_untap = Some(o.skip_untap.or0().max(1));
+    }
+    Ok(Done::Yes)
+}
+/// Telekinesis: "during its controller's next two untap steps".
+pub fn skip_two_untaps(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        let o = a.g.om(id);
+        o.skip_untap = Some(o.skip_untap.or0().max(2));
     }
     Ok(Done::Yes)
 }
@@ -2057,7 +2107,8 @@ pub fn lock_or_unlock(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 702.26.
 pub fn phase_out(a: &mut Act, e: &Node) -> R<Done> {
     // CR 610.3a: "until ~ leaves the battlefield", and it already has.
-    let bound = e.has(k::until);
+    let through = e[k::until].is(k::end_of_your_next_turn).then(|| last_turn_for(&e[k::until], a.g, a.controller));
+    let bound = e.has(k::until) && through.is_none();
     let here = a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer);
     let while_tapped = e[k::until].is(k::source_untaps);
     if (bound && here.is_none()) || (while_tapped && !a.src().is_some_and(|s| s.tapped)) {
@@ -2066,6 +2117,9 @@ pub fn phase_out(a: &mut Act, e: &Node) -> R<Done> {
     for id in a.here(&e[k::what]) {
         if a.g.o(id).phased_out.is_none() {
             crate::phase_out(a.g, id, a.ev, false);
+            if through.is_some() {
+                a.g.om(id).out_through = through;
+            }
             if let Some(source) = here.filter(|_| bound) {
                 let object = refer(a.g.o(id));
                 a.g.exiled_until.push(ExiledUntil { source, object, phased: true, tapped: e[k::tapped].t(), while_tapped, ..d() });
@@ -2073,6 +2127,20 @@ pub fn phase_out(a: &mut Act, e: &Node) -> R<Done> {
         }
     }
     Ok(Done::Yes)
+}
+/// "For each kind of counter on …": what it says of `each_kind`, of each of them.
+pub fn for_each_counter_kind(a: &mut Act, e: &Node) -> R<Done> {
+    let mut kinds: Vec<Atom> = uniq(a.objects(&e[k::on]).iter().flat_map(|id| kinds_on(a, *id)));
+    kinds.sort_by_key(|x| x.s());
+    fn said(v: &Val, kind: Atom) -> Val {
+        match v {
+            Val::Str(s) if s.s().contains("each_kind") => Atom::new(&s.s().replace("each_kind", kind.s())).into(),
+            Val::List(l) => l.iter().map(|x| said(x, kind)).collect::<Vec<_>>().into(),
+            Val::Node(n) => n.fields.iter().fold(n.clone(), |n, (key, x)| n.with(*key, said(x, kind))).v(),
+            _ => v.clone(),
+        }
+    }
+    Ok(Done::Expand(kinds.into_iter().flat_map(|kind| e[k::effects].nodes().map(move |x| said(&x.clone().v(), kind).node().clone()).collect::<Vec<_>>()).collect()))
 }
 pub fn phase_out_proliferated(a: &mut Act) -> R<Done> {
     let you = a.controller;
@@ -2601,8 +2669,13 @@ pub fn sacrifice_linked(a: &mut Act) -> R<Done> {
 
 // --- control (CR 613.1b) ---------------------------------------------------------------------------------------------------------------
 
+fn kept_from(g: &Game, id: Oid, to: Pid) -> bool {
+    g.get(id).is_some_and(|o| o.controller != to && has_rule(g, o, k::cant_be_gained))
+}
 /// The change of who controls these, for good.
-fn given(a: &Act, objects: Vec<ObjectRef>, to: Pid) -> ContinuousEffect {
+fn given(a: &Act, mut objects: Vec<ObjectRef>, to: Pid) -> ContinuousEffect {
+    // Guardian Beast: "other players can't gain control of them".
+    objects.retain(|r| !kept_from(a.g, r.id, to));
     ContinuousEffect { source: a.me(), controller: a.controller, objects, control: Some(to), until: k::game, ..d() }
 }
 /// Whoever controls the spell (CR 110.2a).
@@ -2714,6 +2787,10 @@ pub fn gain_control(a: &mut Act, e: &Node) -> R<Done> {
     }
     // CR 611.2a, 611.2b.
     let Some(to) = to.filter(|_| !never_starts(e, you, a.src(), a.source_zcc)) else { return Ok(Done::Yes) };
+    let refs: Vec<ObjectRef> = refs.into_iter().filter(|r| !kept_from(a.g, r.id, to)).collect();
+    if refs.is_empty() {
+        return Ok(Done::Yes);
+    }
     let Some(while_attached) = while_attached(a, e, &refs) else { return Ok(Done::Yes) };
     // "Untap those creatures": what was gained.
     if e[k::what][k::ref_].is(k::all) {
@@ -2732,6 +2809,10 @@ pub fn exchange_control(a: &mut Act, e: &Node) -> R<Done> {
     let Some((x, y)) = exchange_pair(a, e) else { return Ok(Done::Yes) };
     let who = |id: Oid| a.g.o(id).controller;
     let (of_x, of_y) = (who(x), who(y));
+    // CR 701.12a: all of it or nothing.
+    if kept_from(a.g, x, of_y) || kept_from(a.g, y, of_x) {
+        return Ok(Done::Yes);
+    }
     let spell = [x, y].into_iter().find(|id| a.zone_of(*id) == k::stack);
     if let Some(spell) = spell {
         let (other, was, now) = if spell == x { (y, of_x, of_y) } else { (x, of_y, of_x) };

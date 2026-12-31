@@ -1823,6 +1823,7 @@ pub fn lki_stats(g: &Game, o: &GameObject) -> LkiStats {
         token: o.token,
         commander: o.commander,
         modified: is_modified(g, o),
+        suspected: o.suspected.is_some(),
         creature_types: if c.types.has(k::Creature) || c.has_keyword(k::changeling) { creature_types_of(c).to_vec() } else { vec![] },
     }
 }

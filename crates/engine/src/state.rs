@@ -502,6 +502,8 @@ pub struct GameObject {
     pub class_level: Option<i32>,
     /// "It doesn't untap during its controller's next untap step": how many untap steps it skips.
     pub skip_untap: Option<i32>,
+    /// Teferi, Timeless Voyager: phased out, and it can't phase in until this turn has ended.
+    pub out_through: Option<i32>,
     /// Combat Celebrant: the turn it was last exerted ("if this creature hasn't been exerted this turn").
     pub exerted_turn: Option<i32>,
     /// CR 607.2a: the permanent whose ability exiled this card (for "the exiled card").
@@ -1445,6 +1447,8 @@ pub struct AttackerState {
     pub band: Option<i32>,
     /// CR 508.1d: it had to attack.
     pub forced: Flag,
+    /// What it became blocked by this combat, still there or not; itself, by an effect alone.
+    pub blocked_by: OptVec<Oid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1615,6 +1619,7 @@ pub struct LkiStats {
     pub commander: Flag,
     /// CR 700.9.
     pub modified: Flag,
+    pub suspected: Flag,
     /// Its creature types (every one, with changeling — CR 702.73a).
     pub creature_types: OptVec<Atom>,
 }
@@ -2681,6 +2686,8 @@ pub struct EvBlocksDeclared {
     /// CR 509.4: put onto the battlefield blocking, so that it never "blocked"; `unblocked`: what it blocks wasn't blocked until then.
     pub put: Flag,
     pub unblocked: Flag,
+    /// Balduvian Warlord: made to block it when blockers had been declared.
+    pub late: Flag,
     pub player: Pid,
     pub blocks: Vec<BlockDecl>,
     /// Attackers an effect made blocked, by no creature (CR 509.1h).
@@ -2854,6 +2861,11 @@ pub struct TurnLog {
     pub scried: OptVec<Pid>,
     /// Who activated an exhaust ability this turn (CR 702.177).
     pub exhausted: OptVec<Pid>,
+    /// Who faced a dilemma, each time (they chose modes).
+    pub dilemmas: OptVec<Pid>,
+    pub ventured: OptVec<Pid>,
+    /// What could have been declared as an attacker, where a card asks (Season of the Witch).
+    pub able: OptVec<ObjectRef>,
     /// How many dice each player has rolled this turn.
     pub dice: OptMap<Atom, i32>,
     /// Forge Anew: the players who activated an equip ability this turn.

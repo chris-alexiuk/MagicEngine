@@ -146,10 +146,15 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
             if to == h.to && times == 1 {
                 continue;
             }
+            let then = p.then.clone();
             out.push(Replacement::new(key, "An effect this turn: that damage is dealt otherwise", move |h: &Damage| {
                 let used = if once || all { h.amount } else { most.min(h.amount) };
                 let mut also = h.also.clone();
                 also.push(uses(used));
+                // Kill-Suit Cultist: "destroy that creature instead" — none of it, and it isn't prevented.
+                if let Some(then) = then.clone() {
+                    also.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| follow_up(g, &then, used, id, to, ev)));
+                }
                 let spent = h.spent + spent(used);
                 if used == h.amount {
                     return Damage { to, amount: h.amount * times, spent, also };

@@ -88,6 +88,19 @@ fn destroy_rules(g: &Game, id: Oid, no_regen: bool, h: &Destroy) -> Vec<Replacem
             Also::new(by, When::Now, run),
         );
     }
+    // Harmonious Emergence: "instead sacrifice this Aura and that land gains indestructible until end of turn".
+    let me = ObjectRef::new(id, o.zcc);
+    for aura in g.board().filter(|a| a.attached_to == Some(me) && object_abilities(g, a).iter().any(|x| x[k::effect].node().tag == k::host_spared)) {
+        let (it, controller) = (ObjectRef::new(aura.id, aura.zcc), aura.controller);
+        let run = move |g: &mut Game, id: Oid, ev: &mut Events| {
+            sacrifice(g, it.id, controller, ev, None)?;
+            let those = vec![ObjectRef::new(id, g.o(id).zcc)];
+            add_effect(g, ContinuousEffect { source: it, controller, objects: those, keywords: vec![keyword(k::indestructible)], until: k::eot, ..d() });
+            Ok(())
+        };
+        let by = f!("spared:{}", it.id);
+        saves(by, format!("{}: sacrifice it, and this gains indestructible until end of turn", name_of(g, aura)), by, Also::new(by, When::Now, run));
+    }
     out
 }
 /// CR 122.1c.
@@ -234,7 +247,9 @@ pub fn can_attach(g: &Game, attachment: &GameObject, target: &GameObject) -> boo
     let me = ObjectRef::new(attachment.id, attachment.zcc);
     let aura = chars(g, attachment).subtypes.has(k::Aura);
     let kept = |t: &GameObject| if aura { enchanted_by_none_but(g, t).is_some_and(|by| by != attachment.id) } else { has_rule(g, t, k::cant_be_equipped) };
-    let safe = |t: &GameObject| protected_from_attachment(g, t, attachment) || kept(t);
+    // Guardian Beast: "can't be enchanted … This effect doesn't remove Auras already attached".
+    let new = |t: &GameObject| aura && attachment.attached_to != Some(ObjectRef::new(t.id, t.zcc)) && has_rule(g, t, k::cant_become_enchanted);
+    let safe = |t: &GameObject| protected_from_attachment(g, t, attachment) || kept(t) || new(t);
     if let Some(l) = g.reanimated.iter().find(|l| l.aura == me) {
         return target.zone == k::battlefield && l.creature == ObjectRef::new(target.id, target.zcc) && !safe(target);
     }

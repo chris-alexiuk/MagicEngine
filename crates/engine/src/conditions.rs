@@ -631,6 +631,7 @@ fn lki_fits(s: &LkiStats, f: &Node) -> bool {
         && (!f[k::multicolored].t() || s.colors.len() > 1)
         && (f[k::token].none() || f[k::token].t() == s.token)
         && (f[k::commander].none() || f[k::commander].t() == s.commander)
+        && (f[k::suspected].none() || f[k::suspected].t() == s.suspected)
 }
 fn life_condition(c: &Node, cx: &Cx) -> bool {
     let g = cx.g;

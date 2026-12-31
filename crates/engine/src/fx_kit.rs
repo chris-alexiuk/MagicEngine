@@ -407,3 +407,15 @@ pub fn return_pool(g: &Game, e: &Node, chooser: Pid) -> Vec<Oid> {
         zone_list(g, k::graveyard, chooser).to_vec()
     }
 }
+
+/// Elemental Resonance: "add mana equal to enchanted permanent's mana cost" (CR 202.1): of a symbol with a choice, one of them; generic mana is
+/// colorless, and X is 0 there (CR 107.3g).
+pub fn add_mana_cost(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(cost) = a.objects(&e[k::what]).first().map(|id| ManaCost::parse(face_of(a.g, a.g.o(*id)).mana_cost)) else { return Ok(Done::Yes) };
+    let such = |c: Atom| if c.s() == "2" { vec![k::C, k::C] } else { vec![c] };
+    let mut all: Vec<Atom> = MANA.into_iter().flat_map(|c| vec![c; cost.specific[c].max(0) as usize]).collect();
+    all.extend(vec![k::C; (cost.generic + cost.snow).max(0) as usize]);
+    let choices = cost.hybrid.iter().chain(&cost.phyrexian).map(|h| h.iter().map(|c| such(*c)).collect::<Vec<_>>());
+    let each = Some(vec![all]).filter(|l| !l[0].is_empty()).into_iter().chain(choices);
+    Ok(Done::Expand(each.map(|options| node! { type_: k::add_mana, options: options }).collect()))
+}

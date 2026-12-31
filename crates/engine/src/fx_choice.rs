@@ -920,6 +920,10 @@ pub fn get_counters(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 701.49, 701.49d.
 pub fn venture(a: &mut Act, e: &Node) -> R<Done> {
     let p = a.controller;
+    // Keen-Eared Sentry.
+    if a.g.turn_log.ventured.contains(&p) && player_rule(a.g, p, k::venture_once) > 0 {
+        return Ok(Done::Yes);
+    }
     if let Some(room) = current_room(a.g, p).filter(|r| !r.leads_to.is_empty()) {
         // CR 701.49b.
         let next = match (&room.leads_to[..], a.said()) {
@@ -1156,6 +1160,12 @@ fn pay_with_life(a: &mut Act, payer: Pid, cost: Atom, life: i32) -> R {
     }
     Ok(())
 }
+/// The mana cost of a spell or permanent, X as it was chosen (CR 107.3, 202.1).
+fn cost_as_it_is(g: &Game, id: Oid) -> Atom {
+    let cost = face_of(g, g.o(id)).mana_cost;
+    let x = g.stack.iter().find(|s| s.object == Some(id)).map_or(0, |s| s.x);
+    if cost.s().contains("{X}") { Atom::new(&cost.s().replace("{X}", &format!("{{{x}}}"))) } else { cost }
+}
 pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
     let effects = e[k::effects].to_nodes();
     let or = describe_effects(&effects);
@@ -1168,7 +1178,13 @@ pub fn unless_pays(a: &mut Act, e: &Node) -> R<Done> {
     };
     let mut answer = pays(a);
     if e[k::anyPlayer].t() {
-        let cost = e[k::cost].a();
+        // Ice Cave: "any other player may pay that spell's mana cost".
+        let cost = if e.has(k::costOf) { a.objects(&e[k::costOf]).first().map_or(Atom::NONE, |id| cost_as_it_is(a.g, *id)) } else { e[k::cost].a() };
+        if e.has(k::costOf) && !cost.some() {
+            return Ok(Done::Expand(effects));
+        }
+        let or = if effects.is_empty() { describe_effects(&e[k::then].to_nodes()) } else { or.clone() };
+        let owed = |cost: Atom| if effects.is_empty() { f!("pay {cost}: {or}") } else { owed(cost) };
         // Zur's Weirding: "any other player may pay 2 life".
         let others = Some(&e[k::payer]).filter(|p| p[k::ref_].is(k::players)).map(|p| a.players(p));
         let players = others.unwrap_or_else(|| apnap(a.g));

@@ -697,6 +697,20 @@ impl Ask<'_> {
             k::attackedBattleThisTurn => !v.t() || attacks_by(g, ObjectRef::new(o.id, o.zcc), &[]).iter().any(|a| matches!(a.target, AttackTarget::Battle { .. })),
             // Corrosion.
             k::manaValueAtMostCounters => v.none() || self.mv() <= o.counters.n(v.a()),
+            // Season of the Witch: "except for creatures that couldn't attack".
+            k::couldHaveAttacked => !v.t() || g.turn_log.able.contains(&ObjectRef::new(o.id, o.zcc)),
+            // Jabari's Influence: "that attacked you this turn".
+            k::attackedYouThisTurn => !v.t() || attacks_by(g, ObjectRef::new(o.id, o.zcc), &[]).iter().any(|a| a.target == AttackTarget::Player { player: cx.controller }),
+            // The Best of Both Worlds: "the Borg assimilated with this Saga".
+            k::takenBySource => !v.t() || source(&|s| g.effects.iter().any(|e| e.control.is_some() && e.source.id == s.id && e.objects.contains(&ObjectRef::new(o.id, o.zcc)))),
+            // Lullmage's Domination: "whose controller has eight or more cards in their graveyard".
+            k::controllerGraveyard => v.none() || zone_list(g, k::graveyard, o.controller).len() as i32 >= v.n(),
+            // Goblin Artisans: "that isn't the target of an ability from another creature named Goblin Artisans".
+            k::targetedByNamesake => {
+                let (me, named) = (src.map(|s| s.id), src.map(|s| name_of(g, s)));
+                let aims = |s: &StackEntry| s.targets.iter().flatten().any(|t| matches!(t, TargetRef::Object { id, .. } if *id == o.id));
+                g.stack.iter().any(|s| s.kind == k::ability && s.source_name == named && s.source.map(|r| r.id) != me && aims(s))
+            }
             // Firkraag: "if that creature had to attack this combat".
             k::hadToAttack => !v.t() || g.combat.as_ref().and_then(|c| c.attackers.get(o.id)).is_some_and(|a| a.forced),
             // Maralen: "cards exiled with ~ this turn".
