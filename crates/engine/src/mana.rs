@@ -253,7 +253,7 @@ pub fn shortfall(pool: &Pool, cost: &ManaCost, x: i32) -> Option<(Vec<Atom>, i32
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Paying(u16);
 impl Paying {
-    const WORDS: [Atom; 9] = [k::x, k::kicked, k::equip, k::power_up, k::face_down, k::disturb, k::class_level, k::any_color, k::U];
+    const WORDS: [Atom; 10] = [k::x, k::kicked, k::equip, k::power_up, k::face_down, k::disturb, k::class_level, k::any_color, k::U, k::C];
     pub fn of(marks: &[(Atom, bool)]) -> Paying {
         Paying(marks.iter().filter(|m| m.1).map(|m| 1 << Self::WORDS.iter().position(|w| *w == m.0).unwrap()).sum())
     }
@@ -274,6 +274,8 @@ pub enum Purpose {
     Foretell,
     /// Something else, with {X} in its cost.
     OtherX,
+    /// Something else, with {C} in its cost.
+    OtherC,
     Other,
 }
 /// May mana with this restriction pay for that?
@@ -287,6 +289,7 @@ pub fn can_spend(g: &Game, player: Pid, spend: Option<&Node>, purpose: Purpose, 
         Purpose::FaceUp => s[k::special].lists(k::face_up),
         Purpose::Foretell => s[k::special].lists(k::foretell) || s[k::other].t(),
         Purpose::OtherX => s[k::other].t() || s[k::marked].lists(k::x),
+        Purpose::OtherC => s[k::other].t() || s[k::marked].lists(k::C),
         Purpose::Other => s[k::other].t(),
     }
 }
@@ -360,6 +363,8 @@ pub enum AnyColor {
     Color,
     Type,
     Of(Vec<Atom>),
+    /// Celestial Dawn: "you may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana."
+    White,
     /// Draugr Necromancer: "you may spend mana from snow sources as though it were mana of any color".
     Snow,
 }
@@ -423,6 +428,25 @@ pub fn any_color_cost(cost: &ManaCost, how: &AnyColor) -> ManaCost {
                     cost.hybrid.push(o)
                 }
             }
+        }
+        AnyColor::White => {
+            let c = cost.specific[k::C];
+            let whites = cost.specific.total() - c;
+            cost.specific = Pool::default();
+            cost.specific[k::W] = whites;
+            for o in std::mem::take(&mut cost.hybrid) {
+                // ({C/W}: anything pays for it; {2/W}: two of anything do.)
+                let rest: Vec<Atom> = o.iter().copied().filter(|x| color_at(*x).is_none() || *x == k::C).collect();
+                if rest.is_empty() {
+                    cost.specific[k::W] += 1
+                } else if rest.contains(&k::C) {
+                    cost.hybrid.push(MANA.to_vec())
+                } else {
+                    cost.hybrid.push([k::W].into_iter().chain(rest).collect())
+                }
+            }
+            let other: Vec<Atom> = MANA.into_iter().filter(|x| *x != k::W).collect();
+            (0..c).for_each(|_| cost.hybrid.push(other.clone()));
         }
         _ => {
             let c = cost.specific[k::C];

@@ -133,6 +133,8 @@ export function grantableStatic(a: AbilityNode): boolean {
     const e = a.effect as unknown as Record<string, unknown>;
     return (e.dies === true || e.leaves === true) && JSON.stringify(e.filter) === '{"isSource":true}' && Object.keys(e).every((k) => ['type', 'dies', 'leaves', 'filter'].includes(k));
   }
+  // Bewitching Leechcraft: how it untaps (CR 614.1a).
+  if (a.kind === 'static' && !a.gate && a.effect.type === 'untap_instead') return (a.effect as { self?: true }).self === true;
   if (a.kind !== 'static' || a.gate || a.effect.type !== 'continuous') return false;
   const e = a.effect as ContinuousEffectNode;
   if (e.affected.ref !== 'self' || e.condition) return false;

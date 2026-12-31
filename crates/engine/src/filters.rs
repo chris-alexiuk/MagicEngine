@@ -438,6 +438,19 @@ impl Ask<'_> {
             // Day of the Moon: "with a name chosen for ~".
             k::noted => chosen_for(g, src).is_some_and(|x| x.noted_types.contains(&name_of(g, o))),
             k::kicked => !v.t() || o.cast.as_ref().is_some_and(|x| x.kicked),
+            // CR 700.2.
+            k::modal => !v.t() || face_of(g, o).abilities.iter().any(|a| a.tag == k::spell && a.has(k::modes)),
+            k::beganTurnUntapped => !v.t() || g.turn_log.untapped_objects.contains(&ObjectRef::new(o.id, o.zcc)),
+            // Become the Pilot.
+            k::attackingOwner => {
+                let its = |id: Oid| g.get(id).is_some_and(|x| x.controller == o.owner);
+                g.combat.as_ref().and_then(|c| c.attackers.get(o.id)).is_some_and(|a| match a.target {
+                    AttackTarget::Player { player } => player == o.owner,
+                    AttackTarget::Planeswalker { object } | AttackTarget::Battle { object } => its(object),
+                })
+            }
+            // Archangel of Strife: "creatures controlled by players who chose war".
+            k::controllerSaid => chosen_for(g, src).is_some_and(|x| x.words.get(controller).is_some_and(|w| v.is(*w))),
             k::paidCost => v.none() || o.cast.as_ref().is_some_and(|x| x.paid.contains(&v.a())),
             // Giant Albatross: "that dealt damage to ~ this turn", also when it has died since.
             k::dealtDamageToSource => {
@@ -779,6 +792,16 @@ impl Ask<'_> {
                 if v.is(k::nonmana) {
                     // Ravager Wurm (CR 605.1a).
                     return has_ability(g, o, c, |a| a.tag == k::activated && !a[k::mana].t());
+                }
+                // Tazri, Stalwart Survivor: "another activated ability": two of them.
+                if v.is(k::another) {
+                    let n = std::cell::Cell::new(0);
+                    has_ability(g, o, c, |a| {
+                        n.set(n.get() + (a.tag == k::activated) as usize);
+                        false
+                    });
+                    let unread = if self.lines_count(o) { face_of(g, o).unparsed.iter().filter(|l| l.s().split('"').next().is_some_and(|l| l.contains(": "))).count() } else { 0 };
+                    return n.get() + unread + c.subtypes.iter().filter(|t| BASIC_TYPES.contains(t)).count() > 1;
                 }
                 let such = |a: &Node| a.tag == k::activated && (!v.is(k::tap) || a[k::cost][k::tap].t());
                 let unread = |l: &Atom| l.s().split('"').next().is_some_and(|l| l.contains(": ") && (!v.is(k::tap) || l.contains("{T}")));

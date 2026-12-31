@@ -132,6 +132,12 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
             }
         };
         let key = f!("shield:{id}");
+        // (Asked of each apart.)
+        let whom = match h.to {
+            DamageRecipient::Player { player } => player,
+            DamageRecipient::Permanent { object } => f!("{object}"),
+        };
+        let key = if p.optional { f!("{key}:{}:{whom}", source.id) } else { key };
         if !prevents {
             let to = match (p.redirect, p.redirect_to) {
                 (Some(TargetRef::Player { player }), _) if g.players.get(player).is_some_and(|x| !x.lost) => DamageRecipient::Player { player },
@@ -143,26 +149,32 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
                 _ => continue,
             };
             let times = p.times.unwrap_or(1);
-            if to == h.to && times == 1 {
+            // (Eye for an Eye: it is dealt as it was, and more is.)
+            if to == h.to && times == 1 && p.then.is_none() {
                 continue;
             }
             let then = p.then.clone();
-            out.push(Replacement::new(key, "An effect this turn: that damage is dealt otherwise", move |h: &Damage| {
-                let used = if once || all { h.amount } else { most.min(h.amount) };
-                let mut also = h.also.clone();
-                also.push(uses(used));
-                // Kill-Suit Cultist: "destroy that creature instead" — none of it, and it isn't prevented.
-                if let Some(then) = then.clone() {
-                    also.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| follow_up(g, &then, used, id, to, ev)));
-                }
-                let spent = h.spent + spent(used);
-                if used == h.amount {
-                    return Damage { to, amount: h.amount * times, spent, also };
-                }
-                // "The next 1 damage": that much of it goes elsewhere, the rest where it was going.
-                also.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| deal_damage(g, id, to, used, combat, ev, unpreventable).map(|_| ())));
-                Damage { amount: h.amount - used, spent, also, ..h.clone() }
-            }));
+            let may =
+                p.optional.then(|| May { ask: format!("Have the {} damage from {} dealt to you instead?", h.amount, name_of(g, source)), no: "Leave it".into(), by: p.controller });
+            out.push(Replacement {
+                may,
+                ..Replacement::new(key, "An effect this turn: that damage is dealt otherwise", move |h: &Damage| {
+                    let used = if once || all { h.amount } else { most.min(h.amount) };
+                    let mut also = h.also.clone();
+                    also.push(uses(used));
+                    // Kill-Suit Cultist: "destroy that creature instead" — none of it, and it isn't prevented.
+                    if let Some(then) = then.clone() {
+                        also.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| follow_up(g, &then, used, id, to, ev)));
+                    }
+                    let spent = h.spent + spent(used);
+                    if used == h.amount {
+                        return Damage { to, amount: h.amount * times, spent, also };
+                    }
+                    // "The next 1 damage": that much of it goes elsewhere, the rest where it was going.
+                    also.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| deal_damage(g, id, to, used, combat, ev, unpreventable).map(|_| ())));
+                    Damage { amount: h.amount - used, spent, also, ..h.clone() }
+                })
+            });
             continue;
         }
         let (then, half, all_but) = (p.then.clone(), p.half, p.all_but);
@@ -245,7 +257,16 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
             } else if e.has(k::amount) {
                 // CR 615.7.
                 let n = static_amount(g, &e[k::amount], holder, None).max(0);
-                out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, (h.amount - n).max(0), &[])));
+                // Battletide Alchemist: "you may prevent X of that damage".
+                let may = e[k::optional].t().then(|| May {
+                    ask: format!("{}: prevent {} of the {} damage?", name_of(g, holder), n.min(h.amount), h.amount),
+                    no: "Don’t prevent it".into(),
+                    by: Some(holder.controller),
+                });
+                let key = if may.is_some() { f!("{key}:{}:{whom}", source.id) } else { key };
+                if n > 0 || may.is_none() {
+                    out.push(Replacement { may, ..Replacement::new(key, label, move |h: &Damage| less(from, h, (h.amount - n).max(0), &[])) });
+                }
             } else if !e.has(k::then) {
                 out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, 0, &[])));
             } else {

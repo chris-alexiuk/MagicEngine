@@ -38587,5 +38587,373 @@
 "oracle_text": "Visit — Choose an opponent. They choose a creature they control, then you choose a creature you control. You may exile the chosen creatures. If you do, return them to the battlefield under their owners' control at the beginning of the next end step. Otherwise, the chosen creatures fight each other.",
 "colors": [],
 "cmc": 0
+},
+{
+"name": "Agent Maria Hill",
+"type_line": "Legendary Creature — Human Spy Hero",
+"mana_cost": "{W}",
+"oracle_text": "Whenever Agent Maria Hill becomes tapped to pay a teamwork cost, put a +1/+1 counter on her and draw a card.",
+"power": "2",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Arboria",
+"type_line": "World Enchantment",
+"mana_cost": "{2}{G}{G}",
+"oracle_text": "Creatures can't attack a player unless that player cast a spell or put a nontoken permanent onto the battlefield during their last turn.",
+"cmc": 4
+},
+{
+"name": "Arcanum Wings",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{1}{U}",
+"oracle_text": "Enchant creature\nEnchanted creature has flying.\nAura swap {2}{U} ({2}{U}: Exchange this Aura with an Aura card in your hand.)",
+"cmc": 2
+},
+{
+"name": "Archangel of Strife",
+"type_line": "Creature — Angel",
+"mana_cost": "{5}{W}{W}",
+"oracle_text": "Flying\nAs this creature enters, each player chooses war or peace.\nCreatures controlled by players who chose war get +3/+0.\nCreatures controlled by players who chose peace get +0/+3.",
+"power": "6",
+"toughness": "6",
+"cmc": 7
+},
+{
+"name": "Back from the Brink",
+"type_line": "Enchantment",
+"mana_cost": "{4}{U}{U}",
+"oracle_text": "Exile a creature card from your graveyard and pay its mana cost: Create a token that's a copy of that card. Activate only as a sorcery.",
+"cmc": 6
+},
+{
+"name": "Battletide Alchemist",
+"type_line": "Creature — Kithkin Cleric",
+"mana_cost": "{3}{W}{W}",
+"oracle_text": "If a source would deal damage to a player, you may prevent X of that damage, where X is the number of Clerics you control.",
+"power": "3",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Become the Pilot",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "Enchant noncommander creature\nYou control enchanted creature.\nEnchanted creature gets +2/+2 and can't be blocked unless it's attacking its owner or a permanent its owner controls.",
+"cmc": 5
+},
+{
+"name": "Bewitching Leechcraft",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{1}{U}",
+"oracle_text": "Enchant creature\nWhen this Aura enters, tap enchanted creature.\nEnchanted creature has \"If this creature would untap during your untap step, remove a +1/+1 counter from it instead. If you do, untap it.\" (Otherwise, it doesn't untap.)",
+"cmc": 2
+},
+{
+"name": "Blood of the Martyr",
+"type_line": "Instant",
+"mana_cost": "{W}{W}{W}",
+"oracle_text": "Until end of turn, if damage would be dealt to any creature, you may have that damage dealt to you instead.",
+"cmc": 3
+},
+{
+"name": "Bludgeon Brawl",
+"type_line": "Enchantment",
+"mana_cost": "{2}{R}",
+"oracle_text": "Each noncreature, non-Equipment artifact is an Equipment with equip {X} and \"Equipped creature gets +X/+0,\" where X is that artifact's mana value.",
+"cmc": 3
+},
+{
+"name": "Braided Net // Braided Quipu",
+"layout": "transform",
+"cmc": 3,
+"type_line": "Artifact // Artifact",
+"card_faces": [
+{
+"name": "Braided Net",
+"type_line": "Artifact",
+"mana_cost": "{2}{U}",
+"oracle_text": "This artifact enters with three net counters on it.\n{T}, Remove a net counter from this artifact: Tap another target nonland permanent. Its activated abilities can't be activated for as long as it remains tapped.\nCraft with artifact {1}{U}"
+},
+{
+"name": "Braided Quipu",
+"type_line": "Artifact",
+"mana_cost": "",
+"oracle_text": "{3}{U}, {T}: Draw a card for each artifact you control, then put this artifact into its owner's library third from the top.",
+"colors": [
+"U"
+]
+}
+]
+},
+{
+"name": "C.A.M.P.",
+"type_line": "Artifact — Fortification",
+"mana_cost": "{3}",
+"oracle_text": "Whenever fortified land is tapped for mana, put a +1/+1 counter on target creature you control. If that creature shares a color with the mana that land produced, create a Junk token. (It's an artifact with \"{T}, Sacrifice this token: Exile the top card of your library. You may play that card this turn. Activate only as a sorcery.\")\nFortify {3} ({3}: Attach to target land you control. Fortify only as a sorcery.)",
+"cmc": 3
+},
+{
+"name": "Captain America, First Avenger",
+"type_line": "Legendary Creature — Human Soldier Hero",
+"mana_cost": "{R}{W}{U}",
+"oracle_text": "Throw ... — {3}, Unattach an Equipment from Captain America: He deals damage equal to that Equipment's mana value divided as you choose among one, two, or three targets.\n... Catch — At the beginning of combat on your turn, attach up to one target Equipment you control to Captain America.",
+"power": "4",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Celestial Dawn",
+"type_line": "Enchantment",
+"mana_cost": "{1}{W}{W}",
+"oracle_text": "Lands you control are Plains.\nNonland permanents you control are white. The same is true for spells you control and nonland cards you own that aren't on the battlefield.\nYou may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana.",
+"cmc": 3
+},
+{
+"name": "Chief Montgomery Scott",
+"type_line": "Legendary Creature — Human Artificer",
+"mana_cost": "{2}{G}{U}",
+"oracle_text": "Strange new worlds — {6}, {T}: You may put a creature or Spacecraft card from your hand onto the battlefield. It enters with X additional +1/+1 counters on it if it's a creature and X additional charge counters on it if it's a Spacecraft, where X is the number of differently named lands you control.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Clay Golem",
+"type_line": "Artifact Creature — Golem",
+"mana_cost": "{4}",
+"oracle_text": "{6}, Roll a d8: Monstrosity X, where X is the result. (If this creature isn't monstrous, put X +1/+1 counters on it and it becomes monstrous.)\nBerserk — When this creature becomes monstrous, destroy target permanent.",
+"power": "4",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Close Encounter",
+"type_line": "Instant",
+"mana_cost": "{1}{G}",
+"oracle_text": "As an additional cost to cast this spell, choose a creature you control or a warped creature card you own in exile.\nClose Encounter deals damage equal to the power of the chosen creature or card to target creature.",
+"cmc": 2
+},
+{
+"name": "Cultivator Drone",
+"type_line": "Creature — Eldrazi Drone",
+"mana_cost": "{2}{U}",
+"oracle_text": "Devoid (This card has no color.)\n{T}: Add {C}. Spend this mana only to cast a colorless spell, activate an ability of a colorless permanent, or pay a cost that contains {C}. ({C} represents colorless mana.)",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Curse of Leeches // Leeching Lurker",
+"layout": "transform",
+"cmc": 3,
+"type_line": "Enchantment — Aura Curse // Creature — Leech Horror",
+"card_faces": [
+{
+"name": "Curse of Leeches",
+"type_line": "Enchantment — Aura Curse",
+"mana_cost": "{2}{B}",
+"oracle_text": "Enchant player\nAs this permanent transforms into Curse of Leeches, attach it to a player.\nAt the beginning of enchanted player's upkeep, they lose 1 life and you gain 1 life.\nDaybound (If a player casts no spells during their own turn, it becomes night next turn.)"
+},
+{
+"name": "Leeching Lurker",
+"type_line": "Creature — Leech Horror",
+"mana_cost": "",
+"oracle_text": "Lifelink\nNightbound (If a player casts at least two spells during their own turn, it becomes day next turn.)",
+"power": "4",
+"toughness": "4",
+"colors": [
+"B"
+]
+}
+]
+},
+{
+"name": "Defensive Formation",
+"type_line": "Enchantment",
+"mana_cost": "{W}",
+"oracle_text": "Rather than the attacking player, you assign the combat damage of each creature attacking you. You can divide that creature's combat damage as you choose among any of the creatures blocking it.",
+"cmc": 1
+},
+{
+"name": "Dimensional Breach",
+"type_line": "Sorcery",
+"mana_cost": "{5}{W}{W}",
+"oracle_text": "Exile all permanents. For as long as any of those cards remain exiled, at the beginning of each player's upkeep, that player returns one of the exiled cards they own to the battlefield.",
+"cmc": 7
+},
+{
+"name": "Duelist's Flame",
+"type_line": "Instant",
+"mana_cost": "{X}{R}{R}",
+"oracle_text": "Until end of turn, target blocked creature you control gets +X/+0 and gains trample and \"Whenever this creature deals combat damage to a player, look at that many cards from the top of your library. Exile up to one nonland card from among them and put the rest on the bottom of your library in a random order. You may cast the exiled card without paying its mana cost.\"",
+"cmc": 2
+},
+{
+"name": "Expose the Culprit",
+"type_line": "Instant",
+"mana_cost": "{1}{R}",
+"oracle_text": "Choose one or both —\n• Turn target face-down creature face up.\n• Exile any number of face-up creatures you control with disguise in a face-down pile, shuffle that pile, then cloak them. (To cloak a card, put it onto the battlefield face down as a 2/2 creature with ward {2}. Turn it face up any time for its mana cost if it's a creature card.)",
+"cmc": 2
+},
+{
+"name": "Eye for an Eye",
+"type_line": "Instant",
+"mana_cost": "{W}{W}",
+"oracle_text": "The next time a source of your choice would deal damage to you this turn, instead that source deals that much damage to you and Eye for an Eye deals that much damage to that source's controller.",
+"cmc": 2
+},
+{
+"name": "Fractured Powerstone",
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "{T}: Add {C}.\n{T}: Roll the planar die. Activate only as a sorcery.",
+"cmc": 2
+},
+{
+"name": "Ghastly Conscription",
+"type_line": "Sorcery",
+"mana_cost": "{5}{B}{B}",
+"oracle_text": "Exile all creature cards from target player's graveyard in a face-down pile, shuffle that pile, then manifest those cards. (To manifest a card, put it onto the battlefield face down as a 2/2 creature. Turn it face up any time for its mana cost if it's a creature card.)",
+"cmc": 7
+},
+{
+"name": "Goramou the Coral-Taken",
+"type_line": "Legendary Creature — Shark",
+"mana_cost": "{1}{R}{G}",
+"oracle_text": "When Goramou enters, create a Blood token. (It's an artifact with \"{1}, {T}, Discard a card, Sacrifice this token: Draw a card.\")\nWhenever you discard one or more land cards, you may exile one of them from your graveyard. If you do, put that card onto the battlefield tapped at the beginning of the next end step.",
+"power": "3",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "H.M.S. Bounty, Unlikely Timeship",
+"type_line": "Legendary Artifact — Spacecraft",
+"mana_cost": "{4}{U}",
+"oracle_text": "When H.M.S. Bounty enters, you may search your library for a Whale card, reveal it, put it into your hand, then shuffle.\nStation\n8+ | Flying\nWhenever H.M.S. Bounty deals combat damage to a player, draw a card. If you control a Whale and haven't begun an extra turn this game, take an extra turn after this one.",
+"power": "3",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Ichor Elixir",
+"type_line": "Artifact",
+"mana_cost": "{4}",
+"oracle_text": "If you would roll one or more planar dice, instead roll that many planar dice plus one and ignore one.\n{T}: Add {C}{C}.",
+"cmc": 4
+},
+{
+"name": "Lagrella, the Magpie",
+"type_line": "Legendary Creature — Human Soldier",
+"mana_cost": "{G}{W}{U}",
+"oracle_text": "When Lagrella enters, exile any number of other target creatures controlled by different players until Lagrella leaves the battlefield. When an exiled card enters under your control this way, put two +1/+1 counters on it.",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Oath of Lim-Dûl",
+"type_line": "Enchantment",
+"mana_cost": "{3}{B}",
+"oracle_text": "Whenever you lose life, for each 1 life you lost, sacrifice a permanent other than this enchantment unless you discard a card. (Damage dealt to you causes you to lose life.)\n{B}{B}: Draw a card.",
+"cmc": 4
+},
+{
+"name": "Rasputin Dreamweaver",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{4}{W}{U}",
+"oracle_text": "Rasputin enters with seven dream counters on it.\nRemove a dream counter from Rasputin: Add {C}.\nRemove a dream counter from Rasputin: Prevent the next 1 damage that would be dealt to Rasputin this turn.\nAt the beginning of your upkeep, if Rasputin started the turn untapped, put a dream counter on it.\nRasputin can't have more than seven dream counters on it.",
+"power": "4",
+"toughness": "1",
+"cmc": 6
+},
+{
+"name": "Riku of Many Paths",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{G}{U}{R}",
+"oracle_text": "Whenever you cast a modal spell, choose up to X, where X is the number of times you chose a mode for that spell —\n• Exile the top card of your library. Until the end of your next turn, you may play it.\n• Put a +1/+1 counter on Riku. It gains trample until end of turn.\n• Create a 1/1 blue Bird creature token with flying.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Spellweaver Helix",
+"type_line": "Artifact",
+"mana_cost": "{3}",
+"oracle_text": "Imprint — When this artifact enters, you may exile two target sorcery cards from a single graveyard.\nWhenever a player casts a card, if it has the same name as one of the cards exiled with this artifact, you may copy the other. If you do, you may cast the copy without paying its mana cost.",
+"cmc": 3
+},
+{
+"name": "Spikeshell Harrier",
+"type_line": "Artifact Creature — Robot Turtle",
+"mana_cost": "{4}{U}",
+"oracle_text": "When this creature enters, return target creature or Vehicle an opponent controls to its owner's hand. If that opponent's speed is greater than each other player's speed, reduce that opponent's speed by 1. This effect can't reduce their speed below 1.",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Starfleet Communicator",
+"type_line": "Artifact — Communicator Equipment",
+"mana_cost": "{3}",
+"oracle_text": "When you cast this spell, copy it. (The copy becomes a token.)\nEquipped creature has \"Whenever this creature attacks, draw X cards, then you may put up to X land cards from your hand onto the battlefield tapped, where X is the number of other creatures you control with a Communicator attached to them.\"\nEquip {1}",
+"cmc": 3
+},
+{
+"name": "Synthesis Pod",
+"type_line": "Artifact",
+"mana_cost": "{3}{U/P}",
+"oracle_text": "({U/P} can be paid with either {U} or 2 life.)\n{1}{U/P}, {T}, Exile a spell you control: Target opponent reveals cards from the top of their library until they reveal a card with mana value equal to 1 plus the exiled spell's mana value. Exile that card, then that player shuffles. You may cast that exiled card without paying its mana cost.",
+"cmc": 4
+},
+{
+"name": "Tazri, Stalwart Survivor",
+"type_line": "Legendary Creature — Human Warrior",
+"mana_cost": "{2}{W}",
+"oracle_text": "Each creature you control has \"{T}: Add one mana of any of this creature's colors. Spend this mana only to activate an ability of a creature. Activate only if this creature has another activated ability.\"\n{W}{U}{B}{R}{G}, {T}: Mill five cards. Put all creature cards with activated abilities that aren't mana abilities from among the milled cards into your hand.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "The Book of Vile Darkness",
+"type_line": "Legendary Artifact — Book",
+"mana_cost": "{B}{B}{B}",
+"oracle_text": "At the beginning of your end step, if you lost 2 or more life this turn, create a 2/2 black Zombie creature token.\n{T}, Exile The Book of Vile Darkness and artifacts you control named Eye of Vecna and Hand of Vecna: Create Vecna, a legendary 8/8 black Zombie God creature token with indestructible and all triggered abilities of the exiled cards.",
+"cmc": 3
+},
+{
+"name": "The Caves of Androzani",
+"type_line": "Enchantment — Saga",
+"mana_cost": "{3}{W}",
+"oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after IV.)\nI — Put two stun counters on each of up to two target tapped creatures.\nII, III — For each non-Saga permanent, choose a counter on it. You may put an additional counter of that kind on that permanent.\nIV — Search your library for a Doctor card, reveal it, put it into your hand, then shuffle.",
+"cmc": 4
+},
+{
+"name": "The Madcap Jester",
+"type_line": "Legendary Creature — Clown Wizard",
+"mana_cost": "{1}{U}{B}{R}",
+"oracle_text": "Whenever The Madcap Jester attacks, each opponent exiles the top card of their library.\nWhenever a spell or ability you control causes one or more cards to be exiled from an opponent's library, you may play those cards until the end of your next turn. Mana of any type can be spent to cast spells this way.",
+"power": "3",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "The Muckslinger Gang",
+"type_line": "Legendary Creature — Goblin Lizard Beast",
+"mana_cost": "{1}{B}{R}{G}",
+"oracle_text": "Each other creature you control gets +3/+3 as long as it's not attacking or blocking.\nCreature spells you control and creature cards you own in any zone other than the battlefield or the stack get +3/+3.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "The Unluckiest Planeswalker",
+"type_line": "Legendary Planeswalker",
+"mana_cost": "{2}{R}",
+"oracle_text": "Rulebreaker — A deck with this commander can have Aura cards of any color identity and any basic land cards.\n+1: Add one mana of any color. When you spend this mana to cast an Aura spell this turn, create a 1/1 red Gremlin creature token.\n−3: Discard your hand, then draw cards equal to twice the number of Auras you control. For each Aura attached to you, attach it to an opponent of your choice.\nThe Unluckiest Planeswalker can be your commander.",
+"loyalty": "4",
+"cmc": 3
 }
 ]

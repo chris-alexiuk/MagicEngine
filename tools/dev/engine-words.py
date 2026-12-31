@@ -12,8 +12,8 @@ WORDS = {
     'type', 'kind', 'ref', 'rule', 'rules', 'until', 'how', 'who', 'whose', 'stat', 'during', 'op', 'step', 'choice', 'scope', 'position', 'from', 'to', 'zone',
     'fromZone', 'controller', 'owner', 'combat', 'event', 'by', 'mode', 'anchor', 'side', 'player', 'targetedBy', 'order', 'chooser', 'asker',
 }
-# Known by being the other choice (`_ =>`), or read by the app's deck check.
-FINE = {"deck_rule's allows", 'amount type_words', 'combat: attacking_or_blocking', 'order: same', 'stat: graveyard_creatures', 'type: deck_rule'}
+# Known by being the other choice (`_ =>`), or read by the app's deck check; and there is no planar die to roll one more of (CR 901.3a).
+FINE = {'rule: extra_planar_die', "deck_rule's allows", 'amount type_words', 'combat: attacking_or_blocking', 'order: same', 'stat: graveyard_creatures', 'type: deck_rule'}
 AMOUNTS = set(re.findall(r'^    "(\w+)",', open('crates/engine/src/amounts.rs').read(), re.M))
 ABILITIES = {'spell', 'static', 'triggered', 'activated', 'modal', 'keyword', 'alternative', 'additional'}
 seen = collections.defaultdict(set)

@@ -20,16 +20,17 @@
  *   'next_end_step'          until the next end step, whoever's: it ends as that begins
  *   'one_rolled'             until end of turn, or until any player rolls a 1, whichever comes first (Drop Tower)
  *   'their_next_combat'      during the next combat phase of its controller, and only then (Trench Behemoth)
+ *   'it_stays_tapped'        for as long as the very thing it affects remains tapped (Braided Net)
  *   'source_controlled_tapped'  for as long as you control its source and it remains tapped
  *
  * One more is said with a parameter and not a name: "for as long as it has a [kind] counter on it" is `until: 'game'`
  * with `whileCounter: kind` on the node, for the kinds of effect in COUNTER_LASTING.
  */
-export const DURATIONS = ['eot', 'eoc', 'your_next_turn', 'your_next_upkeep', 'end_of_your_next_turn', 'end_of_their_next_turn', 'their_next_turn', 'until_their_next_turn', 'extra_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped', 'cast_from_exile', 'next_end_step', 'one_rolled', 'their_next_combat'] as const;
+export const DURATIONS = ['it_stays_tapped', 'eot', 'eoc', 'your_next_turn', 'your_next_upkeep', 'end_of_your_next_turn', 'end_of_their_next_turn', 'their_next_turn', 'until_their_next_turn', 'extra_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped', 'cast_from_exile', 'next_end_step', 'one_rolled', 'their_next_combat'] as const;
 export type Duration = (typeof DURATIONS)[number];
 
 /** What an effect on objects can last: about nobody, so no "their". */
-const ON_OBJECTS: readonly Duration[] = DURATIONS.filter((d) => !/their_next_turn$|^extra_turn$/.test(d));
+const ON_OBJECTS: readonly Duration[] = DURATIONS.filter((d) => !/their_next_turn$|^extra_turn$|^it_stays/.test(d));
 /** Durations counted in turns: all an effect kept by turn number can last (a rule for a player, a ban on casting). */
 const BY_TURN: readonly Duration[] = ['eot', 'your_next_turn', 'end_of_your_next_turn', 'game'];
 
@@ -38,7 +39,7 @@ const BY_TURN: readonly Duration[] = ['eot', 'your_next_turn', 'end_of_your_next
  * ends what it makes through duration.ts (a test holds it to that), so the grammar may give any of them to it.
  */
 export const LASTING_EFFECTS: Readonly<Record<string, readonly Duration[]>> = {
-  modify: ON_OBJECTS,
+  modify: [...ON_OBJECTS, 'it_stays_tapped'],
   gain_control: ON_OBJECTS,
   player_effect: [...BY_TURN, 'their_next_turn', 'until_their_next_turn', 'extra_turn', 'eoc', 'source_present', 'source_controlled'],
   prohibit_casting: [...BY_TURN, 'their_next_turn'],

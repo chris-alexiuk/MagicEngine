@@ -192,6 +192,10 @@ pub struct PlayerState {
     pub orders_triggers: Flag,
     /// The players they attacked during their last turn.
     pub attacked_last_turn: OptVec<Pid>,
+    /// Arboria: they neither cast a spell nor put a nontoken permanent onto the battlefield during their last turn.
+    pub idle_last_turn: Flag,
+    /// H.M.S. Bounty: they have begun an extra turn this game.
+    pub had_extra_turn: Flag,
     /// How many combat phases of theirs have begun.
     pub combats: Option<i32>,
     /// CR 702.139a: the companion this player may still put into their hand.
@@ -263,6 +267,8 @@ pub struct CastInfo {
     pub kicked_with: OptVec<Atom>,
     pub colors: Option<i32>,
     pub copy: Flag,
+    /// CR 700.2: how many times a mode was chosen for it.
+    pub modes: Option<i32>,
     pub paid: OptVec<Atom>,
     pub suspended: Flag,
     pub gift_to: Option<Pid>,
@@ -329,6 +335,8 @@ pub struct Chosen {
     pub land_type: Option<Atom>,
     pub number: Option<i32>,
     pub noted: Option<Atom>,
+    /// Archangel of Strife: what each player chose as it entered.
+    pub words: OptMap<Pid, Atom>,
     /// Sower of Discord: "choose two players".
     pub second_player: Option<Pid>,
     /// Dauntless Bodyguard: the permanent chosen as it entered.
@@ -2063,6 +2071,8 @@ pub struct PreventionShield {
     pub half: Flag,
     /// Forcefield: "prevent all but 1 of that damage".
     pub all_but: Option<i32>,
+    /// Blood of the Martyr: "you may have that damage dealt to you instead".
+    pub optional: Flag,
     /// Morningtide's Light: "Until your next turn, prevent all damage …" — it lasts until that player's next turn begins.
     pub until_turn_of: Option<Pid>,
     /// "For as long as this Saga remains on the battlefield."
@@ -2227,6 +2237,8 @@ pub struct MayPlay {
     pub until_upkeep: Flag,
     /// "Until end of combat on your next turn."
     pub until_combat_ends: Flag,
+    /// CR 702.185a: a warped card, to be cast from exile on a later turn.
+    pub warped: Flag,
     pub free: Flag,
     /// "Pay life equal to its mana value rather than pay its mana cost."
     pub life: Flag,
@@ -2999,6 +3011,8 @@ pub struct TurnLog {
     pub visited: OptVec<(Pid, Atom)>,
     /// Power Surge: the untapped lands each player controlled as it began.
     pub untapped_then: OptMap<Pid, i32>,
+    /// Rasputin Dreamweaver: the permanents that were untapped as this turn began.
+    pub untapped_objects: OptVec<ObjectRef>,
     /// How many cards each player foretold; only in a game where that changes what it costs.
     pub foretold: OptMap<Pid, i32>,
     /// Combat phases begun this turn (Genji Glove: "if it's the first combat phase of the turn").

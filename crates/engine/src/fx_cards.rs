@@ -798,7 +798,7 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 // CR 702.185a.
                 if e[k::warp].t() && g.get(id).is_some_and(|o| o.zone == k::exile) {
                     let (object, player, first_turn) = (refer(g.o(id)), g.o(id).owner, Some(g.turn + 1));
-                    g.may_play.push(MayPlay { object, player, mode: k::cast, first_turn, last_turn: i32::MAX, ..d() });
+                    g.may_play.push(MayPlay { object, player, mode: k::cast, first_turn, last_turn: i32::MAX, warped: true, ..d() });
                 }
                 // CR 607.2a.
                 if to == k::exile {
@@ -883,6 +883,25 @@ pub fn exchange_with_card(a: &mut Act, e: &Node) -> R<Done> {
     let first = |r: &Val| a.objects(r).first().copied();
     let (Some(id), Some(card)) = (first(&e[k::what]), first(&e[k::of])) else { return Ok(Done::Yes) };
     let player = a.g.o(id).controller;
+    // CR 702.65a, 702.65b: with an Aura card in hand, both or neither.
+    if a.zone_of(card) == k::hand {
+        let host = a.g.o(id).attached_to.and_then(|r| a.g.at(r)).map(|h| h.id);
+        let Some(host) = host.filter(|h| a.on_board(id) && a.g.o(id).owner == player && could_attach_as(a.g, a.g.o(card), player, None, Ok(a.g.o(*h)))) else {
+            return Ok(Done::Yes);
+        };
+        let then = move |g: &mut Game, _: Option<&Move>, ev: &mut Events| -> R {
+            if g.o(card).zone == k::battlefield {
+                enchant_as_enters(g, card, Some(host), None, ev);
+            }
+            Ok(())
+        };
+        let plan = vec![
+            PlannedMove::new(id, k::hand),
+            PlannedMove { opts: MoveOptions { controller: Some(player), attached: true, ..d() }, then: Some(Box::new(then)), ..PlannedMove::new(card, k::battlefield) },
+        ];
+        move_together(a.g, plan, a.ev)?;
+        return Ok(Done::Yes);
+    }
     if !a.on_board(id) || a.zone_of(card) != k::graveyard || a.g.o(card).owner != player {
         return Ok(Done::Yes);
     }
@@ -2772,7 +2791,7 @@ pub fn reveal_until(a: &mut Act, e: &Node) -> R<Done> {
         if to == k::battlefield && put {
             a.onto_board(id, MoveOptions { controller: Some(you), tapped: e[k::tapped].t(), ..d() })?;
         } else if to != k::cast && put {
-            a.move_to(id, if to == k::graveyard { k::graveyard } else { k::hand })?;
+            a.move_to(id, if matches!(to, k::graveyard | k::exile) { to } else { k::hand })?;
         }
         // Aspiring Champion: "if that creature is a Demon".
         if put && a.zone_of(id) == to {

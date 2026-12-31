@@ -65,6 +65,7 @@ pub fn paying(a: &Node) -> Paying {
         (k::any_color, a[k::anyColor].t() && a[k::anyColor].word().is_none()),
         (k::U, a[k::anyColor].is(k::U)),
         (k::x, a[k::cost][k::mana].a().s().contains("{X}")),
+        (k::C, a[k::cost][k::mana].a().s().contains("{C}")),
         (k::equip, is_equip_ability(a)),
         (k::power_up, a[k::powerUp].t()),
         (k::class_level, a[k::effects].nodes().any(|e| e.tag == k::class_level)),
@@ -277,12 +278,23 @@ pub struct ActivationChosen {
     pub targets: Vec<Vec<TargetRef>>,
     pub division: Option<Vec<i32>>,
 }
+/// CR 608.2h: what is remembered of what its cost will take away, where the effect asks (the usual choices, unless others are given).
+pub fn will_have_paid(g: &Game, player: Pid, o: &GameObject, ability: &Node, costs: Option<&CostChoices>) -> Option<TriggerInfo> {
+    if !mentions(&ability[k::effects], k::cost_lki) {
+        return None;
+    }
+    let cost = ability[k::cost].node();
+    let usual = if costs.is_none() { default_cost_choices(g, player, o, &cost[k::other].to_nodes(), &[]) } else { None };
+    Some(TriggerInfo { lki_this_way: cost_lki_of(g, player, o, cost, costs.or(usual.as_ref())?), ..d() })
+}
 /// CR 602.2b, 601.2b–d.
 pub fn activation_targets(g: &Game, player: Pid, way: &ActivationWay, c: &ActivationChoices) -> R<ActivationChosen> {
     let o = g.o(way.id);
     let program = flatten(std::slice::from_ref(&way.ability), c.modes.as_deref(), None, false)?;
     let targets = own_targets(&Aim::new(g, player, Some(o)).ability().at_x(c.x), &program.specs, c.targets.as_ref())?;
-    let cx = Cx { x: c.x, targets: &targets, ..Cx::new(g, player, Some(o)) };
+    // Captain America: "damage equal to that Equipment's mana value divided as you choose": what the cost takes says how much.
+    let paid = will_have_paid(g, player, o, &way.ability, (!c.auto_costs).then_some(&c.costs));
+    let cx = Cx { x: c.x, targets: &targets, trigger: paid.as_ref(), ..Cx::new(g, player, Some(o)) };
     let division = division_for(&program.effects, &targets, c.x, c.divide.as_ref(), &|v| amount_of(&cx, v))?;
     check_modes(g, ObjectRef::new(o.id, o.zcc), &way.ability, c.modes.as_deref())?;
     Ok(ActivationChosen { program, targets, division })
@@ -323,6 +335,14 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
     check_life_payable(g, player, o, &cost[k::other], false)?;
     let mut mana = ManaCost::parse(if costs.free_equip { Atom::NONE } else { cost[k::mana].a() });
     apply_power_up(g, o, &way.ability, &mut mana, player, targets);
+    // Back from the Brink: "Exile a creature card from your graveyard and pay its mana cost" (CR 107.3b: an {X} in it is 0).
+    if cost[k::other].nodes().any(|c| c[k::withManaCost].t()) {
+        let its = costs.exile.first().and_then(|id| g.get(*id)).map_or(Atom::NONE, |x| face_of(g, x).mana_cost);
+        if !mana_text(its) {
+            bail!("A card without a mana cost can’t be paid for.");
+        }
+        add_cost(&mut mana, &ManaCost { x: 0, ..ManaCost::parse(its) });
+    }
     if c.x < 0 {
         bail!("X must be a whole number, 0 or more.");
     }
@@ -343,7 +363,7 @@ pub fn activation_cost(g: &Game, player: Pid, way: &ActivationWay, targets: &[Ve
         mana.x = 0;
     }
     // CR 601.2f: "abilities cost {1} more" gives one without a mana cost some to pay.
-    let has_mana = cost[k::mana].t() || mana.generic > 0;
+    let has_mana = cost[k::mana].t() || mana.generic > 0 || mana != ManaCost::default();
     // CR 701.67a.
     if c.auto_costs && has_mana && !costs.free_equip && bendable > 0 && plan_auto_tap(g, player, &mana, c.x, &busy, purpose, c.whether).is_none() {
         let tappable: Vec<Oid> = g.board().filter(|t| bends_for(g, player, t, cost) && !busy.contains(&t.id)).map(|t| t.id).collect();
@@ -485,6 +505,8 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     // Abandoned Sarcophagus: "… and it wasn't cycled".
     g.cycling = if is_cycling(ability[k::text].a()) { Some(id) } else { None };
     pay_other_costs(g, player, id, cost, ev, &costs)?;
+    // Clay Golem: "{6}, Roll a d8: Monstrosity X, where X is the result."
+    let rolled = cost[k::other].nodes().find(|c| c.tag == k::roll_die).map(|c| crate::fx_choice::rolls(g, player, c[k::sides].n(), ev));
     g.cycling = None;
     let sacrificed = asked && ev.list[before..].iter().any(|e| matches!(&**e, GameEvent::Sacrificed(_)));
     // CR 400.7j.
@@ -512,7 +534,7 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
         text: Some(text),
         program: Some(program),
         targets,
-        x: c.x,
+        x: rolled.unwrap_or(c.x),
         cost_lki: lki,
         division,
         loyalty: cost.has(k::loyalty),

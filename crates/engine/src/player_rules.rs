@@ -84,7 +84,10 @@ pub fn spend_any_color(g: &Game, player: Pid, spell: Option<&GameObject>, activa
             return AnyColor::Color;
         }
     }
-    if only.is_empty() { AnyColor::No } else { AnyColor::Of(only) }
+    if !only.is_empty() {
+        return AnyColor::Of(only);
+    }
+    if player_rule(g, player, k::white_is_any) > 0 { AnyColor::White } else { AnyColor::No }
 }
 /// CR 500.5: mana of these colors doesn't empty.
 pub fn kept_mana_colors(g: &Game, player: Pid) -> Vec<Atom> {

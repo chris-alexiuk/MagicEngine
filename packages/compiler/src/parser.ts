@@ -1010,9 +1010,12 @@ export class ParserRegistry {
       }
       // CR 702.34a with other costs: "Flashback—{1}{G}, Pay 3 life."
       if (kw.id === 'flashback' && kw.cost && !/^(\{[^}]+\})+$/.test(kw.cost)) {
-        const cost = parseCost(kw.cost.replace(/\.$/, ''), false, new Binder(env as GrammarEnv));
+        // Light Up the Night: "Flashback—{3}{R}, Remove X loyalty counters from among planeswalkers you control. If you cast this spell this way, X can't be 0."
+        const some = /^(.+)\. If you cast (?:this spell|~) this way, X can't be 0\.?$/.exec(kw.cost);
+        const cost = parseCost((some?.[1] ?? kw.cost).replace(/\.$/, ''), false, new Binder(env as GrammarEnv));
         if (cost && !cost.tap && !cost.untap && cost.loyalty === undefined) {
           kw.abilities = [{ kind: 'static', text: `Flashback—${kw.cost}`, effect: { type: 'cast_option', id: 'flashback', kind: 'alternative', cost, zone: 'graveyard', exileOnLeave: true } as CastOptionNode }];
+          if (some) kw.abilities.push({ kind: 'static', text: "If you cast this spell this way, X can't be 0.", effect: { type: 'x_range', min: 1, condition: { type: 'paid', cost: 'flashback' } } } as unknown as AbilityNode);
         }
       }
       // CR 702.35a, 702.103a with other costs: "Madness—{2}{B}, Pay 8 life.", "Madness—Pay six {C}.", "Bestow—{R}, Collect evidence 6."
@@ -1339,6 +1342,12 @@ const materials = craft ? craftMaterials(craft[3]!, new Binder(env as GrammarEnv
     if (result.unparsed.some((l) => l.startsWith('• ') || ROW.test(l))) result.unparsed = blocks(result.unparsed);
     if (result.unparsed.length) result.unparsed = again(result.unparsed);
     if (result.manualKeywords.length) result.manualKeywords = again(result.manualKeywords);
+    // Light Up the Night: what its flashback says of X is said of the spell.
+    for (const kw of result.keywords) {
+      const own = kw.abilities?.filter((a) => a.kind === 'static' && a.effect.type === 'x_range');
+      if (own?.length) result.abilities.push(...own);
+      if (own?.length) kw.abilities = kw.abilities!.filter((a) => !own.includes(a));
+    }
     return result;
   }
 
@@ -1575,6 +1584,11 @@ const EXTRA_DEFINITIONS: Record<string, KeywordDefinition> = {
       '[cost]: Attach this permanent to another target creature you control. Activate only as a sorcery.',
       '[cost]: Unattach this permanent. Activate only if this permanent is attached to a creature and only as a sorcery.',
     ],
+  },
+  aura_swap: {
+    rule: '702.65a',
+    pattern: 'Aura swap [cost]',
+    meaning: ['[cost]: You may exchange this permanent with an Aura card in your hand.'],
   },
   casualty: {
     rule: '702.153a',

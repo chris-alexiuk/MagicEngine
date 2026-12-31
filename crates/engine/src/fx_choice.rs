@@ -100,6 +100,11 @@ pub fn vote(a: &mut Act, e: &Node) -> R<Done> {
                     r.votes.add(c, 1);
                     r.said.at(b[k::player].a()).push(c);
                 }
+                if e.has(k::who) && in_game(a.g, k::controllerSaid) {
+                    if let Some(id) = a.source.filter(|id| a.on_board(*id)) {
+                        a.g.om(id).chosen.get_or_insert_default().words.set(b[k::player].a(), c);
+                    }
+                }
                 let object = among.map(|_| Oid::from(c));
                 let choice = object.map_or(if voted_players { a.g.p(c).name } else { c }, |id| name_of(a.g, a.g.o(id)));
                 let event = EvVoted { player: b[k::player].a(), choice, object };
@@ -373,6 +378,18 @@ pub fn repeat(a: &mut Act, e: &Node) -> R<Done> {
     Ok(if n > 0 { Done::Expand((0..n).flat_map(|_| e[k::effects].to_nodes()).collect()) } else { Done::Yes })
 }
 /// CR 706, 706.3a, 706.4, 706.6.
+/// CR 706.2: one die rolled as a cost is paid.
+pub fn rolls(g: &mut Game, player: Pid, sides: i32, ev: &mut Events) -> i32 {
+    let n = 1 + player_rule(g, player, k::extra_die).max(0);
+    let result = (0..n).map(|_| 1 + g.random_below(sides.max(1) as usize) as i32).max().unwrap_or(1);
+    g.turn_log.dice.add(player, 1);
+    let nth = g.turn_log.dice.n(player);
+    ev.push(EvDieRolled { player, sides, result, natural: result, nth });
+    if result == 1 && g.effects.iter().any(|e| e.until_one_rolled) {
+        g.effects.retain(|e| !e.until_one_rolled);
+    }
+    result
+}
 pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
     let player = a.controller;
     let sides = e[k::sides].n();
@@ -2184,6 +2201,7 @@ fn shields(a: &mut Act, e: &Node, from: Option<TargetRef>) -> R<Done> {
         times: e[k::times].num(),
         half: e[k::half].t(),
         all_but: e[k::allBut].num(),
+        optional: e[k::optional].t(),
         then: follow_up(a, e),
         ..d()
     };

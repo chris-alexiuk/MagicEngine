@@ -242,7 +242,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::harness => fx_board::harness(a),
         k::hideaway => fx_cards::hideaway(a, e),
         k::if_ => fx_choice::if_(a, e),
-        k::increase_speed => fx_board::increase_speed(a),
+        k::increase_speed => fx_board::increase_speed(a, e),
         k::incubate => fx_board::incubate(a, e),
         k::keep_choose => fx_board::keep_choose(a, e),
         k::kinship => fx_cards::kinship(a, e),

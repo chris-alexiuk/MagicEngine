@@ -645,7 +645,8 @@ impl<'a> Lister<'a> {
         if !ab.has(k::costReduction) && !by_target {
             bare = Some(activation_cost(g, player, &way, &[], &c).ok()?.costs);
         }
-        let aim = Aim::new(g, player, Some(o)).ability().at_x(x);
+        let paid = will_have_paid(g, player, o, ab, None);
+        let aim = Aim { trigger: paid.as_ref(), ..Aim::new(g, player, Some(o)).ability().at_x(x) };
         let choice = default_program_choices(&aim, std::slice::from_ref(ab), None, 1).pop()?;
         c.targets = choice.targets;
         c.modes = choice.modes;

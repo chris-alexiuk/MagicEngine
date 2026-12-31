@@ -595,7 +595,7 @@ export interface ObjectFilter {
   /** Jegantha: "more than one of the same mana symbol in its mana cost". */
   repeatedSymbol?: boolean;
   /** Zirda, Magewright's Stone: "with an activated ability", "… with {T} in its cost". */
-  activatedAbility?: true | 'tap' | /** Ravager Wurm: "with an activated ability that isn't a mana ability". */ 'nonmana';
+  activatedAbility?: true | 'tap' | /** Ravager Wurm: "with an activated ability that isn't a mana ability". */ 'nonmana' | /** Tazri: "another activated ability". */ 'another';
   /** Yenna: "that doesn't have the same name as another permanent you control". */
   uniqueName?: true;
   /** Eye of Singularity: "with the same name as another permanent", whoever controls it. */
@@ -810,6 +810,14 @@ export interface ObjectFilter {
   transformed?: true;
   /** Ertai's Trickery: a spell that was kicked (CR 702.33d). */
   kicked?: true;
+  /** CR 700.2: a spell with modes to choose. */
+  modal?: true;
+  /** Rasputin Dreamweaver: "if ~ started the turn untapped". */
+  beganTurnUntapped?: true;
+  /** Archangel of Strife: its controller chose this word as the source entered. */
+  controllerSaid?: string;
+  /** Become the Pilot: attacking its owner or a permanent its owner controls. */
+  attackingOwner?: true;
   suspended?: true;
   /** Wildsear, Scouring Maw: "Enchantment spells you cast from your hand" — a spell cast from that zone. */
   castFromZone?: 'hand' | 'exile' | 'graveyard';
@@ -1225,6 +1233,8 @@ export type AmountExpr = (
   | { kind: 'life_as_turn_began' }
   /** CR 701.52a: "the number of Attractions you've visited this turn". */
   | { kind: 'attractions_visited' }
+  /** Riku of Many Paths: "the number of times you chose a mode for that spell" (CR 700.2). */
+  | { kind: 'modes_chosen'; of?: Ref }
   /** Mindstorm Crown: how many cards you had in hand at the beginning of this turn. */
   | { kind: 'hand_as_turn_began' }
   /** Avatar Aang: how many of waterbending, earthbending, firebending and airbending you've done this turn (CR 701.65b, 701.66b, 701.67c, 702.189b). */
@@ -1420,7 +1430,7 @@ export interface ManaSpend {
   /** Special actions it can pay for: "unlock doors" (CR 709.5e), "turn a permanent face up" (CR 702.37e). */
   special?: ('unlock' | 'face_up' | 'foretell')[];
   /** Rosheen Meanderer: "costs that contain {X}"; Elfhame Druid: "kicked spells"; "equip abilities", "power-up abilities", "a disturb cost", "face-down spells". */
-  marked?: ('x' | 'kicked' | 'equip' | 'power_up' | 'face_down' | 'disturb' | 'class_level')[];
+  marked?: ('x' | /** "… or pay a cost that contains {C}". */ 'C' | 'kicked' | 'equip' | 'power_up' | 'face_down' | 'disturb' | 'class_level')[];
   /** Cavern of Souls: "…, and that spell can't be countered." */
   uncounterable?: true;
   /** Powerstone: "This mana can't be spent to cast a nonartifact spell." — costs that are neither spells nor abilities too. */
@@ -1731,7 +1741,7 @@ export interface ContinuousEffectNode extends EffectNode {
   /** Maskwood Nexus, Dune Chanter, Painter's Servant: what it says of types and colors holds off the battlefield too, for your creature
    * spells and the creature cards you own; for lands; for nonland permanent cards and spells; for all cards and spells. */
   /** `self`: Grist — "As long as Grist isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types." */
-  elsewhere?: 'creature' | /** Ashes of the Fallen: creature cards in your graveyard. */ 'graveyard' | 'land' | 'nonland_permanent' | /** Secret Arcade: spells only. */ 'permanent_spell' | 'all' | 'self';
+  elsewhere?: 'creature' | /** Ashes of the Fallen: creature cards in your graveyard. */ 'graveyard' | /** Celestial Dawn. */ 'nonland' | 'land' | 'nonland_permanent' | /** Secret Arcade: spells only. */ 'permanent_spell' | 'all' | 'self';
   /** Layer 4: "is a Frog creature" — types and subtypes it becomes, replacing its own (CR 205.1b). */
   setTypes?: { types: string[]; subtypes: string[] };
   /** Layer 4: "is a Bird" — its creature types become these (CR 205.1b). */
@@ -2096,6 +2106,12 @@ export const PLAYER_RULES = [
   /** Kang the Conqueror: "power-up abilities can't be activated". */
   'no_power_up',
   'exhaust_again',
+  /** Celestial Dawn: "You may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana." (CR 609.4b) */
+  'white_is_any',
+  /** Ichor Elixir (CR 706.7: only a Planechase game has planar dice). */
+  'extra_planar_die',
+  /** Defensive Formation (CR 510.1c). */
+  'assigns_damage_dealt_to_them',
   /** Keen-Eared Sentry. */
   'venture_once',
   /** Thick-Skinned Goblin: "You may pay {0} rather than pay the echo cost". */
@@ -2302,7 +2318,7 @@ export const CORE_NODES = {
     'as_player', 'player_is_you', 'caused', 'damaged', 'came_from', 'revealed', 'cards_above', 'alike', 'attacked_last_turn', 'just',
   ],
   statics: [
-    'after_roll', 'spend_only', 'keeps_counters', 'host_spared', 'untap_instead', 'life_per_target', 'ability_extra_cost', 'counted_as',
+    'after_roll', 'spend_only', 'keeps_counters', 'host_spared', 'untap_instead', 'counter_limit', 'life_per_target', 'ability_extra_cost', 'counted_as',
     'look_exiled', 'cast_target', 'cost_ban', 'ignore_hexproof', 'attack_direction', 'mode_cost', 'starting_deck',
     'enters_copying', 'as_attached', 'commander_color', 'circled_colors',
     'x_color', 'ignore_landwalk', 'designation', 'commander_tax_life',
@@ -2317,9 +2333,9 @@ export const CORE_NODES = {
     'did', 'becomes_attached',
     'control_lost', 'becomes_monstrous', 'copies', 'ring_tempted', 'room', 'dungeon_completed', 'crime', 'expend', 'transforms', 'unlock_door', 'fully_unlocked', 'die_rolled', 'reflexive', 'mana_spent', 'tapped_for_mana', 'land_played', 'searched', 'counters_spell', 'spell_countered', 'proliferated', 'control_gained', 'explores', 'coin_flipped', 'unattached', 'milled', 'became_monarch', 'counters_removed',
   ],
-  costs: ['reveal_chosen', 'exert_self', 'tap_self', 'sacrifice_self', 'pay_life', 'discard_self', 'sacrifice', 'discard', 'exile_self', 'pay_energy', 'crew', 'exile_cards', 'remove_counters_self', 'station', 'return_unblocked', 'tap_creatures', 'craft', 'collect_evidence', 'return_permanents', 'reveal_from_hand', 'behold', 'blight', 'forage', 'exile_self_hand', 'discard_hand', 'exile_self_battlefield', 'put_counters_self', 'mill', 'return_self', 'remove_counters', 'process', 'exile_top', 'unattach_self', 'gain_life_others', 'put_cards', 'put_self', 'reveal_self'],
+  costs: ['reveal_chosen', 'exert_self', 'tap_self', 'sacrifice_self', 'pay_life', 'discard_self', 'sacrifice', 'discard', 'exile_self', 'pay_energy', 'crew', 'exile_cards', 'remove_counters_self', 'station', 'return_unblocked', 'tap_creatures', 'craft', 'collect_evidence', 'return_permanents', 'reveal_from_hand', 'behold', 'blight', 'forage', 'exile_self_hand', 'discard_hand', 'exile_self_battlefield', 'put_counters_self', 'mill', 'return_self', 'remove_counters', 'process', 'exile_top', 'unattach_self', 'gain_life_others', 'put_cards', 'put_self', 'reveal_self', 'roll_die'],
   /** Counted amounts (AmountExpr kinds). */
-  amounts: ['noted_types', 'starting_deck', 'grouped_this_turn', 'ability_mana', 'life_as_turn_began', 'hand_as_turn_began', 'bends_this_turn', 'attractions_visited', 'untapped_lands_as_turn_began', 'excess_this_turn', 'sharing_mana_value', 'regenerated_this_turn', 'dilemmas_faced', 'controlled_at_cast', 'cycled_this_game', 'damage_sources', 'dungeons_completed', 'energy_spent_this_turn', 'counters_you_put', 'chosen_number', 'dice_rolled_this_turn', 'fewest', 'least', 'mana_symbols', 'distinct_mana_costs', 'counters_put_this_way', 'spells_cast_this_game', 'starting_life', 'power_of_two', 'count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'types_in_common', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words', 'ring_tempted'],
+  amounts: ['modes_chosen', 'noted_types', 'starting_deck', 'grouped_this_turn', 'ability_mana', 'life_as_turn_began', 'hand_as_turn_began', 'bends_this_turn', 'attractions_visited', 'untapped_lands_as_turn_began', 'excess_this_turn', 'sharing_mana_value', 'regenerated_this_turn', 'dilemmas_faced', 'controlled_at_cast', 'cycled_this_game', 'damage_sources', 'dungeons_completed', 'energy_spent_this_turn', 'counters_you_put', 'chosen_number', 'dice_rolled_this_turn', 'fewest', 'least', 'mana_symbols', 'distinct_mana_costs', 'counters_put_this_way', 'spells_cast_this_game', 'starting_life', 'power_of_two', 'count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'types_in_common', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words', 'ring_tempted'],
   /** Keyword abilities (CR 702) the engine applies. Others are recorded but resolved by players. */
   keywords: [
     'flying', 'first_strike', 'double_strike', 'deathtouch', 'defender', 'flash', 'haste', 'hexproof', 'hexproof_from',

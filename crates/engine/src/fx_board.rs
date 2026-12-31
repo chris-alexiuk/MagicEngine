@@ -872,6 +872,15 @@ pub fn modify(a: &mut Act, e: &Node) -> R<Done> {
     let their = objects.first().filter(|_| e[k::until].is(k::their_next_combat)).map(|id| a.g.o(*id).controller);
     let next_combat = their.map(|player| NextCombat { player, after: a.g.p(player).combats.or0() });
     let base = ContinuousEffect { source: a.me(), controller: you, next_combat, ..lasting(e, a.g, you, a.src(), k::eot) };
+    // Braided Net: "for as long as it remains tapped".
+    if e[k::until].is(k::it_stays_tapped) {
+        let out = objects.into_iter().filter(|id| a.g.o(*id).tapped).map(|id| {
+            let it = refer(a.g.o(id));
+            ContinuousEffect { objects: vec![it], rules: e[k::rules].to_atoms(), while_tapped: Some(it), until: k::game, ..base.clone() }
+        });
+        out.collect::<Vec<_>>().into_iter().for_each(|x| _ = add_effect(a.g, x));
+        return Ok(Done::Yes);
+    }
     // CR 701.10a, 701.10c, 701.11a.
     if e[k::double].t() {
         let times = if e[k::triple].t() { 2 } else { 1 };
@@ -1918,10 +1927,17 @@ pub fn populate(a: &mut Act, e: &Node) -> R<Done> {
     Ok(whom)
 }
 /// CR 702.179d.
-pub fn increase_speed(a: &mut Act) -> R<Done> {
-    let player = a.controller;
+pub fn increase_speed(a: &mut Act, e: &Node) -> R<Done> {
+    // Spikeshell Harrier: "reduce that opponent's speed by 1. This effect can't reduce their speed below 1."
+    let less = e[k::amount].n() < 0;
+    let player = if less { a.players(&e[k::who]).first().copied().unwrap_or(NOBODY) } else { a.controller };
+    let theirs = a.g.players.get(player).map_or(0, |p| p.speed.or0());
+    let topped = e[k::most].t() && live_players(a.g).iter().any(|p| *p != player && a.g.p(*p).speed.or0() >= theirs);
+    if less && (theirs < 2 || topped) {
+        return Ok(Done::Yes);
+    }
     let ps = a.g.pm(player);
-    let speed = (ps.speed.or0() + 1).min(4);
+    let speed = if less { ps.speed.or0() - 1 } else { (ps.speed.or0() + 1).min(4) };
     if ps.speed != Some(speed) {
         ps.speed = Some(speed);
         a.ev.push(EvSpeed { player, speed });

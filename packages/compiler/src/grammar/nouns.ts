@@ -930,6 +930,8 @@ function parseHeadPhrase(text: string, f: ObjectFilter): { plural: boolean; inva
     else if (w === 'monocolored') f.monocolored = true;
     // CR 700.6
     else if (w === 'historic') f.historic = true;
+    // CR 700.2
+    else if (w === 'modal') f.modal = true;
     // CR 700.12: "outlaw creature cards", "an outlaw spell".
     else if (w === 'outlaw' && !f.subtypes) f.subtypes = [...OUTLAW_TYPES];
     // CR 700.9: equipped, enchanted by an Aura its controller controls, or with a counter on it.

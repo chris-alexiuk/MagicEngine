@@ -651,6 +651,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "ability_mana",
     "life_as_turn_began",
     "untapped_lands_as_turn_began",
+    "modes_chosen",
     "hand_as_turn_began",
     "bends_this_turn",
     "attractions_visited",
@@ -1401,6 +1402,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             len(uniq(hit.filter(|d| d.was.is_some_and(|w| was_matches(w, e[k::filter].opt(), you, false))).map(|d| (d.source, d.zcc))).len())
         }
         // CR 702.33c.
+        // Riku of Many Paths: "the number of times you chose a mode for that spell".
+        k::modes_chosen => how_cast(cx, e[k::of].opt()).map_or(0, |h| h.modes.or0()),
         k::kicks => how_cast(cx, e[k::of].opt()).map_or(0, |h| h.kicks.unwrap_or(h.kicked as i32)),
         k::total_power => (if f[k::zone].is(k::exile) {
             g.zones.exile.iter().filter_map(|id| g.get(*id)).filter(|o| matches_filter(g, o, f, &fx.anywhere(), None)).collect()
@@ -1745,7 +1748,9 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     }
     // Spreading Plague: "that share a color with it"; with what is colorless nothing does (CR 105.4).
     if f.has(k::sharesColorWith) {
-        let colors = if f[k::sharesColorWith].node().tag == k::last_spell {
+        let colors = if f[k::sharesColorWith].node().tag == k::trigger_mana {
+            cx.trigger.map_or(vec![], |t| t.kinds.iter().map(|(c, _)| c).filter(|c| COLORS.contains(c)).collect())
+        } else if f[k::sharesColorWith].node().tag == k::last_spell {
             // Mana Maze: "the spell most recently cast this turn", as it was cast.
             casts(g, false, &[]).last().and_then(|c| c.spell).map_or(vec![], |s| s.colors.clone())
         } else {

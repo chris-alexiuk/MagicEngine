@@ -277,6 +277,10 @@ fn guarded(g: &Game, target: AttackTarget, src: &GameObject, e: &Node) -> bool {
     if e[k::who].is(k::any) {
         return true;
     }
+    // Arboria: a player who did nothing during their last turn (one who hasn't had a turn cast no spell in it).
+    if e[k::who].is(k::idle_last_turn) {
+        return matches!(target, AttackTarget::Player { player } if g.p(player).idle_last_turn || g.p(player).turns_begun.or0() == 0);
+    }
     // Call for Aid: "You can't attack that player": the one chosen, not the one whose rule it is.
     let player = if e[k::who].is(k::chosen) { src.chosen.as_ref().and_then(|c| c.player).unwrap_or(NOBODY) } else { src.controller };
     let Some(f) = e[k::planeswalkers].opt() else { return at_controller(g, target, player, e[k::planeswalkers].t()) };
@@ -1323,7 +1327,13 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
                     beyond_target: beyond,
                     suggested: suggest_assignment(g, o, &blockers, through, beyond, amount),
                 };
-                if banding(&blockers) { give(&mut theirs, blockers[0].controller, choice) } else { choices.push(choice) }
+                // Defensive Formation: "Rather than the attacking player, you assign the combat damage of each creature attacking you."
+                let own = if let AttackTarget::Player { player } = a.target { (player_rule(g, player, k::assigns_damage_dealt_to_them) > 0).then_some(player) } else { None };
+                match own {
+                    Some(p) => give(&mut theirs, p, choice),
+                    None if banding(&blockers) => give(&mut theirs, blockers[0].controller, choice),
+                    None => choices.push(choice),
+                }
             }
         }
         // CR 510.1d.

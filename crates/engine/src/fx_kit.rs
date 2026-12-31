@@ -156,6 +156,8 @@ impl Act<'_> {
     pub fn add_counters(&mut self, id: Oid, counter: Atom, n: i32) {
         let you = self.controller;
         let n = replace_quantity(self.g, k::counters, n, &Subject::counters(you, id, counter));
+        // Rasputin Dreamweaver: "can't have more than seven dream counters on it".
+        let n = counter_limit(self.g, id, counter).map_or(n, |most| n.min(most - self.g.o(id).counters.n(counter)));
         if n <= 0 {
             return;
         }

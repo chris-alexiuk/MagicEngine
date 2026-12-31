@@ -418,6 +418,7 @@ impl CastWay {
         let cost = self.alt.as_ref().and_then(|a| a[k::cost].word()).unwrap_or(self.cast_face.mana_cost);
         let marks = [
             (k::x, cost.s().contains("{X}")),
+            (k::C, cost.s().contains("{C}") || (self.kicked && self.face.keywords.iter().any(|x| x[k::cost].a().s().contains("{C}")))),
             (k::kicked, self.kicked || self.extras.contains(&k::kicker)),
             (k::face_down, self.face_down.is_some()),
             (k::disturb, self.alt_is(k::disturb)),
@@ -855,7 +856,7 @@ pub fn cast_waterbend(way: &CastWay, x: i32) -> i32 {
 pub fn cast_asks_x(a: &CastArgs, way: &CastWay) -> bool {
     announced_cost(a, way).x > 0
         || additional_costs(&way.cast_face).iter().any(|c| c[k::amount].is(k::X))
-        || way.alt.as_ref().is_some_and(|alt| alt[k::cost][k::other].nodes().any(asks_card_of_x))
+        || way.alt.as_ref().is_some_and(|alt| alt[k::cost][k::other].nodes().any(|c| asks_card_of_x(c) || c[k::amount].is(k::X)))
 }
 /// Objects among the targets, which a player would rather not pay with.
 fn target_ids(targets: &[Vec<TargetRef>]) -> Vec<Oid> {
@@ -940,7 +941,7 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     let mut cost = announced_cost(a, way);
     let x = if free { 0 } else { way.x };
     // "X can't be 0.", "X can't be greater than the number of players in the game."
-    for r in statics(cast_face, k::x_range).filter(|r| !r[k::whenKicked].t() || way.kicked) {
+    for r in statics(cast_face, k::x_range).filter(|r| (!r[k::whenKicked].t() || way.kicked) && r[k::condition].opt().is_none_or(|c| way.holds(g, c))) {
         if x < r[k::min].n_or(0) {
             bail!("X can’t be {x}.");
         }
@@ -1315,6 +1316,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
             way.extras.contains(&k::kicker).then_some(1)
         },
         kicked_with: costed.kicked_with,
+        modes: way.modes.as_ref().map(|m| m.len() as i32).filter(|n| *n > 0),
         paid,
         colors: (!colors_spent.is_empty()).then_some(colors_spent.len() as i32),
         spent: colors_spent,

@@ -363,6 +363,8 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             .is_some_and(|h| !h.copy && (c[k::anyone].t() || h.by == you) && (!c[k::fromHand].t() || h.from == k::hand) && c[k::from].word().is_none_or(|z| h.from == z)),
         k::self_tapped => on_board.or_else(|| ref_as_last(cx, &node! { ref_: k::self_ })).is_some_and(|o| o.zone == k::battlefield && o.tapped == c[k::tapped].t()),
         // CR 500.7.
+        // H.M.S. Bounty: "if you … haven't begun an extra turn this game".
+        k::extra_turn if c[k::who].t() => g.p(cx.controller).had_extra_turn,
         k::extra_turn => g.extra_turn.is_some(),
         k::your_turn => (player(k::who) == Some(g.active)) == c[k::value].t(),
         k::count => {

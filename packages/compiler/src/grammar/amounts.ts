@@ -506,6 +506,8 @@ function known(text: string, b: Binder): AmountExpr | null {
   }
   // Marshal's Anthem: "the number of times this enchantment was kicked" (CR 702.33c, multikicker).
   if (/^the number of times (?:~|it|this \w+) was kicked$/.test(t)) return { kind: 'kicks' };
+  // Riku of Many Paths (CR 700.2).
+  if (t === 'the number of times you chose a mode for that spell') return { kind: 'modes_chosen', of: { ref: 'trigger_object' } };
   // Knight-Errant of Eos: "the number of creatures that convoked it" (CR 702.51c).
   if (/^the number of creatures that convoked (?:it|~|this spell)$/.test(t)) return { kind: 'convoked', of: { ref: 'self' } };
   // Cavern-Hoard Dragon: "the greatest number of artifacts an opponent controls" — the most any one opponent controls.

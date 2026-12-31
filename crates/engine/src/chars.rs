@@ -628,7 +628,7 @@ pub fn at_its_cost(g: &Game, o: &GameObject, x: Node) -> Node {
         return x;
     }
     let mana = face_of(g, o).mana_cost;
-    if !mana_text(mana) {
+    if !mana_text(mana) && !x[k::costIsManaCost].is(k::generic) {
         return x.without(&[k::cost, k::abilities]);
     }
     // Sliver Gravemother: "{X}, where X is its mana value".
@@ -884,6 +884,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     let Some(fx) = fx else {
         apply_own_cda(g, o, &mut c);
         more_types_elsewhere(g, o, &mut c);
+        more_size_elsewhere(g, o, &mut c);
         with_counters(&mut c, o);
         if given_away_now(g) {
             for x in given_away(g, o, &c) {
@@ -924,7 +925,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         if !e.lose_keywords.is_empty() {
             c.keywords = c.keywords.iter().filter_map(|x| after_losing(x, &e.lose_keywords)).collect();
         }
-        c.keywords.extend(e.keywords.iter().cloned());
+        c.keywords.extend(e.keywords.iter().map(|x| at_its_cost(g, o, x.clone())));
         if let Some(what) = &e.borrows {
             let To::Static { source, .. } = &e.to else { continue };
             c.keywords.extend(borrowed(g, what, g.o(*source)));
@@ -1031,6 +1032,7 @@ fn on_stack(g: &Game, o: &GameObject, face: &FaceDef, mut c: Chars) -> Chars {
         }
     }
     apply_own_cda(g, o, &mut c);
+    more_size_elsewhere(g, o, &mut c);
     // CR 611.2c, 400.7: what a resolved spell or ability gave this spell.
     if !g.effects.is_empty() {
         let mut locked: Vec<Active> = g.effects.iter().map(resolved_effect).filter(|e| e.applies(g, o, &c)).collect();
@@ -1187,6 +1189,8 @@ impl Elsewhere {
                 // Rootpath Purifier: "land cards in your library are basic".
                 k::library => o.zone == k::library && types.has(k::Land),
                 k::permanent_spell => o.zone == k::stack && types.iter().any(|t| PERMANENT_TYPES.contains(t)),
+                // Celestial Dawn: "spells you control and nonland cards you own".
+                k::nonland => !types.has(k::Land),
                 k::nonland_permanent => !types.has(k::Land) && types.iter().any(|t| matches!(*t, k::Creature | k::Enchantment | k::Planeswalker | k::Battle | k::Artifact)),
                 _ => true,
             }
@@ -1231,6 +1235,16 @@ fn more_types_elsewhere(g: &Game, o: &GameObject, c: &mut Chars) {
             c.colors = l.as_slice().into();
         } else if !e.add_colors.is_empty() {
             c.colors = COLORS.iter().copied().filter(|x| c.colors.has(*x) || e.add_colors.contains(x)).collect();
+        }
+    }
+}
+/// The Muckslinger Gang: "creature spells you control and creature cards you own … get +3/+3" (CR 613.4c).
+fn more_size_elsewhere(g: &Game, o: &GameObject, c: &mut Chars) {
+    for x in elsewhere(g).iter().filter(|x| x.what.pt) {
+        if x.covers(o, &c.types) {
+            let (p, t) = x.what.pt_of(g, o);
+            c.power += p;
+            c.toughness += t;
         }
     }
 }

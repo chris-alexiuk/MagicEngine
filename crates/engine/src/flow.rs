@@ -898,6 +898,16 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
         let active = g.active;
         let at = |a: &Attack| if let AttackTarget::Player { player } = a.target { (a.by == active).then_some(player) } else { None };
         g.pm(active).attacked_last_turn = uniq(attacks_made(g, false, &[]).iter().filter_map(at));
+        // Arboria: "that player cast a spell or put a nontoken permanent onto the battlefield during their last turn".
+        if in_game(g, k::idle_last_turn) {
+            let cast = casts(g, false, &[]).iter().any(|c| c.player == active);
+            let put = g
+                .turn_log
+                .entered
+                .get(active)
+                .is_some_and(|l| l.iter().any(|id| g.get(*id).map_or_else(|| !g.turn_log.entered_as.get(*id).is_some_and(|x| x.token), |o| !o.token)));
+            g.pm(active).idle_last_turn = !cast && !put;
+        }
     }
     let log = std::mem::take(&mut g.turn_log);
     g.last_turn_log = Some(log);
@@ -908,6 +918,10 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
     if in_game(g, k::untapped_lands_as_turn_began) {
         let lands = |p: Pid| g.board().filter(|o| o.controller == p && !o.tapped && has_type(g, o, k::Land)).count() as i32;
         g.turn_log.untapped_then = g.order.iter().map(|p| (*p, lands(*p))).collect();
+    }
+    // Rasputin Dreamweaver: "if ~ started the turn untapped".
+    if in_game(g, k::beganTurnUntapped) {
+        g.turn_log.untapped_objects = g.board().filter(|o| !o.tapped).map(|o| ObjectRef::new(o.id, o.zcc)).collect();
     }
     if in_game(g, k::hand_as_turn_began) {
         g.turn_log.hand_then = g.order.iter().map(|p| (*p, zone_list(g, k::hand, *p).len() as i32)).collect();
@@ -921,6 +935,9 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
         g.in_order = Some(player);
     }
     g.extra_turn = extra.as_ref().map(|x| x.id);
+    if extra.is_some() {
+        g.pm(player).had_extra_turn = true;
+    }
     if extra.as_ref().is_some_and(|x| x.no_untap) {
         let sk = g.pm(player).skip_next.get_or_insert_default();
         sk.untap = Some(sk.untap.or0() + 1);
@@ -1182,7 +1199,18 @@ pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid
         }
         if allowed.as_ref().is_none_or(|a| !g.o(id).tapped || a.contains(&id)) {
             // Freyalise's Winds: "would untap during its controller's untap step, remove all wind counters from it instead".
-            let instead = statics_of(g, k::untap_instead).iter().map(|(_, a)| a[k::effect][k::counter].a()).find(|c| g.o(id).tapped && g.o(id).counters.n(*c) > 0);
+            let whole = |a: &Node| !a[k::effect][k::self_].t();
+            let instead = statics_of(g, k::untap_instead).iter().filter(|(_, a)| whole(a)).map(|(_, a)| a[k::effect][k::counter].a());
+            let instead = instead.into_iter().find(|c| g.o(id).tapped && g.o(id).counters.n(*c) > 0);
+            // Bewitching Leechcraft: "remove a +1/+1 counter from it instead. If you do, untap it."
+            let given = in_game(g, k::untap_instead).then(|| chars(g, g.o(id)).keywords.iter().flat_map(|x| x[k::abilities].nodes()).map(|a| a[k::effect].node()));
+            let own = given.into_iter().flatten().find(|e| e.tag == k::untap_instead).map(|e| e[k::counter].a());
+            if let Some(c) = own.filter(|_| g.o(id).tapped) {
+                if g.o(id).counters.n(c) == 0 {
+                    continue;
+                }
+                remove_counters(g, id, c, 1, ev);
+            }
             match instead {
                 Some(c) => remove_counters(g, id, c, g.o(id).counters.n(c), ev),
                 None => set_tapped(g, id, false, ev),
@@ -1345,6 +1373,14 @@ struct Found {
     /// Dealt damage by a deathtouch source: looked at once (CR 704.5h).
     touched: Vec<Oid>,
 }
+/// How many counters of a kind a permanent can have, where its own text says.
+pub fn counter_limit(g: &Game, id: Oid, counter: Atom) -> Option<i32> {
+    if !in_game(g, k::counter_limit) {
+        return None;
+    }
+    let l = statics_of(g, k::counter_limit);
+    l.iter().filter(|(s, a)| s.id == id && a[k::effect][k::counter].is(counter)).map(|(_, a)| a[k::effect][k::amount].n()).min()
+}
 pub fn check_state_based_actions(g: &mut Game, ev: &mut Events) -> R<bool> {
     let mut any = false;
     for _ in 0..100 {
@@ -1373,6 +1409,16 @@ pub fn check_state_based_actions(g: &mut Game, ev: &mut Events) -> R<bool> {
             changed |= check_dungeon_done(g, p, ev);
         }
         for id in g.zones.battlefield.clone() {
+            let o = g.o(id);
+            // CR 704.5r.
+            if in_game(g, k::counter_limit) {
+                for (c, n) in o.counters.iter().map(|(c, n)| (c, *n)).collect::<Vec<_>>() {
+                    if let Some(most) = counter_limit(g, id, c).filter(|m| n > *m) {
+                        g.om(id).counters.set(c, most);
+                        changed = true;
+                    }
+                }
+            }
             let o = g.o(id);
             // CR 704.5q.
             let (plus, minus) = (o.counters.n(a!("+1/+1")), o.counters.n(a!("-1/-1")));
