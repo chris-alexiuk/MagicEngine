@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { linkNamed } from '@mtg/compiler';
 import { legalActions, viewFor, type GameState } from '../src/index.js';
 import { settle } from './cedh.js';
 import { act, give, start } from './helpers.js';
@@ -122,8 +121,6 @@ const COPIES_: Kinds = { copy_targets: { kind: 'copy_targets' } as never };
 const has_ = (g: GameState, x: object, who = 'alice') => poolOf(g, x, who);
 const special = (g: GameState, who: string) => legalActions(g, who).filter((a) => a.type === 'activate' && g.objects[a.object]?.zone === 'command');
 
-/** What makes cards by name carries them, as in the pool. */
-linkNamed(Object.values(CARD));
 const called = (g: GameState, name: string, zoneOf: string, who = 'alice') => {
   const l = zoneOf === 'battlefield' ? g.zones.battlefield.filter((x) => g.objects[x]!.controller === who) : (g.zones as unknown as Record<string, Record<string, string[]>>)[zoneOf]![who]!;
   return l.filter((x) => g.cards[g.objects[x]!.card]?.name === name);
