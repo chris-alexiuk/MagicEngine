@@ -47,6 +47,10 @@ export type Quality =
   /** Mirror Golem: "each of the exiled card's card types". */
   | { kind: 'exiled_card_types' }
   | { kind: 'mana_value_of_chosen_kind' }
+  /** Of stickers: "odd mana values", "creatures with two or more creature types", "noncreature permanents". */
+  | { kind: 'mana_values_like'; like: 'odd' | 'even' }
+  | { kind: 'several_creature_types' }
+  | { kind: 'noncreature_permanents' }
   /** Commander's Plate: "each color that's not in your commander's color identity" (CR 903.4). */
   | { kind: 'outside_identity' };
 
@@ -174,6 +178,9 @@ export function readQuality(q: string): Quality | null {
   if (q === "each of the exiled card's card types") return { kind: 'exiled_card_types' };
   if (q === 'each mana value other than the chosen number') return { kind: 'mana_value_not_chosen' };
   if (q === 'each mana value of the chosen quality') return { kind: 'mana_value_of_chosen_kind' };
+  if (q === 'odd mana values' || q === 'even mana values') return { kind: 'mana_values_like', like: q.startsWith('odd') ? 'odd' : 'even' };
+  if (q === 'creatures with two or more creature types') return { kind: 'several_creature_types' };
+  if (q === 'noncreature permanents') return { kind: 'noncreature_permanents' };
   const among = /^each mana value among (artifacts|creatures|permanents) you control$/.exec(q);
   if (among) return { kind: 'mana_values_among_yours', type: among[1] === 'permanents' ? '' : TYPE_PLURALS[among[1]!]! };
   if (q === "each color that's not in your commander's color identity") return { kind: 'outside_identity' };

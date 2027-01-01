@@ -417,6 +417,10 @@ pub struct CastWay {
     pub need_flash_target: bool,
     pub all_modes: bool,
 }
+/// CR 702.33h: sticker kicker is a kicker too.
+fn kicker_among(extras: &[Atom]) -> bool {
+    extras.contains(&k::kicker) || extras.contains(&k::sticker_kicker)
+}
 impl CastWay {
     /// CR 106.6: what the mana for it is spent on.
     fn purpose(&self) -> Purpose {
@@ -424,7 +428,7 @@ impl CastWay {
         let marks = [
             (k::x, cost.s().contains("{X}")),
             (k::C, cost.s().contains("{C}") || (self.kicked && self.face.keywords.iter().any(|x| x[k::cost].a().s().contains("{C}")))),
-            (k::kicked, self.kicked || self.extras.contains(&k::kicker)),
+            (k::kicked, self.kicked || kicker_among(&self.extras)),
             (k::face_down, self.face_down.is_some()),
             (k::disturb, self.alt_is(k::disturb)),
             (k::alternative, self.alt_is(k::alt)),
@@ -434,7 +438,7 @@ impl CastWay {
     /// Is this so of the spell as it is being cast? (CR 601.2b: "if it was kicked", before it is on the stack.)
     pub fn holds(&self, g: &Game, c: &Node) -> bool {
         match c.tag {
-            k::kicked => self.kicked || self.extras.contains(&k::kicker),
+            k::kicked => self.kicked || kicker_among(&self.extras),
             k::cast_in_main_phase => in_main_phase(g, self.player),
             k::paid => {
                 let cost = c[k::cost].a();
@@ -774,7 +778,7 @@ pub fn cast_targets(g: &Game, a: &CastArgs, way: &CastWay) -> R<CastChosen> {
         }
     }
     let targets = match &program {
-        Some(p) => own_targets(&Aim { kicks: way.kicks, x: Some(way.x), ..Aim::new(g, a.player, Some(o)) }, &p.specs, a.targets.as_ref())?,
+        Some(p) => own_targets(&Aim { kicks: way.kicks, paid: &way.extras, x: Some(way.x), ..Aim::new(g, a.player, Some(o)) }, &p.specs, a.targets.as_ref())?,
         None if a.targets.iter().flatten().any(|l| !l.is_empty()) => bail!("{name} is resolved by hand; it doesn’t take targets here."),
         None => vec![],
     };
@@ -1297,7 +1301,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
         g.om(id).exile_on_leave = Some(if below { k::library_bottom } else { k::graveyard }.into());
     }
     let mut paid: Vec<Atom> = way.alt.iter().map(|a| a[k::id].a()).chain(way.extras.iter().copied()).collect();
-    if way.kicked {
+    if way.kicked || way.extras.contains(&k::sticker_kicker) {
         paid.push(k::kicker);
     }
     if way.added.iter().any(|a| !a[k::required].t()) && !way.extras.contains(&k::additional) {
@@ -1333,12 +1337,8 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
         prepared: way.prepared.is_some(),
         from: cast_from,
         // CR 702.33c.
-        kicked: way.kicked || way.extras.contains(&k::kicker),
-        kicks: if way.kicked {
-            Some(if costed.kicked_with.is_empty() { way.kicks } else { costed.kicked_with.len() as i32 })
-        } else {
-            way.extras.contains(&k::kicker).then_some(1)
-        },
+        kicked: way.kicked || kicker_among(&way.extras),
+        kicks: if way.kicked { Some(if costed.kicked_with.is_empty() { way.kicks } else { costed.kicked_with.len() as i32 }) } else { kicker_among(&way.extras).then_some(1) },
         kicked_with: costed.kicked_with,
         modes: way.modes.as_ref().map(|m| m.len() as i32).filter(|n| *n > 0),
         paid,
@@ -1403,6 +1403,10 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
         let e = a[k::effect].node();
         let asked = node! { type_: k::as_enters, choice: &e[k::choice], options: &e[k::options], opponent: &e[k::opponent], chooser: &e[k::chooser] };
         g.as_enters.push(EnteringNow { object: id, zcc: me.zcc, node: asked, ..d() });
+    }
+    // CR 702.33h.
+    for x in way.added.iter().filter(|x| x.has(k::then)) {
+        ask_at_once(g, id, x[k::then].to_nodes());
     }
     // CR 601.2i.
     if during.is_none() {

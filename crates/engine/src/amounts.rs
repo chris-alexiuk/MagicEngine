@@ -733,6 +733,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "highest_chosen",
     "mutations",
     "sticker_vowels",
+    "stickers",
     "damage_taken",
     "unlocked_doors",
     "keywords_among",
@@ -784,6 +785,9 @@ fn stat_of(cx: &Cx, r: &Node, x: ObjectRef, stat: Atom) -> i32 {
         // CR 208.4b.
         k::base_power => chars(g, o).base_power.unwrap_or(power(g, o)),
         k::creature_types => len(creature_types_of(chars(g, o)).len()),
+        k::generic_mana => ManaCost::parse(face_of(g, o).mana_cost).generic,
+        // "The number of supertypes, card types, and subtypes it has."
+        k::all_types => [&chars(g, o).supertypes, &chars(g, o).types, &chars(g, o).subtypes].iter().map(|l| l.iter().count() as i32).sum(),
         // CR 702.164b.
         k::toxic | k::bushido => chars(g, o).keywords.iter().filter(|x| x.tag == stat).map(|x| x[k::n].n()).sum(),
         _ => toughness(g, o),
@@ -1151,6 +1155,18 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::discover_shortfall => res.and_then(|r| r.discovered_mv).map_or(0, |mv| max(0, e[k::n].n() - mv)),
         k::excess_this_way => res.map_or(0, |r| r.excess.or0()),
         k::accepted_this_way => res.map_or(0, |r| r.accepted.or0()),
+        // CR 123.6d, 123.8a.
+        k::stickers => {
+            let on: Vec<&GameObject> = match e[k::filter].opt() {
+                Some(f) => {
+                    let yard = f[k::zone].is(k::graveyard);
+                    let all: Vec<&GameObject> = if yard { g.order.iter().flat_map(|p| in_zone(g, k::graveyard, *p)).collect() } else { g.board().collect() };
+                    all.into_iter().filter(|o| matches_filter(g, o, f, &cx.fx().anywhere(), None)).collect()
+                }
+                None => ref_objects(cx, e[k::of].node()),
+            };
+            count_stickers(g, &on, e)
+        }
         k::sticker_vowels => res.and_then(|r| r.sticker).map_or(0, unique_vowels),
         k::highest_chosen => res.and_then(|r| r.numbers.values().max().copied()).unwrap_or(0).max(0),
         // CR 708.2.

@@ -40,6 +40,12 @@ pub enum Quality {
     ManaValueNotChosen,
     /// Lavabrink Venturer: odd or even, as chosen.
     ManaValueOfChosenKind,
+    /// "Odd mana values", "even mana values".
+    ManaValuesLike(Atom),
+    /// "Creatures with two or more creature types".
+    SeveralCreatureTypes,
+    /// "Noncreature permanents".
+    NoncreaturePermanents,
     OutsideIdentity,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -227,6 +233,10 @@ fn read_now(q: &str) -> Option<Quality> {
         "each of the exiled card's card types" => ExiledCardTypes,
         "each mana value other than the chosen number" => ManaValueNotChosen,
         "each mana value of the chosen quality" => ManaValueOfChosenKind,
+        "odd mana values" => ManaValuesLike(k::odd),
+        "even mana values" => ManaValuesLike(k::even),
+        "creatures with two or more creature types" => SeveralCreatureTypes,
+        "noncreature permanents" => NoncreaturePermanents,
         "each mana value among artifacts you control" => ManaValuesAmongYours(k::Artifact),
         "each mana value among creatures you control" => ManaValuesAmongYours(k::Creature),
         "each mana value among permanents you control" => ManaValuesAmongYours(Atom::NONE),

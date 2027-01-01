@@ -708,7 +708,7 @@ pub fn chars<'a>(g: &'a Game, o: &'a GameObject) -> &'a Chars {
 }
 /// Off the battlefield and the stack, with nothing about it or at work that changes what it is.
 fn away_as_printed(g: &Game, o: &GameObject, printed: &Chars) -> bool {
-    o.cast.is_none() && no_counters(o) && !in_game(g, a!("continuous:elsewhere")) && (!given_away_now(g) || given_away(g, o, printed).is_empty())
+    o.cast.is_none() && o.stickers.is_empty() && no_counters(o) && !in_game(g, a!("continuous:elsewhere")) && (!given_away_now(g) || given_away(g, o, printed).is_empty())
 }
 fn no_counters(o: &GameObject) -> bool {
     o.counters.values().all(|n| *n == 0)
@@ -888,6 +888,7 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     }
     let Some(fx) = fx else {
         apply_own_cda(g, o, &mut c);
+        stickers_elsewhere(g, o, &mut c);
         more_types_elsewhere(g, o, &mut c);
         more_size_elsewhere(g, o, &mut c);
         with_counters(&mut c, o);
@@ -1037,6 +1038,7 @@ fn on_stack(g: &Game, o: &GameObject, face: &FaceDef, mut c: Chars) -> Chars {
         }
     }
     apply_own_cda(g, o, &mut c);
+    stickers_elsewhere(g, o, &mut c);
     more_size_elsewhere(g, o, &mut c);
     // CR 611.2c, 400.7: what a resolved spell or ability gave this spell.
     if !g.effects.is_empty() {
@@ -1737,7 +1739,8 @@ fn borrowed(g: &Game, what: &Node, source: &GameObject) -> Vec<Node> {
     let named = if of.tag == k::all { None } else { Some(ref_objects(&Cx::of(g, source), of)) };
     let lenders: Vec<&GameObject> =
         if let Some(l) = named { l } else { ids.iter().map(|id| g.o(*id)).filter(|o| o.phased_out.is_none() && matches_filter(g, o, &filter, &fx, None)).collect() };
-    let out = lent_by(g, lenders, what);
+    // Clandestine Chameleon; Pin Collection.
+    let out = if what[k::sticker].t() { sticker_abilities(g, &lenders) } else { lent_by(g, lenders, what) };
     let whole = g.memo.with(|m| {
         let whole = cuts == m.cuts || m.borrowing.len() == 1;
         m.borrowing.pop();
@@ -2272,6 +2275,9 @@ pub fn source_has_quality(g: &Game, holder: &GameObject, source: &GameObject, q:
             in_zone(g, k::exile, Atom::NONE).filter(|o| o.exiled_by == by).any(|o| face_of(g, o).types.iter().any(|t| c.types.has(*t)))
         }
         Quality::ManaValueNotChosen => chosen.and_then(|x| x.number).is_some_and(|n| mana_value_of(g, source) != n),
+        Quality::ManaValuesLike(w) => compare(mana_value_of(g, source), *w, 0),
+        Quality::SeveralCreatureTypes => c.types.has(k::Creature) && creature_types_of(c).len() > 1,
+        Quality::NoncreaturePermanents => source.zone == k::battlefield && !c.types.has(k::Creature),
         Quality::ManaValueOfChosenKind => chosen.and_then(|x| x.word).is_some_and(|w| (mana_value_of(g, source) % 2 == 0) == (w == k::even)),
         Quality::ManaValuesAmongYours(t) => {
             let mv = mana_value_of(g, source);

@@ -101,7 +101,7 @@ const TOUR: Record<string, CardDef> = Object.fromEntries(
   ).map(([name, type, text, cost]) => [name, make(name, type, cost ?? '{0}', text, type.includes('Creature') ? { power: cost ? '7' : '3', toughness: cost ? '7' : '3', colors: cost ? ['W', 'U', 'B', 'R', 'G'] : [] } : cost ? { colors: ['W', 'U', 'B', 'R', 'G'] } : {})]),
 );
 
-/** The dungeons players can venture into (CR 309.2), and the Attractions there are to open (CR 717.2). */
+/** The dungeons players can venture into (CR 309.2), the Attractions there are to open (CR 717.2), and the sticker sheets (CR 123.2). */
 export const dungeonsOf = (db: Pick<CardDB, 'cards' | 'tokens'>): CardDef[] =>
   [...db.cards, ...db.tokens].filter(startsOutside);
 /** What the sandbox's boards are made of; `known`: cards a game should know from the start, such as the dungeons. */

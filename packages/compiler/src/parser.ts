@@ -120,7 +120,27 @@ export class ParserRegistry {
     return this.rules.map((r) => r.id);
   }
 
+  /** A sticker sheet (CR 123.3c, 123.7, 123.8): what each of its ability stickers and its powers and toughnesses costs, and what it gives. */
+  private parseSheet(text: string, ctx: ParseContext): ParseResult {
+    const result: ParseResult = { keywords: [], abilities: [], unparsed: [], manualKeywords: [] };
+    for (const line of text.split('\n').filter(Boolean)) {
+      const m = /^((?:\{TK\})+) — (.+)$/.exec(line);
+      const size = m && /^(\d+)\/(\d+)$/.exec(m[2]!);
+      // ("Add {2}" is two colorless mana.)
+      const says = m && !size ? this.parse(m[2]!.replace(/\bAdd \{2\}/, 'Add {C}{C}'), { ...ctx, typeLine: 'Creature' }) : null;
+      const gives = says && !says.unparsed.length && !says.manualKeywords.length ? [...says.keywords, ...says.abilities.map((a) => ({ id: 'ability', text: a.text, abilities: [a] }))] : [];
+      if (!m || (!size && !gives.length)) result.unparsed.push(line);
+      else {
+        const cost = m[1]!.length / '{TK}'.length;
+        const effect = { type: 'sticker', cost, ...(size ? { power: Number(size[1]), toughness: Number(size[2]) } : { text: stripReminder(m[2]!), keywords: gives }) };
+        result.abilities.push({ kind: 'static', text: line, effect } as unknown as AbilityNode);
+      }
+    }
+    return result;
+  }
+
   parse(text: string, ctx: ParseContext): ParseResult {
+    if (ctx.typeLine === 'Stickers') return this.parseSheet(text, ctx);
     const env: ParseContext = {
       ...ctx,
       ...(/^(?:Morph|Megamorph|Disguise) \{X\}/m.test(text) ? { faceUpX: true } : {}),

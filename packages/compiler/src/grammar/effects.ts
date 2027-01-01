@@ -1328,6 +1328,8 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         }
         if (pay) out.push({ type: 'may_pay', cost: pay[1]!, effects: [reflexive], ...(capX ? { maxX: capX } : {}), ...(anyOf ? { xColor: anyOf[1] } : {}) });
         else if (payLife) out.push({ type: 'may_pay', cost: '', life: Number(payLife[1]), effects: [reflexive] });
+        // (Whether to put a sticker on it is asked with which one: only then was it done.)
+        else if (may && first.length === 1 && first[0]!.type === 'put_sticker') out.push({ ...first[0]!, then: [reflexive] });
         else out.push({ type: 'may_do', effects: first, then: [reflexive], ...(may ? {} : { mandatory: true }) });
         break;
       }
@@ -3394,7 +3396,7 @@ function didThat(amount: AmountExpr, effects: EffectNode[]): boolean {
   const said = JSON.stringify(effects);
   if (amount.kind === 'discarded_this_way') return /"type":"discard"/.test(said);
   if (amount.kind === 'tapped_this_way') return /"type":"tap"/.test(said);
-  if (amount.kind === 'sticker_vowels') return /"type":"name_sticker"/.test(said);
+  if (amount.kind === 'sticker_vowels') return /"type":"put_sticker"/.test(said);
   if (amount.kind === 'revealed') return /"reveal/.test(said);
   if (amount.kind !== 'moved_this_way') return false;
   const how = (amount as { how: string }).how;
@@ -7461,7 +7463,7 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
     if (r) return r;
   }
   // _____ Goblin: "you may put a name sticker on it" (CR 123.3).
-  if (/^put a name sticker on it$/i.test(c)) return b.it ? [{ type: 'name_sticker', what: b.it }] : null;
+  if (/^put a name sticker on it$/i.test(c)) return b.it ? [{ type: 'put_sticker', sticker: 'name', what: b.it } as unknown as EffectNode] : null;
   // Jeweled Amulet: "Note the type of mana spent to pay this activation cost."
   if (/^note the type of mana spent to pay this activation cost$/i.test(c)) return [{ type: 'note_mana' }];
   // CR 106.4: "Add {R}{R}{R}." as an instruction (rituals, triggered mana); "Add one mana of any color."
@@ -8175,8 +8177,10 @@ function parseRestriction(c: string, b: Binder): EffectNode[] | null {
   if (blockThat) {
     const r = attempt(b, (b) => {
       // "you may have target creature block it": the target is read first, "it" refers back past it.
+      // (Of two targets, the one that blocks comes first: Hunt Down.)
+      const early = blockThat[2] === 'target creature' ? parseObjectRef(blockThat[1]!, b) : null;
       const attacker = blockThat[2] === 'this creature' ? { ref: { ref: 'self' } as Ref, plural: false } : parseObjectRef(blockThat[2]!, b);
-      const what = attacker ? parseObjectRef(blockThat[1]!, b) : null;
+      const what = early ?? (attacker ? parseObjectRef(blockThat[1]!, b) : null);
       if (!what || !attacker || attacker.plural) return null;
       return [{ type: 'must_block', what: what.ref, attacker: attacker.ref }];
     });

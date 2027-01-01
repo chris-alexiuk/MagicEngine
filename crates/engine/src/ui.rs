@@ -63,8 +63,8 @@ impl<'a> Reading<'a> {
     fn holds(&self, g: &Game, c: &Node) -> bool {
         self.way.as_ref().is_some_and(|w| w.holds(g, c))
     }
-    fn aim(&self, g: &'a Game) -> Aim<'a> {
-        Aim { by_ability: self.ability, kicks: self.kicks, x: Some(self.x), ..Aim::new(g, self.player, Some(self.source)) }
+    fn aim<'b>(&'b self, g: &'b Game) -> Aim<'b> {
+        Aim { by_ability: self.ability, kicks: self.kicks, paid: self.way.as_ref().map_or(&[], |w| &w.extras), x: Some(self.x), ..Aim::new(g, self.player, Some(self.source)) }
     }
 }
 /// The mode menu for a listed cast or activation, or `None` if it isn't modal (or entwine already chooses every mode).

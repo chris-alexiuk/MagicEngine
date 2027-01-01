@@ -481,6 +481,10 @@ fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         (k::last_counter_removed, GameEvent::Counters(x)) if x.delta < 0 && x.object == c.source.id && t[k::counter].is(x.counter) => {
             if c.source.counters.n(x.counter) == 0 && !(t[k::byYou].t() && x.by != Some(you)) { one(about(c.source)) } else { none() }
         }
+        // "Whenever you put a name sticker on a creature", "whenever you place a sticker" (CR 123.3).
+        (k::puts_sticker, GameEvent::Stickered(x)) if x.player == you && t[k::sticker].word().is_none_or(|w| w == x.kind) && !t[k::except].is(x.kind) => {
+            g.get(x.object).filter(|o| t[k::subject].none() || c.subject(subject, o, d())).map(about).into_iter().collect()
+        }
         // CR 708.8.
         (k::turned_face_up, GameEvent::TurnedFaceUp(EvTurnedFaceUp { object, by, x })) => {
             g.get(*object).filter(|o| (t[k::by].none() || *by == you) && c.subject(subject, o, d())).map(|o| TriggerInfo { x: *x, ..about(o) }).into_iter().collect()
@@ -1260,6 +1264,7 @@ fn quiet(e: &GameEvent) -> bool {
             | AbilityActivated(_)
             | Exerted(_)
             | Mutated(_)
+            | Stickered(_)
             | Clashed(_)
             | Sacrificed(_)
             | BlockersDone

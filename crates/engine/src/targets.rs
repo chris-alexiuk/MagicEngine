@@ -16,6 +16,8 @@ pub struct Aim<'a> {
     pub trigger: Option<&'a TriggerInfo>,
     /// How often the spell was kicked ("one more target for each time").
     pub kicks: i32,
+    /// The additional costs paid, one for each time.
+    pub paid: &'a [Atom],
     /// CR 601.2b: the chosen X, if one is chosen.
     pub x: Option<i32>,
     /// The targets chosen so far, for "target creature that player controls".
@@ -23,7 +25,7 @@ pub struct Aim<'a> {
 }
 impl<'a> Aim<'a> {
     pub fn new(g: &'a Game, controller: Pid, source: Option<&'a GameObject>) -> Aim<'a> {
-        Aim { g, controller, source, by_ability: false, resolving: false, trigger: None, kicks: 0, x: None, prior: None }
+        Aim { g, controller, source, by_ability: false, resolving: false, trigger: None, kicks: 0, paid: &[], x: None, prior: None }
     }
     pub fn ability(self) -> Aim<'a> {
         Aim { by_ability: true, ..self }
@@ -521,12 +523,31 @@ pub fn per_player_set(a: &Aim, spec: &Node) -> Vec<Pid> {
 fn whose_target(g: &Game, t: &Target) -> Option<Pid> {
     if let Target::Object { object } = t { g.get(*object).map(player_of_object) } else { None }
 }
+/// Reap: "up to X target cards …, where X is the number of black permanents target opponent controls": with the target before it, or the most
+/// that could be while that isn't chosen.
+fn count_by_target(a: &Aim, amount: &Node, index: i32) -> i32 {
+    let of = |p: Pid| {
+        let f = amount[k::filter].node().without(&[k::controlledBy]).with(k::controllerPlayer, p);
+        amount_of(&a.cx(), &amount.with(k::filter, f).v())
+    };
+    match a.prior {
+        Some(_) => player_of(a.g, first_prior(a, index)).map_or(0, of),
+        None => live_players(a.g).into_iter().filter(|p| *p != a.controller).map(of).max().unwrap_or(0),
+    }
+}
 /// CR 601.2c: how many are chosen, at most.
 pub fn target_count(a: &Aim, spec: &Node) -> i32 {
     if spec[k::countX].t() {
         return a.x.or0().max(0);
     }
+    if let Some(id) = spec[k::countPaid].word() {
+        return a.paid.iter().filter(|p| **p == id).count() as i32;
+    }
     if spec[k::countAmount].some() {
+        let amount = spec[k::countAmount].node();
+        if let Some(i) = controlled_by_target(amount[k::filter].node()) {
+            return count_by_target(a, amount, i).max(0);
+        }
         return amount_of(&a.cx(), &spec[k::countAmount]).max(0);
     }
     let count = spec[k::count].n_or(1);
@@ -542,6 +563,9 @@ pub fn targets_required(a: &Aim, spec: &Node, candidates: &[Target]) -> i32 {
     }
     if spec[k::countX].t() {
         return a.x.or0().max(0);
+    }
+    if spec.has(k::countPaid) {
+        return target_count(a, spec);
     }
     let count = spec[k::count].n_or(1);
     if spec[k::plusKicks].t() {

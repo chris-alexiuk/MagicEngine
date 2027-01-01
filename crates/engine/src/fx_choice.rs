@@ -284,6 +284,7 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
     }
     let last_turn = if while_there.is_some() { i32::MAX } else { last_turn };
     let filter = e[k::filter].opt().map(|f| if f.has(k::controlledBy) { bind_filter(&a.cx(), f) } else { f.clone() });
+    let by = e[k::rule].is(k::one_roll_ignored).then_some(a.controller);
     for player in players {
         // Teferi's Reproach: "until that player's next turn".
         let last_turn = match e[k::until].a() {
@@ -302,6 +303,7 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
             filter: filter.clone(),
             amount,
             timestamp,
+            by,
         });
     }
     Ok(Done::Yes)
@@ -395,11 +397,38 @@ pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
     let sides = e[k::sides].n();
     let mut rolls = a.memo.get(k::rolls).map_or(vec![], |v| v.l().iter().map(Val::n).collect::<Vec<i32>>());
     let numbers = |l: &[i32]| -> Val { l.iter().map(|r| Val::from(*r)).collect::<Vec<_>>().into() };
+    // Bamboozling Beeble: "The next time target player would roll one or more dice this turn, instead they roll that many dice plus one and
+    // you choose one of those rolls to ignore."
+    let meddles = |g: &Game| g.player_effects.iter().position(|x| x.player == player && x.rule == k::one_roll_ignored && x.last_turn >= g.turn);
+    if !a.memo.has(k::rolls) && !e[k::random].t() {
+        let many = if e.has(k::count) { a.amount(&e[k::count]) } else { 1 };
+        while let Some(i) = meddles(a.g).filter(|_| many > 0) {
+            let chooser = a.g.player_effects[i].by.unwrap_or(player);
+            let mut all = a.memo.get(k::pool).map_or(vec![], |v| v.l().iter().map(Val::n).collect::<Vec<i32>>());
+            if !a.memo.has(k::asked) {
+                let more = if all.is_empty() { many + 1 } else { 1 };
+                all.extend((0..more).map(|_| 1 + a.g.random_below(sides as usize) as i32));
+                a.memo.set(k::pool, numbers(&all));
+                a.memo.set(k::asked, true.into());
+            }
+            let options: Vec<Atom> = uniq(all.iter().map(|n| f!("{n}")));
+            let said = if options.len() == 1 { Some(options[0]) } else { a.said() };
+            let Some(said) = said else { return a.ask_option(chooser, options, f!("Choose a roll to ignore.")) };
+            let Some(at) = all.iter().position(|n| f!("{n}") == said) else { bail!("Choose one of those rolls.") };
+            all.remove(at);
+            a.memo.set(k::pool, numbers(&all));
+            a.memo.remove(k::asked);
+            a.g.player_effects.remove(i);
+        }
+    }
     if !a.memo.has(k::rolls) {
         // CR 706.6: a roll that is ignored never happened.
         let ignored = if e[k::random].t() { 0 } else { player_rule(a.g, player, k::extra_die) };
         let n = if e.has(k::count) { a.amount(&e[k::count]) } else { 1 };
-        rolls = (0..if n > 0 { n + ignored } else { 0 }).map(|_| 1 + a.g.random_below(sides as usize) as i32).collect();
+        rolls = a.memo.get(k::pool).map_or(vec![], |v| v.l().iter().map(Val::n).collect::<Vec<i32>>());
+        let n = if rolls.is_empty() { n } else { 0 };
+        let more = if n > 0 || !rolls.is_empty() { n + ignored } else { 0 };
+        rolls.extend((0..more).map(|_| 1 + a.g.random_below(sides as usize) as i32));
         // Iron Mastiff: "ignore all but the highest roll".
         let low = if e[k::greatest].is(k::all) { (rolls.len() as i32 - 1 - ignored).max(0) } else { e[k::greatest].t() as i32 };
         for _ in 0..ignored.min(rolls.len() as i32) + low {
@@ -630,30 +659,6 @@ pub fn extra_turn(a: &mut Act, e: &Node) -> R<Done> {
             }
         }
     }
-    Ok(Done::Yes)
-}
-/// CR 123.3, 123.6b.
-pub fn name_sticker(a: &mut Act, e: &Node) -> R<Done> {
-    let you = a.controller;
-    let on = a.objects(&e[k::what]).into_iter().find(|id| a.g.o(*id).owner == you && !matches!(a.zone_of(*id), k::hand | k::library));
-    let Some(on) = on else { return Ok(Done::Yes) };
-    let options = free_stickers(a.g, you);
-    if options.is_empty() {
-        return Ok(Done::Yes);
-    }
-    let Some(sticker) = a.said() else {
-        let text = f!("Choose a name sticker to put on {}.", name_of(a.g, a.g.o(on)));
-        return a.ask_option(you, options, text);
-    };
-    if !options.contains(&sticker) {
-        bail!("Choose one of your stickers.");
-    }
-    a.g.om(on).stickers.push(sticker);
-    a.g.clock += 1;
-    if let Some(r) = a.res() {
-        r.sticker = Some(sticker);
-    }
-    a.ev.push(EvStickered { object: on, player: you, sticker });
     Ok(Done::Yes)
 }
 /// Sigarda's Splendor: "note your life total"; Phyrexian Processor: the life paid. (`chosen_number` reads it.)
@@ -2348,6 +2353,10 @@ pub fn may(a: &mut Act, e: &Node) -> R<Done> {
     let effects = e[k::effects].to_nodes();
     let chooser = if e.has(k::who) { a.players(&e[k::who]).first().copied() } else { Some(a.controller) };
     let Some(chooser) = chooser else { return Ok(Done::Yes) };
+    // (Whether to put a sticker on it is asked with which one.)
+    if effects.len() == 1 && effects[0].tag == k::put_sticker {
+        return Ok(Done::Expand(effects));
+    }
     let Some(yes) = a.yes() else {
         if nothing_to_turn(a, &effects) {
             return Ok(Done::Yes);

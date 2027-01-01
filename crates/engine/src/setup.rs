@@ -53,6 +53,14 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
             cards.add(key, def.clone());
         }
     }
+    // CR 123.2a: what their sheets say.
+    let puts = |p: &PlayerSetup| !p.stickers.is_empty() || p.deck.iter().any(|key| o.cards.get(*key).is_some_and(|c| mentions(&c.raw[k::faces], k::put_sticker)));
+    let sheets: Vec<Atom> = o.players.iter().filter(|p| puts(p)).flat_map(|p| sheets_of(&p.stickers)).collect();
+    for (key, def) in o.cards.iter().filter(|_| !sheets.is_empty()) {
+        if sticker_sheet(def) && sheets.contains(&def.name) && cards.get(key).is_none() {
+            cards.add(key, def.clone());
+        }
+    }
     // CR 309.2.
     for (key, def) in o.cards.iter() {
         if def.faces.first().is_some_and(|f| f.types.has(k::Dungeon)) && cards.get(key).is_none() {
@@ -110,11 +118,8 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
     g.active = first;
     ev.push(EvGameStarted { order: turn_order_from(g, first) });
     // CR 123.2a.
-    for p in &o.players {
-        let wants = |key: &Atom| o.cards.get(*key).is_some_and(|c| mentions(&c.raw[k::faces], k::name_sticker));
-        if !p.stickers.is_empty() || p.deck.iter().any(wants) {
-            deal_sheets(g, p.id, &p.stickers);
-        }
+    for p in o.players.iter().filter(|p| puts(p)) {
+        deal_sheets(g, p.id, &p.stickers);
     }
     // CR 103.3, 401.1.
     for p in &ids {
@@ -250,38 +255,6 @@ pub fn turn_order_from(g: &GameState, first: Pid) -> Vec<Pid> {
         p = next_player(g, p);
     }
     out
-}
-
-// --- stickers (CR 123) --------------------------------------------------------------------------------------------------
-
-const USUAL_SHEETS: [&str; 10] = [
-    "Playable Delusionary Hydra",
-    "Unsanctioned Ancient Juggler",
-    "Unassuming Gelatinous Serpent",
-    "Narrow-Minded Baloney Fireworks",
-    "Eldrazi Guacamole Tightrope",
-    "Phyrexian Midway Bamboozle",
-    "Unglued Pea-Brained Dinosaur",
-    "Ancestral Hot Dog Minotaur",
-    "Misunderstood Trapeze Elf",
-    "Cursed Firebreathing Yogurt",
-];
-/// CR 123.2a, 123.2c.
-fn deal_sheets(g: &mut Game, player: Pid, sheets: &[Atom]) {
-    let mut left: Vec<Atom> = if sheets.is_empty() { USUAL_SHEETS.iter().map(|s| Atom::new(s)).collect() } else { uniq(sheets.iter().copied()) };
-    let mut got = Vec::new();
-    while got.len() < 3 && !left.is_empty() {
-        let i = g.random_below(left.len());
-        got.push(left.remove(i));
-    }
-    g.pm(player).stickers = got.iter().flat_map(|s| s.s().replace("Hot Dog", "Hot_Dog").split(' ').map(|w| Atom::new(&w.replacen('_', " ", 1))).collect::<Vec<_>>()).collect();
-}
-/// CR 123.3: the player's name stickers that aren't on anything, those with the most vowels first.
-pub fn free_stickers(g: &Game, player: Pid) -> Vec<Atom> {
-    let used = |s: &Atom| g.objects.values().any(|o| o.owner == player && o.stickers.contains(s));
-    let mut l: Vec<Atom> = g.p(player).stickers.iter().copied().filter(|s| !used(s)).collect();
-    l.sort_by(|a, b| unique_vowels(*b).cmp(&unique_vowels(*a)).then_with(|| locale_cmp(a.s(), b.s())));
-    l
 }
 
 // --- opening hands (CR 103.5, 103.6) --------------------------------------------------------------------------------------

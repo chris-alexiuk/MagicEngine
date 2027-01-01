@@ -737,6 +737,10 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     if arrives {
         add_lore(g, id, ev, true);
     }
+    // CR 123.5.
+    if g.get(id).is_some_and(|o| !o.stickers.is_empty()) {
+        stickers_apply(g, id);
+    }
     // Bell Borca: "Note the mana value of each card as it's put into exile."
     if to == k::exile && in_game(g, k::notes_exiled) && g.get(id).is_some_and(|o| !o.token && !o.spell_copy) {
         let (turn, mv) = (g.turn, mana_value_of(g, g.o(id)));

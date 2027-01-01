@@ -86,7 +86,7 @@ export interface PlayerState {
   poison: number;
   /** CR 122.1: other counters a player can have — energy (CR 107.14), experience, rad. */
   counters?: Record<string, number>;
-  /** CR 123.2c: the name stickers they have for this game, on something or not. */
+  /** CR 123.2c: the stickers they have for this game, on something or not: a name sticker is its word, another its kind, sheet and place there. */
   stickers?: string[];
   /** CR 614.10: "skips their next turn / untap step / draw step / combat phase" — how many are still to be skipped. */
   skipNext?: { turn?: number; untap?: number; draw?: number; combat?: number; combatThisTurn?: number; /** False Peace: "skips all combat phases of their next turn" — turns still to come. */ combatTurn?: number; /** …the turn it applies to, once begun. */ combatAllTurn?: number };
@@ -269,7 +269,7 @@ export interface GameObject {
   shownTo?: PlayerId[];
   /** When it came under its controller's control (a clock value; CR 702.30a echo). */
   arrived?: number;
-  /** CR 123: the name stickers on it, in the order they were put there. They stay as it moves to a public zone (CR 123.5). */
+  /** CR 123: the stickers on it, in the order they were put there. They stay as it moves to a public zone (CR 123.5). */
   stickers?: string[];
   /** Deadpool, Trading Card: the card (and face) whose rules text is in its text box instead of its own; null: none is (layer 3). */
   textBox?: { card: string; face: number } | null;
@@ -1198,7 +1198,7 @@ export type GameEvent =
   /** CR 701.30: a player clashed (and whether they won). */
   | { type: 'clashed'; player: PlayerId; won: boolean }
   | { type: 'goaded'; object: ObjectId; by: PlayerId }
-  | { type: 'stickered'; object: ObjectId; player: PlayerId; sticker: string }
+  | { type: 'stickered'; object: ObjectId; player: PlayerId; sticker: string; kind: 'name' | 'art' | 'ability' | 'power_toughness' }
   | { type: 'designation'; player: PlayerId; name: string }
   /** CR 701.9a: discarded; `madness`: exiled instead (CR 702.35a); `hidden`: into the library instead, so nobody else knows what it was (CR 701.9c). */
   /** `by`: whose spell or ability caused it, if one did. */

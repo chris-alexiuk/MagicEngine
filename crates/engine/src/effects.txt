@@ -155,7 +155,6 @@ must_block
 mutate
 myriad
 name_and_dig
-name_sticker
 next_draw_instead
 next_spell
 ninjutsu
@@ -189,6 +188,7 @@ put_counters
 put_from_milled
 put_lki_counters
 put_same_counters
+put_sticker
 radiation
 reanimate_attach
 redistribute_life

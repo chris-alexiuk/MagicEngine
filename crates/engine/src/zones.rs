@@ -278,7 +278,7 @@ pub fn copiable(o: &GameObject) -> CardFace {
 /// CR 123.6: name stickers go into a name's blanks, or before it.
 pub fn stickered_name(name: Atom, stickers: &[Atom]) -> Atom {
     let mut n = name.s().to_string();
-    for s in stickers.iter().rev() {
+    for s in name_stickers(stickers).iter().rev() {
         n = if n.contains("_____") { n.replacen("_____", s.s(), 1) } else { format!("{s} {n}") };
     }
     Atom::new(&n)

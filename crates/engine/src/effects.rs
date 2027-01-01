@@ -278,7 +278,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::must_block => fx_board::must_block(a, e),
         k::myriad => fx_board::myriad(a),
         k::name_and_dig => fx_cards::name_and_dig(a, e),
-        k::name_sticker => fx_choice::name_sticker(a, e),
+        k::put_sticker => put_sticker(a, e),
         k::next_spell => fx_choice::next_spell(a, e),
         k::ninjutsu => fx_board::ninjutsu(a),
         k::stop_process => {

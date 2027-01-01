@@ -2154,6 +2154,8 @@ pub struct PlayerEffect {
     pub filter: Option<Node>,
     pub amount: Option<i32>,
     pub timestamp: Option<i32>,
+    /// Whose effect it is, where that player has something to choose.
+    pub by: Option<Pid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2545,6 +2547,7 @@ pub struct EvStickered {
     pub object: Oid,
     pub player: Pid,
     pub sticker: Atom,
+    pub kind: Atom,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

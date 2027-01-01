@@ -855,6 +855,11 @@ impl Ask<'_> {
                 let mine = mana_value_of(g, o);
                 !g.board().any(|x| x.controller == o.controller && has_type(g, x, v.a()) && mana_value_of(g, x) > mine)
             }
+            // CR 123.4.
+            k::stickered => match v.word() {
+                Some(kind) => o.stickers.iter().any(|s| sticker_kind(*s) == kind),
+                None => o.stickers.is_empty() != v.t(),
+            },
             k::greatestPowerTheirs => !v.t() || if o.zone == k::battlefield { greatest_power_theirs(g, o) } else { g.lk(o.id).is_some_and(|l| l.greatest) },
             // Vizier of Many Faces: a token made by its own embalm ability (CR 702.128a), so without a mana cost.
             k::embalmed => v.t() == (o.token && !face_of(g, o).mana_cost.some() && face_of(g, o).subtypes.has(k::Zombie) && face_of(g, o).colors.has(k::W)),

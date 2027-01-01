@@ -247,7 +247,7 @@ export function narrate(before: GameState, after: GameState, events: GameEvent[]
         push('info', `${who(e.by)} goads ${name(e.object)}.`);
         break;
       case 'stickered':
-        push('info', `${who(e.player)} puts the sticker “${e.sticker}” on ${name(e.object)}.`);
+        push('info', `${who(e.player)} puts ${e.kind === 'name' ? `the sticker “${e.sticker}”` : e.kind === 'art' ? 'an art sticker' : `the sticker ${e.sticker}`} on ${name(e.object)}.`);
         break;
       case 'regenerated':
         push('info', `${name(e.object)} regenerates.`);
