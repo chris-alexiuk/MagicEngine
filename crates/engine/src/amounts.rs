@@ -402,6 +402,12 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
         k::together => uniq(r[k::of].nodes().flat_map(|x| ref_players(cx, x))),
         k::each_player => live(cx.each_player),
         k::caster => live(r[k::player].word()),
+        // Suffocation: "the controller of the last red instant or sorcery spell that dealt damage to you this turn".
+        k::last_to_hurt => {
+            let hurt = |d: &Dealt| d.amount > 0 && matches!(d.to, DamageRecipient::Player { player } if player == cx.controller);
+            let such = |d: &Dealt| d.was.is_some_and(|w| was_matches(w, r[k::filter].opt(), cx.controller, false));
+            live(damage_dealt(cx.g, false, cx.fresh).into_iter().rfind(|d| hurt(d) && such(d)).and_then(|d| d.was).map(|w| w.controller))
+        }
         k::damaged_this_way => cx.resolution.map_or(vec![], |r| r.damaged_players.iter().flat_map(|p| live(Some(*p))).collect()),
         // (CR 810, 811: only in team games, and there are none here.)
         k::players if r[k::who].is(k::teammates) => vec![],
@@ -702,6 +708,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "counters_among",
     "counters_removed",
     "lost_mana",
+    "spent_on_x",
     "attacks_this_turn",
     "convoked",
     "sacrificed_to_cast",
@@ -1423,6 +1430,12 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         k::colors_spent => how_cast(cx, e[k::of].opt()).map_or(0, |h| h.colors.or0()),
         // CR 702.56a, 702.157a.
+        // Soul Burn: "the amount of {B} spent on X": as much of it as could have been.
+        k::spent_on_x => how_cast(cx, None).map_or(0, |h| {
+            let c = e[k::color].a();
+            let fixed = cx.source.map_or(0, |o| cost_symbols(face_of(g, o).mana_cost.s()).filter(|s| *s == c.s()).count() as i32);
+            (h.spent.n(c) - fixed).clamp(0, cx.x.max(0))
+        }),
         k::paid_times => how_cast(cx, None).map_or(0, |h| len(h.paid.iter().filter(|p| e[k::cost].is(**p)).count())),
         k::controlled_at_cast => counted_at_cast(cx, e),
         // Inferno Trap: how many creatures dealt damage to you this turn; the Case of the Burning Masks: how many sources you controlled dealt any.
@@ -1690,6 +1703,13 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
         let types = ref_objects(cx, of).first().map_or(vec![], |l| land_produces(g, l));
         f = f.with(k::producesLike, types);
     }
+    // Minamo's Meddling: "each card with the same name as a card spliced onto that spell", countered or not.
+    if f[k::splicedOnto].node().tag == k::target {
+        let r = target_refs(cx, index_of(f[k::splicedOnto].node())).next();
+        let spells = casts(g, false, cx.fresh);
+        let cast = spells.iter().find(|s| r.is_some_and(|r| s.id == r.id && s.zcc == Some(r.zcc))).and_then(|s| s.spell?.object.as_ref()?.cast.as_ref());
+        f = f.without(&[k::splicedOnto]).with(k::namedAnyOf, cast.map_or(vec![], |c| c.spliced.to_vec()));
+    }
     // Long List of the Ents: "a creature spell of that type".
     if f[k::noted].is(k::last) {
         let last = cx.source.and_then(|s| s.chosen.as_ref()).and_then(|x| x.noted_types.last().copied());
@@ -1845,7 +1865,9 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     }
     // "All other creatures", "each permanent not chosen this way".
     if f[k::notPicked].t() {
-        let ids: Vec<Oid> = cx.resolution.map_or(vec![], |r| r.picked.iter().filter(|x| g.at(**x).is_some()).map(|x| x.id).collect());
+        // (One that this resolution has moved since is the one that was chosen.)
+        let still = |r: &Resolution, x: &ObjectRef| g.at(*x).is_some() || r.found.get(x.id).is_some();
+        let ids: Vec<Oid> = cx.resolution.map_or(vec![], |r| r.picked.iter().filter(|x| still(r, x)).map(|x| x.id).collect());
         f = f.without(&[k::notPicked]).with(k::notObject, ids);
     }
     if f.has(k::otherThan) {

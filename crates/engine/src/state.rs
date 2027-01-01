@@ -58,6 +58,8 @@ pub struct TurnTrigger {
     /// "This combat": gone as it ends.
     pub end_of_combat: Flag,
     pub once: Flag,
+    /// "For as long as ~ remains tapped" (CR 611.2b).
+    pub while_tapped: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -294,6 +296,8 @@ pub struct CastInfo {
     pub phyrexian_life: Option<i32>,
     pub off_sorcery_timing: Flag,
     pub convoked: OptVec<ObjectRef>,
+    /// CR 702.47a: the names of the cards spliced onto it.
+    pub spliced: OptVec<Atom>,
     pub sacrificed: Option<i32>,
     pub controlled_at_cast: OptVec<Atom>,
     /// Lethal Exploit: how many permanents like that its caster controlled as it was cast.
@@ -341,6 +345,8 @@ pub struct Chosen {
     pub color: Option<Atom>,
     pub creature_type: Option<Atom>,
     pub card_name: Option<Atom>,
+    /// Null Chamber: the name an opponent chose.
+    pub second_name: Option<Atom>,
     pub card_type: Option<Atom>,
     pub player: Option<Pid>,
     pub word: Option<Atom>,
@@ -496,6 +502,8 @@ pub struct GameObject {
     pub attached_to_player: Option<Pid>,
     /// CR 701.19a: regeneration shields until end of turn.
     pub regen_shields: Option<i32>,
+    /// Pyramids: the next time it would be destroyed this turn, the damage on it is removed instead.
+    pub spared: Option<i32>,
     /// Shields with something to come of them ("When it regenerates this way, …"): the name each trigger waits for.
     pub regen_then: OptVec<Atom>,
     /// "This ability triggers only once each turn": ability index → turn it last triggered.
@@ -2108,6 +2116,8 @@ pub struct PreventionShield {
     pub all_but: Option<i32>,
     /// Blood of the Martyr: "you may have that damage dealt to you instead".
     pub optional: Flag,
+    /// Silhouette: only damage that a spell or ability with that target causes.
+    pub by_its_aim: Flag,
     /// Morningtide's Light: "Until your next turn, prevent all damage …" — it lasts until that player's next turn begins.
     pub until_turn_of: Option<Pid>,
     /// "For as long as this Saga remains on the battlefield."

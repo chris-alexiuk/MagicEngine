@@ -62,6 +62,7 @@ dig
 discard
 discover
 divide_damage
+doesnt_enter
 double_counters
 double_mana
 double_x
@@ -235,6 +236,7 @@ skip_two_untaps
 skip_untap
 solve
 soulbond_pair
+spare
 spell_enter_counters
 split
 standing_rule
@@ -255,6 +257,7 @@ tap_lands_for_mana
 tap_or_untap
 tempting_offer
 timesift
+trade_blocks
 transform
 turn_face_down
 turn_face_up

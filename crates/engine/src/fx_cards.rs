@@ -711,6 +711,9 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 controller: Some(controller),
                 counters: {
                     // Semester's End: "… if it's a creature and an additional loyalty counter on it if it's a planeswalker."
+                    // Tawnos's Coffin: "with the noted number and kind of counters on it": as it had when it left.
+                    let noted = a.g.lk(id).filter(|_| e[k::counters].is(k::noted)).map(|l| l.counters.iter().filter(|c| *c.1 > 0).map(|c| (c.0, *c.1)).collect::<Vec<_>>());
+                    let counters = noted.as_ref().unwrap_or(&counters);
                     let takes = |c: Atom| !e[k::countersIfCreature].t() || face.types.has(if c == k::loyalty { k::Planeswalker } else { k::Creature });
                     counters.iter().filter(|c| takes(c.0)).cloned().collect()
                 },

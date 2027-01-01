@@ -431,7 +431,7 @@ impl<'a> Lister<'a> {
             },
         };
         let o = g.o(way.id);
-        let prompts = target_prompts(&Aim::new(g, a.player, Some(o)).at_x(a.x), &specs);
+        let prompts = target_prompts(&way.aim(g, a.player).at_x(a.x), &specs);
         let mut out = Vec::new();
         let instead = |i: usize, l: Vec<Target>| {
             let mut all = targets.clone();
@@ -495,7 +495,7 @@ impl<'a> Lister<'a> {
     fn default_choices(&self, way: &CastWay, x: i32) -> Vec<Chosen_> {
         let g = self.g;
         let face = &way.cast_face;
-        let aim = Aim::new(g, self.player, g.get(way.id)).at_x(x);
+        let aim = way.aim(g, self.player).at_x(x);
         if is_permanent_card(face) {
             return match way.permanent_target() {
                 None => vec![d()],
@@ -567,14 +567,17 @@ impl<'a> Lister<'a> {
                     if counters.is_none() { a } else { ActActivateMana { costs: shown_costs(CostChoices { counters, ..costs.clone() }), ..a } }
                 }));
             }
-        } else if effect.is_some_and(|e| e[k::couldProduce].is(k::sacrificed)) {
+        } else if effect.is_some_and(|e| e[k::couldProduce].is(k::sacrificed) || e[k::couldProduce].is(k::untapped)) {
             // Each land that could be sacrificed, for each type it could make (alike ones once).
             let mut seen = Vec::new();
-            for land in cost[k::other].nodes().find(|c| c.tag == k::sacrifice).map_or(vec![], |c| sacrifices_for(g, player, c, o)) {
+            let untapped = cost[k::other].nodes().find(|c| c.tag == k::tap_creatures).map(|c| tap_cost_candidates(g, player, o, c));
+            let given_up = || cost[k::other].nodes().find(|c| c.tag == k::sacrifice).map_or(vec![], |c| sacrifices_for(g, player, c, o));
+            let untaps = untapped.is_some();
+            for land in untapped.unwrap_or_else(given_up) {
                 let could = land_produces(g, g.o(land));
                 if !seen.contains(&(name_of(g, g.o(land)), could.clone())) {
                     seen.push((name_of(g, g.o(land)), could.clone()));
-                    let costs = CostChoices { sacrifice: vec![land], ..costs.clone() };
+                    let costs = if untaps { CostChoices { crew: vec![land], ..costs.clone() } } else { CostChoices { sacrifice: vec![land], ..costs.clone() } };
                     let of = |c: Option<Val>| ActActivateMana { costs: shown_costs(costs.clone()), ..action(c) };
                     if could.is_empty() {
                         listed.push(of(None));
@@ -662,7 +665,7 @@ impl<'a> Lister<'a> {
         c.targets = choice.targets;
         c.modes = choice.modes;
         // CR 601.2f: where the cost depends on the target, the one with which it costs least.
-        if c.targets.as_ref().is_some_and(|t| t.len() == 1) && (by_target || asks_of_target(&ab[k::costReduction])) {
+        if c.targets.as_ref().is_some_and(|t| t.len() == 1 && t[0].len() == 1) && (by_target || asks_of_target(&ab[k::costReduction])) {
             let spec = flatten(std::slice::from_ref(ab), None, None, false).ok()?.specs.into_iter().next();
             let mut best: Option<(i32, Target)> = None;
             for t in spec.iter().flat_map(|s| target_candidates(&aim, s)) {

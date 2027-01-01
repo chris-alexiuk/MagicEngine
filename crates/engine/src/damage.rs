@@ -357,6 +357,9 @@ fn shielded(g: &Game, p: &PreventionShield, d: &DamageAbout, there: Option<&Game
         (TargetRef::Object { id, zcc }, DamageRecipient::Permanent { object }) => *id == object && g.at(ObjectRef::new(*id, *zcc)).is_some(),
         _ => false,
     };
+    if p.by_its_aim && !g.resolving.as_ref().is_some_and(|r| r.entry.targets.iter().flatten().any(named)) {
+        return false;
+    }
     let to = p.to.as_ref().map(named);
     let like = p.to_filter.as_ref().map(|f| there.is_some_and(|t| matches_filter(g, t, f, &fx, None)));
     let hit = if p.either { to == Some(true) || like == Some(true) } else { to != Some(false) && like != Some(false) };

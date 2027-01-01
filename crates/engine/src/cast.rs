@@ -52,6 +52,8 @@ pub fn fold_x(face: &FaceDef, cost: &mut ManaCost, x: i32) {
         return;
     }
     match statics(face, k::x_color).next().and_then(|e| e[k::color].word()) {
+        // Soul Burn: "Spend only black and/or red mana on X."
+        Some(c) if c.s().contains('/') => add_cost(cost, &ManaCost::parse(Atom::new(&format!("{{{c}}}").repeat((cost.x * x).max(0) as usize)))),
         Some(c) => cost.specific[c] += cost.x * x,
         None => cost.generic += cost.x * x,
     }
@@ -422,6 +424,10 @@ fn kicker_among(extras: &[Atom]) -> bool {
     extras.contains(&k::kicker) || extras.contains(&k::sticker_kicker)
 }
 impl CastWay {
+    /// What its targets hang on: the kicks and the costs that were paid (CR 601.2c).
+    pub fn aim<'a>(&'a self, g: &'a Game, player: Pid) -> Aim<'a> {
+        Aim { kicks: self.kicks, paid: &self.extras, ..Aim::new(g, player, g.get(self.id)) }
+    }
     /// CR 106.6: what the mana for it is spent on.
     fn purpose(&self) -> Purpose {
         let cost = self.alt.as_ref().and_then(|a| a[k::cost].word()).unwrap_or(self.cast_face.mana_cost);
@@ -837,6 +843,7 @@ pub fn printed_cost_parts(g: &Game, way: &CastWay) -> Vec<Node> {
     }
     out.extend(other_costs(&way.alt.iter().chain(&way.added).collect::<Vec<_>>()));
     out.extend(way_costs(g, way));
+    out.extend(costs_by_symbol(g, k::spell_extra_cost, way.cast_face.mana_cost));
     out.extend(escalate_costs(&way.cast_face, way.modes.as_deref().unwrap_or(&[])));
     out
 }
@@ -856,6 +863,17 @@ fn escalate_costs(face: &FaceDef, modes: &[i32]) -> Vec<Node> {
 fn way_costs(g: &Game, way: &CastWay) -> Vec<Node> {
     let there = || graveyard_permission_costs(g, way.under.or(way.graveyard_key));
     way.pass.as_ref().map_or_else(there, |p| if p[k::cost][k::other].is_list() { p[k::cost][k::other].to_nodes() } else { there() })
+}
+/// Drought: "Spells cost an additional 'Sacrifice a Swamp' to cast for each black mana symbol in their mana costs."
+pub fn costs_by_symbol(g: &Game, such: Atom, mana: Atom) -> Vec<Node> {
+    let of = |e: &Node| {
+        let n = cost_symbols(mana.s()).filter(|s| s.split('/').any(|c| e[k::color].is(Atom::new(c)))).count();
+        (n > 0).then(|| e[k::cost].node().with(k::amount, n as i32))
+    };
+    if !in_game(g, such) {
+        return vec![];
+    }
+    statics_of(g, such).iter().map(|(_, a)| a[k::effect].node()).filter(|e| e.has(k::color)).filter_map(of).collect()
 }
 pub fn cast_cost_parts(g: &Game, way: &CastWay, x: i32) -> Vec<Node> {
     printed_cost_parts(g, way).iter().map(|c| at_x(c, x)).collect()
@@ -1334,6 +1352,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let spent_now = spent.total();
     let info = CastInfo {
         by: player,
+        spliced: splices.iter().map(|s| name_of(g, g.o(s.id))).collect(),
         prepared: way.prepared.is_some(),
         from: cast_from,
         // CR 702.33c.

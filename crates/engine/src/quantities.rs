@@ -133,6 +133,8 @@ struct Life {
     player: Pid,
     n: i32,
     loss: bool,
+    /// Whose spell or ability makes them gain it, if one does.
+    by: Option<Pid>,
     /// Lich: "If you would gain life, draw that many cards instead."
     drawn: bool,
 }
@@ -158,7 +160,9 @@ fn settle_life(g: &Game, asked: Life) -> Life {
             return vec![];
         }
         let mut out = Vec::new();
-        if !h.loss && player_rule(g, h.player, k::gain_becomes_loss) > 0 {
+        // Rain of Gore: "If a spell or ability would cause its controller to gain life, …"
+        let caused = || h.by == Some(h.player) && player_rule(g, h.player, k::own_gain_becomes_loss) > 0;
+        if !h.loss && (player_rule(g, h.player, k::gain_becomes_loss) > 0 || caused()) {
             out.push(Replacement::new(f!("gain_becomes_loss:{}", h.player), "An effect: that player loses that much life instead", |l: &Life| Life { loss: true, ..*l }));
         }
         if !h.loss && player_rule(g, h.player, k::gain_becomes_draw) > 0 {
@@ -177,7 +181,7 @@ fn settle_life(g: &Game, asked: Life) -> Life {
 /// How much life a player loses for losing this much (CR 614.1a, 120.3a, 119.4).
 pub fn life_loss(g: &Game, player: Pid, n: i32) -> i32 {
     // CR 119.7.
-    if cant_lose_life(g, player) { 0 } else { settle_life(g, Life { player, n, loss: true, drawn: false }).n }
+    if cant_lose_life(g, player) { 0 } else { settle_life(g, Life { player, n, loss: true, by: None, drawn: false }).n }
 }
 pub fn lose_life(g: &mut Game, player: Pid, lost: i32, ev: &mut Events) {
     // Enduring Angel: "If your life total would be reduced to 0 or less, instead …" (once for damage dealt at the same time).
@@ -205,11 +209,11 @@ pub fn pay_life(g: &mut Game, player: Pid, n: i32, ev: &mut Events) {
     }
 }
 /// CR 119.3, 119.7, 119.8.
-pub fn apply_life_gain(g: &mut Game, player: Pid, n: i32, ev: &mut Events) -> R<i32> {
+pub fn apply_life_gain(g: &mut Game, player: Pid, n: i32, by: Option<Pid>, ev: &mut Events) -> R<i32> {
     if !g.players.has(player) || n <= 0 || player_rule(g, player, k::cant_gain_life) > 0 || player_rule(g, player, k::life_cant_change) > 0 {
         return Ok(0);
     }
-    let life = settle_life(g, Life { player, n, loss: false, drawn: false });
+    let life = settle_life(g, Life { player, n, loss: false, by, drawn: false });
     if life.drawn {
         for _ in 0..life.n {
             draw_card(g, player, ev)?;

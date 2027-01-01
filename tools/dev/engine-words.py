@@ -12,9 +12,11 @@ WORDS = {
     'type', 'kind', 'ref', 'rule', 'rules', 'until', 'how', 'who', 'whose', 'stat', 'during', 'op', 'step', 'choice', 'scope', 'position', 'from', 'to', 'zone',
     'fromZone', 'controller', 'owner', 'combat', 'event', 'by', 'mode', 'anchor', 'side', 'player', 'targetedBy', 'order', 'chooser', 'asker',
 }
-# Known by being the other choice (`_ =>`), or read by the app's deck check; and there is no planar die to roll one more of (CR 901.3a);
+# Known by being the other choice (`_ =>`), or read by the app's deck check; and there is no planar die to roll one more of (CR 901.3a), nor anything
+# that assembles a Contraption (CR 701.45a);
 # the names of conjured cards are the compiler's to look up (`linkNamed`), the engine is given the cards themselves.
-FINE = {"conjure's named", "copy_named's named", 'rule: extra_planar_die', "deck_rule's allows", 'amount type_words', 'combat: attacking_or_blocking', 'order: same', 'stat: graveyard_creatures', 'type: deck_rule'}
+FINE = {"conjure's named", "copy_named's named", 'rule: extra_planar_die', "deck_rule's allows", 'amount type_words', 'combat: attacking_or_blocking', 'order: same', 'stat: graveyard_creatures', 'type: deck_rule',
+        'type: assembles_two'}
 AMOUNTS = set(re.findall(r'^    "(\w+)",', open('crates/engine/src/amounts.rs').read(), re.M))
 ABILITIES = {'spell', 'static', 'triggered', 'activated', 'modal', 'keyword', 'alternative', 'additional'}
 seen = collections.defaultdict(set)

@@ -1298,7 +1298,7 @@ fn turn_effects_end(g: &mut Game, ev: &mut Events) -> R {
     for id in all {
         let Some(o) = g.get(id) else { continue };
         let heals = o.damage != 0 && !has_rule(g, o, k::damage_not_removed);
-        if !heals && o.regen_shields.is_none() && o.regen_then.is_empty() {
+        if !heals && o.regen_shields.is_none() && o.spared.is_none() && o.regen_then.is_empty() {
             continue;
         }
         let o = g.om(id);
@@ -1306,6 +1306,7 @@ fn turn_effects_end(g: &mut Game, ev: &mut Events) -> R {
             o.damage = 0;
         }
         o.regen_shields = None;
+        o.spared = None;
         o.regen_then.clear();
     }
     let turn = g.turn;
@@ -1554,7 +1555,7 @@ fn losers(g: &mut Game, f: &mut Found) {
     }
 }
 /// Ogre Enforcer: "can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked on it".
-fn spread_thin(g: &Game, o: &GameObject) -> bool {
+pub fn spread_thin(g: &Game, o: &GameObject) -> bool {
     if o.deathtouched || !has_rule(g, o, k::lethal_by_one_source) {
         return false;
     }
@@ -2162,7 +2163,7 @@ pub fn last_turn_for(until: &Val, g: &GameState, controller: Pid) -> i32 {
     match until.a() {
         k::your_next_turn => next_turn_of(g, controller) - 1,
         k::end_of_your_next_turn => next_turn_of(g, controller),
-        k::game => i32::MAX,
+        k::game | k::source_tapped => i32::MAX,
         _ => g.turn,
     }
 }

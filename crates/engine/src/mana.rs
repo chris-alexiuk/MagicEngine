@@ -65,6 +65,10 @@ pub fn any_color_choices(g: &Game, player: Pid, identity: bool, effect: Option<&
         if e[k::couldProduce].is(k::sacrificed) {
             return producible(g, player, true, true, None);
         }
+        // Benthic Explorers, likewise: whichever land of an opponent's is untapped.
+        if e[k::couldProduce].is(k::untapped) {
+            return producible(g, player, false, true, None);
+        }
         if let Some(who) = e[k::couldProduce].word() {
             return producible(g, player, who == k::you, e[k::anyType].t(), e[k::couldProduceFilter].opt());
         }

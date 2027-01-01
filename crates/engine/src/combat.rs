@@ -1537,7 +1537,7 @@ fn deal_combat_damage(g: &mut Game, plan: Vec<PlannedDamage>, ev: &mut Events) -
         Ok(())
     })?;
     for (player, n) in gain {
-        apply_life_gain(g, player, n, ev)?;
+        apply_life_gain(g, player, n, None, ev)?;
     }
     Ok(())
 }
@@ -1573,6 +1573,62 @@ pub fn stop_blocking(g: &mut Game, id: Oid, ev: &mut Events) {
     for a in c.attackers.values_mut().filter(|a| a.blocked && !a.blocked_by.is_empty() && a.blocked_by.iter().all(|b| *b == id)) {
         a.blocked = false;
         a.blocked_by.clear();
+    }
+}
+/// What it blocks, and is still attacking.
+fn blocked_by_it(g: &Game, id: Oid) -> Vec<Oid> {
+    let Some(c) = g.combat.as_ref() else { return vec![] };
+    c.attackers.iter().filter(|(x, a)| a.blockers.iter().any(|b| b.id == id) && still_there(g, *x, a.zcc).is_some()).map(|(x, _)| x).collect()
+}
+fn set_blocks(g: &mut Game, id: Oid, attackers: &[Oid]) {
+    let me = ObjectRef::new(id, g.o(id).zcc);
+    let c = combat_mut(g);
+    for (x, a) in c.attackers.0.iter_mut() {
+        a.blockers.retain(|b| b.id != id);
+        if attackers.contains(x) {
+            a.blockers.push(me);
+            a.blocked_by.push(id);
+            a.blocked = true;
+        }
+    }
+    match attackers {
+        [] => _ = c.blockers.remove(id),
+        [first, rest @ ..] => c.blockers.set(id, CombatBlocker { zcc: me.zcc, blocking: *first, also_blocking: rest.to_vec() }),
+    }
+}
+/// Sorrow's Path, General Jarkeld: two blockers, or two blocked attackers, change places, if each could be where the other is (CR 509.1b).
+pub fn trade_blocks(g: &mut Game, one: Oid, other: Oid, attackers: bool, ev: &mut Events) {
+    let could = |b: Oid, x: Oid| {
+        let (b, x) = (g.o(b), g.o(x));
+        can_block_at_all(g, b, b.controller) && evasion_problem(g, b, x).is_none()
+    };
+    let room = |b: Oid, n: usize| 1 + extra_blocks(g, g.o(b)) >= n as i32;
+    if attackers {
+        let by = |x: Oid| g.combat.as_ref().and_then(|c| c.attackers.get(x)).map_or(vec![], |a| a.blockers.iter().map(|b| b.id).collect::<Vec<_>>());
+        let (ones, others) = (by(one), by(other));
+        if !ones.iter().all(|b| could(*b, other)) || !others.iter().all(|b| could(*b, one)) {
+            return;
+        }
+        for b in ones.iter().chain(&others).filter(|b| ones.contains(b) != others.contains(b)) {
+            let (from, to) = if ones.contains(b) { (one, other) } else { (other, one) };
+            let now: Vec<Oid> = blocked_by_it(g, *b).into_iter().map(|x| if x == from { to } else { x }).collect();
+            set_blocks(g, *b, &now);
+        }
+        return;
+    }
+    let (ones, others) = (blocked_by_it(g, one), blocked_by_it(g, other));
+    let fits = |b: Oid, l: &[Oid]| l.iter().all(|x| could(b, *x)) && room(b, l.len());
+    // (CR 506.4: what one blocked may have left combat; it is still a blocking creature, and the other then blocks nothing.)
+    if !fits(one, &others) || !fits(other, &ones) {
+        return;
+    }
+    remove_from_combat(g, one);
+    remove_from_combat(g, other);
+    for (b, l) in [(one, others), (other, ones)] {
+        set_blocks(g, b, &l);
+        fought(g, b, k::blocked);
+        let blocks = l.iter().map(|attacker| BlockDecl { blocker: b, attacker: *attacker }).collect();
+        ev.push(EvBlocksDeclared { player: g.o(b).controller, blocks, put: false, unblocked: false, late: true, ..d() });
     }
 }
 /// `put`: it comes to the battlefield so (CR 509.4), and never "blocks" (CR 509.3a).

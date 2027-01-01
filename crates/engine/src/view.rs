@@ -61,6 +61,10 @@ fn visible(g: &Game, eyes: Eyes, hand: &mut Vec<(Pid, HandSeen)>, tops: &mut Vec
         if open {
             seen.extend(h);
         }
+        // Firestorm Phoenix: "that player plays with that card revealed in their hand".
+        if !open && !g.player_effects.is_empty() {
+            seen.extend(h.iter().filter(|id| shown_in_hand(g, *p, g.o(**id))));
+        }
         hand.push((*p, if open { HandSeen::Cards(h.to_vec()) } else { HandSeen::Count(h.len() as i32) }));
         seen.extend(zone_list(g, k::graveyard, *p));
     }

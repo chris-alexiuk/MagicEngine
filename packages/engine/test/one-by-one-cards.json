@@ -40909,5 +40909,224 @@
 "power": "3",
 "toughness": "3",
 "cmc": 6
+},
+{
+"name": "Apocalypse Chime",
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "{2}, {T}, Sacrifice this artifact: Destroy all nontoken permanents with a name originally printed in the Homelands expansion. They can't be regenerated.",
+"cmc": 2
+},
+{
+"name": "Benthic Explorers",
+"type_line": "Creature — Merfolk Scout",
+"mana_cost": "{3}{U}",
+"oracle_text": "{T}, Untap a tapped land an opponent controls: Add one mana of any type that land could produce.",
+"power": "2",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "City in a Bottle",
+"type_line": "Artifact",
+"mana_cost": "{2}",
+"oracle_text": "Whenever one or more other nontoken permanents with a name originally printed in the Arabian Nights expansion are on the battlefield, their controllers sacrifice them.\nPlayers can't cast spells or play lands with a name originally printed in the Arabian Nights expansion.",
+"cmc": 2
+},
+{
+"name": "Drought",
+"type_line": "Enchantment",
+"mana_cost": "{2}{W}{W}",
+"oracle_text": "At the beginning of your upkeep, sacrifice this enchantment unless you pay {W}{W}.\nSpells cost an additional \"Sacrifice a Swamp\" to cast for each black mana symbol in their mana costs.\nActivated abilities cost an additional \"Sacrifice a Swamp\" to activate for each black mana symbol in their activation costs.",
+"cmc": 4
+},
+{
+"name": "Firestorm Phoenix",
+"type_line": "Creature — Phoenix",
+"mana_cost": "{4}{R}{R}",
+"oracle_text": "Flying\nIf this creature would die, return it to its owner's hand instead. Until that player's next turn, that player plays with that card revealed in their hand and can't play it.",
+"power": "3",
+"toughness": "2",
+"cmc": 6
+},
+{
+"name": "Frankenstein's Monster",
+"type_line": "Creature — Zombie",
+"mana_cost": "{X}{B}{B}",
+"oracle_text": "As this creature enters, exile X creature cards from your graveyard. If you can't, put this creature into its owner's graveyard instead of onto the battlefield. For each creature card exiled this way, this creature enters with a +2/+0, +1/+1, or +0/+2 counter on it.",
+"power": "0",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "General Jarkeld",
+"type_line": "Legendary Creature — Human Soldier",
+"mana_cost": "{3}{W}",
+"oracle_text": "{T}: Choose two target blocked attacking creatures. If each of those creatures could be blocked by all creatures that the other is blocked by, each creature that's blocking exactly one of those attacking creatures stops blocking it and is blocking the other attacking creature. Activate only during the declare blockers step.",
+"power": "1",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Giant Oyster",
+"type_line": "Creature — Oyster",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "You may choose not to untap this creature during your untap step.\n{T}: For as long as this creature remains tapped, target tapped creature doesn't untap during its controller's untap step, and at the beginning of each of your draw steps, put a -1/-1 counter on that creature. When this creature leaves the battlefield or becomes untapped, remove all -1/-1 counters from the creature.",
+"power": "0",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Golgothian Sylex",
+"type_line": "Artifact",
+"mana_cost": "{4}",
+"oracle_text": "{1}, {T}: Each nontoken permanent with a name originally printed in the Antiquities expansion is sacrificed by its controller.",
+"cmc": 4
+},
+{
+"name": "Guardian Angel",
+"type_line": "Instant",
+"mana_cost": "{X}{W}",
+"oracle_text": "Prevent the next X damage that would be dealt to any target this turn. Until end of turn, you may pay {1} any time you could cast an instant. If you do, prevent the next 1 damage that would be dealt to that permanent or player this turn.",
+"cmc": 1
+},
+{
+"name": "Land Equilibrium",
+"type_line": "Enchantment",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "If an opponent who controls at least as many lands as you do would put a land onto the battlefield, that player instead puts that land onto the battlefield then sacrifices a land of their choice.",
+"cmc": 4
+},
+{
+"name": "Marooned",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{U}",
+"oracle_text": "Enchant artifact or creature\nWhen this Aura enters, you may pay {3}. If you do, tap enchanted permanent.\nEnchanted permanent doesn't untap during its controller's untap step and can't be beamed up.",
+"cmc": 1
+},
+{
+"name": "Minamo's Meddling",
+"type_line": "Instant",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "Counter target spell. That spell's controller reveals their hand, then discards each card with the same name as a card spliced onto that spell.",
+"cmc": 4
+},
+{
+"name": "Null Chamber",
+"type_line": "World Enchantment",
+"mana_cost": "{3}{W}",
+"oracle_text": "As this enchantment enters, you and an opponent each choose a card name other than a basic land card name.\nSpells with the chosen names can't be cast and lands with the chosen names can't be played.",
+"cmc": 4
+},
+{
+"name": "Primitive Justice",
+"type_line": "Sorcery",
+"mana_cost": "{1}{R}",
+"oracle_text": "As an additional cost to cast this spell, you may pay {1}{R} and/or {1}{G} any number of times.\nDestroy target artifact. For each additional {1}{R} you paid, destroy another target artifact. For each additional {1}{G} you paid, destroy another target artifact, and you gain 1 life.",
+"cmc": 2
+},
+{
+"name": "Pyramids",
+"type_line": "Artifact",
+"mana_cost": "{6}",
+"oracle_text": "{2}: Choose one —\n• Destroy target Aura attached to a land.\n• The next time target land would be destroyed this turn, remove all damage marked on it instead.",
+"cmc": 6
+},
+{
+"name": "Rain of Gore",
+"type_line": "Enchantment",
+"mana_cost": "{B}{R}",
+"oracle_text": "If a spell or ability would cause its controller to gain life, that player loses that much life instead.",
+"cmc": 2
+},
+{
+"name": "Reap",
+"type_line": "Instant",
+"mana_cost": "{1}{G}",
+"oracle_text": "Return up to X target cards from your graveyard to your hand, where X is the number of black permanents target opponent controls as you cast this spell.",
+"cmc": 2
+},
+{
+"name": "Rhystic Cave",
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}: Choose a color. Add one mana of that color unless any player pays {1}. Activate only as an instant.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Runesword",
+"type_line": "Artifact",
+"mana_cost": "{6}",
+"oracle_text": "{3}, {T}: Target attacking creature gets +2/+0 until end of turn. When that creature leaves the battlefield this turn, sacrifice this artifact. If the creature deals damage to a creature this turn, the creature dealt damage can't be regenerated this turn. If a creature dealt damage by the targeted creature would die this turn, exile that creature instead.",
+"cmc": 6
+},
+{
+"name": "Scotty, Miracle Worker",
+"type_line": "Legendary Creature — Human Artificer",
+"mana_cost": "{1}{U}{U}",
+"oracle_text": "During your main phase, each card in your graveyard has beam me up. The beam me up cost is equal to that spell's mana cost. Scotty can't be beamed up to cast a spell this way. (Only instant and sorcery spells can be cast this way. You may cast a card from your graveyard for its beam me up cost if you also return another creature you control to its owner's hand. Then exile that spell.)",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Silhouette",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Choose target creature. If a spell or ability that targets that creature would cause a source to deal damage to that creature this turn, prevent that damage.",
+"cmc": 2
+},
+{
+"name": "Sorrow's Path",
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}: Choose two target blocking creatures controlled by the same opponent. If each of those creatures could block all creatures that the other is blocking, remove both of them from combat. Each one then blocks all creatures the other was blocking.\nWhenever this land becomes tapped, it deals 2 damage to you and each creature you control.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Soul Burn",
+"type_line": "Sorcery",
+"mana_cost": "{X}{2}{B}",
+"oracle_text": "Spend only black and/or red mana on X.\nSoul Burn deals X damage to any target. You gain life equal to the damage dealt, but not more than the amount of {B} spent on X, the player's life total before the damage was dealt, the planeswalker's loyalty before the damage was dealt, or the creature's toughness.",
+"cmc": 3
+},
+{
+"name": "Spellweaver Volute",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "Enchant instant card in a graveyard\nWhenever you cast a sorcery spell, copy the enchanted instant card. You may cast the copy without paying its mana cost. If you do, exile the enchanted card and attach this Aura to another instant card in a graveyard.",
+"cmc": 5
+},
+{
+"name": "Steamflogger Boss",
+"type_line": "Creature — Goblin Rigger",
+"mana_cost": "{3}{R}",
+"oracle_text": "Other Riggers you control get +1/+0 and have haste.\nIf a Rigger you control would assemble a Contraption, it assembles two Contraptions instead.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Suffocation",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Cast this spell only if you were dealt damage this turn by a red instant or sorcery spell.\nSuffocation deals 4 damage to the controller of the last red instant or sorcery spell that dealt damage to you this turn.\nDraw a card at the beginning of the next turn's upkeep.",
+"cmc": 2
+},
+{
+"name": "Tawnos's Coffin",
+"type_line": "Artifact",
+"mana_cost": "{4}",
+"oracle_text": "You may choose not to untap this artifact during your untap step.\n{3}, {T}: Exile target creature and all Auras attached to it. Note the number and kind of counters that were on that creature. When this artifact leaves the battlefield or becomes untapped, return that exiled card to the battlefield under its owner's control tapped with the noted number and kind of counters on it. If you do, return the other exiled cards to the battlefield under their owner's control attached to that permanent.",
+"cmc": 4
+},
+{
+"name": "Candelabra of Tawnos",
+"type_line": "Artifact",
+"mana_cost": "{1}",
+"oracle_text": "{X}, {T}: Untap X target lands.",
+"cmc": 1
 }
 ]

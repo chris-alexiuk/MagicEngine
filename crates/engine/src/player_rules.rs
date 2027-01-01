@@ -46,6 +46,10 @@ fn effects_on(g: &Game, player: Pid, rule: Atom) -> impl Iterator<Item = &Player
     let there = |e: &PlayerEffect| e.while_there.is_none_or(|r| g.at(r).is_some_and(|o| o.zone == k::battlefield && e.while_yours.is_none_or(|p| o.controller == p)));
     g.player_effects.iter().filter(move |e| e.player == player && e.rule == rule && e.last_turn >= g.turn && there(e))
 }
+/// Firestorm Phoenix: "that player plays with that card revealed in their hand".
+pub fn shown_in_hand(g: &Game, player: Pid, card: &GameObject) -> bool {
+    effects_on(g, player, k::shows_card).any(|e| e.filter.as_ref().is_some_and(|f| matches_filter(g, card, f, &Fx::new(player, None).anywhere(), None)))
+}
 /// CR 702.8a: may this card be cast any time an instant can?
 pub fn flash_permission(g: &Game, player: Pid, card: &GameObject) -> bool {
     let holds = |c: &Val| eval_condition(c.node(), &Cx::new(g, player, Some(card)));

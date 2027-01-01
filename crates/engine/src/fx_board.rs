@@ -9,7 +9,7 @@ use crate::*;
 /// CR 702.15b.
 pub fn lifelink(a: &mut Act, source: &GameObject, dealt: i32) -> R {
     if dealt > 0 && has_keyword(a.g, source, k::lifelink) {
-        apply_life_gain(a.g, source.controller, dealt, a.ev)?;
+        apply_life_gain(a.g, source.controller, dealt, Some(a.controller), a.ev)?;
     }
     Ok(())
 }
@@ -229,6 +229,14 @@ pub fn sacrifice(a: &mut Act, e: &Node) -> R<Done> {
         r.lki_this_way.get_or_insert_default().sacrificed.extend(was);
     }
     sacrifice_together(a.g, &those, you, None, a.ev)?;
+    Ok(Done::Yes)
+}
+/// Pyramids: "The next time target land would be destroyed this turn, remove all damage marked on it instead."
+pub fn spare(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.here(&e[k::what]) {
+        let o = a.g.om(id);
+        o.spared = Some(o.spared.or0() + 1);
+    }
     Ok(Done::Yes)
 }
 /// CR 701.19a.
@@ -497,6 +505,12 @@ pub fn lock_untap(a: &mut Act, e: &Node) -> R<Done> {
 pub fn stop_blocking(a: &mut Act, e: &Node) -> R<Done> {
     for id in a.here(&e[k::what]) {
         crate::stop_blocking(a.g, id, a.ev);
+    }
+    Ok(Done::Yes)
+}
+pub fn trade_blocks(a: &mut Act, e: &Node) -> R<Done> {
+    if let [one, other] = a.here(&e[k::what])[..] {
+        crate::trade_blocks(a.g, one, other, e[k::attacking].t(), a.ev);
     }
     Ok(Done::Yes)
 }
@@ -1067,7 +1081,11 @@ pub fn turn_trigger(a: &mut Act, e: &Node) -> R<Done> {
         end_of_combat: e[k::until].is(k::eoc),
         targets: bind.then(|| a.targets.clone()),
         once: e[k::once].t(),
+        while_tapped: e[k::until].is(k::source_tapped),
     };
+    if t.while_tapped && !src.tapped {
+        return Ok(Done::Yes);
+    }
     a.g.next_id += 1;
     a.g.turn_triggers.push(t);
     Ok(Done::Yes)

@@ -2005,9 +2005,12 @@ fn its_mana_abilities(g: &Game, o: &GameObject) -> Vec<Node> {
             *a = a.with(k::cost, a[k::cost].node().with(k::other, other));
         }
     }
-    let more = if out.is_empty() { vec![] } else { extra_ability_costs(g, o) };
-    if !more.is_empty() {
+    if !out.is_empty() && !statics_of(g, k::ability_extra_cost).is_empty() {
         for a in &mut out {
+            let more = extra_ability_costs(g, o, a[k::cost].node());
+            if more.is_empty() {
+                continue;
+            }
             let other = a[k::cost][k::other].nodes().cloned().chain(more.iter().cloned()).collect::<Vec<_>>();
             *a = a.with(k::cost, a[k::cost].node().with(k::other, other));
         }

@@ -1990,6 +1990,10 @@ fn collect_turn_triggers(g: &mut Game, batch: &[Arc<GameEvent>]) {
         return;
     }
     let turn = g.turn;
+    if g.turn_triggers.iter().any(|t| t.while_tapped) {
+        let over: Vec<Atom> = g.turn_triggers.iter().filter(|t| t.while_tapped && !g.at(t.source).is_some_and(|o| o.tapped)).map(|t| t.id).collect();
+        g.turn_triggers.retain(|t| !over.contains(&t.id));
+    }
     g.turn_triggers.retain(|t| t.turn >= turn);
     let mut found = Vec::new();
     let mut spent: Vec<Atom> = Vec::new();

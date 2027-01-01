@@ -73,7 +73,8 @@ pub const RULE_CHECKS: &[RuleCheck] = &[
         rule: "704.5g",
         says: "No creature has damage marked on it equal to or greater than its toughness, unless it's indestructible.",
         broken: |g, _| {
-            let lethal = |o: &GameObject, t: i32| t > 0 && o.damage >= t && !has_keyword(g, o, k::indestructible);
+            // (Ogre Enforcer: it takes lethal damage from a single source.)
+            let lethal = |o: &GameObject, t: i32| t > 0 && o.damage >= t && !has_keyword(g, o, k::indestructible) && !spread_thin(g, o);
             permanent(g, |o| creature(g, o).filter(|t| lethal(o, *t)).map(|t| format!("{} has {} damage and toughness {t}", named(g, o), o.damage)))
         },
     },

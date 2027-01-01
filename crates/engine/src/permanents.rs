@@ -55,6 +55,17 @@ fn destroy_rules(g: &Game, id: Oid, no_regen: bool, h: &Destroy) -> Vec<Replacem
         let key = shield.map_or_else(|| f!("regenerated:{id}"), |s| f!("regenerated:{id}:{s}"));
         saves(key, "Regeneration: remove all damage from it and tap it instead".into(), k::regenerated, Also::new(k::regenerated, When::Now, run));
     }
+    // Pyramids.
+    if o.spared.or0() > 0 {
+        let run = |g: &mut Game, id: Oid, _: &mut Events| {
+            let o = g.om(id);
+            o.spared = o.spared.map(|n| n - 1).filter(|n| *n > 0);
+            o.damage = 0;
+            o.deathtouched = false;
+            Ok(())
+        };
+        saves(f!("spared:{id}"), "Remove all damage marked on it instead".into(), k::spared, Also::new(k::spared, When::Now, run));
+    }
     // Dr. McCoy: "… instead remove all +1/+1 counters from it and all damage already dealt to it is healed."
     if has_rule(g, o, k::counters_heal) && o.counters.n(a!("+1/+1")) > 0 {
         let run = |g: &mut Game, id: Oid, ev: &mut Events| {

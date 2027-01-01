@@ -202,6 +202,8 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::redistribute_life => fx_choice::redistribute_life(a),
         k::choose_attackers => combat::choose_attackers(a),
         k::choose_untap_type => fx_choice::choose_untap_type(a),
+        // Frankenstein's Monster: "If you can't, put this creature into its owner's graveyard instead of onto the battlefield."
+        k::doesnt_enter => a.source.map_or(Ok(Done::Yes), |id| never_entered(a.g, id, a.ev).map(|_| Done::Yes)),
         k::skip_draw_step => fx_choice::skip_draw_step(a),
         k::exchange_life => fx_choice::exchange_life(a, e),
         k::exchange_text => fx_choice::exchange_text(a, e),
@@ -321,6 +323,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
             fx_board::put_counters(a, onto)
         }
         k::put_from_milled => fx_cards::put_from_milled(a, e),
+        k::trade_blocks => fx_board::trade_blocks(a, e),
         k::stop_blocking => fx_board::stop_blocking(a, e),
         k::block_now => fx_board::block_now(a, e, false),
         k::enters_blocking => fx_board::block_now(a, e, true),
@@ -344,6 +347,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::reanimate_attach => fx_board::reanimate_attach(a, e),
         k::reflexive => fx_choice::reflexive(a, e),
         k::regenerate => fx_board::regenerate(a, e),
+        k::spare => fx_board::spare(a, e),
         k::remove_counters => fx_board::remove_counters(a, e),
         k::remove_from_combat => fx_board::remove_from_combat(a, e),
         k::reorder_graveyard => fx_cards::reorder_graveyard(a, e),
@@ -724,7 +728,7 @@ fn get_designation(a: &mut Act, e: &Node) -> R<Done> {
 fn gain_life(a: &mut Act, e: &Node) -> R<Done> {
     let players = a.players(&e[k::who]);
     for (p, n) in players.iter().zip(a.per_player(&e[k::amount], &players)) {
-        apply_life_gain(a.g, *p, n, a.ev)?;
+        apply_life_gain(a.g, *p, n, Some(a.controller), a.ev)?;
     }
     Ok(Done::Yes)
 }

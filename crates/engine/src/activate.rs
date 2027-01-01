@@ -84,9 +84,15 @@ pub fn free_equip_available(g: &Game, player: Pid, a: &Node) -> bool {
         && (player_rule(g, player, k::first_equip_free_each_turn) > 0 || (g.active == player && player_rule(g, player, k::first_equip_free) > 0))
 }
 /// Brutal Suppression: "Activated abilities of nontoken Rebels cost an additional 'Sacrifice a land' to activate" (CR 601.2f, 602.2b).
-pub fn extra_ability_costs(g: &Game, o: &GameObject) -> Vec<Node> {
-    let on = |(s, a): &(&GameObject, &Node)| matches_filter(g, o, a[k::effect][k::filter].node(), &Fx::new(s.controller, Some(s)).anywhere(), None);
-    statics_of(g, k::ability_extra_cost).iter().copied().filter(on).map(|(_, a)| a[k::effect][k::cost].node().clone()).collect()
+pub fn extra_ability_costs(g: &Game, o: &GameObject, cost: &Node) -> Vec<Node> {
+    if statics_of(g, k::ability_extra_cost).is_empty() {
+        return vec![];
+    }
+    let on = |(s, a): &(&GameObject, &Node)| {
+        !a[k::effect].node().has(k::color) && matches_filter(g, o, a[k::effect][k::filter].node(), &Fx::new(s.controller, Some(s)).anywhere(), None)
+    };
+    let each = statics_of(g, k::ability_extra_cost).iter().copied().filter(on).map(|(_, a)| a[k::effect][k::cost].node().clone());
+    each.chain(costs_by_symbol(g, k::ability_extra_cost, cost[k::mana].a())).collect()
 }
 /// CR 601.2f, 602.2b, 702.193a: what changes the mana an ability costs.
 pub fn apply_power_up(g: &Game, o: &GameObject, ability: &Node, mana: &mut ManaCost, player: Pid, targets: &[Vec<TargetRef>]) {
@@ -204,7 +210,7 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
         None => None,
     };
     let base = its.as_ref().unwrap_or(base);
-    let more = extra_ability_costs(g, o);
+    let more = extra_ability_costs(g, o, base);
     let dearer = (!more.is_empty()).then(|| base.with(k::other, base[k::other].nodes().cloned().chain(more).collect::<Vec<_>>()));
     let base = dearer.as_ref().unwrap_or(base);
     let cost = if base[k::other].nodes().any(|c| c[k::amount].is(k::X) || c[k::totalMV].is(k::X) || asks_card_of_x(c)) {

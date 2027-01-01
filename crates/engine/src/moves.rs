@@ -72,10 +72,21 @@ fn exile_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Atom)
         });
         return Replacement { may, ..Replacement::new(key, label, move |m: &Move| m.elsewhere(k::library, position, &[])) };
     }
-    if e[k::to].is(k::hand) {
-        return Replacement::new(key, label, move |m: &Move| m.elsewhere(k::hand, Position::None, &[]));
-    }
     let you = source.controller;
+    let from = source.id;
+    // CR 614.6.
+    let then = e[k::then].to_nodes();
+    let more = (!then.is_empty()).then(|| {
+        Also::new(f!("then:{you}:{}", json(&e[k::then])), When::Now, move |g: &mut Game, id, ev: &mut Events| {
+            let object = ObjectRef::new(id, g.o(id).zcc);
+            let trigger = TriggerInfo { object: Some(object), ..d() };
+            run_through(g, &then, Doing { trigger: Some(trigger), ..Doing::new(you, Some(from)) }, ev)
+        })
+    });
+    if e[k::to].is(k::hand) {
+        let also: Vec<_> = more.into_iter().collect();
+        return Replacement::new(key, label, move |m: &Move| m.elsewhere(k::hand, Position::None, &also));
+    }
     let mut also = Vec::new();
     for (counter, n) in &e[k::counters].node().fields {
         let (counter, n) = (*counter, n.n());
@@ -87,21 +98,12 @@ fn exile_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Atom)
     // CR 607.2a.
     let face = face_of(g, source);
     let linked = face.abilities.iter().chain(&face.keywords).any(|a| mentions(&a.v(), k::exiledWith));
-    let from = source.id;
     also.push(Also::new(if linked { f!("with:{from}") } else { Atom::NONE }, When::Now, move |g, id, _| {
         let zcc = battlefield_zcc(g, g.o(from));
         g.om(id).exiled_by = Some(ObjectRef::new(from, zcc));
         Ok(())
     }));
-    // CR 614.6.
-    let then = e[k::then].to_nodes();
-    if !then.is_empty() {
-        also.push(Also::new(f!("then:{you}:{}", json(&e[k::then])), When::Now, move |g, id, ev| {
-            let object = ObjectRef::new(id, g.o(id).zcc);
-            let trigger = TriggerInfo { object: Some(object), ..d() };
-            run_through(g, &then, Doing { trigger: Some(trigger), ..Doing::new(you, Some(from)) }, ev)
-        }));
-    }
+    also.extend(more);
     Replacement::new(key, label, move |m: &Move| m.elsewhere(k::exile, Position::None, &also))
 }
 /// "…, put it onto the battlefield instead of putting it into your graveyard"; "…, but you may put it on top of your library instead".
@@ -1330,6 +1332,15 @@ fn rules_of_others(g: &Game, o: &GameObject) -> Vec<Replacement<Enter>> {
             }));
         }
         out.push(change.on(ability_key(g, "enter_counters_others:", s, a), a[k::text].a()));
+    }
+    // Land Equilibrium: "If an opponent who controls at least as many lands as you do would put a land onto the battlefield, …"
+    for (s, a) in others(k::enters_then) {
+        let then = a[k::effect][k::effects].to_nodes();
+        let change = EnterChange::also(When::Now, move |g, id, _| {
+            ask_at_once(g, id, then.clone());
+            Ok(())
+        });
+        out.push(change.on(ability_key(g, "enters_then:", s, a), a[k::text].a()));
     }
     for (s, a) in others(k::enter_untapped_others) {
         out.push(EnterChange { tapped: Some(false), ..d() }.on(ability_key(g, "enter_untapped_others:", s, a), a[k::text].a()));

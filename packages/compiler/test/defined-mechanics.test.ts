@@ -127,7 +127,7 @@ describe('a word the rules don\'t have yet, read from the reminder text printed 
       {
         id: 'beam_me_up',
         cost: '{3}{G}',
-        abilities: [{ kind: 'static', text: 'Beam me up {3}{G}', effect: { type: 'cast_option', id: 'beam_me_up', kind: 'alternative', cost: { other: [{ type: 'return_permanents', amount: 1, filter: { controller: 'you', types: ['Creature'] } }], mana: '{3}{G}' }, zone: 'graveyard', exileOnLeave: true } }],
+        abilities: [{ kind: 'static', text: 'Beam me up {3}{G}', effect: { type: 'cast_option', id: 'beam_me_up', kind: 'alternative', cost: { other: [{ type: 'return_permanents', amount: 1, filter: { controller: 'you', types: ['Creature'] }, beam: true }], mana: '{3}{G}' }, zone: 'graveyard', exileOnLeave: true } }],
       },
     ]);
   });

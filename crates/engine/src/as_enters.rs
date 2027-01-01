@@ -3,7 +3,7 @@
 use crate::*;
 
 /// CR 614.1c: it goes to the graveyard instead of entering.
-fn never_entered(g: &mut Game, id: Oid, ev: &mut Events) -> R {
+pub fn never_entered(g: &mut Game, id: Oid, ev: &mut Events) -> R {
     let came = |e: &Arc<GameEvent>| match &**e {
         GameEvent::Moved(m) if m.object == id && m.to == k::battlefield => Some(m.from),
         _ => None,
@@ -559,6 +559,7 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             let c = g.om(id).chosen.get_or_insert_default();
             let of = match p.choice {
                 k::color => &mut c.color,
+                k::card_name if c.card_name.is_some() && node[k::opponent].t() => &mut c.second_name,
                 k::card_name => &mut c.card_name,
                 k::card_type => &mut c.card_type,
                 k::player => &mut c.player,

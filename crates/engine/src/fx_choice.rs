@@ -283,7 +283,7 @@ pub fn player_effect(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Yes);
     }
     let last_turn = if while_there.is_some() { i32::MAX } else { last_turn };
-    let filter = e[k::filter].opt().map(|f| if f.has(k::controlledBy) { bind_filter(&a.cx(), f) } else { f.clone() });
+    let filter = e[k::filter].opt().map(|f| if f.has(k::controlledBy) || f.has(k::those) { bind_filter(&a.cx(), f) } else { f.clone() });
     let by = e[k::rule].is(k::one_roll_ignored).then_some(a.controller);
     for player in players {
         // Teferi's Reproach: "until that player's next turn".
@@ -322,9 +322,16 @@ pub fn prohibit_casting(a: &mut Act, e: &Node) -> R<Done> {
     }
     let (controller, turn) = (a.controller, a.g.turn);
     // (A name is the one it has now, or last had: CR 608.2h.)
-    let filter = e[k::filter].opt().map(|f| if f.has(k::sameNameAs) { a.filter(&e[k::filter]) } else { f.clone() });
+    let filter = e[k::filter].opt().map(|f| if f.has(k::sameNameAs) || f.has(k::those) { a.filter(&e[k::filter]) } else { f.clone() });
     let last_turn = last_turn_for(&e[k::until], a.g, controller);
     a.g.cast_bans.retain(|b| b.last_turn >= turn);
+    if e[k::until].is(k::until_their_next_turn) {
+        for p in players {
+            let last_turn = last_turn_of(a.g, p, true) - 1;
+            a.g.cast_bans.push(CastBan { players: vec![p], controller, last_turn, filter: filter.clone(), ..d() });
+        }
+        return Ok(Done::Yes);
+    }
     if e[k::until].is(k::their_next_turn) {
         for p in players {
             let then = last_turn_of(a.g, p, true);
@@ -1962,6 +1969,19 @@ pub fn end_rule(a: &mut Act) -> R<Done> {
     Ok(Done::Yes)
 }
 /// CR 114.1; a rule that stands for a while is kept as an emblem is.
+/// A target, as that very object or player.
+fn with_targets(a: &Act, v: &Val) -> Val {
+    match v {
+        Val::List(l) => l.iter().map(|v| with_targets(a, v)).collect::<Vec<_>>().into(),
+        Val::Node(n) if n.tag == k::target => match a.targets.get(n[k::index].n() as usize).and_then(|l| l.first()) {
+            Some(TargetRef::Object { id, zcc }) => that_very(ObjectRef::new(*id, *zcc)).into(),
+            Some(TargetRef::Player { player }) => node! { ref_: k::caster, player: *player }.into(),
+            _ => v.clone(),
+        },
+        Val::Node(n) => Node::new(n.fields.iter().map(|(key, v)| (*key, with_targets(a, v))).collect()).into(),
+        v => v.clone(),
+    }
+}
 pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
     let you = a.controller;
     let name = if stands { a.source_name() } else { f!("{} emblem", a.source_name()) };
@@ -2005,6 +2025,9 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
     // Jeska: "if that creature would deal combat damage".
     let abilities: Vec<Node> =
         if stands { abilities.iter().map(|x| fx_board::with_those(&x.v(), &|v| fx_board::these(a, v), &Val::Undef).node().clone()).collect() } else { abilities };
+    // Guardian Angel: "… that would be dealt to that permanent or player this turn".
+    let abilities: Vec<Node> =
+        if stands { abilities.iter().map(|x| if x.has(k::targets) { x.clone() } else { with_targets(a, &x.v()).node().clone() }).collect() } else { abilities };
     // Will, Scion of Peace: "Spells you cast this turn … cost {X} less to cast, where X is …" — counted once, now.
     let abilities = if stands && e.has(k::amount) { bind_x(&abilities, a.amount(&e[k::amount])) } else { abilities };
     let face = node! {
@@ -2141,7 +2164,7 @@ pub fn redistribute_life(a: &mut Act) -> R<Done> {
 pub fn skip_draw_step(a: &mut Act) -> R<Done> {
     let Some(yes) = a.yes() else { return a.ask_may(a.controller, "Skip your draw step and gain 2 life?") };
     if yes {
-        apply_life_gain(a.g, a.controller, 2, a.ev)?;
+        apply_life_gain(a.g, a.controller, 2, Some(a.controller), a.ev)?;
         skip_step(a.g, k::draw, a.ev)?;
     } else {
         a.g.turn_log.draw_step_kept = true;
@@ -2271,6 +2294,7 @@ fn shields(a: &mut Act, e: &Node, from: Option<TargetRef>) -> R<Done> {
         half: e[k::half].t(),
         all_but: e[k::allBut].num(),
         optional: e[k::optional].t(),
+        by_its_aim: e[k::targets].t(),
         then: follow_up(a, e),
         ..d()
     };

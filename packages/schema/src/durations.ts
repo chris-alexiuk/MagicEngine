@@ -42,9 +42,9 @@ export const LASTING_EFFECTS: Readonly<Record<string, readonly Duration[]>> = {
   modify: [...ON_OBJECTS, 'it_stays_tapped'],
   gain_control: ON_OBJECTS,
   player_effect: [...BY_TURN, 'their_next_turn', 'until_their_next_turn', 'extra_turn', 'eoc', 'source_present', 'source_controlled'],
-  prohibit_casting: [...BY_TURN, 'their_next_turn'],
+  prohibit_casting: [...BY_TURN, 'their_next_turn', 'until_their_next_turn'],
   // A triggered ability made for a while (CR 603.7): "Until your next turn, whenever a creature attacks you, …".
-  turn_trigger: ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'game'],
+  turn_trigger: ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'source_tapped', 'game'],
   // ("This effect lasts indefinitely": Quarum Trench Gnomes.)
   standing_rule: ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'end_of_their_next_turn', 'game'],
 };

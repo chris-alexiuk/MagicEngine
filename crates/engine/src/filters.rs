@@ -684,6 +684,7 @@ impl Ask<'_> {
             // CR 201.2: by any name of the card, unless it was given another.
             k::name => !v.t() || if c.name != face_of(g, o).name { v.is(c.name) } else { self.is_card_named(v.a()) },
             k::notName => !v.t() || !self.is_card_named(v.a()),
+            k::namedAnyOf => !v.t() || if c.name != face_of(g, o).name { v.lists(c.name) } else { v.atoms().any(|n| self.is_card_named(n)) },
             k::manaCostIs => v.none() || v.lists(face_of(g, o).mana_cost),
             // CR 122.1, 603.10a.
             k::counter => !v.t() || self.has_counter(v),
@@ -907,7 +908,7 @@ impl Ask<'_> {
             }
             k::chosenColor => !v.t() || chosen_for(g, src).and_then(|x| x.color).is_some_and(|x| c.colors.has(x)),
             // CR 707.2: a copy has the name of what it copies.
-            k::chosenName => !v.t() || chosen_for(g, src).and_then(|x| x.card_name).is_some_and(|n| has_name(g, o, n)),
+            k::chosenName => !v.t() || chosen_for(g, src).is_some_and(|x| [x.card_name, x.second_name].into_iter().flatten().any(|n| has_name(g, o, n))),
             // Giant Turtle: during its controller's last turn, which in their own turn is the one before.
             k::attackedLastTurn => {
                 let last = g.players.get(o.controller).and_then(|p| if g.active == o.controller { p.own_turns.iter().rev().nth(1) } else { p.own_turns.last() });
@@ -974,6 +975,12 @@ impl Ask<'_> {
             k::whoseHasMore => source(&|s| {
                 let many = |p: Pid| g.board().filter(|x| x.controller == p && matches_filter(g, x, v.node(), &Fx::new(p, None), None)).count();
                 many(o.controller) > many(s.controller)
+            }),
+            // Land Equilibrium: "an opponent who controls at least as many lands as you do", before this one and what comes with it.
+            k::whoseHasAsMany => source(&|s| {
+                let there = |x: &&GameObject| x.id != o.id && !g.alongside.contains(&x.id);
+                let many = |p: Pid| g.board().filter(there).filter(|x| x.controller == p && matches_filter(g, x, v.node(), &Fx::new(p, None), None)).count();
+                many(o.controller) >= many(s.controller)
             }),
             k::whileMonarch => g.monarch.flatten().is_some_and(|p| v.is(p)),
             k::notObject => match v {

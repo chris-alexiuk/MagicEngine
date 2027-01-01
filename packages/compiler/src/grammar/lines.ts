@@ -5368,6 +5368,8 @@ export const castOptionRule: GrammarRule = {
       const cost = parseCost(`${also[2]}, ${also[3]!.replace(/^\w/, (c) => c.toUpperCase())}`, false, b);
       if (!cost || cost.tap || cost.untap || cost.loyalty !== undefined || !cost.other?.length) return null;
       if (also[4] && !also[1]) return null;
+      // (A creature that "can't be beamed up" isn't returned for it.)
+      if (also[4]) cost.other = cost.other.map((x) => (x.type === 'return_permanents' ? { ...x, beam: true } : x));
       return { kind: 'static', text: original, effect: { type: 'cast_option', id: 'alt', kind: 'alternative', cost, ...(also[1] ? { zone: 'graveyard' } : {}), ...(also[4] ? { exileOnLeave: true } : {}) } as CastOptionNode };
     }
     // CR 702.81a (retrace): from the graveyard, discarding a land card as well as paying its mana cost.

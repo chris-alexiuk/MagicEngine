@@ -16,6 +16,7 @@ const named = new Set([...source.matchAll(/k::(?:r#)?([A-Za-z0-9_]+)/g)].flatMap
 const NO_USE: Record<string, string> = {
   deck_rule: 'how a deck is built, not how it plays',
   allows: 'what a deck_rule lets in',
+  assembles_two: 'nothing these rules have assembles a Contraption (CR 701.45a)',
   friends_forever: 'which two cards may be commanders together: the deck check',
   choose_a_background: 'the same',
   doctor_s_companion: 'the same',

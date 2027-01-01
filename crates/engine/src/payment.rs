@@ -97,7 +97,12 @@ pub fn unblocked_attackers(g: &Game, player: Pid) -> Vec<Oid> {
     c.attackers.iter().filter(|(id, a)| !a.blocked && there(*id, a)).map(|(id, _)| id).collect()
 }
 pub fn tap_cost_candidates(g: &Game, player: Pid, source: &GameObject, c: &Node) -> Vec<Oid> {
-    ids(mine(g, player).filter(|o| o.id != source.id && o.tapped == c[k::untap].t() && fits(g, o, &c[k::filter], player, Some(source))))
+    let such = |o: &GameObject| o.id != source.id && o.tapped == c[k::untap].t() && fits(g, o, &c[k::filter], player, Some(source));
+    // Benthic Explorers: "Untap a tapped land an opponent controls".
+    if c[k::theirs].t() {
+        return ids(g.board().filter(|o| such(o)));
+    }
+    ids(mine(g, player).filter(|o| such(o)))
 }
 /// How much of a crew or a saddle cost it is (`saddling`: that of a Mount).
 pub fn crew_power(g: &Game, o: &GameObject, saddling: bool) -> i32 {
@@ -441,7 +446,11 @@ pub fn return_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) -
     if c[k::to].is(k::unattached) {
         return ids(g.board().filter(|x| x.attached_to.is_some_and(|r| r.id == o.id && r.zcc == o.zcc) && fits(g, x, &c[k::filter], player, Some(o))));
     }
-    ids(mine(g, player).filter(|x| x.id != o.id && fits(g, x, &c[k::filter], player, Some(o))))
+    // Scotty, Miracle Worker: "can't be beamed up to cast a spell this way".
+    let spared = c[k::filter][k::otherThan].opt().filter(|r| r.tag == k::granter).and_then(granter_of);
+    let like = if spared.is_some() { Val::from(c[k::filter].node().without(&[k::otherThan])) } else { c[k::filter].clone() };
+    let stays = |x: &GameObject| spared == Some(ObjectRef::new(x.id, x.zcc)) || (c[k::beam].t() && has_rule(g, x, k::cant_be_beamed_up));
+    ids(mine(g, player).filter(|x| x.id != o.id && !stays(x) && fits(g, x, &like, player, Some(o))))
 }
 
 // --- what a cost asks its player to choose (CR 601.2h) ---------------------------------------------------------------
@@ -1332,7 +1341,7 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             }
             k::gain_life_others => {
                 for p in others_gaining(g, player, c) {
-                    apply_life_gain(g, p, n, ev)?;
+                    apply_life_gain(g, p, n, None, ev)?;
                 }
             }
             k::forage => {
@@ -1547,8 +1556,9 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
         set_tapped(g, id, false, ev);
     }
     // Squandered Resources: "one mana of any type the sacrificed land could produce" — as it was (CR 608.2h).
-    let made_of_it = if ability[k::effects].nodes().any(|e| e[k::couldProduce].is(k::sacrificed)) {
-        let could = costs.sacrifice.first().and_then(|id| g.get(*id)).map_or(vec![], |o| land_produces(g, o));
+    let of_land = |w: Atom| ability[k::effects].nodes().any(|e| e[k::couldProduce].is(w));
+    let made_of_it = if of_land(k::sacrificed) || of_land(k::untapped) {
+        let could = if of_land(k::untapped) { costs.crew.first() } else { costs.sacrifice.first() }.and_then(|id| g.get(*id)).map_or(vec![], |o| land_produces(g, o));
         match step.choice.as_ref().and_then(Val::word) {
             Some(c) if could.contains(&c) => Some(vec![node! { type_: k::add_mana, options: vec![vec![c]] }]),
             None if could.is_empty() => Some(vec![]),
