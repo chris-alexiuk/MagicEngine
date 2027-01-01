@@ -1,5 +1,5 @@
 import { apply, choicePrompts, legalActions, marks, type Action, type GameState } from '@mtg/engine';
-import { actionLabel, describeGame, extraCasts, narrate } from '@mtg/host';
+import { actionLabel, describeGame, extraCasts, narrate, standing } from '@mtg/host';
 import { describe, expect, it } from 'vitest';
 import { card, compiled, scene, soloSetup } from './testkit';
 
@@ -94,5 +94,19 @@ describe('what was chosen for a permanent', () => {
     const h = structuredClone(g);
     h.objects[word]!.chosen = { player: 'p2', secret: true } as never;
     expect([marks(h, 'p1')[word], marks(h, 'p2')[word]]).toEqual([[`chose ${g.players.p2!.name}`], ['a secret choice']]);
+  });
+});
+
+describe('what is so of a player', () => {
+  it('a dungeon, the Ring, speed, skips, and who decides', () => {
+    const s = scene(soloSetup(['Breath']), cards, [], ['Breath']);
+    expect(standing(s.g, 'p1')).toEqual([]);
+    const g = structuredClone(s.g);
+    Object.assign(g.players.p1!, { ringTempted: 2, speed: 4, completed: ['Lost Mine of Phandelver'], skipNext: { turn: 1, draw: 1 } });
+    g.controlled = { player: 'p1', by: 'p2' };
+    g.dayNight = 'night';
+    expect(standing(g, 'p1').map((x) => x.short)).toEqual(['Dungeon done', 'The Ring ×2', 'Max speed', 'Skips turn, draw step', `${g.players.p2!.name} decides`]);
+    expect(standing(g, 'p1')[1]!.long).toMatch(/draw a card, then discard a card\.$/);
+    expect(describeGame(g, 'p2')).toMatch(/It's night\.[\s\S]*Max speed/);
   });
 });

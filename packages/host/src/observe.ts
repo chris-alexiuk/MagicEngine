@@ -1,7 +1,7 @@
 import { chars, decidesFor, hasType, marks, type GameObject, type GameState, type ObjectId, type PlayerId } from '@mtg/engine';
 import { publicName, STEP_NAME } from './log.js';
 import { decider } from './stops.js';
-import { chosenModes, counterWord, targetLabel } from './labels.js';
+import { chosenModes, counterWord, standing, targetLabel } from './labels.js';
 
 /**
  * The game in words, for a player that reads: what they see of it, and nothing else. `g` is a player's own view made into
@@ -44,7 +44,7 @@ const whose = (g: GameState, p: PlayerId): string => (viewer(g) === p ? 'your' :
 export function describeGame(g: GameState, me: PlayerId): string {
   const out: string[] = [];
   const name = (p: PlayerId) => (p === me ? `${g.players[p]!.name} (you)` : g.players[p]!.name);
-  out.push(`Turn ${g.turn}, ${name(g.active)}'s turn, ${STEP_NAME[g.step]}. Turn order: ${g.order.map(name).join(', ')}.`);
+  out.push(`Turn ${g.turn}, ${name(g.active)}'s turn, ${STEP_NAME[g.step]}. Turn order: ${g.order.map(name).join(', ')}.${g.dayNight ? ` It's ${g.dayNight}.` : ''}`);
   for (const p of [me, ...g.order.filter((x) => x !== me)]) {
     const ps = g.players[p]!;
     if (ps.lost) {
@@ -57,6 +57,9 @@ export function describeGame(g: GameState, me: PlayerId): string {
     if (pool) facts.push(`mana in pool ${pool}`);
     if (ps.restricted?.length) facts.push(`and ${ps.restricted.map((r) => `{${r.color}}`.repeat(r.amount)).join('')} that can be spent only on some things`);
     if (p === me && g.active === me) facts.push(ps.landsPlayedThisTurn ? 'land played this turn' : 'no land played yet this turn');
+    for (const [k, n] of Object.entries(ps.counters ?? {})) if (n > 0) facts.push(`${n} ${counterWord(k)}`);
+    for (const d of Object.keys(ps.designations ?? {})) facts.push(`has ${d}`);
+    for (const x of standing(g, p)) facts.push(`${x.short} (${x.long.replace(/\.$/, '')})`);
     if (g.monarch === p) facts.push('the monarch');
     if (g.initiative === p) facts.push('has the initiative');
     for (const [from, n] of Object.entries(g.commanderDamage[p] ?? {})) if (n) facts.push(`${n} commander damage from ${publicName(from, g)}`);

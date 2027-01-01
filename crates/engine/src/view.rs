@@ -271,6 +271,8 @@ impl PlayerView {
         for o in self.s.objects.values() {
             [Some(o.card), o.copy_of.map(|c| c.card), o.text_box.flatten().map(|c| c.card)].into_iter().flatten().for_each(&mut add);
         }
+        // CR 309.3: a dungeon card is no object here.
+        self.s.players.values().filter_map(|p| p.dungeon.as_ref()).for_each(|d| add(d.card));
         // CR 113.7a, 608.2h: what is gone is still spoken of as it last was: a token whose ability is on the stack.
         self.s.last_known.values().map(|l| l.copy.card).chain(self.s.ceased.values().map(|c| c.card)).for_each(&mut add);
         out

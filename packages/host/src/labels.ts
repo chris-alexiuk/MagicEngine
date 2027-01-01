@@ -1,5 +1,5 @@
 import type { ManaSpend } from '@mtg/schema';
-import { activatedAbilities, foresee, manaAbilities, type Action, type GameState, type StackEntry, type Target } from '@mtg/engine';
+import { activatedAbilities, foresee, manaAbilities, type Action, type GameState, type PlayerId, type StackEntry, type Target } from '@mtg/engine';
 import { publicName } from './log.js';
 import { manaSymbols, shortName } from './mana-text.js';
 
@@ -212,4 +212,37 @@ export function targetLabel(g: GameState, t: Target): string {
 /** The object an action is about, for grouping actions by card. */
 export function actionObject(a: Action): string | null {
   return 'object' in a && typeof a.object === 'string' ? a.object : null;
+}
+
+/** CR 701.54c: what the Ring-bearer has, by how often the Ring has tempted its player. */
+const RING = [
+  'Your Ring-bearer is legendary and can’t be blocked by creatures with greater power.',
+  'Whenever your Ring-bearer attacks, draw a card, then discard a card.',
+  'Whenever your Ring-bearer becomes blocked by a creature, that creature’s controller sacrifices it at end of combat.',
+  'Whenever your Ring-bearer deals combat damage to a player, each opponent loses 3 life.',
+];
+/**
+ * What is so of a player that no card on the table shows, in a word or two and in full: the dungeon they are in, how often
+ * the Ring has tempted them, their speed, what they are about to skip, who decides for them.
+ */
+export function standing(g: GameState, player: PlayerId): { short: string; long: string }[] {
+  const ps = g.players[player];
+  if (!ps) return [];
+  const out: { short: string; long: string }[] = [];
+  if (ps.dungeon) {
+    const { card, room } = ps.dungeon;
+    const face = g.cards[card]?.faces[0];
+    const text = face?.abilities.find((a) => a.kind === 'triggered' && a.trigger.type === 'room' && a.trigger.room === room)?.text;
+    out.push({ short: `${face?.name ?? 'Dungeon'}: ${room}`, long: `In the dungeon ${face?.name ?? ''}. ${text ?? room}` });
+  }
+  if (ps.completed?.length) out.push({ short: ps.completed.length > 1 ? `${ps.completed.length} dungeons done` : 'Dungeon done', long: `Completed: ${ps.completed.join(', ')}` });
+  const ring = Math.min(ps.ringTempted ?? 0, RING.length);
+  if (ring) out.push({ short: `The Ring ×${ps.ringTempted}`, long: RING.slice(0, ring).join(' ') });
+  // CR 702.179.
+  if (ps.speed) out.push(ps.speed >= 4 ? { short: 'Max speed', long: 'Speed 4, the highest there is' } : { short: `Speed ${ps.speed}`, long: 'Goes up once in each of their turns when an opponent loses life' });
+  const skips = ps.skipNext ?? {};
+  const what = [skips.turn && 'turn', skips.untap && 'untap step', skips.draw && 'draw step', (skips.combat || skips.combatTurn) && 'combat phase'].filter(Boolean);
+  if (what.length) out.push({ short: `Skips ${what.join(', ')}`, long: `Skips their next ${what.join(' and next ')}` });
+  if (g.controlled?.player === player) out.push({ short: `${g.players[g.controlled.by]?.name ?? 'Another player'} decides`, long: `${g.players[g.controlled.by]?.name ?? 'Another player'} makes this player’s decisions ${g.controlled.combat ? 'this combat' : 'this turn'}` });
+  return out;
 }

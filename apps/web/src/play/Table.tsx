@@ -737,7 +737,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
           <Light colors={activeLook.colors} sun={g.over ? 0.5 : sunAt(g.step)} heat={heat} power={g.over ? 1.35 : 0.82} size={g.over ? 1.25 : 1.12} at={[0.5, 0.47]} still={settings.speed === 'off'} />
           <div className="table" ref={tableRef} tabIndex={-1} onPointerDownCapture={() => busy && skip()}>
             <div className={`opps n${nOpp}`}>
-              {nOpp > 1 && <OpponentTabs g={g} players={others} watched={watched} onWatch={(player) => setWatching({ player, turn: g.turn })} h={h} who={who} lookOf={lookOf} />}
+              {nOpp > 1 && <OpponentTabs g={g} view={view} players={others} watched={watched} onWatch={(player) => setWatching({ player, turn: g.turn })} h={h} who={who} lookOf={lookOf} />}
               {others.map((p) => (
                 <OpponentSeat key={p} g={g} view={view} player={p} h={h} deciding={who === p && !dummies.has(p)} maxW={oppMax} look={lookOf(p)} watched={p === watched} />
               ))}
@@ -768,7 +768,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
             <MySeat g={g} view={view} player={seat} h={h} deciding={who === seat} maxW={myMax} />
             <div className="dock">
               <div className="dock-left">
-                <Plate key={seat} g={g} player={seat} h={h} deciding={who === seat} me look={lookOf(seat)} />
+                <Plate key={seat} g={g} view={view} player={seat} h={h} deciding={who === seat} me look={lookOf(seat)} />
                 <Command g={g} view={view} player={seat} h={h} />
                 <Pool g={g} player={seat} />
               </div>
@@ -1075,7 +1075,15 @@ function TurnBar({
           <>
             {/* A player's own count: everyone's first turn is turn 1, then everyone's second is turn 2. */}
             <span className="turn-who">{mine ? 'Your turn' : `${name(g.active)}’s turn`}</span>
-            <span className="turn-no">Turn {g.players[g.active]?.turnsBegun ?? g.turn}</span>
+            <span className="turn-no">
+              Turn {g.players[g.active]?.turnsBegun ?? g.turn}
+              {/* CR 731.1. */}
+              {g.dayNight && (
+                <span className="turn-sky" title={g.dayNight === 'day' ? 'It’s day: a turn in which its player casts no spells makes it night' : 'It’s night: a turn in which its player casts two or more spells makes it day'}>
+                  {g.dayNight === 'day' ? '☀ Day' : '☾ Night'}
+                </span>
+              )}
+            </span>
           </>
         ) : (
           <span className="turn-who">Opening hands</span>

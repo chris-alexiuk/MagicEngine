@@ -14,17 +14,18 @@ interface Host {
     Module: new (bytes: Uint8Array) => object;
     Instance: new (module: object) => { exports: object };
     compile(bytes: ArrayBuffer): Promise<object>;
+    instantiate(module: object): Promise<{ exports: object }>;
   };
   TextEncoder: new () => { encode(text: string): Uint8Array };
   TextDecoder: new () => { decode(bytes: Uint8Array): string };
 }
 const host = globalThis as unknown as Host;
 
-function coreOf(module: object): Core {
+/** `next`: an engine nothing has been asked of yet, at once. */
+function coreOf(next: () => Exports): Core {
   const encoder = new host.TextEncoder();
   const decoder = new host.TextDecoder();
-  const start = (): Exports => new host.WebAssembly.Instance(module).exports as Exports;
-  let m = start();
+  let m = next();
   const put = (text: string): [at: number, length: number] => {
     const bytes = encoder.encode(text);
     const at = m.room(bytes.length) >>> 0;
@@ -45,7 +46,7 @@ function coreOf(module: object): Core {
         try {
           why = answer() || why;
         } finally {
-          m = start();
+          m = next();
         }
         throw new Error(`the engine broke: ${why}`);
       }
@@ -55,5 +56,23 @@ function coreOf(module: object): Core {
 }
 
 /** At once: for Node, and for a worker. */
-export const wasmCore = (bytes: Uint8Array): Core => coreOf(new host.WebAssembly.Module(bytes));
-export const wasmCoreSoon = async (bytes: ArrayBuffer): Promise<Core> => coreOf(await host.WebAssembly.compile(bytes));
+export function wasmCore(bytes: Uint8Array): Core {
+  const module = new host.WebAssembly.Module(bytes);
+  return coreOf(() => new host.WebAssembly.Instance(module).exports as Exports);
+}
+/**
+ * For a page. Chrome makes no instance of a module above 8 MB at once on the main thread, as this one is: they are made
+ * ahead, one to work with and one to take its place if it breaks.
+ */
+export async function wasmCoreSoon(bytes: ArrayBuffer): Promise<Core> {
+  const module = await host.WebAssembly.compile(bytes);
+  const make = async () => (await host.WebAssembly.instantiate(module)).exports as Exports;
+  let spare: Exports | null = await make();
+  return coreOf(() => {
+    // (Broken twice before there was time to make another: the browser may still allow it.)
+    const now = spare ?? (new host.WebAssembly.Instance(module).exports as Exports);
+    spare = null;
+    void make().then((m) => (spare = m));
+    return now;
+  });
+}

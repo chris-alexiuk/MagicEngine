@@ -496,6 +496,12 @@
   color: var(--ink-2);
   white-space: nowrap;
 }
+.chip-pile {
+  display: none;
+  border: 0;
+  font: inherit;
+  font-size: 11px;
+}
 .turn-chip {
   background: #ffe9bd;
   color: #2a1c05;
@@ -736,6 +742,9 @@ button.pile:hover .pile-name {
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 3px #000;
 }
+.turn-sky {
+  margin-left: 8px;
+}
 .ticker {
   flex: 1;
   min-width: 0;
@@ -897,6 +906,8 @@ button.pile:hover .pile-name {
   z-index: 8;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
+  /* As high as the dock, whatever is in it: a plate with many chips grows upwards, and pushes nothing off the screen. */
+  grid-template-rows: minmax(0, 1fr);
   align-items: end;
   gap: 18px;
   padding: 0 18px 10px;
@@ -2278,7 +2289,7 @@ button.pile:hover .pile-name {
   .opp-tab .plate {
     gap: 7px;
   }
-  .opp-tab .plate-chips .chip:not(.warn-chip) {
+  .opp-tab .plate-chips .chip:not(.warn-chip):not(.chip-pile) {
     display: none;
   }
   .opp-tab .life {
@@ -2404,10 +2415,20 @@ button.pile:hover .pile-name {
     position: absolute;
     z-index: 2;
     left: 38px;
-    top: -9px;
+    /* (Above the buttons, over the board's edge: a long row of them would hide the buttons' tops.) */
+    top: -20px;
+  }
+  .pile-extra {
+    display: none;
+  }
+  .chip-pile {
+    display: inline-block;
   }
   .dock-left .plate-chips {
     flex-wrap: nowrap;
+    max-width: calc(100vw - 56px);
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .dock-left .command {
     --cmd-w: 34px;
