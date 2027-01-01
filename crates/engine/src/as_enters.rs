@@ -69,7 +69,7 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
         let Some(next) = g.as_enters.first().cloned() else { break };
         let id = next.object;
         let node = &next.node;
-        let Some(o) = g.at(ObjectRef::new(id, next.zcc)).filter(|o| o.zone == k::battlefield) else {
+        let Some(o) = g.at(ObjectRef::new(id, next.zcc)).filter(|o| matches!(o.zone, k::battlefield | k::stack)) else {
             g.as_enters.remove(0);
             continue;
         };
@@ -149,6 +149,21 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
             k::color => AskAsEnters { text: a!("Choose a color."), options: COLORS.into_iter().filter(|c| !node[k::except].is(*c)).collect(), ..ask },
             // Deification.
             k::creature_type if walkers() => AskAsEnters { text: a!("Choose a planeswalker type."), options: planeswalker_types(g), ..ask },
+            // Celestial Reunion: "choose a creature type and behold two creatures of that type" — one they share.
+            k::creature_type if node[k::options].is(k::revealed) => {
+                let shown = g.stack.iter().find(|x| x.object == Some(id)).and_then(|x| x.cost_lki.as_ref()).map_or(vec![], |l| l.revealed.to_vec());
+                let options: Vec<Atom> =
+                    shown.first().map_or(vec![], |x| x.creature_types.iter().copied().filter(|t| shown.iter().all(|y| y.creature_types.contains(t))).collect());
+                if options.len() < 2 {
+                    g.as_enters.remove(0);
+                    if let Some(choice) = options.first().copied() {
+                        g.om(id).chosen.get_or_insert_default().creature_type = Some(choice);
+                        ev.push(EvChosen { object: id, choice });
+                    }
+                    continue;
+                }
+                AskAsEnters { text: a!("Choose a creature type."), options, ..ask }
+            }
             k::creature_type => AskAsEnters { text: a!("Choose a creature type."), options: if given.is_empty() { creature_types().to_vec() } else { given }, ..ask },
             // CR 800.4a.
             // Sower of Discord: "choose two players".
@@ -196,6 +211,16 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
             // CR 614.1c.
             k::counter_kind => AskAsEnters { text: f!("Choose the counter {name} enters with: {}.", words(&given, " or ")), options: given, ..ask },
             k::word => AskAsEnters { text: f!("Choose {}.", words(&given, " or ")), options: given, ..ask },
+            // Apex Observatory: "a card type shared among two exiled cards used to craft it".
+            k::card_type if node[k::options].is(k::shared) => {
+                let used = ref_objects(&Cx::of(g, o), &node! { ref_: k::exiled_with });
+                let options: Vec<Atom> = CARD_TYPES.into_iter().filter(|t| used.iter().filter(|x| chars(g, x).types.has(*t)).count() > 1).collect();
+                if options.is_empty() {
+                    g.as_enters.remove(0);
+                    continue;
+                }
+                AskAsEnters { text: a!("Choose a card type."), options, ..ask }
+            }
             // CR 205.2a.
             k::card_type => AskAsEnters { text: a!("Choose a card type."), options: if node.has(k::options) { given } else { CARD_TYPES.to_vec() }, ..ask },
             k::card_name => {

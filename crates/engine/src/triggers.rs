@@ -143,12 +143,18 @@ fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
         return vec![];
     }
     // "Whenever this creature crews a Vehicle, that Vehicle …": what it did it to.
-    let of = if t[k::with].t() || x.what == k::targeted { x.other } else { x.object };
-    let of = of.filter(|_| x.entry.is_none() || x.what == k::targeted);
+    let of = if t[k::with].t() || matches!(x.what, k::targeted | k::aimed) { x.other } else { x.object };
+    let of = of.filter(|_| x.entry.is_none() || matches!(x.what, k::targeted | k::aimed));
     // "Whenever you become the target of a spell or ability an opponent controls": "that player" is whose it was.
     let player = if (x.what == k::targeted && t[k::who].is(k::you)) || (x.what == k::destroyed && t[k::by].t()) { x.by.unwrap_or(x.player) } else { x.player };
     let votes = if x.what == k::finished_voting { g.turn_log.said.clone() } else { d() };
     vec![TriggerInfo { object: of.and_then(|id| g.get(id)).and_then(refer), entry: x.entry, amount: x.n, said: votes, ..of_player(player) }]
+}
+/// A spell with emerge was cast, its own or given (CR 702.119).
+fn has_emerge(g: &Game, x: &EvCast) -> bool {
+    g.get(x.object).is_some_and(|o| {
+        face_of(g, o).keywords.iter().any(|w| w.tag == k::emerge) || o.cast.as_ref().is_some_and(|c| c.paid.contains(&k::emerge) || c.paid.contains(&k::emerge_given))
+    })
 }
 /// CR 603.2c: how often it triggers, and about what each time.
 fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
@@ -774,7 +780,10 @@ fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             // CR 702.110b.
             if (t[k::other].t() && o.id == c.source.id)
                 || (t[k::self_].t() && o.id != c.source.id)
-                || (t[k::exploit].t() && !x.exploited_by.is_some_and(|id| if subject.t() { g.get(id).is_some_and(|o| c.subject(subject, o, ANYWHERE)) } else { id == c.source.id }))
+                || (t[k::exploit].is(k::emerge) && !c.batch.iter().any(|e| matches!(&**e, GameEvent::Cast(y) if y.player == x.player && has_emerge(g, y))))
+                || (t[k::exploit].t()
+                    && !t[k::exploit].is(k::emerge)
+                    && !x.exploited_by.is_some_and(|id| if subject.t() { g.get(id).is_some_and(|o| c.subject(subject, o, ANYWHERE)) } else { id == c.source.id }))
                 || !fits(o, x.player)
             {
                 return none();
@@ -980,7 +989,14 @@ fn deals(c: &Check, t: &Node, x: &EvDamage) -> Vec<TriggerInfo> {
         }
         _ => {
             let fits = |y: &GameEvent| damage(y).is_some_and(|y| y.source == x.source && y.combat == x.combat);
-            out.extend(c.first_of(fits).map(|l| TriggerInfo { amount: dealt(&l), ..about(src) }));
+            let l = c.first_of(fits);
+            // Matoc: "if at least one permanent or player was dealt exactly 2 of that damage".
+            if to == k::any_one {
+                let much = |y: &EvDamage| y.amount >= t[k::atLeast].n() && y.amount <= t[k::atMost].n();
+                out.extend(l.filter(|l| l.iter().any(|y| damage(y).is_some_and(much))).map(|l| TriggerInfo { amount: dealt(&l), ..about(src) }));
+                return out;
+            }
+            out.extend(l.map(|l| TriggerInfo { amount: dealt(&l), ..about(src) }));
             out.retain(|i| !t[k::atLeast].is_num() || i.amount.or0() >= t[k::atLeast].n());
             out.retain(|i| !t[k::atMost].is_num() || i.amount.or0() <= t[k::atMost].n());
         }
@@ -1161,7 +1177,12 @@ fn casts_it(c: &Check, t: &Node, x: &EvCast) -> Vec<TriggerInfo> {
         return none;
     }
     if t[k::self_].t() {
-        return if x.object == c.source.id { vec![TriggerInfo { player: Some(x.player), ..about(c.source) }] } else { none };
+        if x.object != c.source.id {
+            return none;
+        }
+        // Ob Nixilis: "casualty X" — with what was sacrificed for the very spell.
+        let lki_this_way = g.stack.iter().find(|s| s.object == Some(x.object)).and_then(|e| e.cost_lki.clone());
+        return vec![TriggerInfo { player: Some(x.player), lki_this_way, ..about(c.source) }];
     }
     let theirs = match t[k::who].a() {
         k::you => x.player == you,
@@ -2006,7 +2027,7 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
     if g.delayed.is_empty() {
         return;
     }
-    let stays = |x: &DelayedTrigger| (x.on.is_none() && !x.this_turn) || x.created_turn == turn;
+    let stays = |x: &DelayedTrigger| (x.on.is_none() && !x.this_turn) || x.lasting || x.created_turn == turn;
     if !g.delayed.iter().all(stays) {
         g.delayed.retain(stays);
     }
@@ -2087,6 +2108,9 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
                     continue;
                 }
                 let x = g.delayed.remove(i);
+                if let Some(rule) = x.unless {
+                    remove_object_entirely(g, rule);
+                }
                 let (step, info, targets) = (x.step, x.info.clone().unwrap_or_default(), x.targets.clone());
                 g.trigger(ready(x, node! { type_: k::phase, step: step, whose: k::each }, info, targets));
             }
@@ -2509,7 +2533,15 @@ pub fn announce_targets(g: &mut Game, ev: &mut Events) {
     if entry.targets.iter().flatten().any(hostile) {
         ev.push(EvCrime { player: me });
     }
-    announce(g, &entry, ev);
+    put_there(g, &entry, ev);
+}
+/// It was put onto the stack: with these targets.
+pub fn put_there(g: &Game, entry: &StackEntry, ev: &mut Events) {
+    announce(g, entry, ev);
+    // Grip of Chaos: "Whenever a spell or ability is put onto the stack, if it has a single target".
+    if entry.targets.iter().flatten().count() == 1 {
+        say_did(g, EvDid { what: k::aimed, player: entry.controller, other: entry.object, entry: entry.id, ..d() }, ev);
+    }
 }
 /// What a spell or ability now targets: also one that was copied, or whose targets were changed.
 pub fn announce(g: &Game, entry: &StackEntry, ev: &mut Events) {

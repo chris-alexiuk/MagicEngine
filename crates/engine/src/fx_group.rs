@@ -190,8 +190,22 @@ pub fn exile_piles(a: &mut Act, e: &Node) -> R<Done> {
         }
     };
     let Some(chooser) = a.players(&e[k::who]).first().copied().filter(|_| !cards.is_empty()) else { return Ok(Done::Yes) };
+    let to = if e.has(k::to) { e[k::to].a() } else { k::hand };
     let down = match a.memo.get(k::first) {
         Some(v) => oids(Some(v)),
+        // Abstract Performance: "the top four cards of your library in a face-down pile, then … in a face-up pile".
+        None if e.has(k::each) => {
+            note_grouping(a);
+            let first: Vec<Oid> = cards.iter().take(e[k::each].n().max(0) as usize).copied().collect();
+            for id in &cards {
+                a.move_to(*id, k::exile)?;
+                if first.contains(id) {
+                    exiled_face_down(a.g, *id, a!(""), a.ev);
+                }
+            }
+            a.memo.set(k::first, listed(&first));
+            first
+        }
         None => {
             let Some(l) = a.picked() else {
                 let text = a!("Choose the cards for the face-down pile (the rest are face up).");
@@ -215,11 +229,24 @@ pub fn exile_piles(a: &mut Act, e: &Node) -> R<Done> {
     let up: Vec<Oid> = cards.iter().copied().filter(|id| !down.contains(id)).collect();
     let names: Vec<&str> = up.iter().map(|id| name_of(a.g, a.g.o(*id)).s()).collect();
     let options = vec![f!("The face-down pile ({})", down.len()), f!("The face-up pile: {}", if names.is_empty() { "(empty)".to_string() } else { names.join(", ") })];
-    let Some(said) = a.said() else { return a.ask_option(chooser, options, f!("Choose the pile {} puts into their hand.", a.g.p(me).name)) };
+    let Some(said) = a.said() else { return a.ask_option(chooser, options, f!("Choose the pile {} puts into their {to}.", a.g.p(me).name)) };
     let Some(at) = options.iter().position(|o| *o == said) else { bail!("Choose one of the piles.") };
-    for id in if at == 0 { down } else { up } {
+    let (these, others) = if at == 0 { (down, up) } else { (up, down) };
+    for id in these {
         if a.zone_of(id) == k::exile {
-            a.move_to(id, k::hand)?;
+            a.move_to(id, to)?;
+        }
+    }
+    // "Look at the cards in the other pile."
+    if e.has(k::each) {
+        for id in &others {
+            if a.g.get(*id).is_some_and(|o| o.hidden_for.is_some()) {
+                a.g.om(*id).hidden_for = Some(me);
+            }
+        }
+        let picked: Vec<ObjectRef> = others.iter().filter_map(|id| a.g.get(*id)).map(refer).collect();
+        if let Some(r) = a.res() {
+            r.picked = picked;
         }
     }
     Ok(Done::Yes)

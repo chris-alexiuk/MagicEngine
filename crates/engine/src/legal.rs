@@ -201,7 +201,8 @@ impl<'a> Lister<'a> {
             for (i, (cost, morph)) in face_up_costs(g, o).into_iter().enumerate() {
                 let mana = face_up_mana(g, &cost, morph);
                 let other = cost[k::other].to_nodes();
-                let pays = |x: i32| plan_auto_tap(g, player, &mana, x, &[], Purpose::FaceUp, self.whether).is_some();
+                let purpose = face_up_purpose(g, o, morph);
+                let pays = |x: i32| plan_auto_tap(g, player, &mana, x, &[], purpose, self.whether).is_some();
                 let Some(costs) = default_cost_choices(g, player, o, &other, &[]).filter(|_| mana.unsupported.is_empty() && pays(0)) else { continue };
                 if check_other_costs(g, player, o, &cost, &costs).is_err() {
                     continue;

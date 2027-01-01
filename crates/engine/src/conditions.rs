@@ -61,6 +61,7 @@ pub const CONDITION_TYPES: &[&str] = &[
     "had_keyword",
     "not",
     "early_turn",
+    "was_starting_player",
     "distinct_names",
     "unique_name",
     "greatest_mv",
@@ -585,6 +586,8 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
                     && d.object.zip(d.zcc).and_then(|(id, z)| as_it_last_was(g, ObjectRef::new(id, z))).is_some_and(like))
             })
         }),
+        // Forsaken Crossroads: "If you weren't the starting player".
+        k::was_starting_player => g.first_player == you,
         k::early_turn => g.active == you && me.map_or(0, |p| p.turns_begun.or0()) <= c[k::max].n(),
         k::this_turn => this_turn(c, cx),
         k::spells_last_turn => {

@@ -131,7 +131,7 @@ export function grantableStatic(a: AbilityNode): boolean {
   // Can't Stay Away: gains "If this creature would die, exile it instead." (CR 614.1a)
   if (a.kind === 'static' && !a.gate && a.effect.type === 'exile_instead') {
     const e = a.effect as unknown as Record<string, unknown>;
-    return (e.dies === true || e.leaves === true) && JSON.stringify(e.filter) === '{"isSource":true}' && Object.keys(e).every((k) => ['type', 'dies', 'leaves', 'filter'].includes(k));
+    return (e.dies === true || e.leaves === true) && JSON.stringify(e.filter) === '{"isSource":true}' && Object.keys(e).every((k) => ['type', 'dies', 'leaves', 'filter', 'to', 'position', 'optional'].includes(k));
   }
   // Bewitching Leechcraft: how it untaps (CR 614.1a).
   if (a.kind === 'static' && !a.gate && a.effect.type === 'untap_instead') return (a.effect as { self?: true }).self === true;

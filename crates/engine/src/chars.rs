@@ -1667,14 +1667,14 @@ fn lent_keywords<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>
 }
 /// `what` lends them: `except` some, `only` those, paid for with mana of `anyColor`.
 pub fn lent_by<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, what: &Node) -> Vec<Node> {
-    let mut out = all_lent(g, objects, what[k::except].a(), &what[k::only].to_atoms());
+    let mut out = all_lent(g, objects, what[k::except].a(), &what[k::only].to_atoms(), what[k::oncePerTurn].t());
     // Scheming Fence: "You may spend mana as though it were mana of any color to activate those abilities."
     if what[k::anyColor].some() {
         out.iter_mut().for_each(|x| *x = x.with(k::abilities, x[k::abilities].nodes().map(|a| a.with(k::anyColor, &what[k::anyColor])).collect::<Vec<_>>()));
     }
     out
 }
-fn all_lent<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, except: Atom, only: &[Atom]) -> Vec<Node> {
+fn all_lent<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, except: Atom, only: &[Atom], once: bool) -> Vec<Node> {
     // Koh, the Face Stealer: "all activated and triggered abilities".
     if only.contains(&k::triggered) {
         let of = |o: &GameObject| {
@@ -1691,6 +1691,8 @@ fn all_lent<'a>(g: &Game, objects: impl IntoIterator<Item = &'a GameObject>, exc
     let mut had: Vec<Node> = Vec::new();
     let mut out = Vec::new();
     for x in objects.into_iter().flat_map(|o| lent_abilities(g, o, except)) {
+        // Mairsil: "You may activate each of those abilities only once each turn."
+        let x = if once { x.with(k::abilities, vec![x[k::abilities].l()[0].node().with(k::oncePerTurn, true)]) } else { x };
         let a = x[k::abilities].l()[0].node();
         if !(a.has(k::oncePerTurn) || a[k::maxPerTurn].t() || a.has(k::oncePerGame)) {
             if had.contains(a) {

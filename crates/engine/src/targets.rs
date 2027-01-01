@@ -290,7 +290,15 @@ fn hexproof_ignored(a: &Aim, o: Option<&GameObject>) -> bool {
             Some(o) => e[k::filter].opt().is_some_and(|f| matches_filter(a.g, o, f, &Fx::new(s.controller, Some(s)), None)),
             None => e[k::who].is(k::opponents),
         };
-        such && (e[k::anyone].t() || s.controller == a.controller)
+        such && !e[k::who].is(k::chosen) && (e[k::anyone].t() || s.controller == a.controller)
+    })
+}
+/// Autumn Willow: "… can be the target of spells and abilities controlled by target player as though it didn't have shroud."
+fn shroud_ignored(a: &Aim, o: &GameObject) -> bool {
+    statics_of(a.g, k::ignore_hexproof).iter().any(|(s, x)| {
+        let e = x[k::effect].node();
+        let theirs = || s.chosen.as_ref().is_some_and(|c| c.player == Some(a.controller));
+        e[k::who].is(k::chosen) && theirs() && matches_filter(a.g, o, e[k::filter].node(), &Fx::new(s.controller, Some(s)), None)
     })
 }
 fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
@@ -309,7 +317,7 @@ fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
     let c = chars(g, o);
     let theirs = o.controller != a.controller;
     // CR 702.18a.
-    !c.has_keyword(k::shroud)
+    !(c.has_keyword(k::shroud) && !shroud_ignored(a, o))
         // CR 702.11b, 702.11d.
         && !(theirs && (c.has_keyword(k::hexproof) || a.source.is_some_and(|s| has_hexproof_from(g, o, s, a.by_ability))) && !hexproof_ignored(a, Some(o)))
         && !c.keywords.iter().any(|x| match x.tag {

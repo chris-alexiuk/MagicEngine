@@ -64,7 +64,13 @@ fn exile_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Atom)
     let label = says(g, source, text);
     if e[k::to].is(k::library) {
         let position = Position::of(&e[k::position]);
-        return Replacement::new(key, label, move |m: &Move| m.elsewhere(k::library, position, &[]));
+        // Pulmonic Sliver: "you may put it on top of its owner's library instead".
+        let may = e[k::optional].t().then(|| May {
+            ask: format!("{} would be put into a graveyard. Put it on top of its owner’s library instead?", name_of(g, source)),
+            no: "Put it into the graveyard".into(),
+            by: Some(source.controller),
+        });
+        return Replacement { may, ..Replacement::new(key, label, move |m: &Move| m.elsewhere(k::library, position, &[])) };
     }
     if e[k::to].is(k::hand) {
         return Replacement::new(key, label, move |m: &Move| m.elsewhere(k::hand, Position::None, &[]));
@@ -648,6 +654,8 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
         deathtouched: was.deathtouched,
         rebound_granted: was.rebound_granted,
         done_once: was.done_once,
+        // Caller of the Hunt: what was chosen as it was cast.
+        chosen: if resolved { was.chosen.clone() } else { None },
         spell_copy: was.spell_copy,
         prepare_of: was.prepare_of,
         tribute_paid: was.tribute_paid,

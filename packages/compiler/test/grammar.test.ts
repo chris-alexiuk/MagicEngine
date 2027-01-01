@@ -822,7 +822,7 @@ describe('preparation cards, shuffling into libraries (slice 28)', () => {
     expect(one("Counter target spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard.", 'Instant')).toMatchObject({
       effects: [{ type: 'counter', exile: true }],
     });
-    expect(one('Learn.', 'Sorcery')).toMatchObject({ effects: [{ type: 'may_do' }] });
+    expect(one('Learn.', 'Sorcery')).toMatchObject({ effects: [{ type: 'learn', effects: [{ type: 'may_do' }] }] });
     expect(one('You may play an additional land this turn.', 'Sorcery')).toMatchObject({ effects: [{ type: 'extra_land' }] });
     expect(one('Target creature has base power and toughness 1/1 until end of turn.', 'Instant')).toMatchObject({ effects: [{ type: 'modify', setPower: 1, setToughness: 1, until: 'eot' }] });
   });

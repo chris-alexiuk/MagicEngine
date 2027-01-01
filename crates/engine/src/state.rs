@@ -32,6 +32,8 @@ pub struct ManaMaker {
     pub subtypes: OptVec<Atom>,
     pub snow: Flag,
     pub basic: Flag,
+    /// Boreal Outrider: what color the mana was.
+    pub color: Option<Atom>,
 }
 
 // js: tag=kind
@@ -2010,12 +2012,16 @@ pub struct DelayedTrigger {
     pub next_turn: Flag,
     /// "At the beginning of the next main phase this turn": gone with the turn.
     pub this_turn: Flag,
+    /// Tenacious Pup: a one-time boon waits for as long as it takes.
+    pub lasting: Flag,
     /// "When you next cast an instant or sorcery spell this turn": fires on that event instead of a step.
     pub on: Option<DelayedOn>,
     /// Earthbend (CR 701.66a): "When that land dies or is put into exile" — this permanent leaving for those zones.
     pub leaves: Option<ObjectRef>,
     /// Ugin, the Ineffable: "When that token leaves the battlefield" — for any zone.
     pub leaves_any_zone: Flag,
+    /// Nafs Asp: "unless they pay {1} before that step" — what they can pay it for, gone if they do (CR 116.2c).
+    pub unless: Option<Oid>,
     /// CR 702.50a (epic): "at the beginning of each of your upkeeps for the rest of the game", and the spell to copy then.
     pub kept: Option<Arc<KeptSpell>>,
 }

@@ -362,6 +362,7 @@ fn turn_face_up(g: &mut Game, player: Pid, a: &ActTurnFaceUp, ev: &mut Events) -
     }
     let Some((cost, morph)) = usize::try_from(a.way.or0()).ok().and_then(|i| face_up_costs(g, o).into_iter().nth(i)) else { bail!("That can’t be turned face up.") };
     let mana = face_up_mana(g, &cost, morph);
+    let purpose = face_up_purpose(g, o, morph);
     let x = a.x.or0();
     if !mana.unsupported.is_empty() {
         bail!("Paying {} isn’t supported yet.", cost[k::mana].a());
@@ -377,9 +378,9 @@ fn turn_face_up(g: &mut Game, player: Pid, a: &ActTurnFaceUp, ev: &mut Events) -
     };
     check_other_costs(g, player, o, &cost, &costs)?;
     if a.auto_tap == Some(true) {
-        auto_tap(g, player, &mana, x, ev, &[], Purpose::FaceUp)?;
+        auto_tap(g, player, &mana, x, ev, &[], purpose)?;
     }
-    if pay_mana(g, player, &mana, x, Purpose::FaceUp).is_none() {
+    if pay_mana(g, player, &mana, x, purpose).is_none() {
         bail!("Not enough mana to pay {}.", cost[k::mana].a());
     }
     pay_other_costs(g, player, id, &cost, ev, &costs)?;

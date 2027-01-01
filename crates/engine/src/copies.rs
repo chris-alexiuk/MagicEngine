@@ -133,6 +133,8 @@ pub fn copy_spell(g: &mut Game, entry: &StackEntry, controller: Pid, ev: &mut Ev
         timestamp: g.clock,
         spell_copy: true,
         copy_of: orig.copy_of,
+        // (What was chosen as it was cast: Caller of the Hunt.)
+        chosen: orig.chosen.clone(),
         cast: Some(cast),
         ..d()
     };

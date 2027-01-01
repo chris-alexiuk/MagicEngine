@@ -72,6 +72,7 @@ encore
 end_aura
 end_combat
 end_goad
+end_rule
 end_turn
 enters_blocking
 exchange_control
@@ -124,6 +125,7 @@ incubate
 join_forces
 keep_choose
 kinship
+learn
 lock_or_unlock
 lock_untap
 look_at_hand

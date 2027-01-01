@@ -95,6 +95,8 @@ const BACKUP = /^Backup \d+(?:, backup \d+)*$/i;
 function craftMaterials(words: string, b: Binder): ObjectFilter[] | null {
   if (/\bthat\b/.test(words)) return null;
   if (!words) return [{}];
+  // The Enigma Jewel: "four or more nonlands with activated abilities".
+  if (words === 'nonlands with activated abilities') return [{ notTypes: ['Land'], activatedAbility: true } as ObjectFilter];
   const each = words.split(/, (?:and )?(?:an? )?/);
   const read = each.map((w) => parseFilter(w.replace(/ cards$/, 's'), b)?.filter ?? cards(`${w.replace(/ and\/or /, ' or ').replace(/ cards$/, '')} card`, b));
   return read.every(Boolean) ? (read as ObjectFilter[]) : null;
@@ -729,6 +731,8 @@ export class ParserRegistry {
       const crafted = /^Craft (with .+ (?:\{[^}]+\})+)$/.exec(line);
       if (crafted) {
         result.keywords.push({ id: 'craft', cost: crafted[1]! });
+        // (Until its materials are read, below.)
+        result.manualKeywords.push(line);
         continue;
       }
       // CR 702.62a, 107.3a: "Suspend X—{X}{3}{U}. X can't be 0."
@@ -1062,14 +1066,16 @@ export class ParserRegistry {
       // permanents you control and/or cards in your graveyard: Return this card to the battlefield transformed under its
       // owner's control. Activate only as a sorcery."
       // "Craft with two creatures", "with one or more artifacts", "with Island", "with four or more red instant and/or sorcery cards".
-      const craft = kw.id === 'craft' ? /^with (?:an? |(one|two|three|four)( or more)?\b ?)?(.*?) ?((?:\{[^}]+\})+)$/.exec(kw.cost ?? '') : null;
-const materials = craft ? craftMaterials(craft[3]!, new Binder(env as GrammarEnv)) : null;
+      const craft = kw.id === 'craft' ? /^with (?:an? |(one|two|three|four|five|six)( or more)?\b ?)?(.*?) ?((?:\{[^}]+\})+)$/.exec(kw.cost ?? '') : null;
+      // Eye of Ojer Taq: "two that share a card type".
+      const alike = craft?.[3] === 'that share a card type';
+      const materials = craft ? (alike ? [{}] : craftMaterials(craft[3]!, new Binder(env as GrammarEnv))) : null;
       if (craft && materials) {
-        const n = craft[1] ? ['one', 'two', 'three', 'four'].indexOf(craft[1]) + 1 : 1;
+        const n = craft[1] ? ['one', 'two', 'three', 'four', 'five', 'six'].indexOf(craft[1]) + 1 : 1;
         kw.abilities = [{
           kind: 'activated',
           text: `Craft ${kw.cost}`,
-          cost: { mana: craft[4]!, other: materials.map((filter) => ({ type: 'craft', filter, amount: n, ...(craft[2] ? { anyNumber: true } : {}) })) },
+          cost: { mana: craft[4]!, other: materials.map((filter) => ({ type: 'craft', filter, amount: n, ...(craft[2] ? { anyNumber: true } : {}), ...(alike ? { sharing: 'card_type' } : {}) })) },
           effects: [{ type: 'craft_return' }],
           timing: 'sorcery',
         }];

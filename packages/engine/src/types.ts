@@ -632,7 +632,7 @@ export interface DelayedTrigger {
   sourceName: string;
   text: string;
   /** CR 511.2: "at end of combat" is the end of combat step. */
-  step: 'end' | 'upkeep' | 'end_of_combat' | 'main' | 'main1' | 'beginning_of_combat' | 'cleanup';
+  step: 'end' | 'upkeep' | 'draw' | 'end_of_combat' | 'main' | 'main1' | 'beginning_of_combat' | 'cleanup';
   createdTurn: number;
   createdStep: Step;
   effects: EffectNode[];

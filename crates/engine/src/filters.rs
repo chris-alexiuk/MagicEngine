@@ -475,6 +475,10 @@ impl Ask<'_> {
             // CR 108.3: "a spell they don't own".
             k::notOwned => !v.t() || o.owner != o.controller,
             // "mana from a Treasure was spent to cast it", "using mana produced by ~", "three or more mana from creatures".
+            k::manaFrom if v[k::ownColors].t() => {
+                // "{S} of any of that spell's colors".
+                o.cast.as_ref().is_some_and(|x| x.mana_from.iter().any(|m| made_by_such(m, v.node(), src) && m.color.is_some_and(|c| self.c.colors.has(c))))
+            }
             k::manaFrom => v.none() || o.cast.as_ref().is_some_and(|x| mana_spent_from(x, v.node(), src) >= v[k::min].n_or(1)),
             // "that shares a creature type with a creature you control", "… a color with a legendary creature you control".
             k::sharesTypeWithAny => v.none() || self.like_any(v.node(), |x, y| creature_types_of(x).iter().any(|t| creature_types_of(y).contains(t))),

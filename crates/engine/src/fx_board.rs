@@ -1001,7 +1001,7 @@ pub fn these(a: &Act, v: &Val) -> Val {
     a.objects(v).into_iter().map(one).collect::<Vec<Atom>>().into()
 }
 /// What an ability given to something says of the player who gave it.
-fn said_by(v: &Val, by: Pid) -> Val {
+pub fn said_by(v: &Val, by: Pid) -> Val {
     match v {
         Val::List(l) => l.iter().map(|v| said_by(v, by)).collect::<Vec<_>>().into(),
         Val::Node(n) if n.tag == k::caster => n.with(k::player, by).into(),

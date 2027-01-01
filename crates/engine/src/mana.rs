@@ -271,7 +271,11 @@ pub enum Purpose {
     Ability(Oid, Paying),
     Unlock,
     FaceUp,
+    /// The same, by paying a morph cost or a manifested creature's mana cost.
+    Morph,
     Foretell,
+    /// A cumulative upkeep cost.
+    Cumulative,
     /// Something else, with {X} in its cost.
     OtherX,
     /// Something else, with {C} in its cost.
@@ -287,6 +291,8 @@ pub fn can_spend(g: &Game, player: Pid, spend: Option<&Node>, purpose: Purpose, 
         Purpose::Ability(id, how) => ok(id, &s[k::abilities]) || how.is_any(&s[k::marked]),
         Purpose::Unlock => s[k::special].lists(k::unlock),
         Purpose::FaceUp => s[k::special].lists(k::face_up),
+        Purpose::Morph => s[k::special].lists(k::face_up) || s[k::special].lists(k::morph),
+        Purpose::Cumulative => s[k::other].t() || s[k::special].lists(k::cumulative),
         Purpose::Foretell => s[k::special].lists(k::foretell) || s[k::other].t(),
         Purpose::OtherX => s[k::other].t() || s[k::marked].lists(k::x),
         Purpose::OtherC => s[k::other].t() || s[k::marked].lists(k::C),
@@ -299,7 +305,7 @@ fn made_by<'a>(g: &'a Game, r: &RestrictedMana) -> Option<&'a GameObject> {
 /// What made some mana, as it is now.
 pub fn maker(g: &Game, o: &GameObject) -> ManaMaker {
     let c = chars(g, o);
-    ManaMaker { id: o.id, zcc: o.zcc, types: c.types.to_vec(), subtypes: c.subtypes.to_vec(), snow: c.supertypes.has(k::Snow), basic: c.supertypes.has(k::Basic) }
+    ManaMaker { id: o.id, zcc: o.zcc, types: c.types.to_vec(), subtypes: c.subtypes.to_vec(), snow: c.supertypes.has(k::Snow), basic: c.supertypes.has(k::Basic), color: None }
 }
 /// "Spend only mana produced by creatures to cast this spell." (Without `from`: "You can't spend mana to cast this spell.")
 pub fn spend_only(g: &Game, purpose: Purpose) -> Option<&Node> {
@@ -363,6 +369,8 @@ pub enum AnyColor {
     Color,
     Type,
     Of(Vec<Atom>),
+    /// Sunglasses of Urza: "You may spend white mana as though it were red mana."
+    As(Atom, Atom),
     /// Celestial Dawn: "you may spend white mana as though it were mana of any color. You may spend other mana only as though it were colorless mana."
     White,
     /// Draugr Necromancer: "you may spend mana from snow sources as though it were mana of any color".
@@ -427,6 +435,14 @@ pub fn any_color_cost(cost: &ManaCost, how: &AnyColor) -> ManaCost {
                 } else if o.len() > 1 {
                     cost.hybrid.push(o)
                 }
+            }
+        }
+        AnyColor::As(mana, color) => {
+            for _ in 0..std::mem::take(&mut cost.specific[*color]) {
+                cost.hybrid.push(vec![*color, *mana]);
+            }
+            for o in cost.hybrid.iter_mut().filter(|o| o.contains(color) && !o.contains(mana)) {
+                o.push(*mana);
             }
         }
         AnyColor::White => {

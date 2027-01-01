@@ -302,6 +302,11 @@ pub fn face_up_costs(g: &Game, o: &GameObject) -> Vec<(Node, bool)> {
     }
     out
 }
+/// What the mana to turn it face up is spent on: a disguise cost is no morph cost (CR 702.37, 702.168), and a cloaked creature isn't manifested.
+pub fn face_up_purpose(g: &Game, o: &GameObject, morph: bool) -> Purpose {
+    let plain = if morph { !own_side(g, o).keywords.iter().any(|x| x.tag == k::disguise) } else { o.face_down == Some(k::manifest) };
+    if plain { Purpose::Morph } else { Purpose::FaceUp }
+}
 /// CR 202.1b, 118.6.
 pub fn has_no_mana_cost(face: &FaceDef) -> bool {
     !face.mana_cost.some() && !face.types.has(k::Land)
@@ -1336,7 +1341,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
         off_sorcery_timing: !(main && g.stack.is_empty()),
         controlled_at_cast,
         counted_at_cast,
-        mana_from: restricted.iter().filter_map(|r| r.made.clone()).collect(),
+        mana_from: restricted.iter().filter_map(|r| Some(ManaMaker { color: Some(r.color), ..r.made.clone()? })).collect(),
         mana_spent: Some(spent_now),
         ..d()
     };
@@ -1374,6 +1379,11 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
         face_dilemma(g, player, ev);
     }
     announce_targets(g, ev);
+    // CR 601.2b: "As an additional cost to cast this spell, choose a creature type." — asked before anything else can happen.
+    for a in printed_statics(&way.cast_face, k::as_cast) {
+        let e = a[k::effect].node();
+        g.as_enters.push(EnteringNow { object: id, zcc: me.zcc, node: node! { type_: k::as_enters, choice: &e[k::choice], options: &e[k::options] }, ..d() });
+    }
     // CR 601.2i.
     if during.is_none() {
         give_priority(g, player);

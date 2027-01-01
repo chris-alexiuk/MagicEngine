@@ -66,6 +66,7 @@ pub fn flash_permission(g: &Game, player: Pid, card: &GameObject) -> bool {
 /// CR 609.4b.
 pub fn spend_any_color(g: &Game, player: Pid, spell: Option<&GameObject>, activated: Option<&GameObject>) -> AnyColor {
     let mut only: Vec<Atom> = Vec::new();
+    let mut instead = AnyColor::No;
     for (source, e) in rules(g, player, k::spend_any_color) {
         if let Some(of) = e[k::abilitiesOf].opt() {
             let its = activated.is_some_and(|a| match of.tag {
@@ -80,6 +81,8 @@ pub fn spend_any_color(g: &Game, player: Pid, spell: Option<&GameObject>, activa
                 return if e[k::anyType].t() { AnyColor::Type } else { AnyColor::Color };
             }
             only.extend(e[k::colors].atoms());
+        } else if e.has(k::quality) {
+            instead = AnyColor::As(e[k::colors].atoms().next().unwrap_or_default(), e[k::quality].a());
         } else if e[k::filter].none() || spell.is_some_and(|s| fits(g, e, s, player, source)) {
             return AnyColor::Color;
         }
@@ -87,7 +90,7 @@ pub fn spend_any_color(g: &Game, player: Pid, spell: Option<&GameObject>, activa
     if !only.is_empty() {
         return AnyColor::Of(only);
     }
-    if player_rule(g, player, k::white_is_any) > 0 { AnyColor::White } else { AnyColor::No }
+    if player_rule(g, player, k::white_is_any) > 0 { AnyColor::White } else { instead }
 }
 /// CR 500.5: mana of these colors doesn't empty.
 pub fn kept_mana_colors(g: &Game, player: Pid) -> Vec<Atom> {

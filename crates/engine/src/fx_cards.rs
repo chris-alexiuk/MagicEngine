@@ -3021,3 +3021,23 @@ pub fn wish(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
+
+/// CR 701.48a: there are no Lesson cards outside the game here, so it is what is left of it: discarding a card to draw one.
+pub fn learn(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    // Retriever Phoenix: "As long as this card is in your graveyard, if you would learn, you may instead return this card to the battlefield."
+    let such = |o: &&GameObject| printed_statics(face_of(a.g, o), k::does_instead).iter().any(|s| s[k::effect][k::action].is(k::learn));
+    let candidates: Vec<Oid> = in_zone(a.g, k::graveyard, you).filter(such).map(|o| o.id).collect();
+    if candidates.is_empty() {
+        return Ok(Done::Expand(e[k::effects].to_nodes()));
+    }
+    let Some(l) = a.picked() else {
+        let text = a!("You may return one of these to the battlefield instead of learning.");
+        return ask(AskChooseObjects { player: you, candidates, min: 0, max: 1, text, ..d() });
+    };
+    let Some(id) = l.first().copied() else { return Ok(Done::Expand(e[k::effects].to_nodes())) };
+    if l.len() > 1 || !candidates.contains(&id) {
+        bail!("Choose one of those cards.");
+    }
+    Ok(Done::Expand(vec![node! { type_: k::move_, what: that_very(refer(a.g.o(id))), to: k::battlefield }]))
+}

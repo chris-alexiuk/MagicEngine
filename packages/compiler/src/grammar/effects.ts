@@ -2475,7 +2475,7 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
       if (s === 'Learn') {
         const r = parseAsWritten('You may discard a card. If you do, draw a card.', b);
         if (!r) return null;
-        out.push(...r);
+        out.push({ type: 'learn', effects: r } as unknown as EffectNode);
         continue;
       }
       // Ram Through: "If the creature you control has trample, excess damage is dealt to that creature's controller

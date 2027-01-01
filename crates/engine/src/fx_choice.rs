@@ -526,7 +526,11 @@ pub fn next_spell(a: &mut Act, e: &Node) -> R<Done> {
         id,
         player: a.controller,
         turn: a.g.turn,
-        filter: e[k::filter].node().clone(),
+        filter: match a.src().and_then(|s| s.chosen.as_ref()?.card_type).filter(|_| e[k::filter][k::chosenType].t()) {
+            // Apex Observatory: "the next spell you cast this turn of the chosen type", whatever becomes of it.
+            Some(t) => e[k::filter].node().without(&[k::chosenType]).with(k::types, vec![t]),
+            None => e[k::filter].node().clone(),
+        },
         source: a.me(),
         uncounterable: e[k::uncounterable].t(),
         reduce: e.has(k::reduce).then(|| a.amount(&e[k::reduce])),
@@ -557,15 +561,17 @@ pub fn secret_numbers(a: &mut Act, e: &Node) -> R<Done> {
     let mut chose: Map<Atom, i32> = a.memo.get(k::chose).map_or(d(), Js::read);
     let players: Vec<Pid> = if e.has(k::who) { a.players(&e[k::who]) } else { apnap(a.g) };
     let most = players.iter().map(|p| a.g.p(*p).life).max().unwrap_or(0).max(20) + 1;
+    // Goblin Game: "at least one item".
+    let least = e[k::min].n_or(0);
     let next = |chose: &Map<Atom, i32>| players.iter().copied().find(|p| !chose.has(*p));
     if let Some(said) = a.said() {
-        let n = Some(said.s()).filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).and_then(|s| s.parse::<i32>().ok()).filter(|n| *n <= most);
-        let Some(n) = n else { bail!("Choose a number from 0 to {most}.") };
+        let n = Some(said.s()).filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).and_then(|s| s.parse::<i32>().ok()).filter(|n| *n >= least && *n <= most);
+        let Some(n) = n else { bail!("Choose a number from {least} to {most}.") };
         chose.set(next(&chose).unwrap(), n);
     }
     if let Some(p) = next(&chose) {
         a.memo.set(k::chose, parse(&json(&chose)).unwrap());
-        let options = (0..=most).map(|i| f!("{i}")).collect();
+        let options = (least..=most).map(|i| f!("{i}")).collect();
         return ask(AskChooseOption { player: p, options, text: a!("Choose a number in secret."), source_name: a.source_name(), secret: true, ..d() });
     }
     let object = a.source.unwrap_or(Oid::new(""));
@@ -965,14 +971,22 @@ pub fn opponents_may(a: &mut Act, e: &Node) -> R<Done> {
         }
     }
     let mut out = a.memo.get(k::out).map_or(vec![], Val::to_nodes);
+    // Development: "unless any opponent has you draw a card" — you, not whoever has you do it.
+    let me = a.controller;
+    let theirs: Vec<Node> = theirs.into_iter().map(|x| if mentions(&x.v(), k::caster) { fx_board::said_by(&x.v(), me).node().clone() } else { x }).collect();
     let does = |p: Pid| theirs.iter().map(move |x| x.with(k::asPlayer, p));
     let declined = |p: Pid| e[k::declined].nodes().map(move |x| x.with(k::eachPlayer, p));
+    let once = e[k::doOnce].t();
     if let Some(p) = asking {
         if let Some(yes) = a.yes() {
             if yes {
                 out.extend(does(p))
-            } else {
+            } else if !once {
                 out.extend(declined(p))
+            }
+            // "… unless any opponent has you draw a card": one of them is enough.
+            if yes && once {
+                return Ok(Done::Expand(out));
             }
             if let Some(r) = a.res().filter(|_| yes) {
                 r.accepted = Some(r.accepted.or0() + 1);
@@ -984,13 +998,19 @@ pub fn opponents_may(a: &mut Act, e: &Node) -> R<Done> {
     for i in i..opponents.len() {
         let p = opponents[i];
         if !as_player(a, p, |a| theirs.iter().all(|x| feasible(a, x, p))) {
-            out.extend(declined(p));
+            if !once {
+                out.extend(declined(p));
+            }
             continue;
         }
         a.memo.set(k::i, i.into());
         a.memo.set(k::out, out.into());
         a.memo.set(k::asking, p.into());
         return a.ask_may(p, describe_effects(&theirs));
+    }
+    // (Nobody did.)
+    if once {
+        out = e[k::declined].to_nodes();
     }
     Ok(Done::Expand(out))
 }
@@ -1853,11 +1873,27 @@ pub fn delayed(a: &mut Act, e: &Node) -> R<Done> {
         }
     }
     let step = match e[k::step].a() {
-        s @ (k::upkeep | k::end_of_combat | k::main | k::main1 | k::beginning_of_combat | k::declare_attackers | k::cleanup) => s,
+        s @ (k::upkeep | k::draw | k::end_of_combat | k::main | k::main1 | k::beginning_of_combat | k::declare_attackers | k::cleanup) => s,
         _ => k::end,
     };
     let whose = &e[k::whose];
+    let payer = e[k::who].opt().and_then(|_| a.players(&e[k::who]).first().copied());
+    let unless = payer.map(|p| {
+        let cost = e[k::cost].a();
+        let text = f!("Pay {cost}: {} doesn’t happen.", describe_effects(&effects));
+        let none = Vec::<Atom>::new;
+        let pay = node! { kind: k::activated, text: text, special: true, cost: node! { mana: cost }, effects: vec![node! { type_: k::end_rule }] };
+        let face = node! {
+            name: a.source_name(), manaCost: "", typeLine: "Emblem", supertypes: none(), types: none(), subtypes: none(), oracle: text, colors: none(),
+            keywords: none(), abilities: vec![pay], unparsed: none()
+        };
+        let object = create_emblem(a.g, &face, p);
+        a.g.om(object).stands = Some(Stands { until: k::game, ..d() });
+        a.ev.push(EvEmblem { object, controller: p });
+        object
+    });
     let t = DelayedTrigger {
+        unless,
         controller: you,
         source,
         source_name: a.source_name(),
@@ -1867,6 +1903,7 @@ pub fn delayed(a: &mut Act, e: &Node) -> R<Done> {
         whose_player: whose.opt().map(|_| a.players(whose).first().copied().unwrap_or(NOBODY)),
         next_turn: e[k::until].is(k::next_turn),
         this_turn: e[k::until].is(k::eot),
+        lasting: e[k::until].is(k::game),
         in_turn: e[k::laterTurn].t().then(|| a.cx().resolution.and_then(|r| r.extra_turn).unwrap_or_default()),
         effects,
         targets,
@@ -1902,6 +1939,14 @@ pub fn delayed_leave(a: &mut Act, e: &Node) -> R<Done> {
             ..d()
         };
         delay(a.g, t);
+    }
+    Ok(Done::Yes)
+}
+/// It was paid for: what it would have stopped doesn't happen, and it is gone.
+pub fn end_rule(a: &mut Act) -> R<Done> {
+    if let Some(me) = a.source {
+        a.g.delayed.retain(|x| x.unless != Some(me));
+        remove_object_entirely(a.g, me);
     }
     Ok(Done::Yes)
 }

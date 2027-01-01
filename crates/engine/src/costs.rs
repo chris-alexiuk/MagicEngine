@@ -61,6 +61,7 @@ pub fn apply_cost_modifiers(g: &Game, way: &CastWay, spell: &GameObject, face: &
             changes.push(Change { n: e[k::generic].n(), color: None, more, colored_only: false });
         }
     };
+    let mut eased = 0;
     let holds = |e: &Node, cx: &Cx| e[k::condition].opt().is_none_or(|c| eval_condition(c, cx));
     // CR 113.6e, 702.41a: its own.
     for a in printed_statics(face, k::cost_modifier) {
@@ -120,6 +121,16 @@ pub fn apply_cost_modifiers(g: &Game, way: &CastWay, spell: &GameObject, face: &
             }
         }
         let cx = cx(source.controller, source);
+        // Memory Crystal: "Buyback costs cost {2} less." — no more than there is generic mana in that cost (CR 118.7c).
+        if let Some(w) = e[k::keyword].word() {
+            let part = way.added.iter().find(|y| y[k::id].is(w)).map_or(0, |y| ManaCost::parse(y[k::cost][k::mana].a()).generic);
+            let n = amount_of(&cx, &e[k::amount]).min(part - eased);
+            if n > 0 {
+                eased += n;
+                changes.push(Change { n, color: None, more: false, colored_only: false });
+            }
+            continue;
+        }
         if holds(e, &cx) && e[k::targets].opt().is_none_or(|t| fits_targets(g, t, targets, source.controller, source)) {
             add(e, &cx, &mut changes);
         }

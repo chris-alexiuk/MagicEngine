@@ -383,7 +383,11 @@ fn controlled_count(cx: &Cx, p: Pid, f: &Node) -> i32 {
 }
 fn chose_number(cx: &Cx, p: Pid, which: Atom) -> bool {
     let Some(all) = cx.resolution.map(|r| &r.numbers) else { return false };
-    all.get(p).is_some_and(|mine| if which == k::highest { Some(mine) == all.values().max() } else { Some(mine) > all.values().min() })
+    all.get(p).is_some_and(|mine| match which {
+        k::highest => Some(mine) == all.values().max(),
+        k::lowest => Some(mine) == all.values().min(),
+        _ => Some(mine) > all.values().min(),
+    })
 }
 /// The players meant who are still in the game.
 pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
@@ -793,7 +797,7 @@ fn stat_of(cx: &Cx, r: &Node, x: ObjectRef, stat: Atom) -> i32 {
 }
 /// CR 700.5.
 /// CR 202.1: of these colors, in its mana cost.
-fn symbols_of(cx: &Cx, o: &GameObject, colors: &Val) -> usize {
+pub fn symbols_of(cx: &Cx, o: &GameObject, colors: &Val) -> usize {
     cost_symbols(face_of(cx.g, o).mana_cost.s()).filter(|s| s.split('/').any(|c| colors.atoms().any(|x| x.s() == c))).count()
 }
 fn devotion(cx: &Cx, colors: &Val) -> i32 {
@@ -1061,6 +1065,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         }
         k::distinct_powers => len(uniq(fitting(false).iter().map(|o| power(g, o))).len()),
         k::discarded_this_turn => first(k::player).map_or(0, |p| len(discards(g, false, cx.fresh).iter().filter(|d| d.1 == p).count())),
+        // Bounty of the Hunt: "for each +1/+1 counter you put on a creature this way" — on that one.
+        k::counters_put_this_way if e.has(k::of) => {
+            let on = ref_refs(cx, e[k::of].node());
+            res.map_or(0, |r| r.counters_put.iter().filter(|c| on.iter().any(|o| o.id == c.id)).map(|c| c.n).sum())
+        }
         k::counters_put_this_way => res.map_or(0, |r| r.counters_put.iter().map(|c| c.n).sum()),
         k::ability_resolutions => g.resolving.as_ref().and_then(|r| r.ability_count).or0(),
         k::countered_this_way => res.map_or(0, |r| r.countered.or0()),
@@ -1070,6 +1079,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::dice_rolled_this_turn => g.turn_log.dice.n(you),
         // Nyota Uhura: "equal to the chosen number".
         // (Cosima, God of the Voyage: noted by what has moved since.)
+        // Goblin Game: "equal to the number of items they revealed".
+        k::chosen_number if e.has(k::of) => ref_players(cx, e[k::of].node()).first().and_then(|p| res?.numbers.get(*p).copied()).unwrap_or(0),
         k::chosen_number => chosen_for(g, cx.source).and_then(|c| c.number).or_else(|| res?.noted_number).unwrap_or(-1),
         k::devoured => cx.source.map_or(0, |s| match e[k::subtype].word() {
             // Voracious Dragon: "the number of Goblins it devoured".

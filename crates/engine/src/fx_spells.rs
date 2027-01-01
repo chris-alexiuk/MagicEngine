@@ -302,7 +302,7 @@ pub fn chain_copy(a: &mut Act, e: &Node) -> R<Done> {
             set_targets(a, at, p, &t)?;
         }
         let entry = a.g.stack[at].clone();
-        announce(a.g, &entry, a.ev);
+        put_there(a.g, &entry, a.ev);
     }
     Ok(Done::Yes)
 }
@@ -392,6 +392,8 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
                         let id = crate::copy_spell(a.g, &entry, you, a.ev, o);
                         // CR 707.9b.
                         if let Some(x) = e[k::except].opt() {
+                            // Ob Nixilis: "The copy isn't legendary and has starting loyalty X."
+                            let x = if x[k::loyalty].opt().is_some() { &x.with(k::loyalty, a.amount(&x[k::loyalty])) } else { x };
                             let of = with_exceptions(a.g, copiable(o), Some(x));
                             a.g.om(id).copy_of = Some(of);
                         }
@@ -452,7 +454,7 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
     for id in made {
         if let Some(at) = entry_of(a.g, id) {
             let entry = a.g.stack[at].clone();
-            announce(a.g, &entry, a.ev);
+            put_there(a.g, &entry, a.ev);
         }
     }
     Ok(Done::Yes)
@@ -749,6 +751,9 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
     }
     let mut all = a.objects(&e[k::what]);
     all.retain(|id| castable_card(a.g, a.g.o(*id)));
+    // Uldaros Theorix: "any number of spells with total mana value 6 or less from among the copies".
+    let most = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
+    all.retain(|id| most.is_none_or(|m| mana_value_of(a.g, a.g.o(*id)) <= m));
     // "You may cast the copy", "… by paying {3} rather than paying its mana cost".
     let paid = e[k::pay].is(k::costs);
     let how = || CastNow { pay: paid, pass: e[k::pass].opt().cloned(), exile_on_leave: false, ..d() };
@@ -762,16 +767,21 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
         if !a.memo.has(k::order) {
             let Some(l) = a.picked() else {
                 let max = if e.has(k::amount) { a.amount(&e[k::amount]).min(all.len() as i32) } else { all.len() as i32 };
+                let total_mv = most.map(|_| a.total_mv(&e[k::totalMV], &all));
                 return ask(AskChooseObjects {
                     player: you,
                     candidates: all,
                     min: if must { max } else { 0 },
                     max,
                     ordered: true,
+                    total_mv,
                     text: a!("Choose the cards to copy, in the order you cast the copies."),
                     ..d()
                 });
             };
+            if most.is_some_and(|m| l.iter().map(|id| mana_value_of(a.g, a.g.o(*id))).sum::<i32>() > m) {
+                bail!("Choose cards with total mana value {} or less.", most.or0());
+            }
             if !all_of(&l, &all) || (must && l.len() < all.len()) || (e.has(k::amount) && l.len() as i32 > a.amount(&e[k::amount])) {
                 bail!("Choose among those cards.");
             }

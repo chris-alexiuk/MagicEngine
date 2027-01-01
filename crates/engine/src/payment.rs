@@ -189,6 +189,11 @@ pub fn put_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) -> V
     let fx = Fx::new(player, Some(o));
     ids(g.order.iter().flat_map(|p| in_zone(g, k::exile, *p)).filter(|x| matches_filter(g, x, &f, &fx, None)))
 }
+/// How many mana symbols of the colors it asks for there are in the mana costs of these.
+fn black_symbols(g: &Game, c: &Node, all: &[&GameObject]) -> i32 {
+    let cx = Cx::new(g, NOBODY, None);
+    all.iter().map(|o| symbols_of(&cx, o, &c[k::filter][k::colors]) as i32).sum()
+}
 /// Can these pay it together: "three cards with different names", "two creatures you control that share a creature type",
 /// "two creature cards from a single graveyard"?
 pub fn go_together(g: &Game, c: &Node, ids: &[Oid]) -> bool {
@@ -200,6 +205,10 @@ pub fn go_together(g: &Game, c: &Node, ids: &[Oid]) -> bool {
     if c.has(k::typesAmong) && fx_choice::types_among(g, ids) < c[k::typesAmong].n() {
         return false;
     }
+    // Baron Helmut Zemo: "with fifteen or more black mana symbols among their mana costs".
+    if c.has(k::atLeast) && black_symbols(g, c, &all) < c[k::atLeast].n() {
+        return false;
+    }
     let Some(first) = all.first() else { return true };
     let shared = |of: &dyn Fn(&GameObject) -> Vec<Atom>| of(first).into_iter().any(|x| all.iter().all(|o| of(o).contains(&x)));
     match c[k::sharing].word() {
@@ -208,6 +217,8 @@ pub fn go_together(g: &Game, c: &Node, ids: &[Oid]) -> bool {
         Some(k::name) => shared(&|o| Some(name_of(g, o)).filter(|n| n.some()).into_iter().collect()),
         Some(k::color) => shared(&|o| chars(g, o).colors.iter().copied().collect()),
         Some(k::owner) => shared(&|o| vec![o.owner]),
+        // Eye of Ojer Taq: "craft with two that share a card type".
+        Some(k::card_type) => shared(&|o| chars(g, o).types.iter().copied().collect()),
         Some(_) => match all.len() {
             2 => shares_creature_type(chars(g, all[0]), chars(g, all[1])),
             _ => all.iter().all(|a| shares_creature_type(chars(g, first), chars(g, a))),
@@ -634,6 +645,8 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
                     format!("Choose {n} permanent(s) you control to exile.")
                 } else if from == k::stack {
                     format!("Choose {n} spell(s) you control to exile.")
+                } else if c.has(k::atLeast) {
+                    format!("Choose cards in your graveyard to exile, with {} or more such mana symbols among their mana costs.", c[k::atLeast].n())
                 } else if c.has(k::typesAmong) {
                     format!("Choose other cards in your graveyard to exile, with {} or more card types among them.", c[k::typesAmong].n())
                 } else {
@@ -953,6 +966,7 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
                 k::discard => (discard_candidates(g, player, source, &c[k::filter]), &mut out.discard),
                 k::reveal_from_hand => (reveal_cost_candidates(g, player, source, c), &mut out.reveal),
                 k::tap_creatures => (sparing(tap_cost_candidates(g, player, source, c)), &mut out.crew),
+                k::craft => (craft_candidates(g, player, source, c), &mut out.exile),
                 _ => (exile_cost_candidates(g, player, source, c), &mut out.exile),
             };
             let mut picked = Vec::new();
@@ -973,6 +987,21 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
                     picked.push(from.remove(best));
                 }
                 out.exile.extend(picked);
+            }
+            k::exile_cards if c.has(k::atLeast) => {
+                let mut from = exile_cost_candidates(g, player, source, c);
+                let worth = |id: &Oid| g.get(*id).map_or(0, |o| black_symbols(g, c, &[o]));
+                from.sort_by_key(|id| -worth(id));
+                let mut left = c[k::atLeast].n();
+                for id in from {
+                    if left > 0 && worth(&id) > 0 {
+                        left -= worth(&id);
+                        out.exile.push(id);
+                    }
+                }
+                if left > 0 {
+                    return None;
+                }
             }
             k::exile_cards if c[k::exactly].t() => out.exile.extend(adding_up(g, &exile_cost_candidates(g, player, source, c), c[k::totalMV].n())?),
             k::put_cards => take(put_cost_candidates(g, player, source, c), n, &mut out.returned)?,
@@ -1544,6 +1573,12 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
         run_effect(g, e, &mut fx, ev)
     };
     while let Some(e) = queue.pop_front() {
+        // Foraging Wickermaw: "Add one mana of any color. This creature becomes that color until end of turn."
+        let color = ev.list[before..].iter().rev().find_map(|x| if let GameEvent::ManaAdded(m) = &**x { m.mana.last().copied() } else { None });
+        let e = match color.filter(|_| e.tag == k::modify && e[k::colors].lists(k::chosen)) {
+            Some(c) => e.with(k::colors, vec![c]),
+            None => e,
+        };
         match run(g, &e, counted, ev)? {
             Done::Yes if e.tag == k::add_mana => {
                 for _ in 1..times {
@@ -1852,6 +1887,7 @@ pub fn pay_during_resolution(g: &mut Game, player: Pid, mana: Atom, ev: &mut Eve
     }
     let purpose = match cost.x {
         0 if cost.specific[k::C] > 0 => Purpose::OtherC,
+        0 if g.resolving.as_ref().is_some_and(|r| r.entry.text.is_some_and(|t| ability_of_keyword(t, a!("cumulative upkeep")))) => Purpose::Cumulative,
         0 => Purpose::Other,
         _ => Purpose::OtherX,
     };
