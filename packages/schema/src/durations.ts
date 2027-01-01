@@ -6,24 +6,34 @@
  *   'eot'                    until end of turn: the cleanup step (CR 514.2)
  *   'eoc'                    until end of combat (CR 511.3)
  *   'your_next_turn'         until your next turn: it ends as that turn begins
+ *   'your_next_upkeep'       until your next upkeep: it ends as that step begins
  *   'end_of_your_next_turn'  until the end of your next turn: that turn's cleanup step
  *   'end_of_their_next_turn' until the end of the next turn of the player a rule is about (`who`): "during their next turn"
  *   'their_next_turn'        during that turn only, not from now on ("can't cast spells during their next turns")
+ *   'until_their_next_turn'  until the next turn of the player it is about: it ends as that turn begins (Teferi's Reproach)
+ *   'extra_turn'             during the extra turn the same spell or ability gives (Kang the Conqueror: "During that turn, …")
  *   'game'                   no duration stated: for as long as what it affects is there
  *   'source_tapped'          for as long as its source remains tapped
  *   'source_controlled'      for as long as you control its source
  *   'source_present'         for as long as its source remains on the battlefield (until it leaves the battlefield)
  *   'cast_from_exile'        until its source, a card in exile, is cast from there
+ *   'next_end_step'          until the next end step, whoever's: it ends as that begins
+ *   'one_rolled'             until end of turn, or until any player rolls a 1, whichever comes first (Drop Tower)
+ *   'their_next_combat'      during the next combat phase of its controller, and only then (Trench Behemoth)
+ *   'end_of_your_next_upkeep'  until the end of your next upkeep (Halfdane)
+ *   'creature_cast'          until a player casts a creature spell (Soul Sculptor)
+ *   'end_of_next_turn'       this turn and the next one, whoever's (Peace Talks)
+ *   'it_stays_tapped'        for as long as the very thing it affects remains tapped (Braided Net)
  *   'source_controlled_tapped'  for as long as you control its source and it remains tapped
  *
  * One more is said with a parameter and not a name: "for as long as it has a [kind] counter on it" is `until: 'game'`
  * with `whileCounter: kind` on the node, for the kinds of effect in COUNTER_LASTING.
  */
-export const DURATIONS = ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'end_of_their_next_turn', 'their_next_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped', 'cast_from_exile'] as const;
+export const DURATIONS = ['it_stays_tapped', 'eot', 'eoc', 'your_next_turn', 'your_next_upkeep', 'end_of_your_next_turn', 'end_of_their_next_turn', 'their_next_turn', 'until_their_next_turn', 'extra_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped', 'cast_from_exile', 'next_end_step', 'one_rolled', 'their_next_combat', 'end_of_your_next_upkeep', 'creature_cast', 'end_of_next_turn'] as const;
 export type Duration = (typeof DURATIONS)[number];
 
 /** What an effect on objects can last: about nobody, so no "their". */
-const ON_OBJECTS: readonly Duration[] = DURATIONS.filter((d) => d !== 'end_of_their_next_turn' && d !== 'their_next_turn');
+const ON_OBJECTS: readonly Duration[] = DURATIONS.filter((d) => !/their_next_turn$|^extra_turn$|^it_stays/.test(d));
 /** Durations counted in turns: all an effect kept by turn number can last (a rule for a player, a ban on casting). */
 const BY_TURN: readonly Duration[] = ['eot', 'your_next_turn', 'end_of_your_next_turn', 'game'];
 
@@ -32,13 +42,14 @@ const BY_TURN: readonly Duration[] = ['eot', 'your_next_turn', 'end_of_your_next
  * ends what it makes through duration.ts (a test holds it to that), so the grammar may give any of them to it.
  */
 export const LASTING_EFFECTS: Readonly<Record<string, readonly Duration[]>> = {
-  modify: ON_OBJECTS,
+  modify: [...ON_OBJECTS, 'it_stays_tapped'],
   gain_control: ON_OBJECTS,
-  player_effect: [...BY_TURN, 'eoc'],
-  prohibit_casting: [...BY_TURN, 'their_next_turn'],
+  player_effect: [...BY_TURN, 'their_next_turn', 'until_their_next_turn', 'extra_turn', 'eoc', 'source_present', 'source_controlled'],
+  prohibit_casting: [...BY_TURN, 'their_next_turn', 'until_their_next_turn'],
   // A triggered ability made for a while (CR 603.7): "Until your next turn, whenever a creature attacks you, …".
-  turn_trigger: ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn'],
-  standing_rule: ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'end_of_their_next_turn'],
+  turn_trigger: ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'source_tapped', 'game'],
+  // ("This effect lasts indefinitely": Quarum Trench Gnomes.)
+  standing_rule: ['eot', 'eoc', 'your_next_turn', 'your_next_upkeep', 'end_of_your_next_turn', 'end_of_their_next_turn', 'end_of_next_turn', 'game'],
 };
 
 /**
@@ -101,7 +112,7 @@ export const COUNTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
   skip_next: ['amount'],
   spell_enter_counters: ['amount'],
   surveil: ['amount'],
-  unless_pays: ['costEnergy', 'costX'],
+  unless_pays: ['costEnergy', 'costX', 'life'],
 };
 
 /**

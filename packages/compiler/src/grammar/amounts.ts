@@ -162,6 +162,8 @@ export function parseForEach(text: string, b: Binder): AmountExpr | null {
     const two = one ? parseForEach(added[2]!, b.clone()) : null;
     if (one && two && !one.times && !two.times && !one.plus && !two.plus) return { kind: 'sum', parts: [one, two] };
   }
+  // Ellywick Tumblestrum (CR 309.7).
+  if (/^differently named dungeon you've completed$/.test(t)) return { kind: 'dungeons_completed' };
   // Malcolm, Keen-Eyed Navigator: "for each opponent dealt damage" — what the trigger counts.
   if (/^opponent dealt damage(?: this way)?$/.test(t)) return { kind: 'event' };
   const moved = movedThisWay(t, b) ?? happenedAmount(t, b);
@@ -330,6 +332,8 @@ export function parseForEach(text: string, b: Binder): AmountExpr | null {
   // CR 700.8: "for each creature in your party"
   if (t === 'creature in your party') return { kind: 'party' };
   if (t === "spell you've cast this turn") return { kind: 'spells_cast_this_turn' };
+  // Squirrel Squatters (CR 701.52a).
+  if (t === "Attraction you've visited this turn") return { kind: 'attractions_visited' };
   // Surge of Brilliance.
   if (t === "spell you've cast this turn from anywhere other than your hand") return { kind: 'spells_cast_this_turn', notFromHand: true } as AmountExpr;
   // Outlaw Stitcher: "for each spell you've cast this turn other than the first" — one fewer.
@@ -502,6 +506,8 @@ function known(text: string, b: Binder): AmountExpr | null {
   }
   // Marshal's Anthem: "the number of times this enchantment was kicked" (CR 702.33c, multikicker).
   if (/^the number of times (?:~|it|this \w+) was kicked$/.test(t)) return { kind: 'kicks' };
+  // Riku of Many Paths (CR 700.2).
+  if (t === 'the number of times you chose a mode for that spell') return { kind: 'modes_chosen', of: { ref: 'trigger_object' } };
   // Knight-Errant of Eos: "the number of creatures that convoked it" (CR 702.51c).
   if (/^the number of creatures that convoked (?:it|~|this spell)$/.test(t)) return { kind: 'convoked', of: { ref: 'self' } };
   // Cavern-Hoard Dragon: "the greatest number of artifacts an opponent controls" — the most any one opponent controls.
@@ -623,6 +629,7 @@ function known(text: string, b: Binder): AmountExpr | null {
     return pf && pf.plural && !pf.filter.zone ? { kind: 'total_power', filter: { ...pf.filter, ...(totalPower[2] ? { other: true } : {}) }, ...stat } : null;
   }
   // CR 903.4: "the number of colors in your commanders' color identity"
+  if (t === "the number of Attractions you've visited this turn") return { kind: 'attractions_visited' };
   if (/^the number of colors in your commanders?'s? color identity$/.test(t)) return { kind: 'commander_colors' };
   // Mockingbird: "the amount of mana spent to cast this creature" (CR 601.2h) — the mana paid for it.
   if (/^the amount of mana spent to cast (?:~|this creature|this spell|it)$/.test(t) && (t.endsWith(' it') ? !b.it || b.it.ref === 'self' : true)) return { kind: 'mana_spent', of: { ref: 'self' } };

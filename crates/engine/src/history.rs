@@ -42,6 +42,7 @@ fn as_it_is(g: &Game, o: &GameObject, c: &Chars, controller: Pid) -> Was {
         types: c.types.to_vec(),
         subtypes,
         supertypes: c.supertypes.to_vec(),
+        colors: c.colors.to_vec(),
         printed: printed.map_or(&c.types, |f| &f.types).to_vec(),
         ..d()
     }
@@ -97,6 +98,8 @@ fn moved_was(g: &Game, e: &EvMoved) -> Was {
         subtypes: if left { there.map_or(vec![], |l| l.subtypes.clone()) } else { of(|f| &f.subtypes) },
         supertypes: there.map_or_else(|| of(|f| &f.supertypes), |l| l.supertypes.clone()),
         name: there.and_then(|l| l.name).or_else(|| face.filter(|_| left).map(|f| f.name)),
+        modified: there.is_some_and(|l| l.modified == Some(true)),
+        power: there.filter(|_| in_game(g, a!("was:power"))).map(|l| l.power),
         printed,
         ..d()
     }
@@ -115,6 +118,7 @@ fn made_was(g: &Game, id: Oid, controller: Pid, last: Option<&LastKnown>) -> Was
         types: last.map_or_else(|| printed.clone(), |l| l.types.clone()),
         subtypes: last.map_or_else(|| of(|f| &f.subtypes), |l| l.subtypes.clone()),
         supertypes: last.map_or_else(|| of(|f| &f.supertypes), |l| l.supertypes.clone()),
+        modified: last.is_some_and(|l| l.modified == Some(true)),
         printed,
         ..d()
     }
@@ -143,7 +147,17 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
                 }
             }
             GameEvent::Created(c) => list.push(with(e, made_was(g, c.object, c.controller, None))),
-            GameEvent::Sacrificed(c) => list.push(with(e, made_was(g, c.object, c.player, g.lk(c.object)))),
+            GameEvent::Sacrificed(c) => {
+                let last = g.lk(c.object);
+                list.push(with(e, Was { zcc: last.map(|l| l.zcc), ..made_was(g, c.object, c.player, last) }));
+            }
+            // Cobra Trap, Summoning Trap: "was destroyed", "was countered by a spell or ability an opponent controlled".
+            GameEvent::Did(x) if x.what == k::destroyed && x.object.is_some() => {
+                let id = x.object.unwrap();
+                list.push(with(e, made_was(g, id, x.player, g.lk(id))));
+            }
+            GameEvent::Countered(x) if x.by.is_some() => list.push(with(e, made_was(g, x.object, x.caster.unwrap_or(NOBODY), None))),
+            GameEvent::Regenerated(_) => list.push(plain(e)),
             GameEvent::Cast(c) => {
                 let (was, spell) = as_cast(g, c);
                 list.push(Happening { spell: spell.map(Arc::new), ..with(e, was) });
@@ -172,7 +186,13 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
             // CR 122.6: `controller` is who put them there.
             GameEvent::Counters(x) if x.delta > 0 => {
                 if let Some(o) = g.get(x.object).filter(|o| o.zone == k::battlefield) {
-                    list.push(with(e, as_it_is(g, o, chars(g, o), x.by.unwrap_or(o.controller))));
+                    list.push(with(e, Was { under: Some(o.controller), ..as_it_is(g, o, chars(g, o), x.by.unwrap_or(o.controller)) }));
+                }
+            }
+            // Churning Reservoir: "if an oil counter was removed from a permanent you controlled this turn".
+            GameEvent::Counters(x) if x.delta < 0 && in_game(g, k::counters_removed) => {
+                if let Some(o) = g.get(x.object).filter(|o| o.zone == k::battlefield) {
+                    list.push(with(e, as_it_is(g, o, chars(g, o), o.controller)));
                 }
             }
             GameEvent::TurnedFaceUp(x) => list.push(match g.get(x.object) {
@@ -188,8 +208,13 @@ fn entries(g: &Game, events: &mut [Arc<GameEvent>]) -> Vec<Happening> {
             }
             // (A creature that became tapped as it attacked, and any later time this turn: all that is ever asked of it.)
             GameEvent::Tapped(x) if x.tapped && (x.attacking || g.history.iter().any(|h| matches!(&*h.e, GameEvent::Tapped(y) if y.object == x.object))) => list.push(plain(e)),
+            // CR 107.14.
+            GameEvent::PlayerCounters(x) if x.delta < 0 && x.counter == k::energy => list.push(plain(e)),
+            // (Where each combat begins.)
+            GameEvent::Step(x) if x.step == k::beginning_of_combat => list.push(plain(e)),
             GameEvent::LandPlayed(_)
             | GameEvent::Milled(_)
+            | GameEvent::Surveilled(_)
             | GameEvent::Did(_)
             | GameEvent::Life(_)
             | GameEvent::Crime(_)
@@ -238,7 +263,7 @@ pub fn turn_history(g: &mut Game) {
 // --- asking ------------------------------------------------------------------------------------------------------
 
 /// What happened that `want` is about, this turn or last, with what isn't on record yet.
-fn happenings<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>], want: fn(&GameEvent) -> bool) -> Vec<&'a Happening> {
+pub fn happenings<'a>(g: &'a Game, last_turn: bool, fresh: &[Arc<GameEvent>], want: fn(&GameEvent) -> bool) -> Vec<&'a Happening> {
     if last_turn {
         return g.last_history.iter().map(|h| &**h).filter(|h| want(&h.e)).collect();
     }
@@ -261,7 +286,8 @@ pub fn happened<'a>(g: &'a Game, kind: Atom, last_turn: bool, fresh: &[Arc<GameE
     let found = match kind {
         k::sacrificed => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Sacrificed(_))),
         k::created => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Created(_))),
-        k::counters_put => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Counters(_))),
+        k::counters_put => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Counters(x) if x.delta > 0)),
+        k::counters_removed => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Counters(x) if x.delta < 0)),
         k::turned_face_up => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::TurnedFaceUp(_))),
         _ => happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::Moved(_))),
     };
@@ -299,9 +325,11 @@ pub fn was_matches(was: &Was, filter: Option<&Node>, you: Pid, card: bool) -> bo
         k::allSubtypes => v.atoms().all(|t| was.subtypes.contains(&t)),
         k::notSubtypes => !any(v, &was.subtypes),
         k::supertypes => v.atoms().all(|t| was.supertypes.contains(&t)),
+        k::colors => any(v, &was.colors),
         k::notName => was.name != v.word(),
         k::token => v.t() == was.token,
         k::commander => v.t() == was.commander,
+        k::modified => v.t() == was.modified,
         k::controller => whose(v, Some(was.controller)),
         k::owner => whose(v, was.owner),
         // A question this can't answer is no.
@@ -321,11 +349,50 @@ pub fn count_happened(g: &Game, asked: &Node, you: Pid, on: Option<ObjectRef>, f
     let counter = asked[k::counter].word();
     let fits = |h: &&Gone| {
         was_matches(h.was, asked[k::filter].opt(), you, card)
-            && on.is_none_or(|r| r.id == h.was.id && Some(r.zcc) == h.was.zcc)
-            && counter.is_none_or(|k| matches!(&**h.e, GameEvent::Counters(x) if x.counter == k))
+            // (Urza's Miter: "if it wasn't sacrificed", asked of it in the graveyard.)
+            && on.is_none_or(|r| r.id == h.was.id && (Some(r.zcc) == h.was.zcc || (asked[k::what].is(k::sacrificed) && Some(r.zcc - 1) == h.was.zcc)))
+            // (Of something that left: with such a counter on it.)
+            && counter.is_none_or(|k| matches!(&**h.e, GameEvent::Counters(x) if x.counter == k) || matches!(&**h.e, GameEvent::Moved(m) if m.counters.n(k) > 0))
             && (asked[k::from].none() || matches!(&**h.e, GameEvent::Moved(m) if asked[k::from].lists(m.from)))
+            // Dimir Strandcatcher: "from anywhere other than the battlefield".
+            && (asked[k::notFrom].none() || matches!(&**h.e, GameEvent::Moved(m) if !asked[k::notFrom].is(m.from)))
     };
-    happened(g, asked[k::what].a(), asked[k::lastTurn].t(), fresh).iter().filter(fits).count() as i32
+    let all = happened(g, asked[k::what].a(), asked[k::lastTurn].t(), fresh);
+    if asked[k::stat].is(k::power) {
+        return all.iter().filter(fits).map(|h| h.was.power.or0()).sum();
+    }
+    all.iter().filter(fits).count() as i32
+}
+/// CR 107.14: how much {E} this player paid or lost this turn.
+pub fn energy_spent(g: &Game, player: Pid, fresh: &[Arc<GameEvent>]) -> i32 {
+    let of = |h: &&Happening| if let GameEvent::PlayerCounters(x) = &*h.e { (x.player == player).then_some(-x.delta) } else { None };
+    happenings(g, false, fresh, |e| matches!(e, GameEvent::PlayerCounters(x) if x.delta < 0 && x.counter == k::energy)).iter().filter_map(of).sum()
+}
+/// CR 122.6: how many counters of the kind `asked` this player put this turn on permanents they controlled that fit its `filter`, or on that one.
+pub fn counters_put_by(g: &Game, asked: &Node, you: Pid, on: Option<&GameObject>, fresh: &[Arc<GameEvent>]) -> i32 {
+    let of = |h: &Gone| {
+        let GameEvent::Counters(x) = &**h.e else { return 0 };
+        let there = on.map_or(h.was.under == Some(you), |o| h.was.id == o.id && h.was.zcc == Some(o.zcc));
+        let fits = there
+            && h.was.controller == you
+            && (asked[k::counter].t() && asked[k::counter].word().is_none() || asked[k::counter].is(x.counter))
+            && was_matches(h.was, asked[k::filter].opt(), you, false);
+        if fits { x.delta } else { 0 }
+    };
+    happened(g, k::counters_put, false, fresh).iter().map(of).sum()
+}
+/// CR 305.1: who played a land, and from where.
+pub fn lands_played(g: &Game, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<(Pid, Option<Atom>)> {
+    happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::LandPlayed(_)))
+        .iter()
+        .filter_map(|h| if let GameEvent::LandPlayed(x) = &*h.e { Some((x.player, x.from)) } else { None })
+        .collect()
+}
+/// Did it do that this turn, or was it done to it (it fought, connived, …)?
+pub fn did_this_turn(g: &Game, what: Atom, it: ObjectRef) -> bool {
+    happenings(g, false, &[], |e| matches!(e, GameEvent::Did(_)))
+        .iter()
+        .any(|h| matches!(&*h.e, GameEvent::Did(x) if x.what == what && x.object == Some(it.id) && x.zcc.is_none_or(|z| z == it.zcc)))
 }
 /// The object the question is about, where it names one.
 pub fn asked_about(cx: &Cx, asked: &Node) -> Option<ObjectRef> {
@@ -533,6 +600,17 @@ pub fn in_blocks(g: &Game, o: &GameObject, blocked: bool) -> bool {
         h.was.as_ref().is_some_and(|w| w.id == o.id && w.zcc == Some(zcc)) && (blocked || !b.put) && b.blocks.iter().any(|x| o.id == if blocked { x.attacker } else { x.blocker })
     })
 }
+/// Glyph of Reincarnation: who controlled it the last time it became blocked by that one this turn.
+pub fn controller_when_blocked(g: &Game, o: &GameObject, by: ObjectRef) -> Option<Pid> {
+    let zcc = battlefield_zcc(g, o);
+    let all = happenings(g, false, &[], |e| matches!(e, GameEvent::BlocksDeclared(_)));
+    let last = all.iter().rev().filter(|h| h.was.as_deref().is_some_and(|w| w.id == o.id && w.zcc == Some(zcc))).find(|h| {
+        let GameEvent::BlocksDeclared(b) = &*h.e else { return false };
+        b.blocks.iter().any(|x| x.attacker == o.id && x.blocker == by.id)
+            && all.iter().any(|x| x.e == h.e && x.was.as_deref().is_some_and(|w| w.id == by.id && w.zcc == Some(by.zcc)))
+    })?;
+    last.was.as_deref().map(|w| w.controller)
+}
 /// "… that blocked or was blocked by a Zombie this turn": by one that was such then.
 pub fn blocked_with(g: &Game, o: &GameObject, f: &Node, you: Pid) -> bool {
     let zcc = battlefield_zcc(g, o);
@@ -543,7 +621,8 @@ pub fn blocked_with(g: &Game, o: &GameObject, f: &Node, you: Pid) -> bool {
         let here = || all.iter().any(|x| x.e == h.e && x.was.as_ref().is_some_and(|w| w.id == o.id && w.zcc == Some(zcc)));
         // CR 509.4: one put onto the battlefield blocking never "blocked", though what it blocks was blocked by it.
         let other = |w: &Was| b.blocks.iter().any(|x| (x.attacker == o.id && x.blocker == w.id) || (!b.put && x.blocker == o.id && x.attacker == w.id));
-        h.was.as_deref().is_some_and(|w| other(w) && was_matches(w, Some(f), you, false)) && here()
+        let such = |w: &Was| if f.has(k::among) { w.zcc.is_some_and(|z| f[k::among].lists(f!("{}@{z}", w.id))) } else { was_matches(w, Some(f), you, false) };
+        h.was.as_deref().is_some_and(|w| other(w) && such(w)) && here()
     })
 }
 /// Each attacker once.
@@ -558,6 +637,23 @@ pub fn attackers(list: Vec<Attack>) -> Vec<Attack> {
             }
         })
         .collect()
+}
+/// The abilities activated, mana abilities too.
+pub fn activated(g: &Game, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<EvAbilityActivated> {
+    let of = |h: &Happening| if let GameEvent::AbilityActivated(a) = &*h.e { Some(a.clone()) } else { None };
+    happenings(g, last_turn, fresh, |e| matches!(e, GameEvent::AbilityActivated(_))).into_iter().filter_map(of).collect()
+}
+/// Was this card put into its graveyard since combat began? (Storrev, Devkarin Lich: "this combat".)
+pub fn buried_this_combat(g: &Game, fresh: &[Arc<GameEvent>], id: Oid) -> bool {
+    let mut there = false;
+    for h in happenings(g, false, fresh, |e| matches!(e, GameEvent::Step(_) | GameEvent::Moved(_))) {
+        match &*h.e {
+            GameEvent::Step(_) => there = false,
+            GameEvent::Moved(m) if m.object == id => there = m.to == k::graveyard,
+            _ => {}
+        }
+    }
+    there && g.combat.is_some()
 }
 /// What was discarded: which object it became, and by whom.
 pub fn discards(g: &Game, last_turn: bool, fresh: &[Arc<GameEvent>]) -> Vec<(ObjectRef, Pid)> {

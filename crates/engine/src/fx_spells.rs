@@ -50,6 +50,15 @@ pub fn counter(a: &mut Act, e: &Node) -> R<Done> {
             continue;
         }
         let caster = o.controller;
+        // Guile: "instead exile that spell and you may play that card without paying its mana cost" (it isn't countered).
+        if let Some(rule) = who_says(a.g, you, k::exiles_countered) {
+            a.move_to(id, k::exile)?;
+            if a.zone_of(id) == k::exile {
+                let it = that_very(ObjectRef::new(id, a.g.o(id).zcc));
+                ask_at_once(a.g, rule, vec![node! { type_: k::cast_among_free, what: it, amount: 1 }]);
+            }
+            continue;
+        }
         // CR 701.6a.
         match to {
             k::hand => a.move_to(id, k::hand)?,
@@ -131,6 +140,8 @@ fn paid_with(a: &Act, e: &Node, o: &GameObject) -> Option<String> {
         k::life => (you.life >= n && (n == 0 || player_rule(a.g, a.controller, k::life_cant_change) == 0)).then(|| format!("by paying {n} life")),
         k::energy => (you.counters.n(k::energy) >= n).then(|| format!("by paying {n} energy")),
         k::costs => Some("paying its costs".into()),
+        // The Face of Boe (CR 702.62a).
+        k::suspend => exile_action_cost(a.g, o, k::suspend).map(|c| format!("paying {c}, its suspend cost")),
         _ => Some("without paying its mana cost".into()),
     }
 }
@@ -154,14 +165,14 @@ pub fn miracle_cast(a: &mut Act) -> R<Done> {
 fn entry_of(g: &Game, id: Oid) -> Option<usize> {
     g.stack.iter().position(|s| if s.kind == k::spell { s.object == Some(id) } else { s.id.map(Oid::from) == Some(id) })
 }
-fn entry_id(e: &StackEntry) -> Oid {
+pub fn entry_id(e: &StackEntry) -> Oid {
     e.object.unwrap_or_else(|| e.id.unwrap_or_default().into())
 }
 fn is_ability(e: &StackEntry) -> bool {
     e.kind == k::ability
 }
 /// Who chooses its targets, and from what.
-fn aim_of<'a>(g: &'a Game, player: Pid, e: &StackEntry) -> Aim<'a> {
+pub fn aim_of<'a>(g: &'a Game, player: Pid, e: &StackEntry) -> Aim<'a> {
     let source = e.object.or(e.source.map(|s| s.id)).and_then(|id| ability_source(g, id));
     let aim = Aim::new(g, player, source);
     if is_ability(e) { aim.ability() } else { aim }
@@ -288,12 +299,16 @@ pub fn chain_copy(a: &mut Act, e: &Node) -> R<Done> {
     let made = Oid::read(&a.memo[k::made]);
     let targets = new_targets(a).flatten();
     if let Some(at) = entry_of(a.g, made) {
+        let chosen = targets.is_some();
         if let Some(t) = targets.filter(|_| a.g.stack[at].program.is_some()) {
             same_number(&a.g.stack[at].targets, &t)?;
             set_targets(a, at, p, &t)?;
         }
         let entry = a.g.stack[at].clone();
-        announce(a.g, &entry, a.ev);
+        put_there(a.g, &entry, a.ev);
+        if chosen {
+            chose_targets(a.g, p, &entry, a.ev);
+        }
     }
     Ok(Done::Yes)
 }
@@ -302,6 +317,66 @@ fn new_targets_for_extra(g: &Game, player: Pid) -> bool {
     statics_of(g, k::replace_quantity).iter().any(|(s, a)| s.controller == player && a[k::effect][k::event].is(k::copies) && a[k::effect][k::newTargetsForExtra].t())
 }
 /// CR 707.10.
+/// Unbound Flourishing: "double the value of X" (CR 107.3): the spell's, and what it says of itself afterwards.
+pub fn double_x(a: &mut Act, e: &Node) -> R<Done> {
+    let ids: Vec<Oid> = ref_entries(&a.cx(), e[k::what].node()).into_iter().filter_map(|x| x.object).collect();
+    for s in a.g.stack.iter_mut().filter(|s| s.object.is_some_and(|id| ids.contains(&id))) {
+        let s = Arc::make_mut(s);
+        s.x *= 2;
+    }
+    Ok(Done::Yes)
+}
+/// Glava: "you may have the value of X become 5" (CR 107.3), of a spell or an ability.
+pub fn set_x(a: &mut Act, e: &Node) -> R<Done> {
+    let x = a.amount(&e[k::n]);
+    let ids: Vec<(Option<Oid>, Option<Atom>)> = ref_entries(&a.cx(), e[k::what].node()).into_iter().map(|s| (s.object, s.id)).collect();
+    for s in a.g.stack.iter_mut().filter(|s| ids.contains(&(s.object, s.id))) {
+        Arc::make_mut(s).x = x;
+    }
+    Ok(Done::Yes)
+}
+/// CR 707.10d: its targets, with that in place of everything it is aimed at, if it could be.
+pub fn turned_to(g: &Game, you: Pid, entry: &StackEntry, to: Target) -> Option<Vec<Vec<TargetRef>>> {
+    let program = entry.program.as_ref().filter(|_| entry.targets.iter().any(|l| !l.is_empty()))?;
+    let every: Vec<Vec<Target>> = entry.targets.iter().map(|l| l.iter().map(|_| to).collect()).collect();
+    choose_targets(&Aim { x: Some(entry.x), ..aim_of(g, you, entry) }, &program.specs, Some(&every)).ok()
+}
+/// Zevlor, Elturel Exile: "for each other opponent, choose that player or a permanent they control, copy that spell, and the copy targets the chosen
+/// player or permanent."
+pub fn copy_for_others(a: &mut Act, e: &Node) -> R<Done> {
+    let first = {
+        let cx = a.cx();
+        let what = e[k::what].node();
+        let entry = ref_entries(&cx, what).first().map(|x| (*x).clone()).or_else(|| last_known_spell(&cx, what).map(|x| x.0.clone()));
+        let Some(entry) = entry else { return Ok(Done::Yes) };
+        plain_all(&entry.targets).into_iter().flatten().next()
+    };
+    let at = match first {
+        Some(Target::Player { player }) => Some(player),
+        Some(Target::Object { object }) => a.g.get(object).map(|o| o.controller),
+        _ => None,
+    };
+    let others: Vec<Pid> = a.yours_alive().into_iter().filter(|p| Some(*p) != at).collect();
+    let mut chosen: Vec<Val> = a.memo.get(k::picked).map_or(vec![], |v| v.l().to_vec());
+    for p in others.into_iter().skip(chosen.len()) {
+        let theirs: Vec<Oid> = a.g.board().filter(|o| o.controller == p).map(|o| o.id).collect();
+        let l = match a.picked() {
+            Some(l) => l,
+            None if theirs.is_empty() => vec![],
+            None => {
+                a.memo.set(k::picked, chosen.into());
+                let text = f!("Choose a permanent {} controls for a copy to target, or none to choose that player.", a.g.p(p).name);
+                return ask(AskChooseObjects { player: a.controller, candidates: theirs, min: 0, max: 1, text, ..d() });
+            }
+        };
+        if l.len() > 1 || !all_of(&l, &theirs) {
+            bail!("Choose a permanent that player controls, or none.");
+        }
+        chosen.push(l.first().map_or_else(|| p.into(), |id| that_very(refer(a.g.o(*id))).v()));
+    }
+    let copies = chosen.into_iter().map(|aim| node! { type_: k::copy_spell, what: e[k::what].clone(), aim: aim });
+    Ok(Done::Expand(copies.collect()))
+}
 pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
     // "Each other player copies that spell": each of them, for themselves.
     if e.has(k::who) {
@@ -335,14 +410,23 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
         let aimed = e.has(k::aim) || e.has(k::eachOther);
         let mut those: Vec<_> = those.into_iter().map(|(entry, orig)| (entry, orig, None)).collect();
         if aimed {
-            let at: Vec<Oid> = if e.has(k::aim) { a.objects(&e[k::aim]) } else { a.objects(&node! { ref_: k::all, filter: e[k::eachOther].clone() }.v()) };
+            // (Zevlor: a player, by name.)
+            let at_player = e[k::aim].word();
+            let at: Vec<Oid> = if at_player.is_some() {
+                vec![]
+            } else if e.has(k::aim) {
+                a.objects(&e[k::aim])
+            } else {
+                a.objects(&node! { ref_: k::all, filter: e[k::eachOther].clone() }.v())
+            };
+            // Radiate: "for each other permanent or player".
+            let players = if e[k::eachOther][k::orPlayer].t() { live_players(a.g) } else { at_player.into_iter().collect() };
+            let at: Vec<Target> = at.into_iter().map(|object| Target::Object { object }).chain(players.into_iter().map(|player| Target::Player { player })).collect();
             let all = std::mem::take(&mut those);
             for (entry, orig, _) in all {
-                let already = |id: Oid| e.has(k::eachOther) && entry.targets.iter().flatten().any(|t| matches!(t, TargetRef::Object { id: x, .. } if *x == id));
-                let Some(program) = entry.program.clone().filter(|_| entry.targets.iter().any(|l| !l.is_empty())) else { continue };
-                for id in at.iter().copied().filter(|id| !already(*id)) {
-                    let every: Vec<Vec<Target>> = entry.targets.iter().map(|l| l.iter().map(|_| Target::Object { object: id }).collect()).collect();
-                    if let Ok(t) = choose_targets(&Aim { x: Some(entry.x), ..aim_of(a.g, you, &entry) }, &program.specs, Some(&every)) {
+                let now: Vec<Target> = plain_all(&entry.targets).into_iter().flatten().collect();
+                for to in at.iter().copied().filter(|t| !e.has(k::eachOther) || !now.contains(t)) {
+                    if let Some(t) = turned_to(a.g, you, &entry, to) {
                         those.push((entry.clone(), orig.clone(), Some(t)));
                     }
                 }
@@ -358,6 +442,8 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
                         let id = crate::copy_spell(a.g, &entry, you, a.ev, o);
                         // CR 707.9b.
                         if let Some(x) = e[k::except].opt() {
+                            // Ob Nixilis: "The copy isn't legendary and has starting loyalty X."
+                            let x = if x[k::loyalty].opt().is_some() { &x.with(k::loyalty, a.amount(&x[k::loyalty])) } else { x };
                             let of = with_exceptions(a.g, copiable(o), Some(x));
                             a.g.om(id).copy_of = Some(of);
                         }
@@ -418,12 +504,20 @@ pub fn copy_spell(a: &mut Act, e: &Node) -> R<Done> {
     for id in made {
         if let Some(at) = entry_of(a.g, id) {
             let entry = a.g.stack[at].clone();
-            announce(a.g, &entry, a.ev);
+            put_there(a.g, &entry, a.ev);
         }
     }
     Ok(Done::Yes)
 }
 /// CR 115.7d.
+/// "The new target must be a creature", or a player.
+fn may_be_new(a: &Act, e: &Node, t: &Target) -> bool {
+    match *t {
+        Target::Player { .. } => e[k::filter].none(),
+        Target::Object { object } => e[k::players].none() && e[k::filter].opt().is_none_or(|f| a.g.get(object).is_some_and(|o| matches_filter(a.g, o, f, &a.cx().fx(), None))),
+        Target::Ability { .. } => e[k::filter].none() && e[k::players].none(),
+    }
+}
 pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     let entry = ref_entries(&a.cx(), e[k::what].node()).first().map(|x| (*x).clone());
@@ -435,7 +529,9 @@ pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
     let current = plain_all(&entry.targets);
     // CR 115.7c.
     if e[k::toSelf].t() {
-        let Some(me) = a.source.filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
+        // Captured by the Consulate: "to enchanted creature".
+        let to = if e[k::toSelf].is(k::attached) { a.objects(&node! { ref_: k::attached }.v()).first().copied() } else { a.source };
+        let Some(me) = to.filter(|id| a.on_board(*id)) else { return Ok(Done::Yes) };
         let mut options: Vec<(Target, Vec<Vec<TargetRef>>)> = Vec::new();
         for (i, l) in current.iter().enumerate() {
             for (j, t) in l.iter().enumerate() {
@@ -481,6 +577,9 @@ pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
         if e[k::change].t() && now.is_some() && now == was {
             bail!("Choose a different target.");
         }
+        if now != was && now.is_some_and(|t| !may_be_new(a, e, &t)) {
+            bail!("The new target can’t be that.");
+        }
         let itself = |t: &Target| match t {
             Target::Ability { entry } => Oid::from(*entry) == id,
             Target::Object { object } => *object == id,
@@ -493,6 +592,11 @@ pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
         set_targets(a, at, who, &t)?;
         let entry = a.g.stack[at].clone();
         announce(a.g, &entry, a.ev);
+        // "Changing targets this way doesn't trigger abilities of permanents named Psychic Battle."
+        let battle = a.src().and_then(|s| a.g.card(s.card)).is_some_and(|c| mentions(&c.raw[k::faces], k::psychic_battle));
+        if !battle {
+            chose_targets(a.g, you, &entry, a.ev);
+        }
         return Ok(Done::Yes);
     }
     if was.is_none() {
@@ -502,10 +606,37 @@ pub fn retarget(a: &mut Act, e: &Node) -> R<Done> {
     for p in &mut prompts {
         p.candidates.retain(|t| !matches!(t, Target::Ability { entry } if Oid::from(*entry) == id) && *t != Target::Object { object: id });
     }
+    // Chef's Kiss: "reselect the targets at random …. The new targets can't be you or a permanent you control."
+    if e[k::random].t() {
+        let open = |a: &Act, t: &Target| match *t {
+            Target::Player { player } => !e[k::players].is(k::opponents) || player != you,
+            // (A filter is about permanents: a spell can be any.)
+            Target::Object { object } => {
+                a.g.get(object).is_some_and(|o| o.zone != k::battlefield || e[k::filter].opt().is_none_or(|f| matches_filter(a.g, o, f, &a.cx().fx(), None)))
+            }
+            Target::Ability { .. } => true,
+        };
+        let mut anew = Vec::new();
+        for p in prompts {
+            let mut l: Vec<Target> = p.candidates.into_iter().filter(|t| open(a, t)).collect();
+            if (l.len() as i32) < p.count {
+                return Ok(Done::Yes);
+            }
+            let mut some = Vec::new();
+            for _ in 0..p.count {
+                some.push(l.swap_remove(a.g.random_below(l.len())));
+            }
+            anew.push(some);
+        }
+        set_targets(a, at, who, &anew)?;
+        let entry = a.g.stack[at].clone();
+        announce(a.g, &entry, a.ev);
+        return Ok(Done::Yes);
+    }
     let must_change = e[k::change].t();
     if must_change {
         if prompts.len() == 1 {
-            prompts[0].candidates.retain(|t| Some(*t) != was);
+            prompts[0].candidates.retain(|t| Some(*t) != was && may_be_new(a, e, t));
         }
         if prompts.len() != 1 || prompts[0].candidates.is_empty() {
             return Ok(Done::Yes);
@@ -533,10 +664,10 @@ fn offer_half(a: &mut Act, id: Oid, halves: Vec<i32>) -> R<Option<Done>> {
     Ok(None)
 }
 /// How a card could be cast now without paying its mana cost, if it can.
-fn forced_cast(a: &Act, id: Oid) -> Option<AnsCastFree> {
+fn forced_cast(a: &Act, id: Oid, how: CastNow) -> Option<AnsCastFree> {
     let (targets, modes) = default_cast_choice(a.g, a.controller, id)?;
     let x = AnsCastFree { cast: true, targets: targets.unwrap_or_default(), modes: modes.unwrap_or_default(), ..d() };
-    let how = CastNow { targets: activate::said(&x.targets), modes: activate::said(&x.modes), ..d() };
+    let how = CastNow { targets: activate::said(&x.targets), modes: activate::said(&x.modes), ..how };
     let mut there = a.g.clone();
     cast_during_resolution(&mut there, a.controller, id, how, &mut Events::default()).ok().map(|_| x)
 }
@@ -561,7 +692,7 @@ pub fn cast_free(a: &mut Act, e: &Node) -> R<Done> {
     }
     // Wild Evocation: "casts it without paying its mana cost if able": one who won't casts it as the game would.
     let declined = matches!(&a.fx.answer, Some(ChoiceAnswer::CastFree(x)) if !x.cast);
-    if let Some(x) = if e[k::mandatory].t() && declined { forced_cast(a, id) } else { None } {
+    if let Some(x) = if e[k::mandatory].t() && declined { forced_cast(a, id, d()) } else { None } {
         cast_answer(a);
         cast_now(a, id, x, d())?;
         return Ok(Done::Yes);
@@ -652,7 +783,10 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
         let id = match a.memo.get(k::copy) {
             Some(v) => Oid::from(v.a()),
             None => {
-                let (card, face) = (e[k::ofCard].a(), e[k::face].n_or(0));
+                // Magar: "a copy of the card with the noted name": of the card this is.
+                let its = a.objects(&e[k::what]).first().copied().or(a.source).and_then(|id| a.g.get(id)).map(|o| o.card);
+                let card = if e[k::ofCard].word().is_some() { e[k::ofCard].a() } else { its.unwrap_or_default() };
+                let face = e[k::face].n_or(0);
                 let id = Oid(a.g.next_id as u32);
                 a.g.next_id += 1;
                 a.g.clock += 1;
@@ -667,20 +801,28 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
         if a.g.get(id).is_none() {
             return Ok(Done::Yes);
         }
-        let Some(x) = cast_answer(a) else { return ask_cast(a, id, f!("Cast a copy of {} without paying its mana cost?", name_of(a.g, a.g.o(id)))) };
+        let paid = e[k::pay].is(k::costs);
+        let Some(x) = cast_answer(a) else {
+            return ask_cast(a, id, f!("Cast a copy of {}{}?", name_of(a.g, a.g.o(id)), if paid { ", paying for it" } else { " without paying its mana cost" }));
+        };
+        // (The Heron Moon: "Cast it without paying its mana cost.")
+        let x = if e[k::mandatory].t() && !x.cast { forced_cast(a, id, d()).unwrap_or(x) } else { x };
         if x.cast {
-            cast_now(a, id, x, d())?;
+            cast_now(a, id, x, CastNow { pay: paid, ..d() })?;
         }
         return Ok(Done::Yes);
     }
     let mut all = a.objects(&e[k::what]);
     all.retain(|id| castable_card(a.g, a.g.o(*id)));
+    // Uldaros Theorix: "any number of spells with total mana value 6 or less from among the copies".
+    let most = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
+    all.retain(|id| most.is_none_or(|m| mana_value_of(a.g, a.g.o(*id)) <= m));
     // "You may cast the copy", "… by paying {3} rather than paying its mana cost".
     let paid = e[k::pay].is(k::costs);
     let how = || CastNow { pay: paid, pass: e[k::pass].opt().cloned(), exile_on_leave: false, ..d() };
     // Spelltwine: "Cast the copies if able": one who won't casts them as the game would.
     let must = e[k::mandatory].t();
-    let willing = |a: &Act, id: Oid, x: AnsCastFree| if x.cast || !must { x } else { forced_cast(a, id).unwrap_or(x) };
+    let willing = |a: &Act, id: Oid, x: AnsCastFree| if x.cast || !must { x } else { forced_cast(a, id, d()).unwrap_or(x) };
     let offer =
         |a: &mut Act, id: Oid| ask_cast(a, id, f!("Copy {} and cast the copy{}?", name_of(a.g, a.g.o(id)), if paid { ", paying for it" } else { " without paying its mana cost" }));
     // CR 608.2g.
@@ -688,16 +830,21 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
         if !a.memo.has(k::order) {
             let Some(l) = a.picked() else {
                 let max = if e.has(k::amount) { a.amount(&e[k::amount]).min(all.len() as i32) } else { all.len() as i32 };
+                let total_mv = most.map(|_| a.total_mv(&e[k::totalMV], &all));
                 return ask(AskChooseObjects {
                     player: you,
                     candidates: all,
                     min: if must { max } else { 0 },
                     max,
                     ordered: true,
+                    total_mv,
                     text: a!("Choose the cards to copy, in the order you cast the copies."),
                     ..d()
                 });
             };
+            if most.is_some_and(|m| l.iter().map(|id| mana_value_of(a.g, a.g.o(*id))).sum::<i32>() > m) {
+                bail!("Choose cards with total mana value {} or less.", most.or0());
+            }
             if !all_of(&l, &all) || (must && l.len() < all.len()) || (e.has(k::amount) && l.len() as i32 > a.amount(&e[k::amount])) {
                 bail!("Choose among those cards.");
             }
@@ -732,13 +879,13 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
 }
 pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
-    let there = |z: Atom| matches!(z, k::exile | k::graveyard | k::hand | k::library | k::command);
+    let there = |z: Atom| matches!(z, k::exile | k::graveyard | k::hand | k::library | k::command | k::outside);
     let how = |a: &Act, id: Oid| CastNow {
         exile_on_leave: exiles_it(a.g, you, a.g.o(id), &e[k::exileOnLeave]),
         life: e[k::pay].is(k::life),
         energy: e[k::pay].is(k::energy),
-        pay: e[k::pay].is(k::costs),
-        pass: e[k::pass].opt().cloned(),
+        pay: matches!(e[k::pay].a(), k::costs | k::suspend),
+        pass: if e[k::pay].is(k::suspend) { exile_action_cost(a.g, a.g.o(id), k::suspend).map(|c| node! { cost: node! { mana: c } }) } else { e[k::pass].opt().cloned() },
         ..d()
     };
     // CR 715.3a: what each half would be, and cost.
@@ -755,7 +902,8 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
         let most = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
         let whole = a.objects(&e[k::what]);
         let mut candidates = whole.clone();
-        candidates.retain(|id| there(a.zone_of(*id)) && Some(*id) != a.source && (land(a, *id) || !halves(a, *id, most, &filter).is_empty()));
+        let itself = e[k::what][k::ref_].is(k::self_);
+        candidates.retain(|id| there(a.zone_of(*id)) && (itself || Some(*id) != a.source) && (land(a, *id) || !halves(a, *id, most, &filter).is_empty()));
         if candidates.is_empty() {
             return Ok(Done::Yes);
         }
@@ -825,7 +973,7 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
             let Some(paying) = l.first().and_then(|h| paid_with(a, e, as_cast(a.g, a.g.o(id), *h))) else { continue };
             a.memo.set(k::i, i.into());
             any_mana_for(a, id, &e[k::pass][k::anyColor]);
-            let text = f!("Cast {}{} {paying}?", name_of(a.g, a.g.o(id)), if e[k::pay].is(k::costs) { "," } else { "" });
+            let text = f!("Cast {}{} {paying}?", name_of(a.g, a.g.o(id)), if matches!(e[k::pay].a(), k::costs | k::suspend) { "," } else { "" });
             return ask_cast_half(a, id, l, text);
         };
         let object = refer(a.g.o(id));
@@ -946,10 +1094,12 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
         k::exiled => i32::MAX,
         k::next_turn => last_turn_of(a.g, you, true),
         k::next_end_step => fx_cards::next_end_step_turn(a.g, you),
+        k::your_next_turn => last_turn_for(&e[k::until], a.g, you),
+        k::your_next_upkeep => last_turn_for(&k::your_next_turn.into(), a.g, you) + 1,
         k::controlled | k::here | k::another => i32::MAX,
         _ => a.g.turn,
     };
-    let held = if matches!(until, k::controlled | k::here | k::another) { until } else { Atom::NONE };
+    let held = if matches!(until, k::controlled | k::here | k::another | k::on_top) { until } else { Atom::NONE };
     let by = a.source.map(|id| ObjectRef::new(id, a.source_zcc.or0()));
     if held == k::another {
         a.g.may_play.retain(|p| p.held != k::another || p.by != by);
@@ -981,8 +1131,16 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
             Some(_) => a.players(&e[k::who]).first().copied(),
         };
         let Some(player) = player else { continue };
+        // Casey & Raph: "Until that player's next end step".
+        let last_turn = if until == k::next_end_step { fx_cards::next_end_step_turn(a.g, player) } else { last_turn };
         let object = refer(a.g.o(id));
         let exile_on_leave = exiles_it(a.g, you, a.g.o(id), &e[k::exileOnLeave]);
+        // Hama: "by waterbending {X} rather than paying its mana cost, where X is its mana value".
+        let bends = |p: &Node| {
+            let n = mana_value_of(a.g, a.g.o(id));
+            if p[k::cost][k::waterbend].is(k::mana_value) { p.with(k::cost, node! { mana: f!("{{{n}}}"), waterbend: n }) } else { p.clone() }
+        };
+        let pass = e[k::pass].opt().map(bends);
         a.g.may_play.push(MayPlay {
             object,
             player,
@@ -990,14 +1148,15 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
             more: e[k::generic].num().filter(|n| *n != 0 && !(e[k::each].is(k::opponents) && player == you)),
             mode: if e[k::mode].is(k::play) { k::play } else { k::cast },
             last_turn,
-            any_color: e[k::anyColor].t().then(|| if e[k::anyColor].is(k::type_) { k::type_.into() } else { true.into() }),
+            any_color: e[k::anyColor].t().then(|| if e[k::anyColor].is(k::type_) || e[k::anyColor].is(k::C) { e[k::anyColor].clone() } else { true.into() }),
             exile_on_leave,
             free: e[k::free].t(),
             life: e[k::life].t(),
             face,
             one_of,
             until_end_step: until == k::next_end_step,
-            pass: e[k::pass].opt().cloned(),
+            until_upkeep: until == k::your_next_upkeep,
+            pass,
             by,
             held,
             ..d()
@@ -1048,6 +1207,10 @@ pub fn discover(a: &mut Act, e: &Node) -> R<Done> {
     Ok(done)
 }
 pub fn spell_enter_counters(a: &mut Act, e: &Node) -> R<Done> {
+    // Lightstall Inquisitor: "Each land played this way enters tapped."
+    if e[k::lands].t() {
+        return Ok(Done::Yes);
+    }
     let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
     for id in a.objects(&e[k::what]) {
         if a.zone_of(id) == k::stack {
@@ -1202,4 +1365,182 @@ pub fn ripple(a: &mut Act, e: &Node) -> R<Done> {
         a.move_at(id, Position::Bottom)?;
     }
     Ok(Done::Yes)
+}
+/// Psychic Battle: "each player reveals the top card of their library. The player who reveals the card with the greatest mana value may change the
+/// target or targets. If two or more cards are tied for greatest, the target or targets remain unchanged."
+pub fn psychic_battle(a: &mut Act, e: &Node) -> R<Done> {
+    let tops: Vec<(Pid, Oid)> = apnap(a.g).into_iter().filter_map(|p| Some((p, *zone_list(a.g, k::library, p).first()?))).collect();
+    for (player, id) in &tops {
+        a.ev.push(EvRevealed { player: *player, objects: vec![*id], ..d() });
+    }
+    let values: Vec<i32> = tops.iter().map(|(_, id)| mana_value_of(a.g, a.g.o(*id))).collect();
+    let most = values.iter().copied().max().unwrap_or(0);
+    let with: Vec<Pid> = tops.iter().zip(&values).filter(|(_, v)| **v == most).map(|(t, _)| t.0).collect();
+    let [one] = with[..] else { return Ok(Done::Yes) };
+    Ok(Done::Expand(e[k::effects].nodes().map(|x| x.with(k::asPlayer, one)).collect()))
+}
+/// Ertai's Meddling: "target spell's controller exiles it with X delay counters on it".
+pub fn meddle(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(entry) = ref_entries(&a.cx(), e[k::what].node()).first().map(|x| (***x).clone()) else { return Ok(Done::Yes) };
+    let Some(id) = entry.object else { return Ok(Done::Yes) };
+    let n = a.amount(&e[k::amount]);
+    if let Some(r) = a.res() {
+        r.chosen_opponent = Some(entry.controller);
+    }
+    let o = a.g.o(id);
+    let spell = Meddled { cast: o.cast.clone(), face: o.face, face_down: o.face_down, entry };
+    move_object(a.g, id, k::exile, a.ev, d())?;
+    if a.g.get(id).is_some_and(|o| o.zone == k::exile) {
+        let there = refer(a.g.o(id));
+        if let Some(r) = a.res() {
+            r.moved_onto.push(there);
+        }
+        a.g.om(id).meddled = Some(Arc::new(spell));
+        a.add_counters(id, k::delay, n);
+    }
+    Ok(Done::Yes)
+}
+/// … "if that card is exiled, remove a delay counter from it. If the card has no delay counters on it, the player puts it onto the stack as a copy
+/// of the original spell."
+pub fn unmeddle(a: &mut Act, e: &Node) -> R<Done> {
+    let there = a.objects(&e[k::what]).into_iter().find(|id| a.g.o(*id).meddled.is_some());
+    let Some(id) = there else { return Ok(Done::Expand(vec![node! { type_: k::end_rule }])) };
+    if a.g.o(id).counters.n(k::delay) > 0 {
+        fx_board::take(a, id, k::delay, 1);
+    }
+    if a.g.o(id).counters.n(k::delay) > 0 {
+        return Ok(Done::Yes);
+    }
+    let Some(spell) = a.g.om(id).meddled.take() else { return Ok(Done::Yes) };
+    let Meddled { entry, cast, face, face_down } = Arc::unwrap_or_clone(spell);
+    move_object(a.g, id, k::stack, a.ev, MoveOptions { controller: Some(entry.controller), face: Some(face), face_down, ..d() })?;
+    if a.zone_of(id) == k::stack {
+        a.g.om(id).cast = cast;
+        a.g.stack.push(Arc::new(entry.clone()));
+        put_there(a.g, &entry, a.ev);
+    }
+    Ok(Done::Expand(vec![node! { type_: k::end_rule }]))
+}
+/// Fatal Lore: targets for a mode that someone else chose as the spell was cast (CR 601.2c, 700.2e).
+pub fn aim_spell(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(at) = a.source.and_then(|id| entry_of(a.g, id)) else { return Ok(Done::Yes) };
+    let specs = e[k::targets].to_nodes();
+    let entry = a.g.stack[at].clone();
+    let (you, id) = (entry.controller, a.source.unwrap());
+    let chosen = {
+        let aim = Aim { x: Some(entry.x), ..aim_of(a.g, you, &entry) };
+        let prompts = target_prompts(&aim, &specs);
+        if prompts.iter().all(|p| p.candidates.is_empty()) {
+            specs.iter().map(|_| vec![]).collect()
+        } else {
+            match new_targets(a) {
+                None => {
+                    let current = specs.iter().map(|_| vec![]).collect();
+                    return ask(AskCopyTargets { player: you, object: id, source_name: a.source_name(), text: name_of(a.g, a.g.o(id)), prompts, current, ..d() });
+                }
+                Some(t) => {
+                    let t = t.unwrap_or_else(|| specs.iter().map(|_| vec![]).collect());
+                    choose_targets(&Aim { x: Some(entry.x), ..aim_of(a.g, you, &entry) }, &specs, Some(&t))?
+                }
+            }
+        }
+    };
+    let s = Arc::make_mut(&mut a.g.stack[at]);
+    s.targets = chosen;
+    if let Some(p) = s.program.as_mut() {
+        p.specs = specs;
+    }
+    let entry = a.g.stack[at].clone();
+    announce(a.g, &entry, a.ev);
+    chose_targets(a.g, you, &entry, a.ev);
+    Ok(Done::Yes)
+}
+/// Illusionary Mask: "you may choose a creature card in your hand whose mana cost could be paid by some amount of, or all of, the mana you spent on {X}. If you
+/// do, you may cast that card face down as a 2/2 creature spell without paying its mana cost."
+pub fn cast_masked(a: &mut Act) -> R<Done> {
+    let you = a.controller;
+    let mut pool = Pool::default();
+    for m in a.cx().resolution.and_then(|r| r.entry.cost_lki.as_ref()).map_or(vec![], |l| l.mana_paid.to_vec()) {
+        pool[m] += 1;
+    }
+    let how = || CastNow { alt: Some(k::masked), ..d() };
+    let mut candidates = a.hand(you);
+    candidates.retain(|id| {
+        let o = a.g.o(*id);
+        let face = face_of(a.g, o);
+        let paid = face.types.has(k::Creature) && face.mana_cost.some() && pay_from_pool(&pool, &ManaCost::parse(face.mana_cost), 0).is_some();
+        paid && cast_during_resolution(&mut a.g.clone(), you, *id, how(), &mut Events::default()).is_ok()
+    });
+    if candidates.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let Some(l) = a.picked() else {
+        return ask(AskChooseObjects {
+            player: you,
+            candidates,
+            min: 0,
+            max: 1,
+            text: a!("Choose a creature card to cast face down without paying its mana cost (or none)."),
+            ..d()
+        });
+    };
+    if l.len() > 1 || !all_of(&l, &candidates) {
+        bail!("Choose one of those cards, or none.");
+    }
+    if let Some(id) = l.first() {
+        cast_during_resolution(a.g, you, *id, how(), a.ev)?;
+    }
+    Ok(Done::Yes)
+}
+/// Word of Command: "You control that player until ~ finishes resolving. The player plays that card if able. … If the chosen card is cast as a spell, you control
+/// the player while that spell is resolving."
+pub fn play_as_told(a: &mut Act, e: &Node) -> R<Done> {
+    let by = a.controller;
+    let (Some(player), Some(id)) = (a.players(&e[k::who]).first().copied(), a.objects(&e[k::what]).first().copied()) else { return Ok(Done::Yes) };
+    if a.zone_of(id) != k::hand {
+        return Ok(Done::Yes);
+    }
+    if a.g.told.is_none() {
+        under_orders(a.g, player, by, true);
+    }
+    fx_choice::as_player(a, player, |a| {
+        if !castable_card(a.g, a.g.o(id)) {
+            if may_play_land(a.g, player, id) {
+                play_it(a, id)?;
+            }
+            return Ok(Done::Yes);
+        }
+        let halves = castable_halves(a.g, a.g.o(id), |_| true);
+        let face = halves.first().copied().unwrap_or(0) as usize;
+        let cost = a.g.card(a.g.o(id).card).unwrap().faces[face].mana_cost;
+        // CR 107.3a.
+        let mut x = a.memo.get(k::x).map(Val::n);
+        if x.is_none() && cost.s().contains("{X}") {
+            let c = ManaCost::parse(cost);
+            let pays = |x: i32| can_pay_mana(a.g, player, &c, x, Purpose::Other) || plan_auto_tap(a.g, player, &c, x, &[], Purpose::Other, true).is_some();
+            let options: Vec<Atom> = (0..100).take_while(|x| pays(*x)).map(|x| f!("{x}")).collect();
+            if options.is_empty() {
+                return Ok(Done::Yes);
+            }
+            let Some(said) = a.said() else { return a.ask_option(player, options, "Choose the value of X.") };
+            if !options.contains(&said) {
+                bail!("Choose one of the numbers.");
+            }
+            let n: i32 = said.s().parse().unwrap();
+            a.memo.set(k::x, n.into());
+            x = Some(n);
+        }
+        let how = || CastNow { pay: true, x: x.unwrap_or(0), ..d() };
+        let Some(said) = cast_answer(a) else {
+            let name = name_of(a.g, a.g.o(id));
+            return ask_cast_half(a, id, halves, f!("Cast {name}, paying its costs?"));
+        };
+        // ("If able": whoever won't has it cast as the game would.)
+        let Some(said) = (if said.cast { Some(said) } else { forced_cast(a, id, how()) }) else { return Ok(Done::Yes) };
+        cast_now(a, id, said, how())?;
+        if let Some(at) = a.g.stack.iter().position(|s| s.object == Some(id)) {
+            Arc::make_mut(&mut a.g.stack[at]).told_by = Some(by);
+        }
+        Ok(Done::Yes)
+    })
 }

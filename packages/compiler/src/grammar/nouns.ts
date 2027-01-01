@@ -239,6 +239,8 @@ const SUFFIXES: [RegExp, (f: ObjectFilter, m: RegExpExecArray, b: Binder) => boo
   // Bedrock Tortoise: "Each creature you control with toughness greater than its power".
   // Symmetry Matrix, Primo, the Mimics' spells.
   [/ with power equal to (?:its|their) toughness$/, (f) => !f.powerEqualsToughness && ((f.powerEqualsToughness = true), true)],
+  // Bess, Duskana.
+  [/ with base power and toughness (\d+)\/(\d+)$/, (f, m) => !f.basePower && !f.baseToughness && ((f.basePower = Number(m[1])), (f.baseToughness = Number(m[2])), true)],
   [/ with base power (\d+)$/, (f, m) => !f.basePower && ((f.basePower = Number(m[1])), true)],
   [/ that's both (white|blue|black|red|green) and (white|blue|black|red|green)$/, (f, m) => !f.allColors && ((f.allColors = [COLOR_WORDS[m[1]!]!, COLOR_WORDS[m[2]!]!]), true)],
   [/ with toughness greater than its power$/, (f) => !f.toughnessAbovePower && ((f.toughnessAbovePower = true), true)],
@@ -928,6 +930,8 @@ function parseHeadPhrase(text: string, f: ObjectFilter): { plural: boolean; inva
     else if (w === 'monocolored') f.monocolored = true;
     // CR 700.6
     else if (w === 'historic') f.historic = true;
+    // CR 700.2
+    else if (w === 'modal') f.modal = true;
     // CR 700.12: "outlaw creature cards", "an outlaw spell".
     else if (w === 'outlaw' && !f.subtypes) f.subtypes = [...OUTLAW_TYPES];
     // CR 700.9: equipped, enchanted by an Aura its controller controls, or with a counter on it.

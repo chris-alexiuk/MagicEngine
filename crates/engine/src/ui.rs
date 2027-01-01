@@ -63,8 +63,8 @@ impl<'a> Reading<'a> {
     fn holds(&self, g: &Game, c: &Node) -> bool {
         self.way.as_ref().is_some_and(|w| w.holds(g, c))
     }
-    fn aim(&self, g: &'a Game) -> Aim<'a> {
-        Aim { by_ability: self.ability, kicks: self.kicks, x: Some(self.x), ..Aim::new(g, self.player, Some(self.source)) }
+    fn aim<'b>(&'b self, g: &'b Game) -> Aim<'b> {
+        Aim { by_ability: self.ability, kicks: self.kicks, paid: self.way.as_ref().map_or(&[], |w| &w.extras), x: Some(self.x), ..Aim::new(g, self.player, Some(self.source)) }
     }
 }
 /// The mode menu for a listed cast or activation, or `None` if it isn't modal (or entwine already chooses every mode).
@@ -73,7 +73,7 @@ pub fn choice_modes(g: &Game, a: &Action) -> Option<ModeMenu> {
     if r.permanent.is_some() || r.all_modes {
         return None;
     }
-    let modal = r.programs.iter().find(|p| p.has(k::modes))?;
+    let modal = r.programs.iter().find(|p| p.has(k::modes) && !p[k::modes][k::random].t())?;
     let m = modal[k::modes].node();
     let bonus = m[k::bonus].opt().filter(|b| r.holds(g, b[k::condition].node()));
     let max = bonus.map_or(m[k::max].n(), |b| m[k::max].n().max(b[k::max].n()));
@@ -106,7 +106,11 @@ pub fn choice_prompts(g: &Game, a: &Action, modes: Option<&[i32]>) -> R<Vec<Targ
         Some(l) => (l.clone(), vec![]),
         None if r.programs.is_empty() => (vec![], vec![]),
         None => {
-            let p = flatten(&r.programs, modes.or(own.as_deref()), Some(&|c| r.holds(g, c)), r.all_modes)?;
+            let mut p = flatten(&r.programs, modes.or(own.as_deref()), Some(&|c| r.holds(g, c)), r.all_modes)?;
+            // CR 702.47b.
+            if let (Action::Cast(ActCast { costs: Some(c), player, .. }), Some(way)) = (a, &r.way) {
+                splice_cards(g, *player, r.source, &way.cast_face, &c.splice)?.iter().for_each(|s| append_program(&mut p, &s.program));
+            }
             (p.specs.to_vec(), p.effects.to_vec())
         }
     };
@@ -214,7 +218,8 @@ pub fn cost_prompts(g: &Game, a: &Action) -> R<Vec<CostPrompt>> {
             let c = ActivationChoices { x: a.x.or0(), auto_tap: a.auto_tap == Some(true), targets: said(&a.targets), modes: said(&a.modes), costs: choices.clone(), ..d() };
             let way = activation_way(g, player, o.id, a.ability as usize, &c)?;
             let bend = way.cost[k::waterbend].n();
-            optional(k::waterbend, untapped(&|p| p.id != o.id && (is(p, k::Artifact) || is(p, k::Creature))), bend, k::tap, bend_text(bend), &choices.waterbend);
+            let only = way.cost[k::creature].t();
+            optional(k::waterbend, untapped(&|p| p.id != o.id && ((!only && is(p, k::Artifact)) || is(p, k::Creature))), bend, k::tap, bend_text(bend), &choices.waterbend);
             way.cost
         }
         Action::TurnFaceUp(a) => match face_up_costs(g, o).into_iter().nth(a.way.or0() as usize) {

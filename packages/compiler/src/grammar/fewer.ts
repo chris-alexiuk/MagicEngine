@@ -378,7 +378,7 @@ export const FEWER: Reader[] = [
       const who = parsePlayerRef('that player', b);
       const n = Number(m[1]);
       const cast = (op: string) => node('if', { cond: cond('is', { of: PICKED, filter: { manaValue: { op, n } } }), effects: [node('cast_among_free', { what: PICKED, amount: 1 })] });
-      return who && [choose(all({ zone: 'hand', owner: 'you' }), { amount: 1, mark: true }), node('choose_one', { chooser: who, labels: [`Its mana value is greater than ${n}`, `Its mana value isn't greater than ${n}`], options: [[cast('le')], [cast('gt')]] })];
+      return who && [choose(all({ zone: 'hand', owner: 'you' }), { amount: 1, mark: true }), node('choose_one', { chooser: who, guess: true, labels: [`Its mana value is greater than ${n}`, `Its mana value isn't greater than ${n}`], options: [[cast('le')], [cast('gt')]] })];
     },
   ],
   // Fishing Gear.
@@ -550,7 +550,7 @@ export const FEWER: Reader[] = [
       if (!right?.length || !wrong?.length) return null;
       const land = (yes: boolean, no: boolean) => [node('reveal_top_card'), node('if', { cond: cond('is', { of: LOOKED, filter: { types: ['Land'] } }), effects: yes ? right : wrong, else: no ? right : wrong })];
       // Chosen land: "it is" is right for a land; "it isn't", for anything else. Chosen nonland: the other way round.
-      const guess = (labels: string[], isLand: boolean) => [node('choose_one', { chooser: OPPONENT, labels, options: [land(isLand, !isLand), land(!isLand, isLand)] })];
+      const guess = (labels: string[], isLand: boolean) => [node('choose_one', { chooser: OPPONENT, guess: true, labels, options: [land(isLand, !isLand), land(!isLand, isLand)] })];
       return [
         node('reorder_top', { amount: 2 }),
         node('choose_opponent'),

@@ -261,16 +261,8 @@ fn attack(attackers: &[Oid], at: Pid) -> ChoiceAnswer {
 ///   defending  their declare blockers step: I block one.
 pub fn build_boards(props: &Props) -> Vec<Scene> {
     let named = [(ME, "You"), (P2, "Opponent"), (P3, "Other opponent")];
-    let seat = |(id, name): (Pid, &str)| PlayerSetup {
-        id,
-        name: Atom::new(name),
-        deck: deck(),
-        commanders: vec![a!("Sandbox Commander")],
-        companion: None,
-        stickers: vec![],
-        passes: None,
-    };
-    let new = NewGame { players: named.map(seat).into(), cards: &props.cards, format: Some(k::commander), seed: Val::Int(20261114), first_player: Some(ME) };
+    let seat = |(id, name): (Pid, &str)| PlayerSetup { id, name: Atom::new(name), deck: deck(), commanders: vec![a!("Sandbox Commander")], ..d() };
+    let new = NewGame { players: named.map(seat).into(), cards: &props.cards, format: Some(k::commander), seed: Val::Int(20261114), first_player: Some(ME), ante: false };
     let g = create_game(&new).unwrap_or_else(|e| panic!("sandbox setup: {e}")).0;
     let nothing: Script = &|_| None;
     let quiet = |g: &Game| g.pending.is_none() && g.stack.is_empty();
@@ -1247,6 +1239,9 @@ impl Sandbox {
                 out.notes.push("its text says where it is cast from, and that is not a hand".into());
             } else if straight.trim_end_matches('.').ends_with("can't be cast now") {
                 out.notes.push("no board meets its condition to be cast".into());
+            } else if front.index().all.iter().any(|a| a[k::effect].node().tag == k::spend_only) {
+                // Myr Superion: "Spend only mana produced by creatures to cast this spell."
+                out.notes.push("no board has the mana it has to be cast with".into());
             } else if why.starts_with("Choose ") {
                 out.notes.push(format!("no board has what it needs ({why})"));
             } else if straight.contains("isn't supported yet") {

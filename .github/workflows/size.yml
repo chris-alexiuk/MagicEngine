@@ -1,0 +1,49 @@
+name: How big and how fast the browser's engine is, built in different ways
+on:
+  push:
+    branches: [wip/cards]
+jobs:
+  size:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          rustup target add wasm32-unknown-unknown
+          rustc --version
+          mkdir -p /tmp/v
+          curl -fsSL https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz | tar xz -C /tmp
+          /tmp/binaryen-version_123/bin/wasm-opt --version
+      - name: Build
+        run: |
+          cd crates
+          one() { n=$1; shift; t0=$(date +%s); env "$@" cargo build -q -p magicengine-wasm --profile wasm --target wasm32-unknown-unknown --locked; cp target/wasm32-unknown-unknown/wasm/magicengine_wasm.wasm /tmp/v/$n.wasm; echo "$n $(stat -c %s /tmp/v/$n.wasm) in $(( $(date +%s) - t0 )) s"; }
+          one o3 CARGO_PROFILE_WASM_OPT_LEVEL=3
+          one o2 CARGO_PROFILE_WASM_OPT_LEVEL=2
+          one o3i75 CARGO_PROFILE_WASM_OPT_LEVEL=3 RUSTFLAGS="-C llvm-args=-inline-threshold=75"
+          one os CARGO_PROFILE_WASM_OPT_LEVEL=s
+          one oz CARGO_PROFILE_WASM_OPT_LEVEL=z
+      - name: wasm-opt
+        run: |
+          cd /tmp/v
+          f="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue"
+          for n in o3 o2 o3i75 os; do for o in -O3 -Os; do t0=$(date +%s); /tmp/binaryen-version_123/bin/wasm-opt $o $f $n.wasm -o $n$o.wasm; echo "$n$o $(stat -c %s $n$o.wasm) in $(( $(date +%s) - t0 )) s"; done; done
+      - name: Measure
+        run: |
+          git fetch -q --depth 1 origin reports && git show FETCH_HEAD:cards.json.gz > /tmp/cards.json.gz
+          cat > /tmp/load.mjs <<'X'
+          import { readFileSync } from 'node:fs';
+          const b = readFileSync(process.argv[2]); const l = [];
+          for (let i = 0; i < 5; i++) { const t = performance.now(); new WebAssembly.Instance(new WebAssembly.Module(b)); l.push(performance.now() - t); }
+          console.log('  load', l.sort((a, b) => a - b)[2].toFixed(0), 'ms');
+          X
+          for f in $(ls -S /tmp/v/*.wasm); do
+            echo "== $(basename $f .wasm) $(stat -c %s $f) gz $(gzip -9c $f | wc -c) br $(brotli -q 11 -c $f | wc -c)"
+            node --no-wasm-lazy-compilation --liftoff-only /tmp/load.mjs $f
+            (cd packages/sim && MTG_CORE=$f timeout 400 node --import tsx src/speed.ts /tmp/cards.json.gz --games 6) || echo failed
+          done

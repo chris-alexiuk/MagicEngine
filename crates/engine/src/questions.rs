@@ -141,7 +141,8 @@ fn kicked_casts(g: &Game, player: Pid, id: Oid, listed: &[Action]) -> Vec<Action
             continue;
         }
         let kicker = def.faces.get(a.face.or0() as usize).and_then(|f| f.keywords.iter().find(|x| matches!(x.tag, k::kicker | k::multikicker)));
-        let Some(kicker) = kicker else { continue };
+        // (A kicker cost of one part is listed as what it is: an additional cost.)
+        let Some(kicker) = kicker.filter(|x| !x[k::abilities].nodes().any(|a| a[k::effect].node().tag == k::cast_option)) else { continue };
         let with = |v: Val| Action::Cast(ActCast { kicked: Some(v), ..a.clone() });
         let mut offer = |v: Val| {
             let a = with(v);
@@ -342,12 +343,18 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
     let hand = zone_list(g, k::hand, me);
     let from = |name: Atom| if name.some() { format!("{name}: ") } else { String::new() };
     Ok(match p {
-        PendingChoice::Mulligan(_) => {
+        PendingChoice::Mulligan(p) => {
             let n = g.p(me).mulligans;
             let cards: Vec<String> = hand.iter().map(|id| object_text(g, *id)).collect();
+            if let Some(id) = p.powders.first() {
+                let text = format!("Your opening hand: {}. Exile it with {} and draw that many cards?", cards.join("; "), name_of(g, g.o(*id)));
+                if by.yes(kind, text, YES, NO)? {
+                    return Ok(AnsMulligan { keep: false, powder: Some(*id) }.into());
+                }
+            }
             let taken = if n > 0 { format!(" You have taken {n} mulligan{}.", many(n)) } else { String::new() };
             let text = format!("Your opening hand: {}.{taken} Keep it?", cards.join("; "));
-            AnsMulligan { keep: !by.yes(kind, text, a!("Mulligan"), a!("Keep"))? }.into()
+            AnsMulligan { keep: !by.yes(kind, text, a!("Mulligan"), a!("Keep"))?, ..d() }.into()
         }
         PendingChoice::BottomCards(p) => {
             let text = format!("Put {} card{} from your hand on the bottom of your library.", p.count, many(p.count));
@@ -435,7 +442,9 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
             let now: Vec<String> = p.current.iter().flatten().map(|t| target_text(g, t)).collect();
             let now = if now.is_empty() { "nothing".to_string() } else { now.join(", ") };
             let text = format!("{}{} It is aimed at {now}. Choose new targets?", from(p.source_name), p.text);
-            if !p.must_change && !by.yes(kind, text, YES, NO)? {
+            // CR 115.7d: where there aren't enough others, they stay as they are.
+            let enough = p.prompts.iter().all(|pr| pr.candidates.len() as i32 >= prompt_range(pr).0);
+            if !enough || (!p.must_change && !by.yes(kind, text, YES, NO)?) {
                 return Ok(AnsCopyTargets::default().into());
             }
             AnsCopyTargets { targets: pick_targets(g, &p.prompts, by)? }.into()
@@ -450,6 +459,9 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
                 let n = open.len() as i32;
                 let options = open.iter().map(|i| Pick::Word(m.options[*i as usize].text)).collect();
                 let max = if m.repeat { m.max } else { m.max.min(n) };
+                if m.none && !by.yes(kind, format!("{text} Choose {} of its modes?", m.min), YES, NO)? {
+                    return Ok(AnsTriggerTargets::default().into());
+                }
                 let picks = by.ask(Question { kind: k::modes, text: format!("{text} Choose modes."), options, min: m.min.min(n), max, repeat: m.repeat, ..d() })?;
                 modes = picks.into_iter().map(|i| open[i as usize]).collect();
                 modes.sort();
@@ -467,7 +479,12 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
                 p.total_mv.as_ref(),
             );
             let text = format!("Search your library: {}{l}", p.text);
-            AnsSearch { objects: by.some(kind, text, &p.candidates, if p.must_find { p.count } else { 0 }, p.count, false)? }.into()
+            let mut objects = by.some(kind, text, &p.candidates, if p.must_find { p.count } else { 0 }, p.count, false)?;
+            // (Fewer than "exactly two" is none.)
+            if p.exactly && objects.len() as i32 != p.count {
+                objects.clear();
+            }
+            AnsSearch { objects }.into()
         }
         PendingChoice::Scry(p) => {
             let n = p.objects.len() as i32;
@@ -508,7 +525,7 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
             let ans = match p.choice {
                 k::pay_life => AnsAsEnters { pay: Some(by.yes(kind, format!("{text} Pay {} life?", p.amount.or0()), a!("Pay"), a!("Don't pay"))?), ..d() },
                 k::counter => AnsAsEnters { pay: Some(by.yes(kind, text, YES, NO)?), ..d() },
-                k::discard_or_leave | k::reveal => AnsAsEnters { reveal: Some(by.some(kind, none("decline"), ids, 0, 1, false)?.first().copied()), ..d() },
+                k::discard_or_leave | k::reveal | k::behold => AnsAsEnters { reveal: Some(by.some(kind, none("decline"), ids, 0, 1, false)?.first().copied()), ..d() },
                 k::sacrifice_or_leave => AnsAsEnters { sacrifice: by.some(kind, none("decline"), ids, 0, p.amount.unwrap_or(1), false)?, ..d() },
                 k::devour => AnsAsEnters { sacrifice: by.some(kind, text, ids, 0, n, false)?, ..d() },
                 k::amplify => AnsAsEnters { cards: by.some(kind, text, ids, 0, n, false)?, ..d() },
@@ -557,12 +574,33 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
                 let text = format!("Enlist: tap a creature for {}? (none: don't)", object_text(g, attacker));
                 enlist.extend(by.some(kind, text, &free, 0, 1, false)?.first().map(|tap| Enlist { attacker, tap: *tap }));
             }
-            AnsDeclareAttackers { attacks, exert, enlist }.into()
+            // CR 702.22c.
+            let mut bands: Vec<Vec<Oid>> = Vec::new();
+            for lead in these(&p.banders) {
+                let free = |id: Oid, bands: &[Vec<Oid>]| !bands.iter().any(|b| b.contains(&id));
+                if !free(lead, &bands) {
+                    continue;
+                }
+                let mates: Vec<Oid> =
+                    attacks.iter().map(|x| x.attacker).filter(|id| *id != lead && free(*id, &bands) && band_problem(g, &attacks, &[lead, *id]).is_none()).collect();
+                let text = format!("Which of these attack in a band with {}? (none: it attacks on its own)", object_text(g, lead));
+                let mut band = vec![lead];
+                for id in by.some(kind, text, &mates, 0, 99, false)? {
+                    band.push(id);
+                    if band_problem(g, &attacks, &band).is_some() {
+                        band.pop();
+                    }
+                }
+                if band.len() > 1 {
+                    bands.push(band);
+                }
+            }
+            AnsDeclareAttackers { attacks, exert, enlist, bands }.into()
         }
         PendingChoice::DeclareBlockers(p) => {
             let mut pairs = Vec::new();
             for b in &p.blockers {
-                pairs.extend(p.attackers.iter().filter(|a| evasion_problem(g, g.o(*b), g.o(**a)).is_none()).map(|a| BlockDecl { blocker: *b, attacker: *a }));
+                pairs.extend(p.attackers.iter().filter(|a| p.piles || evasion_problem(g, g.o(*b), g.o(**a)).is_none()).map(|a| BlockDecl { blocker: *b, attacker: *a }));
             }
             let mut picks = vec![];
             if !pairs.is_empty() {
@@ -580,7 +618,15 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
                     Some(to) if by.yes(kind, text, YES, NO)? => Some(vec![DamageAssignment { to: *to, amount: c.power }]),
                     _ => None,
                 };
-                assignments.set(c.attacker, through.unwrap_or_else(|| c.suggested.clone()));
+                let text = format!("{} may deal its damage to a creature instead. Do that?", object_text(g, c.attacker));
+                let to = if through.is_none() && !c.elsewhere.is_empty() && by.yes(kind, text, YES, NO)? {
+                    let text = format!("Which creature does {} deal its damage to?", object_text(g, c.attacker));
+                    by.some(kind, text, &c.elsewhere, 1, 1, false)?.first().copied()
+                } else {
+                    None
+                };
+                let there = to.map(|object| vec![DamageAssignment { to: DamageRecipient::Permanent { object }, amount: c.power }]);
+                assignments.set(c.attacker, through.or(there).unwrap_or_else(|| c.suggested.clone()));
             }
             AnsAssignCombatDamage { assignments }.into()
         }
@@ -628,7 +674,7 @@ pub fn plain_answers(g: &Game, p: &PendingChoice) -> Vec<ChoiceAnswer> {
     };
     let one = |x: ChoiceAnswer| vec![x];
     match p {
-        PendingChoice::Mulligan(_) => one(AnsMulligan { keep: true }.into()),
+        PendingChoice::Mulligan(_) => one(AnsMulligan { keep: true, ..d() }.into()),
         PendingChoice::BottomCards(p) => one(AnsBottomCards { objects: last(p.count) }.into()),
         PendingChoice::OpeningBattlefield(_) => one(AnsOpeningBattlefield::default().into()),
         PendingChoice::DiscardToHandSize(p) => one(AnsDiscardToHandSize { objects: last(p.count) }.into()),
@@ -685,7 +731,7 @@ pub fn plain_answers(g: &Game, p: &PendingChoice) -> Vec<ChoiceAnswer> {
                 k::copy | k::exchange_text => with(AnsAsEnters { copy: Some(None), ..d() }),
                 k::size => with(AnsAsEnters { size: Some(AnsAsEntersSize { power: 1, toughness: 1, counters: None }), ..d() }),
                 k::loyalty => with(AnsAsEnters { loyalty: Some(1), ..d() }),
-                k::reveal | k::discard_or_leave => with(AnsAsEnters { reveal: Some(None), ..d() }),
+                k::reveal | k::behold | k::discard_or_leave => with(AnsAsEnters { reveal: Some(None), ..d() }),
                 k::devour => with(AnsAsEnters::default()),
                 k::amplify => with(AnsAsEnters { cards: p.candidates.clone(), ..d() }),
                 k::sacrifice_or_leave => with(AnsAsEnters { sacrifice: take(&p.candidates, p.amount.unwrap_or(1)), ..d() }),

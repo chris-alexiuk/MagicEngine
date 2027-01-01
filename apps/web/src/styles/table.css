@@ -312,6 +312,21 @@
 .perm-chips .chip-ctr {
   background: rgba(48, 58, 74, 0.94);
 }
+/* Time counters, what it was exiled with: under a card in the exile's dialog. */
+.zone-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--ink-3);
+}
+/* What was chosen for it ("chose Goblin"): cut short where there is no room, whole when pointed at. */
+.perm-chips .chip-mark {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: rgba(30, 64, 62, 0.94);
+}
 .perm.sick .perm-chips::before {
   content: 'sick';
   padding: 0 5px;
@@ -480,6 +495,12 @@
   background: rgba(6, 9, 14, 0.72);
   color: var(--ink-2);
   white-space: nowrap;
+}
+.chip-pile {
+  display: none;
+  border: 0;
+  font: inherit;
+  font-size: 11px;
 }
 .turn-chip {
   background: #ffe9bd;
@@ -721,6 +742,9 @@ button.pile:hover .pile-name {
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 3px #000;
 }
+.turn-sky {
+  margin-left: 8px;
+}
 .ticker {
   flex: 1;
   min-width: 0;
@@ -778,6 +802,7 @@ button.pile:hover .pile-name {
   margin-left: calc(var(--sw) * -0.42);
 }
 .stack-card {
+  position: relative;
   display: block;
   width: 100%;
   padding: 0;
@@ -852,7 +877,26 @@ button.pile:hover .pile-name {
 .ability-text {
   font-family: var(--rules);
   font-size: 12px;
+  white-space: pre-line;
   color: #cdd8e8;
+}
+/* The modes chosen for a spell, over its rules text: what it will do, of all it could. */
+.stack-modes {
+  position: absolute;
+  inset: auto 5% 7%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 42%;
+  overflow: hidden;
+  padding: 5px 6px;
+  border-radius: 5px;
+  background: rgb(16 23 36 / 0.94);
+  font-family: var(--rules);
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: left;
+  color: #eef3fb;
 }
 
 /* ---- The dock: your life, commander, hand, piles and the action bar ------------ */
@@ -862,6 +906,8 @@ button.pile:hover .pile-name {
   z-index: 8;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
+  /* As high as the dock, whatever is in it: a plate with many chips grows upwards, and pushes nothing off the screen. */
+  grid-template-rows: minmax(0, 1fr);
   align-items: end;
   gap: 18px;
   padding: 0 18px 10px;
@@ -2243,7 +2289,7 @@ button.pile:hover .pile-name {
   .opp-tab .plate {
     gap: 7px;
   }
-  .opp-tab .plate-chips .chip:not(.warn-chip) {
+  .opp-tab .plate-chips .chip:not(.warn-chip):not(.chip-pile) {
     display: none;
   }
   .opp-tab .life {
@@ -2369,10 +2415,20 @@ button.pile:hover .pile-name {
     position: absolute;
     z-index: 2;
     left: 38px;
-    top: -9px;
+    /* (Above the buttons, over the board's edge: a long row of them would hide the buttons' tops.) */
+    top: -20px;
+  }
+  .pile-extra {
+    display: none;
+  }
+  .chip-pile {
+    display: inline-block;
   }
   .dock-left .plate-chips {
     flex-wrap: nowrap;
+    max-width: calc(100vw - 56px);
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   .dock-left .command {
     --cmd-w: 34px;

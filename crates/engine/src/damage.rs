@@ -43,6 +43,11 @@ fn follow_up(g: &mut Game, then: &FollowUp, amount: i32, source: Oid, to: Damage
         DamageRecipient::Permanent { object } if then.about == Some(k::recipient) => g.get(object),
         _ => None,
     };
+    // Khârn the Betrayer: "and an opponent of your choice gains control of it" — asked right away, before anything else (CR 615.5).
+    if let Some(id) = holder.filter(|id| then.effects.iter().any(|e| e.tag == k::choose_opponent) && g.o(*id).zone == k::battlefield) {
+        queue_as_enters(g, id, &node! { type_: k::as_enters, choice: k::do_, effects: then.effects.clone() });
+        return Ok(());
+    }
     let object = hurt.unwrap_or(g.o(source));
     let trigger = TriggerInfo {
         amount: Some(amount),
@@ -61,11 +66,14 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
         return out;
     }
     let About { source, combat, unpreventable } = a;
+    // Lava Burst: "that damage can't be prevented or dealt instead to another permanent or player".
+    let stays = stays_put(g, source, h.to);
+    let unpreventable = unpreventable || stays;
     let from = source.id;
     let about = DamageAbout { source, to: h.to, combat };
     let there = if let DamageRecipient::Permanent { object } = h.to { g.get(object) } else { None };
     // CR 614.1b: redirected.
-    for (holder, x) in statics_of(g, k::redirect_damage).iter().filter(|(s, _)| s.zone == k::battlefield) {
+    for (holder, x) in statics_of(g, k::redirect_damage).iter().filter(|(s, _)| s.zone == k::battlefield && !stays) {
         let e = x[k::effect].node();
         if !static_condition_holds(g, e, holder) || !fits_damage(g, e[k::damage].opt(), holder, &about) {
             continue;
@@ -98,7 +106,8 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
     // CR 614.9, 615.6: what effects of this turn do to it.
     for p in &g.prevention {
         let prevents = p.redirect.is_none() && p.redirect_to.is_none() && p.times.is_none();
-        if (unpreventable && prevents) || !shielded(g, p, &about, there) {
+        let moves = p.redirect.is_some() || p.redirect_to.is_some();
+        if (unpreventable && prevents) || (stays && moves) || !shielded(g, p, &about, there) {
             continue;
         }
         let (id, once, all, most) = (p.id, p.once, p.amount.is(k::all), p.amount.n());
@@ -127,6 +136,12 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
             }
         };
         let key = f!("shield:{id}");
+        // (Asked of each apart.)
+        let whom = match h.to {
+            DamageRecipient::Player { player } => player,
+            DamageRecipient::Permanent { object } => f!("{object}"),
+        };
+        let key = if p.optional { f!("{key}:{}:{whom}", source.id) } else { key };
         if !prevents {
             let to = match (p.redirect, p.redirect_to) {
                 (Some(TargetRef::Player { player }), _) if g.players.get(player).is_some_and(|x| !x.lost) => DamageRecipient::Player { player },
@@ -138,21 +153,32 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
                 _ => continue,
             };
             let times = p.times.unwrap_or(1);
-            if to == h.to && times == 1 {
+            // (Eye for an Eye: it is dealt as it was, and more is.)
+            if to == h.to && times == 1 && p.then.is_none() {
                 continue;
             }
-            out.push(Replacement::new(key, "An effect this turn: that damage is dealt otherwise", move |h: &Damage| {
-                let used = if once || all { h.amount } else { most.min(h.amount) };
-                let mut also = h.also.clone();
-                also.push(uses(used));
-                let spent = h.spent + spent(used);
-                if used == h.amount {
-                    return Damage { to, amount: h.amount * times, spent, also };
-                }
-                // "The next 1 damage": that much of it goes elsewhere, the rest where it was going.
-                also.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| deal_damage(g, id, to, used, combat, ev, unpreventable).map(|_| ())));
-                Damage { amount: h.amount - used, spent, also, ..h.clone() }
-            }));
+            let then = p.then.clone();
+            let may =
+                p.optional.then(|| May { ask: format!("Have the {} damage from {} dealt to you instead?", h.amount, name_of(g, source)), no: "Leave it".into(), by: p.controller });
+            out.push(Replacement {
+                may,
+                ..Replacement::new(key, "An effect this turn: that damage is dealt otherwise", move |h: &Damage| {
+                    let used = if once || all { h.amount } else { most.min(h.amount) };
+                    let mut also = h.also.clone();
+                    also.push(uses(used));
+                    // Kill-Suit Cultist: "destroy that creature instead" — none of it, and it isn't prevented.
+                    if let Some(then) = then.clone() {
+                        also.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| follow_up(g, &then, used, id, to, ev)));
+                    }
+                    let spent = h.spent + spent(used);
+                    if used == h.amount {
+                        return Damage { to, amount: h.amount * times, spent, also };
+                    }
+                    // "The next 1 damage": that much of it goes elsewhere, the rest where it was going.
+                    also.push(Also::new(Atom::NONE, When::Late, move |g, id, ev| deal_damage(g, id, to, used, combat, ev, unpreventable).map(|_| ())));
+                    Damage { amount: h.amount - used, spent, also, ..h.clone() }
+                })
+            });
             continue;
         }
         let (then, half, all_but) = (p.then.clone(), p.half, p.all_but);
@@ -197,10 +223,18 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
             for (i, x) in chars(g, r).keywords.iter().enumerate().filter(|(_, x)| x.tag == k::ability) {
                 for (j, y) in x[k::abilities].nodes().enumerate() {
                     if y.tag == k::static_ && y[k::effect].node().tag == k::prevent_damage && fits_damage(g, y[k::effect][k::damage].opt(), r, &about) {
-                        out.push(Replacement::new(f!("prevent:own:{}:{i}:{j}", r.id), says(g, r, y[k::text].a()), move |h: &Damage| less(from, h, 0, &[])));
+                        let n = y[k::effect][k::amount].num();
+                        out.push(Replacement::new(f!("prevent:own:{}:{i}:{j}", r.id), says(g, r, y[k::text].a()), move |h: &Damage| {
+                            less(from, h, n.map_or(0, |n| (h.amount - n).max(0)), &[])
+                        }));
                     }
                 }
             }
+        }
+        // Cover of Winter.
+        for (key, _, _, n) in g.covered.iter().filter(|c| combat && c.1 == from && c.2 == h.to) {
+            let n = *n;
+            out.push(Replacement::new(f!("cover:{key}"), "Cover of Winter: some of the damage is prevented", move |h: &Damage| less(from, h, (h.amount - n).max(0), &[])));
         }
         for (holder, x) in statics_of(g, k::prevent_damage).iter().filter(|(_, x)| !x[k::effect][k::instead].t()) {
             let e = x[k::effect].node();
@@ -217,7 +251,10 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
             if e[k::atMost].num().is_some_and(|n| h.amount > n) || !fits_damage(g, e[k::damage].opt(), holder, &about) {
                 continue;
             }
+            // CR 702.64c: of two abilities that say the same, each applies.
             let key = ability_key(g, "prevent:", holder, x);
+            let same = out.iter().filter(|r| r.key == key || r.key.s().strip_prefix(key.s()).is_some_and(|m| m.starts_with('#'))).count();
+            let key = if same > 0 { f!("{key}#{same}") } else { key };
             let label = says(g, holder, x[k::text].a());
             if let Some(cap) = e[k::allBut].num() {
                 if h.amount > cap {
@@ -229,7 +266,29 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
             } else if e.has(k::amount) {
                 // CR 615.7.
                 let n = static_amount(g, &e[k::amount], holder, None).max(0);
-                out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, (h.amount - n).max(0), &[])));
+                // Battletide Alchemist: "you may prevent X of that damage".
+                let may = e[k::optional].t().then(|| May {
+                    ask: format!("{}: prevent {} of the {} damage?", name_of(g, holder), n.min(h.amount), h.amount),
+                    no: "Don’t prevent it".into(),
+                    by: Some(holder.controller),
+                });
+                let key = if may.is_some() { f!("{key}:{}:{whom}", source.id) } else { key };
+                // Rock Hydra: "For each 1 damage that would be dealt to this creature, if it has a +1/+1 counter on it, remove [one] and prevent that 1 damage."
+                let then = e.has(k::then).then(|| FollowUp {
+                    effects: e[k::then].to_nodes(),
+                    controller: holder.controller,
+                    source: Some(ObjectRef::new(holder.id, holder.zcc)),
+                    about: Some(k::recipient),
+                    ..d()
+                });
+                if n > 0 || (may.is_none() && then.is_none()) {
+                    let prevent = move |h: &Damage| {
+                        let (stopped, to) = (n.min(h.amount), h.to);
+                        let more = then.clone().map(|t| Also::new(Atom::NONE, When::Now, move |g, id, ev| follow_up(g, &t, stopped, id, to, ev)));
+                        less(from, h, h.amount - stopped, more.as_slice())
+                    };
+                    out.push(Replacement { may, ..Replacement::new(key, label, prevent) });
+                }
             } else if !e.has(k::then) {
                 out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, 0, &[])));
             } else {
@@ -291,7 +350,10 @@ fn can_be_dealt(g: &Game, o: &GameObject) -> bool {
 /// Is this damage what the shield is about?
 fn shielded(g: &Game, p: &PreventionShield, d: &DamageAbout, there: Option<&GameObject>) -> bool {
     let source = d.source;
-    if (p.turn != g.turn && p.until_turn_of.is_none()) || (p.combat && !d.combat) || !(p.amount.is(k::all) || p.amount.n() > 0) {
+    if p.while_there.is_some_and(|r| !g.at(r).is_some_and(|o| o.zone == k::battlefield)) {
+        return false;
+    }
+    if (p.turn != g.turn && p.until_turn_of.is_none() && p.while_there.is_none()) || (p.combat && !d.combat) || !(p.amount.is(k::all) || p.amount.n() > 0) {
         return false;
     }
     let fx = Fx::new(p.controller.unwrap_or(source.controller), None).anywhere();
@@ -300,6 +362,9 @@ fn shielded(g: &Game, p: &PreventionShield, d: &DamageAbout, there: Option<&Game
         (TargetRef::Object { id, zcc }, DamageRecipient::Permanent { object }) => *id == object && g.at(ObjectRef::new(*id, *zcc)).is_some(),
         _ => false,
     };
+    if p.by_its_aim && !g.resolving.as_ref().is_some_and(|r| r.entry.targets.iter().flatten().any(named)) {
+        return false;
+    }
     let to = p.to.as_ref().map(named);
     let like = p.to_filter.as_ref().map(|f| there.is_some_and(|t| matches_filter(g, t, f, &fx, None)));
     let hit = if p.either { to == Some(true) || like == Some(true) } else { to != Some(false) && like != Some(false) };
@@ -317,12 +382,47 @@ pub fn dealt_together<T>(g: &mut Game, f: impl FnOnce(&mut Game) -> T) -> T {
     let was = g.together.replace(vec![]);
     let out = f(g);
     g.together = was;
+    g.covered.clear();
+    g.life_kept.clear();
+    g.healed.clear();
     out
+}
+fn stays_put(g: &Game, source: &GameObject, to: DamageRecipient) -> bool {
+    let creature = |id: Oid| g.get(id).is_some_and(|o| is_creature(g, o));
+    if !in_game(g, k::damage_stays) {
+        return false;
+    }
+    // Whippoorwill: "damage that would be dealt to that creature this turn can't be prevented or dealt instead to another permanent or player".
+    let marked = |id: Oid| g.get(id).is_some_and(|o| has_rule(g, o, k::damage_stays));
+    match to {
+        DamageRecipient::Permanent { object } => marked(object) || (source.zone == k::stack && has_rule(g, source, k::damage_stays) && creature(object)),
+        _ => false,
+    }
 }
 /// CR 615.12: "damage can't be prevented".
 fn static_unpreventable(g: &Game, about: &DamageAbout) -> bool {
     (about.source.zone == k::stack && has_rule(g, about.source, k::damage_unpreventable))
         || statics_of(g, k::unpreventable).iter().any(|(s, a)| s.zone == k::battlefield && fits_damage(g, a[k::effect][k::damage].opt(), s, about))
+}
+/// A permanent as what has damaged it remembers it.
+pub fn hurt_key(o: &GameObject) -> Atom {
+    f!("{}:{}", o.id, o.zcc)
+}
+/// The Fallen: "each opponent and planeswalker it has dealt damage to this game".
+pub fn has_hurt<'a>(g: &'a Game, source: Option<&'a GameObject>, whom: Atom) -> bool {
+    source.is_some_and(|s| s.hurt.contains(&whom) || (s.zone != k::battlefield && just_left(g, s).is_some_and(|l| l.hurt.contains(&whom))))
+}
+/// Ghostly Flame: "black and/or red permanents and spells are colorless sources of damage": what it is as it deals damage.
+pub fn as_damage_source<'a>(g: &'a Game, s: &'a GameObject) -> &'a GameObject {
+    if !in_game(g, k::colorless_sources) || !(s.last.is_some() || matches!(s.zone, k::battlefield | k::stack)) {
+        return s;
+    }
+    let c = chars(g, s);
+    let such = |x: &Node| x[k::effect][k::colors].atoms().any(|y| c.colors.has(y));
+    if !statics_of(g, k::colorless_sources).iter().any(|(_, x)| such(x)) {
+        return s;
+    }
+    g.keep(GameObject { last: Some(Arc::new(Chars { colors: Words::default(), ..c.clone() })), ..s.clone() })
 }
 /// Damage from a source to a player or permanent; how much was dealt (CR 120.3).
 pub fn deal_damage(g: &mut Game, source: Oid, to: DamageRecipient, amount: i32, combat: bool, ev: &mut Events, cant_be_prevented: bool) -> R<i32> {
@@ -334,8 +434,14 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
     if amount <= 0 {
         return Ok(0);
     }
+    if source.last.is_none() {
+        actions::unmask(g, source.id, ev);
+    }
+    if let DamageRecipient::Permanent { object } = to {
+        actions::unmask(g, object, ev);
+    }
     // CR 614, 615.12.
-    let s = if source.last.is_some() { source } else { g.get(source.id).unwrap_or(source) };
+    let s = as_damage_source(g, if source.last.is_some() { source } else { g.get(source.id).unwrap_or(source) });
     let unpreventable = cant_be_prevented || g.unpreventable_turn == Some(g.turn) || static_unpreventable(g, &DamageAbout { source: s, to, combat });
     let a = About { source: s, combat, unpreventable };
     let least = |a: &Damage, b: &Damage| -> Ordering { b.amount.cmp(&a.amount).then(b.spent.cmp(&a.spent)) };
@@ -364,10 +470,23 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
         return Ok(0);
     }
     let to_zcc = if let DamageRecipient::Permanent { object } = to { g.get(object).map(|o| o.zcc) } else { None };
-    let said = EvDamage { source: id, source_zcc: Some(zcc), to, to_zcc, amount, combat, spell, excess };
+    // Imodane, the Pyrohammer: "a spell … that targets only a single creature deals damage to that creature".
+    let aims = g.resolving.as_ref().filter(|r| spell && r.entry.object == Some(id)).map_or(vec![], |r| uniq(r.targets.iter().flatten().copied()));
+    let sole_target = matches!((&aims[..], to), ([TargetRef::Object { id, .. }], DamageRecipient::Permanent { object }) if *id == object);
+    let said = EvDamage { source: id, source_zcc: Some(zcc), to, to_zcc, amount, combat, spell, excess, sole_target };
     // Palladia-Mors, the Ruiner: "if it hasn't dealt damage yet".
     if g.get(id).is_some_and(|o| o.zcc == zcc && !o.dealt_damage) {
         g.om(id).dealt_damage = true;
+    }
+    if in_game(g, k::hurtThisGame) && g.get(id).is_some_and(|o| o.zcc == zcc) {
+        let whom = match to {
+            DamageRecipient::Player { player } => player,
+            DamageRecipient::Permanent { object } => hurt_key(g.o(object)),
+        };
+        g.om(id).hurt.note(whom);
+    }
+    if combat && g.get(id).is_some_and(|o| o.zcc == zcc && !o.dealt_combat_damage) {
+        g.om(id).dealt_combat_damage = true;
     }
     match to {
         DamageRecipient::Player { player } => {
@@ -375,6 +494,12 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
                 return Ok(0);
             }
             ev.push(said);
+            if combat {
+                g.pm(player).combat_hit = Some(g.turn);
+                if let Some(name) = g.get(id).filter(|o| face_of(g, o).oracle.s().contains("this game")).map(|o| name_of(g, o)) {
+                    g.pm(player).hit_by.note(name);
+                }
+            }
             if infect {
                 // CR 120.3b.
                 put_player_counters(g, controller, player, k::poison, amount, ev);
@@ -383,7 +508,15 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
                 let raw = life_loss(g, player, amount);
                 let floor = damage_floor(g, player);
                 let lost = if floor > 0 { raw.min(g.p(player).life - floor).max(0) } else { raw };
+                let before = ev.list.len();
                 lose_life(g, player, lost, ev);
+                if in_game(g, k::caused) {
+                    for e in ev.list.iter_mut().skip(before) {
+                        if let GameEvent::Life(x) = Arc::make_mut(e) {
+                            x.by_damage = true;
+                        }
+                    }
+                }
             }
             if combat {
                 // CR 120.3g, 702.164c.
@@ -412,17 +545,27 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
                 None
             };
             let blocked = wither && counter_blocked(g, o, a!("-1/-1"));
+            let kept = off == Some(k::loyalty) && in_game(g, a!("rule:loyalty_floor")) && rule_about(g, o.controller, k::loyalty_floor, o);
+            // Wolverine, Fierce Fighter: "all other damage already dealt to him is healed" — not what is dealt at the same time.
+            let heals = has_rule(g, o, k::heals_as_damaged) && !g.healed.contains(&object);
+            if heals && g.together.is_some() {
+                g.healed.push(object);
+            }
             let turn = g.turn;
             let o = g.om(object);
             o.damaged_turn = Some(turn);
             if let Some(counter) = off {
                 let had = o.counters.n(counter);
-                let left = (had - amount).max(0);
+                // Deification: "instead all but one of those counters are removed".
+                let left = (had - amount).max(if kept { 1.min(had) } else { 0 });
                 o.counters.set(counter, left);
                 if had > left {
                     ev.push(EvCounters { object, counter, delta: left - had, ..d() });
                 }
                 return Ok(amount);
+            }
+            if heals {
+                o.damage = 0;
             }
             if !wither {
                 // CR 120.3e.

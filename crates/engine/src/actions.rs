@@ -56,8 +56,17 @@ fn attempt(before: &Game, a: &Action, answers: Option<Vec<Atom>>) -> Result<(Gam
                 pending: before.pending.clone().map(Box::new),
             };
             let mut g = before.clone();
-            g.pending =
-                Some(AskChooseOption { player: o.player, options: unique_labels(&labels), text: Atom::new(&o.text), source_name: o.source_name, resume: Some(resume) }.into());
+            g.pending = Some(
+                AskChooseOption {
+                    player: o.player,
+                    options: unique_labels(&labels),
+                    text: Atom::new(&o.text),
+                    secret: Flag::default(),
+                    source_name: o.source_name,
+                    resume: Some(resume),
+                }
+                .into(),
+            );
             Ok((g, vec![]))
         }
     }
@@ -103,10 +112,13 @@ fn handle(g: &mut Game, a: &Action, ev: &mut Events) -> R<bool> {
         Action::TurnFaceUp(a) => turn_face_up(g, player, a, ev)?,
         Action::Unlock(a) => unlock_door(g, player, a.object, a.half as usize, auto(a.auto_tap), ev)?,
         Action::Companion(a) => take_companion(g, player, auto(a.auto_tap), ev)?,
-        Action::Foretell(a) => exile_to_cast_later(g, player, a.object, k::foretell, auto(a.auto_tap), ev)?,
-        Action::Plot(a) => exile_to_cast_later(g, player, a.object, k::plot, auto(a.auto_tap), ev)?,
-        Action::Suspend(a) => exile_to_cast_later(g, player, a.object, k::suspend, auto(a.auto_tap), ev)?,
-        Action::Cast(a) => cast(g, &CastArgs::of(a), ev)?,
+        Action::Foretell(a) => exile_to_cast_later(g, player, a.object, k::foretell, None, auto(a.auto_tap), ev)?,
+        Action::Plot(a) => exile_to_cast_later(g, player, a.object, k::plot, None, auto(a.auto_tap), ev)?,
+        Action::Suspend(a) => exile_to_cast_later(g, player, a.object, k::suspend, a.x, auto(a.auto_tap), ev)?,
+        Action::Cast(a) => match a.costs.as_ref().and_then(|c| c.assist) {
+            Some(helper) => ask_for_help(g, a, helper, ev)?,
+            None => cast(g, &CastArgs::of(a), ev)?,
+        },
         Action::Activate(a) => activate(g, player, a.object, a.ability as usize, &ActivationChoices::of(a), ev)?,
         Action::ActivateManual(a) => activate_manual(g, a, ev)?,
         _ => unreachable!(),
@@ -128,9 +140,12 @@ fn choose(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut Events) -> 
     if p.tag() != answer.tag() {
         bail!("Expected a {} answer.", p.tag());
     }
+    g.secret_answer = matches!(&p, PendingChoice::ChooseOption(x) if x.secret);
     let all_of = |chosen: &[Oid], of: &[Oid]| distinct(chosen) && chosen.iter().all(|id| of.contains(id));
     match (answer, p) {
         (ChoiceAnswer::Mulligan(_) | ChoiceAnswer::BottomCards(_) | ChoiceAnswer::OpeningBattlefield(_), _) => answer_opening(g, player, answer, ev)?,
+        (ChoiceAnswer::ChooseOption(a), _) if g.trigger_order.is_some() => answer_trigger_order(g, player, a.choice)?,
+        (ChoiceAnswer::ChooseOption(_), _) if g.opening.as_ref().is_some_and(|o| o.before || !o.hands.is_empty() || !o.colors.is_empty()) => answer_opening(g, player, answer, ev)?,
         (ChoiceAnswer::DiscardToHandSize(a), PendingChoice::DiscardToHandSize(p)) => {
             if a.objects.len() as i32 != p.count || !all_of(&a.objects, zone_list(g, k::hand, player)) {
                 bail!("Choose exactly {} card(s) from your hand to discard.", p.count);
@@ -239,9 +254,9 @@ fn pay(g: &mut Game, player: Pid, cost: &ManaCost, auto: bool, purpose: Purpose,
 fn there(g: &Game, id: Oid) -> R<&GameObject> {
     g.get(id).ok_or_else(|| Stop::No(format!("Unknown object {id}.")))
 }
-fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, auto: bool, ev: &mut Events) -> R {
+fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, x: Option<i32>, auto: bool, ev: &mut Events) -> R {
     let o = there(g, id)?;
-    if o.zone != k::hand || o.owner != player {
+    if (o.zone != k::hand && !(kind == k::plot && plots_from_top(g, player, o))) || o.owner != player {
         bail!("You can only {kind} a card from your hand.");
     }
     let face = face_of(g, o);
@@ -257,8 +272,14 @@ fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, auto: boo
         bail!("You can’t {kind} {} now.", face.name);
     }
     let given = keywords_given(g, o).iter().find(|x| x.tag == k::foretell).map(|x| x[k::cost].a());
-    let time = face.keywords.iter().find(|x| x.tag == k::suspend).map_or(0, |x| x[k::n].n());
-    let cost = exile_action_mana(g, player, text, kind);
+    let mut time = face.keywords.iter().find(|x| x.tag == k::suspend).map_or(0, |x| x[k::n].n());
+    let mut cost = exile_action_mana(g, player, text, kind);
+    if cost.x > 0 {
+        // CR 702.62a: "Suspend X—{X}{3}{U}. X can't be 0."
+        let Some(n) = x.filter(|n| *n > 0) else { bail!("Choose an X of 1 or more to {kind} {}.", face.name) };
+        cost = mana_at_x(cost, n);
+        time = n;
+    }
     let purpose = if kind == k::foretell { Purpose::Foretell } else { Purpose::Other };
     if !pay(g, player, &cost, auto, purpose, ev)? {
         bail!("Not enough mana to pay {text}.");
@@ -270,6 +291,9 @@ fn exile_to_cast_later(g: &mut Game, player: Pid, id: Oid, kind: Atom, auto: boo
         k::foretell => {
             o.foretold = Some(turn);
             o.foretell_cost = given;
+            if in_game(g, k::special_action_discount) {
+                g.turn_log.foretold.add(player, 1);
+            }
             player_did(g, k::foretold, player, ev);
         }
         k::plot => {
@@ -336,11 +360,17 @@ pub fn face_up_mana(g: &Game, cost: &Node, morph: bool) -> ManaCost {
 fn turn_face_up(g: &mut Game, player: Pid, a: &ActTurnFaceUp, ev: &mut Events) -> R {
     let id = a.object;
     let o = there(g, id)?;
+    if can_reveal(g, player, o) {
+        reveal_conspiracy(g, player, id, ev);
+        give_priority(g, player);
+        return Ok(());
+    }
     if o.face_down.is_none() || o.zone != k::battlefield || o.controller != player {
         bail!("You can only turn a face-down permanent you control face up.");
     }
     let Some((cost, morph)) = usize::try_from(a.way.or0()).ok().and_then(|i| face_up_costs(g, o).into_iter().nth(i)) else { bail!("That can’t be turned face up.") };
     let mana = face_up_mana(g, &cost, morph);
+    let purpose = face_up_purpose(g, o, morph);
     let x = a.x.or0();
     if !mana.unsupported.is_empty() {
         bail!("Paying {} isn’t supported yet.", cost[k::mana].a());
@@ -356,9 +386,9 @@ fn turn_face_up(g: &mut Game, player: Pid, a: &ActTurnFaceUp, ev: &mut Events) -
     };
     check_other_costs(g, player, o, &cost, &costs)?;
     if a.auto_tap == Some(true) {
-        auto_tap(g, player, &mana, x, ev, &[], Purpose::FaceUp)?;
+        auto_tap(g, player, &mana, x, ev, &[], purpose)?;
     }
-    if pay_mana(g, player, &mana, x, Purpose::FaceUp).is_none() {
+    if pay_mana(g, player, &mana, x, purpose).is_none() {
         bail!("Not enough mana to pay {}.", cost[k::mana].a());
     }
     pay_other_costs(g, player, id, &cost, ev, &costs)?;
@@ -377,17 +407,27 @@ pub struct TurnedUp {
     pub paid: bool,
     pub x: Option<i32>,
 }
+/// Illusionary Mask: "if the creature that spell becomes as it resolves has not been turned face up and would assign or deal damage, be dealt damage, or
+/// become tapped, instead it's turned face up and …".
+pub fn unmask(g: &mut Game, id: Oid, ev: &mut Events) {
+    let Some(o) = g.get(id).filter(|o| o.face_down == Some(k::masked) && o.zone == k::battlefield) else { return };
+    if !has_rule(g, o, k::cant_turn_face_up) {
+        let by = o.controller;
+        turned_up(g, id, TurnedUp { by, ..d() }, ev);
+    }
+}
 /// CR 708.8: a face-down permanent is turned face up, whatever does it.
 pub fn turned_up(g: &mut Game, id: Oid, how: TurnedUp, ev: &mut Events) {
     let player = g.o(id).controller;
     g.om(id).face_down = None;
     let face = own_side(g, g.o(id));
     // CR 702.37b, 708.8, 122.6.
-    let mega = face.keywords.iter().any(|x| how.paid && x.tag == k::megamorph);
+    // (Negamorph: a -1/-1 counter.)
+    let mega = face.keywords.iter().find(|x| how.paid && x.tag == k::megamorph).map(|x| x[k::counter].word().unwrap_or(a!("+1/+1")));
     // CR 708.11: "As this is turned face up, …"
     let as_it_is: Vec<Node> = statics(face, k::as_enters).filter(|e| e[k::turnedUp].t()).map(|e| e.with(k::now, true)).collect();
-    if mega && !counter_blocked(g, g.o(id), a!("+1/+1")) {
-        put_counters(g, id, player, a!("+1/+1"), 1, Some(ev));
+    if let Some(counter) = mega.filter(|c| !counter_blocked(g, g.o(id), *c)) {
+        put_counters(g, id, player, counter, 1, Some(ev));
     }
     for e in as_it_is {
         queue_as_enters(g, id, &e);
@@ -396,11 +436,15 @@ pub fn turned_up(g: &mut Game, id: Oid, how: TurnedUp, ev: &mut Events) {
 }
 fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) -> R {
     // CR 712.12.
-    let o = as_cast(g, there(g, id)?, index);
+    let o = there(g, id)?;
+    if yard_shut(g, player, o) {
+        bail!("You can’t play lands from your graveyard this turn.");
+    }
+    let o = as_in_own_yard(g, player, as_cast(g, o, index));
     let def = g.card(o.card).unwrap();
     let Some(face) = def.faces.get(index as usize) else { bail!("That card has no such face.") };
     let from = o.zone;
-    let by_permission = matches!(from, k::exile | k::library | k::graveyard) && may_play_from(g, player, o, true);
+    let by_permission = (matches!(from, k::exile | k::library | k::graveyard | k::outside) || (from == k::hand && o.owner != player)) && may_play_from(g, player, o, true);
     let from_graveyard = from == k::graveyard && o.owner == player && rule_allows(g, player, k::lands_from_graveyard, o);
     let key = if from_graveyard || g.may_play.iter().any(|p| p.player == player && p.object.id == id && p.mode == k::play && permission_live(g, p)) {
         None
@@ -441,12 +485,14 @@ fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) ->
         Some(key) => play_pass(g, player, o, true).filter(|p| p.0 == key).map(|p| (p.1, pass_source(g, key))),
         None => given_pass(g, player, o).map(|p| (p, given_by(g, player, o))),
     };
+    // Fetching Garden: "enters the battlefield tapped if it was played from your hand."
+    let slow = printed_statics(face, k::enters_tapped).iter().any(|a| a[k::effect][k::from].is(from));
     g.pm(player).lands_played_this_turn += 1;
     g.turn_log.graveyard_casts.extend(key);
     one_was_played(g, player, id);
     // CR 116.2a. ("If you do, it enters tapped.")
     let how: Vec<Node> = pass.iter().flat_map(|p| p.0[k::rider].to_nodes()).filter(|e| e.tag == k::spell_enter_counters).collect();
-    let tapped = how.iter().any(|e| e[k::tapped].t());
+    let tapped = slow || how.iter().any(|e| e[k::tapped].t());
     let counters = how.iter().filter(|e| e.has(k::counter)).map(|e| (e[k::counter].a(), e[k::amount].n_or(1))).collect();
     let with = g.o(id).exiled_by;
     move_object(g, id, k::battlefield, ev, MoveOptions { controller: Some(player), face: Some(index), tapped, counters, ..d() })?;
@@ -570,7 +616,7 @@ fn activate_manual(g: &mut Game, a: &ActActivateManual, ev: &mut Events) -> R {
     let on_stack =
         StackEntry { kind: k::ability, id: Some(entry), source: Some(ObjectRef::new(id, zcc)), source_name: Some(name), controller: player, text: Some(line), manual: true, ..d() };
     g.stack.push(Arc::new(on_stack));
-    ev.push(EvAbilityActivated { player, source: id, text: line, entry, loyalty: loyalty.is_some(), taps: line.s().contains("{T}"), from: None });
+    ev.push(EvAbilityActivated { player, source: id, text: line, entry, loyalty: loyalty.is_some(), taps: line.s().contains("{T}"), ..d() });
     // CR 117.3c.
     give_priority(g, player);
     Ok(())

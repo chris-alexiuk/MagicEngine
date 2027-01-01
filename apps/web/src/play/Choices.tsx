@@ -2,6 +2,7 @@ import {
   apply,
   attackRestriction,
   attackTax,
+  bandProblem,
   blockDeclarationProblem,
   blockProblem,
   chars,
@@ -9,6 +10,7 @@ import {
   choicePrompts,
   costPromptOpen,
   mustAttack,
+  power,
   withCostAnswers,
   type Action,
   type AttackTarget,
@@ -30,7 +32,7 @@ import { CardBackFace } from '../components/Card';
 import { Actions, PlanArrows } from './actionbar';
 import { TableCard } from './cards';
 import { needsChoices, openCostPrompts, targeting, type Choosing, type Targeting } from '@mtg/host';
-import { actionLabel, sameTarget, targetLabel } from '@mtg/host';
+import { actionLabel, counterWord, sameTarget, targetLabel } from '@mtg/host';
 
 export { needsChoices, type Choosing, type Targeting };
 import { publicName } from '@mtg/host';
@@ -39,8 +41,10 @@ import { liveCandidates, pickOf, promptRange, type Pick } from './pick';
 type SetPick = (p: Pick | null) => void;
 
 /** What is wrong with choosing these together, if anything ("with total mana value 5 or less"). */
-function wrongTogether(p: { totalMV?: { max: number; of: Record<string, number> }; typesAmong?: { min: number; of: Record<string, string[]> } }, ids: readonly string[]): string | null {
+function wrongTogether(p: { totalMV?: { max: number; of: Record<string, number> }; typesAmong?: { min: number; of: Record<string, string[]> }; powerAtLeast?: { max: number; of: Record<string, number> }; exactly?: true; count?: number }, ids: readonly string[]): string | null {
+  if (p.exactly && ids.length && ids.length !== p.count) return `Choose ${p.count} cards, or none.`;
   if (p.totalMV && ids.reduce((n, id) => n + (p.totalMV!.of[id] ?? 0), 0) > p.totalMV.max) return `Total mana value must be ${p.totalMV.max} or less.`;
+  if (p.powerAtLeast && ids.length && ids.reduce((n, id) => n + (p.powerAtLeast!.of[id] ?? 0), 0) < p.powerAtLeast.max) return `Total power must be ${p.powerAtLeast.max} or greater.`;
   if (p.typesAmong && ids.length && new Set(ids.flatMap((id) => p.typesAmong!.of[id] ?? [])).size < p.typesAmong.min) return `Choose cards with ${p.typesAmong.min} or more card types among them.`;
   return null;
 }
@@ -97,12 +101,15 @@ export function ModePicker({
   initial,
   onDone,
   onCancel,
+  onNone,
   feasible,
 }: {
   menu: ModeMenu;
   initial?: number[];
   onDone: (modes: number[]) => void;
   onCancel?: () => void;
+  /** "You may choose two": none of them. */
+  onNone?: () => void;
   /** Whether these modes can be chosen now (CR 700.2: not a mode whose targets can't be chosen). */
   feasible?: (modes: number[]) => boolean;
 }) {
@@ -157,6 +164,11 @@ export function ModePicker({
             Clear
           </button>
         )}
+        {onNone && (
+          <button type="button" className="ghost" onClick={onNone}>
+            Choose none
+          </button>
+        )}
         {onCancel && (
           <button type="button" className="ghost" onClick={onCancel}>
             Cancel
@@ -172,7 +184,7 @@ export function ModePicker({
 // ---------------------------------------------------------------------------
 
 /** Damage or counters divided among targets, at least 1 each (CR 601.2d): as even as it goes until the player says otherwise. */
-function DividePicker({ g, targets, total, doneLabel, onDone, onBack }: { g: GameState; targets: Target[]; total: number; doneLabel: string; onDone: (divide: number[]) => void; onBack: () => void }) {
+function DividePicker({ g, targets, total, less, doneLabel, onDone, onBack }: { g: GameState; targets: Target[]; total: number; less?: boolean; doneLabel: string; onDone: (divide: number[]) => void; onBack: () => void }) {
   const n = targets.length;
   const [list, setList] = useState<number[]>(() => targets.map((_, i) => Math.floor(total / n) + (i < total % n ? 1 : 0)));
   const used = list.reduce((a, b) => a + b, 0);
@@ -180,8 +192,8 @@ function DividePicker({ g, targets, total, doneLabel, onDone, onBack }: { g: Gam
   return (
     <div className="flow-step">
       <p className="flow-title">
-        Divide {total} among them
-        <span className={used === total ? 'muted' : 'warn-text'}> · {used} given</span>
+        Divide {less ? `up to ${total}` : total} among them
+        <span className={used === total || less ? 'muted' : 'warn-text'}> · {used} given</span>
       </p>
       <ul className="damage-rows">
         {targets.map((t, i) => {
@@ -202,7 +214,7 @@ function DividePicker({ g, targets, total, doneLabel, onDone, onBack }: { g: Gam
           );
         })}
       </ul>
-      <Confirm ok={used === total} label={doneLabel} onClick={() => onDone(list)}>
+      <Confirm ok={used === total || (less === true && used < total)} label={doneLabel} onClick={() => onDone(list)}>
         <button type="button" className="ghost" onClick={onBack}>
           Back
         </button>
@@ -260,7 +272,7 @@ export function TargetPicker({
   const split = prompts.findIndex((p, i) => p.divide !== undefined && (picked[i]?.length ?? 0) > 1);
   const next = () => (!last ? setAt(at + 1) : split >= 0 ? setDividing(true) : onDone(picked));
   if (dividing && split >= 0)
-    return <DividePicker g={g} targets={picked[split]!} total={prompts[split]!.divide!} doneLabel={doneLabel} onDone={(divide) => onDone(picked, divide)} onBack={() => setDividing(false)} />;
+    return <DividePicker g={g} targets={picked[split]!} total={prompts[split]!.divide!} less={prompts[split]!.divideLess} doneLabel={doneLabel} onDone={(divide) => onDone(picked, divide)} onBack={() => setDividing(false)} />;
   const players = candidates.filter((t) => t.kind === 'player');
   // Cards on the table are picked there; only the ones elsewhere (graveyards, exile) get tiles here.
   const objects = candidates.filter((t) => t.kind === 'object' && !['battlefield', 'hand', 'stack', 'command'].includes(g.objects[t.object]?.zone ?? ''));
@@ -637,7 +649,11 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
   const keys = p.targets.map(atKey);
   const [defender, setDefender] = useState<string>(() => (lastDefender[p.player] && keys.includes(lastDefender[p.player]!) ? lastDefender[p.player]! : (keys[0] ?? '')));
   const [plan, setPlan] = useState<Record<string, string>>(() => Object.fromEntries(p.attackers.filter((id) => mustAttack(g, g.objects[id]!) && options[id]?.length).map((id) => [id, atKey(options[id]![0]!)])));
+  /** Who attacks in a band with it, by the creature with banding (CR 702.22c). */
+  const [mates, setMates] = useState<Record<string, string[]>>({});
   const [exert, setExert] = useState<string[]>([]);
+  /** CR 702.154a: which creature each attacker with enlist taps, by the attacker. */
+  const [enlist, setEnlist] = useState<Record<string, string>>({});
   const setArrows = useContext(PlanArrows);
   const targetFor = (id: string) => {
     const opts = options[id] ?? [];
@@ -682,6 +698,23 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
   }, [JSON.stringify(attacks)]);
   const tax = attacks.length ? attackTax(g, attacks) : '';
   const exertable = attacks.filter((a) => p.exertable?.includes(a.attacker));
+  // (A creature that stays home, and for one attacker only.)
+  const home = (p.enlistable ?? []).filter((id) => !plan[id]);
+  const enlisters = attacks.filter((a) => p.enlisters?.includes(a.attacker)).map((a) => a.attacker);
+  const enlisted = enlisters.reduce<{ attacker: string; tap: string }[]>((l, attacker) => {
+    const tap = enlist[attacker];
+    return tap && home.includes(tap) && !l.some((x) => x.tap === tap) ? [...l, { attacker, tap }] : l;
+  }, []);
+  const bands: string[][] = [];
+  const banding = attacks.flatMap((a) => {
+    if (!p.banders?.includes(a.attacker) || bands.flat().includes(a.attacker)) return [];
+    const open = attacks.filter((x) => x !== a && atKey(x.target) === atKey(a.target) && !bands.flat().includes(x.attacker)).map((x) => x.attacker);
+    const band = [a.attacker];
+    for (const id of mates[a.attacker] ?? []) if (open.includes(id) && !bandProblem(g, attacks, [...band, id])) band.push(id);
+    if (band.length > 1) bands.push(band);
+    const choices = open.map((id) => ({ id, on: band.includes(id), off: !band.includes(id) && !!bandProblem(g, attacks, [...band, id]) }));
+    return choices.some((c) => !c.off) ? [{ lead: a.attacker, choices }] : [];
+  });
   return (
     <div className="flow-step">
       <p className="hint">Click your creatures to attack with them{p.targets.length > 1 ? '. To attack someone else, click their life total (or a planeswalker or battle) first' : ''}.</p>
@@ -705,8 +738,40 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
           ))}
         </div>
       )}
+      {home.length > 0 &&
+        enlisters.map((id) => (
+          <label key={id} className="check small">
+            {publicName(id, g)} enlists
+            <select value={enlisted.find((x) => x.attacker === id)?.tap ?? ''} onChange={(e) => setEnlist({ ...enlist, [id]: e.target.value })}>
+              <option value="">nobody</option>
+              {home
+                .filter((x) => !enlisted.some((y) => y.tap === x && y.attacker !== id))
+                .map((x) => (
+                  <option key={x} value={x}>
+                    {publicName(x, g)} (+{Math.max(0, power(g, g.objects[x]!))}/+0)
+                  </option>
+                ))}
+            </select>
+          </label>
+        ))}
+      {banding.map(({ lead, choices }) => (
+        <div key={lead} className="chip-row" role="group" aria-label={`In a band with ${publicName(lead, g)}`}>
+          <span className="hint">In a band with {publicName(lead, g)}, blocked together:</span>
+          {choices.map((c) => (
+            <label key={c.id} className="check small">
+              <input
+                type="checkbox"
+                checked={c.on}
+                disabled={c.off}
+                onChange={() => setMates({ ...mates, [lead]: c.on ? (mates[lead] ?? []).filter((x) => x !== c.id) : [...(mates[lead] ?? []).filter((x) => x !== c.id), c.id] })}
+              />
+              {publicName(c.id, g)}
+            </label>
+          ))}
+        </div>
+      ))}
       {tax && <p className="hint warn">Attacking this way costs {tax}; it’s paid automatically if you can.</p>}
-      <Confirm ok label={attacks.length ? `Attack with ${attacks.length}` : 'No attack'} onClick={() => answer({ kind: 'declare_attackers', attacks, ...(exert.length ? { exert: exert.filter((x) => plan[x]) } : {}) })}>
+      <Confirm ok label={attacks.length ? `Attack with ${attacks.length}` : 'No attack'} onClick={() => answer({ kind: 'declare_attackers', attacks, ...(exert.length ? { exert: exert.filter((x) => plan[x]) } : {}), ...(enlisted.length ? { enlist: enlisted } : {}), ...(bands.length ? { bands } : {}) })}>
         <button type="button" className="secondary" onClick={() => setPlan(Object.fromEntries(p.attackers.flatMap((id) => (targetFor(id) ? [[id, atKey(targetFor(id)!)]] : []))))}>
           Attack with all
         </button>
@@ -721,8 +786,9 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
 }
 
 function BlockersPanel({ g, p, me, setPick, answer }: { g: GameState; p: Extract<PendingChoice, { kind: 'declare_blockers' }>; me: PlayerId; setPick: SetPick; answer: (a: ChoiceAnswer) => void }) {
-  const can = useMemo(() => Object.fromEntries(p.blockers.map((b) => [b, p.attackers.filter((a) => !blockProblem(g, g.objects[b]!, g.objects[a]!))])), [g, p]);
-  const extra = useMemo(() => Object.fromEntries(p.blockers.map((b) => [b, chars(g, g.objects[b]!).combat.reduce((n, r) => n + (r.extraBlocks ?? 0), 0)])), [g, p]);
+  const can = useMemo(() => Object.fromEntries(p.blockers.map((b) => [b, p.attackers.filter((a) => p.piles || !blockProblem(g, g.objects[b]!, g.objects[a]!))])), [g, p]);
+  // (Kemba's Legion counts its Equipment: the engine says when it's one too many.)
+  const extra = useMemo(() => Object.fromEntries(p.blockers.map((b) => [b, chars(g, g.objects[b]!).combat.reduce((n, r) => n + (typeof r.extraBlocks === 'object' ? 99 : (r.extraBlocks ?? 0)), 0)])), [g, p]);
   const [plan, setPlan] = useState<Record<string, string[]>>({});
   const [armed, setArmed] = useState<string | null>(null);
   const blocks = Object.entries(plan).flatMap(([blocker, list]) => list.map((attacker) => ({ blocker, attacker })));
@@ -762,7 +828,7 @@ function BlockersPanel({ g, p, me, setPick, answer }: { g: GameState; p: Extract
   }, [armed, plan, can]);
   return (
     <div className="flow-step">
-      <p className="hint">{armed ? `Now click the attacker ${publicName(armed, g)} blocks.` : p.defending ? `You choose how ${g.players[p.defending]?.name ?? 'the other player'} blocks: click a creature, then the attacker it blocks.` : 'Click one of your creatures, then the attacker it blocks.'}</p>
+      <p className="hint">{p.piles ? `Camouflage: make a pile for each attacker. The piles are dealt to the attackers at random, and whatever can block its attacker does.${armed ? ` Now click the attacker whose pile ${publicName(armed, g)} goes to.` : ''}` : armed ? `Now click the attacker ${publicName(armed, g)} blocks.` : p.defending ? `You choose how ${g.players[p.defending]?.name ?? 'the other player'} blocks: click a creature, then the attacker it blocks.` : 'Click one of your creatures, then the attacker it blocks.'}</p>
       <details className="combat-details">
       <summary>Blocks as a list</summary>
       <ul className="combat-list">
@@ -808,8 +874,11 @@ function DamagePanel({ g, view, p, answer }: { g: GameState; view: PlayerView; p
   const recipients = (c: (typeof p.choices)[number]) => {
     const out: DamageAssignment['to'][] = c.blockers.map((object) => ({ kind: 'permanent', object }));
     if (c.trampleTarget) out.push(c.trampleTarget);
+    if (c.beyondTarget) out.push(c.beyondTarget);
     if (c.unblockedTarget && !out.some((r) => JSON.stringify(r) === JSON.stringify(c.unblockedTarget))) out.push(c.unblockedTarget);
-    return out;
+    if (c.divides) out.push({ kind: 'player', player: c.divides });
+    for (const object of c.elsewhere ?? []) out.push({ kind: 'permanent', object });
+    return out.filter((r, i) => out.findIndex((x) => JSON.stringify(x) === JSON.stringify(r)) === i);
   };
   const label = (r: DamageAssignment['to']) => (r.kind === 'player' ? (g.players[r.player]?.name ?? r.player) : publicName(r.object, g));
   return (
@@ -875,7 +944,8 @@ const MOVE_ZONES: ZoneName[] = ['hand', 'battlefield', 'graveyard', 'exile', 'li
 
 function ManualTools({ g, view, me, act, setPick }: { g: GameState; view: PlayerView; me: PlayerId; act: (a: Action) => void; setPick: SetPick }) {
   const [obj, setObj] = useState<string | null>(null);
-  const [counter, setCounter] = useState('+1/+1');
+  const [typed, setCounter] = useState('+1/+1');
+  const counter = typed.trim().replaceAll(' ', '_');
   const [lifeFor, setLifeFor] = useState<PlayerId>(me);
   const [life, setLife] = useState(1);
   // Any card you can see: the battlefield, graveyards, exile, the command zone, your hand.
@@ -920,7 +990,7 @@ function ManualTools({ g, view, me, act, setPick }: { g: GameState; view: Player
               <button type="button" className="chip-btn" onClick={() => manual({ kind: 'tap', object: o.id, tapped: !o.tapped })}>
                 {o.tapped ? 'Untap' : 'Tap'}
               </button>
-              <input className="mini-input" value={counter} onChange={(e) => setCounter(e.target.value)} aria-label="Counter kind" />
+              <input className="mini-input" value={typed} onChange={(e) => setCounter(e.target.value)} aria-label="Counter kind" />
               <button type="button" className="chip-btn" onClick={() => manual({ kind: 'counters', object: o.id, counter, delta: 1 })}>
                 +1 counter
               </button>
@@ -1020,6 +1090,11 @@ export function ChoicePanel({ g, view, pending, me, answer, act, setPick }: { g:
             <button type="button" className="secondary" disabled={next >= g.config.startingHandSize} onClick={() => answer({ kind: 'mulligan', keep: false })}>
               Mulligan
             </button>
+            {(p.powders ?? []).slice(0, 1).map((id) => (
+              <button key={id} type="button" className="secondary" onClick={() => answer({ kind: 'mulligan', keep: false, powder: id })}>
+                Exile this hand with {publicName(id, g)}, draw {hand.length - owed}
+              </button>
+            ))}
           </Actions>
         </div>
       );
@@ -1134,7 +1209,7 @@ export function ChoicePanel({ g, view, pending, me, answer, act, setPick }: { g:
         </div>
       );
     case 'choose_option':
-      return <OptionsPanel title={p.sourceName} text={p.text} options={p.options} label={(o) => o} onChoose={(choice) => answer({ kind: 'choose_option', choice })} />;
+      return <OptionsPanel title={p.sourceName} text={p.text} options={p.options} label={counterWord} onChoose={(choice) => answer({ kind: 'choose_option', choice })} />;
     case 'cast_free':
       return <CastFreePanel g={g} view={view} p={p} setPick={setPick} answer={answer} />;
     case 'copy_targets':
@@ -1273,6 +1348,7 @@ function TriggerPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pla
           }}
           feasible={(m) => m.every((i) => (p.modes?.options[i]?.prompts ?? []).every((pr) => pr.candidates.length >= promptRange(pr)[0]))}
           onDone={setModes}
+          {...(p.modes.none ? { onNone: () => answer({ kind: 'trigger_targets', modes: [], targets: [] }) } : {})}
         />
       </div>
     );
@@ -1438,18 +1514,19 @@ function AsEntersPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pl
     </>
   );
   if (p.options?.length) {
-    const label = (o: string) => (p.choice === 'player' || p.choice === 'enchant' || p.choice === 'protector' || p.choice === 'controller' ? (g.players[o]?.name ?? o) : p.choice === 'color' ? ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' } as Record<string, string>)[o] ?? o : o);
+    const label = (o: string) => g.players[o]?.name ?? (p.choice === 'color' ? ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' } as Record<string, string>)[o] ?? o : p.choice === 'counter_kind' ? counterWord(o) : o);
     return <OptionsPanel title={p.sourceName} text={p.text} options={p.options} label={label} onChoose={(choice) => answer({ kind: 'as_enters', choice })} />;
   }
   switch (p.choice) {
     case 'size':
     case 'loyalty':
       return <SetByHand key={`ae-${p.object}`} head={head} lines={p.lines ?? []} loyalty={p.choice === 'loyalty'} onSet={(a) => answer({ kind: 'as_enters', ...a })} />;
+    case 'behold':
     case 'reveal':
     case 'discard_or_leave':
     case 'exchange_text':
     case 'copy': {
-      const verb = p.choice === 'copy' ? 'Enter as a copy of' : p.choice === 'exchange_text' ? 'Exchange text boxes with' : p.choice === 'reveal' ? 'Reveal' : 'Discard';
+      const verb = p.choice === 'copy' ? 'Enter as a copy of' : p.choice === 'exchange_text' ? 'Exchange text boxes with' : p.choice === 'reveal' ? 'Reveal' : p.choice === 'behold' ? 'Behold' : 'Discard';
       return (
         <ObjectPicker
           key={`ae-${p.choice}`}

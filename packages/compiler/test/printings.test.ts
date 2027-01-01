@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { compileCards } from '../src/compile.js';
 import { altNamesOf, collectAltNames } from '../src/printings.js';
 import { eachCard, readAltNames } from '../src/printings-file.js';
@@ -78,6 +78,7 @@ describe('alternate names from printings', () => {
 
   it('reads an all-printings file card by card, in either of Scryfall’s formats, gzipped or not', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'printings-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const cards = [printing(kinnan, { set: 'iko', collector_number: '192' }), seymour, seymourFoil];
     const jsonl = join(dir, 'a.jsonl.gz');
     writeFileSync(jsonl, gzipSync(cards.map((c) => JSON.stringify(c)).join('\n') + '\n'));

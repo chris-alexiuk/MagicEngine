@@ -136,6 +136,12 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::airbend => fx_cards::airbend(a, e),
         k::amass => fx_board::amass(a, e),
         k::attach => fx_board::attach(a, e),
+        k::become_blocked => {
+            for id in a.here(&e[k::what]) {
+                become_blocked(a.g, id, a.ev);
+            }
+            Ok(Done::Yes)
+        }
         k::become_copy => fx_board::become_copy(a, e),
         k::become_monarch => fx_choice::become_monarch(a, e),
         k::become_prepared => fx_board::become_prepared(a, e, true),
@@ -162,6 +168,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::choose_one => fx_choice::choose_one(a, e),
         k::choose_opponent => fx_choice::choose_opponent(a, e),
         k::bid_life => fx_choice::bid_life(a, e),
+        k::change_words => fx_choice::change_words(a, e),
         k::choose_value => fx_choice::choose_value(a, e),
         k::clash => fx_cards::clash(a, e),
         k::class_level => fx_board::class_level(a, e),
@@ -190,8 +197,16 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::encore => fx_board::encore(a),
         k::end_combat => fx_choice::end_combat(a),
         k::end_turn => fx_choice::end_turn(a),
+        k::restart_game => fx_choice::restart_game(a, e),
         k::exchange_control => fx_board::exchange_control(a, e),
+        k::redistribute_life => fx_choice::redistribute_life(a),
+        k::choose_attackers => combat::choose_attackers(a),
+        k::choose_untap_type => fx_choice::choose_untap_type(a),
+        // Frankenstein's Monster: "If you can't, put this creature into its owner's graveyard instead of onto the battlefield."
+        k::doesnt_enter => a.source.map_or(Ok(Done::Yes), |id| never_entered(a.g, id, a.ev).map(|_| Done::Yes)),
+        k::skip_draw_step => fx_choice::skip_draw_step(a),
         k::exchange_life => fx_choice::exchange_life(a, e),
+        k::exchange_text => fx_choice::exchange_text(a, e),
         k::exchange_life_stat => fx_choice::exchange_life_stat(a, e),
         k::exchange_with_card => fx_cards::exchange_with_card(a, e),
         k::exile_chosen => fx_cards::exile_chosen(a, e),
@@ -223,6 +238,14 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::give_gift => fx_choice::give_gift(a, e),
         k::goad => fx_board::goad(a, e),
         k::attacks_player => fx_board::attacks_player(a, e),
+        k::ante => ante(a, e),
+        k::perpetuate => perpetuate(a, e),
+        k::bury => fx_cards::bury(a, e),
+        k::copy_for_others => fx_spells::copy_for_others(a, e),
+        k::store_results => fx_choice::store_results(a, e),
+        k::reroll_stored => fx_choice::reroll_stored(a, e),
+        k::own => own(a, e),
+        k::mission_done => mission_done(a),
         k::grant_graveyard_cast => fx_spells::grant_graveyard_cast(a, e),
         k::grant_play => fx_spells::grant_play(a, e),
         k::grant_rebound => fx_spells::grant_rebound(a, e),
@@ -231,7 +254,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::harness => fx_board::harness(a),
         k::hideaway => fx_cards::hideaway(a, e),
         k::if_ => fx_choice::if_(a, e),
-        k::increase_speed => fx_board::increase_speed(a),
+        k::increase_speed => fx_board::increase_speed(a, e),
         k::incubate => fx_board::incubate(a, e),
         k::keep_choose => fx_board::keep_choose(a, e),
         k::kinship => fx_cards::kinship(a, e),
@@ -265,14 +288,43 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::must_block => fx_board::must_block(a, e),
         k::myriad => fx_board::myriad(a),
         k::name_and_dig => fx_cards::name_and_dig(a, e),
-        k::name_sticker => fx_choice::name_sticker(a, e),
+        k::put_sticker => put_sticker(a, e),
         k::next_spell => fx_choice::next_spell(a, e),
         k::ninjutsu => fx_board::ninjutsu(a),
+        k::stop_process => {
+            if let Some(r) = a.res() {
+                r.process_over = true;
+            }
+            Ok(Done::Yes)
+        }
+        k::lock_or_unlock => fx_board::lock_or_unlock(a, e),
+        k::note_number => fx_choice::note_number(a, e),
+        k::store_number => fx_choice::store_number(a, e),
+        k::choose_sector => fx_choice::choose_sector(a),
+        k::counter_if_destroys => fx_choice::counter_if_destroys(a, e),
+        k::assist_cast => fx_choice::assist_cast(a),
+        k::aim_spell => fx_spells::aim_spell(a, e),
+        k::psychic_battle => fx_spells::psychic_battle(a, e),
+        k::meddle => fx_spells::meddle(a, e),
+        k::unmeddle => fx_spells::unmeddle(a, e),
+        k::return_attached => fx_cards::return_attached(a, e),
+        k::reincarnate => fx_cards::reincarnate(a, e),
+        k::drain_mires => fx_board::drain_mires(a),
+        k::choose_spell_cast => fx_choice::choose_spell_cast(a, e),
         k::note_mana => fx_choice::note_mana(a),
+        k::note_all_mana => fx_choice::note_all_mana(a),
+        k::cast_masked => fx_spells::cast_masked(a),
+        k::play_as_told => fx_spells::play_as_told(a, e),
         k::opponents_may => fx_choice::opponents_may(a, e),
         k::paradigm => fx_spells::paradigm(a, e),
+        k::double_x => fx_spells::double_x(a, e),
         k::double_mana => double_mana(a),
+        k::conjure => fx_cards::conjure(a, e),
+        k::copy_named => fx_cards::copy_named(a, e),
+        k::learn => fx_cards::learn(a, e),
         k::lose_mana => lose_mana(a, e),
+        k::tap_lands_for_mana => tap_lands_for_mana(a, e),
+        k::pay_energy => fx_choice::pay_energy(a, e),
         k::phase_out => fx_board::phase_out(a, e),
         k::haunt => fx_cards::haunt(a, e),
         k::phase_out_proliferated => fx_board::phase_out_proliferated(a),
@@ -294,13 +346,34 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
             fx_board::put_counters(a, onto)
         }
         k::put_from_milled => fx_cards::put_from_milled(a, e),
+        k::trade_blocks => fx_board::trade_blocks(a, e),
+        k::stop_blocking => fx_board::stop_blocking(a, e),
+        k::block_now => fx_board::block_now(a, e, false),
+        k::enters_blocking => fx_board::block_now(a, e, true),
+        k::fight_each_other => fx_board::fight_each_other(a, e),
+        k::end_goad => fx_board::end_goad(a, e),
+        k::for_each_counter_kind => fx_board::for_each_counter_kind(a, e),
+        k::skip_two_untaps => fx_board::skip_two_untaps(a, e),
+        k::set_x => fx_spells::set_x(a, e),
+        k::add_mana_cost => fx_kit::add_mana_cost(a, e),
+        k::swap_phases => {
+            swap_phases(a.g, a.ev);
+            Ok(Done::Yes)
+        }
+        k::timesift => fx_choice::timesift(a),
+        k::now_attacking => fx_board::now_attacking(a, e),
+        k::gain_suspend => fx_cards::gain_suspend(a, e),
+        k::reverse_turn_order => fx_cards::reverse_turn_order(a),
         k::put_lki_counters => fx_board::put_lki_counters(a, e),
+        k::put_same_counters => fx_board::put_same_counters(a, e),
         k::radiation => fx_board::radiation(a),
         k::reanimate_attach => fx_board::reanimate_attach(a, e),
         k::reflexive => fx_choice::reflexive(a, e),
         k::regenerate => fx_board::regenerate(a, e),
+        k::spare => fx_board::spare(a, e),
         k::remove_counters => fx_board::remove_counters(a, e),
         k::remove_from_combat => fx_board::remove_from_combat(a, e),
+        k::reorder_graveyard => fx_cards::reorder_graveyard(a, e),
         k::reorder_top => fx_cards::reorder_top(a, e),
         k::repeat => fx_choice::repeat(a, e),
         k::process_steps | k::repeat_process => fx_choice::process_again(a, e),
@@ -308,6 +381,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::retarget => fx_spells::retarget(a, e),
         k::return_chosen => fx_cards::return_chosen(a, e),
         k::return_from_each_graveyard => fx_cards::return_from_each_graveyard(a, e),
+        k::reveal_as_drawn => fx_cards::reveal_as_drawn(a),
         k::reveal_choose => fx_cards::reveal_choose(a, e),
         k::reveal_drawn => fx_cards::reveal_drawn(a),
         k::reveal_random => fx_cards::reveal_random(a, e),
@@ -317,13 +391,24 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::ring_tempts => fx_choice::ring_tempts(a),
         k::ripple => fx_spells::ripple(a, e),
         k::roll_die => fx_choice::roll_die(a, e),
+        k::open_attraction => open_attraction(a, e),
+        k::visit_attractions => visit_attractions(e),
+        k::visited => visited(a, e),
+        k::claim_prize => claim_prize(a, e),
         k::sacrifice => fx_board::sacrifice(a, e),
         k::sacrifice_choice => fx_board::sacrifice_choice(a, e),
         k::sacrifice_linked => fx_board::sacrifice_linked(a),
         k::scroll_rack => fx_cards::scroll_rack(a),
         k::scry => fx_cards::scry(a, e),
         k::search => fx_cards::search(a, e),
-        k::secret_numbers => fx_choice::secret_numbers(a),
+        k::secret_numbers => fx_choice::secret_numbers(a, e),
+        k::split => fx_group::split(a, e),
+        k::exile_piles => fx_group::exile_piles(a, e),
+        k::pay_any_life => fx_choice::pay_any_life(a, e),
+        k::note_type => fx_choice::note_type(a, e),
+        k::divide_damage => fx_choice::divide_damage(a, e),
+        k::guess_number => fx_group::guess_number(a, e),
+        k::flip_for_life => fx_group::flip_for_life(e),
         k::set_life => fx_cards::set_life(a, e),
         k::shuffle => fx_cards::shuffles(a, e),
         k::shuffle_zones => fx_cards::shuffle_zones(a, e),
@@ -333,6 +418,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::soulbond_pair => fx_board::soulbond_pair(a, e),
         k::spell_enter_counters => fx_spells::spell_enter_counters(a, e),
         k::standing_rule => fx_choice::emblem(a, e, true),
+        k::end_rule => fx_choice::end_rule(a),
         k::surveil => fx_cards::surveil(a, e),
         k::suspect => fx_board::suspect(a, e),
         k::suspend_cast => fx_spells::suspend_cast(a),
@@ -358,6 +444,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::untap_chosen => fx_board::untap_chosen(a, e),
         k::venture => fx_choice::venture(a, e),
         k::vote => fx_choice::vote(a, e),
+        k::wish => fx_cards::wish(a, e),
         k::wheel => fx_cards::wheel(a, e),
         _ => Ok(Done::No),
     }
@@ -366,8 +453,18 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
 pub fn run_through(g: &mut Game, effects: &[Node], mut fx: Doing, ev: &mut Events) -> R {
     let mut list: Vec<Node> = effects.iter().rev().cloned().collect();
     while let Some(e) = list.pop() {
-        if let Done::Expand(more) = run_effect(g, &e, &mut fx, ev)? {
-            list.extend(more.into_iter().rev());
+        match run_effect(g, &e, &mut fx, ev)? {
+            Done::Expand(more) => list.extend(more.into_iter().rev()),
+            // CR 615.5: a question can't be answered in the middle of an event. It is asked, and the rest done, right after.
+            Done::Ask(_) => {
+                list.push(e);
+                list.reverse();
+                let source = fx.source.and_then(|id| g.get(id)).map(|o| ObjectRef::new(o.id, o.zcc));
+                let program = Some(CompiledProgram { effects: list, ..d() });
+                g.owed_riders.push(StackEntry { kind: k::owed_draws, controller: fx.controller, source, program, targets: fx.targets, trigger: fx.trigger, x: fx.x, ..d() });
+                return Ok(());
+            }
+            _ => {}
         }
         fx.memo = d();
     }
@@ -384,7 +481,30 @@ thread_local! {
 // --- mana (CR 106.4) -----------------------------------------------------------------------------------------------
 
 fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
+    // Victory Chimes: "a player of your choice adds {C}".
+    if let Some(p) = a.choice.as_ref().filter(|_| e[k::anyPlayer].t()).and_then(Val::word).filter(|p| live_players(a.g).contains(p)) {
+        (a.fx.controller, a.fx.choice) = (p, None);
+    }
     let you = a.controller;
+    // Charmed Pendant: "For each colored mana symbol in the milled card's mana cost, add one mana of that color."
+    if let Some(of) = e[k::of].opt() {
+        let costs: Vec<ManaCost> = a.objects(&of.v()).iter().map(|id| ManaCost::parse(face_of(a.g, a.g.o(*id)).mana_cost)).collect();
+        let mut all: Vec<Vec<Atom>> = vec![costs.iter().flat_map(|c| COLORS.into_iter().flat_map(|x| vec![x; c.specific[x].max(0) as usize])).collect()];
+        // (Of a symbol that is two colors, one of them.)
+        for h in costs.iter().flat_map(|c| c.hybrid.iter().chain(&c.phyrexian)) {
+            let of: Vec<Atom> = h.iter().copied().filter(|c| COLORS.contains(c)).collect();
+            all = all.iter().flat_map(|l| of.iter().map(|c| [&l[..], &[*c]].concat())).collect();
+        }
+        all.iter_mut().for_each(|l| l.sort_by_key(|c| COLORS.iter().position(|x| x == c)));
+        let options: Vec<Val> = uniq(all.iter().map(|l| Atom::new(&l.iter().map(|c| c.s()).collect::<String>())))
+            .iter()
+            .map(|w| w.s().chars().map(|c| Atom::new(&c.to_string())).collect::<Vec<Atom>>().into())
+            .collect();
+        if all[0].is_empty() {
+            return Ok(Done::Yes);
+        }
+        return Ok(Done::Expand(vec![e.without(&[k::of]).with(k::options, options)]));
+    }
     if e[k::eachColor].t() && e.has(k::colorsAmong) {
         let colors = colors_among(a.g, you, e[k::colorsAmong].node(), a.src());
         if !colors.is_empty() {
@@ -475,7 +595,8 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
         let Some(color) = choice.as_ref().and_then(Val::word).filter(|c| MANA.contains(c) && (*c != k::C || e[k::anyType].t())) else { return Ok(Done::No) };
         let legal = |identity: bool, of: Option<&Node>| any_color_choices(a.g, you, identity, of, a.src()).contains(&color);
         // CR 106.7, 903.4f.
-        if ((e.has(k::couldProduce) || e.has(k::colorsAmong) || e.has(k::exiledColors)) && !legal(false, Some(e))) || (e[k::identity].t() && !legal(true, None)) {
+        if ((e.has(k::couldProduce) || e.has(k::colorsAmong) || e.has(k::named) || e.has(k::exiledColors)) && !legal(false, Some(e))) || (e[k::identity].t() && !legal(true, None))
+        {
             return Ok(Done::No);
         }
         mana = vec![color; any as usize];
@@ -512,12 +633,65 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
     );
     Ok(Done::Yes)
 }
+/// Drain Power: "Target player activates a mana ability of each land they control."
+fn tap_lands_for_mana(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(player) = a.players(&e[k::who]).first().copied() else { return Ok(Done::Yes) };
+    let order = match a.memo.get(k::order) {
+        Some(l) => fx_kit::oids(Some(l)),
+        None => a.g.board().filter(|o| o.controller == player && has_type(a.g, o, k::Land)).map(|o| o.id).collect(),
+    };
+    // (What it does, without which land it is and whose turn it isn't.)
+    let label = |g: &Game, x: &Action| {
+        let text = action_text(g, x);
+        let does = text.split_once("]: ").map_or(text.as_str(), |t| t.1);
+        Atom::new(does.strip_suffix(" (no mana right now)").unwrap_or(does))
+    };
+    for i in a.memo.get(k::i).map_or(0, Val::n) as usize..order.len() {
+        let all = mana_actions_of(a.g, player, order[i]);
+        let labels = || uniq(all.iter().map(|x| label(a.g, x)));
+        let pick = match all.len() {
+            0 => continue,
+            1 => 0,
+            _ => match a.fx.answer.take() {
+                Some(ChoiceAnswer::ChooseOption(x)) => match all.iter().position(|y| label(a.g, y) == x.choice) {
+                    Some(n) => n,
+                    None => bail!("Choose one of those."),
+                },
+                _ => {
+                    let options = labels();
+                    a.memo.set(k::order, fx_kit::listed(&order));
+                    a.memo.set(k::i, (i as i32).into());
+                    return a.ask_option(player, options, f!("Which mana ability of {} do you activate?", name_of(a.g, a.g.o(order[i]))));
+                }
+            },
+        };
+        let Action::ActivateMana(x) = &all[pick] else { continue };
+        let step = PlannedActivation { object: x.object, ability: x.ability as usize, choice: x.choice.clone(), bonus: x.bonus.clone(), costs: x.costs.clone(), ..d() };
+        run_mana_ability(a.g, player, &step, a.ev, x.auto_tap == Some(true))?;
+    }
+    Ok(Done::Yes)
+}
 /// "Loses all unspent mana" (CR 106.4).
 fn lose_mana(a: &mut Act, e: &Node) -> R<Done> {
     for p in a.players(&e[k::who]) {
         let ps = a.g.pm(p);
-        ps.pool = d();
-        ps.restricted = d();
+        let lost = ps.pool.total() + ps.restricted.iter().map(|r| r.amount).sum::<i32>();
+        let (pool, restricted) = (std::mem::take(&mut ps.pool), std::mem::take(&mut ps.restricted));
+        if let Some(r) = a.res() {
+            r.lost_mana = Some(r.lost_mana.or0() + lost);
+        }
+        // Drain Power: "and you add the mana lost this way".
+        if e.has(k::to) {
+            let mut mana: Vec<Atom> = COLORS.into_iter().chain([k::C]).flat_map(|c| vec![c; pool[c].max(0) as usize]).collect();
+            mana.extend(restricted.iter().flat_map(|r| vec![r.color; r.amount.max(0) as usize]));
+            if !mana.is_empty() {
+                to_pool(a, mana, &d());
+            }
+        }
+        for _ in 0..if lost > 0 { player_rule(a.g, p, k::lost_mana_hurts) } else { 0 } {
+            let n = life_loss(a.g, p, lost);
+            lose_life(a.g, p, n, a.ev);
+        }
     }
     Ok(Done::Yes)
 }
@@ -532,11 +706,12 @@ fn double_mana(a: &mut Act) -> R<Done> {
     Ok(Done::Yes)
 }
 /// Any word that begins with "chosen"?
+/// Does what it may be spent on hang on what made it ("the chosen type", "the last card exiled with this artifact")?
 fn speaks_of_chosen(v: &Val) -> bool {
     match v {
         Val::Str(s) => s.s().starts_with("chosen"),
         Val::List(l) => l.iter().any(speaks_of_chosen),
-        Val::Node(n) => n.fields.iter().any(|(key, v)| key.s().starts_with("chosen") || speaks_of_chosen(v)),
+        Val::Node(n) => n.fields.iter().any(|(key, v)| key.s().starts_with("chosen") || *key == k::exiledWithSource || speaks_of_chosen(v)),
         _ => false,
     }
 }
@@ -546,12 +721,10 @@ pub fn symbols(mana: &[Atom]) -> Atom {
 /// Into the pool; or, if anything is said about how it may be spent, kept apart (CR 106.6).
 fn to_pool(a: &mut Act, mana: Vec<Atom>, how: &RestrictedMana) {
     let player = a.controller;
+    let mana = whitened(a.g, player, mana);
     let mut how = how.clone();
     if in_game(a.g, k::mana_from) {
-        how.made = a.src().map(|o| {
-            let c = chars(a.g, o);
-            ManaMaker { id: o.id, zcc: o.zcc, types: c.types.to_vec(), subtypes: c.subtypes.to_vec(), snow: c.supertypes.has(k::Snow) }
-        });
+        how.made = a.src().map(|o| maker(a.g, o));
     }
     let ps = a.g.pm(player);
     let plain = how.made.is_none() && how.spend.is_none() && how.keep.is_none() && how.on_spent.is_none() && how.haste.is_none() && how.rider.is_none() && !how.commander_counters;
@@ -581,7 +754,7 @@ fn get_designation(a: &mut Act, e: &Node) -> R<Done> {
 fn gain_life(a: &mut Act, e: &Node) -> R<Done> {
     let players = a.players(&e[k::who]);
     for (p, n) in players.iter().zip(a.per_player(&e[k::amount], &players)) {
-        apply_life_gain(a.g, *p, n, a.ev);
+        apply_life_gain(a.g, *p, n, Some(a.controller), a.ev)?;
     }
     Ok(Done::Yes)
 }
@@ -598,6 +771,7 @@ fn loses_life(a: &mut Act, e: &Node) -> R<Done> {
         lose_life(a.g, *p, lost, a.ev);
         if let Some(r) = a.res().filter(|_| lost > 0) {
             r.life_lost = Some(r.life_lost.or0() + lost);
+            r.lost_by.add(*p, lost);
         }
     }
     Ok(Done::Yes)

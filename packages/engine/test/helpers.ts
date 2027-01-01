@@ -42,6 +42,8 @@ export interface StartOptions {
   mulligan?: boolean;
   /** Commander card keys per player (Commander games). */
   commanders?: Record<PlayerId, string[]>;
+  /** The sticker sheets each player brings. */
+  stickers?: string[];
 }
 
 export function start(opts: StartOptions = {}): GameState {
@@ -50,14 +52,15 @@ export function start(opts: StartOptions = {}): GameState {
   const cards = { ...CARDS };
   for (const c of opts.extra ?? []) cards[c.name] = c;
   // Every card a test might give() has to be in the game's card table, so pad decks with one copy each.
-  // (Dungeon cards start outside the game, CR 309.2.)
-  const extras = (opts.extra ?? []).filter((c) => !c.faces[0]!.types.includes('Dungeon')).map((c) => c.name);
+  // (Dungeon cards start outside the game, CR 309.2, conspiracies can't be in a deck, CR 315.3, and sticker sheets aren't cards, CR 123.2.)
+  const extras = (opts.extra ?? []).filter((c) => !c.faces[0]!.types.some((t) => t === 'Dungeon' || t === 'Stickers' || t === 'Conspiracy')).map((c) => c.name);
   const { state } = createGame({
     players: ids.map((id) => ({
       id,
       name: id[0]!.toUpperCase() + id.slice(1),
       deck: opts.decks?.[id] ?? [...Array.from({ length: 40 }, () => 'Forest'), ...extras],
       ...(opts.commanders?.[id] ? { commanders: opts.commanders[id] } : {}),
+      ...(opts.stickers ? { stickers: opts.stickers } : {}),
     })),
     cards,
     format: opts.format ?? 'constructed',

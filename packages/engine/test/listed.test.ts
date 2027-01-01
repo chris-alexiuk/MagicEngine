@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chars, legalActions, type Action, type GameState } from '../src/index.js';
+import { chars, legalActions, power, type Action, type GameState } from '../src/index.js';
 import { act, give } from './helpers.js';
 import { settle, vanilla } from './cedh.js';
 import { game, lands as lands_, no, onTop, pickNamed, tokens, use, yes, zone, type Kinds } from './printed.js';
@@ -461,6 +461,10 @@ describe('damage and what follows', () => {
     g = play(g, 'Pain', aim(ogre));
     g = play(g, 'Pain', aim(cat));
     expect([zone(g, ogre), g.objects[ogre]!.counters.hit, zone(g, cat)]).toEqual(['exile', 1, 'graveyard']);
-    void he;
+    g.players.alice!.completed = ['Lost Mine of Phandelver'];
+    const before = g.players.bob!.life;
+    const hit = fight(g, [[he, player('bob')]]);
+    // Its own damage, and one for the Ogre.
+    expect(before - hit.players.bob!.life).toBe(power(hit, hit.objects[he]!) + 1);
   });
 });

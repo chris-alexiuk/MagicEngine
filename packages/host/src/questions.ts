@@ -1,5 +1,6 @@
 import {
   attackRestriction,
+  bandProblem,
   blockProblem,
   choiceModes,
   choicePrompts,
@@ -27,7 +28,7 @@ import {
 } from '@mtg/engine';
 import { dummyAnswer } from './dummy.js';
 import { targeting } from './flow.js';
-import { actionLabel, targetLabel } from './labels.js';
+import { actionLabel, counterWord, targetLabel } from './labels.js';
 import { objectText } from './observe.js';
 import { extraCasts, hasXRange } from './probes.js';
 import { liveCandidates, promptRange } from './targets.js';
@@ -104,7 +105,7 @@ export function priorityMenu(g: GameState, player: PlayerId, listed: readonly Ac
     all.push(a);
     if (a.type !== 'cast' || kicked.has(a.object)) continue;
     kicked.add(a.object);
-    all.push(...extraCasts(g, player, a.object, listed.filter((x) => !hasXRange(x))));
+    all.push(...extraCasts(g, a.object, listed.filter((x) => !hasXRange(x))));
   }
   // (A player that goes by the actions has no use for what they are called, and finding that out takes a while.)
   return all.map((action) => ({ text: brief ? `${action.type}${'object' in action && typeof action.object === 'string' ? ` [${action.object}]` : ''}` : actionText(g, action), action }));
@@ -223,6 +224,8 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
   switch (p.kind) {
     case 'mulligan': {
       const n = g.players[me]!.mulligans;
+      const powder = p.powders?.[0];
+      if (powder && (yield* yesNo(p.kind, `Your opening hand: ${hand.map((id) => objectText(g, id)).join('; ')}. Exile it with ${g.cards[g.objects[powder]!.card]?.name} and draw that many cards?`))) return { kind: p.kind, keep: false, powder };
       return { kind: p.kind, keep: !(yield* yesNo(p.kind, `Your opening hand: ${hand.map((id) => objectText(g, id)).join('; ')}.${n ? ` You have taken ${n} mulligan${n > 1 ? 's' : ''}.` : ''} Keep it?`, 'Mulligan', 'Keep')) };
     }
     case 'bottom_cards':
@@ -253,7 +256,7 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
     case 'may':
       return { kind: p.kind, yes: yield* yesNo(p.kind, from + p.text) };
     case 'choose_option':
-      return { kind: p.kind, choice: p.options.length === 1 ? p.options[0]! : p.options[(yield { kind: p.kind, text: from + p.text, options: p.options, min: 1, max: 1 })[0]!]! };
+      return { kind: p.kind, choice: p.options.length === 1 ? p.options[0]! : p.options[(yield { kind: p.kind, text: from + p.text, options: p.options.map(counterWord), min: 1, max: 1 })[0]!]! };
     case 'pay': {
       // What can't be paid for isn't asked about.
       const cost = parseManaCost(p.cost);
@@ -297,7 +300,9 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
       return { kind: p.kind, objects: yield* some(g, p.kind, `Sacrifice ${p.count}.`, p.candidates, p.count, p.count) };
     case 'search': {
       const limits = [p.distinctNames ? 'with different names' : '', p.sameLandType ? 'that share a land type' : '', p.kinds ? 'one for each description' : '', p.totalMV ? `with total mana value ${p.totalMV.max} or less` : ''].filter(Boolean).join(', ');
-      return { kind: p.kind, objects: yield* some(g, p.kind, `Search your library: ${p.text}${limits ? ` (${limits})` : ''}`, p.candidates, p.mustFind ? p.count : 0, p.count) };
+      const found = yield* some(g, p.kind, `Search your library: ${p.text}${limits ? ` (${limits})` : ''}`, p.candidates, p.mustFind ? p.count : 0, p.count);
+      // (Fewer than "exactly two" is none.)
+      return { kind: p.kind, objects: p.exactly && found.length !== p.count ? [] : found };
     }
     case 'scry': {
       if (p.reorder) return { kind: p.kind, top: yield* some(g, p.kind, 'Put these back on top of your library in any order (the first picked on top).', p.objects, p.objects.length, p.objects.length, true), bottom: [] };
@@ -349,7 +354,7 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
         }
       }
       const options = p.options ?? [];
-      return { kind: p.kind, choice: options.length === 1 ? options[0]! : options[(yield { kind: p.kind, text, options: options.map((o) => g.players[o]?.name ?? o), min: 1, max: 1 })[0]!]! };
+      return { kind: p.kind, choice: options.length === 1 ? options[0]! : options[(yield { kind: p.kind, text, options: options.map((o) => g.players[o]?.name ?? counterWord(o)), min: 1, max: 1 })[0]!]! };
     }
     case 'declare_attackers': {
       const forced = fewestAttackers(g);
@@ -364,7 +369,16 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
         const [tap] = yield* some(g, p.kind, `Enlist: tap a creature for ${objectText(g, attacker)}? (none: don't)`, free, 0, 1);
         if (tap) enlist.push({ attacker, tap });
       }
-      return { kind: p.kind, attacks, ...(exert.length ? { exert } : {}), ...(enlist.length ? { enlist } : {}) };
+      const bands: string[][] = [];
+      for (const lead of attacks.filter((x) => p.banders?.includes(x.attacker))) {
+        if (bands.flat().includes(lead.attacker)) continue;
+        const mates = attacks.filter((x) => x !== lead && !bands.flat().includes(x.attacker) && !bandProblem(g, attacks, [lead.attacker, x.attacker]));
+        const picked = yield* some(g, p.kind, `Which of these attack in a band with ${objectText(g, lead.attacker)}? (none: it attacks on its own)`, mates.map((x) => x.attacker), 0, 99);
+        const band = [lead.attacker];
+        for (const id of picked) if (!bandProblem(g, attacks, [...band, id])) band.push(id);
+        if (band.length > 1) bands.push(band);
+      }
+      return { kind: p.kind, attacks, ...(exert.length ? { exert } : {}), ...(enlist.length ? { enlist } : {}), ...(bands.length ? { bands } : {}) };
     }
     case 'declare_blockers': {
       const pairs = withStableChars(g, () => p.blockers.flatMap((blocker) => p.attackers.filter((a) => !blockProblem(g, g.objects[blocker]!, g.objects[a]!)).map((attacker) => ({ blocker, attacker }))));
@@ -375,7 +389,9 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
       const assignments: Extract<ChoiceAnswer, { kind: 'assign_combat_damage' }>['assignments'] = {};
       for (const c of p.choices) {
         const through = c.unblockedTarget && (yield* yesNo(p.kind, `${objectText(g, c.attacker)} may deal its damage as though it weren't blocked. Do that?`));
-        assignments[c.attacker] = through ? [{ to: c.unblockedTarget!, amount: c.power }] : c.suggested;
+        const other = !through && c.elsewhere?.length && (yield* yesNo(p.kind, `${objectText(g, c.attacker)} may deal its damage to a creature instead. Do that?`));
+        const [object] = other ? yield* some(g, p.kind, `Which creature does ${objectText(g, c.attacker)} deal its damage to?`, c.elsewhere!, 1, 1) : [];
+        assignments[c.attacker] = through ? [{ to: c.unblockedTarget!, amount: c.power }] : object ? [{ to: { kind: 'permanent', object }, amount: c.power }] : c.suggested;
       }
       return { kind: p.kind, assignments };
     }

@@ -26,9 +26,9 @@ describe('one sentence left to the player', () => {
   });
 
   it('in the middle, with what follows still compiled; in the words the card prints', () => {
-    const r = read('Sacrifice a creature. Return up to X cards from your graveyard to your hand, where X is the number of colors that creature was. Exile Probe.');
+    const r = read('Sacrifice a creature. Return up to X cards from your graveyard to your hand, where X is the number of vowels in its name. Exile Probe.');
     expect(r.grade).toBe('partial');
-    expect(r.abilities[0]).toMatchObject({ effects: [{ type: 'sacrifice_choice' }, { type: 'manual', text: 'Return up to X cards from your graveyard to your hand, where X is the number of colors that creature was.' }, { type: 'move', to: 'exile' }] });
+    expect(r.abilities[0]).toMatchObject({ effects: [{ type: 'sacrifice_choice' }, { type: 'manual', text: 'Return up to X cards from your graveyard to your hand, where X is the number of vowels in its name.' }, { type: 'move', to: 'exile' }] });
     // The card's own name, not the "~" the grammar reads it as.
     const named = read('{1}, {T}: Another target creature gains indestructible until end of turn. Put a +1/+1 counter on each creature with a five-letter name and on Arwen.', 'Legendary Creature — Elf Noble', 'Arwen, Mortal Queen');
     expect(named.steps).toEqual(['Put a +1/+1 counter on each creature with a five-letter name and on Arwen.']);
@@ -65,7 +65,7 @@ describe('one sentence left to the player', () => {
 
 describe('a triggered ability the engine knows only the trigger of', () => {
   it('the trigger is compiled, what it does is its controller\'s, and the line stays an unread one', () => {
-    const text = 'Whenever this creature attacks, add {C}{C} at the beginning of your next main phase this turn.';
+    const text = 'Whenever this creature attacks, conjure a random card with a purple border into your hand.';
     const r = read(text, 'Creature — Werewolf');
     expect([r.grade, r.unread]).toEqual(['manual', [text]]);
     expect(r.abilities).toMatchObject([{ kind: 'triggered', text, trigger: { type: 'attacks', subject: { ref: 'self' } }, effects: [], manual: true }]);
@@ -73,7 +73,7 @@ describe('a triggered ability the engine knows only the trigger of', () => {
   });
 
   it('with the rest of the card read as before', () => {
-    const r = read('Flying\nAt the beginning of your end step, draw a card for each card type among spells you\'ve cast this turn.', 'Creature — Bird');
+    const r = read('Flying\nAt the beginning of your end step, conjure a random card with a purple border into your hand.', 'Creature — Bird');
     expect(r.grade).toBe('partial');
     expect(r.abilities).toMatchObject([{ kind: 'triggered', trigger: { type: 'phase', step: 'end', whose: 'you' }, manual: true }]);
   });
@@ -84,25 +84,25 @@ describe('a triggered ability the engine knows only the trigger of', () => {
   });
 
   it('the whole trigger, where it has commas of its own', () => {
-    const r = read('Whenever you cast an instant, sorcery, or Wizard spell, conjure a card named Probe into your hand.', 'Enchantment');
+    const r = read('Whenever you cast an instant, sorcery, or Wizard spell, conjure a random card with a purple border into your hand.', 'Enchantment');
     expect(r.abilities).toMatchObject([{ manual: true, trigger: { type: 'cast', who: 'you', filter: { anyOf: [{ types: ['Instant'] }, { types: ['Sorcery'] }, { subtypes: ['Wizard'] }] } } }]);
   });
 
   it('a trigger that is a list is read whole, or not at all', () => {
     // "Whenever this creature attacks" alone would trigger for less than the card says.
-    const r = read('Whenever this creature attacks, blocks, or becomes the target of a spell or ability, conjure a card named Probe into your hand.', 'Creature — Bird');
+    const r = read('Whenever this creature attacks, blocks, or becomes the target of a spell or ability, conjure a random card with a purple border into your hand.', 'Creature — Bird');
     expect(r.abilities).toMatchObject([{ manual: true, trigger: { type: 'either', of: [{ type: 'attacks' }, { type: 'blocks' }, { type: 'becomes_target' }] } }]);
-    const part = read('Whenever this creature attacks, blocks, or becomes renowned by an opponent, conjure a card named Probe into your hand.', 'Creature — Bird');
+    const part = read('Whenever this creature attacks, blocks, or becomes renowned by an opponent, conjure a random card with a purple border into your hand.', 'Creature — Bird');
     expect([part.abilities, part.unread.length]).toEqual([[], 1]);
   });
 
   it('not one that may work from another zone: where it works is in what is unread', () => {
-    const r = read('At the beginning of your upkeep, if this card is in your graveyard, you may exile a black creature card other than this card from your graveyard. If you do, return this card to the battlefield.', 'Creature — Horror');
+    const r = read('At the beginning of your upkeep, if this card is in your graveyard, you may exile a creature card with a purple border from your graveyard. If you do, return this card to the battlefield.', 'Creature — Horror');
     expect([r.abilities, r.unread.length]).toEqual([[], 1]);
   });
 
   it('not inside a quoted ability: what a card gives is all read, or the line isn\'t', () => {
-    const r = read('Creatures you control have "Whenever this creature attacks, add {C}{C} at the beginning of your next main phase this turn."', 'Enchantment');
+    const r = read('Creatures you control have "Whenever this creature attacks, conjure a random card with a purple border into your hand."', 'Enchantment');
     expect([r.abilities, r.unread.length, r.grade]).toEqual([[], 1, 'manual']);
   });
 });

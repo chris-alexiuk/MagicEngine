@@ -34,6 +34,15 @@ const extra: CardDef[] = [
   make({ name: 'Friend Test', type_line: 'Legendary Creature — Cat', oracle_text: 'Companion — Each permanent card in your starting deck has mana value 2 or less.' }),
   make({ name: 'Rat Pack', type_line: 'Creature — Rat', oracle_text: 'A deck can have any number of cards named Rat Pack.', color_identity: ['B'] }),
   make({ name: 'Seven Test', type_line: 'Creature — Dwarf', oracle_text: 'A deck can have up to seven cards named Seven Test.', color_identity: ['R'] }),
+  make({ name: 'Land Breaker', type_line: 'Legendary Creature — Minotaur', oracle_text: 'Rulebreaker — A deck with this commander can have any land cards.', color_identity: ['R'] }),
+  make({ name: 'Angel Breaker', type_line: 'Legendary Creature — Angel', oracle_text: 'Rulebreaker — A deck with this commander can have Angel cards of any color identity and any basic land cards.', color_identity: ['W'] }),
+  make({ name: 'Color Breaker', type_line: 'Legendary Creature — Otter', oracle_text: "Rulebreaker — If Color Breaker is your commander, the color identity of instant and sorcery cards in your deck can include one color of your choice not in your commander's color identity, and your deck can have any basic land cards.", color_identity: ['U'] }),
+  make({ name: 'Black Angel', type_line: 'Creature — Angel', color_identity: ['B'] }),
+  make({ name: 'Black Bog', type_line: 'Land — Bog', color_identity: ['B'] }),
+  make({ name: 'Red Spell', type_line: 'Instant', color_identity: ['R'] }),
+  make({ name: 'Red Rite', type_line: 'Sorcery', color_identity: ['R'] }),
+  make({ name: 'Green Spell', type_line: 'Instant', color_identity: ['G'] }),
+  make({ name: 'Red Bear', type_line: 'Creature — Bear', color_identity: ['R'] }),
   make({ name: 'Banned Thing', type_line: 'Artifact', legalities: { commander: 'banned' } }),
 ];
 // Kinnan's printing in the Final Fantasy "Through the Ages" series is named for Seymour Guado; a double-faced card's
@@ -269,6 +278,18 @@ describe('validateDeck', () => {
     expect(r.byCard.get('Rat Pack')).toEqual(['identity']);
     expect(r.byCard.get('Banned Thing')).toEqual(['banned']);
     expect(r.byCard.get('Gone Card')).toEqual(['unknown']);
+  });
+
+  it('lets in what a Rulebreaker commander allows, whatever its colors', () => {
+    const off = (commander: string, ...names: string[]) => {
+      const r = validateDeck(deck({ commanders: [commander], main: names.map((name) => ({ name, count: 1 })) }), lookup);
+      return names.filter((n) => r.byCard.get(n)?.includes('identity'));
+    };
+    const all = ['Black Angel', 'Black Bog', 'Swamp', 'Red Spell', 'Red Rite', 'Green Spell', 'Red Bear'];
+    expect(off('Land Breaker', ...all)).toEqual(['Black Angel', 'Green Spell']);
+    expect(off('Angel Breaker', ...all)).toEqual(['Black Bog', 'Red Spell', 'Red Rite', 'Green Spell', 'Red Bear']);
+    // One color more, for instants and sorceries: red, of which there are more.
+    expect(off('Color Breaker', ...all)).toEqual(['Black Angel', 'Black Bog', 'Green Spell', 'Red Bear']);
   });
 
   it('checks commanders and pairs', () => {

@@ -193,7 +193,7 @@ describe('ways to cast cards elsewhere', () => {
     g = settle(g, {}, (x) => x.priority === 'alice');
     const [rune] = onTop(g, 'alice', 'Rune');
     Object.assign(g.players.alice!.pool, { W: 1, U: 0, B: 0, R: 0, G: 0, C: 1 });
-    g = settle(cast(g, 'alice', give(g, 'alice', 'Loot', 'hand')), yes);
+    g = settle(cast(g, 'alice', give(g, 'alice', 'Loot', 'hand')), { ...yes, choose_option: { kind: 'choose_option', choice: 'Reveal it' } });
     expect([zone(g, rune!), life(g, 'alice')]).toEqual(['battlefield', [22]]);
   });
 

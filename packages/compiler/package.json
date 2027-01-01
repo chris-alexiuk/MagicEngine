@@ -14,6 +14,7 @@
     "test": "vitest run",
     "reparse": "tsx scripts/reparse.ts",
     "patterns": "tsx scripts/patterns.ts",
+    "some-cards": "tsx scripts/some-cards.ts",
     "mutate": "tsx scripts/mutate.ts"
   },
   "dependencies": {

@@ -95,6 +95,14 @@ export function parseCondition(text: string, b: Binder): ConditionNode | null {
     const two = one ? parseCondition(`you control a ${kind} named ${namedPair[3]}`, b) : null;
     if (one && two) return { type: 'and', all: [one, two] };
   }
+  // Case of the Burning Masks; Inferno Trap.
+  // Jin Sakai: attacked by it alone.
+  if (/^no other creatures are attacking that player$/i.test(t)) {
+    const those = { types: ['Creature'], combat: 'attacking', attackingPlayerRef: { ref: 'trigger_player' } };
+    return { type: 'amount', amount: { kind: 'count', filter: those }, op: 'le', n: 1 } as unknown as ConditionNode;
+  }
+  const sources = /^(\w+) or more sources you controlled dealt damage this turn$/i.exec(t);
+  if (sources && typeof parseAmount(sources[1]!.toLowerCase()) === 'number') return { type: 'amount', amount: { kind: 'damage_sources', filter: { controller: 'you' } }, op: 'ge', n: parseAmount(sources[1]!.toLowerCase())! } as ConditionNode;
   const single = parseOne(t, b);
   if (single) return single;
   // "you have 30 or more life and an opponent has 10 or less life"
@@ -131,6 +139,15 @@ export function manaMaker(words: string, b: Binder): { types?: string[]; subtype
 }
 
 function parseOne(t: string, b: Binder): ConditionNode | null {
+  // Seven of Nine: "if you control five or more differently named lands".
+  const named = /^you control (\w+) or more differently named (\w+)$/.exec(t);
+  const namedFilter = named ? parseFilter(named[2]!, b)?.filter : undefined;
+  const least = named ? parseAmount(named[1]!) : null;
+  if (named && namedFilter && typeof least === 'number') return { type: 'distinct_names', filter: { ...namedFilter, controller: 'you' }, min: least };
+  // The Biblioplex: "if you have exactly zero or seven cards in hand".
+  const oneOf = /^you have exactly (\w+) or (\w+) cards in hand$/.exec(t);
+  const sizes = oneOf ? [oneOf[1]!, oneOf[2]!].map((x) => (x === 'zero' ? 0 : parseAmount(x))) : [];
+  if (oneOf && sizes.every((n) => typeof n === 'number')) return { type: 'or', any: sizes.map((n) => ({ type: 'hand', op: 'eq', n: n as number })) };
   // Y'shtola Rhul: "if it's the first end step of the turn"; Paradox Haze-like.
   const firstStep = /^it's the first (end|upkeep) step of the turn$/.exec(t);
   if (firstStep) return { type: 'first_step', step: firstStep[1]! };
@@ -191,7 +208,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
     return { type: 'and', all: [{ type: 'amount', amount: { kind: 'life_this_turn', who: 'you' }, op: 'ge', n: 1 }, { type: 'amount', amount: { kind: 'life_this_turn', who: 'you', stat: 'lost' }, op: 'ge', n: 1 }] };
   }
   // Queen Marchesa: "if an opponent is the monarch" (CR 725).
-  if (t === 'an opponent is the monarch') return { type: 'monarch', opponent: true };
+  if (t === 'an opponent is the monarch') return { type: 'monarch', who: 'opponent' };
   // Pyrohemia: "if no creatures are on the battlefield".
   const noneThere = /^(?:no (.+?) are on the battlefield|there are no (.+?) on the battlefield)$/.exec(t);
   if (noneThere) {
@@ -494,6 +511,8 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   // Addendum: "If you cast this spell during your main phase" (a copy wasn't cast, CR 707.10).
   if (/^you cast (?:~|this spell) during your main phase$/.test(t)) return { type: 'cast_in_main_phase' };
   // CR 702.33d: "if it was kicked" / "if this spell was kicked".
+  // Ertai's Trickery: "Counter target spell if it was kicked." — that spell, not this one.
+  if (t === 'it was kicked' && b.it?.ref === 'target') return { type: 'is', of: b.it, filter: { kicked: true } };
   if (/^(?:it|~|he|she) was kicked$/.test(t)) return { type: 'kicked' };
   // CR 702.33c: "if it was kicked with its {2}{U} kicker" — one of two kicker costs.
   const kickedWith = /^(?:it|~|he|she|this spell|this creature) was kicked with its ((?:\{[^}]+\})+) kicker$/.exec(t);
@@ -579,6 +598,10 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   // Mongrel Pack: "When this creature dies during combat" — in the combat phase (any player's).
   if (t === 'it died during combat') return { type: 'step', combat: true };
   if (/^it's your (?:precombat )?main phase$/.test(t)) return { type: 'step', main: true, yours: true };
+  if (t === "it isn't your main phase") return { type: 'not', cond: { type: 'step', main: true, yours: true } };
+  if (t === "it's a combat phase") return { type: 'step', combat: true };
+  // Spirit of Resistance.
+  if (t === 'you control a permanent of each color') return { type: 'amount', amount: { kind: 'colors_among', filter: { controller: 'you' } }, op: 'ge', n: 5 };
   // Tribute to the World Tree: "if its power is 3 or greater"; "if that creature's toughness is 2 or less"
   // Level Up: "if it has power 10 or greater" — the same.
   // Arachnus Web: "if enchanted creature's power is 4 or greater" — what this Aura is attached to.
@@ -715,7 +738,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   }
   // CR 725: "you're the monarch"
   if (/^you're the monarch$|^you are the monarch$/.test(t)) return { type: 'monarch' };
-  if (/^there is no monarch$/.test(t)) return { type: 'monarch', none: true };
+  if (/^there is no monarch$/.test(t)) return { type: 'monarch', who: 'nobody' };
   if (/^it's not your turn$|^it isn't your turn$/.test(t)) return { type: 'your_turn', value: false };
   // Tataru Taru: "if it isn't that player's turn" — the player the trigger is about.
   // March of the World Ooze: "Whenever an opponent casts a spell, if it's not their turn" — the same player.
@@ -946,7 +969,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   }
   // Adamant (Foreboding Fruit): "If at least three black mana was spent to cast this spell".
   const adamant = /^at least (\w+) (white|blue|black|red|green) mana was spent to cast (?:it|this spell|~)$/.exec(t);
-  if (adamant && typeof parseAmount(adamant[1]!) === 'number') return { type: 'spent_colors', need: { [COLOR_WORDS[adamant[2]!]!]: parseAmount(adamant[1]!) as number } };
+  if (adamant && typeof parseAmount(adamant[1]!) === 'number') return { type: 'spent_colors', need: { [COLOR_WORDS[adamant[2]!]!]: parseAmount(adamant[1]!) as number }, inWords: true };
   // Adamant (Clockwork Servant): "if at least three mana of the same color was spent to cast it".
   const sameColor = /^at least (\w+) mana of the same color was spent to cast (?:it|this spell|~)$/.exec(t);
   if (sameColor && typeof parseAmount(sameColor[1]!) === 'number') return { type: 'spent_colors', need: {}, anyColor: parseAmount(sameColor[1]!) as number } as ConditionNode;
@@ -1186,7 +1209,7 @@ function parseOne(t: string, b: Binder): ConditionNode | null {
   const attackingOne = /^an? (.+? you control) is attacking$/.exec(t);
   if (attackingOne) {
     const pf = parseFilter(attackingOne[1]!, b);
-    return pf && !pf.plural && !pf.filter.zone ? { type: 'count', filter: { ...pf.filter, combat: 'attacking' }, min: 1 } : null;
+    return pf && !pf.plural && !pf.filter.zone ? { type: 'count', who: 'you', filter: { ...pf.filter, combat: 'attacking' }, min: 1 } : null;
   }
   // Spirit of Resistance: "As long as you control a permanent of each color".
   if (t === 'you control a permanent of each color') return { type: 'amount', amount: { kind: 'colors_among', filter: { controller: 'you' } }, op: 'ge', n: 5 };

@@ -93,6 +93,10 @@ impl Act<'_> {
     pub fn me(&self) -> ObjectRef {
         self.src().map_or(ObjectRef::new(Oid::new(""), 0), refer)
     }
+    /// The source as the permanent it is, or was.
+    pub fn as_permanent(&self) -> Option<ObjectRef> {
+        self.source.map(|id| ObjectRef::new(id, self.src().map_or(self.source_zcc.or0(), |s| battlefield_zcc(self.g, s))))
+    }
     pub fn refs(&self, ids: &[Oid]) -> Vec<ObjectRef> {
         ids.iter().filter_map(|id| self.g.get(*id)).map(refer).collect()
     }
@@ -147,7 +151,7 @@ impl Act<'_> {
     }
     /// CR 607.2a: exiled with this.
     pub fn exiled_by_this(&mut self, id: Oid) {
-        let by = self.src().filter(|s| s.id != id).map(|s| ObjectRef::new(s.id, battlefield_zcc(self.g, s)));
+        let by = self.src().filter(|s| exiled_with(self.g, s, id)).map(|s| ObjectRef::new(s.id, battlefield_zcc(self.g, s)));
         if by.is_some() && self.zone_of(id) == k::exile {
             self.g.om(id).exiled_by = by;
         }
@@ -156,11 +160,13 @@ impl Act<'_> {
     pub fn add_counters(&mut self, id: Oid, counter: Atom, n: i32) {
         let you = self.controller;
         let n = replace_quantity(self.g, k::counters, n, &Subject::counters(you, id, counter));
+        // Rasputin Dreamweaver: "can't have more than seven dream counters on it".
+        let n = counter_limit(self.g, id, counter).map_or(n, |most| n.min(most - self.g.o(id).counters.n(counter)));
         if n <= 0 {
             return;
         }
         // CR 613.7.
-        if self.g.o(id).counters.n(counter) == 0 && is_keyword_counter(counter) {
+        if (self.g.o(id).counters.n(counter) == 0 && is_keyword_counter(counter)) || base_counter(counter).is_some() {
             self.g.clock += 1;
             let clock = self.g.clock;
             self.g.om(id).counter_stamps.set(counter, clock);
@@ -258,9 +264,21 @@ pub fn describe_effects(list: &[Node]) -> String {
         k::tap_choice => format!("tap {}", some(e, &e[k::amount], permanents)),
         k::discard if !e[k::all].t() => format!("discard {}", some(&node! { type_: k::discard }, &e[k::amount], ("card", "cards"))),
         k::sacrifice if e[k::what][k::ref_].is(k::self_) => "sacrifice it".into(),
+        k::reveal_as_drawn => "reveal the card you just drew".into(),
         // Champion.
         k::choose_among if e[k::then].l().iter().any(|x| x[k::to].is(k::exile)) => format!("exile {}", some(e[k::from].node(), &e[k::amount], permanents)),
+        k::choose_among if e[k::then].l().iter().any(|x| x.node().tag == k::remove_counters) => {
+            format!("remove a counter from {}", some(e[k::from].node(), &e[k::amount], permanents))
+        }
+        k::ante if !e.has(k::what) => "ante the top card of your library".into(),
         k::manual => format!("by hand: “{}”", e[k::text].a()),
+        k::move_ => match e[k::to].a() {
+            k::exile => "exile it".into(),
+            k::hand => "put it into its owner's hand".into(),
+            k::graveyard => "put it into its owner's graveyard".into(),
+            k::battlefield => "put it onto the battlefield".into(),
+            _ => "put it into its owner's library".into(),
+        },
         w => w.s().replace('_', " "),
     };
     list.iter().map(one).collect::<Vec<_>>().join(", ")
@@ -270,7 +288,7 @@ pub fn life_can_become(g: &Game, p: Pid, to: i32) -> bool {
     let life = g.p(p).life;
     to == life || (player_rule(g, p, k::life_cant_change) == 0 && (to < life || player_rule(g, p, k::cant_gain_life) == 0))
 }
-fn refs_of(v: &Val) -> Vec<Val> {
+pub fn refs_of(v: &Val) -> Vec<Val> {
     if v.is_list() { v.l().to_vec() } else { vec![v.clone()] }
 }
 /// CR 701.12a.
@@ -310,6 +328,7 @@ pub fn feasible(a: &mut Act, e: &Node, chooser: Pid) -> bool {
         k::process => process_cost_candidates(a.g, chooser).len() as i32 >= if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 },
         k::players_do => a.players(&e[k::players]).into_iter().all(|p| e[k::effects].to_nodes().iter().all(|x| as_player(a, p, x, p))),
         // CR 701.12a.
+        k::exchange_control if e[k::batch].t() => true,
         k::exchange_control => exchange_pair(a, e).is_some(),
         k::exchange_life => life_exchange(a, e).is_some(),
         k::choose_from_hand if a.players(&e[k::who]).contains(&chooser) => {
@@ -330,6 +349,12 @@ pub fn feasible(a: &mut Act, e: &Node, chooser: Pid) -> bool {
         k::tap => a.here(&e[k::what]).iter().any(|id| !a.g.o(*id).tapped),
         k::choose_one if e[k::feasibleOnly].t() => e[k::options].l().iter().any(|o| o.to_nodes().iter().all(|x| feasible(a, x, chooser))),
         k::reveal_top_card => !zone_list(a.g, k::library, chooser).is_empty(),
+        // Jötun Grunt: "put two cards from a single graveyard on the bottom of their owner's library", once for each age counter (CR 702.24a).
+        k::repeat if e[k::effects].nodes().any(|x| x.tag == k::bury) => {
+            let each = e[k::effects].nodes().next().map_or(1, |x| x[k::amount].n_or(1)).max(1);
+            let pairs: i32 = a.g.order.clone().iter().map(|p| zone_list(a.g, k::graveyard, *p).len() as i32 / each).sum();
+            pairs >= a.amount(&e[k::times])
+        }
         k::repeat if !e.has(k::while_) => a.amount(&e[k::times]) <= 0 || e[k::effects].to_nodes().iter().all(|x| feasible(a, x, chooser)),
         // "Put a +1/+1 counter on a creature an opponent controls."
         k::add_counters if e.has(k::choose) && !e[k::optional].t() => {
@@ -360,6 +385,8 @@ pub fn feasible(a: &mut Act, e: &Node, chooser: Pid) -> bool {
         }
         // CR 119.4, 119.8.
         k::lose_life if e[k::paid].t() => a.g.players.get(chooser).map_or(0, |p| p.life) >= a.amount(&e[k::amount]) && player_rule(a.g, chooser, k::life_cant_change) == 0,
+        // CR 407.4.
+        k::ante => !to_ante(a, e).is_empty(),
         // CR 701.17b.
         k::mill => zone_list(a.g, k::library, chooser).len() as i32 >= a.amount(&e[k::amount]),
         // CR 701.68b.
@@ -396,4 +423,20 @@ pub fn return_pool(g: &Game, e: &Node, chooser: Pid) -> Vec<Oid> {
     } else {
         zone_list(g, k::graveyard, chooser).to_vec()
     }
+}
+
+/// Elemental Resonance: "add mana equal to enchanted permanent's mana cost" (CR 202.1): of a symbol with a choice, one of them; generic mana is
+/// colorless, and X is 0 there (CR 107.3g).
+pub fn add_mana_cost(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(cost) = a.objects(&e[k::what]).first().map(|id| ManaCost::parse(face_of(a.g, a.g.o(*id)).mana_cost)) else { return Ok(Done::Yes) };
+    let such = |c: Atom| if c.s() == "2" { vec![k::C, k::C] } else { vec![c] };
+    let mut all: Vec<Atom> = MANA.into_iter().flat_map(|c| vec![c; cost.specific[c].max(0) as usize]).collect();
+    all.extend(vec![k::C; (cost.generic + cost.snow).max(0) as usize]);
+    let choices = cost.hybrid.iter().chain(&cost.phyrexian).map(|h| h.iter().map(|c| such(*c)).collect::<Vec<_>>());
+    let each = Some(vec![all]).filter(|l| !l[0].is_empty()).into_iter().chain(choices);
+    Ok(Done::Expand(each.map(|options| node! { type_: k::add_mana, options: options }).collect()))
+}
+/// CR 607.2a: is that a card exiled with this? (Itself only if it speaks from exile — Cosima, God of the Voyage, of having been exiled by itself.)
+pub fn exiled_with(g: &Game, s: &GameObject, id: Oid) -> bool {
+    s.id != id || g.card(s.card).is_some_and(|c| c.faces[0].index().exile_triggers)
 }

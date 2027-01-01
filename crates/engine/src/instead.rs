@@ -147,16 +147,33 @@ fn outcomes<H: Happens>(h: &H, rules: Rules<H>, applied: &[Atom], depth: usize) 
 pub fn replaced<H: Happens>(g: &Game, h: H, rules: Rules<H>, choice: Choice<H>, applied: &mut Vec<Atom>) -> R<H> {
     let mut now = h;
     for _ in 0..64 {
-        let options = steps(&now, rules, applied);
+        let mut options = steps(&now, rules, applied);
         if options.is_empty() {
             break;
+        }
+        // Blood of the Martyr, Battletide Alchemist: "you may", of a choice nobody is asked about otherwise.
+        if matches!(choice, Choice::Prefer(_)) && g.orders.is_some() && options.iter().any(|s| s.apply.is_none()) {
+            let may = |of: usize| options.iter().any(|s| s.of == of && s.apply.is_none());
+            // (What applies whether anybody likes it or not comes first.)
+            if options.iter().any(|s| !may(s.of)) {
+                let asked: Vec<usize> = options.iter().map(|s| s.of).filter(|of| may(*of)).collect();
+                options.retain(|s| !asked.contains(&s.of));
+            } else if let Some(m) = candidates(&now, rules, applied).into_iter().next().and_then(|r| r.may) {
+                let first = options[0].of;
+                options.retain(|s| s.of == first);
+                let pick = chosen(g, m.by.unwrap_or_default(), &|| (m.ask.clone(), Atom::NONE), &options)?;
+                applied.push(options[pick].effect);
+                now = options[pick].take(&now);
+                continue;
+            }
         }
         let mut pick = 0;
         if options.len() > 1 {
             match &choice {
                 Choice::Prefer(better) => pick = best(&now, rules, applied, &options, better),
                 Choice::By { player, about, no_worse } => {
-                    let plain = no_worse.and_then(|f| plainest(&now, rules, applied, &options, f));
+                    // (What somebody "may" do is theirs to say, whoever it's better for.)
+                    let plain = no_worse.filter(|_| options.iter().all(|s| s.apply.is_some())).and_then(|f| plainest(&now, rules, applied, &options, f));
                     if let Some(i) = plain {
                         pick = i;
                     } else if g.orders.is_some() && outcomes(&now, rules, applied, 0).len() > 1 {
@@ -257,6 +274,15 @@ fn chosen<H>(g: &Game, chooser: Pid, about: &dyn Fn() -> (String, Atom), options
             Err(Stop::Order(Box::new(OrderNeeded { player: chooser, text, source_name, options: options.iter().map(|r| (r.key, r.label.clone())).collect() })))
         }
     }
+}
+
+/// A choice in the middle of what can't wait for it, asked as the order of replacement effects is. Where nobody is asked: the first.
+pub fn pick_between(g: &Game, player: Pid, text: &str, source_name: Atom, options: &[(Atom, String)]) -> R<usize> {
+    if g.orders.is_none() || options.len() < 2 {
+        return Ok(0);
+    }
+    let steps: Vec<Step<()>> = options.iter().enumerate().map(|(of, (key, label))| Step { key: *key, label: label.clone(), of, effect: *key, apply: None }).collect();
+    chosen(g, player, &|| (text.to_string(), source_name), &steps)
 }
 
 // --- what the kinds of replacement share ----------------------------------------------------------------------------

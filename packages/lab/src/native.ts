@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,12 +55,22 @@ export interface PlayedAsked { objective: number; begin?: number; seat: number; 
 export interface Raced { id: number; won: number[]; lost: number[]; faced: number; held: number; used: number; /** Wins that wait: [seven cards kept or five][mana over or not]: resolved, won at once, won the turn after, lost in between. */ slow: number[] }
 export interface PlayedOn { id: number; /** How likely the goal was reached on turn 1, 2, 3, 4. */ by: number[]; fed: number; drawn: number[] }
 
+/** A folder for what one solver is given, in this process's own. That one goes when the process ends. */
+let own: string | null = null;
+function folder(): string {
+  if (!own) {
+    const made = (own = mkdtempSync(join(tmpdir(), 'lab-')));
+    process.once('exit', () => rmSync(made, { recursive: true, force: true }));
+  }
+  return mkdtempSync(join(own, 'solver-'));
+}
+
 export class NativeSolver {
   private readonly file: string;
   private get both(): boolean { return this.config[24] === 1; }
   constructor(readonly config: Int32Array, readonly objectives: number) {
     if (!existsSync(PROGRAM)) throw new Error(`the solver isn't built: pnpm --filter @mtg/lab build (${PROGRAM})`);
-    this.file = join(mkdtempSync(join(tmpdir(), 'lab-')), 'config.bin');
+    this.file = join(folder(), 'config.bin');
     writeFileSync(this.file, new Uint8Array(config.buffer, config.byteOffset, config.byteLength));
   }
 

@@ -57,19 +57,36 @@ impl Move {
 }
 /// CR 702.35a.
 fn has_madness(g: &Game, o: &GameObject) -> bool {
-    chars(g, o).keywords.iter().any(|x| x.tag == k::madness && x[k::cost].word().is_some_and(mana_text))
+    chars(g, o).keywords.iter().any(|x| x.tag == k::madness && (x.has(k::abilities) || x[k::cost].word().is_some_and(mana_text)))
 }
 /// "If … would be put into a graveyard, exile it instead", with what comes with that.
 fn exile_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Atom) -> Replacement<Move> {
     let label = says(g, source, text);
     if e[k::to].is(k::library) {
         let position = Position::of(&e[k::position]);
-        return Replacement::new(key, label, move |m: &Move| m.elsewhere(k::library, position, &[]));
-    }
-    if e[k::to].is(k::hand) {
-        return Replacement::new(key, label, move |m: &Move| m.elsewhere(k::hand, Position::None, &[]));
+        // Pulmonic Sliver: "you may put it on top of its owner's library instead".
+        let may = e[k::optional].t().then(|| May {
+            ask: format!("{} would be put into a graveyard. Put it on top of its owner’s library instead?", name_of(g, source)),
+            no: "Put it into the graveyard".into(),
+            by: Some(source.controller),
+        });
+        return Replacement { may, ..Replacement::new(key, label, move |m: &Move| m.elsewhere(k::library, position, &[])) };
     }
     let you = source.controller;
+    let from = source.id;
+    // CR 614.6.
+    let then = e[k::then].to_nodes();
+    let more = (!then.is_empty()).then(|| {
+        Also::new(f!("then:{you}:{}", json(&e[k::then])), When::Now, move |g: &mut Game, id, ev: &mut Events| {
+            let object = ObjectRef::new(id, g.o(id).zcc);
+            let trigger = TriggerInfo { object: Some(object), ..d() };
+            run_through(g, &then, Doing { trigger: Some(trigger), ..Doing::new(you, Some(from)) }, ev)
+        })
+    });
+    if e[k::to].is(k::hand) {
+        let also: Vec<_> = more.into_iter().collect();
+        return Replacement::new(key, label, move |m: &Move| m.elsewhere(k::hand, Position::None, &also));
+    }
     let mut also = Vec::new();
     for (counter, n) in &e[k::counters].node().fields {
         let (counter, n) = (*counter, n.n());
@@ -81,21 +98,12 @@ fn exile_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Atom)
     // CR 607.2a.
     let face = face_of(g, source);
     let linked = face.abilities.iter().chain(&face.keywords).any(|a| mentions(&a.v(), k::exiledWith));
-    let from = source.id;
     also.push(Also::new(if linked { f!("with:{from}") } else { Atom::NONE }, When::Now, move |g, id, _| {
         let zcc = battlefield_zcc(g, g.o(from));
         g.om(id).exiled_by = Some(ObjectRef::new(from, zcc));
         Ok(())
     }));
-    // CR 614.6.
-    let then = e[k::then].to_nodes();
-    if !then.is_empty() {
-        also.push(Also::new(f!("then:{you}:{}", json(&e[k::then])), When::Now, move |g, id, ev| {
-            let object = ObjectRef::new(id, g.o(id).zcc);
-            let trigger = TriggerInfo { object: Some(object), ..d() };
-            run_through(g, &then, Doing { trigger: Some(trigger), ..Doing::new(you, Some(from)) }, ev)
-        }));
-    }
+    also.extend(more);
     Replacement::new(key, label, move |m: &Move| m.elsewhere(k::exile, Position::None, &also))
 }
 /// "…, put it onto the battlefield instead of putting it into your graveyard"; "…, but you may put it on top of your library instead".
@@ -118,6 +126,10 @@ fn discard_instead(g: &Game, e: &Node, source: &GameObject, key: Atom, text: Ato
     });
     // (Each card is a question of its own.)
     Replacement { may, ..Replacement::new(f!("{key}:{}", o.id), says(g, source, text), move |m: &Move| m.elsewhere(to, position, &also)) }
+}
+/// Its own rule that it's exiled instead of entering unless mana was spent to cast it.
+pub fn exiled_if_free(face: &FaceDef) -> Option<&Node> {
+    printed_statics(face, k::enter_exile_uncast).iter().find(|a| a[k::effect][k::filter][k::isSource].t())
 }
 pub const MADNESS: Atom = k::madness;
 fn exile(out: &mut Vec<Replacement<Move>>, key: Atom, label: &str) {
@@ -144,17 +156,40 @@ fn move_rules(g: &Game, h: &Move) -> Vec<Replacement<Move>> {
             out.push(discard_instead(g, e, s, key, text, h));
         }
     }
-    if h.to == k::battlefield && h.from != k::battlefield && h.from != k::stack && !o.token {
+    if h.to == k::battlefield && h.from != k::battlefield && !o.token {
         for (s, e, text, key) in in_force(g, k::enter_exile_uncast) {
-            if e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)).anywhere(), None)) {
+            // Don't Blink: "if one or more creatures would enter from exile or after being cast from exile".
+            let cast_there = || h.from == k::stack && o.cast.as_ref().is_some_and(|c| c.from == k::exile);
+            let such = if e[k::from].is(k::exile) { h.from == k::exile || cast_there() } else { h.from != k::stack };
+            if !such || !e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)).anywhere(), None)) {
+                continue;
+            }
+            if e[k::to].is(k::library) {
+                let shuffle = Also::new(k::shuffled, When::Late, |g, id, ev| {
+                    let player = g.o(id).owner;
+                    shuffle_library(g, player, ev);
+                    Ok(())
+                });
+                out.push(Replacement::new(key, says(g, s, text), move |m: &Move| m.elsewhere(k::library, Position::None, std::slice::from_ref(&shuffle))));
+            } else {
                 exile(&mut out, key, &says(g, s, text));
             }
+        }
+    }
+    // Primeval Spawn: "If ~ would enter and it wasn't cast or no mana was spent to cast it, exile it instead."
+    if h.to == k::battlefield && h.from != k::battlefield && !(h.from == k::stack && o.cast.as_ref().is_some_and(|c| c.mana_spent.or0() > 0)) {
+        if let Some(a) = exiled_if_free(face_of(g, o)) {
+            exile(&mut out, me("not_paid_for"), a[k::text].a().s());
         }
     }
     // CR 702.34a.
     let leaves = o.exile_on_leave.as_ref().is_some_and(|v| *v == Val::Bool(true) || (v.is(k::graveyard) && h.to == k::graveyard));
     if h.from == k::stack && h.to != k::exile && leaves {
         exile(&mut out, me("leaves_the_stack"), "The way it was cast: exile it instead");
+    }
+    if h.from == k::stack && h.to == k::graveyard && o.exile_on_leave.as_ref().is_some_and(|v| v.is(k::library_bottom)) {
+        let label = "The way it was cast: on the bottom of its owner's library instead";
+        out.push(Replacement::new(me("leaves_the_stack"), label, |m: &Move| m.elsewhere(k::library, Position::Bottom, &[])));
     }
     // CR 702.84a.
     if h.from == k::battlefield && h.to != k::exile && h.to != k::battlefield && o.exile_when_leaves {
@@ -296,9 +331,13 @@ pub struct MoveOptions {
     pub tapped: bool,
     /// CR 303.4f: the effect says what it is attached to.
     pub attached: bool,
+    /// Retether: "Only creatures can be enchanted this way."
+    pub enchants: Option<Node>,
     pub discard: bool,
     /// Whose spell or ability has it discarded (none: a cost, or the hand size).
     pub by: Option<Pid>,
+    /// CR 407.3: it is this player's from now on.
+    pub owner: Option<Pid>,
 }
 struct SettledMove {
     from: Atom,
@@ -306,16 +345,54 @@ struct SettledMove {
     mv: Move,
     hosts: Option<Hosts>,
     meld: Option<Melded>,
+    /// CR 603.10a: it had lost its abilities before any of them left.
+    silenced: bool,
+    greatest: bool,
+    alone: bool,
 }
-struct Hosts {
-    hosts: Vec<ObjectRef>,
-    players: Vec<Pid>,
+#[derive(Clone, Default)]
+pub struct Hosts {
+    pub hosts: Vec<ObjectRef>,
+    pub players: Vec<Pid>,
+}
+impl Hosts {
+    /// CR 303.4g: there is nothing it could enchant.
+    pub fn none(&self) -> bool {
+        self.hosts.is_empty() && self.players.is_empty()
+    }
 }
 /// CR 400.7, 400.3: to another zone, as a new object. None if it can't, or doesn't, go anywhere.
 pub fn move_object(g: &mut Game, id: Oid, to: Atom, ev: &mut Events, opts: MoveOptions) -> R<Option<Move>> {
     match settle_move(g, id, to, opts)? {
-        Some(m) => make_move(g, id, m, ev).map(Some),
+        Some(m) => {
+            if m.from == k::battlefield {
+                see_before_it_goes(g, &[id], ev);
+            }
+            make_move(g, id, m, ev).map(Some)
+        }
         None => Ok(None),
+    }
+}
+/// CR 603.2: what enters is seen as it enters, though the same spell takes it away again (Flash), or takes whoever would have seen it.
+fn see_before_it_goes(g: &mut Game, going: &[Oid], ev: &mut Events) {
+    let fresh = &ev.list[ev.logged.min(ev.list.len())..];
+    let came = |e: &GameEvent| match e {
+        GameEvent::Created(m) => Some(m.object),
+        GameEvent::Moved(m) if m.to == k::battlefield && m.from != k::battlefield => Some(m.object),
+        _ => None,
+    };
+    let mut some = false;
+    let mut left = false;
+    let mut own = false;
+    for e in fresh {
+        let came = came(e);
+        some |= came.is_some();
+        own |= came.is_some_and(|id| going.contains(&id));
+        left |= matches!(&**e, GameEvent::Moved(m) if m.from == k::battlefield);
+    }
+    // (What leaves one by one leaves at once.)
+    if own || (some && !left) {
+        crate::triggers::collect_triggers(g, ev);
     }
 }
 type Before = Box<dyn FnOnce(&mut Game, &mut Events)>;
@@ -340,6 +417,10 @@ pub fn move_together(g: &mut Game, moves: Vec<PlannedMove>, ev: &mut Events) -> 
         settled.push((p, m));
     }
     let entering = settled.iter().filter(|(_, m)| m.as_ref().is_some_and(|m| m.mv.to == k::battlefield && m.from != k::battlefield)).map(|(p, _)| p.id).collect();
+    let going: Vec<Oid> = settled.iter().filter(|(_, m)| m.as_ref().is_some_and(|m| m.from == k::battlefield)).map(|(p, _)| p.id).collect();
+    if !going.is_empty() {
+        see_before_it_goes(g, &going, ev);
+    }
     let was = std::mem::replace(&mut g.alongside, entering);
     for (p, m) in settled {
         let made = match m.filter(|m| g.o(p.id).zone == m.from) {
@@ -368,11 +449,16 @@ fn settle_move(g: &Game, id: Oid, to: Atom, mut opts: MoveOptions) -> R<Option<S
     // CR 303.4f, 303.4g.
     let arrives = to == k::battlefield && from != k::battlefield;
     let hosts = if arrives && from != k::stack && opts.face_down.is_none() && !opts.attached {
-        hosts_for_entering_aura(g, o, opts.controller.unwrap_or(o.controller), opts.face.or0())
+        let mut hosts = hosts_for_entering_aura(g, o, opts.controller.unwrap_or(o.controller), opts.face.or0());
+        if let Some((h, only)) = hosts.as_mut().zip(opts.enchants.as_ref()) {
+            h.players.clear();
+            h.hosts.retain(|r| g.at(*r).is_some_and(|x| matches_filter(g, x, only, &Fx::new(o.controller, None), None)));
+        }
+        hosts
     } else {
         None
     };
-    if hosts.as_ref().is_some_and(|h| h.hosts.is_empty() && h.players.is_empty()) {
+    if hosts.as_ref().is_some_and(Hosts::none) {
         return Ok(None);
     }
     // CR 712.21.
@@ -386,8 +472,21 @@ fn settle_move(g: &Game, id: Oid, to: Atom, mut opts: MoveOptions) -> R<Option<S
     let chooser = if from == k::battlefield || from == k::stack { o.controller } else { o.owner };
     let about = || move_question(g, &asked);
     let mv = replaced(g, asked.clone(), &|h| move_rules(g, h), Choice::By { player: chooser, about: &about, no_worse: None }, &mut vec![])?;
+    // CR 717.6.
+    let mv = Move { to: junkyard(g, g.o(id), mv.to), ..mv };
     opts.position = mv.position;
-    Ok(Some(SettledMove { from, opts, mv, hosts, meld }))
+    let silenced = from == k::battlefield && lost_abilities(g).contains(&id);
+    let greatest = from == k::battlefield && in_game(g, k::greatestPowerTheirs) && greatest_power_theirs(g, g.o(id));
+    let alone = from == k::battlefield && in_combat_alone(g, id);
+    Ok(Some(SettledMove { from, opts, mv, hosts, meld, silenced, greatest, alone }))
+}
+/// CR 506.5.
+fn in_combat_alone(g: &Game, id: Oid) -> bool {
+    let Some(c) = &g.combat else { return false };
+    let here = |id: Oid, zcc: i32| g.at(ObjectRef::new(id, zcc)).is_some_and(|o| o.zone == k::battlefield);
+    let attackers: Vec<Oid> = c.attackers.iter().filter(|(id, a)| here(*id, a.zcc)).map(|x| x.0).collect();
+    let blockers: Vec<Oid> = c.blockers.iter().filter(|(id, b)| here(*id, b.zcc)).map(|x| x.0).collect();
+    attackers == [id] || blockers == [id]
 }
 pub fn remove_from_current_zone(g: &mut Game, id: Oid) {
     let o = g.o(id);
@@ -411,6 +510,8 @@ pub fn zone_list_mut(g: &mut Game, zone: Atom, owner: Pid) -> &mut Vec<Oid> {
         k::battlefield => &mut z.battlefield,
         k::exile => &mut z.exile,
         k::command => &mut z.command,
+        k::ante => &mut z.ante,
+        k::outside => z.outside.at(owner),
         z => panic!("no list for {z}"),
     }
 }
@@ -426,6 +527,11 @@ fn attachment_kinds(g: &Game, o: &GameObject) -> (bool, bool, Vec<ObjectRef>) {
     out
 }
 /// CR 608.2h, 603.10a: what is remembered of a permanent that leaves.
+/// What it is now is what it last was.
+pub fn remember(g: &mut Game, id: Oid) {
+    let last = as_it_leaves(g, g.o(id));
+    g.last_known.set(id, Arc::new(last));
+}
 fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
     let c = chars(g, o);
     let printed = &face_of(g, o).keywords;
@@ -433,6 +539,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
     let (enchanted, equipped, attached) = attachment_kinds(g, o);
     LastKnown {
         zcc: o.zcc,
+        made_by: o.made_by,
         power: c.power,
         toughness: c.toughness,
         base_power: c.base_power.filter(|b| *b != c.power),
@@ -457,19 +564,42 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
         copy_of: o.copy_of,
         copy: copiable(o),
         text_box: o.text_box,
+        reworded: o.reworded.clone(),
         granted,
         face_down: o.face_down,
         chosen: o.chosen.clone(),
+        hurt: o.hurt.clone(),
         cast: o.cast.clone(),
         mutated: o.mutated,
+        silenced: None,
+        greatest: false,
+        alone: false,
     }
 }
 /// `Number(printed)` if it is a whole number.
 pub fn whole(t: Option<Atom>) -> Option<i32> {
     t.filter(|t| !t.s().is_empty() && t.s().bytes().all(|b| b.is_ascii_digit())).map(|t| js_number(t.s()))
 }
+/// Titania's Song: "If this enchantment leaves the battlefield, this effect continues until end of turn." (As old as it was: CR 613.7a.)
+fn linger(g: &mut Game, id: Oid) {
+    let o = g.o(id);
+    let (controller, name, timestamp) = (o.controller, name_of(g, o), o.timestamp);
+    let abilities: Vec<Node> = object_abilities(g, o).iter().filter(|a| a.tag == k::static_ && a[k::effect][k::until].is(k::eot)).cloned().collect();
+    if abilities.is_empty() {
+        return;
+    }
+    let none = Vec::<Atom>::new;
+    let face = node! {
+        name: name, manaCost: "", typeLine: "Emblem", supertypes: none(), types: none(), subtypes: none(), oracle: "", colors: none(),
+        keywords: none(), abilities: abilities, unparsed: none()
+    };
+    let emblem = create_emblem(g, &face, controller);
+    let o = g.om(emblem);
+    o.timestamp = timestamp;
+    o.stands = Some(Stands { until: k::eot, ..d() });
+}
 fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<Move> {
-    let SettledMove { from, opts, mv, hosts, meld } = settled;
+    let SettledMove { from, opts, mv, hosts, meld, silenced, greatest, alone } = settled;
     let to = mv.to;
     let arrives = to == k::battlefield;
     let resolved = from == k::stack && arrives;
@@ -481,8 +611,11 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     }
     let controller_before = g.o(id).controller;
     let counters_before = if from == k::battlefield { g.o(id).counters.clone() } else { d() };
+    if from == k::battlefield && in_game(g, k::lingers) {
+        linger(g, id);
+    }
     if from == k::battlefield {
-        let last = as_it_leaves(g, g.o(id));
+        let last = LastKnown { silenced: silenced.then_some(true), greatest, alone, ..as_it_leaves(g, g.o(id)) };
         g.last_known.set(id, Arc::new(last));
     }
     if g.resolving.is_some() {
@@ -498,6 +631,9 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
         let effect = r.effects.get(r.index as usize).map_or(Atom::NONE, |e| e.tag);
         r.moves.push(MovedWas { id, effect, from, to, types, subtypes, controller, token, mv: mana_value });
     }
+    // Skullbriar, the Walking Grave: "any zone other than a player's hand or library".
+    let keeps = |a: &Node| a.tag == k::static_ && a[k::effect].node().tag == k::keeps_counters;
+    let kept = !hidden_zone(to) && !silenced && in_game(g, k::keeps_counters) && g.o(id).face_down.is_none() && face_of(g, g.o(id)).index().all.iter().any(keeps);
     remove_from_current_zone(g, id);
     // CR 613.7d.
     g.clock += 1;
@@ -539,8 +675,8 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     *g.om(id) = GameObject {
         id,
         card: was.card,
-        owner: was.owner,
-        controller: if on_board { opts.controller.unwrap_or(was.controller) } else { was.owner },
+        owner: opts.owner.unwrap_or(was.owner),
+        controller: if on_board { opts.controller.unwrap_or(was.controller) } else { opts.owner.unwrap_or(was.owner) },
         zone: to,
         zcc,
         face: opts.face.unwrap_or(if on_board { was.face } else { 0 }),
@@ -554,10 +690,13 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
         deathtouched: was.deathtouched,
         rebound_granted: was.rebound_granted,
         done_once: was.done_once,
+        // Caller of the Hunt: what was chosen as it was cast.
+        chosen: if resolved { was.chosen.clone() } else { None },
         spell_copy: was.spell_copy,
         prepare_of: was.prepare_of,
         tribute_paid: was.tribute_paid,
         melded_into: was.melded_into,
+        perpetual: was.perpetual.clone(),
         // CR 123.5.
         stickers: if hidden_zone(to) { d() } else { was.stickers },
         // CR 707.10f.
@@ -566,10 +705,13 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
         // CR 702.103b, 718.4.
         bestowed: was.bestowed && resolved,
         prototyped: was.prototyped && resolved,
+        // CR 400.7a.
+        reworded: if resolved { was.reworded.clone() } else { d() },
         x: opts.x,
         cast,
         // "Whenever a player plays a card exiled with ~." (Of a land: where it is played.)
         exiled_by: was.exiled_by.filter(|_| from == k::exile && to == k::stack),
+        counters: if kept { was.counters.clone() } else { d() },
         ..d()
     };
     run_also(g, id, &mv.also, When::Now, ev)?;
@@ -618,11 +760,39 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     if arrives {
         add_lore(g, id, ev, true);
     }
+    if let Some(gains) = g.get(id).filter(|o| on_board && !o.perpetual.is_empty()).map(|o| o.perpetual.to_vec()) {
+        gains_for_good(g, id, gains);
+    }
+    // CR 123.5.
+    if g.get(id).is_some_and(|o| !o.stickers.is_empty()) {
+        stickers_apply(g, id);
+    }
+    // Bell Borca: "Note the mana value of each card as it's put into exile."
+    if to == k::exile && in_game(g, k::notes_exiled) && g.get(id).is_some_and(|o| !o.token && !o.spell_copy) {
+        let (turn, mv) = (g.turn, mana_value_of(g, g.o(id)));
+        let who: Vec<Oid> = statics_of(g, k::notes_exiled).iter().map(|(s, _)| s.id).collect();
+        for x in who {
+            let before = g.o(x).noted_mv.as_ref().filter(|n| n.turn == turn).map_or(0, |n| n.n);
+            g.om(x).noted_mv = Some(TurnCount { turn, n: before.max(mv) });
+        }
+    }
     run_also(g, id, &mv.also, When::Late, ev)?;
     Ok(mv)
 }
+/// Gather Specimens: "If a creature would enter the battlefield under an opponent's control this turn, it enters under your control instead."
+pub fn enters_for_another(g: &mut Game, id: Oid) {
+    let takers: Vec<Pid> = g.player_effects.iter().filter(|e| e.rule == k::takes_creatures && e.last_turn >= g.turn).map(|e| e.player).collect();
+    for p in takers {
+        if g.o(id).controller != p && !g.p(p).lost && is_creature(g, g.o(id)) {
+            let o = g.om(id);
+            o.controller = p;
+            o.base_controller = Some(p);
+        }
+    }
+}
 /// What is so of a permanent as it enters (CR 110.5b, 122.6, 306.5b, 310.4b).
 fn arrive(g: &mut Game, id: Oid, face_before: i32, opts: &MoveOptions, hosts: Option<Hosts>, ev: &mut Events) -> R {
+    enters_for_another(g, id);
     let o = g.om(id);
     // CR 110.2.
     o.base_controller = Some(o.controller);
@@ -679,7 +849,8 @@ fn arrive(g: &mut Game, id: Oid, face_before: i32, opts: &MoveOptions, hosts: Op
     for (counter, n) in [(k::loyalty, loyalty), (k::defense, defense)] {
         if let Some(n) = n {
             let n = replace_quantity(g, k::counters, n, &Subject::counters(you, id, counter));
-            g.om(id).counters.set(counter, n);
+            // (Beside those it was given: Dark Intimations.)
+            g.om(id).counters.add(counter, n);
         }
     }
     // CR 122.6.
@@ -694,7 +865,7 @@ fn arrive(g: &mut Game, id: Oid, face_before: i32, opts: &MoveOptions, hosts: Op
     on_enter_battlefield(g, id, ev, Which::All)?;
     if let Some(h) = hosts.filter(|_| g.o(id).zone == k::battlefield) {
         let zcc = g.o(id).zcc;
-        g.as_enters.push(EnteringNow { object: id, zcc, node: node! { type_: k::as_enters, choice: k::enchant }, hosts: h.hosts, players: h.players, ..d() });
+        enters_enchanting(g, ObjectRef::new(id, zcc), h);
     }
     Ok(())
 }
@@ -713,8 +884,12 @@ pub fn exiled_face_down(g: &mut Game, id: Oid, who: Pid, ev: &mut Events) {
         }
     }
 }
+/// CR 303.4f: its controller says what it enchants.
+pub fn enters_enchanting(g: &mut Game, aura: ObjectRef, h: Hosts) {
+    g.as_enters.push(EnteringNow { object: aura.id, zcc: aura.zcc, node: node! { type_: k::as_enters, choice: k::enchant }, hosts: h.hosts, players: h.players, ..d() });
+}
 /// CR 303.4f: what an Aura put onto the battlefield could enter attached to; none if it isn't one.
-fn hosts_for_entering_aura(g: &Game, o: &GameObject, controller: Pid, face_index: i32) -> Option<Hosts> {
+pub fn hosts_for_entering_aura(g: &Game, o: &GameObject, controller: Pid, face_index: i32) -> Option<Hosts> {
     let def = g.card(o.card)?;
     let face = def.faces.get(face_index as usize).unwrap_or(&def.faces[0]);
     if !face.subtypes.has(k::Aura) {
@@ -725,7 +900,7 @@ fn hosts_for_entering_aura(g: &Game, o: &GameObject, controller: Pid, face_index
     if enchant[k::player].t() {
         return Some(Hosts { hosts: vec![], players: live_players(g).into_iter().filter(|p| can_enchant_player(g, entering, *p)).collect() });
     }
-    let together: Vec<Oid> = g.resolving.iter().flat_map(|r| &r.moves).filter(|m| m.to == k::battlefield).map(|m| m.id).collect();
+    let together: Vec<Oid> = g.resolving.iter().flat_map(|r| &r.moves[(r.earlier.or0() as usize).min(r.moves.len())..]).filter(|m| m.to == k::battlefield).map(|m| m.id).collect();
     let zone = enchant[k::filter][k::zone].word().unwrap_or(k::battlefield);
     let pool: Vec<Oid> = match zone {
         k::graveyard => g.zones.graveyard.values().flatten().copied().collect(),
@@ -845,11 +1020,20 @@ pub fn say_did(g: &Game, e: EvDid, ev: &mut Events) {
 pub fn player_did(g: &Game, what: Atom, player: Pid, ev: &mut Events) {
     say_did(g, EvDid { what, player, ..d() }, ev);
 }
+/// They chose one or more modes (Star Trek's dilemmas).
+pub fn face_dilemma(g: &mut Game, player: Pid, ev: &mut Events) {
+    g.turn_log.dilemmas.push(player);
+    player_did(g, k::faced_dilemma, player, ev);
+}
 pub fn shuffle_library(g: &mut Game, player: Pid, ev: &mut Events) {
     let mut list = std::mem::take(zone_list_mut(g, k::library, player));
     shuffle(g, &mut list);
     *zone_list_mut(g, k::library, player) = list;
-    ev.push(EvShuffled { player });
+    ev.push(EvShuffled { player, by: made_by(g, player) });
+}
+/// Whose spell or ability is making this player do it, if not their own.
+pub fn made_by(g: &Game, player: Pid) -> Option<Pid> {
+    g.resolving.as_ref().map(|r| r.entry.controller).filter(|p| *p != player)
 }
 pub fn entering_banned(g: &Game, o: &GameObject, from: Atom) -> bool {
     statics_of(g, k::cant_enter).iter().any(|(s, a)| {
@@ -860,6 +1044,10 @@ pub fn entering_banned(g: &Game, o: &GameObject, from: Atom) -> bool {
 pub fn set_tapped(g: &mut Game, id: Oid, tapped: bool, ev: &mut Events) {
     set_tapped_by(g, id, tapped, None, ev);
 }
+/// Can no counter of this kind be removed from it?
+pub fn counter_stays(g: &Game, o: &GameObject, counter: Atom) -> bool {
+    counter == k::stun && has_rule(g, o, k::stun_stays)
+}
 /// `by`: whose spell or ability does it.
 pub fn set_tapped_by(g: &mut Game, id: Oid, tapped: bool, by: Option<Pid>, ev: &mut Events) {
     if g.o(id).tapped == tapped {
@@ -868,6 +1056,13 @@ pub fn set_tapped_by(g: &mut Game, id: Oid, tapped: bool, by: Option<Pid>, ev: &
     // Frozen in Ice: "can't become untapped" (CR 101.2).
     if !tapped && has_rule(g, g.o(id), k::cant_become_untapped) {
         return;
+    }
+    // Fear of Sleep Paralysis: the counter stays, and so it stays tapped.
+    if !tapped && counter_stays(g, g.o(id), k::stun) && g.o(id).counters.n(k::stun) > 0 {
+        return;
+    }
+    if tapped {
+        actions::unmask(g, id, ev);
     }
     let o = g.om(id);
     // CR 122.1d.
@@ -894,11 +1089,18 @@ pub fn final_chapter(face: &FaceDef) -> i32 {
     let chapters = |line: &str| line.split_once(" —").and_then(|(head, _)| head.split(", ").map(roman).collect::<Option<Vec<i32>>>());
     face.oracle.s().lines().filter_map(chapters).flatten().max().unwrap_or(0)
 }
+pub fn bedtime_story(face: &FaceDef) -> bool {
+    face.keywords.iter().any(|x| x.tag == k::bedtime_story)
+}
 /// CR 714.3a.
 pub fn add_lore(g: &mut Game, id: Oid, ev: &mut Events, entering: bool) {
     let face = face_of(g, g.o(id));
     let last = final_chapter(face);
     if last == 0 {
+        return;
+    }
+    // Night of the Flying Merfolk: at the beginning of your end step, and not as it enters.
+    if entering && bedtime_story(face) {
         return;
     }
     // CR 702.155b.
@@ -960,6 +1162,7 @@ pub enum Which {
 fn own_change(g: &mut Game, id: Oid, e: &Node) -> Option<EnterChange> {
     match e.tag {
         // CR 614.1d.
+        k::enters_tapped if e.has(k::from) => None,
         k::enters_tapped => {
             if let Some(unless) = e[k::unless].opt() {
                 // CR 614.12: it isn't there yet.
@@ -1016,7 +1219,7 @@ fn own_change(g: &mut Game, id: Oid, e: &Node) -> Option<EnterChange> {
             } else if a[k::kind].is(k::x) {
                 x * a[k::times].n_or(1)
             } else {
-                a.num().unwrap_or(0)
+                a.num().unwrap_or_else(|| amount_of(&cx, a).max(0))
             };
             let cast = o.cast.as_ref();
             let n = if e[k::perColor].t() {
@@ -1053,16 +1256,15 @@ fn entering_face<'a>(g: &'a Game, o: &GameObject) -> Option<&'a FaceDef> {
     let at = o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face });
     let def = g.card(at.card)?;
     let face = def.faces.get(at.face as usize).unwrap_or(&def.faces[0]);
-    Some(match &o.text_box {
-        Some(text) => with_text(g, face, *text),
-        None => face,
-    })
+    Some(own_words(g, face, o.text_box, &o.reworded))
 }
 fn own_rules(g: &mut Game, id: Oid) -> Vec<Replacement<Enter>> {
     let mut todo: Vec<(Atom, Node)> = Vec::new();
     let o = g.o(id);
+    // CR 614.12: as it would be there, without the abilities it loses (Blood Moon, Humility).
+    let lost = lost_abilities(g).contains(&id);
     let face = entering_face(g, o);
-    if let Some(f) = face {
+    if let Some(f) = face.filter(|_| !lost) {
         todo.extend(f.index().all.iter().enumerate().filter(|(_, a)| a.tag == k::static_).map(|(i, a)| (f!("own:{i}"), a.clone())));
     }
     // CR 614.12: what it is given by others counts too.
@@ -1097,9 +1299,28 @@ fn rules_of_others(g: &Game, o: &GameObject) -> Vec<Replacement<Enter>> {
     let mut out = Vec::new();
     // CR 614.1d.
     for (s, a) in others(k::enter_tapped_others) {
-        out.push(EnterChange { tapped: Some(true), ..d() }.on(ability_key(g, "enter_tapped_others:", s, a), a[k::text].a()));
+        let mut change = EnterChange { tapped: Some(true), ..d() };
+        // Kira Nerys: "… tapped and attacking".
+        if a[k::effect][k::attacking].t() {
+            let by = s.id;
+            change.also.push(Also::new(Atom::NONE, When::Now, move |g, id, _| {
+                enter_attacking(g, id, d());
+                if g.combat.as_ref().is_some_and(|c| c.attackers.has(id)) {
+                    let what = that_very(ObjectRef::new(id, g.o(id).zcc));
+                    ask_at_once(g, by, vec![node! { type_: k::reselect_attack, what: what }]);
+                }
+                Ok(())
+            }));
+        }
+        out.push(change.on(ability_key(g, "enter_tapped_others:", s, a), a[k::text].a()));
     }
-    for (s, a) in others(k::enter_counters_others) {
+    // CR 113.6b: "As long as this creature is in your graveyard, each Human creature you control enters with …"
+    let yard = |s: &&GameObject| s.id != o.id && in_game(g, k::enter_counters_others) && !g.alongside.contains(&s.id);
+    let buried = g.order.iter().flat_map(|p| in_zone(g, k::graveyard, *p)).filter(yard).flat_map(|s| {
+        let such = |a: &&Node| a[k::effect][k::fromGraveyard].t() && matches_filter(g, o, a[k::effect][k::filter].node(), &Fx::new(s.controller, Some(s)).anywhere(), None);
+        printed_statics(face_of(g, s), k::enter_counters_others).iter().filter(such).map(move |a| (s, a))
+    });
+    for (s, a) in others(k::enter_counters_others).map(|(s, a)| (*s, *a)).filter(|(_, a)| !a[k::effect][k::fromGraveyard].t()).chain(buried) {
         let e = a[k::effect].node();
         let mut n = e[k::amount].n_or(1);
         if let Some(x) = e[k::amount].opt() {
@@ -1108,19 +1329,53 @@ fn rules_of_others(g: &Game, o: &GameObject) -> Vec<Replacement<Enter>> {
         }
         // CR 614.1c.
         let subtypes = e[k::asSubtypes].to_atoms();
-        let mut change = EnterChange { counters: vec![(e[k::counter].a(), n)], ..d() };
+        let mut change = EnterChange { counters: e[k::counter].word().map(|c| (c, n)).into_iter().collect(), ..d() };
+        // Blue, Loyal Raptor: "for each kind of counter on ~, … a counter of that kind".
+        if e[k::counter].is(k::those) {
+            change.counters = s.counters.iter().filter(|x| *x.1 > 0).map(|x| (x.0, n)).collect();
+        }
         if !subtypes.is_empty() {
+            // Displaced Dinosaurs: "it becomes a 7/7 Dinosaur creature in addition to its other types".
+            let (types, set_power, set_toughness) = (e[k::types].to_atoms(), e[k::setPower].num(), e[k::setToughness].num());
             let (source, controller) = (ObjectRef::new(s.id, s.zcc), s.controller);
             change.also.push(Also::new(Atom::NONE, When::Now, move |g, id, _| {
                 let objects = vec![ObjectRef::new(id, g.o(id).zcc)];
                 add_effect(
                     g,
-                    ContinuousEffect { source, controller, objects, types: Some(vec![]), subtypes: Some(subtypes.clone()), retain_types: Some(true), until: k::game, ..d() },
+                    ContinuousEffect {
+                        source,
+                        controller,
+                        objects,
+                        types: Some(types.clone()),
+                        subtypes: Some(subtypes.clone()),
+                        retain_types: Some(true),
+                        set_power,
+                        set_toughness,
+                        until: k::game,
+                        ..d()
+                    },
                 );
                 Ok(())
             }));
         }
+        // Storyweave: "The next time one or more enchantment creatures you control enter this turn, …".
+        if e[k::doOnce].t() {
+            let rule = s.id;
+            change.also.push(Also::new(Atom::NONE, When::Now, move |g, _, _| {
+                g.copied_by.note(rule);
+                Ok(())
+            }));
+        }
         out.push(change.on(ability_key(g, "enter_counters_others:", s, a), a[k::text].a()));
+    }
+    // Land Equilibrium: "If an opponent who controls at least as many lands as you do would put a land onto the battlefield, …"
+    for (s, a) in others(k::enters_then) {
+        let then = a[k::effect][k::effects].to_nodes();
+        let change = EnterChange::also(When::Now, move |g, id, _| {
+            ask_at_once(g, id, then.clone());
+            Ok(())
+        });
+        out.push(change.on(ability_key(g, "enters_then:", s, a), a[k::text].a()));
     }
     for (s, a) in others(k::enter_untapped_others) {
         out.push(EnterChange { tapped: Some(false), ..d() }.on(ability_key(g, "enter_untapped_others:", s, a), a[k::text].a()));
@@ -1142,18 +1397,17 @@ pub fn add_effect_at(g: &mut Game, e: ContinuousEffect, timestamp: i32) -> Atom 
 }
 /// CR 614.12, 616.1.
 fn apply_enter_replacements(g: &mut Game, id: Oid, ev: &mut Events, which: Which) -> R {
-    // CR 708.3.
-    if g.o(id).face_down.is_some() {
-        return Ok(());
-    }
+    // CR 708.3: nothing of its own is said of it; what others say of a 2/2 creature is.
+    let down = g.o(id).face_down.is_some();
     // CR 616.1c: what it is comes first.
     let o = g.o(id);
     let chooses = |a: &Node| a.tag == k::static_ && a[k::effect].node().tag == k::as_enters && matches!(a[k::effect][k::choice].a(), k::copy | k::exchange_text);
     let waits = which == Which::All
+        && !down
         && o.copy_of.is_none()
         && o.text_box.is_none()
         && g.card(o.card).and_then(|c| c.faces.get(o.face as usize)).is_some_and(|f| f.abilities.iter().any(chooses));
-    let mut found = if which == Which::All { own_rules(g, id) } else { vec![] };
+    let mut found = if which == Which::All && !down { own_rules(g, id) } else { vec![] };
     if !waits {
         found.extend(rules_of_others(g, g.o(id)));
     }
@@ -1176,6 +1430,10 @@ fn apply_enter_replacements(g: &mut Game, id: Oid, ev: &mut Events, which: Which
     Ok(())
 }
 pub fn on_enter_battlefield(g: &mut Game, id: Oid, ev: &mut Events, which: Which) -> R {
+    // CR 616.1e: what makes it a copy goes first.
+    if which == Which::All && in_game(g, k::enters_copying) && g.copying != Some(id) && enters_copying(g, id, ev)? {
+        return Ok(());
+    }
     // CR 122.6.
     let before = g.o(id).counters.clone();
     apply_enter_replacements(g, id, ev, which)?;
@@ -1200,6 +1458,41 @@ pub fn on_enter_battlefield(g: &mut Game, id: Oid, ev: &mut Events, which: Which
         g.as_enters.push(EnteringNow { object: id, zcc, node: node! { type_: k::as_enters, choice: choice }, ..d() });
     }
     Ok(())
+}
+/// Essence of the Wild: "creatures you control enter as a copy of this creature"; Mystic Reflection, once and for all that enter together.
+fn enters_copying(g: &mut Game, id: Oid, ev: &mut Events) -> R<bool> {
+    let o = g.o(id);
+    let found = statics_of(g, k::enters_copying).iter().find_map(|(s, a)| {
+        let e = a[k::effect].node();
+        if s.id == id || g.alongside.contains(&s.id) || !matches_filter(g, o, e[k::filter].node(), &Fx::new(s.controller, Some(s)), None) {
+            return None;
+        }
+        let of = ref_refs(&Cx::of(g, s), e[k::of].node()).first().copied()?;
+        Some((s.id, of.id, copiable(as_it_last_was(g, of)?)))
+    });
+    let Some((rule, of, copy)) = found else { return Ok(false) };
+    if g.o(rule).stands.is_some() {
+        g.copied_by.note(rule);
+    }
+    let before = g.copying.replace(id);
+    for counter in [k::loyalty, k::defense] {
+        g.om(id).counters.remove(counter);
+    }
+    become_copy_of(g, id, copy, None);
+    ev.push(EvBecameCopy { object: id, of });
+    counters_of_its_face(g, id);
+    on_enter_battlefield(g, id, ev, Which::All)?;
+    g.copying = before;
+    Ok(true)
+}
+/// What says so of the next to enter has been used up, now that they have.
+pub fn used_up(g: &mut Game) {
+    if !g.copied_by.is_empty() {
+        let done = std::mem::take(&mut g.copied_by);
+        g.zones.command.retain(|id| !done.contains(id));
+        done.into_iter().for_each(|id| _ = g.objects.remove(id));
+        g.clock += 1;
+    }
 }
 pub fn queue_as_enters(g: &mut Game, id: Oid, e: &Node) {
     let o = g.om(id);
@@ -1235,7 +1528,9 @@ pub fn draw_rules(g: &Game, h: &Draw) -> Vec<Replacement<Draw>> {
         let label = || says(g, s, text);
         if e[k::steal].t() {
             let thief = s.controller;
-            if !h.first && !mine && !g.players.get(thief).is_some_and(|p| p.lost) {
+            // Plagiarize: "if target player would draw a card": the first in their draw step too.
+            let robbed = if e[k::who].is(k::chosen) { s.chosen.as_ref().and_then(|c| c.player) == Some(h.player) } else { !h.first };
+            if robbed && !mine && !g.players.get(thief).is_some_and(|p| p.lost) {
                 stolen.push(Replacement::new(key, label(), move |x: &Draw| Draw { player: thief, first: false, ..*x }));
             }
         } else if e[k::emptyWin].t() {
@@ -1307,7 +1602,10 @@ pub fn draw_now(g: &mut Game, player: Pid, ev: &mut Events) -> R {
     if in_draw_step {
         g.turn_log.draw_step_drew.note(player);
     }
-    let Some(top) = zone_list(g, k::library, player).first().copied() else {
+    // River Song: "You draw cards from the bottom of your library rather than the top."
+    let library = zone_list(g, k::library, player);
+    let next = if player_rule(g, player, k::draws_from_bottom) > 0 { library.last() } else { library.first() };
+    let Some(top) = next.copied() else {
         g.pm(player).drew_from_empty_library = true;
         return Ok(());
     };
@@ -1316,16 +1614,36 @@ pub fn draw_now(g: &mut Game, player: Pid, ev: &mut Events) -> R {
     log.drawn.add(player, 1);
     let nth = log.drawn.n(player);
     log.drawn_ids.at(player).push(top);
+    if in_game(g, k::lastDrawnThisTurn) {
+        let it = ObjectRef::new(top, g.o(top).zcc);
+        *g.turn_log.last_drawn.at(player) = it;
+    }
+    let log = &mut g.turn_log;
     let first_card = in_draw_step && log.draw_step_cards.or0() == 0;
     if in_draw_step {
         log.draw_step_cards = Some(log.draw_step_cards.or0() + 1);
     }
     // Keranos, Primitive Etchings.
-    if nth == 1 && player_rule(g, player, k::reveals_first_draw) > 0 {
+    if (nth == 1 && player_rule(g, player, k::reveals_first_draw) > 0) || player_rule(g, player, k::reveals_draws) > 0 {
         ev.push(EvRevealed { player, objects: vec![top], ..d() });
     }
     ev.push(EvDrew { player, object: top, nth: Some(nth), first_in_draw_step: first_card, ..d() });
+    // God-Eternal Kefnet: "you may reveal the first card you draw each turn as you draw it".
+    if let Some(id) = who_says(g, player, k::may_reveal_first_draw).filter(|_| nth == 1) {
+        ask_at_once(g, id, vec![node! { type_: k::may, effects: vec![node! { type_: k::reveal_as_drawn }] }]);
+    }
     Ok(())
+}
+/// Phyrexian Seedling: "Damage dealt by this creature also causes you to proliferate that many times", before state-based actions.
+pub fn proliferate_link(g: &mut Game, source: Oid, dealt: i32) {
+    if dealt > 0 && g.get(source).is_some_and(|o| has_keyword(g, o, k::proliferatelink)) {
+        ask_at_once(g, source, vec![node! { type_: k::proliferate }; dealt as usize]);
+    }
+}
+/// Ask about something right after it has happened, before anything triggers from it.
+pub fn ask_at_once(g: &mut Game, source: Oid, effects: Vec<Node>) {
+    let node = node! { type_: k::as_enters, choice: k::do_, now: true, effects: effects };
+    queue_as_enters(g, source, &node);
 }
 
 // --- chance -------------------------------------------------------------------------------------------------------

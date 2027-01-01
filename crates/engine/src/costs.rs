@@ -4,7 +4,12 @@
 use crate::*;
 
 pub fn target_cost_modifiers_in_play(g: &Game) -> bool {
-    statics_of(g, k::cost_modifier).iter().any(|(_, a)| a[k::effect][k::targets].t() || a[k::effect][k::perTarget].t())
+    statics_of(g, k::cost_modifier).iter().any(|(_, a)| a[k::effect][k::targets].t() || a[k::effect][k::perTarget].t()) || from_the_stack(g).next().is_some()
+}
+/// Kaervek's Torch: "As long as ~ is on the stack, spells that target it cost {2} more to cast."
+fn from_the_stack(g: &Game) -> impl Iterator<Item = (&GameObject, &Node)> {
+    let spells = g.stack.iter().filter_map(|e| g.get(e.object?));
+    spells.flat_map(|o| printed_statics(face_of(g, o), k::cost_modifier).iter().filter(|a| a[k::zone].is(k::stack)).map(move |a| (o, a)))
 }
 /// Can something at work make this player's spells cost less mana, or pay for them another way? (Not what they say themselves.)
 pub fn spells_may_cost_less(g: &Game, player: Pid) -> bool {
@@ -56,6 +61,7 @@ pub fn apply_cost_modifiers(g: &Game, way: &CastWay, spell: &GameObject, face: &
             changes.push(Change { n: e[k::generic].n(), color: None, more, colored_only: false });
         }
     };
+    let mut eased = 0;
     let holds = |e: &Node, cx: &Cx| e[k::condition].opt().is_none_or(|c| eval_condition(c, cx));
     // CR 113.6e, 702.41a: its own.
     for a in printed_statics(face, k::cost_modifier) {
@@ -63,7 +69,7 @@ pub fn apply_cost_modifiers(g: &Game, way: &CastWay, spell: &GameObject, face: &
         let cx = cx(player, spell);
         // CR 601.2b: "if it's bargained", "to cast this way".
         if e[k::self_].t()
-            && !e[k::perSacrificed].t()
+            && !e.has(k::perPaid)
             && !e[k::perExiled].t()
             && e[k::condition].opt().is_none_or(|c| way.holds(g, c))
             && e[k::targets].opt().is_none_or(|t| fits_targets(g, t, targets, player, spell))
@@ -75,7 +81,7 @@ pub fn apply_cost_modifiers(g: &Game, way: &CastWay, spell: &GameObject, face: &
         .filter(|o| !o.emblem)
         .flat_map(|o| printed_statics(face_of(g, o), k::cost_modifier).iter().map(move |a| (o, a)))
         .filter(|(_, a)| a[k::effect][k::eminence].t());
-    for (source, a) in statics_of(g, k::cost_modifier).iter().copied().chain(eminent) {
+    for (source, a) in statics_of(g, k::cost_modifier).iter().copied().chain(eminent).chain(from_the_stack(g)) {
         let e = a[k::effect].node();
         let others = match e[k::who].a() {
             k::you => player != source.controller,
@@ -115,6 +121,16 @@ pub fn apply_cost_modifiers(g: &Game, way: &CastWay, spell: &GameObject, face: &
             }
         }
         let cx = cx(source.controller, source);
+        // Memory Crystal: "Buyback costs cost {2} less." — no more than there is generic mana in that cost (CR 118.7c).
+        if let Some(w) = e[k::keyword].word() {
+            let part = way.added.iter().find(|y| y[k::id].is(w)).map_or(0, |y| ManaCost::parse(y[k::cost][k::mana].a()).generic);
+            let n = amount_of(&cx, &e[k::amount]).min(part - eased);
+            if n > 0 {
+                eased += n;
+                changes.push(Change { n, color: None, more: false, colored_only: false });
+            }
+            continue;
+        }
         if holds(e, &cx) && e[k::targets].opt().is_none_or(|t| fits_targets(g, t, targets, source.controller, source)) {
             add(e, &cx, &mut changes);
         }
@@ -160,6 +176,11 @@ pub fn next_fits(g: &Game, n: &NextSpell, player: Pid, spell: &GameObject) -> bo
 pub fn next_for_free(g: &Game, player: Pid, spell: &GameObject) -> bool {
     g.next_spell.iter().any(|n| n.free && n.player == player && n.turn == g.turn && next_fits(g, n, player, spell))
 }
+/// "Rather than pay the mana cost of the next spell you cast this turn, you may pay life equal to that spell's mana value."
+pub fn next_for_life(g: &Game, player: Pid, spell: &GameObject) -> Option<(Atom, Node)> {
+    let n = g.next_spell.iter().find(|n| n.life && n.player == player && n.turn == g.turn && next_fits(g, n, player, spell))?;
+    Some((n.id, node! { life: true }))
+}
 /// CR 601.2f: "each spell that would cost less than three mana to cast costs three mana".
 pub fn apply_cost_floor(g: &Game, cost: &mut ManaCost) {
     let floors = statics_of(g, k::spell_cost_floor).iter().filter(|(s, a)| static_condition_holds(g, a[k::effect].node(), s)).map(|(_, a)| a[k::effect][k::amount].n());
@@ -201,6 +222,11 @@ pub fn help_with(g: &Game, player: Pid, spell: &GameObject, keywords: &[Atom], c
             if w == k::convoke {
                 if let Some(c) = chars(g, o).colors.iter().find(|c| cost.specific[**c] > 0) {
                     cost.specific[*c] -= 1;
+                    continue;
+                }
+                // CR 702.51a, 107.4e: one mana of its color pays for a hybrid symbol too.
+                if let Some(i) = cost.hybrid.iter().position(|h| chars(g, o).colors.iter().any(|c| h.contains(c))) {
+                    cost.hybrid.remove(i);
                     continue;
                 }
             }
@@ -257,10 +283,13 @@ fn helpers_but(g: &Game, player: Pid, spell: &GameObject, keywords: &[Atom], cos
     let untapped = || g.board().filter(|o| o.controller == player && !o.tapped && !spared.contains(&o.id));
     let mut generic = cost.generic;
     let mut specific = cost.specific;
+    let mut hybrid = cost.hybrid.clone();
     if keywords.contains(&k::convoke) {
         for o in untapped().filter(|o| is_creature(g, o)) {
             if let Some(c) = chars(g, o).colors.iter().find(|c| specific[**c] > 0) {
                 specific[*c] -= 1;
+            } else if let Some(i) = hybrid.iter().position(|h| chars(g, o).colors.iter().any(|c| h.contains(c))) {
+                hybrid.remove(i);
             } else if generic > 0 {
                 generic -= 1;
             } else {
@@ -289,7 +318,10 @@ fn bans(g: &Game, e: &Node, source: &GameObject, player: Pid) -> bool {
     match e[k::who].a() {
         k::you => player == source.controller,
         k::opponents => player != source.controller,
+        k::most_permanents => has_most_permanents(g, player),
         k::each => true,
+        // "As long as ~ is attacking, defending player can't cast spells" (CR 508.5).
+        k::defending => g.combat.as_ref().and_then(|c| c.attackers.get(source.id)).and_then(|a| defender_of(g, a.target)) == Some(player),
         k::enchanted_player => source.attached_to_player == Some(player),
         k::enchanted_controller => source.attached_to.and_then(|r| g.at(r)).is_some_and(|o| o.controller == player),
         _ => false,
@@ -327,6 +359,17 @@ pub fn cast_prohibition(g: &Game, player: Pid, face: &FaceDef, spell: &GameObjec
             k::your_turn => g.active != source.controller,
             k::combat => !in_combat_steps(g.step),
             k::others_turns => g.active == player,
+            // Angelic Arbiter: "who attacked with a creature this turn".
+            k::they_attacked => !attacks_made(g, false, &[]).iter().any(|a| a.by == player),
+            // Sandswirl Wanderglyph: "who attacked you or a planeswalker you control this turn".
+            k::they_attacked_you => !attacks_made(g, false, &[]).iter().any(|a| {
+                let at = match a.target {
+                    AttackTarget::Player { player } => Some(player),
+                    AttackTarget::Planeswalker { object } => g.get(object).map(|o| o.controller),
+                    _ => None,
+                };
+                a.by == player && at == Some(source.controller)
+            }),
             _ => false,
         };
         if not_now || (e.has(k::fromZones) && !e[k::fromZones].lists(spell.zone)) {
@@ -334,7 +377,8 @@ pub fn cast_prohibition(g: &Game, player: Pid, face: &FaceDef, spell: &GameObjec
         }
         let fx = Fx::new(source.controller, Some(source));
         if let Some(f) = e[k::filter].opt() {
-            let bound = mentions(&e[k::filter], k::each_player).then(|| bind_filter(&Cx { each_player: Some(player), ..Cx::of(g, source) }, f));
+            let bound =
+                (mentions(&e[k::filter], k::each_player) || mentions(&e[k::filter], k::last_spell)).then(|| bind_filter(&Cx { each_player: Some(player), ..Cx::of(g, source) }, f));
             if !matches_filter(g, spell, bound.as_ref().unwrap_or(f), &fx.anywhere(), None) {
                 continue;
             }
@@ -357,8 +401,13 @@ fn activation_bans<'a>(g: &'a Game, player: Pid, about: &'a GameObject) -> impl 
             && what[k::filter].opt().is_none_or(|f| matches_filter(g, about, f, &Fx::new(s.controller, Some(s)).anywhere(), None))
     })
 }
-/// CR 101.2: "players can't activate abilities of …". `mana`: it is a mana ability.
-pub fn activation_prohibited(g: &Game, player: Pid, source: &GameObject, mana: bool) -> bool {
+/// CR 606.1.
+pub fn kind_of_ability(ability: &Node) -> Atom {
+    if ability[k::cost].node().has(k::loyalty) { k::loyalty } else { Atom::NONE }
+}
+/// CR 101.2: "players can't activate abilities of …". `kind`: it is a mana ability, or a loyalty ability.
+pub fn activation_prohibited(g: &Game, player: Pid, source: &GameObject, kind: Atom) -> bool {
+    let mana = kind == k::mana;
     if !any_prohibitions(g) {
         return false;
     }
@@ -370,9 +419,11 @@ pub fn activation_prohibited(g: &Game, player: Pid, source: &GameObject, mana: b
         let now = match e[k::during].a() {
             k::your_turn => g.active == src.controller,
             k::combat => in_combat_steps(g.step),
+            // City of Solitude: "only during their own turns".
+            k::others_turns => g.active != player,
             _ => true,
         };
-        now && !what[k::loyalty].t() && !(mana && what[k::nonMana].t())
+        now && !what[k::loyalty].t() && !(mana && what[k::nonMana].t()) && !(kind == k::loyalty && what[k::nonLoyalty].t())
     })
 }
 pub fn loyalty_prohibited(g: &Game, player: Pid, source: &GameObject) -> bool {

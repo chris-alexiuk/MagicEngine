@@ -26,9 +26,22 @@ export interface PlayerSetup {
   commanders?: string[];
   /** CR 702.139a: the card from outside the game revealed as this player's companion; the game isn't made if their deck breaks its condition. */
   companion?: string;
+  /** CR 400.11a: the cards they own outside the game. */
+  outside?: string[];
   stickers?: string[];
   /** For simulations: when this player passes without being asked (PlayerState.passes). */
   passes?: 'always' | 'between_mains';
+  /** CR 603.3b: this player is asked for the order of their own triggers that go on the stack together; otherwise they go as they triggered. */
+  ordersTriggers?: true;
+  /** CR 717.2: their Attraction deck, ten or more with different names; if none is said, a deck that opens Attractions has every one among `cards`. */
+  attractions?: string[];
+  /** CR 315.2, 905.4: the conspiracies they put into the command zone; what hidden agenda asks for is their first choice in the game. */
+  conspiracies?: string[];
+  /**
+   * CR 905.2b: what they noted as they drafted cards of a name: `{ 'Lurking Automaton': ['7'], Regicide: ['W', 'U', 'B'] }`; for Arcane Savant and its
+   * kind the cards exiled with it, for Animus of Predation the cards removed from the draft.
+   */
+  drafted?: Record<string, string[]>;
 }
 export interface NewGameOptions {
   players: PlayerSetup[];
@@ -36,6 +49,8 @@ export interface NewGameOptions {
   format?: 'commander' | 'constructed';
   seed: Seed;
   firstPlayer?: PlayerId;
+  /** CR 407.1: each player's ante is a random card of their deck. Otherwise cards for such games only are left out of decks. */
+  ante?: true;
 }
 
 export const createGame = ({ cards, ...options }: NewGameOptions): { state: GameState; events: GameEvent[] } => {
@@ -174,6 +189,8 @@ type Attack = { attacker: ObjectId; target: AttackTarget };
 export const attackTargets = (g: GameState): AttackTarget[] => ask('attack_targets', g);
 export const attackRestriction = (g: GameState, o: GameObject, target: AttackTarget): string | null => ask('attack_restriction', g, o.id, target);
 export const attackTax = (g: GameState, attacks: readonly Attack[]): string => ask('attack_tax', g, attacks);
+/** Why these attackers can't be a band, if they can't (CR 702.22c). */
+export const bandProblem = (g: GameState, attacks: readonly Attack[], band: readonly ObjectId[]): string | null => ask('band_problem', g, attacks, band);
 export const mustAttack = (g: GameState, o: GameObject): boolean => ask('must_attack', g, o.id);
 export const fewestAttackers = (g: GameState): Attack[] => ask('fewest_attackers', g);
 export const defendingPlayers = (g: GameState): PlayerId[] => ask('defending_players', g);
@@ -213,6 +230,8 @@ export interface PlannedActivation {
 /** Which permanents to tap to pay for this, or null if it can't be paid. */
 export const planAutoTap = (g: GameState, player: PlayerId, cost: ManaCost, x = 0, exclude: readonly ObjectId[] = []): PlannedActivation[] | null => ask('plan_auto_tap', g, player, cost, x, exclude);
 export const manaMade = (g: GameState, player: PlayerId, id: ObjectId, index: number): { amount: number; now: boolean } => ask('mana_made', g, player, id, index);
+/** What has been chosen for the permanents, or has become of them, that their cards don't show, and how spells were cast: by their ids. */
+export const marks = (g: GameState, viewer: PlayerId | null): Record<ObjectId, string[]> => ask('marks', g, viewer);
 /** Null: as many as they like. */
 export const maxHandSize = (g: GameState, player: PlayerId): number | null => ask('max_hand_size', g, player);
 export const anyColorChoices = (g: GameState, player: PlayerId, identity = false, effect?: object, source?: GameObject | null): Color[] => ask('any_color', g, player, identity, effect, source?.id);

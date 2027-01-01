@@ -14,6 +14,7 @@ const MARKED: [RegExp, NonNullable<ManaSpend['marked']>[number]][] = [
   [/^activate (?:an equip ability|equip abilities)$/, 'equip'],
   [/^activate power-up abilities$/, 'power_up'],
   [/^pay a disturb cost$/, 'disturb'],
+  [/^pay a cost that contains \{C\}$/, 'C'],
 ];
 
 /** What one kind of spell is like. */

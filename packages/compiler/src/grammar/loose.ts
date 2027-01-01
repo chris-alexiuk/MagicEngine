@@ -1,36 +1,60 @@
 import type { AbilityNode, AmountExpr, EffectNode, ObjectFilter, Ref } from '@mtg/schema';
-import type { Binder } from './binder.js';
+import { Binder } from './binder.js';
+import { parseCondition } from './conditions.js';
 import { all, choose, each, filterOf, num } from './odd.js';
 import type { OtherWords } from './other-words.js';
 import { about, amountIs, cond, CREATURE, EACH, IT, LOOKED, MOVED, node, rule, SELF, target, triggered, whoseIs } from './rarer.js';
-import { cap, CREATED, effectsOf, move, YOU, type Reader } from './whole.js';
+import { cap, cards, CREATED, effectsOf, move, YOU, type Reader } from './whole.js';
 
 /** The list by how much cards are played, after stray.ts. */
-const when = (c: object, effects: EffectNode[], otherwise?: EffectNode[]): EffectNode => node('if', { cond: c, effects, ...(otherwise ? { else: otherwise } : {}) });
-const said = (words: string, b: Binder): EffectNode[] | null => effectsOf(cap(/[."]$/.test(words) ? words : `${words}.`), b);
-const like = (f: object) => f as unknown as ObjectFilter;
-const some = (a: object) => a as unknown as AmountExpr;
-const aimed = (b: Binder, spec: object): Ref => {
+/** All that were chosen with `mark`, by whoever chose them. */
+export const PICKED: Ref = { ref: 'picked' };
+export const when = (c: object, effects: EffectNode[], otherwise?: EffectNode[]): EffectNode => node('if', { cond: c, effects, ...(otherwise ? { else: otherwise } : {}) });
+export const said = (words: string, b: Binder): EffectNode[] | null => effectsOf(cap(/[."]$/.test(words) ? words : `${words}.`), b);
+export const like = (f: object) => f as unknown as ObjectFilter;
+export const some = (a: object) => a as unknown as AmountExpr;
+export const aimed = (b: Binder, spec: object): Ref => {
   b.targets.push(spec as unknown as Binder['targets'][number]);
   return { ref: 'target', index: b.targets.length - 1 };
 };
-const reflexive = (text: string, effects: EffectNode[], targets?: Binder['targets'], more: object = {}): EffectNode =>
+export const reflexive = (text: string, effects: EffectNode[], targets?: Binder['targets'], more: object = {}): EffectNode =>
   node('reflexive', { abilities: [triggered(text, { type: 'reflexive' }, effects, targets?.length ? { targets } : {})], ...more });
-const apart = (words: string, b: Binder): { effects: EffectNode[]; targets: Binder['targets'] } | null => {
+export const apart = (words: string, b: Binder): { effects: EffectNode[]; targets: Binder['targets'] } | null => {
   const c = b.clone();
   c.targets = [];
   const effects = said(words, c);
   return effects?.length ? { effects, targets: c.targets } : null;
 };
-const stat = (of: Ref, which: string, more: object = {}) => ({ kind: 'stat', stat: which, of, ...more });
-const together = (...of: Ref[]) => ({ ref: 'together', of }) as unknown as Ref;
+export const stat = (of: Ref, which: string, more: object = {}) => ({ kind: 'stat', stat: which, of, ...more });
+export const together = (...of: Ref[]) => ({ ref: 'together', of }) as unknown as Ref;
 /** "A, then B": both read, with the same targets and names. */
-const both = (one: string, two: string, b: Binder): EffectNode[] | null => {
+export const both = (one: string, two: string, b: Binder): EffectNode[] | null => {
   const first = said(one, b);
   const second = first?.length ? said(two, b) : null;
   return first && second?.length ? [...first, ...second] : null;
 };
-const KEYWORD = (w: string) => w.trim().replace(/^and /, '').replace(/ /g, '_');
+/** What the player whose upkeep it is may do, having chosen a player who has more of something. */
+const oath = (than: object, words: string, b: Binder): EffectNode[] | null => {
+  const who = b.player;
+  if (!who) return null;
+  b.targets.push({ what: 'player', chosenBy: who, notTriggerPlayer: true, who: { more: { ...than, than: 'trigger_player' } }, text: 'target player' } as unknown as Binder['targets'][number]);
+  const second: Ref = { ref: 'target', index: b.targets.length - 1 };
+  const reveal = /^reveal cards from the top of their library until they reveal a creature card\. If the first player does, that player puts that card onto the battlefield and all other cards revealed this way into their graveyard\.$/;
+  if (reveal.test(words)) return [node('may_do', { who, effects: [node('reveal_until', { filter: CREATURE, to: 'battlefield', rest: 'graveyard', who })] })];
+  const hurt = /^have ~ deal (\d+) damage to the second player\.$/.exec(words);
+  if (hurt) return [node('may_do', { who, effects: [node('deal_damage', { amount: Number(hurt[1]), to: second })] })];
+  const mine = all(like({ ...CREATURE, zone: 'graveyard', ownedBy: who }));
+  if (/^return a creature card from their graveyard to their hand\.$/.test(words)) return [node('may_do', { who, effects: [choose(mine, { amount: 1, chooser: who, then: [move(CREATED, 'hand')] })] })];
+  const draw = num(/^discard their hand and draw (\w+) cards\.$/.exec(words)?.[1] ?? '');
+  if (draw) return [node('may_do', { who, effects: [node('discard', { all: true, amount: 0, who }), node('draw', { amount: draw, who })] })];
+  return said(`That player may ${words}`, b);
+};
+/** What assimilating a card does, wherever it is. */
+const assimilated = (what: Ref): EffectNode[] => [
+  move(what, 'battlefield', { under: 'you', counters: { '+1/+1': 1 } }),
+  node('modify', { what: MOVED, types: ['Artifact', 'Creature'], retainTypes: true, creatureTypes: ['Borg'], until: 'game' }),
+];
+export const KEYWORD = (w: string) => w.trim().replace(/^and /, '').replace(/ /g, '_');
 
 export const LOOSE: Reader[] = [
   // Acorn Catapult.
@@ -130,7 +154,7 @@ export const LOOSE: Reader[] = [
     (m, b) => {
       const hurt = said(m[1]!, b);
       const what: Ref = { ref: 'target', index: b.targets.length - 1 };
-      const one = choose({ ref: 'exiled_this_way' } as Ref, { amount: 1, then: [node('grant_play', { what: CREATED, mode: 'play', until: 'end_of_your_next_turn' })] });
+      const one = choose({ ref: 'exiled_this_way' } as Ref, { amount: 1, then: [node('grant_play', { what: CREATED, mode: 'play', until: 'next_turn' })] });
       const ability = triggered(`${m[2]}.`, { type: 'dies', subject: all(like({ those: what })) }, [node('exile_top', { amount: stat(IT, 'power'), who: YOU }), one]);
       return hurt?.length ? [...hurt, node('turn_trigger', { until: 'eot', once: true, ability })] : null;
     },
@@ -168,8 +192,8 @@ export const LOOSE: Reader[] = [
   [
     /^Target opponent puts the cards from their hand on top of their library\. Search that player's library for that many cards\. The player puts those cards into their hand, then shuffles\.$/i,
     (_m, b) => {
-      const who = aimed(b, { what: 'player', filter: 'opponent', text: 'target opponent' });
-      const cards = node('search', { filter: {}, library: who, amount: { kind: 'moved_this_way', how: 'all' }, to: 'hand' });
+      const who = aimed(b, { what: 'player', player: 'opponent', text: 'target opponent' });
+      const cards = node('search', { filter: {}, library: who, amount: { kind: 'moved_this_way', how: 'library' }, to: 'hand' });
       return [move(all(like({ zone: 'hand', ownedBy: who })), 'library', { position: 'top' }), cards];
     },
   ],
@@ -189,7 +213,7 @@ export const LOOSE: Reader[] = [
     () => {
       const theirs = like({ ...CREATURE, controlledBy: EACH });
       const most = { ...theirs, power: { op: 'ge', n: { kind: 'greatest', stat: 'power', filter: theirs } } };
-      return [node('for_each', { players: each('opponents'), effects: [choose(all(like(most)), { amount: 1, mark: true })] }), node('destroy', { what: CREATED })];
+      return [node('for_each', { players: each('opponents'), effects: [choose(all(like(most)), { amount: 1, mark: true })] }), node('destroy', { what: PICKED })];
     },
   ],
   // Hokori, Dust Drinker.
@@ -202,12 +226,12 @@ export const LOOSE: Reader[] = [
   ],
   // Invasion of Regatha.
   [
-    /^(~ deals \d+ damage to) (another target battle or opponent) and (\d+) damage to (up to one target creature)\.$/i,
+    /^(?:~|It) (deals \d+ damage to) (another target battle or opponent) and (\d+) damage to (up to one target creature)\.$/i,
     (m, b) => {
-      const first = said(`${m[1]} any target`, b);
+      const first = said(`~ ${m[1]} any target`, b);
       const spec = b.targets.at(-1);
       if (!first?.length || !spec) return null;
-      Object.assign(spec, { what: 'any', filter: { types: ['Battle'], other: true }, playerFilter: 'opponent', text: m[2] });
+      Object.assign(spec, { what: 'any', filter: { types: ['Battle'], other: true }, player: 'opponent', text: m[2] });
       const second = said(`~ deals ${m[3]} damage to ${m[4]}`, b);
       return second?.length ? [...first, ...second] : null;
     },
@@ -233,16 +257,15 @@ export const LOOSE: Reader[] = [
       const mine = all(like({ ...CREATURE, controller: 'you' }));
       const has = (k: string) => cond('graveyard', { op: 'ge', n: 1, filter: { ...CREATURE, keywords: [k] } });
       const put = (k: string) => choose(mine, { amount: 1, text: `Which creature gets a ${k.replace(/_/g, ' ')} counter?`, then: [node('add_counters', { what: CREATED, counter: k, amount: 1 })] });
-      return [...kinds.map((k) => when(has(k), [put(k)])), node('add_counters', { what: SELF, counter: '+1/+1', amount: { kind: 'counters_put' } })];
+      return [...kinds.map((k) => when(has(k), [put(k)])), node('add_counters', { what: SELF, counter: '+1/+1', amount: { kind: 'counters_put_this_way' } })];
     },
   ],
   // Kellan, Daring Traveler.
   [
     /^(Reveal the top card of your library)\. If it's an? (.+?), put it into your hand\. Otherwise, you may put it into your graveyard\.$/i,
     (m, b) => {
-      const filter = filterOf(m[2]!, b);
-      if (!filter) return null;
-      const { zone: _z, ...is } = filter;
+      const is = cards(m[2]!, b);
+      if (!is) return null;
       return [node('look_at_top', { amount: 1, who: YOU, reveal: true }), when(cond('is', { of: LOOKED, filter: is }), [move(LOOKED, 'hand')], [node('may', { effects: [move(LOOKED, 'graveyard')] })])];
     },
   ],
@@ -289,22 +312,24 @@ export const LOOSE: Reader[] = [
   ],
   // Nissa, Genesis Mage.
   [/^Untap (up to \w+ target \w+) and (up to \w+ target \w+)\.$/i, (m, b) => both(`Untap ${m[1]}`, `Untap ${m[2]}`, b)],
-  // Oath of Druids.
+  // The Oaths of Exodus.
   [
-    /^That player chooses target player who controls more creatures than they do and is their opponent\. The first player may reveal cards from the top of their library until they reveal a creature card\. If the first player does, that player puts that card onto the battlefield and all other cards revealed this way into their graveyard\.$/i,
-    (_m, b) => {
-      if (!b.player) return null;
-      const who = b.player;
-      b.targets.push({ what: 'player', filter: 'any', chooser: 'turn_player', controlsMore: { filter: CREATURE, than: 'turn_player' }, text: 'target player who controls more creatures than you and is your opponent' } as unknown as Binder['targets'][number]);
-      return [node('may_do', { who, effects: [node('reveal_until', { filter: CREATURE, amount: 1, to: 'battlefield', rest: 'graveyard', who })] })];
+    /^That player chooses target player who (.+?) than they do and is their opponent\. The first player may (.+)$/i,
+    (m, b) => {
+      const than = { 'controls more creatures': { stat: 'creatures' }, 'controls more lands': { stat: 'lands' }, 'has more cards in hand': { stat: 'hand' }, 'has more life': { stat: 'life' } }[m[1]!.toLowerCase()];
+      return than ? oath(than, m[2]!, b) : null;
     },
+  ],
+  [
+    /^That player chooses target player whose graveyard has fewer creature cards in it than their graveyard does and is their opponent\. The first player may (.+)$/i,
+    (m, b) => oath({ stat: 'graveyard_creatures', fewer: true }, m[1]!, b),
   ],
   // Portent Tracker.
   [
-    /^Choose target battle\. If an opponent protects it, remove a defense counter from it\. Otherwise, put a defense counter on it\.$/i,
-    (_m, b) => {
+    /^Choose target battle\. If an opponent protects it, remove (a|\w+) defense counters? from it\. Otherwise, put \1 defense counters? on it\.$/i,
+    (m, b) => {
       const what = aimed(b, { what: 'object', filter: { types: ['Battle'] }, text: 'target battle' });
-      const n = (type: string) => node(type, { what, counter: 'defense', amount: 1 });
+      const n = (type: string) => node(type, { what, counter: 'defense', amount: num(m[1]!) ?? 1 });
       return [when(cond('is', { of: what, filter: { protectedBy: 'opponent' } }), [n('remove_counters')], [n('add_counters')])];
     },
   ],
@@ -316,7 +341,7 @@ export const LOOSE: Reader[] = [
       return filter
         ? [
             node('for_each', { players: each('opponents'), effects: [choose(all(like({ ...filter, controlledBy: EACH })), { amount: 1, chooser: EACH, mark: true })] }),
-            node('gain_control', { what: CREATED, until: 'game' }),
+            node('gain_control', { what: PICKED, until: 'game' }),
           ]
         : null;
     },
@@ -324,7 +349,7 @@ export const LOOSE: Reader[] = [
   // Rinoa, Angel Wing.
   [
     /^You may return one of them to the battlefield tapped under its owner's control with a (\w+) counter on it\.$/i,
-    (m) => [choose({ ref: 'trigger_objects' } as unknown as Ref, { amount: 1, optional: true, then: [move(CREATED, 'battlefield', { tapped: true, counters: { [m[1]!]: 1 } })] })],
+    (m) => [node('may', { effects: [choose(CREATED, { amount: 1, then: [move(CREATED, 'battlefield', { tapped: true, counters: { [m[1]!]: 1 } })] })] })],
   ],
   // Rite of Renewal.
   [
@@ -335,7 +360,8 @@ export const LOOSE: Reader[] = [
       if (!first || (m[1] && !first.length) || !n) return null;
       const who = aimed(b, { what: 'player', text: 'target player' });
       const what = aimed(b, { what: 'object', filter: { zone: 'graveyard', ownedBy: who }, count: n, upTo: true, text: `up to ${m[2]} target cards from their graveyard` });
-      return [...first, move(what, 'library', { position: 'shuffle' }), node('shuffle', { who }), ...(m[3] ? [move(SELF, 'exile')] : [])];
+      const none = amountIs(some({ kind: 'count_of', of: what }), 'eq', 0);
+      return [...first, when(none, [node('shuffle', { who })], [move(what, 'library', { position: 'shuffle' })]), ...(m[3] ? [move(SELF, 'exile')] : [])];
     },
   ],
   // Sculpted Sunburst.
@@ -343,9 +369,9 @@ export const LOOSE: Reader[] = [
     /^Choose a creature you control, then each opponent chooses a creature they control with equal or lesser power\. If you chose a creature this way, exile each creature not chosen by any player this way\.$/i,
     () => {
       const mine = choose(all(like({ ...CREATURE, controller: 'you' })), { amount: 1, mark: true });
-      const theirs = like({ ...CREATURE, controlledBy: EACH, power: { op: 'le', n: stat(CREATED, 'power') } });
+      const theirs = like({ ...CREATURE, controlledBy: EACH, power: { op: 'le', n: stat(PICKED, 'power') } });
       const rest = [node('for_each', { players: each('opponents'), effects: [choose(all(theirs), { amount: 1, chooser: EACH, mark: true })] }), move(all(like({ ...CREATURE, notPicked: true })), 'exile')];
-      return [mine, when(amountIs(some({ kind: 'count_of', of: CREATED }), 'ge', 1), rest)];
+      return [mine, when(amountIs(some({ kind: 'count_of', of: PICKED }), 'ge', 1), rest)];
     },
   ],
   // Skyclave Shade.
@@ -355,10 +381,10 @@ export const LOOSE: Reader[] = [
     /^(Each player mills \w+ cards)\. Exile up to two creature cards put into graveyards this way\. Create an X\/X (.+? creature token), where X is the total power of the cards exiled this way\.$/i,
     (m, b) => {
       const first = said(m[1]!, b);
-      const token = said(`Create a 1/1 ${m[2]}`, b)?.[0];
+      const token = said(`Create an X/X ${m[2]}, where X is the number of cards in your hand`, b)?.[0];
       if (!first?.length || token?.type !== 'create_token') return null;
       const size = stat({ ref: 'exiled_this_way' } as Ref, 'power', { all: true });
-      return [...first, choose({ ref: 'milled_this_way' } as Ref, { amount: 2, optional: true, filter: CREATURE, then: [move(CREATED, 'exile')] }), node('create_token', { ...token, size: { power: size, toughness: size } })];
+      return [...first, choose({ ref: 'milled_this_way' } as Ref, { amount: 2, optional: true, filter: CREATURE, then: [move(CREATED, 'exile')] }), node('create_token', { ...token, size })];
     },
   ],
   // Systems Override.
@@ -376,8 +402,8 @@ export const LOOSE: Reader[] = [
     /^(Exile cards from the top of your library until you exile a legendary card)\. You may play that card for as long as ~ remains on the battlefield\. Put the rest of those exiled cards on the bottom of your library in a random order\.$/i,
     (m, b) => {
       const first = said(m[1]!, b);
-      const rest = move(all(like({ zone: 'exile', those: { ref: 'exiled_this_way' }, except: { those: MOVED } })), 'library', { position: 'bottom', order: 'random' });
-      return first?.length ? [...first, node('grant_play', { what: MOVED, mode: 'play', until: 'source_present' }), rest] : null;
+      const rest = move(all(like({ zone: 'exile', those: { ref: 'exiled_this_way' }, except: { those: CREATED } })), 'library', { position: 'bottom', order: 'random' });
+      return first?.length ? [...first, node('grant_play', { what: CREATED, mode: 'play', until: 'here' }), rest] : null;
     },
   ],
   [
@@ -389,7 +415,7 @@ export const LOOSE: Reader[] = [
     },
   ],
   // Tide of War.
-  [/^Each (blocking|blocked) creature is sacrificed by its controller\.$/i, (m) => [node('sacrifice', { what: all(like(m[1]!.toLowerCase() === 'blocking' ? { ...CREATURE, combat: 'blocking' } : { ...CREATURE, blockedState: 'blocked' })) })]],
+  [/^Each (blocking|blocked) creature is sacrificed by its controller\.$/i, (m) => [node('sacrifice', { what: all(like(m[1]!.toLowerCase() === 'blocking' ? { ...CREATURE, combat: 'blocking' } : { ...CREATURE, combat: 'attacking', blockedState: 'blocked' })), byController: true })]],
   // U.S.S. Defiant.
   [/^It and (up to one target creature you control) phase out\.$/i, (m, b) => {
     const other = target(m[1]!, b);
@@ -417,7 +443,7 @@ export const LOOSE: Reader[] = [
   [
     /^Choose target opponent\. If they control fewer lands than you, create a number of (.+?) tokens (with .+?) equal to the difference\.$/i,
     (m, b) => {
-      const who = aimed(b, { what: 'player', filter: 'opponent', text: 'target opponent' });
+      const who = aimed(b, { what: 'player', player: 'opponent', text: 'target opponent' });
       const made = said(`Create two ${m[1]} tokens ${m[2]}`, b);
       const lands = (f: object, more: object = {}) => ({ kind: 'count', filter: { types: ['Land'], ...f }, ...more });
       const n = { kind: 'sum', parts: [lands({ controller: 'you' }), lands({ controlledBy: who }, { times: -1 })] };
@@ -426,11 +452,209 @@ export const LOOSE: Reader[] = [
   ],
   // Wurmquake.
   [
-    /^(Create an X\/X .+?), where X is the amount of mana spent to cast this spell\. Then for each opponent with three or more poison counters, you create another one of those tokens\.$/i,
+    /^(Create an X\/X .+?), where X is the amount of mana spent to cast (?:~|this spell)\. Then for each opponent with three or more poison counters, you create another one of those tokens\.$/i,
     (m, b) => {
       const made = said(`${m[1]}, where X is the amount of mana spent to cast this spell`, b);
-      const more = { kind: 'players', who: 'opponents', cond: cond('poison', { min: 3 }), plus: 1 };
+      const more = { kind: 'players', who: 'opponents', poisonAtLeast: 3, plus: 1 };
       return made?.length === 1 && made[0]!.type === 'create_token' ? [node('create_token', { ...made[0]!, amount: more })] : null;
+    },
+  ],
+  // Barroom Brawl.
+  [
+    /^(Target creature you control) fights target creature the opponent to your left controls\. Then that player may copy (?:~|this spell) and may choose new targets for the copy\.$/i,
+    (m, b) => {
+      const left = { ref: 'beside', of: YOU, direction: 'left' } as unknown as Ref;
+      const mine = target(m[1]!, b);
+      const theirs = aimed(b, { what: 'object', filter: { ...CREATURE, controlledBy: left }, text: 'target creature the opponent to your left controls' });
+      return mine && [node('fight', { a: mine, b: theirs }), node('may_do', { who: left, effects: [node('copy_spell', { what: SELF, who: left, newTargets: true })] })];
+    },
+  ],
+  // Crooked Scales.
+  [
+    /^Flip a coin\. If you win the flip, destroy (target creature an opponent controls)\. If you lose the flip, destroy (target creature you control) unless you pay ((?:\{\w+\})+) and repeat this process\.$/i,
+    (m, b) => {
+      const [theirs, mine] = [target(m[1]!, b), target(m[2]!, b)];
+      const lost = node('may_pay', { cost: m[3]!, effects: [node('repeat_process')], else: [node('destroy', { what: mine })] });
+      return theirs && mine && [node('process_steps', { effects: [node('flip_coin'), when(cond('won_flip'), [node('destroy', { what: theirs })], [lost])] })];
+    },
+  ],
+  // Daring Thief.
+  [
+    /^You may exchange control of (target nonland permanent you control) and target permanent an opponent controls that shares a card type with it\.$/i,
+    (m, b) => {
+      const mine = target(m[1]!, b);
+      const theirs = mine && aimed(b, { what: 'object', filter: { controller: 'opponent', sharesCardTypeWith: mine }, text: 'target permanent an opponent controls that shares a card type with it' });
+      return theirs && [node('may', { effects: [node('exchange_control', { what: [mine, theirs] })] })];
+    },
+  ],
+  // Dark Intimations.
+  [
+    /^(.+)\. That (creature|planeswalker) enters with an additional (\w+|\+1\/\+1) counter on it\.$/i,
+    (m, b) => {
+      const it = b.it;
+      const first = it?.ref === 'trigger_object' ? said(m[1]!, b) : null;
+      return first?.length ? [...first, node('spell_enter_counters', { what: it, counter: m[3]!, amount: 1 })] : null;
+    },
+  ],
+  // Death to Our Enemies.
+  [
+    /^Sacrifice (?:~|it)\. (When you do, (?:~|it) deals (\d+) damage divided as you choose among one or two targets)\.$/i,
+    (m) => {
+      const hurt = node('deal_damage', { amount: Number(m[2]), to: { ref: 'target', index: 0 }, divided: true });
+      return [node('sacrifice', { what: SELF }), reflexive(`${m[1]}.`, [hurt], [{ what: 'any', count: 2, min: 1, text: 'one or two targets' }] as unknown as Binder['targets'])];
+    },
+  ],
+  // Orca, Siege Demon.
+  [
+    /^(?:~|It) deals damage equal to its power divided as you choose among any number of targets\.$/i,
+    (_m, b) => {
+      const to = aimed(b, { what: 'any', count: 100, upTo: true, text: 'any number of targets' });
+      return [node('deal_damage', { amount: stat(SELF, 'power'), to, divided: true })];
+    },
+  ],
+  // Assimilate: "Put it onto the battlefield under your control with a +1/+1 counter. It's a Borg artifact creature and loses all other creature types."
+  [
+    /^Assimilate a creature card exiled with (?:~|it)\.(?: If you can't, (exile up to one target creature)\.)?$/i,
+    (m, b) => {
+      const from = { ref: 'exiled_with' } as Ref;
+      const one = choose(from, { amount: 1, filter: CREATURE, then: assimilated(CREATED) });
+      if (!m[1]) return [one];
+      const other = said(m[1], b);
+      return other?.length ? [when(amountIs(some({ kind: 'count_of', of: from, filter: CREATURE }), 'ge', 1), [one], other)] : null;
+    },
+  ],
+  [
+    /^(Target opponent exiles cards from the top of their library until they exile a creature card)\. Assimilate that card\. They put the rest on the bottom in a random order\.$/i,
+    (m, b) => {
+      const first = said(m[1]!, b);
+      const rest = move(all(like({ zone: 'exile', those: { ref: 'exiled_this_way' } })), 'library', { position: 'bottom', order: 'random' });
+      return first?.length ? [...first, ...assimilated(CREATED), rest] : null;
+    },
+  ],
+  [
+    /^For each opponent, assimilate up to one target creature card from that player's graveyard that was put there from the battlefield this turn\.$/i,
+    (_m, b) => {
+      const filter = { ...CREATURE, zone: 'graveyard', putThereThisTurn: 'battlefield' };
+      return assimilated(aimed(b, { what: 'object', filter, upTo: true, perPlayer: 'opponents', text: "up to one target creature card from that player's graveyard that was put there from the battlefield this turn" }));
+    },
+  ],
+  // Olórin's Searing Light.
+  [
+    /^Each opponent exiles a creature with the greatest power among creatures that player controls\.$/i,
+    () => [node('sacrifice_choice', { who: each('opponents'), filter: CREATURE, amount: 1, greatest: 'power', exile: true })],
+  ],
+  // Riveteers Charm.
+  [
+    /^(Target opponent) sacrifices a creature or planeswalker they control with the greatest mana value among creatures and planeswalkers they control\.$/i,
+    (_m, b) => {
+      const who = aimed(b, { what: 'player', player: 'opponent', text: 'target opponent' });
+      return [node('sacrifice_choice', { who, filter: { types: ['Creature', 'Planeswalker'] }, amount: 1, greatest: 'mana_value' })];
+    },
+  ],
+  // Gix's Command.
+  [
+    /^Put (\w+) \+1\/\+1 counters on up to one creature\. It (gains .+? until end of turn)\.$/i,
+    (m, b) => {
+      const n = num(m[1]!);
+      const more = about(CREATED, `It ${m[2]}.`, b);
+      return n && more ? [choose(all(CREATURE), { amount: 1, optional: true, then: [node('add_counters', { what: CREATED, counter: '+1/+1', amount: n }), ...more] })] : null;
+    },
+  ],
+  // Hurkyl, Master Wizard.
+  [
+    /^Reveal the top (\w+) cards of your library\. For each card type among noncreature spells you've cast this turn, you may put a card of that type from among the revealed cards into your hand\. Put the rest on the bottom of your library in a random order\.$/i,
+    (m) => {
+      const n = num(m[1]!);
+      const kinds = ['Artifact', 'Battle', 'Enchantment', 'Instant', 'Kindred', 'Planeswalker', 'Sorcery', 'Land'];
+      const cast = (t: string) => cond('this_turn', { event: 'you_cast', filter: { types: [t], notTypes: ['Creature'] } });
+      const take = (t: string) => choose(all(like({ zone: 'library', those: LOOKED, types: [t] })), { amount: 1, optional: true, text: `Put which ${t.toLowerCase()} card into your hand?`, then: [move(CREATED, 'hand')] });
+      return n ? [node('look_at_top', { amount: n, who: YOU, reveal: true }), ...kinds.map((t) => when(cast(t), [take(t)])), move(all(like({ zone: 'library', those: LOOKED })), 'library', { position: 'bottom', order: 'random' })] : null;
+    },
+  ],
+  // Kaya, Ghost Assassin.
+  [
+    /^Exile ~ or (up to one target creature)\. Return that card to the battlefield under its owner's control at the beginning of your next upkeep\. (You lose \d+ life)\.$/i,
+    (m, b) => {
+      const what = target(m[1]!, b);
+      const lose = what && said(m[2]!, b);
+      const back = node('delayed', { step: 'upkeep', whose: 'you', effects: [move(MOVED, 'battlefield')] });
+      return lose?.length ? [node('choose_one', { labels: ['Exile this', 'Exile the target'], options: [[move(SELF, 'exile'), back], [move(what!, 'exile'), back]] }), ...lose] : null;
+    },
+  ],
+  // Memory Vessel.
+  [
+    /^Each player exiles the top (\w+) cards of their library\. Until your next turn, players may play cards they exiled this way, and they can't play cards from their hand\.$/i,
+    (m) => {
+      const n = num(m[1]!);
+      const bans = [rule({ type: 'cast_prohibition', who: 'each', fromZones: ['hand'] }, "Players can't cast spells from their hands."), rule({ type: 'player_rule', who: 'each', rule: 'cant_play_lands', filter: { castFromZone: 'hand' } }, "Players can't play lands from their hands.")];
+      const top = node('exile_top', { amount: n, who: EACH, by: EACH, play: { mode: 'play', until: 'your_next_turn' } });
+      return n ? [node('for_each', { players: each('each'), effects: [top] }), node('standing_rule', { until: 'your_next_turn', who: YOU, text: m[0]!, abilities: bans })] : null;
+    },
+  ],
+  // Mimeoplasm, Revered One.
+  [
+    /^~ becomes a copy of target creature card exiled with it, except it's 0\/0 and has this ability\.$/i,
+    (_m, b) => {
+      const of = aimed(b, { what: 'object', filter: { ...CREATURE, zone: 'exile', exiledWithSource: true }, text: 'target creature card exiled with it' });
+      return [node('become_copy', { what: SELF, of, except: { power: 0, toughness: 0, keepThisAbility: true } })];
+    },
+  ],
+  // Mischievous Quanar.
+  [
+    /^Copy target instant or sorcery spell\. You may choose new targets for (?:the|that) copy\.$/i,
+    (_m, b) => [node('copy_spell', { what: aimed(b, { what: 'object', filter: { zone: 'stack', types: ['Instant', 'Sorcery'] }, text: 'target instant or sorcery spell' }), newTargets: true })],
+  ],
+  // Old Fat Spider Can't See Me.
+  [
+    /^Prevent all damage that would be dealt by (up to one target creature) for as long as ~ remains on the battlefield\.$/i,
+    (m, b) => {
+      const by = target(m[1]!, b);
+      return by && [node('prevent', { amount: 'all', by, until: 'source_present' })];
+    },
+  ],
+  // Shadow Urchin.
+  [
+    /^Exile that many cards from the top of your library\. Until your next end step, you may play those cards\.$/i,
+    (_m, b) => (b.it?.ref === 'trigger_object' ? [node('exile_top', { amount: { kind: 'counters', of: IT }, who: YOU, play: { mode: 'play', until: 'next_end_step' } })] : null),
+  ],
+  // Two-Headed Giant (CR 705.2).
+  [
+    /^Flip two coins\. If both coins come up heads, (.+?)\. If both coins come up tails, (.+?)\.$/i,
+    (m, b) => {
+      const [heads, tails] = [said(m[1]!, b), said(m[2]!, b)];
+      const both_ = (more: object) => amountIs({ kind: 'flips_won', ...more }, 'ge', 2);
+      return heads?.length && tails?.length ? [node('flip_coin', { times: 2, sides: true }), when(both_({}), heads), when(both_({ lost: true }), tails)] : null;
+    },
+  ],
+  // Vision Quest.
+  [
+    /^Search your library and\/or graveyard for (an? .+? card with mana value X or less) and put it onto the battlefield with X additional \+1\/\+1 counters on it\. If X is (\d+) or greater, it (gains \w+ until end of turn)\. If you search your library this way, shuffle\.$/i,
+    (m, b) => {
+      const filter = cards(m[1]!.replace(/^an? /, ''), b);
+      const more = filter && about(CREATED, `It ${m[3]}.`, b);
+      if (!filter || !more) return null;
+      const find = node('search', { filter, amount: 1, zones: ['library', 'graveyard'], to: 'battlefield', counters: { '+1/+1': 'X' } });
+      return [find, when(amountIs({ kind: 'x' }, 'ge', Number(m[2])), more)];
+    },
+  ],
+  // Worldpurge.
+  [
+    /^(Return all permanents to their owners' hands)\. Each player chooses up to (\w+) cards in their hand, then shuffles the rest into their library\. Each player loses all unspent mana\.$/i,
+    (m, b) => {
+      const first = said(m[1]!, b);
+      const n = num(m[2]!);
+      const hand = (f: object) => all(like({ zone: 'hand', ownedBy: EACH, ...f }));
+      const rest = [choose(hand({}), { amount: n, optional: true, chooser: EACH, mark: true }), when(amountIs(some({ kind: 'count_of', of: hand({ notPicked: true }) }), 'eq', 0), [node('shuffle', { who: EACH })], [move(hand({ notPicked: true }), 'library', { position: 'shuffle' })])];
+      return first?.length && n ? [...first, node('for_each', { players: each('each'), effects: rest }), node('lose_mana', { who: each('each') })] : null;
+    },
+  ],
+  // Worzel, the Protector (what the card says they are).
+  [
+    /^Create (\w+) Scryb Sprites tokens\.$/i,
+    (m, b) => {
+      const made = said(`Create ${m[1]} 1/1 green Faerie creature tokens with flying`, b);
+      const token = made?.[0]?.token as object | undefined;
+      return token ? [node('create_token', { ...made![0]!, token: { ...token, name: 'Scryb Sprites', manaCost: '{G}' } })] : null;
     },
   ],
 ];
@@ -447,13 +671,13 @@ export const LOOSE_LINES: OtherWords[] = [
     /^You can cast spells only during your turn and you can cast no more than (\w+) spells each turn\.$/,
     (m) => {
       const n = num(m[1]!);
-      return n ? [rule({ type: 'cast_prohibition', who: 'you', during: 'not_yours' }, 'You can cast spells only during your turn.'), rule({ type: 'cast_prohibition', who: 'you', maxPerTurn: n }, `You can cast no more than ${m[1]} spells each turn.`)] : null;
+      return n ? [rule({ type: 'cast_prohibition', who: 'you', during: 'others_turns' }, 'You can cast spells only during your turn.'), rule({ type: 'cast_prohibition', who: 'you', maxPerTurn: n }, `You can cast no more than ${m[1]} spells each turn.`)] : null;
     },
   ],
   // Experimental Frenzy.
   [
     /^You can't play lands or cast spells from your hand\.$/,
-    (m) => [rule({ type: 'cast_prohibition', who: 'you', fromZones: ['hand'] }, m[0]!), rule({ type: 'player_rule', who: 'you', rule: 'cant_play_lands', filter: { zone: 'hand' } }, m[0]!)],
+    (m) => [rule({ type: 'cast_prohibition', who: 'you', fromZones: ['hand'] }, m[0]!), rule({ type: 'player_rule', who: 'you', rule: 'cant_play_lands', filter: { castFromZone: 'hand' } }, m[0]!)],
   ],
   // Fall from Favor.
   [
@@ -466,7 +690,7 @@ export const LOOSE_LINES: OtherWords[] = [
   // Greatbow Doyen.
   [
     /^Whenever an? ([A-Z]\w+) you control deals damage to a creature, that \1 deals that much damage to that creature's controller\.$/,
-    (m) => [triggered(m[0]!, { type: 'deals_damage', subject: all(like({ controller: 'you', subtypes: [m[1]!] })), to: 'creature' }, [node('deal_damage', { amount: { kind: 'event' }, to: whoseIs(IT), source: { ref: 'trigger_source' } })])],
+    (m) => [triggered(m[0]!, { type: 'deals_damage', subject: all(like({ controller: 'you', subtypes: [m[1]!] })), to: 'creature', tellsSource: 'hit_player' }, [node('deal_damage', { amount: { kind: 'event' }, to: { ref: 'trigger_player' }, from: IT })])],
   ],
   // Immortal Coil.
   [
@@ -476,16 +700,22 @@ export const LOOSE_LINES: OtherWords[] = [
   // Kosei, Penitent Warlord.
   [
     /^As long as ~ is enchanted, equipped, and has a counter on it, ~ has (QUOTED_\d+)\.?$/,
-    (m) => [
-      {
-        line: `As long as ~ is enchanted, ~ has ${m[1]}`,
-        add: (a: AbilityNode) => {
-          if (a.kind !== 'static' || !a.effect.condition) return false;
-          const all_ = [{ enchanted: true }, { equipped: true }, { counter: 'any' }].map((filter) => cond('is', { of: SELF, filter }));
-          return void Object.assign(a.effect, { condition: cond('and', { all: all_ }) });
+    (m, name, env) => {
+      // (It gives the ability to itself: its name there is what has it.)
+      const i = Number(/\d+/.exec(m[1]!)![0]);
+      if (!env?.quotes?.[i]) return null;
+      env.quotes[i] = env.quotes[i]!.replaceAll(name.split(',')[0]!, 'this creature');
+      return [
+        {
+          line: `As long as ~ is enchanted, ~ has ${m[1]}`,
+          add: (a: AbilityNode) => {
+            if (a.kind !== 'static' || !a.effect.condition) return false;
+            const on = (subtype: string) => cond('has_attached', { subtype });
+            return void Object.assign(a.effect, { condition: cond('and', { all: [on('Aura'), on('Equipment'), cond('counters', { of: SELF, min: 1 })] }) });
+          },
         },
-      },
-    ],
+      ];
+    },
   ],
   // Lich's Tomb.
   [/^Whenever you lose life, sacrifice a permanent for each 1 life you lost\.$/, () => ['Whenever you lose life, sacrifice that many permanents.']],
@@ -512,8 +742,16 @@ export const LOOSE_LINES: OtherWords[] = [
     /^~ enters with a \+1\/\+1 counter on it for each (.+? card) exiled with it\.$/,
     (m) => [rule({ type: 'enters_with_counters', counter: '+1/+1', amount: 1, perEach: { kind: 'count_of', of: { ref: 'exiled_with' }, filter: /^instant and sorcery card$/.test(m[1]!) ? { types: ['Instant', 'Sorcery'] } : { types: [cap(m[1]!.split(' ')[0]!)] } } }, m[0]!)],
   ],
-  // Nullstone Gargoyle.
-  [/^Whenever the first (\w+) spell of a turn is cast, counter that spell\.$/, (m) => [`Whenever a player casts the first ${m[1]} spell of a turn, counter that spell.`]],
+  // Nullstone Gargoyle (whoever cast the ones before).
+  [
+    /^Whenever the first (\w+) spell of a turn is cast, counter that spell\.$/,
+    (m) => [
+      {
+        line: `Whenever a player casts their first ${m[1]} spell each turn, counter that spell.`,
+        add: (a: AbilityNode) => (a.kind === 'triggered' && (a.trigger as { nthOfKind?: unknown }).nthOfKind ? void Object.assign(a, { trigger: { ...a.trigger, nthOfKind: 'anyone' }, text: m[0]! }) : false),
+      },
+    ],
+  ],
   // Profaner of the Dead.
   [
     /^When(?:ever)? ~ exploits a creature, return to their owners' hands all creatures your opponents control with toughness less than the exploited creature's toughness\.$/,
@@ -545,7 +783,140 @@ export const LOOSE_LINES: OtherWords[] = [
     (m) => [m[1]!, { line: m[1]!, add: (a: AbilityNode) => (a.kind === 'activated' ? void Object.assign(a, { zone: 'graveyard' }) : false) }],
   ],
   // Tuktuk the Explorer.
-  [/^(When ~ dies, create) ~ (the \w+), (a legendary .+)$/, (m, name) => [`${m[1]} ${name.split(/,? the /)[0]} ${m[2]}, ${m[3]}`]],
+  [
+    /^(When ~ dies, create) ~ (the \w+), (a legendary .+)$/,
+    (m, name) => [
+      {
+        line: `${m[1]} Someone, ${m[3]}`,
+        add: (a: AbilityNode) => {
+          const token = a.kind === 'triggered' ? (a.effects[0]?.token as { name: string } | undefined) : undefined;
+          return token?.name === 'Someone' ? void (token.name = `${name.split(/,? the /)[0]} ${m[2]}`) : false;
+        },
+      },
+    ],
+  ],
   // Wolverine, Claws Out.
   [/^You may have ~ assign (?:his|her|their) combat damage as though (?:he|she|they) weren't blocked\.$/, () => ["You may have ~ assign its combat damage as though it weren't blocked."]],
+  // Blast-Furnace Hellkite.
+  [
+    /^Creatures attacking your opponents have ([a-z ]+)\.$/,
+    (m) => {
+      const id = KEYWORD(m[1]!);
+      return [rule({ type: 'continuous', affected: all(like({ ...CREATURE, combat: 'attacking', attackingOpponent: true })), keywords: [{ id }] }, m[0]!)];
+    },
+  ],
+  // Cavernous Maw.
+  [
+    /^(.+) Activate only if the number of (other .+? you control) plus the number of (.+? cards) in your graveyard is (\w+) or greater\.$/,
+    (m) => {
+      const kind = /^other ([A-Z]\w+?)s you control$/.exec(m[2]!)?.[1];
+      const n = num(m[4]!);
+      if (!kind || !n || m[3] !== `${kind} cards`) return null;
+      const parts = [{ kind: 'count', filter: { controller: 'you', subtypes: [kind], other: true } }, { kind: 'cards', zone: 'graveyard', who: 'you', filter: { subtypes: [kind] } }];
+      return [{ line: m[1]!.replace(`still a ${kind} land`, 'still a land'), add: (a: AbilityNode) => (a.kind === 'activated' && !a.activateIf ? void Object.assign(a, { activateIf: amountIs({ kind: 'sum', parts }, 'ge', n), text: m[0]! }) : false) }];
+    },
+  ],
+  // Djinn of Infinite Deceits.
+  [
+    /^(\{.+?: .+\.) You can't activate this ability during combat\.$/,
+    (m) => [{ line: m[1]!, add: (a: AbilityNode) => (a.kind === 'activated' && !a.activateIf ? void Object.assign(a, { activateIf: cond('not', { cond: cond('step', { combat: true }) }), text: m[0]! }) : false) }],
+  ],
+  // Ethereal Forager.
+  [
+    /^(Whenever .+?), you may return an instant or sorcery card exiled with ~ to its owner's hand\.$/,
+    (m) => [
+      {
+        line: `${m[1]}, you may put a card exiled with ~ into its owner's hand.`,
+        add: (a: AbilityNode) => {
+          const one = a.kind === 'triggered' ? (a.effects[0]?.effects as EffectNode[] | undefined)?.[0] : undefined;
+          return one?.type === 'choose_among' ? void Object.assign(one, { filter: { types: ['Instant', 'Sorcery'] } }) : false;
+        },
+      },
+    ],
+  ],
+  // Grimdancer.
+  [
+    /^~ enters with your choice of two different counters on it from among (\w+), (\w+), and (\w+)\.$/,
+    (m) => {
+      const [x, y, z] = [m[1]!, m[2]!, m[3]!];
+      return [rule({ type: 'as_enters', choice: 'counter_kind', options: [`${x} and ${y}`, `${x} and ${z}`, `${y} and ${z}`] }, m[0]!)];
+    },
+  ],
+  // Happily Ever After.
+  [
+    /^At the beginning of your upkeep, if there are five colors among permanents you control, there are (\w+) or more card types among permanents you control and\/or cards in your graveyard, and your life total is greater than or equal to your starting life total, you win the game\.$/,
+    (m) => {
+      const types = { kind: 'card_types', filter: { anyOf: [{ zone: 'battlefield', controller: 'you' }, { zone: 'graveyard', owner: 'you' }] } };
+      const condition = cond('and', { all: [amountIs({ kind: 'colors_among', filter: { controller: 'you' } }, 'ge', 5), amountIs(types, 'ge', num(m[1]!) ?? 6), cond('life', { op: 'ge', starting: true })] });
+      return [{ line: 'At the beginning of your upkeep, you win the game.', add: (a: AbilityNode) => void Object.assign(a, { condition, text: m[0]! }) }];
+    },
+  ],
+  // Kumano Faces Kakkazan.
+  [
+    /^If a creature dealt damage this turn by a source you controlled would die, exile it instead\.$/,
+    (m) => [rule({ type: 'exile_instead', dies: true, filter: { ...CREATURE, damagedBy: { controller: 'you' } } }, m[0]!)],
+  ],
+  // Ludevic, Necro-Alchemist (as it resolves, not as it triggers).
+  [
+    /^(At the beginning of each player's end step, that player may draw a card) if a player other than you lost life this turn\.$/,
+    (m) => [{ line: `${m[1]}.`, add: (a: AbilityNode) => (a.kind === 'triggered' ? void Object.assign(a, { effects: [when(cond('this_turn', { event: 'opponent_lost_life' }), a.effects)], text: m[0]! }) : false) }],
+  ],
+  // Patron of the Nezumi.
+  [
+    /^Whenever a permanent is put into an opponent's graveyard, that player (loses \d+ life)\.$/,
+    (m) => [triggered(m[0]!, { type: 'put_into_graveyard', subject: all(like({ owner: 'opponent' })), fromZone: 'battlefield' }, [node('lose_life', { amount: Number(/\d+/.exec(m[1]!)![0]), who: { ref: 'owner_of', of: IT } })])],
+  ],
+  // Quark, Humble Proprietor.
+  [
+    /^You can't sacrifice ([A-Z]\w+) tokens\.$/,
+    (m) => [rule({ type: 'continuous', affected: all(like({ controller: 'you', token: true, subtypes: [m[1]!] })), rules: ['cant_be_sacrificed'] }, m[0]!)],
+  ],
+  // Skyclave Shade.
+  [
+    /^((?:[A-Z]\w+ — )?Whenever .+?, if ~ is in your graveyard) and it's your turn, (.+)$/,
+    (m) => [
+      {
+        line: `${m[1]}, ${m[2]}`,
+        add: (a: AbilityNode) => {
+          if (a.kind !== 'triggered') return false;
+          const yours = cond('your_turn', { value: true });
+          return void Object.assign(a, { condition: a.condition ? cond('and', { all: [a.condition, yours] }) : yours, text: m[0]! });
+        },
+      },
+    ],
+  ],
+  // Tide of War.
+  [
+    /^Whenever one or more creatures block, (.+)$/,
+    (m) => [{ line: `At the beginning of combat on your turn, ${m[1]}`, add: (a: AbilityNode) => (a.kind === 'triggered' ? void Object.assign(a, { trigger: { type: 'blocks', subject: all(CREATURE), batch: true }, text: m[0]! }) : false) }],
+  ],
+  // Diligent Zookeeper.
+  [
+    /^Each non-(\w+) creature you control gets \+1\/\+1 for each of its creature types, to a maximum of (\d+)\.$/,
+    (m) => {
+      const n = { kind: 'stat', stat: 'creature_types', of: { ref: 'affected' }, atMost: Number(m[2]) };
+      return [rule({ type: 'continuous', affected: all(like({ ...CREATURE, controller: 'you', notSubtypes: [m[1]!] })), power: n, toughness: n }, m[0]!)];
+    },
+  ],
+  // New Perspectives; Gavi, Nest Warden.
+  [
+    /^(?:As long as (you have .+?), )?you may pay \{0\} rather than pay cycling costs\.$/i,
+    (m, _name, env) => {
+      const c = m[1] && env ? parseCondition(m[1], new Binder(env)) : null;
+      return m[1] && !c ? null : [rule({ type: 'ability_cost_reduction', byYou: true, keyword: 'cycling', amount: 'free', ...(c ? { condition: c } : {}) }, m[0]!)];
+    },
+  ],
+  [/^You may pay \{0\} rather than pay the cycling cost of the first card you cycle each turn\.$/, (m) => [rule({ type: 'ability_cost_reduction', byYou: true, keyword: 'cycling', amount: 'free', firstEachTurn: true }, m[0]!)]],
+  // Shadow Urchin.
+  [/^Whenever a creature you control with one or more counters on it dies, (.+)$/, (m) => [`Whenever a creature you control dies, if it had counters on it, ${m[1]}`]],
+  // Sugar Coat.
+  [/^Enchanted permanent is a colorless (\w+) artifact with (QUOTED_\d+) and loses all other card types and abilities\.$/, (m) => [`Enchanted creature loses all abilities and is a colorless ${m[1]} artifact with ${m[2]}.`]],
+  // Nathan Drake, Treasure Hunter.
+  [
+    /^You may spend mana as though it were mana of any color to cast spells you don't own or to activate abilities of permanents you control but don't own\.$/,
+    (m) => {
+      const any = (more: object) => rule({ type: 'player_rule', who: 'you', rule: 'spend_any_color', ...more }, m[0]!);
+      return [any({ filter: { owner: 'opponent' } }), any({ abilitiesOf: all(like({ controller: 'you', notOwned: true })) })];
+    },
+  ],
 ];

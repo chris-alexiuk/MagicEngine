@@ -277,9 +277,9 @@ describe('_____ Goblin and name stickers (CR 123)', () => {
   const game = (stickers?: string[]) => createGame({ players: ['alice', 'bob'].map((id) => ({ id, name: id, deck: [...Array.from({ length: 30 }, () => 'Forest'), goblin], ...(stickers ? { stickers } : {}) })), cards: { ...CARDS, [goblin]: CEDH[goblin]! }, format: 'constructed', seed: 4, firstPlayer: 'alice' }).state;
 
   it('three sheets at random of those a player brings; nobody has any without a card that wants them', () => {
-    const g = game();
-    expect(g.players.alice!.stickers).toHaveLength(9);
-    expect(game(['Playable Delusionary Hydra', 'Ancestral Hot Dog Minotaur', 'Night Brushwagg Ringmaster']).players.alice!.stickers!.sort()).toEqual(['Ancestral', 'Brushwagg', 'Delusionary', 'Hot Dog', 'Hydra', 'Minotaur', 'Night', 'Playable', 'Ringmaster']);
+    const named = (x: GameState) => x.players.alice!.stickers!.filter((s) => !s.includes(':'));
+    expect(named(game())).toHaveLength(9);
+    expect(named(game(['Playable Delusionary Hydra', 'Ancestral Hot Dog Minotaur', 'Night Brushwagg Ringmaster'])).sort()).toEqual(['Ancestral', 'Brushwagg', 'Delusionary', 'Hot Dog', 'Hydra', 'Minotaur', 'Night', 'Playable', 'Ringmaster']);
     expect(table([]).players.alice!.stickers).toBeUndefined();
   });
 
@@ -291,10 +291,10 @@ describe('_____ Goblin and name stickers (CR 123)', () => {
       g = settle(act(g, { type: 'cast', player: 'alice', object: id } as never), { may: { kind: 'may', yes: true } as never, choose_option: (p) => option(reply((p as { options: string[] }).options)!) });
     };
     const [one, two] = [give(g, 'alice', goblin, 'hand'), give(g, 'alice', goblin, 'hand')];
-    enter(one, (options) => (expect(options).toEqual(['Delusionary', 'Playable', 'Hydra']), 'Delusionary'));
+    enter(one, (options) => (expect(options).toEqual(['Delusionary', 'Playable', 'Hydra', 'No sticker']), 'Delusionary'));
     expect([g.players.alice!.pool.R, chars(g, g.objects[one]!).name]).toEqual([6, 'Delusionary Goblin']);
     mana(g, 'alice', { R: 0 });
-    enter(two, (options) => (expect(options).toEqual(['Playable', 'Hydra']), 'Playable'));
+    enter(two, (options) => (expect(options).toEqual(['Playable', 'Hydra', 'No sticker']), 'Playable'));
     expect(g.players.alice!.pool.R).toBe(3);
     const moved = (to: string) => act(g, { type: 'manual', player: 'alice', op: { kind: 'move', object: one, to } } as never).objects[one]!.stickers;
     expect([moved('graveyard'), moved('exile'), moved('hand')]).toEqual([['Delusionary'], ['Delusionary'], undefined]);
@@ -304,7 +304,7 @@ describe('_____ Goblin and name stickers (CR 123)', () => {
     let g = table([goblin]);
     g.players.alice!.stickers = ['Playable'];
     mana(g, 'alice', { R: 1, C: 2 });
-    g = settle(cast(g, 'alice', goblin), { may: { kind: 'may', yes: false } as never });
+    g = settle(cast(g, 'alice', goblin), { choose_option: option('No sticker') });
     expect(g.players.alice!.pool.R).toBe(0);
   });
 });

@@ -87,19 +87,19 @@ describe('core grammar rules', () => {
   });
 
   it('records unparsed lines verbatim (minus reminder text)', () => {
-    const r = parser.parse('Open an Attraction. (Reminder.)', ctx('Into the Dark', 'Instant'));
-    expect(r.unparsed).toEqual(['Open an Attraction.']);
+    const r = parser.parse('Juggle an Attraction. (Reminder.)', ctx('Into the Dark', 'Instant'));
+    expect(r.unparsed).toEqual(['Juggle an Attraction.']);
   });
 
   it('accepts plugin grammar rules', () => {
     const ventureRule: GrammarRule = {
       id: 'venture',
-      parse: (line, original) => (line === 'Open an Attraction.' ? { kind: 'spell', text: original, effects: [{ type: 'venture' }] } : null),
+      parse: (line, original) => (line === 'Juggle an Attraction.' ? { kind: 'spell', text: original, effects: [{ type: 'venture' }] } : null),
     };
-    expect(parser.parse('Open an Attraction.', ctx('Into the Dark', 'Sorcery')).unparsed).toEqual(['Open an Attraction.']);
+    expect(parser.parse('Juggle an Attraction.', ctx('Into the Dark', 'Sorcery')).unparsed).toEqual(['Juggle an Attraction.']);
     const extended = new ParserRegistry();
     extended.addRule(ventureRule);
-    expect(extended.parse('Open an Attraction.', ctx('Into the Dark', 'Sorcery')).unparsed).toEqual([]);
+    expect(extended.parse('Juggle an Attraction.', ctx('Into the Dark', 'Sorcery')).unparsed).toEqual([]);
     expect(() => extended.addRule(ventureRule)).toThrow(/duplicate/);
   });
 });

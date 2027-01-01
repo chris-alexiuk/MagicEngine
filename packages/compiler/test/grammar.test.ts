@@ -94,10 +94,10 @@ describe('effects', () => {
   it('is all-or-nothing', () => {
     expect(parse('Draw a card for each creature card with a name sticker on it.').unparsed).toHaveLength(1);
     // A modal spell keeps the modes it can read; the others are left to players (CR 700.2).
-    const modal = parse('Choose one —\n• Destroy target artifact.\n• Open an Attraction.');
+    const modal = parse('Choose one —\n• Destroy target artifact.\n• Juggle an Attraction.');
     expect(modal.unparsed).toEqual([]);
     expect(modal.abilities[0]).toMatchObject({ modes: { options: [{ effects: [{ type: 'destroy' }] }, { manual: true, effects: [] }] } });
-    expect(parse('Choose one —\n• Roll to visit your Attractions.\n• Open an Attraction.').unparsed).toHaveLength(3);
+    expect(parse('Choose one —\n• Juggle your Attractions.\n• Juggle an Attraction.').unparsed).toHaveLength(3);
     // Bare instructions only make sense on instants and sorceries.
     expect(parse('Draw a card.', 'Creature — Elf').unparsed).toEqual(['Draw a card.']);
   });
@@ -445,7 +445,7 @@ describe('copy effects (CR 707)', () => {
       effect: { copyExcept: { keywords: [{ id: 'haste' }, { id: 'dethrone', abilities: [{ kind: 'triggered', trigger: { type: 'attacks' } }] }] } },
     });
     // A keyword the engine can't run at all leaves the line unread.
-    expect(parse('You may have this creature enter as a copy of any creature on the battlefield, except it has banding.', 'Creature — Shapeshifter').abilities.every((a) => a.kind !== 'static' || (a.effect as { copyExcept?: unknown }).copyExcept === undefined)).toBe(true);
+    expect(parse('You may have this creature enter as a copy of any creature on the battlefield, except it has cipher.', 'Creature — Shapeshifter').abilities.every((a) => a.kind !== 'static' || (a.effect as { copyExcept?: unknown }).copyExcept === undefined)).toBe(true);
   });
 
   it('an exception the grammar can’t read whole: it still enters as a copy, and the rest is left by hand (the line counts as unread)', () => {
@@ -458,10 +458,10 @@ describe('copy effects (CR 707)', () => {
     const wall = parse("You may have this creature enter as a copy of any creature on the battlefield, except it's a Wall in addition to its other types and has defender. When you do, juggle the copied creature.", 'Creature — Shapeshifter Wall', 'Juggling Wall');
     expect(wall.abilities[0]).toMatchObject({ effect: { copyExcept: { addSubtypes: ['Wall'], keywords: [{ id: 'defender' }] }, copyByHand: ["When you do, juggle the copied creature."] } });
     expect(wall.unparsed).toHaveLength(1);
-    // Vizier of Many Faces: an unread part that isn't a quoted ability might govern the others ("if this creature was
-    // embalmed, …"), so none of them is applied.
-    const vizier = parse("You may have this creature enter as a copy of any creature on the battlefield, except if this creature was embalmed, the token has no mana cost, it's white, and it's a Zombie in addition to its other types.", 'Creature — Human Cleric', 'Vizier of Many Faces');
-    expect((vizier.abilities[0] as { effect: { copyExcept?: unknown; copyByHand?: string[] } }).effect).toMatchObject({ copyByHand: ["Except if this creature was embalmed, the token has no mana cost, it's white, and it's a Zombie in addition to its other types."] });
+    // Vizier of Many Faces' like: an unread part that isn't a quoted ability might govern the others ("if this creature was
+    // juggled, …"), so none of them is applied.
+    const vizier = parse("You may have this creature enter as a copy of any creature on the battlefield, except if this creature was juggled, the token has no mana cost, it's white, and it's a Zombie in addition to its other types.", 'Creature — Human Cleric', 'Juggled Vizier');
+    expect((vizier.abilities[0] as { effect: { copyExcept?: unknown; copyByHand?: string[] } }).effect).toMatchObject({ copyByHand: ["Except if this creature was juggled, the token has no mana cost, it's white, and it's a Zombie in addition to its other types."] });
     expect((vizier.abilities[0] as { effect: { copyExcept?: unknown } }).effect.copyExcept).toBeUndefined();
     // A clone read whole has nothing left by hand and no unread line.
     const clone = parse("You may have this creature enter as a copy of any creature on the battlefield, except it isn't legendary.", 'Creature — Shapeshifter');
@@ -822,7 +822,7 @@ describe('preparation cards, shuffling into libraries (slice 28)', () => {
     expect(one("Counter target spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard.", 'Instant')).toMatchObject({
       effects: [{ type: 'counter', exile: true }],
     });
-    expect(one('Learn.', 'Sorcery')).toMatchObject({ effects: [{ type: 'may_do' }] });
+    expect(one('Learn.', 'Sorcery')).toMatchObject({ effects: [{ type: 'learn', effects: [{ type: 'may_do' }] }] });
     expect(one('You may play an additional land this turn.', 'Sorcery')).toMatchObject({ effects: [{ type: 'extra_land' }] });
     expect(one('Target creature has base power and toughness 1/1 until end of turn.', 'Instant')).toMatchObject({ effects: [{ type: 'modify', setPower: 1, setToughness: 1, until: 'eot' }] });
   });
@@ -1458,7 +1458,7 @@ describe('slice 129', () => {
 describe('slices 130–131', () => {
   it('grants keywords honestly and reads flashback grants', () => {
     // A granted keyword the engine can't apply leaves the line unread; one defined by its CR text carries its abilities.
-    expect(parse('Creatures you control have banding.', 'Enchantment', 'B').unparsed).toHaveLength(1);
+    expect(parse('Creatures you control have cipher.', 'Enchantment', 'B').unparsed).toHaveLength(1);
     expect(parse('Creatures you control have exalted.', 'Enchantment', 'E').abilities[0]).toMatchObject({ effect: { keywords: [{ id: 'exalted', abilities: [{ kind: 'triggered' }] }] } });
     expect(parse('Nontoken creatures you control have riot.', 'Enchantment', 'R').abilities[0]).toMatchObject({ effect: { affected: { filter: { token: false } }, keywords: [{ id: 'riot', abilities: [{ effect: { type: 'as_enters' } }] }] } });
     expect(parse('Creature spells of the chosen type cost {2} less to cast.', 'Artifact', 'I').abilities[0]).toMatchObject({ effect: { type: 'cost_modifier', filter: { chosenType: true }, amount: 2 } });
@@ -2703,8 +2703,8 @@ describe('keywords: one place builds them, and none that would do nothing', () =
     const line = (kw: string) => `During turns other than yours, this artifact is a 2/3 Gargoyle artifact creature with ${kw}.`;
     expect(kws(one(line('flying'), 'Artifact'))).toEqual([['flying', false]]);
     expect(kws(one(line('prowess'), 'Artifact'))).toEqual([['prowess', true]]);
-    // Banding: the engine can't run it. Not a keyword in the card's data that does nothing.
-    expect(parse(line('banding'), 'Artifact').unparsed).toEqual([line('banding')]);
+    // Cipher: it is for spells, and does nothing for a creature. Not a keyword in the card's data that does nothing.
+    expect(parse(line('cipher'), 'Artifact').unparsed).toEqual([line('cipher')]);
   });
 
   it('"loses flying", "can\'t have hexproof": the keywords are named, not built', () => {

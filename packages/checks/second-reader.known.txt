@@ -18,6 +18,7 @@ Akroan Horse [it blocks] triggered 1, should 0
 Akroan Horse [my spells in their turn] triggered 1, should 0
 Angel of Flight Alabaster [a round of turns] triggered 0, should 1
 Angelic Aberration [cast] none: tokens
+Angrath, Minotaur Pirate [ability 0] damage: says 1, was 10
 Anthroplasm [ability 0] none: +1/+1
 Appa, Aang's Companion [it attacks alone] triggered 0, should 1
 Arachnogenesis [cast] none: tokens
@@ -36,6 +37,7 @@ Asmodeus the Archfiend [ability 0] draw: says 7, was 0; exile: says 0, was 7
 Asmodeus the Archfiend [ability 1] none: lose
 Atreus, Impulsive Son [ability 0] none: draw
 Aura Finesse [cast] pump: says 0, was 2
+Avengers Assemble! [static] p1's Sandbox Shapeshifter is 4/4, should be 2/2; p1's Sandbox Shapeshifter is 3/3, should be 1/1
 Avenging Huntbonder [it attacks alone] triggered 0, should 1
 Awe Strike [cast] none: gain
 Back to Nature [cast] dies: says 5, was 3
@@ -44,6 +46,7 @@ Betrothed of Fire [ability 1] pump: says 20, was 18
 Bituminous Blast [cast] draw: says 0, was 1
 Bleed Dry [cast] pump: says 26, was 0
 Blessed Hippogriff // Tyr's Blessing [it attacks alone] triggered 0, should 1
+Bloodborn Scoundrels [cast] tap: says 0, was 6
 Bloodtracker [it blocks a flyer] none: draw
 Bloodtracker [it blocks] none: draw
 Bloodtracker [it is destroyed] none: draw
@@ -57,6 +60,7 @@ Bramble Familiar // Fetch Quest [cast face 1] reanimate: says 0, was 1
 Burst of Energy [cast] untap: says 0, was 1
 Calamitous Cave-In [cast] none: damage
 Caller of the Claw [cast] none: tokens
+Caller of the Untamed [ability 0] tokens: says 1, was 0
 Candles' Glow [cast] none: gain
 Captain N'ghathrod [it blocks a flyer] triggered 0, should 1
 Captain N'ghathrod [it blocks] triggered 0, should 1
@@ -100,6 +104,7 @@ Catti-brie of Mithral Hall [it attacks and is blocked] none: +1/+1
 Celestine, the Living Saint [it blocks a flyer] triggered 0, should 1
 Celestine, the Living Saint [it blocks] triggered 0, should 1
 Celestine, the Living Saint [my spells in their turn] triggered 0, should 1
+Cerebral Eruption [cast] none: damage
 Chandra Nalaar [ability 2] damage: says 10, was 110
 Chandra's Flame Wave [cast] damage: says 2, was 22
 Chandra's Revolution [cast] tap: says 1, was 0
@@ -117,6 +122,7 @@ Clammy Prowler [it attacks alone] triggered 0, should 1
 Cleanfall [cast] dies: says 5, was 3
 Clock of Omens [ability 0] untap: says 0, was 1
 Collector's Cage [ability 0] draw: says 0, was 1
+Comet, Stellar Pup [ability 0] none: damage
 Commissar Severina Raine [it attacks alone] none: lose
 Condescend [cast] tap: says 0, was 2
 Consul's Shieldguard [it attacks alone] triggered 0, should 1
@@ -199,6 +205,7 @@ Descendant of Masumaro [a round of turns] none: +1/+1
 Deserted Temple [ability 0] untap: says 0, was 1
 Devastate [cast] dies: says 1, was 6
 Devouring Sugarmaw // Have for Dinner [cast face 1] tokens: says 1, was 2
+Diaochan, Artful Beauty [ability 0] dies: says 2, was 1
 Dirgur Island Dragon // Skimming Strike [cast face 1] shuffle: says 0, was 1
 Disease Carriers [it attacks and is blocked] pump: says 4, was 0
 Disease Carriers [it blocks] pump: says 4, was 0
@@ -322,7 +329,9 @@ Gadrak, the Crown-Scourge [it blocks a flyer] none: tokens
 Gadrak, the Crown-Scourge [it blocks] none: tokens
 Gadrak, the Crown-Scourge [my spells in their turn] none: tokens
 Galadhrim Ambush [cast] none: tokens
+Game Plan [cast] tap: says 0, was 6
 Garza Zol, Plague Queen [it blocks] +1/+1: says 1, was 0
+Garza's Assassin [ability 0] lose: says 0, was 20; raise: says 0, was 1
 Gates Ablaze [cast] none: damage
 Genesis Effect [cast] dies: says 1, was 2
 Germinate Recruits [cast] none: tokens
@@ -394,6 +403,7 @@ Hornet Harasser [it is destroyed] pump: says 4, was 0
 Hungering Hydra [it attacks and is blocked] none: +1/+1
 Hungering Hydra [it blocks] none: +1/+1
 Hush [cast] dies: says 5, was 3
+Illicit Auction [cast] none: lose
 Incendiary Sabotage [cast] damage: says 63, was 60
 Incendiary [I sacrifice] none: damage
 Incendiary [it attacks and is blocked] none: damage
@@ -411,6 +421,7 @@ Item Shopkeep [it attacks alone] triggered 0, should 1
 Ivory Tower [a round of turns] none: gain
 Izzet Staticaster [ability 0] damage: says 1, was 3
 Jace's Mindseeker [cast] draw: says 0, was 1
+Jacob Hauken, Inspector // Hauken's Insight [ability 0] tap: says 0, was 6
 Jasmine Seer [ability 0] none: gain
 Jaws of Defeat [my colossus comes and goes] none: lose
 Jaws of Defeat [my creature] none: lose
@@ -431,6 +442,8 @@ Kaervek the Merciless [they gain life] none: damage
 Kaervek the Merciless [they lose life] none: damage
 Kaito, Bane of Nightmares [ability 1] none: draw
 Karn, Gilded Guardian [cast] none: draw
+Kasmina, Enigma Sage [ability 2] draw: says 0, was 1
+Kathril, Aspect Warper [cast] none: +1/+1
 Kazarov, Sengir Pureblood [it blocks] +1/+1: says 1, was 0
 Keeper of Secrets [a spell from my graveyard] none: damage
 Keldon Warcaller [a round of turns] triggered 0, should 1
@@ -441,11 +454,13 @@ Khabál Ghoul [a round of turns] none: +1/+1
 Khabál Ghoul [it blocks a flyer] none: +1/+1
 Khabál Ghoul [it blocks] none: +1/+1
 Khabál Ghoul [my spells in their turn] none: +1/+1
+Kianne, Dean of Substance // Imbraham, Dean of Theory [ability 1] none: +1/+1
 Kick in the Door [cast] search: says 0, was 1; shuffle: says 0, was 1
 Kilnmouth Dragon [ability 0] none: damage
 Kithkin Spellduster [ability 0] reanimate: says 0, was 1
 Knollspine Invocation [ability 0] none: damage
 Lavaball Trap [cast] dies: says 2, was 21
+Leeches [cast] none: damage
 Leonardo, Cutting Edge [it attacks and is blocked] +1/+1: says 1, was 0
 Leonardo, Cutting Edge [it blocks] +1/+1: says 1, was 0
 Lightning Reaver [it blocks a flyer] none: damage
@@ -482,6 +497,7 @@ Master Pakku [it attacks alone] none: mill
 Master Pakku [it attacks and is blocked] none: mill
 Master Pakku [it is tapped and untapped] none: mill
 Maw of the Obzedat [ability 0] pump: says 22, was 20
+Menacing Ogre [cast] none: lose
 Mendicant Core, Guidelight [my Aura and Equipment] triggered 0, should 1
 Mendicant Core, Guidelight [my artifact] triggered 0, should 1
 Mendicant Core, Guidelight [my colossus comes and goes] triggered 0, should 1
@@ -542,6 +558,7 @@ Orah, Skyclave Hierophant [it blocks] triggered 0, should 1
 Orah, Skyclave Hierophant [it is destroyed] triggered 0, should 1
 Orah, Skyclave Hierophant [my colossus comes and goes] triggered 0, should 1
 Otherworld Atlas [ability 1] none: draw
+Out of Bounds [cast] tap: says 0, was 4
 Ovika, Enigma Goliath [Food, Clue, Treasure and Blood] none: tokens
 Ovika, Enigma Goliath [I discard] none: tokens
 Ovika, Enigma Goliath [I draw] none: tokens
@@ -566,6 +583,7 @@ Ovika, Enigma Goliath [their creature dies] none: tokens
 Ovika, Enigma Goliath [they are stung] none: tokens
 Ovika, Enigma Goliath [they mill] none: tokens
 Ovika, Enigma Goliath [tokens] none: tokens
+Pain's Reward [cast] none: lose
 Parting Thoughts [cast] none: draw, lose
 Patrician's Scorn [cast] dies: says 5, was 3
 Peace and Quiet [cast] dies: says 2, was 1
@@ -578,6 +596,7 @@ Phyrexian Etchings [it blocks] none: draw
 Phyrexian Etchings [it is destroyed] none: lose
 Phyrexian Etchings [my spells in their turn] none: draw
 Phyrexian Pegasus [it attacks alone] triggered 0, should 1
+Plague of Vermin [cast] none: tokens
 Porcuparrot [ability 0] none: damage
 Pride of the Road [a round of turns] triggered 0, should 1
 Pride of the Road [it attacks alone] triggered 0, should 1
@@ -645,6 +664,7 @@ Revered Unicorn [it is returned] none: gain
 Reverent Silence [cast] dies: says 5, was 3
 Reverse Damage [cast] none: gain
 Reverse Polarity [cast] none: gain
+Rhystic Scrying [cast] tap: says 0, was 2
 Rhystic Shield [cast] tap: says 0, was 2
 Ribtruss Roaster [a round of turns] none: tokens
 Ribtruss Roaster [it blocks a flyer] none: tokens
@@ -696,6 +716,7 @@ Soulcatcher [it blocks] +1/+1: says 1, was 0
 Soulcatcher [it is destroyed] +1/+1: says 1, was 0
 Soulcatcher [it is stung] +1/+1: says 1, was 0
 Soulherder [it is exiled] +1/+1: says 1, was 0
+Spiteful Repossession [cast] none: tokens
 Spontaneous Combustion [cast] damage: says 63, was 60
 Spontaneous Flight [cast] pump: says 4, was 0
 Stingblade Assassin [cast] dies: says 1, was 0
@@ -717,6 +738,7 @@ Swarm of Bloodflies [it blocks a flyer] +1/+1: says 1, was 0
 Syr Faren, the Hengehammer [it attacks alone] triggered 0, should 1
 Tainted Sigil [ability 0] none: gain
 Take Heart [cast] none: gain
+Talara's Bane [cast] none: gain
 Tam's Resistance [cast] tokens: says 0, was 1
 Taniwha [a round of turns] triggered 0, should 1
 Tel-Jilad Defiance [cast] pump: says 0, was 1
@@ -886,6 +908,7 @@ Wound Reflection [a round of turns] none: lose
 Wound Reflection [it blocks a flyer] none: lose
 Wound Reflection [it blocks] none: lose
 Wound Reflection [my spells in their turn] none: lose
+Wreck Hunter [cast] none: tokens
 Wurmcoil Engine [it is destroyed] tokens: says 1, was 2
 Wurmcoil Larva [it attacks and is blocked] tokens: says 1, was 2
 Wurmcoil Larva [it blocks] tokens: says 1, was 2

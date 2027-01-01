@@ -158,14 +158,14 @@ describe('the card language rule: no parameter for a single card', () => {
     expect(found.loners).toEqual(['abilitiesToo', 'onTuesdays']);
     expect(found.fresh).toEqual([{ name: 'onTuesdays', card: 'A' }]);
     // What is listed and isn't one card's alone here (unused, or shared by now) is to come off the list.
-    expect(found.stale).toContain('allOne');
+    expect(found.stale).toContain('allPlayers');
     expect(found.stale).not.toContain('abilitiesToo');
   });
 
   it('the list only gets shorter', () => {
     const names = Object.keys(ONE_CARD_PARAMETERS);
     // Lower this number with each parameter folded away. It does not go up.
-    expect(names.length).toBeLessThanOrEqual(75);
+    expect(names.length).toBeLessThanOrEqual(45);
     const declared = new Set(Object.values(NODE_FIELDS).flat());
     expect(names.filter((n) => !declared.has(n))).toEqual([]);
   });
@@ -180,16 +180,16 @@ describe('a keyword the engine cannot run, wherever a card gives it', () => {
     expect(automationOf([face(grant([{ id: 'flying' }]))])).toBe('full');
     // Whatever built it: a bare instance of a keyword the engine knows only by its definition, without the definition.
     expect(manualModes(face(grant([{ id: 'flying' }, { id: 'prowess' }])))).toEqual(['Keyword: prowess']);
-    expect(automationOf([face(grant([{ id: 'banding' }]))])).toBe('partial');
+    expect(automationOf([face(grant([{ id: 'cipher' }]))])).toBe('partial');
     // With its abilities, it runs.
     expect(manualModes(face(grant([{ id: 'prowess', abilities: [{ kind: 'triggered', text: 'Prowess', trigger: { type: 'cast' }, effects: [] }] }])))).toEqual([]);
   });
 
   it('nor in what a copy or a token it makes has', () => {
-    const copy = [{ kind: 'spell', text: 'x', effects: [{ type: 'create_token', amount: 1, copyOf: { ref: 'target' }, except: { keywords: [{ id: 'banding' }] } }] }];
-    expect(manualModes(face(copy))).toEqual(['Keyword: banding']);
-    const token = [{ kind: 'spell', text: 'x', effects: [{ type: 'create_token', amount: 1, token: { name: 'Knight', unparsed: [], keywords: [], abilities: grant([{ id: 'banding' }]) } }] }];
-    expect(manualModes(face(token))).toEqual(['Keyword: banding']);
+    const copy = [{ kind: 'spell', text: 'x', effects: [{ type: 'create_token', amount: 1, copyOf: { ref: 'target' }, except: { keywords: [{ id: 'cipher' }] } }] }];
+    expect(manualModes(face(copy))).toEqual(['Keyword: cipher']);
+    const token = [{ kind: 'spell', text: 'x', effects: [{ type: 'create_token', amount: 1, token: { name: 'Knight', unparsed: [], keywords: [], abilities: grant([{ id: 'cipher' }]) } }] }];
+    expect(manualModes(face(token))).toEqual(['Keyword: cipher']);
   });
 
   it('no card in the pool has one', () => {

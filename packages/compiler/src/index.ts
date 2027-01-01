@@ -1,8 +1,9 @@
-export { automationOf, compileCards, compileCard, linkMelds, reparseDB } from './compile.js';
+export { automationOf, compileCards, compileCard, linkMelds, linkNamed, reparseDB } from './compile.js';
 export type { CompileOptions, CompileResult, SkipReason } from './compile.js';
 export { buildCoverage, coverageMarkdown, templateOf } from './coverage.js';
 export type { CoverageReport, TemplateStat } from './coverage.js';
 export { KeywordRegistry, CORE_KEYWORDS } from './keywords.js';
+export { registerPoolSubtypes } from './grammar/words.js';
 export type { KeywordSpec, KeywordParam } from './keywords.js';
 export { ParserRegistry, defaultRegistry, stripReminder, stripAbilityWord, normaliseSelf } from './parser.js';
 export type { GrammarRule, ParseContext, ParseResult } from './parser.js';

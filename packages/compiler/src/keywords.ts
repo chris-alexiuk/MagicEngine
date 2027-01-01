@@ -45,8 +45,10 @@ export const CORE_KEYWORDS: KeywordSpec[] = [
     'decayed', 'daybound', 'nightbound', 'enlist', 'ravenous', 'read ahead', 'unleash', 'haunt', 'epic',
     'gravestorm', 'retrace', 'conspire', 'fuse', 'double team', 'demonstrate', 'banding', 'bargain',
     'living metal', 'cipher', 'aftermath', 'exploit', 'ingest', 'friends forever', 'choose a background',
-    'doctor\'s companion', 'compleated', 'for mirrodin!', 'shadow', 'totem armor', 'umbra armor', 'hidden agenda',
-    'station', 'start your engines!', 'job select', 'increment',
+    'doctor\'s companion', 'compleated', 'for mirrodin!', 'shadow', 'totem armor', 'umbra armor', 'hidden agenda', 'double agenda',
+    'station', 'start your engines!', 'space sculptor', 'job select', 'increment', 'trample over planeswalkers',
+    // Playtest cards.
+    'bedtime story', 'deworded', 'proliferatelink',
   ]),
   ...num([
     'absorb', 'afflict', 'afterlife', 'amplify', 'annihilator', 'bloodthirst', 'bushido', 'crew', 'dredge',
@@ -57,7 +59,7 @@ export const CORE_KEYWORDS: KeywordSpec[] = [
   ...cost([
     'bestow', 'blitz', 'buyback', 'cycling', 'dash', 'disturb', 'echo', 'embalm', 'emerge', 'encore', 'entwine',
     'equip', 'escape', 'eternalize', 'evoke', 'flashback', 'foretell', 'fortify', 'kicker', 'multikicker',
-    'level up', 'madness', 'megamorph', 'morph', 'mutate', 'ninjutsu', 'commander ninjutsu', 'outlast', 'overload',
+    'level up', 'madness', 'megamorph', 'morph', 'mutate', 'negamorph', 'ninjutsu', 'commander ninjutsu', 'outlast', 'overload',
     'plot', 'prowl', 'reconfigure', 'replicate', 'scavenge', 'spectacle', 'surge', 'transmute', 'unearth', 'ward',
     'miracle', 'disguise', 'cleave', 'offspring', 'freerunning', 'squad', 'suspend', 'impending', 'transfigure',
     'more than meets the eye', 'aura swap', 'recover', 'warp', 'harmonize', 'sneak', 'exhaust', 'craft',
@@ -192,6 +194,12 @@ export class KeywordRegistry {
    */
   parseLine(line: string): KeywordInstance[] | null {
     const whole = this.parseChunk(line, false);
+    // Estrid's Mask: "enchant permanent, umbra armor" (but "Enchant creature, land, or planeswalker").
+    if (whole?.id === 'enchant' && line.includes(', ')) {
+      const [host, ...more] = line.split(', ');
+      const [first, ...rest] = [this.parseChunk(host!, false), ...more.map((x) => this.parseChunk(x, true))];
+      if (first && rest.every((x) => x !== null)) return [first, ...rest];
+    }
     if (whole) return [whole];
     // Aether Membrane: "Defender; reach" — the same as a comma list.
     const parts = line.split(/[,;]\s*/);

@@ -27,12 +27,25 @@ pub enum Quality {
     Opponents,
     Abilities,
     ChosenPlayer,
+    ThatPlayer(Pid),
     ChosenCardType,
     ChosenName,
     ItsColors,
     ColorsAmongYours,
     /// Of this type; any if none.
     ManaValuesAmongYours(Atom),
+    /// Mirror Golem: the card types of the card exiled with it.
+    ExiledCardTypes,
+    /// Haktos the Unscarred: every one but the number chosen.
+    ManaValueNotChosen,
+    /// Lavabrink Venturer: odd or even, as chosen.
+    ManaValueOfChosenKind,
+    /// "Odd mana values", "even mana values".
+    ManaValuesLike(Atom),
+    /// "Creatures with two or more creature types".
+    SeveralCreatureTypes,
+    /// "Noncreature permanents".
+    NoncreaturePermanents,
     OutsideIdentity,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -48,6 +61,7 @@ pub struct Objects {
     pub counter: Option<Atom>,
     pub chosen_type: bool,
     pub ring_bearer: bool,
+    pub cast_this_turn: bool,
 }
 const TYPES: [(&str, &str, Atom); 8] = [
     ("artifact", "artifacts", k::Artifact),
@@ -155,6 +169,8 @@ fn read_objects(q: &str) -> Option<Objects> {
         "creatures of the chosen type" => return Some(Objects { types: vec![k::Creature], chosen_type: true, ..d() }),
         "creatures your opponents control" => return Some(Objects { types: vec![k::Creature], opponents: true, ..d() }),
         "ring-bearers" => return Some(Objects { ring_bearer: true, ..d() }),
+        "spells" => return Some(Objects { spell: true, ..d() }),
+        "permanents that were cast this turn" => return Some(Objects { cast_this_turn: true, ..d() }),
         "spells that are one or more colors" => return Some(Objects { spell: true, colored: true, ..d() }),
         _ => {}
     }
@@ -214,10 +230,21 @@ fn read_now(q: &str) -> Option<Quality> {
         "each of its colors" => ItsColors,
         "each color among permanents you control" => ColorsAmongYours,
         "each color that's not in your commander's color identity" => OutsideIdentity,
+        "each of the exiled card's card types" => ExiledCardTypes,
+        "each mana value other than the chosen number" => ManaValueNotChosen,
+        "each mana value of the chosen quality" => ManaValueOfChosenKind,
+        "odd mana values" => ManaValuesLike(k::odd),
+        "even mana values" => ManaValuesLike(k::even),
+        "creatures with two or more creature types" => SeveralCreatureTypes,
+        "noncreature permanents" => NoncreaturePermanents,
         "each mana value among artifacts you control" => ManaValuesAmongYours(k::Artifact),
         "each mana value among creatures you control" => ManaValuesAmongYours(k::Creature),
         "each mana value among permanents you control" => ManaValuesAmongYours(Atom::NONE),
         _ => {
+            // (Whose player that is was read as it was given: Guardian Archon.)
+            if let Some(p) = q.strip_prefix("player ") {
+                return Some(ThatPlayer(Atom::new(p)));
+            }
             if let Some(r) = q.strip_prefix("mana value ") {
                 let (n, how) = r.split_once(' ').unwrap_or((r, ""));
                 let cmp = match how {

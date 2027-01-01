@@ -18,6 +18,14 @@ fn shift(n: &Node, by: i32) -> Node {
     if by == 0 { n.clone() } else { shifted(&n.v(), by).node().clone() }
 }
 /// Put programs together, with the modes chosen. `holds`: what is so as this is cast ("if it was kicked").
+/// Doomsday Confluence: "Choose X. You may choose the same mode more than once."
+pub fn modes_at_x(programs: &[Node], x: i32) -> std::borrow::Cow<'_, [Node]> {
+    if !programs.iter().any(|p| p[k::modes][k::min].is(k::X)) {
+        return programs.into();
+    }
+    let at = |p: &Node| if p.has(k::modes) { p.with(k::modes, p[k::modes].node().with(k::min, x).with(k::max, x)) } else { p.clone() };
+    programs.iter().map(at).collect::<Vec<_>>().into()
+}
 pub fn flatten(programs: &[Node], modes: Option<&[i32]>, holds: Option<&dyn Fn(&Node) -> bool>, all_modes: bool) -> R<CompiledProgram> {
     let mut out = CompiledProgram::default();
     let add = |targets: &Val, effects: &[Node], out: &mut CompiledProgram| {
@@ -37,6 +45,10 @@ pub fn flatten(programs: &[Node], modes: Option<&[i32]>, holds: Option<&dyn Fn(&
                 bail!("Only one modal choice is supported per spell or ability.");
             }
             used = true;
+            // Who's That Praetor?: which it is, is known only as it is cast (`cast`).
+            if m[k::random].t() && chosen.is_empty() {
+                continue;
+            }
             let options: Vec<&Node> = m[k::options].nodes().collect();
             // CR 702.42a: "if …, choose both instead".
             let bonus = m[k::bonus].opt().filter(|b| !all_modes && is(&b[k::condition]));
@@ -59,6 +71,7 @@ pub fn flatten(programs: &[Node], modes: Option<&[i32]>, holds: Option<&dyn Fn(&
             order.sort();
             for o in order.iter().map(|i| options[*i as usize]) {
                 let by_hand = o[k::manual].t();
+                out.modes.push(o[k::text].a());
                 let effects = if by_hand { vec![node! { type_: k::manual, text: &o[k::text] }] } else { o[k::effects].to_nodes() };
                 add(&o[k::targets], &effects, &mut out);
                 out.manual |= by_hand && speaks_of_target(o[k::text].a());
@@ -141,8 +154,33 @@ pub fn activated_abilities<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
             let special: Vec<Node> = usable_abilities(g, o, program_runs).iter().filter(|a| a[k::special].t()).cloned().collect();
             return if special.is_empty() { &[] } else { g.keep(special) };
         }
+        if rules.contains(&k::cant_activate_tap) {
+            return g.keep(usable_abilities(g, o, program_runs).iter().filter(|a| a[k::special].t() || !a[k::cost][k::tap].t()).cloned().collect::<Vec<Node>>());
+        }
     }
-    usable_abilities(g, o, program_runs)
+    let all = usable_abilities(g, o, program_runs);
+    if o.zone == k::hand && in_game(g, k::ability_cost_reduction) { with_free_cycling(g, o, all) } else { all }
+}
+/// "You may pay {0} rather than pay cycling costs": the same abilities once more, for nothing but the card (CR 702.29a).
+fn with_free_cycling<'a>(g: &'a Game, o: &GameObject, all: &'a [Node]) -> &'a [Node] {
+    let free = |(src, a): &(&GameObject, &Node)| {
+        let e = a[k::effect].node();
+        e[k::amount].is(k::free)
+            && src.controller == o.owner
+            && static_condition_holds(g, e, src)
+            && !(e[k::firstEachTurn].t() && g.turn_log.cycled.iter().any(|x| x.player == o.owner))
+    };
+    if !statics_of(g, k::ability_cost_reduction).iter().any(free) {
+        return all;
+    }
+    let mut out = all.to_vec();
+    for a in all.iter().filter(|a| ability_of_keyword(a[k::text].a(), k::cycling)) {
+        let text = a[k::text].a().s();
+        let head = &text[..text.to_lowercase().find("cycling").map_or(0, |i| i + 7)];
+        let card: Vec<Node> = a[k::cost][k::other].nodes().filter(|c| c.tag == k::discard_self).cloned().collect();
+        out.push(a.with(k::text, f!("{head} {{0}}")).with(k::cost, node! { other: card }));
+    }
+    g.keep(out)
 }
 /// Under which number its uses are counted, and how many of the same it has (each has its own uses).
 pub fn uses_of(g: &Game, o: &GameObject, index: usize, ability: &Node, all: &[Node]) -> (i64, i32) {

@@ -12,7 +12,7 @@ import { compileQuery, sortCards } from '../search';
 import { Coverage, CurveChart, deckStats, Identity, PipChart } from './bits';
 import { deckToText } from './exportDeck';
 import { importText } from './importDeck';
-import { addCard, commanderProblem, emptyDeck, isCompanion, pairProblem, pruneSkins, skinOf, validateDeck, type Deck, type ProblemKind } from './model';
+import { addCard, colorsFit, commanderProblem, emptyDeck, isCompanion, pairProblem, pruneSkins, skinOf, validateDeck, type Deck, type ProblemKind } from './model';
 import type { CardIndex } from './names';
 import { withPrinting } from '../skins';
 import { EXPORT_HELP, fetchDeckText, parseDeckUrl, RemoteImportError } from './remote';
@@ -500,7 +500,7 @@ function DeckEditor({ cards, index, deck, onChange, onDelete, onBack, onPlaytest
         )}
       </div>
 
-      <SearchPanel cards={cards} deck={deck} identity={report.identity} canCommand={canCommand} onAdd={(c) => add(c.name)} onCommander={makeCommander} onDetail={setDetail} bind={preview.bind} />
+      <SearchPanel cards={cards} deck={deck} canCommand={canCommand} onAdd={(c) => add(c.name)} onCommander={makeCommander} onDetail={setDetail} bind={preview.bind} />
 
       {menu && (
         <DeckCardMenu
@@ -631,7 +631,8 @@ function DeckCardMenu({ rect, title, items, onClose }: { rect: DOMRect; title: s
 // Search with filter chips
 // ---------------------------------------------------------------------------
 
-function SearchPanel({ cards, deck, identity, canCommand, onAdd, onCommander, onDetail, bind }: { cards: CardDef[]; deck: Deck; identity: Color[]; canCommand: (c: CardDef) => boolean; onAdd: (c: CardDef) => void; onCommander: (c: CardDef) => void; onDetail: (c: CardDef) => void; bind: (c: CardDef | undefined) => object }) {
+function SearchPanel({ cards, deck, canCommand, onAdd, onCommander, onDetail, bind }: { cards: CardDef[]; deck: Deck; canCommand: (c: CardDef) => boolean; onAdd: (c: CardDef) => void; onCommander: (c: CardDef) => void; onDetail: (c: CardDef) => void; bind: (c: CardDef | undefined) => object }) {
+  const leaders = useMemo(() => cards.filter((c) => deck.commanders.includes(c.name)), [cards, deck.commanders]);
   const [query, setQuery] = useState('');
   const deferred = useDeferredValue(query);
   const [types, setTypes] = useState<string[]>([]);
@@ -654,10 +655,10 @@ function SearchPanel({ cards, deck, identity, canCommand, onAdd, onCommander, on
       if (mvTests.length && !mvTests.some((t) => t(c.cmc))) return false;
       if (levels.length && !levels.includes(c.automation)) return false;
       if (choosingCommander) return commanderProblem(c) === null;
-      return !fit || c.colorIdentity.every((x) => identity.includes(x));
+      return !fit || colorsFit(c, leaders);
     });
     return sortCards(base, 'popularity');
-  }, [cards, compiled, types, colors, mvs, levels, fit, identity, choosingCommander]);
+  }, [cards, compiled, types, colors, mvs, levels, fit, leaders, choosingCommander]);
 
   const chip = (on: boolean, label: React.ReactNode, onClick: () => void, key: string) => (
     <button key={key} type="button" className={on ? 'chip-btn selected' : 'chip-btn'} aria-pressed={on} onClick={onClick}>

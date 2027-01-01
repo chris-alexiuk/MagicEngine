@@ -116,14 +116,25 @@ fn activates(g: &Game, player: Pid, o: &GameObject, ab: &Node) -> bool {
 fn times(mana: &[Atom], n: usize) -> Vec<Atom> {
     mana.repeat(n)
 }
+/// "Spend only mana produced by creatures to cast this spell."
+fn makes_as_asked(g: &Game, o: &GameObject, only: Option<&Node>) -> bool {
+    only.is_none() || made_as_asked(only, Some(&maker(g, o)))
+}
+/// Word of Command: "the player can activate mana abilities only if they're from lands that player controls".
+fn only_lands(g: &Game) -> bool {
+    g.told.as_ref().is_some_and(|t| t.lands)
+}
 fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: bool) -> Sources {
     let mut list = Vec::new();
     let mut left = false;
     // CR 106.12b.
     let (any, basic) = mana_multipliers(g, player);
     let extra = dear && adds_as_tapped(g, player);
-    for o in g.board().filter(|o| o.controller == player && !exclude.contains(&o.id)) {
-        if activation_prohibited(g, player, o, true) {
+    let only = spend_only(g, purpose);
+    let pirate = matches!(purpose, Purpose::Spell(..)) && taps_any_land(g, player);
+    let lands = only_lands(g);
+    for o in g.board().filter(|o| (o.controller == player || pirate) && (!lands || has_type(g, o, k::Land)) && !exclude.contains(&o.id) && makes_as_asked(g, o, only)) {
+        if activation_prohibited(g, player, o, k::mana) {
             continue;
         }
         let n = if basic == 1 || !is_basic_land(g, o) { any } else { any * basic } as usize;
@@ -134,7 +145,7 @@ fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: 
             continue;
         }
         let mut modes: Vec<Mode> = Vec::new();
-        for (ability, ab) in mana_abilities(g, o).iter().enumerate() {
+        for (ability, ab) in mana_abilities(g, o).iter().enumerate().filter(|(_, ab)| o.controller == player || taps_anyway(g, o, ab)) {
             let cost = ab[k::cost].node();
             let tap = cost.has(k::tap);
             let now = effects_now(g, player, o, ab);
@@ -169,6 +180,11 @@ fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: 
                 left = true;
                 continue;
             }
+            // (Jegantha's mana can't pay for everything a source is counted on for: it is tried out.)
+            if e[k::spend][k::colored].t() {
+                left = true;
+                continue;
+            }
             // CR 106.6.
             if e[k::spend].t() && !can_spend(g, player, e[k::spend].opt(), purpose, Some(o)) {
                 continue;
@@ -185,6 +201,9 @@ fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: 
                     }
                 }
             }
+        }
+        for m in modes.iter_mut() {
+            m.mana = whitened(g, player, std::mem::take(&mut m.mana));
         }
         if !modes.is_empty() {
             list.push(Source { object: o.id, modes });
@@ -219,12 +238,15 @@ fn dear_modes(g: &Game, player: Pid, o: &GameObject, ab: &Node, now: &[&Node], p
     let mut adds = now.iter().filter(|e| e.tag == k::add_mana);
     let rest: Vec<&&Node> = now.iter().filter(|e| e.tag != k::add_mana).collect();
     let Some(add) = adds.next() else { return nothing };
-    if ab[k::timing].is(k::sorcery) || cost.has(k::untap) || ab.has(k::oncePerTurn) || ab[k::maxPerTurn].t() || (tap && !taps) || add.has(k::combination) {
+    if matches!(ab[k::timing].a(), k::sorcery | k::instant) || cost.has(k::untap) || ab.has(k::oncePerTurn) || ab[k::maxPerTurn].t() || (tap && !taps) || add.has(k::combination) {
         return nothing;
     }
     let shows = |c: &&&Node| c.tag == k::reveal_from_hand && c[k::amount].is(k::any);
     let sacrifices = other.iter().any(|c| c.tag == k::sacrifice_self);
     if !other.iter().all(|c| c.tag == k::sacrifice_self || (c.tag == k::pay_life && c[k::amount].is_num()) || shows(&c)) || (!tap && !sacrifices) {
+        return nothing;
+    }
+    if sacrifices && keeps_from_sacrifice(g, o) {
         return nothing;
     }
     if cost.has(k::mana) || other.iter().any(|c| shows(&c)) || adds.next().is_some() || add[k::produced].t() {
@@ -249,6 +271,9 @@ fn dear_modes(g: &Game, player: Pid, o: &GameObject, ab: &Node, now: &[&Node], p
     }
     if !activates(g, player, o, ab) {
         return nothing;
+    }
+    if add[k::spend][k::colored].t() {
+        return None;
     }
     if add[k::spend].t() && !can_spend(g, player, add[k::spend].opt(), purpose, Some(o)) {
         return if tap && adds_as_tapped(g, player) && mana_triggered(g, o) { None } else { nothing };
@@ -363,11 +388,7 @@ pub fn settle_phyrexian(g: &Game, player: Pid, cost: &mut ManaCost, choice: Opti
         }
         None => {
             let payable = |c: &ManaCost| {
-                if auto {
-                    plan_mana_only(g, player, c, x, exclude, purpose, true).is_some()
-                } else {
-                    shortfall(&spendable_pool(g, player, purpose), c, x).is_some_and(|(s, n)| s.is_empty() && n == 0)
-                }
+                if auto { plan_mana_only(g, player, c, x, exclude, purpose, true).is_some() } else { lacks(g, player, c, x, purpose).is_some_and(|(s, n)| s.is_empty() && n == 0) }
             };
             phyrexian_life_options(g, player, &full).into_iter().find(|o| payable(&full.mana_only(o))).unwrap_or_default()
         }
@@ -390,6 +411,9 @@ pub fn plan_auto_tap(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[
 pub fn plan_mana_only(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, whether: bool) -> Option<Vec<PlannedActivation>> {
     // CR 609.4b.
     let how = as_though_any_color(g, player, purpose);
+    if how == AnyColor::Snow {
+        return snow_ways(cost).iter().find_map(|c| plan_as_it_is(g, player, c, x, exclude, purpose, whether));
+    }
     let made;
     let cost = if how == AnyColor::No {
         cost
@@ -397,6 +421,9 @@ pub fn plan_mana_only(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &
         made = any_color_cost(cost, &how);
         &made
     };
+    plan_as_it_is(g, player, cost, x, exclude, purpose, whether)
+}
+fn plan_as_it_is(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, whether: bool) -> Option<Vec<PlannedActivation>> {
     // Asked only whether it can be paid, and it takes more than there could be: no need to look for a way.
     if whether && cost.unsupported.is_empty() && out_of_reach(g, player, cost, x, purpose) {
         return None;
@@ -498,10 +525,13 @@ fn asking(g: &Game, player: Pid, exclude: Vec<Oid>, purpose: Purpose, what: What
         for (o, a) in triggers_of(g, k::tapped_for_mana).iter().filter(|(o, _)| o.zone == k::battlefield) {
             note(&a[k::effects], o);
         }
+        if taps_any_land(g, player) {
+            limits.push((Some(for_spells(None)), None));
+        }
         (limits, reveals)
     });
     let can = limits.iter().map(|(s, o)| can_spend(g, player, s.as_ref(), purpose, o.and_then(|id| g.get(id)))).collect();
-    let spell = if let Purpose::Spell(id, _) = purpose { reveals.then_some(id) } else { None };
+    let spell = if let Purpose::Spell(id, _) = purpose { (*reveals || spend_only(g, purpose).is_some()).then_some(id) } else { None };
     let own = match (purpose, &what) {
         (Purpose::Ability(id, _), What::Plan(_, _, false)) => g.get(id).filter(|o| o.zone == k::battlefield && !mana_abilities(g, o).is_empty()).map(|o| o.id),
         _ => None,
@@ -530,12 +560,18 @@ fn plan_for(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], pur
     }
     plan_by_trying(g, player, cost, x, exclude, purpose, extra).or(quick)
 }
+/// What the player's mana lacks of that cost.
+pub fn lacks(g: &Game, player: Pid, cost: &ManaCost, x: i32, purpose: Purpose) -> Option<(Vec<Atom>, i32)> {
+    let has = spendable(g, player, purpose, cost);
+    shortfall(&has.pool, &has.cost, x)
+}
 /// The most mana the player could make in all, and of each color; none if that can't be told.
 type Most = Option<(i32, Pool)>;
 fn out_of_reach(g: &Game, player: Pid, cost: &ManaCost, x: i32, purpose: Purpose) -> bool {
     let most: &Most = g.once(k::most, player.0, || most_mana(g, player));
     let Some((all, of)) = most.filter(|_| cost.phyrexian.is_empty() && !cost.hybrid.iter().any(|h| h.contains(&a!("2")))) else { return false };
-    let pool = spendable_pool(g, player, purpose);
+    let has = spendable(g, player, purpose, cost);
+    let (pool, cost) = (has.pool, &*has.cost);
     let asks = cost.generic + cost.x * x + cost.specific.total() + cost.hybrid.len() as i32;
     asks > all + pool.total() || MANA.iter().any(|c| cost.specific[*c] - pool[*c] > of[*c])
 }
@@ -553,7 +589,8 @@ fn most_mana(g: &Game, player: Pid) -> Most {
     let extra = adds_as_tapped(g, player);
     let mut all = 0;
     let mut of = Pool::default();
-    for o in g.board().filter(|o| o.controller == player) {
+    let pirate = taps_any_land(g, player);
+    for o in g.board().filter(|o| o.controller == player || pirate) {
         for ab in mana_abilities(g, o) {
             let tap = ab[k::cost].get(k::tap).t();
             if tap && o.tapped {
@@ -593,6 +630,7 @@ fn most_mana(g: &Game, player: Pid) -> Most {
                     }
                     ways = more;
                 }
+                let ways: Vec<Vec<Atom>> = ways.into_iter().map(|m| whitened(g, player, m)).collect();
                 all += ways.iter().map(Vec::len).max().unwrap_or(0) as i32;
                 for c in MANA {
                     of[c] += ways.iter().map(|m| m.iter().filter(|x| **x == c).count()).max().unwrap_or(0) as i32;
@@ -606,9 +644,53 @@ fn most_mana(g: &Game, player: Pid) -> Most {
 fn plain_effect(e: &Node) -> bool {
     matches!(e.tag, k::deal_damage | k::gain_life | k::lose_life | k::skip_untap | k::add_counters | k::remove_counters)
 }
+/// CR 107.4e: each way the hybrid symbols of that cost could be paid with mana the player has or could make, those with the least mana first.
+fn hybrid_ways(g: &Game, player: Pid, cost: &ManaCost, purpose: Purpose) -> Vec<ManaCost> {
+    let most: &Most = g.once(k::most, player.0, || most_mana(g, player));
+    let pool = spendable(g, player, purpose, cost).pool;
+    let could = |c: Atom| most.as_ref().is_none_or(|(_, of)| of[c] + pool[c] > 0);
+    let mut ways = vec![ManaCost { hybrid: vec![], ..cost.clone() }];
+    for options in &cost.hybrid {
+        let mut next: Vec<ManaCost> = Vec::new();
+        for w in &ways {
+            for c in options {
+                let mut w = w.clone();
+                if *c == a!("2") {
+                    w.generic += 2;
+                } else if could(*c) {
+                    w.specific[*c] += 1;
+                } else {
+                    continue;
+                }
+                if !next.contains(&w) {
+                    next.push(w);
+                }
+            }
+        }
+        next.truncate(300);
+        ways = next;
+    }
+    ways.sort_by_key(|w| w.generic);
+    ways
+}
 /// A plan from what each source makes, without trying anything out; and whether something was left out that might help.
 fn plan_quick(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, dear: bool) -> (Option<Vec<PlannedActivation>>, bool) {
-    let Some((specific, generic)) = shortfall(&spendable_pool(g, player, purpose), cost, x) else { return (None, false) };
+    let (plan, mut more) = plan_settled(g, player, cost, x, exclude, purpose, dear);
+    // ({2/W}: two generic mana only if there is no white.)
+    if !cost.hybrid.iter().any(|h| h.len() > 1) || (plan.is_some() && !cost.hybrid.iter().any(|h| h.contains(&a!("2")))) {
+        return (plan, more);
+    }
+    for way in hybrid_ways(g, player, cost, purpose) {
+        let (p, skipped) = plan_settled(g, player, &way, x, exclude, purpose, dear);
+        if p.is_some() {
+            return (p, skipped);
+        }
+        more |= skipped;
+    }
+    (plan, more)
+}
+fn plan_settled(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, dear: bool) -> (Option<Vec<PlannedActivation>>, bool) {
+    let Some((specific, generic)) = lacks(g, player, cost, x, purpose) else { return (None, false) };
     let ask = asking(g, player, exclude.to_vec(), purpose, What::Sources(dear));
     let made;
     let found: &Sources = match g.kept_plan(&ask) {
@@ -699,6 +781,7 @@ struct Try {
     choices: Vec<Option<Val>>,
     options: Vec<Option<Vec<Atom>>>,
     mana: Option<Atom>,
+    how: Paying,
     shows: Option<Vec<Oid>>,
     dear: bool,
     /// CR 106.6: its mana can't pay for this, only what tapping it adds.
@@ -714,13 +797,16 @@ impl Try {
 }
 fn tries(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, done: &[(Oid, usize)], extra: bool) -> Vec<Try> {
     let mut out = Vec::new();
-    for o in g.board().filter(|o| o.controller == player && !exclude.contains(&o.id)) {
-        if activation_prohibited(g, player, o, true) {
+    let only = spend_only(g, purpose);
+    let pirate = matches!(purpose, Purpose::Spell(..)) && taps_any_land(g, player);
+    let lands = only_lands(g);
+    for o in g.board().filter(|o| (o.controller == player || pirate) && (!lands || has_type(g, o, k::Land)) && !exclude.contains(&o.id) && makes_as_asked(g, o, only)) {
+        if activation_prohibited(g, player, o, k::mana) {
             continue;
         }
         for (ability, ab) in mana_abilities(g, o).iter().enumerate() {
             let cost = ab[k::cost].node();
-            if done.contains(&(o.id, ability)) || cost.has(k::untap) || ab.has(k::oncePerTurn) || ab[k::maxPerTurn].t() || ab[k::timing].is(k::sorcery) {
+            if done.contains(&(o.id, ability)) || cost.has(k::untap) || ab.has(k::oncePerTurn) || ab[k::maxPerTurn].t() || matches!(ab[k::timing].a(), k::sorcery | k::instant) {
                 continue;
             }
             let other: Vec<&Node> = cost[k::other].nodes().collect();
@@ -733,7 +819,8 @@ fn tries(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, done: &[(Oid,
                 l
             });
             let plain = |c: &&Node| c.tag == k::sacrifice_self || pays_life(c) || (show.is_some_and(|s| s.is(c)) && shows.as_ref().is_some_and(|l| !l.is_empty()));
-            if !other.iter().all(plain) || !(cost.has(k::tap) || other.iter().any(|c| c.tag == k::sacrifice_self)) {
+            let sacrifices = other.iter().any(|c| c.tag == k::sacrifice_self);
+            if !other.iter().all(plain) || !(cost.has(k::tap) || sacrifices) || (sacrifices && keeps_from_sacrifice(g, o)) {
                 continue;
             }
             if life > 0 && (g.p(player).life <= life || cant_lose_life(g, player) || player_rule(g, player, k::life_cant_change) > 0) {
@@ -761,7 +848,7 @@ fn tries(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, done: &[(Oid,
                 continue;
             }
             let dear = !other.is_empty() || now.len() > 1;
-            out.push(Try { object: o.id, ability, choices, options, mana: cost[k::mana].word(), shows, dear, only_for_bonus });
+            out.push(Try { object: o.id, ability, choices, options, mana: cost[k::mana].word(), how: paying(ab), shows, dear, only_for_bonus });
         }
     }
     out
@@ -773,7 +860,7 @@ enum Next {
     Try { need: (Vec<Atom>, i32), t: Try, choice: Option<Val> },
 }
 fn next_to_try(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid], purpose: Purpose, extra: bool, done: &[(Oid, usize)], useful: &[Atom]) -> Next {
-    let Some(need) = shortfall(&spendable_pool(g, player, purpose), cost, x) else { return Next::Never };
+    let Some(need) = lacks(g, player, cost, x, purpose) else { return Next::Never };
     if need.0.is_empty() && need.1 <= 0 {
         return Next::Enough;
     }
@@ -832,7 +919,7 @@ fn plan_by_trying(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid
         let undo = t.only_for_bonus.then(|| (sim.clone(), ev.len(), plan.len(), need.0.len() as i32 + need.1));
         if let Some(m) = t.mana {
             let without = [exclude, &[t.object]].concat();
-            let Some(pay) = plan_quick(&sim, player, &ManaCost::parse(m), 0, &without, Purpose::Ability(t.object, d()), false).0 else { continue };
+            let Some(pay) = plan_quick(&sim, player, &ManaCost::parse(m), 0, &without, Purpose::Ability(t.object, t.how), false).0 else { continue };
             if !pay.into_iter().all(|s| run(&mut sim, player, s, &mut ev, &mut plan)) {
                 continue;
             }
@@ -858,7 +945,7 @@ fn plan_by_trying(g: &Game, player: Pid, cost: &ManaCost, x: i32, exclude: &[Oid
         });
         run(&mut sim, player, PlannedActivation { object: t.object, ability: t.ability, choice, bonus, costs }, &mut ev, &mut plan);
         if let Some((was, events, steps, missing)) = undo {
-            if shortfall(&spendable_pool(&sim, player, purpose), cost, x).is_none_or(|(s, n)| s.len() as i32 + n >= missing) {
+            if lacks(&sim, player, cost, x, purpose).is_none_or(|(s, n)| s.len() as i32 + n >= missing) {
                 sim = was;
                 ev.list.truncate(events);
                 plan.truncate(steps);

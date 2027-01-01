@@ -42,6 +42,15 @@ export type Quality =
   | { kind: 'colors_among_yours' }
   /** Rebbec: "each mana value among artifacts you control". */
   | { kind: 'mana_values_among_yours'; type: string }
+  /** Haktos the Unscarred: "each mana value other than the chosen number"; Lavabrink Venturer: "… of the chosen quality" (odd or even). */
+  | { kind: 'mana_value_not_chosen' }
+  /** Mirror Golem: "each of the exiled card's card types". */
+  | { kind: 'exiled_card_types' }
+  | { kind: 'mana_value_of_chosen_kind' }
+  /** Of stickers: "odd mana values", "creatures with two or more creature types", "noncreature permanents". */
+  | { kind: 'mana_values_like'; like: 'odd' | 'even' }
+  | { kind: 'several_creature_types' }
+  | { kind: 'noncreature_permanents' }
   /** Commander's Plate: "each color that's not in your commander's color identity" (CR 903.4). */
   | { kind: 'outside_identity' };
 
@@ -65,6 +74,8 @@ export interface QualityObjects {
   chosenType?: true;
   /** CR 701.54e: "Ring-bearers". */
   ringBearer?: true;
+  /** Emrakul, the World Anew: "permanents that were cast this turn". */
+  castThisTurn?: true;
 }
 
 const COLOR: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
@@ -125,6 +136,8 @@ function readObjects(q: string): QualityObjects | null {
   if (q === 'creatures your opponents control') return { types: ['Creature'], opponents: true };
   if (q === 'ring-bearers') return { ringBearer: true };
   if (q === 'spells that are one or more colors') return { spell: true, colored: true };
+  if (q === 'spells') return { spell: true };
+  if (q === 'permanents that were cast this turn') return { castThisTurn: true };
   const counters = /^permanents with (\w+) counters on them$/.exec(q);
   if (counters) return { counter: counters[1]! };
   const adj = /^(non-?)?([\w-]+) (creatures|permanents)$/.exec(q);
@@ -162,6 +175,12 @@ export function readQuality(q: string): Quality | null {
   if (q === 'the chosen card name' || q === 'the chosen name') return { kind: 'chosen_name' };
   if (q === 'each of its colors') return { kind: 'its_colors' };
   if (q === 'each color among permanents you control') return { kind: 'colors_among_yours' };
+  if (q === "each of the exiled card's card types") return { kind: 'exiled_card_types' };
+  if (q === 'each mana value other than the chosen number') return { kind: 'mana_value_not_chosen' };
+  if (q === 'each mana value of the chosen quality') return { kind: 'mana_value_of_chosen_kind' };
+  if (q === 'odd mana values' || q === 'even mana values') return { kind: 'mana_values_like', like: q.startsWith('odd') ? 'odd' : 'even' };
+  if (q === 'creatures with two or more creature types') return { kind: 'several_creature_types' };
+  if (q === 'noncreature permanents') return { kind: 'noncreature_permanents' };
   const among = /^each mana value among (artifacts|creatures|permanents) you control$/.exec(q);
   if (among) return { kind: 'mana_values_among_yours', type: among[1] === 'permanents' ? '' : TYPE_PLURALS[among[1]!]! };
   if (q === "each color that's not in your commander's color identity") return { kind: 'outside_identity' };

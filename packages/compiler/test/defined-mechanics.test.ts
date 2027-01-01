@@ -127,7 +127,7 @@ describe('a word the rules don\'t have yet, read from the reminder text printed 
       {
         id: 'beam_me_up',
         cost: '{3}{G}',
-        abilities: [{ kind: 'static', text: 'Beam me up {3}{G}', effect: { type: 'cast_option', id: 'beam_me_up', kind: 'alternative', cost: { other: [{ type: 'return_permanents', amount: 1, filter: { controller: 'you', types: ['Creature'] } }], mana: '{3}{G}' }, zone: 'graveyard', exileOnLeave: true } }],
+        abilities: [{ kind: 'static', text: 'Beam me up {3}{G}', effect: { type: 'cast_option', id: 'beam_me_up', kind: 'alternative', cost: { other: [{ type: 'return_permanents', amount: 1, filter: { controller: 'you', types: ['Creature'] }, beam: true }], mana: '{3}{G}' }, zone: 'graveyard', exileOnLeave: true } }],
       },
     ]);
   });
@@ -157,12 +157,12 @@ describe('a word the rules don\'t have yet, read from the reminder text printed 
 });
 
 describe('what the reminder text is never asked', () => {
-  it('a keyword the rules define — even one whose definition doesn\'t read yet (space sculptor, CR 702.158)', () => {
-    expect(read('Space sculptor (When this creature dies, you gain 1 life.)')).toMatchObject({ grade: 'manual', unread: ['Space sculptor'] });
+  it('a keyword the rules define — even one whose definition doesn\'t read by itself (tiered, CR 702.183)', () => {
+    expect(read('Tiered (When this creature dies, you gain 1 life.)')).toMatchObject({ grade: 'manual', unread: ['Tiered'] });
   });
 
-  it('a variant of a keyword the rules define ("Coststorm", "Annihinfect")', () => {
-    expect(read('Annihinfect (Whenever this creature attacks, you gain 1 life.)')).toMatchObject({ grade: 'manual', unread: ['Annihinfect'] });
+  it('a variant of a keyword the rules define ("Artifact landcycling", "Ministorm")', () => {
+    expect(read('Ministorm (Whenever this creature attacks, you gain 1 life.)')).toMatchObject({ grade: 'manual', unread: ['Ministorm'] });
   });
 
   it('a keyword action the rules define (abandon, CR 701.33)', () => {

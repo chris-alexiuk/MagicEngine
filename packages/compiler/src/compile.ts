@@ -2,7 +2,7 @@ import type { Automation, CardDB, CardDef, Color, FaceDef, LegalityCode } from '
 import { COLORS, keywordSupported, linkTokenArt, manualModes, SCHEMA_VERSION, stripReminder } from '@mtg/schema';
 import { defaultRegistry, type ParserRegistry } from './parser.js';
 import type { ScryfallCard, ScryfallFace } from './scryfall.js';
-import { parseTypeLine } from './typeline.js';
+import { modernTypeLine, parseTypeLine } from './typeline.js';
 import { registerPoolSubtypes } from './grammar/words.js';
 import { altNamesFor, collectAltNames, type AltNameTable } from './printings.js';
 
@@ -63,6 +63,7 @@ export function compileCards(input: ScryfallCard[], opts: CompileOptions = {}): 
   }
 
   linkMelds([...cards.values()]);
+  linkNamed([...cards.values()]);
   // The tokens cards make are drawn with the printed tokens' scans.
   linkTokenArt([...cards.values(), ...tokens.values()], [...tokens.values()]);
   // The names each card is also printed under.
@@ -130,16 +131,19 @@ export function compileCard(card: ScryfallCard, id: string, registry: ParserRegi
   };
   if (card.game_changer) def.gameChanger = true;
   if (typeof card.edhrec_rank === 'number') def.rank = card.edhrec_rank;
+  if (card.attraction_lights?.length) def.lights = [...card.attraction_lights];
   return def;
 }
 
+/** A reminder text that the data breaks in two lines (Those Old Scientists) is one. */
+const inOneLine = (oracle: string): string => oracle.replace(/\([^()]*\)/g, (reminder) => reminder.replace(/\s*\n\s*/g, ' '));
 function compileFace(card: ScryfallCard, face: ScryfallFace, index: number, registry: ParserRegistry): FaceDef {
-  const typeLine = face.type_line ?? card.type_line ?? '';
-  const oracle = face.oracle_text ?? '';
+  const typeLine = modernTypeLine(face.type_line ?? card.type_line ?? '');
+  const oracle = inOneLine(face.oracle_text ?? '');
   // CR 710.1c: the bottom half of a flip card has the card's mana cost and color.
   const half = card.layout === 'flip' && index > 0 ? card.card_faces?.[0] : undefined;
   const manaCost = half?.mana_cost ?? face.mana_cost ?? '';
-  const parsed = registry.parse(oracle, { cardName: card.name, faceName: face.name, typeLine, manaCost });
+  const parsed = registry.parse(oracle, { cardName: card.name, faceName: face.name, typeLine, manaCost, sized: face.power !== undefined });
 
   const out: FaceDef = {
     name: face.name,
@@ -177,13 +181,16 @@ function compileFace(card: ScryfallCard, face: ScryfallFace, index: number, regi
  * measured against the full card pool without downloading Scryfall data again.
  */
 export function reparseDB(db: CardDB, registry: ParserRegistry = defaultRegistry): CardDB {
-  registerPoolSubtypes([...db.cards, ...db.tokens].flatMap((c) => c.faces.map((f) => f.typeLine)));
+  registerPoolSubtypes([...db.cards, ...db.tokens].flatMap((c) => c.faces.map((f) => modernTypeLine(f.typeLine))));
   const reparse = (card: CardDef): CardDef => {
     const faces = card.faces.map((f) => {
-      const p = registry.parse(f.oracle, { cardName: card.name, faceName: f.name, typeLine: f.typeLine, manaCost: f.manaCost });
+      const oracle = inOneLine(f.oracle);
+      const typeLine = modernTypeLine(f.typeLine);
+      const p = registry.parse(oracle, { cardName: card.name, faceName: f.name, typeLine, manaCost: f.manaCost, sized: f.power !== undefined });
       const { manualKeywords: _old, ...rest } = f;
-      const subtypes = p.extraSubtypes ? [...new Set([...parseTypeLine(f.typeLine).subtypes, ...p.extraSubtypes])] : parseTypeLine(f.typeLine).subtypes;
-      return { ...rest, subtypes, keywords: p.keywords, abilities: p.abilities, unparsed: p.unparsed, ...(p.manualKeywords.length ? { manualKeywords: p.manualKeywords } : {}) };
+      const line = parseTypeLine(typeLine);
+      const subtypes = p.extraSubtypes ? [...new Set([...line.subtypes, ...p.extraSubtypes])] : line.subtypes;
+      return { ...rest, oracle, ...(typeLine === f.typeLine ? {} : { typeLine, ...line }), subtypes, keywords: p.keywords, abilities: p.abilities, unparsed: p.unparsed, ...(p.manualKeywords.length ? { manualKeywords: p.manualKeywords } : {}) };
     });
     // What the sandbox found (CardDef.issues) stands until the sandbox plays the card again — its run starts from the
     // compiler's grade — so a pool reparsed here compares like for like with the pool it was made from.
@@ -193,6 +200,7 @@ export function reparseDB(db: CardDB, registry: ParserRegistry = defaultRegistry
   const cards = db.cards.map(reparse);
   const tokens = db.tokens.map(reparse);
   linkMelds(cards);
+  linkNamed(cards);
   linkTokenArt([...cards, ...tokens], tokens);
   return { ...db, schema: SCHEMA_VERSION, cards, tokens };
 }
@@ -227,6 +235,44 @@ export function linkMelds(cards: CardDef[]): void {
           if (!result || result.layout !== 'meld' || result.automation !== 'full' || !partner) return false;
           node.partner = partner;
           node.result = { face: result.faces[0], cmc: result.cmc };
+          return true;
+        });
+        if (!ok) face.unparsed.push(a.text);
+        return ok;
+      });
+      if (kept.length !== face.abilities.length) {
+        face.abilities = kept;
+        changed = true;
+      }
+    }
+    if (changed) card.automation = automationOf(card.faces);
+  }
+}
+
+/**
+ * Garth One-Eye, "conjure a card named Midnight Clock": an ability that makes cards it names carries them, each written out as
+ * one string, so that a game knows them whatever decks are in it. An ability that names a card that is missing, or isn't
+ * fully automated itself, is left unparsed.
+ */
+export function linkNamed(cards: CardDef[]): void {
+  const byName = new Map(cards.map((c) => [c.name, c]));
+  const naming = (v: unknown, out: Record<string, unknown>[] = []): Record<string, unknown>[] => {
+    if (Array.isArray(v)) for (const x of v) naming(x, out);
+    else if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      if ((o.type === 'conjure' || o.type === 'copy_named') && Array.isArray(o.named)) out.push(o);
+      for (const x of Object.values(o)) naming(x, out);
+    }
+    return out;
+  };
+  for (const card of cards) {
+    let changed = false;
+    for (const face of card.faces) {
+      const kept = face.abilities.filter((a) => {
+        const ok = naming(a).every((node) => {
+          const defs = (node.named as string[]).map((n) => (n === '~' || n === card.name ? 'self' : byName.get(n)));
+          if (!defs.every((d) => d === 'self' || d?.automation === 'full')) return false;
+          node.defs = defs.map((d) => (d === 'self' ? d : JSON.stringify(d)));
           return true;
         });
         if (!ok) face.unparsed.push(a.text);

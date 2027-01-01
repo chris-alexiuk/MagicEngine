@@ -27,6 +27,10 @@ git fetch origin reports && git show FETCH_HEAD:cards.json.gz > /tmp/pool.json.g
    tools/dev/pool.py gained POOL /tmp/new.json.gz     # what became full — and what stopped being
    tools/dev/pool.py astdiff POOL /tmp/new.json.gz    # full cards whose reading changed: check each
    tools/dev/pool.py lines POOL /tmp/new.json.gz "Card A" "Card B"   # how the new lines were read
+   python3 tools/dev/shapes.py /tmp/new.json.gz       # values of an unusual shape for their parameter
+   python3 tools/dev/missing.py /tmp/new.json.gz      # nodes without a part nearly all of their kind have
+   python3 tools/dev/engine-words.py /tmp/new.json.gz # words the rules engine names nowhere (it would let everything through)
+   python3 tools/dev/fresh-words.py /tmp/old.json.gz /tmp/new.json.gz # words no older card has at that place
    ```
    Every card in `gained` that you didn't write a test for needs its new lines read by eye. A card
    whose text the engine would play wrongly must stay unread — grading is honest. (A reparse keeps what
@@ -157,7 +161,7 @@ The November 2026 audit did this for 120 cards and found 8 played wrongly; its c
 `packages/engine/test/audit-a.test.ts` and `audit-b.test.ts`. A card found wrong is fixed or its
 line goes back to unread — never left full.
 
-Two scripts read and compare without a reviewer (what they do: `docs/ARCHITECTURE.md`, "Checks"). Run them after a change
+Some scripts read and compare without a reviewer (what they do: `docs/ARCHITECTURE.md`, "Checks"). Run them after a change
 to how something common works — triggers, zone changes, last-known information, pronouns — on a pool compiled by this checkout:
 
 ```
@@ -165,10 +169,11 @@ cd packages/checks
 npx tsx src/second-reader.ts /tmp/new.json.gz           # half a minute: spells, abilities, static bonuses
 npx tsx src/second-reader.ts /tmp/new.json.gz --tour    # some minutes: what triggers, how often, and what it does
 npx tsx src/in-response.ts /tmp/new.json.gz             # some minutes: every ability with its source gone
+npx tsx src/reworded.ts /tmp/new.json.gz                # two minutes: a word changed in the text, or in the compiled card (CR 612)
 ```
 
 What they print is a card to read, not a bug. A disagreement read and found right goes on record with `--accept`
-(`second-reader.known.txt`); `--card "Name"` looks at one card, `--text REGEX` at the cards that say something. With `--tour`, `--never`
+(`second-reader.known.txt`, `reworded.known.txt`); `--card "Name"` looks at one card, `--text REGEX` at the cards that say something. With `--tour`, `--never`
 lists the abilities no stop set off and `--silent` those that triggered and changed nothing; `in-response.ts --token` makes the
 source a token, so that nothing of it is left to ask.
 
@@ -182,3 +187,17 @@ data and the art packs under a file type the host serves). The card data is the 
 branch. Default printings change as sets come out: when popular cards start showing as drawn stand-ins there, bump
 `build` in `tools/art/request.json`, wait for the **Card art bundle** workflow, and build again. Check it under the
 host's security policy with `node tools/dev/serve-hosted.cjs OUT`.
+
+## Opening the app in a browser
+
+Tests run the app's parts in Node. Whether Chrome takes the engine, and whether the buttons are on the screen, only a browser
+says. CI does this on every push, and it takes half a minute here:
+
+```
+pnpm cards:some POOL ../../apps/web/public ../sim/decks/starters.json   # the cards of the ready-made decks
+pnpm --filter @mtg/web build
+node tools/dev/open-app.mjs apps/web/dist --shots /tmp/shots
+```
+
+It plays nine turns against the computer with the mouse, at a desktop's size and a phone's, and fails on any error the page
+reports, on a button that is off the screen or under something, and when nothing happens any more.

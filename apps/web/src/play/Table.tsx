@@ -1,6 +1,6 @@
 import type { CardDef } from '@mtg/schema';
 import { annotateOracle } from '@mtg/schema';
-import { chars, legalActions, Player, viewFor, withCharsCache, type Action, type Characteristics, type ChoiceAnswer, type GameEvent, type GameState, type PendingChoice, type PlayerId, type PlayerView, type Step } from '@mtg/engine';
+import { chars, legalActions, marks, Player, viewFor, withCharsCache, type Action, type Characteristics, type ChoiceAnswer, type GameEvent, type GameState, type PendingChoice, type PlayerId, type PlayerView, type Step } from '@mtg/engine';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { AUTOMATION_LABEL, AutomationMark, TestPlayIssues, automationHint } from '../components/bits';
@@ -10,7 +10,7 @@ import { Actions, ActionBarSlot, PlanArrows } from './actionbar';
 import { Arrows, type ArrowSpec } from './Arrows';
 import { abilityCounts, abilityRows } from './abilities';
 import { clickOutcome, dragAction } from './click';
-import { cardClass, Command, Elsewhere, Hand, MySeat, OpponentSeat, OpponentTabs, Piles, Plate, Pool, type BoardHandlers } from './Board';
+import { cardClass, cardsIn, Command, Elsewhere, Hand, MySeat, OpponentSeat, OpponentTabs, Piles, Plate, Pool, ZONE_NAMES, type BoardHandlers, type ShownZone } from './Board';
 import { useChoreography } from './choreography';
 import { usePlayback, useTableSettings, type Frame, type Speed, type TableSettings } from './director';
 import { Light, Window } from '../components/Light';
@@ -18,7 +18,7 @@ import { lookOf as matLook, type SeatLook } from '../components/Mat';
 import { Rose } from '../components/Rose';
 import { shownCard } from './cards';
 import { ActionFlow, CHOICE_TITLE, ChoicePanel, needsChoices, type Choosing, type Targeting } from './Choices';
-import { actionLabel, actionObject, manaPreview, previewLabel, targetLabel } from '@mtg/host';
+import { actionLabel, actionObject, chosenModes, manaPreview, previewLabel, targetLabel } from '@mtg/host';
 import { spendText } from '@mtg/host';
 import { asYou, lineFor, narrate, publicName, STEP_NAME, type LogLine } from '@mtg/host';
 import type { Pick } from './pick';
@@ -158,7 +158,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
   const [pick, setPickState] = useState<Pick | null>(null);
   const [error, setError] = useState<{ text: string; bug: boolean } | null>(null);
   const [hover, setHover] = useState<{ id: string; rect: DOMRect; inHand: boolean } | null>(null);
-  const [zone, setZone] = useState<{ player: PlayerId; zone: 'graveyard' | 'exile' } | null>(null);
+  const [zone, setZone] = useState<{ player: PlayerId; zone: ShownZone } | null>(null);
   const [showStops, setShowStops] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   // On a narrow screen the tools are in a menu.
@@ -247,6 +247,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
   const manaOnly = useMemo(() => new Set([...byObject].filter(([, list]) => list.every((a) => a.type === 'activate_mana')).map(([id]) => id)), [byObject]);
   // One layers pass for the whole battlefield per state (lookups share the engine's cache).
   const charMap = useMemo(() => withCharsCache(() => new Map<string, Characteristics>(g.zones.battlefield.map((id) => [id, chars(g, g.objects[id]!)]))), [g]);
+  const markMap = useMemo(() => marks(g, viewer ?? null), [g, viewer]);
   // For debugging from the console (and the UI tests): the state on screen and what the engine allows.
   useEffect(() => {
     (window as unknown as { magicEngine?: unknown }).magicEngine = { state: g, viewer, legal, mode };
@@ -524,7 +525,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
   const optionsFor = (id: string) => {
     // X spells and abilities are listed as a range: the menu asks for the number.
     const all = byObject.get(id) ?? [];
-    const extra = myPriority && viewer ? extraCasts(g, viewer, id, all) : [];
+    const extra = myPriority && viewer ? extraCasts(g, id, all) : [];
     return { listed: all.filter((a) => !hasXRange(a)), extra };
   };
   const onCard = (id: string, el: HTMLElement) => {
@@ -585,6 +586,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
     onDragPlay,
     onCompanion: companionAct && !flow && !curtained ? (p) => p === companionAct.player && choose(companionAct) : undefined,
     chars: (id) => charMap.get(id) ?? chars(g, g.objects[id]!),
+    marks: (id) => markMap[id] ?? [],
   };
 
   // ---- arrows ---------------------------------------------------------------
@@ -735,7 +737,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
           <Light colors={activeLook.colors} sun={g.over ? 0.5 : sunAt(g.step)} heat={heat} power={g.over ? 1.35 : 0.82} size={g.over ? 1.25 : 1.12} at={[0.5, 0.47]} still={settings.speed === 'off'} />
           <div className="table" ref={tableRef} tabIndex={-1} onPointerDownCapture={() => busy && skip()}>
             <div className={`opps n${nOpp}`}>
-              {nOpp > 1 && <OpponentTabs g={g} players={others} watched={watched} onWatch={(player) => setWatching({ player, turn: g.turn })} h={h} who={who} lookOf={lookOf} />}
+              {nOpp > 1 && <OpponentTabs g={g} view={view} players={others} watched={watched} onWatch={(player) => setWatching({ player, turn: g.turn })} h={h} who={who} lookOf={lookOf} />}
               {others.map((p) => (
                 <OpponentSeat key={p} g={g} view={view} player={p} h={h} deciding={who === p && !dummies.has(p)} maxW={oppMax} look={lookOf(p)} watched={p === watched} />
               ))}
@@ -766,7 +768,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
             <MySeat g={g} view={view} player={seat} h={h} deciding={who === seat} maxW={myMax} />
             <div className="dock">
               <div className="dock-left">
-                <Plate key={seat} g={g} player={seat} h={h} deciding={who === seat} me look={lookOf(seat)} />
+                <Plate key={seat} g={g} view={view} player={seat} h={h} deciding={who === seat} me look={lookOf(seat)} />
                 <Command g={g} view={view} player={seat} h={h} />
                 <Pool g={g} player={seat} />
               </div>
@@ -992,7 +994,8 @@ function Resolving({ g, view }: { g: GameState; view: PlayerView }) {
   const id = e.kind === 'spell' ? e.object : e.source.id;
   const o = view.objects[id];
   const shown = o ? shownCard(view.cards, o) : null;
-  const text = e.kind === 'ability' ? e.text : (shown?.card.faces[shown.face]?.oracle ?? '');
+  const modes = chosenModes(e, e.kind === 'spell' ? publicName(e.object, g) : e.sourceName);
+  const text = modes.length ? modes.join('\n') : e.kind === 'ability' ? e.text : (shown?.card.faces[shown.face]?.oracle ?? '');
   return (
     <div className="resolving">
       {shown && (
@@ -1072,7 +1075,15 @@ function TurnBar({
           <>
             {/* A player's own count: everyone's first turn is turn 1, then everyone's second is turn 2. */}
             <span className="turn-who">{mine ? 'Your turn' : `${name(g.active)}’s turn`}</span>
-            <span className="turn-no">Turn {g.players[g.active]?.turnsBegun ?? g.turn}</span>
+            <span className="turn-no">
+              Turn {g.players[g.active]?.turnsBegun ?? g.turn}
+              {/* CR 731.1. */}
+              {g.dayNight && (
+                <span className="turn-sky" title={g.dayNight === 'day' ? 'It’s day: a turn in which its player casts no spells makes it night' : 'It’s night: a turn in which its player casts two or more spells makes it day'}>
+                  {g.dayNight === 'day' ? '☀ Day' : '☾ Night'}
+                </span>
+              )}
+            </span>
           </>
         ) : (
           <span className="turn-who">Opening hands</span>
@@ -1090,6 +1101,8 @@ function TurnBar({
 
 /** The stack, as overlapping cards at the right of the turn bar (top of the stack in front). */
 function StackZone({ g, view, pick, onFocus, onHover }: { g: GameState; view: PlayerView; pick: Pick | null; onFocus: (i: number | null) => void; onHover: (id: string | null, el?: HTMLElement) => void }) {
+  // How each spell was cast (CR 601.2b): "kicked", "from exile".
+  const told = useMemo(() => (g.stack.length ? marks(g, null) : {}), [g]);
   // (The place where it appears is marked even when it's empty: a spell on its way there has to know where to go.)
   if (!g.stack.length) return <span className="stack-place" data-stack="" />;
   return (
@@ -1097,6 +1110,8 @@ function StackZone({ g, view, pick, onFocus, onHover }: { g: GameState; view: Pl
       <ol className="stack-cards">
         {g.stack.map((e, i) => {
           const targets = e.targets.flat().map((t) => targetLabel(g, t.kind === 'object' ? { kind: 'object', object: t.id } : t));
+          const modes = chosenModes(e, e.kind === 'spell' ? publicName(e.object, g) : e.sourceName);
+          const how = e.kind === 'spell' ? (told[e.object] ?? []) : [];
           const entryId = e.kind === 'ability' ? e.id : null;
           const objId = e.kind === 'spell' ? e.object : null;
           const pickable = Boolean((entryId && pick?.entries.has(entryId)) || (objId && pick?.objects.has(objId)));
@@ -1125,10 +1140,21 @@ function StackZone({ g, view, pick, onFocus, onHover }: { g: GameState; view: Pl
                   if (entryId && pick?.entries.has(entryId)) pick.onPick({ kind: 'ability', entry: entryId });
                   else if (objId && pick?.objects.has(objId)) pick.onPick({ kind: 'object', object: objId });
                 }}
-                aria-label={`${e.kind === 'spell' ? publicName(e.object, g) : `${e.sourceName}’s ability`}${targets.length ? `, targeting ${targets.join(', ')}` : ''}`}
+                aria-label={`${e.kind === 'spell' ? publicName(e.object, g) : `${e.sourceName}’s ability`}${how.length ? `, ${how.join(', ')}` : ''}${targets.length ? `, targeting ${targets.join(', ')}` : ''}${modes.length ? `: ${modes.join(' ')}` : ''}`}
               >
                 {shown ? (
-                  <CardView card={shown.card} faceIndex={shown.face} sizes="146px" />
+                  <>
+                    <CardView card={shown.card} faceIndex={shown.face} sizes="146px" />
+                    {modes.length > 0 && (
+                      <span className="stack-modes">
+                        {modes.map((m, n) => (
+                          <span key={n}>
+                            <RulesText text={m} />
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </>
                 ) : (
                   <span className="ability-card">
                     {srcShown && (
@@ -1137,12 +1163,13 @@ function StackZone({ g, view, pick, onFocus, onHover }: { g: GameState; view: Pl
                       </span>
                     )}
                     <strong>{e.kind === 'ability' ? e.sourceName : ''}</strong>
-                    <span className="ability-text">{e.kind === 'ability' ? <RulesText text={e.text} /> : ''}</span>
+                    <span className="ability-text">{e.kind === 'ability' ? <RulesText text={modes.length ? modes.join('\n') : e.text} /> : ''}</span>
                   </span>
                 )}
               </button>
               <span className="stack-meta">
                 {g.players[e.controller]?.name}
+                {how.length ? ` · ${how.join(', ')}` : ''}
                 {targets.length ? ` → ${targets.join(', ')}` : ''}
                 {e.kind === 'ability' && e.manual ? ' · by hand' : ''}
                 {e.x ? ` · X=${e.x}` : ''}
@@ -1190,11 +1217,11 @@ function CardMenu({ g, view, viewer, id, rect, actions, extra, onChoose, onView,
   // One X picker for each spell face or ability that takes an X.
   const xGroups = new Map<string, Targeting[]>();
   for (const a of extra) {
-    if ((a.type !== 'cast' && a.type !== 'activate') || a.x === undefined || (a.type === 'cast' && a.kicked)) continue;
-    const key = a.type === 'cast' ? `cast:${a.face ?? 0}:${a.alt ?? ''}` : `activate:${a.ability}`;
+    if ((a.type !== 'cast' && a.type !== 'activate') || a.x === undefined) continue;
+    const key = a.type === 'cast' ? `cast:${a.face ?? 0}:${a.alt ?? ''}:${(a.extras ?? []).join()}:${JSON.stringify(a.kicked ?? '')}` : `activate:${a.ability}`;
     xGroups.set(key, [...(xGroups.get(key) ?? []), a]);
   }
-  const kicks = extra.filter((a) => a.type === 'cast' && a.kicked);
+  const kicks = extra.filter((a) => a.type === 'cast' && a.x === undefined);
   // The permanent's abilities (none for a card in hand or one somebody else controls), and what each mana ability
   // would add, worked out once for as long as the menu shows this state.
   const rows = useMemo(() => (viewer ? abilityRows(g, viewer, id, actions) : []), [g, viewer, id, actions]);
@@ -1316,6 +1343,9 @@ function HoverPreview({ view, id, rect }: { view: PlayerView; id: string; rect: 
   );
 }
 
+/** A color by its letter, in words. */
+const WORDS: Record<string, string> = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+
 function CardViewer({ view, id, onClose }: { view: PlayerView; id: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -1340,6 +1370,11 @@ function CardViewer({ view, id, onClose }: { view: PlayerView; id: string; onClo
             </p>
             <TestPlayIssues card={card} />
             {box !== undefined && <p className="viewer-auto">{textFrom ? `Its text box has ${textFrom.name}’s text:` : 'Its text box is empty.'}</p>}
+            {o?.reworded?.map((w, i) => (
+              <p key={i} className="viewer-auto">
+                Its text says “{WORDS[w.to] ?? w.to}” wherever it said “{WORDS[w.from] ?? w.from}”{w.throughTurn === undefined ? '' : ' (until end of turn)'}.
+              </p>
+            ))}
             {(box === undefined || textFrom ? annotateOracle(textFrom ?? card.faces[shown!.face] ?? card.faces[0]!) : []).map((l, i) => (
               <OracleLine key={i} line={l} />
             ))}
@@ -1361,7 +1396,7 @@ function GameOver({ g, colors, lost, onNew }: { g: GameState; colors: readonly s
     <div className="game-over" role="status">
       <Window colors={colors} power={lost ? 0.4 : 1} className="over-rose" />
       <p className="over-title">{g.over && !g.winner ? 'The game is a draw' : lost ? 'Defeated' : asYou(`${g.players[g.winner!]!.name} wins`)}</p>
-      <p className="over-sub">{`After ${Math.max(...g.order.map((p) => g.players[p]?.turnsBegun ?? 0))} turns`}</p>
+      <p className="over-sub">{`After ${Math.max(...g.order.map((p) => g.players[p]?.turnsBegun ?? 0))} turns${g.matchRides && g.winner ? ', and the match with it' : ''}`}</p>
       <div className="btn-row">
         <button type="button" className="primary big" onClick={onNew}>
           New game
@@ -1536,19 +1571,20 @@ function Curtain({ g, who, playing, colors, log, onReady }: { g: GameState; who:
   );
 }
 
-function ZoneDialog({ g, view, player, zone, h, onClose }: { g: GameState; view: PlayerView; player: PlayerId; zone: 'graveyard' | 'exile'; h: BoardHandlers; onClose: () => void }) {
+function ZoneDialog({ g, view, player, zone, h, onClose }: { g: GameState; view: PlayerView; player: PlayerId; zone: ShownZone; h: BoardHandlers; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
   }, []);
-  const ids = zone === 'graveyard' ? [...(g.zones.graveyard[player] ?? [])].reverse() : g.zones.exile.filter((id) => g.objects[id]?.owner === player);
+  const there = cardsIn(g, view, player, zone);
+  const ids = zone === 'graveyard' ? [...there].reverse() : there;
   return (
     <dialog ref={ref} className="sheet zone-dialog" onClose={onClose} aria-labelledby="zone-title">
       <form method="dialog" className="sheet-inner">
         <header className="sheet-head">
           <h2 id="zone-title">
-            {asYou(`${g.players[player]!.name}’s ${zone}`)} <span className="muted">{ids.length}</span>
+            {asYou(`${g.players[player]!.name}’s ${ZONE_NAMES[zone]}`)} <span className="muted">{ids.length}</span>
           </h2>
           <button type="submit" className="ghost">
             Close
@@ -1579,6 +1615,7 @@ function ZoneDialog({ g, view, player, zone, h, onClose }: { g: GameState; view:
                   aria-label={o ? publicName(id, view as unknown as GameState) : 'Face-down card'}
                 >
                   {shown ? <CardView card={shown.card} faceIndex={shown.face} sizes="160px" /> : <CardBackFace />}
+                  {h.marks(id).length > 0 && <span className="zone-note">{h.marks(id).join(', ')}</span>}
                 </button>
               );
             })}

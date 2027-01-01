@@ -165,6 +165,8 @@ function instead(clause: string, rest: string, more: string, b: Binder): EffectN
     if (prevent[2]) node.allBut = parseAmount(prevent[2]);
     if (prevent[3]) node.amount = prevent[3] === 'X' ? (prevent[4] ? parseCount(prevent[4], b) : null) : parseAmount(prevent[3]);
     if ([node.allBut, node.amount].includes(null)) return null;
+    // Cover of Winter: "… to you and/or one or more creatures you control, prevent X of that damage": X among them all, as you choose (CR 615.7).
+    if (/\band\/or\b/.test(which) && (node.allBut !== undefined || node.amount !== undefined)) return null;
     const after = [prevent[5] ? `${cap(prevent[5])}.` : '', more].filter(Boolean).join(' ');
     if (after) {
       if (prevent[1] !== 'that damage') return null;

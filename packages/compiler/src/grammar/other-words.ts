@@ -31,6 +31,47 @@ import { SCARCE_LINES, SCARCE_REWORDED } from './scarce.js';
 import { LESSER_LINES, LESSER_REWORDED } from './lesser.js';
 import { SPARSE_LINES, SPARSE_REWORDED } from './sparse.js';
 import { STRAY_LINES } from './stray.js';
+import { BRIM_LINES } from './brim.js';
+import { RIM_LINES } from './rim.js';
+import { EDGE_LINES } from './edge.js';
+import { BRINK_LINES } from './brink.js';
+import { CREST_LINES } from './crest.js';
+import { PEAK_LINES } from './peak.js';
+import { APEX_LINES } from './apex.js';
+import { CROWN_LINES } from './crown.js';
+import { ZENITH_LINES } from './zenith.js';
+import { ACME_LINES } from './acme.js';
+import { ATLAS_LINES } from './atlas.js';
+import { BEACON_LINES } from './beacon.js';
+import { CAIRN_LINES } from './cairn.js';
+import { DOLMEN_LINES } from './dolmen.js';
+import { EMBER_LINES } from './ember.js';
+import { FLINT_LINES } from './flint.js';
+import { MARBLE_LINES } from './marble.js';
+import { ONYX_LINES } from './onyx.js';
+import { OPAL_LINES } from './opal.js';
+import { PEARL_LINES } from './pearl.js';
+import { QUARTZ_LINES } from './quartz.js';
+import { RIDE_LINES } from './rides.js';
+import { TOPAZ_LINES } from './topaz.js';
+import { GARNET_LINES } from './garnet.js';
+import { JASPER_LINES } from './jasper.js';
+import { CORAL_LINES } from './coral.js';
+import { AMBER_LINES } from './amber.js';
+import { BERYL_LINES } from './beryl.js';
+import { COBALT_LINES } from './cobalt.js';
+import { DUNE_LINES } from './dune.js';
+import { EBONY_LINES } from './ebony.js';
+import { FERN_LINES } from './fern.js';
+import { HAZEL_LINES } from './hazel.js';
+import { STICKER_LINES } from './stickers.js';
+import { SLATE_LINES } from './slate.js';
+import { BASALT_LINES } from './basalt.js';
+import { GRANITE_LINES } from './granite.js';
+import { SUMMIT_LINES } from './summit.js';
+import { VERGE_LINES } from './verge.js';
+import { FRINGE_LINES } from './fringe.js';
+import { LOOSE_LINES } from './loose.js';
 import { SELDOM_LINES, SELDOM_REWORDED } from './seldom.js';
 
 /**
@@ -105,6 +146,28 @@ export const OTHER_WORDS: OtherWords[] = [
   ...SPARSE_LINES,
   ...LESSER_LINES,
   ...STRAY_LINES,
+  ...LOOSE_LINES,
+  ...FRINGE_LINES,
+  ...BRIM_LINES,
+  ...VERGE_LINES,
+  ...RIM_LINES,
+  ...EDGE_LINES,
+  ...BRINK_LINES,
+  ...CREST_LINES,
+  ...PEAK_LINES,
+  ...APEX_LINES,
+  ...SUMMIT_LINES,
+  ...CROWN_LINES, ...ZENITH_LINES, ...ACME_LINES, ...ATLAS_LINES,
+  ...BEACON_LINES,
+  ...CAIRN_LINES,
+  ...DOLMEN_LINES,
+  ...EMBER_LINES,
+  ...FLINT_LINES,
+  ...GRANITE_LINES, ...BASALT_LINES, ...SLATE_LINES, ...MARBLE_LINES, ...ONYX_LINES, ...OPAL_LINES, ...PEARL_LINES, ...QUARTZ_LINES, ...RIDE_LINES, ...TOPAZ_LINES, ...GARNET_LINES, ...JASPER_LINES, ...CORAL_LINES, ...STICKER_LINES, ...AMBER_LINES, ...BERYL_LINES, ...COBALT_LINES,
+  ...DUNE_LINES,
+  ...EBONY_LINES,
+  ...FERN_LINES,
+  ...HAZEL_LINES,
   // What lasts for the turn (this-turn.ts).
   ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).

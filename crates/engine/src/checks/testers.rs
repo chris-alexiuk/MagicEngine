@@ -254,7 +254,8 @@ impl Tester {
         let hand = zone_list(g, k::hand, me);
         let constructive = self.dice.is_none();
         let answer: ChoiceAnswer = match p {
-            PendingChoice::Mulligan(_) => AnsMulligan { keep: self.coin(0.85, true) || g.p(me).mulligans >= 2 }.into(),
+            PendingChoice::Mulligan(p) if !p.powders.is_empty() && self.coin(0.5, false) => AnsMulligan { keep: false, powder: p.powders.first().copied() }.into(),
+            PendingChoice::Mulligan(_) => AnsMulligan { keep: self.coin(0.85, true) || g.p(me).mulligans >= 2, ..d() }.into(),
             PendingChoice::BottomCards(p) => AnsBottomCards { objects: self.some(hand, p.count) }.into(),
             PendingChoice::OpeningBattlefield(p) => {
                 let objects: Vec<Oid> = p.candidates.iter().copied().filter(|_| self.coin(0.8, false)).collect();
@@ -287,10 +288,16 @@ impl Tester {
                     if constructive {
                         free.reverse();
                     }
-                    fresh.push(self.some(&free, pr.count));
+                    let mut got = self.some(&free, if pr.per_player { free.len() as i32 } else { pr.count });
+                    if pr.per_player {
+                        let first = |i: usize| got[..i].iter().all(|t| whose_target(g, t) != whose_target(g, &got[i]));
+                        got = (0..got.len()).filter(|i| first(*i)).map(|i| got[i]).take(pr.count.max(0) as usize).collect();
+                    }
+                    fresh.push(got);
                 }
                 let ok = p.prompts.iter().zip(&fresh).all(|(pr, f)| f.len() as i32 == pr.count || (pr.up_to && f.len() as i32 <= pr.count));
-                let new = p.must_change || (ok && self.coin(0.5, true));
+                // (CR 115.7d: where there aren't enough others, they stay as they are.)
+                let new = ok && (p.must_change || self.coin(0.5, true));
                 AnsCopyTargets { targets: if new { fresh } else { d() } }.into()
             }
             // "You may pay {X}": a small X (no more than it allows).
@@ -310,6 +317,9 @@ impl Tester {
                 }
                 let mut objects = together(g, pool, &p.kinds, p.distinct_names, p.total_mv.as_ref());
                 objects.truncate(n);
+                if p.exactly && objects.len() as i32 != p.count {
+                    objects.clear();
+                }
                 AnsSearch { objects }.into()
             }
             PendingChoice::Scry(p) => {
@@ -343,6 +353,12 @@ impl Tester {
                         objects = if enough(&p.candidates) { p.candidates.clone() } else { vec![] };
                     }
                 }
+                if let Some(t) = &p.power_at_least {
+                    let enough = |l: &[Oid]| l.iter().map(|id| t.of.n(*id)).sum::<i32>() >= t.max;
+                    if !enough(&objects) {
+                        objects = if enough(&p.candidates) { p.candidates.clone() } else { vec![] };
+                    }
+                }
                 AnsChooseObjects { objects }.into()
             }
             PendingChoice::AsEnters(p) => self.as_it_enters(g, p),
@@ -354,7 +370,14 @@ impl Tester {
                     Some(to) => vec![DamageAssignment { to, amount: c.power }],
                     None => c.suggested.clone(),
                 };
-                let each = p.choices.iter().map(|c| (c.attacker, all(c, c.unblocked_target.is_some() && self.coin(0.5, false))));
+                let mut each = Vec::new();
+                for c in &p.choices {
+                    let past = c.unblocked_target.is_some() && self.coin(0.5, false);
+                    let other = if c.elsewhere.is_empty() || !self.coin(0.5, false) { None } else { self.some(&c.elsewhere, 1).first().copied() };
+                    let there = other.map(|object| vec![DamageAssignment { to: DamageRecipient::Permanent { object }, amount: c.power }]);
+                    each.push((c.attacker, there.unwrap_or_else(|| all(c, past))));
+                }
+                let each = each.into_iter();
                 AnsAssignCombatDamage { assignments: each.collect() }.into()
             }
             PendingChoice::TriggerTargets(p) => {
@@ -371,10 +394,20 @@ impl Tester {
                     }
                     modes.sort();
                 }
-                let mut targets = Vec::new();
-                for i in &modes {
-                    targets.extend(self.sample_prompts(g, &p.modes.as_ref().unwrap().options[*i].prompts));
+                // CR 115.3: "each mode must target a different player": not one that an earlier mode has.
+                let mut targets: Vec<Vec<Target>> = Vec::new();
+                let mut said = Vec::new();
+                for i in modes {
+                    let mut prompts = p.modes.as_ref().unwrap().options[i].prompts.clone();
+                    for pr in prompts.iter_mut().filter(|pr| pr.another) {
+                        pr.candidates.retain(|t| !targets.iter().flatten().any(|u| u == t));
+                    }
+                    if prompts.iter().all(|pr| pr.candidates.len() >= least(pr)) {
+                        targets.extend(self.sample_prompts(g, &prompts));
+                        said.push(i);
+                    }
                 }
+                let modes = said;
                 targets.extend(self.sample_prompts(g, &p.prompts));
                 AnsTriggerTargets { modes: modes.into_iter().map(|i| i as i32).collect::<Vec<_>>(), targets, ..d() }.into()
             }
@@ -444,16 +477,45 @@ impl Tester {
                 self.not_alone(g, p, &mut attacks, |id| open(id, true));
             }
         }
+        attacks = attack_together(g, attacks);
+        // (Its company may have had to stay home.)
+        if let [lone] = &attacks[..]
+            && has_rule(g, g.o(lone.attacker), k::cant_attack_alone)
+        {
+            attacks.clear();
+        }
         // CR 701.43d: exert some of those that can be.
         let exert: Vec<Oid> = attacks.iter().map(|a| a.attacker).filter(|id| p.exertable.contains(id) && self.coin(0.6, true)).collect();
         // CR 702.154a: enlist a creature that stays home, sometimes.
         let home: Vec<Oid> = p.enlistable.iter().copied().filter(|id| !attacks.iter().any(|a| a.attacker == *id)).collect();
+        // Rule with an Even Hand: one that doesn't have to attack stays home, or else another goes with them that can.
+        if attacks.len() % 2 == 1 && player_rule(g, p.player, k::attack_in_twos) > 0 {
+            let friend = p.attackers.iter().filter(|id| !attacks.iter().any(|a| a.attacker == **id)).find_map(|id| Some((*id, *open(*id, true).first()?)));
+            match (attacks.iter().rposition(|a| !must(a.attacker)), friend) {
+                (Some(i), _) => _ = attacks.remove(i),
+                (None, Some((attacker, target))) => attacks.push(AttackDecl { attacker, target }),
+                (None, None) => _ = attacks.pop(),
+            }
+        }
         let willing: Vec<Oid> = attacks.iter().map(|a| a.attacker).filter(|id| p.enlisters.contains(id) && self.coin(0.5, true)).collect();
         let enlist: Vec<Enlist> = willing.into_iter().zip(home).map(|(attacker, tap)| Enlist { attacker, tap }).collect();
-        AnsDeclareAttackers { attacks, exert, enlist }.into()
+        // CR 702.22c: a band of one with banding and another that attacks the same.
+        let banding = |id: &Oid| has_keyword(g, g.o(*id), k::banding);
+        let lead = attacks.iter().find(|a| p.banders.contains(&a.attacker) && banding(&a.attacker)).cloned();
+        let with = lead.and_then(|a| Some((a.attacker, attacks.iter().find(|x| x.attacker != a.attacker && x.target == a.target)?.attacker)));
+        let bands = with.filter(|_| self.coin(0.7, true)).map_or(vec![], |(a, b)| vec![vec![a, b]]);
+        AnsDeclareAttackers { attacks, exert, enlist, bands }.into()
     }
     /// CR 506.5: a creature that can't attack alone stays home on its own — or, if it must attack (CR 508.1d), brings a friend.
     fn not_alone(&mut self, g: &Game, p: &AskDeclareAttackers, attacks: &mut Vec<AttackDecl>, open: impl Fn(Oid) -> Vec<AttackTarget>) {
+        // Errantry: one that can only attack alone stays home when others go, or goes and they stay.
+        if attacks.len() > 1 {
+            let only = |a: &AttackDecl| has_rule(g, g.o(a.attacker), k::attacks_only_alone);
+            if attacks.iter().all(only) {
+                attacks.truncate(1);
+            }
+            attacks.retain(|a| !only(a));
+        }
         let [lone] = &attacks[..] else { return };
         let lone = g.o(lone.attacker);
         if !has_rule(g, lone, k::cant_attack_alone) {
@@ -478,7 +540,7 @@ impl Tester {
                 let Some(first) = self.one(&options) else { continue };
                 blocks.push(BlockDecl { blocker, attacker: first });
                 // CR 509.1a: a creature that can block more than one attacker sometimes does.
-                let extra: i32 = chars(g, g.o(blocker)).combat.iter().map(|r| r[k::extraBlocks].n()).sum();
+                let extra = extra_blocks(g, g.o(blocker));
                 let others: Vec<Oid> = options.into_iter().filter(|a| *a != first).collect();
                 for attacker in self.some(&others, extra) {
                     if self.coin(0.5, false) {
@@ -491,9 +553,11 @@ impl Tester {
             }
         }
         let forced = forced_blocks(g, p);
-        let blocks =
-            if block_problem(g, p.defending.unwrap_or(p.player), &forced).is_some() && block_problem(g, p.defending.unwrap_or(p.player), &[]).is_none() { vec![] } else { forced };
-        AnsDeclareBlockers { blocks }.into()
+        if block_problem(g, p.defending.unwrap_or(p.player), &forced).is_none() {
+            return AnsDeclareBlockers { blocks: forced }.into();
+        }
+        // (The fewest that will do: Gorm the Great asks for two.)
+        plain_answers(g, &PendingChoice::DeclareBlockers(p.clone())).swap_remove(0)
     }
 }
 /// Requirements first (CR 509.1c): lures get every creature able to block them; "must be blocked" gets one.

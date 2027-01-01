@@ -4,6 +4,7 @@ use crate::*;
 
 pub const COST_TYPES: &[&str] = &[
     "exert_self",
+    "reveal_chosen",
     "sacrifice_self",
     "pay_life",
     "discard_self",
@@ -39,6 +40,7 @@ pub const COST_TYPES: &[&str] = &[
     "put_cards",
     "put_self",
     "reveal_self",
+    "roll_die",
 ];
 /// "You may have an opponent gain 3 life", "you may have each other player gain 5 life": who does.
 pub fn others_gaining(g: &Game, player: Pid, c: &Node) -> Vec<Pid> {
@@ -95,16 +97,25 @@ pub fn unblocked_attackers(g: &Game, player: Pid) -> Vec<Oid> {
     c.attackers.iter().filter(|(id, a)| !a.blocked && there(*id, a)).map(|(id, _)| id).collect()
 }
 pub fn tap_cost_candidates(g: &Game, player: Pid, source: &GameObject, c: &Node) -> Vec<Oid> {
-    ids(mine(g, player).filter(|o| o.id != source.id && o.tapped == c[k::untap].t() && fits(g, o, &c[k::filter], player, Some(source))))
+    let such = |o: &GameObject| o.id != source.id && o.tapped == c[k::untap].t() && fits(g, o, &c[k::filter], player, Some(source));
+    // Benthic Explorers: "Untap a tapped land an opponent controls".
+    if c[k::theirs].t() {
+        return ids(g.board().filter(|o| such(o)));
+    }
+    ids(mine(g, player).filter(|o| such(o)))
 }
 /// How much of a crew or a saddle cost it is (`saddling`: that of a Mount).
 pub fn crew_power(g: &Game, o: &GameObject, saddling: bool) -> i32 {
     let by_toughness = has_rule(g, o, if saddling { k::saddles_by_toughness } else { k::crews_by_toughness });
-    (if by_toughness { toughness(g, o) } else { power(g, o) }) + if has_rule(g, o, k::crews_plus_2) { 2 } else { 0 }
+    // Sulu, Heroic Helmsman: "as though his power were tripled".
+    let times = if has_rule(g, o, k::crews_tripled) && !saddling { 3 } else { 1 };
+    (if by_toughness { toughness(g, o) } else { power(g, o) }) * times + if has_rule(g, o, k::crews_plus_2) { 2 } else { 0 }
 }
 /// CR 702.122a.
 pub fn crew_candidates(g: &Game, player: Pid, vehicle: &GameObject) -> Vec<Oid> {
-    ids(mine(g, player).filter(|o| o.id != vehicle.id && !o.tapped && is_creature(g, o)))
+    // "… can't … crew Vehicles" (a Mount is saddled).
+    let kept = |o: &GameObject| has_rule(g, o, k::cant_crew) && !has_keyword(g, vehicle, k::saddle);
+    ids(mine(g, player).filter(|o| o.id != vehicle.id && !o.tapped && is_creature(g, o) && !kept(o)))
 }
 pub fn discard_candidates(g: &Game, player: Pid, source: &GameObject, f: &Val) -> Vec<Oid> {
     in_hand_or(g, k::hand, player, source, f)
@@ -169,7 +180,8 @@ pub fn exile_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) ->
     let mut out: Vec<Oid> = whose.into_iter().flat_map(|p| in_hand_or(g, k::graveyard, p, o, &c[k::filter])).collect();
     // CR 404.2: "the top creature card of your graveyard" — the last one put there.
     if c[k::top].t() {
-        out = out.pop().into_iter().collect();
+        // Spinning Darkness: "the top three black cards".
+        out = out.split_off(out.len().saturating_sub(c[k::amount].n_or(1).max(1) as usize));
     }
     out
 }
@@ -182,6 +194,11 @@ pub fn put_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) -> V
     let fx = Fx::new(player, Some(o));
     ids(g.order.iter().flat_map(|p| in_zone(g, k::exile, *p)).filter(|x| matches_filter(g, x, &f, &fx, None)))
 }
+/// How many mana symbols of the colors it asks for there are in the mana costs of these.
+fn black_symbols(g: &Game, c: &Node, all: &[&GameObject]) -> i32 {
+    let cx = Cx::new(g, NOBODY, None);
+    all.iter().map(|o| symbols_of(&cx, o, &c[k::filter][k::colors]) as i32).sum()
+}
 /// Can these pay it together: "three cards with different names", "two creatures you control that share a creature type",
 /// "two creature cards from a single graveyard"?
 pub fn go_together(g: &Game, c: &Node, ids: &[Oid]) -> bool {
@@ -193,6 +210,10 @@ pub fn go_together(g: &Game, c: &Node, ids: &[Oid]) -> bool {
     if c.has(k::typesAmong) && fx_choice::types_among(g, ids) < c[k::typesAmong].n() {
         return false;
     }
+    // Baron Helmut Zemo: "with fifteen or more black mana symbols among their mana costs".
+    if c.has(k::atLeast) && black_symbols(g, c, &all) < c[k::atLeast].n() {
+        return false;
+    }
     let Some(first) = all.first() else { return true };
     let shared = |of: &dyn Fn(&GameObject) -> Vec<Atom>| of(first).into_iter().any(|x| all.iter().all(|o| of(o).contains(&x)));
     match c[k::sharing].word() {
@@ -201,6 +222,8 @@ pub fn go_together(g: &Game, c: &Node, ids: &[Oid]) -> bool {
         Some(k::name) => shared(&|o| Some(name_of(g, o)).filter(|n| n.some()).into_iter().collect()),
         Some(k::color) => shared(&|o| chars(g, o).colors.iter().copied().collect()),
         Some(k::owner) => shared(&|o| vec![o.owner]),
+        // Eye of Ojer Taq: "craft with two that share a card type".
+        Some(k::card_type) => shared(&|o| chars(g, o).types.iter().copied().collect()),
         Some(_) => match all.len() {
             2 => shares_creature_type(chars(g, all[0]), chars(g, all[1])),
             _ => all.iter().all(|a| shares_creature_type(chars(g, first), chars(g, a))),
@@ -311,6 +334,12 @@ pub fn x_of_cards(g: &Game, player: Pid, o: &GameObject, parts: &[Node]) -> Opti
 /// CR 701.4a.
 pub fn reveal_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) -> Vec<Oid> {
     let mut out = in_hand_or(g, k::hand, player, o, &c[k::filter]);
+    // Close Encounter: "a creature you control or a warped creature card you own in exile".
+    if c[k::from].is(k::warped) {
+        out.clear();
+        let warped = |x: &GameObject| x.owner == player && face_of(g, x).types.has(k::Creature) && g.may_play.iter().any(|m| m.object == ObjectRef::new(x.id, x.zcc) && m.warped);
+        out.extend(g.zones.exile.iter().filter_map(|id| g.get(*id)).filter(|x| warped(x)).map(|x| x.id));
+    }
     if c.tag == k::behold {
         out.extend(mine(g, player).filter(|x| x.id != o.id && fits(g, x, &c[k::filter], player, Some(o))).map(|x| x.id));
     }
@@ -342,6 +371,10 @@ pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &
     let loyal = ability[k::cost][k::loyalty].some();
     for (src, a) in statics_of(g, k::ability_cost_reduction) {
         let e = a[k::effect].node();
+        // (Another cost altogether: `with_free_cycling`.)
+        if e[k::amount].is(k::free) {
+            continue;
+        }
         // CR 606.1.
         if loyal != e[k::loyalty].t() && !(loyal && e[k::more].t() && !e.has(k::keyword)) {
             continue;
@@ -379,6 +412,11 @@ pub fn ability_cost_reductions(g: &Game, o: &GameObject, ability: &Node, mana: &
                 continue;
             }
         }
+        // Advancing the Spirit: "You may pay {0} rather than pay the power-up cost of the first power-up ability".
+        if e[k::amount].is(k::all) {
+            *mana = ManaCost::default();
+            continue;
+        }
         let n = amount_of(&Cx::of(g, src), &e[k::amount]);
         if e[k::more].t() {
             mana.generic += n;
@@ -404,7 +442,15 @@ pub fn counter_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) 
     ids(mine(g, player).filter(|x| fits(g, x, &c[k::filter], player, Some(o)) && x.counters.iter().any(|(x, n)| *n > 0 && kind.is_none_or(|w| x == w))))
 }
 pub fn return_cost_candidates(g: &Game, player: Pid, o: &GameObject, c: &Node) -> Vec<Oid> {
-    ids(mine(g, player).filter(|x| x.id != o.id && fits(g, x, &c[k::filter], player, Some(o))))
+    // Captain America: "Unattach an Equipment from ~" (whoever controls it).
+    if c[k::to].is(k::unattached) {
+        return ids(g.board().filter(|x| x.attached_to.is_some_and(|r| r.id == o.id && r.zcc == o.zcc) && fits(g, x, &c[k::filter], player, Some(o))));
+    }
+    // Scotty, Miracle Worker: "can't be beamed up to cast a spell this way".
+    let spared = c[k::filter][k::otherThan].opt().filter(|r| r.tag == k::granter).and_then(granter_of);
+    let like = if spared.is_some() { Val::from(c[k::filter].node().without(&[k::otherThan])) } else { c[k::filter].clone() };
+    let stays = |x: &GameObject| spared == Some(ObjectRef::new(x.id, x.zcc)) || (c[k::beam].t() && has_rule(g, x, k::cant_be_beamed_up));
+    ids(mine(g, player).filter(|x| x.id != o.id && !stays(x) && fits(g, x, &like, player, Some(o))))
 }
 
 // --- what a cost asks its player to choose (CR 601.2h) ---------------------------------------------------------------
@@ -608,6 +654,8 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
                     format!("Choose {n} permanent(s) you control to exile.")
                 } else if from == k::stack {
                     format!("Choose {n} spell(s) you control to exile.")
+                } else if c.has(k::atLeast) {
+                    format!("Choose cards in your graveyard to exile, with {} or more such mana symbols among their mana costs.", c[k::atLeast].n())
                 } else if c.has(k::typesAmong) {
                     format!("Choose other cards in your graveyard to exile, with {} or more card types among them.", c[k::typesAmong].n())
                 } else {
@@ -654,15 +702,30 @@ pub fn cost_asks(g: &Game, player: Pid, o: &GameObject, cost: &Node, choices: &C
             }
             k::reveal_from_hand | k::behold => {
                 let behold = c.tag == k::behold;
-                let refusal = if behold {
+                let refusal = if c[k::from].is(k::warped) {
+                    "Choose a creature you control or a warped creature card you own in exile.".to_string()
+                } else if behold {
                     format!("Choose {n} card(s) in your hand or permanent(s) you control to behold.")
                 } else {
                     format!("Choose {} card(s) in your hand{which} to reveal.", if some { "any number of".to_string() } else { n.to_string() })
                 };
-                let i = add(c, Reveal, min, max, reveal_cost_candidates(g, player, o, c), if behold { "behold" } else { "reveal" }, refusal);
-                if behold {
+                let verb = if c[k::from].is(k::warped) {
+                    "choose"
+                } else if behold {
+                    "behold"
+                } else {
+                    "reveal"
+                };
+                let i = add(c, Reveal, min, max, reveal_cost_candidates(g, player, o, c), verb, refusal);
+                if c[k::from].is(k::warped) {
+                    nouns.push((i, text("creature you control or warped creature card you own in exile", "creatures you control or warped creature cards you own in exile")));
+                } else if behold {
                     nouns.push((i, text("card in your hand or permanent you control", "cards in your hand or permanents you control")));
                 }
+            }
+            k::return_permanents if c[k::to].is(k::unattached) => {
+                let i = add(c, Returned, n, n, return_cost_candidates(g, player, o, c), "unattach", format!("Choose {n} Equipment attached to {} to unattach.", name_of(g, o)));
+                nouns.push((i, noun_of(c, Returned.what())));
             }
             k::return_permanents => {
                 let i =
@@ -747,6 +810,10 @@ fn cost_bans(g: &Game) -> impl Iterator<Item = (&GameObject, &Node)> {
 pub fn life_unpayable(g: &Game, mana: bool) -> bool {
     cost_bans(g).any(|(_, e)| e[k::life].t() && !(mana && e[k::exceptMana].t()))
 }
+/// It can't be the cost of its own ability: "You can't sacrifice Treasure tokens.", "Players can't sacrifice nonland permanents to activate abilities."
+pub fn keeps_from_sacrifice(g: &Game, o: &GameObject) -> bool {
+    has_rule(g, o, k::cant_be_sacrificed) || sacrifice_banned(g, o)
+}
 fn sacrifice_banned(g: &Game, o: &GameObject) -> bool {
     cost_bans(g).any(|(s, e)| e[k::filter].opt().is_some_and(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)), None)))
 }
@@ -800,10 +867,12 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
         let name = || name_of(g, o);
         match c.tag {
             k::tap_self if !here || o.tapped => bail!("{} isn’t untapped.", name()),
-            k::sacrifice_self if !here || has_rule(g, o, k::cant_be_sacrificed) || sacrifice_banned(g, o) => bail!("You can’t sacrifice {}.", name()),
+            k::sacrifice_self if !here || keeps_from_sacrifice(g, o) => bail!("You can’t sacrifice {}.", name()),
             // CR 701.43a.
             k::unattach_self if !here || o.attached_to.is_none() => bail!("{} isn’t attached to anything.", name()),
             k::exert_self if !here => bail!("You can’t exert {}.", name()),
+            // Stalking Leonin.
+            k::reveal_chosen if o.chosen.as_ref().is_none_or(|x| x.player.is_none() && x.creature_type.is_none()) => bail!("Nothing was chosen for {}.", name()),
             k::exile_self_battlefield if !here => bail!("You can’t exile {}.", name()),
             k::return_self if !here => bail!("You can’t return {} to its owner's hand.", name()),
             k::put_self if !here && !(c[k::from].is(o.zone) && o.owner == player) => bail!("{} isn’t there to put on the bottom of your library.", name()),
@@ -835,6 +904,10 @@ pub fn check_other_costs(g: &Game, player: Pid, o: &GameObject, cost: &Node, cho
                     if !ok.contains(&p.object) || kind.is_some_and(|w| p.counter != w) || p.n < 1 || taken.add((p.object, p.counter), p.n) > have {
                         bail!("Choose {n} {}counter(s) to remove from permanents you control.", kind.map_or(String::new(), |w| format!("{w} ")));
                     }
+                }
+                // Moxite Refinery: "from an artifact or creature you control".
+                if c[k::one].t() && uniq(choices.removed.iter().map(|p| p.object)).len() > 1 {
+                    bail!("Remove them all from the same permanent.");
                 }
                 if choices.removed.iter().map(|p| p.n).sum::<i32>() != n {
                     bail!("Choose {n} counter(s) to remove.");
@@ -902,6 +975,7 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
                 k::discard => (discard_candidates(g, player, source, &c[k::filter]), &mut out.discard),
                 k::reveal_from_hand => (reveal_cost_candidates(g, player, source, c), &mut out.reveal),
                 k::tap_creatures => (sparing(tap_cost_candidates(g, player, source, c)), &mut out.crew),
+                k::craft => (craft_candidates(g, player, source, c), &mut out.exile),
                 _ => (exile_cost_candidates(g, player, source, c), &mut out.exile),
             };
             let mut picked = Vec::new();
@@ -922,6 +996,21 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
                     picked.push(from.remove(best));
                 }
                 out.exile.extend(picked);
+            }
+            k::exile_cards if c.has(k::atLeast) => {
+                let mut from = exile_cost_candidates(g, player, source, c);
+                let worth = |id: &Oid| g.get(*id).map_or(0, |o| black_symbols(g, c, &[o]));
+                from.sort_by_key(|id| -worth(id));
+                let mut left = c[k::atLeast].n();
+                for id in from {
+                    if left > 0 && worth(&id) > 0 {
+                        left -= worth(&id);
+                        out.exile.push(id);
+                    }
+                }
+                if left > 0 {
+                    return None;
+                }
             }
             k::exile_cards if c[k::exactly].t() => out.exile.extend(adding_up(g, &exile_cost_candidates(g, player, source, c), c[k::totalMV].n())?),
             k::put_cards => take(put_cost_candidates(g, player, source, c), n, &mut out.returned)?,
@@ -959,6 +1048,9 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
                 for id in counter_cost_candidates(g, player, source, c) {
                     let mut kinds: Vec<(Atom, i32)> =
                         g.o(id).counters.iter().filter(|(w, v)| **v > 0 && c[k::counter].word().is_none_or(|x| *w == x)).map(|(w, v)| (w, *v)).collect();
+                    if c[k::one].t() && kinds.iter().map(|x| x.1).sum::<i32>() < n {
+                        continue;
+                    }
                     kinds.sort_by_key(|x| rank(x.0));
                     for (counter, v) in kinds {
                         let used: i32 = out.removed.iter().filter(|r| r.object == id && r.counter == counter).map(|r| r.n).sum();
@@ -1008,7 +1100,12 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
                     l.sort_by_key(|id| -power(g, g.o(*id)));
                     let _ = take(l, n, &mut out.crew);
                 } else {
-                    l.sort_by_key(|id| !mana_abilities(g, g.o(*id)).is_empty());
+                    // (Last what makes mana, of a color the spell itself asks for last of all.)
+                    let asks = ManaCost::parse(face_of(g, source).mana_cost).specific;
+                    l.sort_by_key(|id| {
+                        let makes = land_produces(g, g.o(*id));
+                        (!mana_abilities(g, g.o(*id)).is_empty(), makes.iter().any(|c| asks[*c] > 0))
+                    });
                     take(l, n, &mut out.crew)?;
                 }
             }
@@ -1047,11 +1144,15 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
     };
     let stats = |l: Vec<&GameObject>| l.into_iter().map(|o| lki_stats(g, o)).collect::<Vec<_>>();
     let all = cost[k::other].nodes().find(|c| c.tag == k::remove_counters_self && c[k::amount].is(k::all));
+    // Phyrexian Devourer, Storm Elemental: "Exile the top card of your library: … the exiled card …".
+    let top: i32 = cost[k::other].nodes().filter(|c| matches!(c.tag, k::exile_top | k::mill)).map(|c| c[k::amount].num().unwrap_or(1)).sum();
+    let top = zone_list(g, k::library, player).iter().take(top.max(0) as usize).filter_map(|x| g.get(*x));
     let out = CostLki {
         sacrificed: stats(of(k::sacrifice, None)),
         discarded: stats(of(k::discard, None)),
         exiled: stats([k::battlefield, k::stack].iter().flat_map(|z| of(k::exile_cards, Some(*z))).collect()),
-        revealed: stats(of(k::reveal_from_hand, None)),
+        // (Dragon's Fire: "the power of that card or creature".)
+        revealed: stats([k::reveal_from_hand, k::behold].iter().flat_map(|t| of(*t, None)).collect()),
         returned: stats(of(k::return_permanents, None)),
         // CR 702.184a.
         tapped: [k::station, k::tap_creatures]
@@ -1060,13 +1161,17 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
             .map(|(t, o)| {
                 let s = lki_stats(g, o);
                 // Tapestry Warden (CR 702.184a).
-                if t == k::station && has_rule(g, o, k::stations_by_toughness) { LkiStats { power: s.toughness, ..s } } else { s }
+                match t {
+                    k::station if has_rule(g, o, k::stations_by_toughness) => LkiStats { power: s.toughness, ..s },
+                    k::station if has_rule(g, o, k::crews_tripled) => LkiStats { power: s.power * 3, ..s },
+                    _ => s,
+                }
             })
             .collect(),
         attack_target: of(k::return_unblocked, None).first().and_then(|o| Some(g.combat.as_ref()?.attackers.get(o.id)?.target)),
         counters_removed: all.map(|c| granter_of(c).and_then(|r| g.at(r)).unwrap_or(source).counters.n(c[k::counter].a())),
         // CR 400.7: the object each becomes.
-        exiled_cards: of(k::exile_cards, None).iter().map(|o| ObjectRef::new(o.id, o.zcc + 1)).collect(),
+        exiled_cards: [k::exile_cards, k::craft].into_iter().flat_map(|t| of(t, None)).chain(top).map(|o| ObjectRef::new(o.id, o.zcc + 1)).collect(),
         ..d()
     };
     (out != CostLki::default()).then_some(out)
@@ -1110,7 +1215,12 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             k::tap_self => set_tapped(g, id, true, ev),
             k::sacrifice => chosen.into_iter().try_for_each(|x| sacrifice(g, x, ev))?,
             // CR 701.9a.
-            k::discard => chosen.into_iter().try_for_each(|x| discard_card(g, x, ev))?,
+            k::discard => {
+                if c[k::random].t() && !chosen.is_empty() {
+                    player_did(g, k::by_chance, player, ev);
+                }
+                chosen.into_iter().try_for_each(|x| discard_card(g, x, ev))?
+            }
             k::pay_life => {
                 let life = life_cost(g, player, g.o(id), c);
                 pay_life(g, player, life, ev);
@@ -1118,6 +1228,13 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             k::sacrifice_self => sacrifice(g, id, ev)?,
             // CR 701.43a.
             k::unattach_self => unattach_now(g, id, ev),
+            k::reveal_chosen => {
+                if let Some(c) = g.om(id).chosen.as_mut() {
+                    c.secret = false;
+                    let choice = c.player.or(c.creature_type).unwrap_or_default();
+                    ev.push(EvChosen { object: id, choice });
+                }
+            }
             k::exert_self => {
                 let turn = g.turn;
                 let o = g.om(id);
@@ -1164,13 +1281,21 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             k::discard_hand => zone_list(g, k::hand, player).to_vec().into_iter().try_for_each(|x| discard_card(g, x, ev))?,
             k::collect_evidence => {
                 for x in chosen {
-                    move_object(g, x, k::exile, ev, d())?;
+                    exile_with(g, x, ev)?;
                 }
                 ev.push(EvEvidenceCollected { player });
             }
             k::craft => {
-                for x in std::iter::once(id).chain(chosen) {
+                // (Itself once, however many kinds of materials there are.)
+                let itself = (g.o(id).zone != k::exile).then_some(id);
+                for x in itself.into_iter().chain(chosen) {
+                    let was = ObjectRef::new(x, g.o(x).zcc);
+                    let there = g.o(x).zone == k::battlefield;
                     move_object(g, x, k::exile, ev, d())?;
+                    // Market Gnome: "exiled from the battlefield while you're activating a craft ability".
+                    if there && g.get(x).is_none_or(|o| o.zone == k::exile) {
+                        say_did(g, EvDid { what: k::exiled_to_craft, player, object: Some(x), zcc: Some(was.zcc), ..d() }, ev);
+                    }
                 }
             }
             k::pay_energy => pay_energy(g, player, n, ev)?,
@@ -1189,14 +1314,25 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             }
             k::crew | k::station | k::tap_creatures => {
                 // CR 702.122b, 702.171c: it crews the Vehicle, or saddles the Mount, as it is tapped for that.
-                let does = g.get(id).filter(|o| c.tag == k::crew && o.zone == k::battlefield).map(|o| if has_keyword(g, o, k::saddle) { k::saddles } else { k::crews });
+                // CR 702.194a: teamwork, of a spell.
+                let does = g.get(id).filter(|_| c.tag == k::crew).map(|o| match o.zone {
+                    k::battlefield if has_keyword(g, o, k::saddle) => k::saddles,
+                    k::battlefield => k::crews,
+                    _ => k::teams_up,
+                });
                 for x in chosen {
                     set_tapped(g, x, !c[k::untap].t(), ev);
+                    if in_game(g, k::tappedToPayFor) {
+                        let here = |id: Oid| ObjectRef::new(id, g.o(id).zcc);
+                        let (for_, object) = (here(id), here(x));
+                        g.turn_log.tapped_for.push(TappedFor { for_, object });
+                    }
                     if let Some(what) = does {
                         did(g, what, x, Some(id), ev);
                     }
                 }
             }
+            k::return_permanents if c[k::to].is(k::unattached) => chosen.into_iter().for_each(|x| unattach_now(g, x, ev)),
             k::return_unblocked | k::return_permanents => {
                 for x in chosen {
                     move_object(g, x, k::hand, ev, d())?;
@@ -1215,7 +1351,7 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             }
             k::gain_life_others => {
                 for p in others_gaining(g, player, c) {
-                    apply_life_gain(g, p, n, ev);
+                    apply_life_gain(g, p, n, None, ev)?;
                 }
             }
             k::forage => {
@@ -1275,14 +1411,16 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
     };
     let name = || name_of(g, o);
     // CR 602.2.
-    let elsewhere = (o.zone == k::hand || o.zone == k::graveyard) && o.owner == player;
-    if !elsewhere && (o.zone != k::battlefield || o.controller != player) {
+    let elsewhere = ((o.zone == k::hand || o.zone == k::graveyard) && o.owner == player) || (o.emblem && o.controller == player);
+    let all = mana_abilities(g, o);
+    // CR 602.2: "Any player may activate this ability."
+    let anyone = all.get(index).is_some_and(|a| a[k::anyPlayer].t() || (o.controller != player && taps_any_land(g, player) && taps_anyway(g, o, a)));
+    if !elsewhere && (o.zone != k::battlefield || (o.controller != player && !anyone)) {
         bail!("You don’t control that permanent.");
     }
-    let all = mana_abilities(g, o);
     let Some(ability) = all.get(index) else { bail!("{} has no such mana ability.", name()) };
     let cost = ability[k::cost].node();
-    if activation_prohibited(g, player, o, true) {
+    if activation_prohibited(g, player, o, k::mana) {
         bail!("You can’t activate {}’s abilities now.", name());
     }
     if cost.has(k::tap) {
@@ -1338,11 +1476,11 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
         m
     });
     // CR 605.3a.
-    let purpose = Purpose::Ability(id, d());
+    let purpose = Purpose::Ability(id, paying(ability));
     let mut payment = Vec::new();
     if let Some(m) = &mana {
         if tap_for_cost {
-            if shortfall(&spendable_pool(g, player, purpose), m, 0).is_none_or(|(c, n)| !c.is_empty() || n > 0) {
+            if lacks(g, player, m, 0, purpose).is_none_or(|(c, n)| !c.is_empty() || n > 0) {
                 let plan = if m.unsupported.is_empty() { plan_mana_only(g, player, m, 0, &[id], purpose, false) } else { None };
                 match plan {
                     Some(p) => payment = p,
@@ -1353,7 +1491,15 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
             bail!("Not enough mana in your pool to activate that.");
         }
     }
-    Ok(ManaWay { ability: ability.clone(), once_key, used, costs, mana, payment })
+    // Piracy.
+    let borrowed = o.zone == k::battlefield && o.controller != player && !ability[k::anyPlayer].t();
+    let ability = if borrowed {
+        let bound = |e: &Node| if e.tag == k::add_mana { e.with(k::spend, for_spells(e[k::spend].opt())) } else { e.clone() };
+        ability.with(k::effects, ability[k::effects].nodes().map(bound).collect::<Vec<_>>())
+    } else {
+        ability.clone()
+    };
+    Ok(ManaWay { ability, once_key, used, costs, mana, payment })
 }
 /// CR 107.3: X, for a mana ability: what was paid of the part of its cost that says X, or "any number".
 pub fn mana_x(cost: &Node, costs: &CostChoices) -> i32 {
@@ -1371,7 +1517,8 @@ pub fn mana_made(g: &Game, player: Pid, id: Oid, index: usize) -> (i32, bool) {
     let all = mana_abilities(g, o);
     let ability = &all[index];
     let cx = Cx::new(g, player, Some(o));
-    let count = |v: &Val| if v.none() { 1 } else { amount_of(&cx, v) };
+    // (Selvala: as many as nobody can know yet.)
+    let count = |v: &Val| if v.none() || mentions(v, k::library_top) { 1 } else { amount_of(&cx, v) };
     let made = ability[k::effects].nodes().filter(|e| e.tag == k::add_mana).map(|e| match e[k::combination].opt() {
         Some(c) => count(&c[k::amount]),
         None => e[k::anyColor].num().unwrap_or_else(|| e[k::options].l().iter().map(|m| m.l().len() as i32).max().unwrap_or(0)) * count(&e[k::times]),
@@ -1413,8 +1560,10 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
         }
     });
     run_payment(g, player, &way.payment, ev)?;
+    let mut paid = None;
     if let Some(m) = &way.mana {
-        if pay_mana(g, player, m, 0, Purpose::Ability(id, d())).is_none() {
+        paid = pay_mana(g, player, m, 0, Purpose::Ability(id, paying(&way.ability)));
+        if paid.is_none() {
             bail!("Not enough mana in your pool to activate that.");
         }
     }
@@ -1424,6 +1573,18 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
     if cost.has(k::untap) {
         set_tapped(g, id, false, ev);
     }
+    // Squandered Resources: "one mana of any type the sacrificed land could produce" — as it was (CR 608.2h).
+    let of_land = |w: Atom| ability[k::effects].nodes().any(|e| e[k::couldProduce].is(w));
+    let made_of_it = if of_land(k::sacrificed) || of_land(k::untapped) {
+        let could = if of_land(k::untapped) { costs.crew.first() } else { costs.sacrifice.first() }.and_then(|id| g.get(*id)).map_or(vec![], |o| land_produces(g, o));
+        match step.choice.as_ref().and_then(Val::word) {
+            Some(c) if could.contains(&c) => Some(vec![node! { type_: k::add_mana, options: vec![vec![c]] }]),
+            None if could.is_empty() => Some(vec![]),
+            _ => bail!("That land couldn’t make that mana."),
+        }
+    } else {
+        None
+    };
     // CR 608.2h.
     let lki = cost_lki_of(g, player, g.o(id), cost, costs);
     pay_other_costs(g, player, id, cost, ev, costs)?;
@@ -1439,12 +1600,20 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
     // CR 106.12b.
     let times = tap.as_ref().map_or(1, |t| t.times);
     let trigger = lki.map(|l| TriggerInfo { lki_this_way: Some(l), ..d() });
-    let mut queue: std::collections::VecDeque<Node> = ability[k::effects].to_nodes().into();
+    let mut queue: std::collections::VecDeque<Node> = made_of_it.unwrap_or_else(|| ability[k::effects].to_nodes()).into();
     let run = |g: &mut Game, e: &Node, key: Option<Atom>, ev: &mut Events| {
-        let mut fx = Doing { controller: player, source: Some(id), choice: step.choice.clone(), x, trigger: trigger.clone(), mana_ability_key: key, ..d() };
+        // (Yurlok of Scorch Thrash: "Each player adds {B}{R}{G}.")
+        let mut fx =
+            Doing { controller: e[k::asPlayer].word().unwrap_or(player), source: Some(id), choice: step.choice.clone(), x, trigger: trigger.clone(), mana_ability_key: key, ..d() };
         run_effect(g, e, &mut fx, ev)
     };
     while let Some(e) = queue.pop_front() {
+        // Foraging Wickermaw: "Add one mana of any color. This creature becomes that color until end of turn."
+        let color = ev.list[before..].iter().rev().find_map(|x| if let GameEvent::ManaAdded(m) = &**x { m.mana.last().copied() } else { None });
+        let e = match color.filter(|_| e.tag == k::modify && e[k::colors].lists(k::chosen)) {
+            Some(c) => e.with(k::colors, vec![c]),
+            None => e,
+        };
         match run(g, &e, counted, ev)? {
             Done::Yes if e.tag == k::add_mana => {
                 for _ in 1..times {
@@ -1454,6 +1623,8 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
             Done::Yes => {}
             Done::Expand(more) => more.into_iter().rev().for_each(|x| queue.push_front(x)),
             _ if e.tag == k::add_mana => bail!("Choose which mana to add."),
+            // Under-Construction Skyscraper: "Scry 1" goes with the mana, asked as soon as it is made.
+            _ if e.tag == k::scry => ask_at_once(g, id, vec![e.clone()]),
             _ => bail!("That mana ability can’t be resolved automatically."),
         }
     }
@@ -1485,7 +1656,10 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
         }
     }
     if in_game(g, a!("when:mana_ability")) {
-        ev.push(EvAbilityActivated { player, source: id, text: ability[k::text].a(), entry: Atom::NONE, taps: cost.has(k::tap), ..d() });
+        let n = made(ev).len() as i32;
+        let mana_from = paid.iter().flat_map(|s| &s.1).filter_map(|r| r.made.clone()).collect();
+        let paid = paid.as_ref().map(|s| s.0.total()).filter(|n| *n > 0);
+        ev.push(EvAbilityActivated { player, source: id, text: ability[k::text].a(), entry: Atom::NONE, taps: cost.has(k::tap), made: Some(n), paid, mana_from, ..d() });
     }
     // CR 106.12a.
     if let Some(tap) = tap {
@@ -1512,7 +1686,9 @@ fn mana_triggers_of<'a>(g: &'a Game, tapped: &GameObject) -> Vec<(&'a GameObject
     }
     let hit = |src: &GameObject, a: &Node| {
         let t = a[k::trigger].node();
-        if src.zone != k::battlefield || t[k::while_].opt().is_some_and(|c| !eval_condition(c, &Cx::of(g, src))) {
+        // (Barbflare Gremlin: "…, if this creature is tapped, …" — CR 603.4; one that uses the stack asks as it does.)
+        let asks = [t[k::while_].opt(), a[k::condition].opt().filter(|_| mana_trigger(a))];
+        if src.zone != k::battlefield || asks.into_iter().flatten().any(|c| !eval_condition(c, &Cx::of(g, src))) {
             return false;
         }
         let subject = t[k::subject].node();
@@ -1632,6 +1808,10 @@ fn turn_triggers_of(g: &Game, tapped: &GameObject) -> Vec<ManaTrigger> {
     g.mana_triggers.iter().filter(hit).cloned().collect()
 }
 fn tapped_for_mana(g: &mut Game, id: Oid, on: &Tapping, produced: &[Atom], ev: &mut Events, bonus: &[Val]) -> R {
+    if in_game(g, k::tappedLandForMana) && g.get(id).is_some_and(|o| has_type(g, o, k::Land)) {
+        let by = g.o(id).controller;
+        g.turn_log.mana_lands.note(by);
+    }
     let first = ev.len();
     let mut asked = 0;
     let mut name = || {
@@ -1653,6 +1833,8 @@ fn tapped_for_mana(g: &mut Game, id: Oid, on: &Tapping, produced: &[Atom], ev: &
         let info = TriggerInfo { object: Some(ObjectRef::new(id, tapped.zcc)), player: Some(its), ..d() };
         // CR 605.1b: one that adds no mana uses the stack.
         if !mana_trigger(a) {
+            // C.A.M.P.: "shares a color with the mana that land produced".
+            let info = TriggerInfo { kinds: Map(made.iter().map(|c| (*c, 1)).collect()), ..info };
             let t = PendingTrigger { controller: by, source: ObjectRef::new(s.id, s.zcc), source_name: name_of(g, s), ability: a.clone(), info, ..d() };
             g.trigger(t);
             continue;
@@ -1667,6 +1849,10 @@ fn tapped_for_mana(g: &mut Game, id: Oid, on: &Tapping, produced: &[Atom], ev: &
             if e[k::produced].t() {
                 let named = if made.len() > 1 { name().word() } else { None };
                 run = node! { type_: k::add_mana, options: vec![vec![named.filter(|c| made.contains(c)).unwrap_or(made[0])]] };
+                // Sasaya's Essence: "for each other land you control with the same name".
+                if e.has(k::times) {
+                    run = run.with(k::times, e[k::times].clone());
+                }
             }
             // CR 605.3b.
             let mut choice = None;
@@ -1681,7 +1867,7 @@ fn tapped_for_mana(g: &mut Game, id: Oid, on: &Tapping, produced: &[Atom], ev: &
                     named.num().filter(|n| *n >= 0 && *n < run[k::options].l().len() as i32).unwrap_or(0).into()
                 });
             }
-            run_effect(g, &run, &mut Doing { controller, source: Some(*src), choice, ..d() }, ev)?;
+            run_effect(g, &run, &mut Doing { controller, source: Some(*src), choice, trigger: Some(info.clone()), ..d() }, ev)?;
         }
     }
     // CR 514.2.
@@ -1736,17 +1922,24 @@ pub fn pay_during_resolution(g: &mut Game, player: Pid, mana: Atom, ev: &mut Eve
     if !cost.unsupported.is_empty() {
         bail!("Paying {mana} isn’t supported yet.");
     }
-    let purpose = if cost.x > 0 { Purpose::OtherX } else { Purpose::Other };
+    let purpose = match cost.x {
+        0 if cost.specific[k::C] > 0 => Purpose::OtherC,
+        0 if g.resolving.as_ref().is_some_and(|r| r.entry.text.is_some_and(|t| ability_of_keyword(t, a!("cumulative upkeep")))) => Purpose::Cumulative,
+        0 => Purpose::Other,
+        _ => Purpose::OtherX,
+    };
     // CR 107.4f.
     let life = if cost.phyrexian.is_empty() { 0 } else { settle_phyrexian(g, player, &mut cost, None, x, true, &[], purpose)? };
     if life > 0 && g.p(player).life < life {
         bail!("You can’t pay {mana}.");
     }
-    if pay_from_pool(&spendable_pool(g, player, purpose), &cost, x).is_none() {
+    let has = spendable(g, player, purpose, &cost);
+    if pay_from_pool(&has.pool, &has.cost, x).is_none() {
         auto_tap(g, player, &cost, x, ev, &[], purpose)?;
     }
-    if pay_mana(g, player, &cost, x, purpose).is_none() {
-        bail!("You can’t pay {mana}.");
+    let Some((spent, _)) = pay_mana(g, player, &cost, x, purpose) else { bail!("You can’t pay {mana}.") };
+    for c in MANA.into_iter().filter(|c| spent[*c] > 0) {
+        g.turn_log.paid_resolving.add(c, spent[c]);
     }
     if life > 0 {
         pay_life(g, player, life, ev);

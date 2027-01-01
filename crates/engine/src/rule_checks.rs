@@ -73,7 +73,8 @@ pub const RULE_CHECKS: &[RuleCheck] = &[
         rule: "704.5g",
         says: "No creature has damage marked on it equal to or greater than its toughness, unless it's indestructible.",
         broken: |g, _| {
-            let lethal = |o: &GameObject, t: i32| t > 0 && o.damage >= t && !has_keyword(g, o, k::indestructible);
+            // (Ogre Enforcer: it takes lethal damage from a single source.)
+            let lethal = |o: &GameObject, t: i32| t > 0 && o.damage >= t && !has_keyword(g, o, k::indestructible) && !spread_thin(g, o);
             permanent(g, |o| creature(g, o).filter(|t| lethal(o, *t)).map(|t| format!("{} has {} damage and toughness {t}", named(g, o), o.damage)))
         },
     },
@@ -224,6 +225,9 @@ pub fn check_invariants(g: &Game) -> Option<String> {
     };
     let z = &g.zones;
     for p in &g.order {
+        if let Some(bad) = zone_list(g, k::outside, *p).iter().find_map(|id| wrong(id, k::outside, Some(*p))) {
+            return Some(bad);
+        }
         for (zone, l) in [(k::library, &z.library), (k::hand, &z.hand), (k::graveyard, &z.graveyard)] {
             if let Some(bad) = l.get(*p).into_iter().flatten().find_map(|id| wrong(id, zone, Some(*p))) {
                 return Some(bad);
@@ -233,7 +237,7 @@ pub fn check_invariants(g: &Game) -> Option<String> {
             return Some(format!("bad numbers for {p}"));
         }
     }
-    for (zone, l) in [(k::battlefield, &z.battlefield), (k::exile, &z.exile), (k::command, &z.command)] {
+    for (zone, l) in [(k::battlefield, &z.battlefield), (k::exile, &z.exile), (k::command, &z.command), (k::ante, &z.ante)] {
         if let Some(bad) = l.iter().find_map(|id| wrong(id, zone, None)) {
             return Some(bad);
         }

@@ -61,9 +61,7 @@ pub fn object_text(g: &Game, id: Oid) -> String {
         if o.token {
             notes.push("token".into());
         }
-        if let Some(t) = o.text_box {
-            notes.push(t.map_or("with no text".into(), |t| format!("with the text of {}", g.card(t.card).and_then(|c| c.faces.get(t.face as usize)).map_or(t.card, |f| f.name))));
-        }
+        notes.extend(marks(g, o, decider(g)));
         if o.tapped {
             notes.push("tapped".into());
         }
@@ -73,14 +71,11 @@ pub fn object_text(g: &Game, id: Oid) -> String {
         if o.sick && creature && !c.has_keyword(k::haste) {
             notes.push("summoning sick".into());
         }
-        if let Some(x) = o.chosen.as_ref().and_then(|c| c.color.or(c.creature_type)) {
-            notes.push(format!("chose {x}"));
-        }
         if let Some(r) = o.attached_to.filter(|r| g.get(r.id).is_some()) {
             notes.push(format!("on {}", public_name(g, r.id)));
         }
     }
-    notes.extend(o.counters.iter().filter(|x| *x.1 > 0).map(|(c, n)| format!("{n} {c} counter{}", if *n > 1 { "s" } else { "" })));
+    notes.extend(o.counters.iter().filter(|x| *x.1 > 0).map(|(c, n)| format!("{n} {} counter{}", counter_word(c), if *n > 1 { "s" } else { "" })));
     match o.zone {
         k::command if o.commander => notes.push("commander, in the command zone".into()),
         k::graveyard => notes.push(format!("in {} graveyard", whose(g, o.owner))),
@@ -92,6 +87,82 @@ pub fn object_text(g: &Game, id: Oid) -> String {
     }
     let name = public_name(g, id);
     if notes.is_empty() { format!("{name} [{id}]") } else { format!("{name} ({}) [{id}]", notes.join(", ")) }
+}
+/// What has been chosen for a permanent, or has become of it, that nothing printed on it shows and no counter tells. `viewer`: who reads it.
+pub fn marks(g: &Game, o: &GameObject, viewer: Option<Pid>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let named = |id: Oid| public_name(g, id).to_string();
+    let there = |r: ObjectRef| g.at(r).map(|o| named(o.id));
+    let players = |l: &[Pid]| l.iter().map(|p| player_name(g, *p)).collect::<Vec<_>>().join(" and ");
+    if o.zone == k::stack {
+        out.extend(how_cast(g, o));
+    }
+    if let Some(t) = o.text_box {
+        out.push(t.map_or("with no text".into(), |t| format!("with the text of {}", g.card(t.card).and_then(|c| c.faces.get(t.face as usize)).map_or(t.card, |f| f.name))));
+    }
+    out.extend(o.reworded.iter().map(|w| format!("“{}” changed to “{}”", word_for(w.kind, w.from), word_for(w.kind, w.to))));
+    if let Some(c) = o.chosen.as_ref() {
+        // "Secretly choose an opponent."
+        if c.secret && viewer != Some(o.controller) {
+            out.push("a secret choice".into());
+        } else {
+            let mut chose: Vec<String> = Vec::new();
+            chose.extend(c.color.map(|x| word_for(k::color, x).to_string()));
+            chose.extend([c.creature_type, c.card_type, c.land_type, c.word].into_iter().flatten().map(|x| x.to_string()));
+            chose.extend([c.card_name, c.second_name].into_iter().flatten().map(|x| format!("“{x}”")));
+            chose.extend([c.player, c.second_player].into_iter().flatten().map(|p| player_name(g, p).to_string()));
+            chose.extend(c.number.map(|n| n.to_string()));
+            chose.extend(c.object.and_then(there));
+            if !chose.is_empty() {
+                out.push(format!("chose {}", chose.join(", ")));
+            }
+            out.extend(c.words.iter().map(|(p, w)| format!("{}: {w}", player_name(g, p))));
+            let mana: Vec<Atom> = c.noted.into_iter().chain(c.noted_mana.iter().copied()).collect();
+            if !mana.is_empty() {
+                out.push(format!("noted {}", symbols(&mana)));
+            }
+            if !c.numbers.is_empty() {
+                out.push(format!("results {}", c.numbers.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")));
+            }
+            if !c.noted_types.is_empty() {
+                out.push(format!("noted {}", c.noted_types.iter().map(|t| t.s()).collect::<Vec<_>>().join(", ")));
+            }
+        }
+    }
+    out.extend(o.sector.map(|x| format!("{x} sector")));
+    out.extend(o.protector.map(|p| format!("{} protects it", player_name(g, p))));
+    out.extend(o.class_level.filter(|n| *n > 1).map(|n| format!("level {n}")));
+    out.extend(o.paired_with.and_then(there).map(|n| format!("paired with {n}")));
+    out.extend(o.attached_to_player.map(|p| format!("on {}", player_name(g, p))));
+    let goading = combat::goaders(g, o);
+    if !goading.is_empty() {
+        out.push(format!("goaded by {}", players(&goading)));
+    }
+    let so = [
+        (o.monstrous, "monstrous"),
+        (o.renowned, "renowned"),
+        (o.solved, "solved"),
+        (o.harnessed, "harnessed"),
+        (o.prepared, "prepared"),
+        (o.suspected.is_some(), "suspected"),
+        (o.ring_bearer.is_some(), "Ring-bearer"),
+        (o.saddled_turn == Some(g.turn), "saddled"),
+        (o.skip_untap.or0() > 0, "doesn’t untap next time"),
+        (o.exile_when_leaves || o.exile_if_dies_turn == Some(g.turn), "exiled if it leaves"),
+        (o.hand_pt.is_some(), "size set by hand"),
+    ];
+    out.extend(so.iter().filter(|x| x.0).map(|x| x.1.to_string()));
+    out.extend(o.regen_shields.filter(|n| *n > 0).map(|n| if n > 1 { format!("regenerates ×{n}") } else { "regenerates".into() }));
+    out.extend(o.stickers.iter().map(|s| format!("sticker: {s}")));
+    // In exile: what keeps it there, and how it may come back.
+    if o.zone == k::exile {
+        out.extend(o.counters.iter().filter(|x| *x.1 > 0).map(|(c, n)| format!("{n} {} counter{}", counter_word(c), if *n > 1 { "s" } else { "" })));
+        out.extend([(o.foretold.is_some(), "foretold"), (o.plotted.is_some(), "plotted"), (o.suspended, "suspended")].iter().filter(|x| x.0).map(|x| x.1.to_string()));
+        out.extend(o.haunts.and_then(there).map(|n| format!("haunts {n}")));
+        let until = g.exiled_until.iter().find(|x| x.object == ObjectRef::new(o.id, o.zcc)).and_then(|x| there(x.source)).map(|n| format!("until {n} leaves"));
+        out.extend(until.or_else(|| o.exiled_by.and_then(there).map(|n| format!("with {n}"))));
+    }
+    out
 }
 pub fn target_label(g: &Game, t: &Target) -> String {
     match t {
@@ -162,9 +233,88 @@ fn alt_name(alt: Atom) -> String {
         "surge" => "for its surge cost".into(),
         "sneak" => "with sneak".into(),
         "warp" => "with warp".into(),
-        "alt" => "for its alternative cost".into(),
+        "alt" | "alternative" | "discarded" | "reveal_hand" => "for its alternative cost".into(),
+        "retrace" => "with retrace".into(),
+        "jump_start" => "with jump-start".into(),
+        "disturb" => "transformed, with disturb".into(),
+        "prototype" => "as a prototype".into(),
+        "more_than_meets_the_eye" => "converted".into(),
+        "awaken" => "with awaken".into(),
+        "mayhem" => "with mayhem".into(),
+        "freerunning" => "for its freerunning cost".into(),
+        "web_slinging" => "with web-slinging".into(),
+        "impending" => "with impending".into(),
+        "cleave" => "with cleave".into(),
+        "mutate" => "mutating".into(),
+        "harmonize" => "with harmonize".into(),
+        "flashforward" => "with flashforward".into(),
+        "beam_me_up" => "beamed up".into(),
+        "free" | "free_once" => "without paying its mana cost".into(),
+        "pass" => "the way an effect lets you".into(),
+        "instead pay_energy" => "paying energy instead of its mana cost".into(),
+        "instead collect_evidence" => "collecting evidence instead of its mana cost".into(),
+        w if w.starts_with("instead {") => format!("for {} instead of its mana cost", &w[8..]),
         w => format!("({})", w.replace('_', " ")),
     }
+}
+/// "a first strike counter".
+pub fn counter_word(kind: Atom) -> String {
+    kind.s().replace('_', " ")
+}
+/// How a spell was cast, beyond its mana cost: "from the graveyard", "with flashback", "kicked ×2" (CR 601.2b: announced).
+fn how_cast(g: &Game, o: &GameObject) -> Vec<String> {
+    let Some(c) = o.cast.as_ref().filter(|_| o.face_down.is_none()) else { return vec![] };
+    if c.copy {
+        return vec!["a copy".into()];
+    }
+    let mut out: Vec<String> = Vec::new();
+    if ![k::hand, k::stack].contains(&c.from) && !c.from.s().is_empty() {
+        out.push(match c.from {
+            k::command => "from the command zone".into(),
+            k::graveyard => "from a graveyard".into(),
+            k::exile => "from exile".into(),
+            k::library => "from a library".into(),
+            _ => "from outside the game".into(),
+        });
+    }
+    if c.suspended {
+        out.push("suspended until now".into());
+    }
+    let times = c.kicks.or0().max(c.kicked as i32) as usize;
+    if times > 0 {
+        out.push(if times > 1 { format!("kicked ×{times}") } else { "kicked".into() });
+    }
+    for w in uniq(c.paid.iter().copied()).into_iter().filter(|w| !matches!(*w, k::kicker | k::additional | k::gift)) {
+        // (Which are alternative costs, its name tells.)
+        let name = alt_name(w);
+        out.push(if name.starts_with('(') { extra_name(g, w, c.paid.iter().filter(|x| **x == w).count()) } else { name });
+    }
+    out.extend(c.gift_to.map(|p| format!("promising {} a gift", player_name(g, p))));
+    if !c.spliced.is_empty() {
+        out.push(format!("with {} spliced onto it", c.spliced.iter().map(|n| n.s()).collect::<Vec<_>>().join(" and ")));
+    }
+    out.extend(c.assisted.map(|p| format!("with help from {}", player_name(g, p))));
+    out
+}
+/// An additional cost that is paid, or what is gained for it.
+fn extra_name(g: &Game, x: Atom, times: usize) -> String {
+    let (w, who) = x.s().split_once(':').map_or((x.s(), None), |(w, p)| (w, Some(player_name(g, Atom::new(p)))));
+    let name = match w {
+        "fuse" => "fused".into(),
+        "kicker" => "kicked".into(),
+        "alt" | "additional" => "paying its additional cost".into(),
+        "gift" => "promising a gift".into(),
+        "bargain" => "bargained".into(),
+        "behold" => "beholding".into(),
+        "reveal" => "revealing a card".into(),
+        "flash" => "paying more to cast it as though it had flash".into(),
+        "collect_evidence" => "collecting evidence".into(),
+        "exiled" => "exiling a card".into(),
+        "sticker_kicker" => "with a sticker kicker".into(),
+        w => format!("paying {}", w.replace('_', " ")),
+    };
+    let name = if times > 1 { format!("{name} ×{times}") } else { name };
+    who.map_or(name.clone(), |p| format!("{name} ({p})"))
 }
 /// What a listed action does, in words.
 pub fn action_label(g: &Game, a: &Action) -> String {
@@ -187,7 +337,20 @@ pub fn action_label(g: &Game, a: &Action) -> String {
                 _ => {}
             }
             parts.extend(a.alt.map(alt_name));
-            parts.extend(a.extras.iter().map(|x| if *x == k::fuse { "fused".into() } else { format!("paying {}", x.s().replace('_', " ")) }));
+            let mut extras: Vec<(Atom, usize)> = vec![];
+            for x in a.extras.iter() {
+                match extras.iter_mut().find(|y| y.0 == *x) {
+                    Some(y) => y.1 += 1,
+                    None => extras.push((*x, 1)),
+                }
+            }
+            parts.extend(extras.into_iter().map(|(x, n)| extra_name(g, x, n)));
+            let costs = a.costs.as_ref();
+            if let Some(c) = costs.filter(|c| !c.splice.is_empty()) {
+                let names: Vec<&str> = c.splice.iter().map(|id| public_name(g, *id)).collect();
+                parts.push(format!("splicing {}", names.join(" and ")));
+            }
+            parts.extend(costs.and_then(|c| c.assist).map(|p| format!("with help from {}", player_name(g, p))));
             match a.kicked.as_ref() {
                 Some(Val::List(l)) if l.len() > 1 => parts.push("kicked twice".into()),
                 Some(Val::List(l)) => parts.push(format!("kicked ({} kicker)", if l.first().map_or(0, Val::n) == 0 { "first" } else { "second" })),
@@ -248,7 +411,7 @@ pub fn action_label(g: &Game, a: &Action) -> String {
         Action::Companion(a) => format!("Put {} into your hand", g.p(a.player).companion.and_then(|c| g.card(c)).map_or("your companion", |c| c.name.s())),
         Action::Foretell(_) => "Foretell".into(),
         Action::Plot(_) => "Plot".into(),
-        Action::Suspend(_) => "Suspend".into(),
+        Action::Suspend(a) => a.x.map_or("Suspend".into(), |x| format!("Suspend with {x} time counter{}", if x == 1 { "" } else { "s" })),
         Action::Concede(_) => "Concede".into(),
         Action::Choose(_) => "Choose".into(),
         Action::Manual(_) => "Manual move".into(),

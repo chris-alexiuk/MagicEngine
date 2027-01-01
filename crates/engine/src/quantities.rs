@@ -58,7 +58,9 @@ pub struct AmountEffect {
 pub fn amount_effects(g: &Game, event: Atom, s: &Subject) -> Vec<AmountEffect> {
     let of = |(src, a): &(&GameObject, &Node)| {
         let e = a[k::effect].node();
-        let fits = e[k::event].is(event) && !matches!(e[k::op].a(), k::extra | k::swap) && applies(g, e, src, s) && static_condition_holds(g, e, src);
+        // Zabaz: "if a modular triggered ability would put …".
+        let caused = e[k::cause].word().is_none_or(|w| g.resolving.as_ref().and_then(|r| r.entry.text).is_some_and(|t| t.s().to_ascii_lowercase().starts_with(w.s())));
+        let fits = caused && e[k::event].is(event) && !matches!(e[k::op].a(), k::extra | k::swap) && applies(g, e, src, s) && static_condition_holds(g, e, src);
         fits.then(|| {
             // "that much damage plus X, where X is …"
             let node = if e[k::n].is_num() || !e.has(k::n) { e.clone() } else { e.with(k::n, static_amount(g, &e[k::n], src, None)) };
@@ -96,6 +98,7 @@ fn applies(g: &Game, e: &Node, source: &GameObject, s: &Subject) -> bool {
     let you = source.controller;
     let who = |p: Option<Pid>| match e[k::who].a() {
         k::you => p == Some(you),
+        k::enchanted => p.is_some() && p == source.attached_to_player,
         w => !w.some() || w == k::each || p.is_some_and(|p| p != you),
     };
     match e[k::event].a() {
@@ -130,10 +133,20 @@ struct Life {
     player: Pid,
     n: i32,
     loss: bool,
+    /// Whose spell or ability makes them gain it, if one does.
+    by: Option<Pid>,
+    /// Lich: "If you would gain life, draw that many cards instead."
+    drawn: bool,
 }
 impl Life {
     fn change(&self) -> i32 {
-        if self.loss { -self.n } else { self.n }
+        if self.drawn {
+            0
+        } else if self.loss {
+            -self.n
+        } else {
+            self.n
+        }
     }
 }
 impl Happens for Life {
@@ -143,12 +156,17 @@ impl Happens for Life {
 }
 fn settle_life(g: &Game, asked: Life) -> Life {
     let rules = |h: &Life| {
-        if h.n <= 0 {
+        if h.n <= 0 || h.drawn {
             return vec![];
         }
         let mut out = Vec::new();
-        if !h.loss && player_rule(g, h.player, k::gain_becomes_loss) > 0 {
+        // Rain of Gore: "If a spell or ability would cause its controller to gain life, …"
+        let caused = || h.by == Some(h.player) && player_rule(g, h.player, k::own_gain_becomes_loss) > 0;
+        if !h.loss && (player_rule(g, h.player, k::gain_becomes_loss) > 0 || caused()) {
             out.push(Replacement::new(f!("gain_becomes_loss:{}", h.player), "An effect: that player loses that much life instead", |l: &Life| Life { loss: true, ..*l }));
+        }
+        if !h.loss && player_rule(g, h.player, k::gain_becomes_draw) > 0 {
+            out.push(Replacement::new(f!("gain_becomes_draw:{}", h.player), "An effect: that player draws that many cards instead", |l: &Life| Life { drawn: true, ..*l }));
         }
         out.extend(
             amount_effects(g, if h.loss { k::lose_life } else { k::gain_life }, &Subject::of(h.player))
@@ -163,9 +181,13 @@ fn settle_life(g: &Game, asked: Life) -> Life {
 /// How much life a player loses for losing this much (CR 614.1a, 120.3a, 119.4).
 pub fn life_loss(g: &Game, player: Pid, n: i32) -> i32 {
     // CR 119.7.
-    if cant_lose_life(g, player) { 0 } else { settle_life(g, Life { player, n, loss: true }).n }
+    if cant_lose_life(g, player) { 0 } else { settle_life(g, Life { player, n, loss: true, by: None, drawn: false }).n }
 }
 pub fn lose_life(g: &mut Game, player: Pid, lost: i32, ev: &mut Events) {
+    // Enduring Angel: "If your life total would be reduced to 0 or less, instead …" (once for damage dealt at the same time).
+    if lost > 0 && in_game(g, k::does_instead) && (g.life_kept.contains(&player) || (g.p(player).life <= lost && acts::kept_alive(g, player, lost, ev))) {
+        return;
+    }
     let p = g.pm(player);
     p.life -= lost;
     let life = p.life;
@@ -173,6 +195,13 @@ pub fn lose_life(g: &mut Game, player: Pid, lost: i32, ev: &mut Events) {
 }
 /// CR 119.4: life paid is life lost, and "whenever you pay life" sees it.
 pub fn pay_life(g: &mut Game, player: Pid, n: i32, ev: &mut Events) {
+    // Ashiok, Wicked Manipulator: "… exile that many cards from the top of your library instead".
+    if n > 0 && zone_list(g, k::library, player).len() as i32 >= n && player_rule(g, player, k::pays_life_with_library) > 0 {
+        let top: Vec<PlannedMove> = zone_list(g, k::library, player)[..n as usize].iter().map(|id| PlannedMove::new(*id, k::exile)).collect();
+        // (Nothing asks to be paid for while cards go to exile from a library.)
+        _ = move_together(g, top, ev);
+        return;
+    }
     let lost = life_loss(g, player, n);
     lose_life(g, player, lost, ev);
     if n > 0 {
@@ -180,25 +209,45 @@ pub fn pay_life(g: &mut Game, player: Pid, n: i32, ev: &mut Events) {
     }
 }
 /// CR 119.3, 119.7, 119.8.
-pub fn apply_life_gain(g: &mut Game, player: Pid, n: i32, ev: &mut Events) -> i32 {
+pub fn apply_life_gain(g: &mut Game, player: Pid, n: i32, by: Option<Pid>, ev: &mut Events) -> R<i32> {
     if !g.players.has(player) || n <= 0 || player_rule(g, player, k::cant_gain_life) > 0 || player_rule(g, player, k::life_cant_change) > 0 {
-        return 0;
+        return Ok(0);
     }
-    let life = settle_life(g, Life { player, n, loss: false });
+    let life = settle_life(g, Life { player, n, loss: false, by, drawn: false });
+    if life.drawn {
+        for _ in 0..life.n {
+            draw_card(g, player, ev)?;
+        }
+        return Ok(0);
+    }
     let change = if !life.loss {
-        life.n
+        // You Compleat Me: "your maximum life total is 10."
+        let most = effects_on(g, player, k::max_life).filter_map(|e| e.amount).min();
+        most.map_or(life.n, |m| life.n.min((m - g.p(player).life).max(0)))
     } else if cant_lose_life(g, player) {
         0
     } else {
         -life.n
     };
     lose_life(g, player, -change, ev);
-    change
+    Ok(change)
 }
 /// CR 122.1, 614.1a, 122.1f, 104.3d.
 pub fn put_player_counters(g: &mut Game, by: Pid, player: Pid, counter: Atom, n: i32, ev: &mut Events) {
     if !g.players.has(player) || n <= 0 || (counter == k::poison && player_rule(g, player, k::no_poison) > 0) || player_rule(g, player, k::no_counters) > 0 {
         return;
+    }
+    // Melira: "instead you get one poison counter and you can't get additional poison counters this turn".
+    if counter == k::poison {
+        if g.turn_log.poison_capped.contains(&player) {
+            return;
+        }
+        if player_rule(g, player, k::one_poison) > 0 {
+            g.turn_log.poison_capped.push(player);
+            g.pm(player).poison += 1;
+            ev.push(EvPlayerCounters { player, counter, delta: 1, by: Some(by) });
+            return;
+        }
     }
     let delta = replace_quantity(g, k::counters, n, &Subject { player: Some(by), on_player: Some(player), counter: Some(counter), ..d() });
     if delta <= 0 {

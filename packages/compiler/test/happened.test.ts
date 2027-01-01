@@ -76,9 +76,10 @@ describe('"if [something happened] this turn"', () => {
   });
 
   it('only what the history knows of a thing can be asked of it', () => {
-    // Modified, with a keyword: nothing the engine could answer, so the line isn't read. Its name is known.
+    // With a keyword: nothing the engine could answer, so the line isn't read. Its name is known, and whether it was modified (CR 700.9).
     expect(asked('a creature not named Probe died this turn')).toMatchObject({ what: 'died', filter: { types: ['Creature'], notName: 'Probe' } });
-    for (const words of ['a modified creature died under your control this turn', 'a creature with flying died this turn']) expect([words, asked(words)]).toEqual([words, null]);
+    expect(asked('a modified creature died under your control this turn')).toMatchObject({ what: 'died', filter: { types: ['Creature'], modified: true, controller: 'you' } });
+    for (const words of ['you created a modified creature this turn', 'a creature with flying died this turn']) expect([words, asked(words)]).toEqual([words, null]);
     for (const key of ['types', 'notTypes', 'subtypes', 'notSubtypes', 'token', 'controller', 'owner']) expect(HAPPENED_FILTER).toContain(key);
     for (const kind of ['died', 'left', 'returned_to_hand', 'put_into_graveyard', 'exiled', 'left_graveyard', 'sacrificed', 'created']) expect(HAPPENINGS).toContain(kind);
   });

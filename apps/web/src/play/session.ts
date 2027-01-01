@@ -1,4 +1,4 @@
-import type { CardDB, CardDef } from '@mtg/schema';
+import { startsOutside, type CardDB, type CardDef } from '@mtg/schema';
 import { apply, createGame, type Action, type GameEvent, type GameState, type PlayerId } from '@mtg/engine';
 import { DEFAULT_STOPS, SOLO_STOPS, type Stops } from '@mtg/host';
 import { deckPrintings, type Deck } from '../deck/model';
@@ -33,6 +33,8 @@ export interface Seat {
   dummy?: boolean;
   /** The computer plays it. */
   computer?: boolean;
+  /** CR 603.3b: asked for the order of its triggers (not in games saved before there was such a question). */
+  ordersTriggers?: true;
   /** Printings the deck asked for by another name, by card name: what those cards are drawn with. */
   skins?: Record<string, Printing>;
 }
@@ -57,7 +59,7 @@ export const defaultStops = (m: Mode): Stops => (m === 'solo' ? SOLO_STOPS : DEF
 /** Every card definition a game might use: the decks' cards plus dungeons (they start outside the game, CR 309.2). */
 export function cardsFor(seats: Seat[], db: CardDB, lookup: (name: string) => CardDef | undefined): Record<string, CardDef> {
   const cards: Record<string, CardDef> = {};
-  for (const c of [...db.cards, ...db.tokens]) if (c.faces[0]?.types.includes('Dungeon')) cards[c.name] = c;
+  for (const c of [...db.cards, ...db.tokens]) if (startsOutside(c)) cards[c.name] = c;
   for (const s of seats) {
     for (const n of [...s.cards, ...(s.companion ? [s.companion] : [])]) {
       const def = lookup(n);
@@ -78,6 +80,7 @@ export function seatFromDeck(id: PlayerId, name: string, deck: Deck, lookup?: (n
     ...(deck.companion ? { companion: deck.companion } : {}),
     cards: [...deck.commanders, ...deck.main.flatMap((c) => Array.from({ length: c.count }, () => c.name))],
     ...(Object.keys(skins).length ? { skins } : {}),
+    ordersTriggers: true,
   };
 }
 
@@ -88,7 +91,7 @@ export function dummySeat(id: PlayerId, land: string): Seat {
 
 export function newGame(setup: GameSetup, cards: Record<string, CardDef>): { state: GameState; events: GameEvent[] } {
   return createGame({
-    players: setup.seats.map((s) => ({ id: s.id, name: s.name, deck: s.cards, ...(s.commanders.length ? { commanders: s.commanders } : {}), ...(s.companion ? { companion: s.companion } : {}) })),
+    players: setup.seats.map((s) => ({ id: s.id, name: s.name, deck: s.cards, ...(s.commanders.length ? { commanders: s.commanders } : {}), ...(s.companion ? { companion: s.companion } : {}), ...(s.ordersTriggers && !s.computer && !s.dummy ? { ordersTriggers: true as const } : {}) })),
     cards,
     format: 'commander',
     seed: setup.seed,

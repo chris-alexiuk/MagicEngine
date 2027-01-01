@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { appendFileSync, copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -31,7 +31,11 @@ beforeAll(async () => {
   await build({ entryPoints: [join(import.meta.dirname, '../games/main.ts')], bundle: true, platform: 'node', format: 'esm', target: 'node22', outfile: games, logLevel: 'error' });
   copyFileSync(join(import.meta.dirname, '../../../packages/engine/core/magicengine.node'), join(dir, 'magicengine.node'));
 }, 60_000);
-afterAll(() => running?.child.kill('SIGKILL'));
+afterAll(async () => {
+  running?.child.kill('SIGKILL');
+  await running?.ended;
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
 
 async function start(data: string, env: Record<string, string> = {}): Promise<number> {
   const child = spawn(program, [], { env: { PATH: process.env.PATH ?? '', NODE: process.execPath, GAMES: games, PORT: '0', HOST: '127.0.0.1', DATA_DIR: data, CARDS: cardsFile, WORKERS: '2', ACTION_TIME_MS: '3000', TEST_HOOKS: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -120,7 +124,21 @@ class Seat {
   act(action: Action | object): Promise<string | null> {
     return this.ask({ t: 'act', action });
   }
+  /** What it may still send at once: a little less than the server allows (src/socket.rs: 60, and 20 more a second). */
+  private allowed = 50;
+  private counted = Date.now();
+  private async paced(): Promise<void> {
+    const count = (): void => {
+      const now = Date.now();
+      this.allowed = Math.min(50, this.allowed + ((now - this.counted) / 1000) * 18);
+      this.counted = now;
+    };
+    for (count(); this.allowed < 1; count()) await new Promise((done) => setTimeout(done, 60));
+    this.allowed -= 1;
+  }
   async ask(m: object): Promise<string | null> {
+    // (A quick machine plays a long run of one player's decisions faster than anyone may send them.)
+    await this.paced();
     const id = Math.random();
     this.send({ ...m, id });
     await this.until(() => this.closed !== null || this.messages.some((m) => m.id === id));

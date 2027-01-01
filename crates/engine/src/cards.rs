@@ -173,7 +173,7 @@ pub fn zone_at(z: Atom) -> usize {
 pub fn stops_abilities(n: &Node) -> bool {
     fn says(v: &Val) -> bool {
         match v {
-            Val::Str(s) => matches!(*s, k::cant_activate | k::cant_activate_nonmana),
+            Val::Str(s) => matches!(*s, k::cant_activate | k::cant_activate_nonmana | k::cant_activate_tap),
             Val::List(l) => l.iter().any(says),
             Val::Node(n) => stops_abilities(n),
             _ => false,

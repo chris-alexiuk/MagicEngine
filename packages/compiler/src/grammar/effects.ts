@@ -53,15 +53,26 @@ export function parseEffectText(text: string, b: Binder): EffectNode[] | null {
   try {
     const read = parseText(text, b);
     if (within > 1) return read;
-    if (read) return stillThose(read);
+    if (read) return sided(text, stillThose(read));
     byTables = true;
     const again = attempt(b, (b) => parseText(text, b));
-    return again && stillThose(again);
+    return again && sided(text, stillThose(again));
   } finally {
     b.inEffect = was;
     within -= 1;
     if (!within) byTables = false;
   }
+}
+/** CR 705.2: a flip that is about heads and tails alone is won and lost by nobody. */
+function sided(text: string, effects: EffectNode[]): EffectNode[] {
+  if (!/\b(?:heads|tails)\b/.test(text)) return effects;
+  const mark = (x: unknown): unknown => {
+    if (Array.isArray(x)) return x.map(mark);
+    if (!x || typeof x !== 'object') return x;
+    const out = Object.fromEntries(Object.entries(x).map(([k, v]) => [k, mark(v)]));
+    return out.type === 'flip_coin' ? { ...out, sides: true } : out;
+  };
+  return mark(effects) as EffectNode[];
 }
 /**
  * "Gain control of all creatures target opponent controls until end of turn. Untap those creatures. They gain haste …": once
@@ -126,7 +137,7 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
       }
       const whoText = extirpate[5]!;
       const who: Ref | null = whoText === 'its owner' || whoText === 'its controller'
-        ? nameFrom ? (whoText === 'its owner' || extirpate[4] && /^Counter /.test(extirpate[4]) ? { ref: 'owner_of', of: nameFrom } : { ref: 'controller_of', of: nameFrom }) : null
+        ? nameFrom ? { ref: whoText === 'its owner' ? 'owner_of' : 'controller_of', of: nameFrom } : null
         : parsePlayerRef(whoText, b);
       if (!who) return null;
       const amount = extirpate[6] === 'all' ? 'all' : extirpate[6] === 'any number of' ? 'any' : parseAmount(extirpate[6]!.replace(/^up to /, ''));
@@ -606,7 +617,7 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
   // Ajani Goldmane: "Create a white Avatar creature token. It has "This token's power and toughness are each equal to your
   // life total."" — the token "with" that ability (CR 111.4).
   text = text.replace(
-    /\b([Cc]reates? (?:a|an|one|two|three|four|five|X) [^."]*? creature tokens?)\. (?:It has|They have|Those tokens have) (QUOTED_\d+)\./g,
+    /\b([Cc]reates? (?:a|an|one|two|three|four|five|X) [^."]*? creature tokens?)\. (?:It has|They have|Those (?:tokens|creatures) have) (QUOTED_\d+)\./g,
     (_m, made: string, q: string) => (/ with /.test(made) ? `${made} and ${q}.` : `${made} with ${q}.`),
   );
   // Braids, Arisen Nightmare: "… each opponent may sacrifice a permanent of their choice that shares a card type with it.
@@ -1297,7 +1308,9 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         // (Venom: "the exiled card's toughness", of the card this exiled.)
         const said = first.some((x) => x.type === 'move' && x.to === 'exile') ? xOf?.[2]!.replace(/^the exiled card's (power|toughness|mana value)$/, 'the $1 of the card exiled this way') : xOf?.[2];
         const known = said ? parseCount(said, b.clone()) : null;
-        const counted = known && didThat(known, first) ? known : null;
+        // Slight Malfunction: "Roll a six-sided die. When you do, … up to X target creatures, where X is the result."
+        const rolled = said === 'the result' && first.length === 1 && first[0]!.type === 'roll_die' ? ({ kind: 'die_result' } as AmountExpr) : null;
+        const counted = rolled ?? (known && didThat(known, first) ? known : null);
         if (counted) rb.xAllowed = true;
         const inner = parseAsWritten(capitalise(counted ? restText.replace(xOf![1]!, '') : restText), rb);
         if (counted) rb.xAllowed = b.xAllowed;
@@ -1315,6 +1328,8 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         }
         if (pay) out.push({ type: 'may_pay', cost: pay[1]!, effects: [reflexive], ...(capX ? { maxX: capX } : {}), ...(anyOf ? { xColor: anyOf[1] } : {}) });
         else if (payLife) out.push({ type: 'may_pay', cost: '', life: Number(payLife[1]), effects: [reflexive] });
+        // (Whether to put a sticker on it is asked with which one: only then was it done.)
+        else if (may && first.length === 1 && first[0]!.type === 'put_sticker') out.push({ ...first[0]!, then: [reflexive] });
         else out.push({ type: 'may_do', effects: first, then: [reflexive], ...(may ? {} : { mandatory: true }) });
         break;
       }
@@ -1644,13 +1659,13 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         }
       }
       // CR 702.24a (cumulative upkeep): "You may pay {1} for each age counter on it. If you don't, sacrifice it."
-      const payEach = /^(?:Then )?[Yy]ou may pay ((?:\{(?:\d+|[WUBRGC]|[WUBRG]\/[WUBRG])\})+) for each (.+)$/.exec(s);
+      const payEach = /^(?:Then )?[Yy]ou may pay ((?:\{(?:\d+|[WUBRGCS]|[WUBRG]\/[WUBRG])\})+)(?: and (\d+) life)? for each (.+)$/.exec(s);
       const dont = sentences[i + 1] ? /^If you don't, (.+)$/.exec(sentences[i + 1]!) : null;
       if (payEach && dont) {
-        const times = parseForEach(payEach[2]!, b);
+        const times = parseForEach(payEach[3]!, b);
         const otherwise = times ? parseSentence(capitalise(dont[1]!), b) : null;
         if (!times || !otherwise) return null;
-        out.push({ type: 'may_pay', cost: payEach[1]!, times, effects: [], else: otherwise });
+        out.push({ type: 'may_pay', cost: payEach[1]!, ...(payEach[2] ? { life: Number(payEach[2]) } : {}), times, effects: [], else: otherwise });
         i++;
         continue;
       }
@@ -2458,11 +2473,12 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         last.to = counteredTo[1]!.startsWith('on top') ? 'library_top' : counteredTo[1]!.startsWith('on the bottom') ? 'library_bottom' : 'hand';
         continue;
       }
-      // CR 701.48a: "Learn." — discard a card to draw a card; there are no Lesson cards outside the game here.
+      // CR 701.48a: "Learn." — discard a card to draw a card, or else a Lesson card from outside the game.
       if (s === 'Learn') {
         const r = parseAsWritten('You may discard a card. If you do, draw a card.', b);
-        if (!r) return null;
-        out.push(...r);
+        if (r?.[0]?.type !== 'may_do') return null;
+        Object.assign(r[0], { else: [{ type: 'wish', filter: { subtypes: ['Lesson'] }, optional: true, reveal: true }] });
+        out.push({ type: 'learn', effects: r } as unknown as EffectNode);
         continue;
       }
       // Ram Through: "If the creature you control has trample, excess damage is dealt to that creature's controller
@@ -3381,7 +3397,7 @@ function didThat(amount: AmountExpr, effects: EffectNode[]): boolean {
   const said = JSON.stringify(effects);
   if (amount.kind === 'discarded_this_way') return /"type":"discard"/.test(said);
   if (amount.kind === 'tapped_this_way') return /"type":"tap"/.test(said);
-  if (amount.kind === 'sticker_vowels') return /"type":"name_sticker"/.test(said);
+  if (amount.kind === 'sticker_vowels') return /"type":"put_sticker"/.test(said);
   if (amount.kind === 'revealed') return /"reveal/.test(said);
   if (amount.kind !== 'moved_this_way') return false;
   const how = (amount as { how: string }).how;
@@ -3447,6 +3463,7 @@ type Said = { until: Duration; whileCounter?: string };
 /** The words for how long an effect lasts, besides "until end of turn" (schema durations.ts). */
 const DURATION_WORDS: [RegExp, (m: RegExpExecArray) => Said][] = [
   [/^until your next turn$/i, () => ({ until: 'your_next_turn' })],
+  [/^until your next upkeep$/i, () => ({ until: 'your_next_upkeep' })],
   [/^until the end of your next turn$/i, () => ({ until: 'end_of_your_next_turn' })],
   [/^until end of combat$/i, () => ({ until: 'eoc' })],
   [/^for as long as (?:~|this (?:creature|artifact|enchantment|permanent|land|Vehicle|Equipment)) remains tapped$/i, () => ({ until: 'source_tapped' })],
@@ -3480,7 +3497,7 @@ export function durationSaid(words: string): Said | null {
 function parseLasting(s: string, b: Binder): EffectNode[] | null {
   if (/\buntil end of turn\b/i.test(s)) return null;
   const tail = DURATION_TAIL.exec(s);
-  const head = tail ? null : /^(Until your next turn|Until the end of your next turn|Until end of combat|For as long as [^,]+), (.+)$/.exec(s);
+  const head = tail ? null : /^(Until your next turn|Until your next upkeep|Until the end of your next turn|Until end of combat|For as long as [^,]+), (.+)$/.exec(s);
   const words = tail?.[1] ?? head?.[1];
   const said = words ? durationSaid(words) : null;
   if (!said) return null;
@@ -3527,7 +3544,7 @@ function parseStanding(s: string, b: Binder): EffectNode[] | null {
 }
 
 /** A duration at the end of a sentence or clause, besides "until end of turn". */
-const DURATION_TAIL = / (until your next turn|until the end of your next turn|until end of combat|until [^,.]+ leaves the battlefield|for as long as [^,.]+)$/i;
+const DURATION_TAIL = / (until your next turn|until your next upkeep|until the end of your next turn|until end of combat|until [^,.]+ leaves the battlefield|for as long as [^,.]+)$/i;
 
 /**
  * Gives the effects read with "until end of turn" the duration the text did say: every effect in them that lasts the
@@ -3545,7 +3562,8 @@ function lastsAsSaid(effects: EffectNode[], said: Said): boolean {
       if (said.whileCounter !== undefined) node.whileCounter = said.whileCounter;
       given++;
     }
-    return Object.values(node).every(give);
+    // (What an ability given does is its own affair: rampage's bonus lasts the turn, CR 702.23a.)
+    return Object.entries(node).every(([key, v]) => ['keywords', 'abilities', 'ability'].includes(key) || give(v));
   };
   return give(effects) && given > 0;
 }
@@ -7222,7 +7240,7 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
   // CR 701.16a: "Investigate" means "Create a Clue token."
   if (/^investigate$/i.test(c)) {
     const clue = parseTokenPhrase('a Clue token', b);
-    return clue ? [{ type: 'create_token', amount: 1, token: clue.face, who: { ref: 'you' } }] : null;
+    return clue ? [{ type: 'create_token', amount: 1, token: clue.face, who: { ref: 'you' }, investigate: true }] : null;
   }
   // Fateful Absence: "Destroy target creature or planeswalker. Its controller investigates."
   const theyInvestigate = /^(.+?) investigates$/i.exec(c);
@@ -7230,7 +7248,7 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
     // No Witnesses: "Each player who controls the most creatures investigates." — each of them.
     const who = parsePlayerRef(theyInvestigate[1]!.replace(/^Each /, 'each '), b);
     const clue = who && (who.ref !== 'players' || who.controlsMost) ? parseTokenPhrase('a Clue token', b) : null;
-    if (clue) return [{ type: 'create_token', amount: 1, token: clue.face, who }];
+    if (clue) return [{ type: 'create_token', amount: 1, token: clue.face, who, investigate: true }];
   }
   // CR 701.65a: "Airbend target nonland permanent", "airbend up to one other target creature or spell".
   const airbend = /^airbend (.+)$/i.exec(c);
@@ -7257,7 +7275,7 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
     return [
       { type: 'modify', what: land, types: ['Creature'], subtypes: [], retainTypes: true, setPower: 0, setToughness: 0, keywords: [{ id: 'haste' }], until: 'game' },
       { type: 'add_counters', what: land, counter: '+1/+1', amount },
-      { type: 'delayed_leave', what: land, effects: [{ type: 'move', what: { ref: 'trigger_object' }, to: 'battlefield', tapped: true, under: 'you' }] },
+      { type: 'delayed_leave', what: land, effects: [{ type: 'move', what: { ref: 'trigger_object' }, to: 'battlefield', tapped: true, under: 'you' }], bend: 'earth' },
     ];
   }
   // CR 701.37a: "Monstrosity N".
@@ -7446,7 +7464,7 @@ function parseKeywordAction(c: string, b: Binder): EffectNode[] | null {
     if (r) return r;
   }
   // _____ Goblin: "you may put a name sticker on it" (CR 123.3).
-  if (/^put a name sticker on it$/i.test(c)) return b.it ? [{ type: 'name_sticker', what: b.it }] : null;
+  if (/^put a name sticker on it$/i.test(c)) return b.it ? [{ type: 'put_sticker', sticker: 'name', what: b.it } as unknown as EffectNode] : null;
   // Jeweled Amulet: "Note the type of mana spent to pay this activation cost."
   if (/^note the type of mana spent to pay this activation cost$/i.test(c)) return [{ type: 'note_mana' }];
   // CR 106.4: "Add {R}{R}{R}." as an instruction (rituals, triggered mana); "Add one mana of any color."
@@ -8160,8 +8178,10 @@ function parseRestriction(c: string, b: Binder): EffectNode[] | null {
   if (blockThat) {
     const r = attempt(b, (b) => {
       // "you may have target creature block it": the target is read first, "it" refers back past it.
+      // (Of two targets, the one that blocks comes first: Hunt Down.)
+      const early = blockThat[2] === 'target creature' ? parseObjectRef(blockThat[1]!, b) : null;
       const attacker = blockThat[2] === 'this creature' ? { ref: { ref: 'self' } as Ref, plural: false } : parseObjectRef(blockThat[2]!, b);
-      const what = attacker ? parseObjectRef(blockThat[1]!, b) : null;
+      const what = early ?? (attacker ? parseObjectRef(blockThat[1]!, b) : null);
       if (!what || !attacker || attacker.plural) return null;
       return [{ type: 'must_block', what: what.ref, attacker: attacker.ref }];
     });

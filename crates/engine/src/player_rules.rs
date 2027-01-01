@@ -3,11 +3,20 @@
 
 use crate::*;
 
-fn rules_for(who: &Val, source: &GameObject, player: Pid) -> bool {
+/// Damping Engine: "a player who controls more permanents than each other player".
+pub fn has_most_permanents(g: &Game, player: Pid) -> bool {
+    let n = |p: Pid| g.board().filter(|o| o.controller == p).count();
+    let mine = n(player);
+    live_players(g).into_iter().all(|p| p == player || n(p) < mine)
+}
+fn rules_for(g: &Game, who: &Val, source: &GameObject, player: Pid) -> bool {
     match who.a() {
+        k::most_permanents => has_most_permanents(g, player),
         k::each => true,
         k::enchanted => source.attached_to_player == Some(player),
         k::you => player == source.controller,
+        // Cursed Rack: "the chosen player's maximum hand size is four".
+        k::chosen => source.chosen.as_ref().is_some_and(|c| c.player == Some(player)),
         _ => player != source.controller,
     }
 }
@@ -23,14 +32,23 @@ fn rules<'a>(g: &'a Game, player: Pid, rule: Atom) -> impl Iterator<Item = (&'a 
     let all: Working = if g.cards.has_rule(rule) { statics_of(g, k::player_rule) } else { &[] };
     all.iter()
         .map(|(s, a)| (*s, a[k::effect].node()))
-        .filter(move |(s, e)| e[k::rule].is(rule) && rules_for(&e[k::who], s, player) && static_condition_holds(g, e, s) && !ignores(g, player, s))
+        .filter(move |(s, e)| e[k::rule].is(rule) && rules_for(g, &e[k::who], s, player) && static_condition_holds(g, e, s) && !ignores(g, player, s))
+}
+/// The permanent that says so.
+pub fn who_says(g: &Game, player: Pid, rule: Atom) -> Option<Oid> {
+    rules(g, player, rule).next().map(|(s, _)| s.id)
 }
 fn fits(g: &Game, e: &Node, card: &GameObject, player: Pid, source: &GameObject) -> bool {
     e[k::filter].opt().is_none_or(|f| matches_filter(g, card, f, &Fx::new(player, Some(source)).anywhere(), None))
 }
 /// The effects on this player that last this turn.
-fn effects_on(g: &Game, player: Pid, rule: Atom) -> impl Iterator<Item = &PlayerEffect> {
-    g.player_effects.iter().filter(move |e| e.player == player && e.rule == rule && e.last_turn >= g.turn)
+pub fn effects_on(g: &Game, player: Pid, rule: Atom) -> impl Iterator<Item = &PlayerEffect> {
+    let there = |e: &PlayerEffect| e.while_there.is_none_or(|r| g.at(r).is_some_and(|o| o.zone == k::battlefield && e.while_yours.is_none_or(|p| o.controller == p)));
+    g.player_effects.iter().filter(move |e| e.player == player && e.rule == rule && e.last_turn >= g.turn && there(e))
+}
+/// Firestorm Phoenix: "that player plays with that card revealed in their hand".
+pub fn shown_in_hand(g: &Game, player: Pid, card: &GameObject) -> bool {
+    effects_on(g, player, k::shows_card).any(|e| e.filter.as_ref().is_some_and(|f| matches_filter(g, card, f, &Fx::new(player, None).anywhere(), None)))
 }
 /// CR 702.8a: may this card be cast any time an instant can?
 pub fn flash_permission(g: &Game, player: Pid, card: &GameObject) -> bool {
@@ -59,6 +77,7 @@ pub fn flash_permission(g: &Game, player: Pid, card: &GameObject) -> bool {
 /// CR 609.4b.
 pub fn spend_any_color(g: &Game, player: Pid, spell: Option<&GameObject>, activated: Option<&GameObject>) -> AnyColor {
     let mut only: Vec<Atom> = Vec::new();
+    let mut instead = AnyColor::No;
     for (source, e) in rules(g, player, k::spend_any_color) {
         if let Some(of) = e[k::abilitiesOf].opt() {
             let its = activated.is_some_and(|a| match of.tag {
@@ -70,14 +89,22 @@ pub fn spend_any_color(g: &Game, player: Pid, spell: Option<&GameObject>, activa
                 continue;
             }
             if e[k::colors].none() {
-                return AnyColor::Color;
+                return if e[k::anyType].t() { AnyColor::Type } else { AnyColor::Color };
             }
             only.extend(e[k::colors].atoms());
+        // False Dawn: "you may spend white mana as though it were mana of any color".
+        } else if e.has(k::colors) && e[k::quality].none() && e[k::filter].none() {
+            only.extend(e[k::colors].atoms());
+        } else if e.has(k::quality) {
+            instead = AnyColor::As(e[k::colors].atoms().next().unwrap_or_default(), e[k::quality].a());
         } else if e[k::filter].none() || spell.is_some_and(|s| fits(g, e, s, player, source)) {
             return AnyColor::Color;
         }
     }
-    if only.is_empty() { AnyColor::No } else { AnyColor::Of(only) }
+    if !only.is_empty() {
+        return AnyColor::Of(only);
+    }
+    if player_rule(g, player, k::white_is_any) > 0 { AnyColor::White } else { instead }
 }
 /// CR 500.5: mana of these colors doesn't empty.
 pub fn kept_mana_colors(g: &Game, player: Pid) -> Vec<Atom> {
@@ -116,6 +143,18 @@ pub fn untap_limits(g: &Game, player: Pid) -> Vec<(i32, Option<&Node>, &GameObje
 /// Does the rule allow it for this card?
 pub fn rule_allows(g: &Game, player: Pid, rule: Atom, card: &GameObject) -> bool {
     player_rule(g, player, rule) > 0 || rules(g, player, rule).any(|(s, e)| e.has(k::filter) && !e[k::oncePerTurn].t() && fits(g, e, card, player, s))
+}
+/// Aluren: "… without paying their mana costs and as though they had flash".
+pub fn fast_for_free(g: &Game, player: Pid, card: &GameObject) -> bool {
+    rules(g, player, k::free_cast).any(|(s, e)| e[k::flash].t() && !e[k::oncePerTurn].t() && fits(g, e, card, player, s))
+}
+/// Is there a rule of this kind for this player?
+pub fn under_rule(g: &Game, player: Pid, rule: Atom) -> bool {
+    rules(g, player, rule).next().is_some()
+}
+/// … and one about such an object?
+pub fn rule_about(g: &Game, player: Pid, rule: Atom, o: &GameObject) -> bool {
+    rules(g, player, rule).any(|(s, e)| fits(g, e, o, player, s))
 }
 /// CR 708.5: "You may look at face-down creatures you don't control any time."
 pub fn may_look_face_down(g: &Game, player: Pid, o: &GameObject) -> bool {
@@ -165,7 +204,7 @@ pub fn player_protected_from(g: &Game, player: Pid, source: &GameObject) -> bool
     if player_rule(g, player, k::protection_everything) > 0 {
         return true;
     }
-    let by = |holder: &GameObject, text: Atom| qualities::split_qualities(text).iter().any(|q| source_has_quality(g, holder, source, *q, player, false));
+    let by = |holder: &GameObject, text: Atom| qualities::split_qualities(text).iter().any(|q| source_has_quality(g, holder, source, *q, player, None));
     for (holder, a) in statics_of(g, ALSO_PLAYER) {
         let e = a[k::effect].node();
         if !e[k::alsoPlayer].is(k::protection) || player != holder.controller || !static_condition_holds(g, e, holder) {
@@ -179,6 +218,7 @@ pub fn player_protected_from(g: &Game, player: Pid, source: &GameObject) -> bool
             creature_type: chosen.and_then(|c| c.creature_type),
             card_type: None,
             chosen_card_type: chosen.and_then(|c| c.card_type),
+            player: None,
         };
         let bound = bind_quality_keywords(e[k::keywords].nodes().filter(|x| x.tag == k::protection).cloned().collect(), &bind);
         if bound.iter().any(|x| x[k::text].t() && by(holder, x[k::text].a())) {

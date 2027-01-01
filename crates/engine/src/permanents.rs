@@ -35,18 +35,49 @@ fn destroy_rules(g: &Game, id: Oid, no_regen: bool, h: &Destroy) -> Vec<Replacem
         saves(f!("shield_counter:{id}"), "Its shield counter: remove it instead".into(), k::shield, Also::new(k::shield, When::Now, run));
     }
     // CR 701.19a, 701.19c.
-    if !no_regen && o.regen_shields.or0() > 0 && !has_rule(g, o, k::cant_be_regenerated) {
-        let run = |g: &mut Game, id: Oid, ev: &mut Events| {
+    // (Knight of the Holy Nimbus: "If this creature would be destroyed, regenerate it.")
+    let plain = o.regen_shields.or0() > 0 || has_rule(g, o, k::regenerates);
+    let shields = plain.then_some(None).into_iter().chain(o.regen_then.iter().map(|s| Some(*s)));
+    for shield in shields.filter(|_| !no_regen && !has_rule(g, o, k::cant_be_regenerated)) {
+        let run = move |g: &mut Game, id: Oid, ev: &mut Events| {
             let o = g.om(id);
-            o.regen_shields = Some(o.regen_shields.unwrap_or(1) - 1);
+            match shield {
+                Some(s) => o.regen_then.retain(|x| *x != s),
+                None => o.regen_shields = o.regen_shields.map(|n| (n - 1).max(0)),
+            }
             o.damage = 0;
             o.deathtouched = false;
             set_tapped(g, id, true, ev);
             remove_from_combat(g, id);
-            ev.push(EvRegenerated { object: id });
+            ev.push(EvRegenerated { object: id, shield });
             Ok(())
         };
-        saves(f!("regenerated:{id}"), "Regeneration: remove all damage from it and tap it instead".into(), k::regenerated, Also::new(k::regenerated, When::Now, run));
+        let key = shield.map_or_else(|| f!("regenerated:{id}"), |s| f!("regenerated:{id}:{s}"));
+        saves(key, "Regeneration: remove all damage from it and tap it instead".into(), k::regenerated, Also::new(k::regenerated, When::Now, run));
+    }
+    // Pyramids.
+    if o.spared.or0() > 0 {
+        let run = |g: &mut Game, id: Oid, _: &mut Events| {
+            let o = g.om(id);
+            o.spared = o.spared.map(|n| n - 1).filter(|n| *n > 0);
+            o.damage = 0;
+            o.deathtouched = false;
+            Ok(())
+        };
+        saves(f!("spared:{id}"), "Remove all damage marked on it instead".into(), k::spared, Also::new(k::spared, When::Now, run));
+    }
+    // Dr. McCoy: "… instead remove all +1/+1 counters from it and all damage already dealt to it is healed."
+    if has_rule(g, o, k::counters_heal) && o.counters.n(a!("+1/+1")) > 0 {
+        let run = |g: &mut Game, id: Oid, ev: &mut Events| {
+            let n = g.o(id).counters.n(a!("+1/+1"));
+            remove_counters(g, id, a!("+1/+1"), n, ev);
+            let o = g.om(id);
+            o.damage = 0;
+            o.deathtouched = false;
+            Ok(())
+        };
+        let by = f!("healed:{id}");
+        saves(by, "Remove all +1/+1 counters and all damage from it instead".into(), k::counters_heal, Also::new(k::counters_heal, When::Now, run));
     }
     // CR 702.89a.
     for aura in g.board().filter(|a| a.attached_to == Some(ObjectRef::new(id, o.zcc))) {
@@ -67,6 +98,19 @@ fn destroy_rules(g: &Game, id: Oid, no_regen: bool, h: &Destroy) -> Vec<Replacem
             by,
             Also::new(by, When::Now, run),
         );
+    }
+    // Harmonious Emergence: "instead sacrifice this Aura and that land gains indestructible until end of turn".
+    let me = ObjectRef::new(id, o.zcc);
+    for aura in g.board().filter(|a| a.attached_to == Some(me) && object_abilities(g, a).iter().any(|x| x[k::effect].node().tag == k::host_spared)) {
+        let (it, controller) = (ObjectRef::new(aura.id, aura.zcc), aura.controller);
+        let run = move |g: &mut Game, id: Oid, ev: &mut Events| {
+            sacrifice(g, it.id, controller, ev, None)?;
+            let those = vec![ObjectRef::new(id, g.o(id).zcc)];
+            add_effect(g, ContinuousEffect { source: it, controller, objects: those, keywords: vec![keyword(k::indestructible)], until: k::eot, ..d() });
+            Ok(())
+        };
+        let by = f!("spared:{}", it.id);
+        saves(by, format!("{}: sacrifice it, and this gains indestructible until end of turn", name_of(g, aura)), by, Also::new(by, When::Now, run));
     }
     out
 }
@@ -198,13 +242,26 @@ pub fn unattach_now(g: &mut Game, id: Oid, ev: &mut Events) {
 fn enchants<'a>(g: &'a Game, aura: &'a GameObject) -> Option<&'a Node> {
     chars(g, aura).keywords.iter().find(|x| x.tag == k::enchant)
 }
+/// Consecrate Land: "can't be enchanted by other Auras" — the Aura that says so.
+fn enchanted_by_none_but(g: &Game, target: &GameObject) -> Option<Oid> {
+    if !has_rule(g, target, k::cant_be_enchanted) {
+        return None;
+    }
+    let says = |a: &&GameObject| statics(face_of(g, a), k::continuous).any(|e| e[k::rules].lists(k::cant_be_enchanted));
+    attached_here(g, target).find(says).map(|a| a.id)
+}
 /// CR 301.5, 301.5c, 303.4, 303.4d.
 pub fn can_attach(g: &Game, attachment: &GameObject, target: &GameObject) -> bool {
     if target.id == attachment.id {
         return false;
     }
     let me = ObjectRef::new(attachment.id, attachment.zcc);
-    let safe = |t: &GameObject| protected_from_attachment(g, t, attachment);
+    let aura = chars(g, attachment).subtypes.has(k::Aura);
+    // (Tetravus' tokens say it of themselves: no Aura at all.)
+    let kept = |t: &GameObject| if aura { has_rule(g, t, k::cant_be_enchanted) && enchanted_by_none_but(g, t) != Some(attachment.id) } else { has_rule(g, t, k::cant_be_equipped) };
+    // Guardian Beast: "can't be enchanted … This effect doesn't remove Auras already attached".
+    let new = |t: &GameObject| aura && attachment.attached_to != Some(ObjectRef::new(t.id, t.zcc)) && has_rule(g, t, k::cant_become_enchanted);
+    let safe = |t: &GameObject| protected_from_attachment(g, t, attachment) || kept(t) || new(t);
     if let Some(l) = g.reanimated.iter().find(|l| l.aura == me) {
         return target.zone == k::battlefield && l.creature == ObjectRef::new(target.id, target.zcc) && !safe(target);
     }
@@ -257,7 +314,12 @@ pub fn aura_target_spec(face: &FaceDef) -> Option<Node> {
     let x = face.keywords.iter().find(|x| x.tag == k::enchant && (x[k::filter].t() || x[k::player].t()))?;
     let text = f!("{} to enchant", x[k::text].a());
     Some(if !x[k::player].t() {
-        node! { what: k::object, filter: &x[k::filter], text: text }
+        let spec = node! { what: k::object, filter: &x[k::filter], text: text };
+        // Dream Leash: "You can't choose an untapped permanent as this spell's target as you cast it."
+        match statics(face, k::cast_target).next() {
+            Some(e) => spec.with(k::asCast, e[k::filter].clone()),
+            None => spec,
+        }
     } else if x[k::player].is(k::opponent) {
         node! { what: k::player, player: k::opponent, text: text }
     } else {
@@ -287,6 +349,12 @@ pub fn attach(g: &mut Game, id: Oid, to: Oid, ev: &mut Events) -> bool {
     a.attached_to = Some(there);
     a.timestamp = timestamp;
     ev.push(EvAttached { object: id, to, ..d() });
+    // Sanctuary Blade: "as this Equipment becomes attached to a creature, choose a color".
+    if in_game(g, k::as_attached) && is_creature(g, g.o(to)) {
+        let asks: Vec<Vec<Node>> =
+            object_abilities(g, g.o(id)).iter().filter(|a| a.tag == k::static_ && a[k::effect].node().tag == k::as_attached).map(|a| a[k::effect][k::effects].to_nodes()).collect();
+        asks.into_iter().for_each(|effects| ask_at_once(g, id, effects));
+    }
     true
 }
 
@@ -383,8 +451,8 @@ struct TokenEffect {
     key: Atom,
     label: String,
     node: Node,
-    /// "… that many tokens that are copies of enchanted permanent."
-    copy: Option<(Node, CardFace)>,
+    /// "… that many tokens that are copies of enchanted permanent."; Esix: "choose a creature other than Esix …": one of these.
+    copies: Vec<(Node, CardFace)>,
 }
 /// CR 111.1, 616.1: the effects on tokens this player would create.
 fn token_effects(g: &Game, player: Pid) -> Vec<TokenEffect> {
@@ -398,15 +466,15 @@ fn token_effects(g: &Game, player: Pid) -> Vec<TokenEffect> {
     let each = in_force(g, k::token_one_of_each).filter(|(s, ..)| s.controller == player);
     let made = g.turn_log.made_tokens.contains(&player);
     let copy = |s: &GameObject, e: &Node| {
-        let of = ref_copiables(&Cx::of(g, s), e[k::extra][k::copyOf].opt()?, false).first().map(|x| x.0)?;
-        let face = g.card(of.card)?.raw[k::faces].l().get(of.face as usize)?.opt()?.clone();
-        Some((face, of))
+        let faces: Vec<CardFace> = uniq(ref_copiables(&Cx::of(g, s), e[k::extra][k::copyOf].opt()?, false).into_iter().map(|x| x.0));
+        let made = |of: CardFace| Some((g.card(of.card)?.raw[k::faces].l().get(of.face as usize)?.opt()?.clone(), of));
+        Some(faces.into_iter().filter_map(made).collect())
     };
     changes
         .chain(each)
         // "The first time you would create one or more tokens each turn".
         .filter(|(_, e, ..)| !e[k::firstEachTurn].t() || !made)
-        .map(|(s, e, text, key)| TokenEffect { key, label: says(g, s, text), node: e.clone(), copy: copy(s, e) })
+        .map(|(s, e, text, key)| TokenEffect { key, label: says(g, s, text), node: e.clone(), copies: copy(s, e).unwrap_or_default() })
         .collect()
 }
 fn token_rules(effects: &[TokenEffect], h: &Tokens) -> Vec<Replacement<Tokens>> {
@@ -440,9 +508,10 @@ fn token_rules(effects: &[TokenEffect], h: &Tokens) -> Vec<Replacement<Tokens>> 
                 }));
             }
             k::swap => {
-                let offers: Vec<(Node, Option<CardFace>)> = match &x.copy {
-                    Some((face, of)) => vec![(face.clone(), Some(*of))],
-                    None => extra[k::token].opt().into_iter().chain(extra[k::orToken].opt()).map(|f| (f.clone(), None)).collect(),
+                let offers: Vec<(Node, Option<CardFace>)> = if x.copies.is_empty() {
+                    extra[k::token].opt().into_iter().chain(extra[k::orToken].opt()).map(|f| (f.clone(), None)).collect()
+                } else {
+                    x.copies.iter().map(|(face, of)| (face.clone(), Some(*of))).collect()
                 };
                 if h.swapped.contains(&x.key) {
                     continue;
@@ -481,10 +550,14 @@ pub struct TokenOptions {
     /// CR 122.6: are effects on counters asked?
     pub replace: bool,
     pub attach_to: Option<Oid>,
+    /// Selenia's Curse: "attached to target opponent".
+    pub attach_to_player: Option<Pid>,
     /// CR 508.4: it enters attacking.
     pub attacking: Option<Attacking>,
     /// CR 702.141a: it has haste, and attacks this player this turn if able.
     pub encore: Option<Pid>,
+    /// What makes it.
+    pub by: Option<ObjectRef>,
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Attacking {
@@ -509,6 +582,9 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
     if lot.n <= 0 {
         return Ok(vec![]);
     }
+    // Crafty Cutpurse: "each token that would be created under an opponent's control this turn is created under your control instead".
+    let taker = if g.player_effects.is_empty() { None } else { apnap(g).into_iter().find(|p| *p != player && player_rule(g, *p, k::takes_tokens) > 0) };
+    let player = taker.filter(|_| player_rule(g, player, k::takes_tokens) == 0).unwrap_or(player);
     let effects = token_effects(g, player);
     let asked = Tokens { player, lots: vec![lot], already: event.as_ref().map_or(vec![], |e| e.to_vec()), swapped: vec![] };
     let mut settled = asked;
@@ -536,6 +612,15 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
     let mut those = Vec::new();
     for added in [false, true] {
         for l in settled.lots.iter().filter(|l| l.added == added) {
+            // (A token would be exiled instead, and is nowhere then: CR 111.7.)
+            if l.copy.and_then(|c| Some(&g.card(c.card)?.faces[c.face as usize])).is_some_and(|f| exiled_if_free(f).is_some()) {
+                continue;
+            }
+            // CR 303.4f, 303.4g: a token that's an Aura enters attached to what its controller chooses, and isn't created if there is nothing.
+            let hosts = if (opts.attach_to.is_none() && opts.attach_to_player.is_none()) || added { token_hosts(g, l, settled.player) } else { None };
+            if hosts.as_ref().is_some_and(Hosts::none) {
+                continue;
+            }
             for _ in 0..l.n {
                 let id = put_token(
                     g,
@@ -543,8 +628,16 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
                     l.copy,
                     settled.player,
                     ev,
-                    if added { const { &TokenOptions { tapped: false, counters: vec![], replace: false, attach_to: None, attacking: None, encore: None } } } else { opts },
+                    if added {
+                        const { &TokenOptions { tapped: false, counters: vec![], replace: false, attach_to: None, attach_to_player: None, attacking: None, encore: None, by: None } }
+                    } else {
+                        opts
+                    },
                 )?;
+                if let Some(h) = &hosts {
+                    let zcc = g.o(id).zcc;
+                    enters_enchanting(g, ObjectRef::new(id, zcc), h.clone());
+                }
                 if !added {
                     those.push(id);
                 }
@@ -553,6 +646,14 @@ fn create(g: &mut Game, player: Pid, lot: TokenLot, ev: &mut Events, opts: &Toke
     }
     Ok(those)
 }
+fn token_hosts(g: &mut Game, lot: &TokenLot, controller: Pid) -> Option<Hosts> {
+    if !lot.face[k::subtypes].lists(k::Aura) {
+        return None;
+    }
+    let of = lot.copy.unwrap_or_else(|| CardFace { card: token_card(g, &lot.face), face: 0 });
+    let entering = GameObject { card: of.card, face: of.face, controller, owner: controller, token: true, ..d() };
+    hosts_for_entering_aura(g, &entering, controller, of.face)
+}
 /// CR 111.2.
 fn put_token(g: &mut Game, face: Option<&Node>, copy: Option<CardFace>, controller: Pid, ev: &mut Events, opts: &TokenOptions) -> R<Oid> {
     let of = copy.unwrap_or_else(|| CardFace { card: token_card(g, face.expect("a token has a face")), face: 0 });
@@ -560,9 +661,11 @@ fn put_token(g: &mut Game, face: Option<&Node>, copy: Option<CardFace>, controll
     let o = g.om(id);
     o.face = of.face;
     o.token = true;
+    o.made_by = opts.by;
     o.sick = true;
     o.tapped = opts.tapped;
     note_fleeting(g, id);
+    enters_for_another(g, id);
     // CR 614.1c, 122.6.
     for (counter, n) in &opts.counters {
         if opts.replace {
@@ -582,6 +685,9 @@ fn put_token(g: &mut Game, face: Option<&Node>, copy: Option<CardFace>, controll
     ev.push(EvCreated { object: id, controller });
     if let Some(to) = opts.attach_to {
         attach(g, id, to, ev);
+    }
+    if let Some(p) = opts.attach_to_player.filter(|p| can_enchant_player(g, g.o(id), *p)) {
+        g.om(id).attached_to_player = Some(p);
     }
     if let Some(how) = opts.attacking {
         enter_attacking(g, id, how);

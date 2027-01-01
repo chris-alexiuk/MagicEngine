@@ -57,6 +57,7 @@ impl<'a> Check<'a> {
                 let last = || self.g.lk_at(self.source.id, self.source.zcc - 1).filter(|_| self.left).and_then(|l| l.attached_to);
                 self.source.attached_to.or_else(last).is_some_and(is)
             }
+            k::chosen_permanent => known_to(g, Some(self.source)).is_some_and(is),
             // CR 702.55b, 603.10a.
             k::haunted => self.source.haunts.is_some_and(is),
             k::all => {
@@ -97,6 +98,10 @@ fn dealt(l: &[&Arc<GameEvent>]) -> Option<i32> {
 fn fits_any(c: &Check, t: &Node, x: &EvDamage) -> bool {
     of_kind(t, x) && hurt_object(x).and_then(|id| c.g.get(id)).is_some_and(|o| c.subject(&t[k::subject], o, ANYWHERE))
 }
+/// "A creature … by a creature with lesser power": less than that of the creature the trigger is about, whichever it is.
+fn own_power<'a>(c: &Check<'a>, f: &Node, about: &'a GameObject) -> Fx<'a> {
+    if f.has(k::powerBelowSource) { Fx::new(c.controller, Some(about)) } else { c.fx() }
+}
 /// What a `did` trigger asks of what a permanent or a player did.
 fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
     let g = c.g;
@@ -104,7 +109,10 @@ fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
     let said = |e: &GameEvent| match e {
         GameEvent::Did(x) => Some(x.clone()),
         GameEvent::Phased(x) => Some(EvDid { what: if x.out { k::phased_out } else { k::phased_in }, player: g.get(x.object)?.controller, object: Some(x.object), ..d() }),
-        GameEvent::Shuffled(x) => Some(EvDid { what: k::shuffled, player: x.player, ..d() }),
+        GameEvent::Shuffled(x) => Some(EvDid { what: k::shuffled, player: x.player, by: Some(x.by.unwrap_or(x.player)), ..d() }),
+        GameEvent::Regenerated(x) if t[k::shield].none() || x.shield.is_some_and(|s| t[k::shield].is(s)) => {
+            Some(EvDid { what: k::regenerated, player: g.get(x.object)?.controller, object: Some(x.object), ..d() })
+        }
         GameEvent::PlayerLost(x) => Some(EvDid { what: k::lost_game, player: x.player, ..d() }),
         _ => None,
     };
@@ -117,7 +125,9 @@ fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
         (t[k::what].is(x.what) || t[k::what].lists(x.what))
             && !c.not_by(&t[k::who], x.player)
             && !(t[k::who].is(k::enchanted) && c.source.attached_to_player != Some(x.player))
-            && !(t[k::by].t() && x.by.is_none_or(|p| c.not_by(&t[k::by], p)))
+            // Shinryu: "when the chosen player loses the game".
+            && !(t[k::who].is(k::chosen) && c.source.chosen.as_ref().and_then(|x| x.player) != Some(x.player))
+            && !(t[k::by].t() && x.by.is_none_or(|p| c.not_by(&t[k::by], p) || (t[k::by].is(k::themself) && p != x.player)))
             && !(t[k::targetedBy].is(k::spell) && x.other.is_none())
             && !(t[k::targetedBy].is(k::ability) && x.entry.is_none())
             && (!t[k::subject].t() || object_of(x).is_some_and(|o| c.subject(&t[k::subject], o, look)))
@@ -133,14 +143,30 @@ fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
         return vec![];
     }
     // "Whenever this creature crews a Vehicle, that Vehicle …": what it did it to.
-    let of = if t[k::with].t() || x.what == k::targeted { x.other } else { x.object };
-    let of = of.filter(|_| x.entry.is_none() || x.what == k::targeted);
+    let of = if t[k::with].t() || matches!(x.what, k::targeted | k::aimed) { x.other } else { x.object };
+    let of = of.filter(|_| x.entry.is_none() || matches!(x.what, k::targeted | k::aimed));
     // "Whenever you become the target of a spell or ability an opponent controls": "that player" is whose it was.
     let player = if (x.what == k::targeted && t[k::who].is(k::you)) || (x.what == k::destroyed && t[k::by].t()) { x.by.unwrap_or(x.player) } else { x.player };
-    vec![TriggerInfo { object: of.and_then(|id| g.get(id)).and_then(refer), entry: x.entry, amount: x.n, ..of_player(player) }]
+    let had = if let GameEvent::PlayerLost(l) = &**c.event { l.had.clone() } else { d() };
+    let votes = if x.what == k::finished_voting { g.turn_log.said.clone() } else { d() };
+    vec![TriggerInfo { object: of.and_then(|id| g.get(id)).and_then(refer), entry: x.entry, amount: x.n, said: votes, kinds: x.mana, moved_onto: had, ..of_player(player) }]
+}
+/// A spell with emerge was cast, its own or given (CR 702.119).
+fn has_emerge(g: &Game, x: &EvCast) -> bool {
+    g.get(x.object).is_some_and(|o| {
+        face_of(g, o).keywords.iter().any(|w| w.tag == k::emerge) || o.cast.as_ref().is_some_and(|c| c.paid.contains(&k::emerge) || c.paid.contains(&k::emerge_given))
+    })
 }
 /// CR 603.2c: how often it triggers, and about what each time.
 fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
+    let mut out = matched(t, c);
+    // "Whenever a spell or ability an opponent controls causes …".
+    if let GameEvent::Moved(EvMoved { cause: Some(x), .. }) | GameEvent::Life(EvLife { cause: Some(x), .. }) = &**c.event {
+        out.iter_mut().for_each(|i| i.cause = Some(*x));
+    }
+    out
+}
+fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
     let g = c.g;
     let you = c.controller;
     let e = &**c.event;
@@ -149,7 +175,10 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
     let at_least = |n: i32| !t[k::atLeast].is_num() || n >= t[k::atLeast].n();
     let subject = &t[k::subject];
     // CR 603.6c, 603.10a: only these look back at a source that has left.
-    if c.left && !matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::either | k::milled) {
+    if c.left
+        && !matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::either | k::milled | k::control_lost)
+        && !matches!(t[k::what].a(), k::unpaid_upkeep | k::exiled_to_craft)
+    {
         return none();
     }
     match (t.tag, e) {
@@ -167,7 +196,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             if (t[k::untapped].t() && o.tapped)
                 || (t[k::tapped].t() && !o.tapped)
                 || (t[k::fromZone].t() && !moved.is_some_and(|m| t[k::fromZone].is(m.from)))
-                || t[k::notFrom].word().is_some_and(|z| moved.is_some_and(|m| m.from == z))
+                || (t.has(k::notFrom) && moved.is_some_and(|m| t[k::notFrom].is(m.from) || t[k::notFrom].lists(m.from)))
                 || (t[k::notBySource].t() && moved.is_some_and(|m| m.by == refer(c.source)))
             {
                 return none();
@@ -216,7 +245,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             if t[k::batch].t() {
                 let Some(l) = c.first_of(|x| matches!(x, GameEvent::Moved(m) if fits(m))) else { return none() };
                 let size = |x: &Arc<GameEvent>| if let GameEvent::Moved(m) = &**x { g.lk(m.object).map_or(0, |l| l.power.max(0)) } else { 0 };
-                return one(TriggerInfo { power: dies.then(|| l.iter().map(|x| size(x)).sum()), ..d() });
+                let created = l.iter().filter_map(|x| if let GameEvent::Moved(m) = &***x { g.get(m.object).and_then(refer) } else { None }).collect();
+                return one(TriggerInfo { power: dies.then(|| l.iter().map(|x| size(x)).sum()), amount: Some(l.len() as i32), created, ..d() });
             }
             // CR 603.10a, 400.7f.
             let lki = Some(TriggerInfoLki { counters: m.counters.clone() });
@@ -232,6 +262,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         // CR 509.3a.
         (k::blocks, GameEvent::BlocksDeclared(x)) if !x.put => {
             let fits = |id: Oid, f: &Val| g.get(id).is_some_and(|o| matches_filter(g, o, f.node(), &c.fx(), None));
+            // "Whenever a creature blocks a creature with lesser power": less than its own.
+            let less = |o: &GameObject, id: Oid| g.get(id).is_some_and(|a| matches_filter(g, a, t[k::blocked].node(), &own_power(c, t[k::blocked].node(), o), None));
             let mut out: Vec<(Oid, TriggerInfo)> = Vec::new();
             if t[k::orBlocked].t() && t[k::other].t() {
                 let other = &t[k::other];
@@ -258,7 +290,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             };
             for x in &x.blocks {
                 let a = g.get(x.attacker);
-                if let Some(o) = g.get(x.blocker).filter(|o| enough(o.id) && (!t[k::blocked].t() || fits(x.attacker, &t[k::blocked])) && c.subject(subject, o, d())) {
+                if let Some(o) = g.get(x.blocker).filter(|o| enough(o.id) && (!t[k::blocked].t() || less(o, x.attacker)) && c.subject(subject, o, d())) {
                     set(o.id, about(if t[k::blocked].t() { a.unwrap() } else { o }));
                 }
                 // CR 702.45a.
@@ -275,12 +307,12 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             for (b, a) in x.blocks.iter().filter_map(|x| Some((g.get(x.blocker)?, g.get(x.attacker)?))).filter(|(_, a)| c.subject(subject, a, d())) {
                 // CR 506.2.
                 if let Some(by) = t[k::by].opt() {
-                    if matches_filter(g, b, by, &c.fx(), None) {
+                    if matches_filter(g, b, by, &own_power(c, by, a), None) {
                         each.push(TriggerInfo { player: Some(b.controller), ..about(b) });
                     }
                     continue;
                 }
-                if x.put && !x.unblocked {
+                if (x.put || x.late) && !x.unblocked {
                     continue;
                 }
                 let info = TriggerInfo { player: Some(b.controller), ..about(a) };
@@ -289,18 +321,31 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                     None => once.push((a.id, info)),
                 }
             }
-            if t[k::batch].t() {
-                each.truncate(1);
+            for a in x.by_effect.iter().filter_map(|id| g.get(*id)).filter(|a| t[k::by].none() && c.subject(subject, a, d())) {
+                once.push((a.id, TriggerInfo { player: Some(x.player), ..about(a) }));
             }
-            if t[k::by].t() { each } else { once.into_iter().map(|y| y.1).collect() }
+            let mut all = if t[k::by].t() { each } else { once.into_iter().map(|y| y.1).collect() };
+            all.truncate(if t[k::batch].t() { 1 } else { all.len() });
+            all
         }
         // CR 702.21a.
         (k::becomes_target, GameEvent::BecameTarget(x)) => {
             if c.not_by(&t[k::by], x.controller)
                 || (t[k::targetedBy].is(k::spell) && x.spell.is_none())
                 || (t[k::targetedBy].is(k::ability) && x.entry.is_none())
+                // (CR 702.165a.)
+                || (t[k::targetedBy].is(k::backup)
+                    && !g.stack.iter().any(|s| s.id.is_some() && s.id == x.entry && s.text.is_some_and(|w| ability_of_keyword(w, k::backup))))
+                || (t[k::targetedBy].is(k::activated_ability) && !g.stack.iter().any(|s| s.id.is_some() && s.id == x.entry && s.trigger.is_none()))
                 || (t[k::firstEachTurn].t() && !x.first)
+                || (t[k::by].opt().is_some()
+                    && !g.stack.iter().any(|s| s.id == x.entry && x.entry.is_some() && s.source.and_then(|r| as_it_last_was(g, r)).is_some_and(|o| c.card_fits(o, &t[k::by]))))
             {
+                return none();
+            }
+            // Agrus Kos, Eternal Soldier: "an ability that targets only it".
+            let alone = |s: &StackEntry| s.targets.iter().flatten().all(|y| matches!(y, TargetRef::Object { id, .. } if *id == x.object));
+            if t[k::only].t() && !g.stack.iter().any(|s| s.id == x.entry && x.entry.is_some() && alone(s)) {
                 return none();
             }
             let look = if subject[k::filter][k::zone].is(k::stack) { ANYWHERE } else { d() };
@@ -348,6 +393,20 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             if fits { one(TriggerInfo { player: Some(player), amount: Some(x.amount), ..about(src) }) } else { none() }
         }
         // CR 603.8.
+        // Bomb Squad: "whenever a creature has four or more fuse counters on it": of each of them.
+        (k::state, _) if t.has(k::each) => {
+            if !Arc::ptr_eq(c.event, &c.batch[0]) {
+                return none();
+            }
+            let src = c.source.id;
+            let waits = |id: Oid| {
+                let of = |i: &TriggerInfo| i.state && i.object.is_some_and(|o| o.id == id);
+                g.triggers.iter().any(|x| x.source.id == src && of(&x.info))
+                    || g.stack.iter().any(|x| x.kind == k::ability && x.source.is_some_and(|s| s.id == src) && x.trigger.as_ref().is_some_and(&of))
+            };
+            let those = ref_objects(&Cx::new(g, you, Some(c.source)), t[k::each].node());
+            those.into_iter().filter(|o| !waits(o.id)).map(|o| TriggerInfo { state: true, ..about(o) }).collect()
+        }
         (k::state, _) => {
             if !Arc::ptr_eq(c.event, &c.batch[0]) || !eval_condition(t[k::condition].node(), &Cx::new(g, you, Some(c.source))) {
                 return none();
@@ -390,7 +449,9 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         // CR 701.26a.
         (k::becomes_tapped, GameEvent::Tapped(x)) if x.tapped != t[k::untapped].t() => {
             let fits = |x: &EvTapped| {
-                x.tapped != t[k::untapped].t() && !(t[k::by].t() && x.by.is_none_or(|p| c.not_by(&t[k::by], p))) && g.get(x.object).is_some_and(|o| c.subject(subject, o, d()))
+                // The Millennium Calendar: "whenever you untap one or more permanents during your untap step".
+                let by = if t[k::by].is(k::untap_step) { x.untap_step && g.active == you } else { !t[k::by].t() || x.by.is_some_and(|p| !c.not_by(&t[k::by], p)) };
+                x.tapped != t[k::untapped].t() && by && g.get(x.object).is_some_and(|o| c.subject(subject, o, d()))
             };
             if !fits(x) {
                 return none();
@@ -421,6 +482,10 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         (k::last_counter_removed, GameEvent::Counters(x)) if x.delta < 0 && x.object == c.source.id && t[k::counter].is(x.counter) => {
             if c.source.counters.n(x.counter) == 0 && !(t[k::byYou].t() && x.by != Some(you)) { one(about(c.source)) } else { none() }
         }
+        // "Whenever you put a name sticker on a creature", "whenever you place a sticker" (CR 123.3).
+        (k::puts_sticker, GameEvent::Stickered(x)) if x.player == you && t[k::sticker].word().is_none_or(|w| w == x.kind) && !t[k::except].is(x.kind) => {
+            g.get(x.object).filter(|o| t[k::subject].none() || c.subject(subject, o, d())).map(about).into_iter().collect()
+        }
         // CR 708.8.
         (k::turned_face_up, GameEvent::TurnedFaceUp(EvTurnedFaceUp { object, by, x })) => {
             g.get(*object).filter(|o| (t[k::by].none() || *by == you) && c.subject(subject, o, d())).map(|o| TriggerInfo { x: *x, ..about(o) }).into_iter().collect()
@@ -436,7 +501,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 face_of(g, c.source).keywords.iter().any(|x| x.tag == k::read_ahead) && g.turn_log.entered.get(c.source.controller).is_some_and(|l| l.contains(&c.source.id));
             if t[k::chapters].l().iter().map(Val::n).any(|n| before < n && after >= n && (!exact || after == n)) { one(about(c.source)) } else { none() }
         }
-        (k::deals_damage, GameEvent::Damage(x)) if of_kind(t, x) => deals(c, t, x),
+        (k::deals_damage, GameEvent::Damage(x)) if of_kind(t, x) && (x.sole_target || !t[k::targets].is(k::only)) => deals(c, t, x),
         (k::dealt_damage, GameEvent::Damage(x)) => {
             let Some(to) = hurt_object(x) else { return none() };
             let excess = t[k::excess].t();
@@ -463,6 +528,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             let wrong = match t[k::who].a() {
                 k::opponent => player == you,
                 k::enchanted => c.source.attached_to_player != Some(player),
+                k::chosen => !c.source.chosen.as_ref().is_some_and(|x| [x.player, x.second_player].contains(&Some(player))),
                 _ => player != you,
             };
             if wrong {
@@ -483,7 +549,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 let much = |n: i32| !t[k::atMost].is_num() || n <= t[k::atMost].n();
                 return if c.first_of(|y| matches!(y, GameEvent::Life(y) if y.delta < 0 && much(-y.delta) && y.player != you)).is_some() { one(d()) } else { none() };
             }
-            if wrong || (t[k::firstEachTurn].t() && !x.first_loss) { none() } else { one(TriggerInfo { amount: Some(-x.delta), ..of_player(x.player) }) }
+            let not_so_much = (t[k::atLeast].is_num() && -x.delta < t[k::atLeast].n()) || (t[k::atMost].is_num() && -x.delta > t[k::atMost].n());
+            if wrong || not_so_much || (t[k::firstEachTurn].t() && !x.first_loss) { none() } else { one(TriggerInfo { amount: Some(-x.delta), ..of_player(x.player) }) }
         }
         (k::gain_life, GameEvent::Life(x)) if x.delta > 0 => {
             let who = &t[k::who];
@@ -506,7 +573,11 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 k::attached_controller => c.source.attached_to.and_then(|r| g.at(r)).is_some_and(|h| h.controller == active),
                 _ => true,
             };
-            if theirs { one(of_player(active)) } else { none() }
+            // Hold the Perimeter: "each other player's first upkeep"; Sentinel Dispatch: "the first upkeep" of the game. (The list goes back no further
+            // than the last two.)
+            let earlier = |p: Pid| g.p(p).upkeeps.len() > (p == active) as usize;
+            let late = t[k::first].t() && (earlier(active) || (t[k::whose].is(k::each) && g.order.iter().any(|p| earlier(*p))));
+            if theirs && !late { one(of_player(active)) } else { none() }
         }
         // CR 506.3.
         (k::player_attacked, GameEvent::AttacksDeclared(x)) => {
@@ -521,11 +592,17 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 k::any => false,
                 k::opponent => x.player == you,
                 k::enchanted => c.source.attached_to_player != Some(x.player),
+                k::chosen => chosen_for(g, Some(c.source)).and_then(|c| c.player) != Some(x.player),
                 _ => x.player != you,
             };
             // "Whenever you reveal a land card this way."
             let other = t[k::filter].opt().is_some() && g.get(x.object).is_none_or(|o| !c.card_fits(o, &t[k::filter]));
-            if wrong || other || (t[k::nth].t() && x.nth != t[k::nth].num()) || (t[k::exceptFirstInDrawStep].t() && x.first_in_draw_step) {
+            if wrong
+                || other
+                || (t[k::nth].is(k::draw_step) && !x.first_in_draw_step)
+                || (t[k::nth].num().is_some() && x.nth != t[k::nth].num())
+                || (t[k::exceptFirstInDrawStep].t() && x.first_in_draw_step)
+            {
                 none()
             } else {
                 one(of_player(x.player))
@@ -581,6 +658,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             let by = uniq(l.iter().filter_map(|y| damage(y)).map(|y| y.source)).into_iter().filter_map(|id| g.get(id).and_then(refer)).collect();
             one(TriggerInfo { amount: dealt(&l), created: by, ..of_player(to) })
         }
+        (k::graveyard_to_hand, GameEvent::Moved(m)) if m.object == c.source.id && m.from == k::graveyard && m.to == k::hand => one(about(c.source)),
         (k::leave_graveyard, GameEvent::Moved(m)) => {
             let from = &t[k::from];
             let left = |m: &EvMoved| {
@@ -597,7 +675,12 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             } else {
                 // (Amzu: "the greatest mana value among those cards".)
                 let mv = |e: &GameEvent| if let GameEvent::Moved(m) = e { g.get(m.object).map(|o| mana_value_of(g, o)) } else { None };
-                let about = |l: Vec<&Arc<GameEvent>>| TriggerInfo { amount: Some(l.len() as i32), mv: l.iter().filter_map(|e| mv(e)).max(), ..d() };
+                // Spirit of Resilience: "from among those cards", where they can be found (CR 400.7j).
+                let at = |e: &GameEvent| if let GameEvent::Moved(m) = e { g.get(m.object).filter(|o| !hidden_zone(o.zone)).and_then(refer) } else { None };
+                let about = |l: Vec<&Arc<GameEvent>>| {
+                    let those = if t[k::batch].t() { l.iter().filter_map(|e| at(e)).collect() } else { d() };
+                    TriggerInfo { amount: Some(l.len() as i32), mv: l.iter().filter_map(|e| mv(e)).max(), created: those, ..d() }
+                };
                 c.first_of(|x| matches!(x, GameEvent::Moved(m) if mine(m))).map(about).into_iter().collect()
             }
         }
@@ -631,7 +714,7 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         }
         (k::unattached, GameEvent::Unattached(x)) if x.object == c.source.id => one(TriggerInfo { object: Some(ObjectRef::new(x.from, x.from_zcc)), ..d() }),
         // CR 705, 706.
-        (k::coin_flipped, GameEvent::CoinFlip(x)) if (t[k::anyone].t() || x.player == you) && (!t.has(k::won) || t[k::won].t() == x.won) => one(of_player(x.player)),
+        (k::coin_flipped, GameEvent::CoinFlip(x)) if (t[k::anyone].t() || x.player == you) && (!t.has(k::won) || (t[k::won].t() == x.won && !x.sides)) => one(of_player(x.player)),
         (k::die_rolled, GameEvent::DieRolled(x)) if !(t[k::who].is(k::you) && x.player != you) => {
             // "Whenever you roll one or more dice": once for the roll, with its total.
             if t[k::batch].t() {
@@ -641,7 +724,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             }
             let n = &t[k::natural];
             let natural = !n.t() || x.natural == n.num().unwrap_or(x.sides);
-            let fits = natural && t[k::min].num().is_none_or(|n| x.result >= n) && t[k::max].num().is_none_or(|n| x.result <= n);
+            let nth = t[k::nth].num().is_none_or(|n| x.nth == n);
+            let fits = natural && nth && t[k::min].num().is_none_or(|n| x.result >= n) && t[k::max].num().is_none_or(|n| x.result <= n);
             if fits { one(TriggerInfo { die_result: Some(x.result), ..of_player(x.player) }) } else { none() }
         }
         // CR 709.5h, 709.5i.
@@ -672,13 +756,15 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         (k::scry, GameEvent::Scried(_) | GameEvent::Surveilled(_) | GameEvent::Foraged(_) | GameEvent::EvidenceCollected(_)) => {
             // Elvish Mariner: "the number of cards looked at while scrying this way".
             let (player, kind, first, looked) = match e {
+                GameEvent::Scried(x) if t[k::bottom].t() => (x.player, if x.bottom > 0 { k::scry } else { k::none }, false, Some(x.bottom)),
                 GameEvent::Scried(x) => (x.player, k::scry, false, Some(x.top + x.bottom)),
                 GameEvent::Surveilled(x) => (x.player, k::surveil, x.first, None),
                 GameEvent::Foraged(x) => (x.player, k::forage, false, None),
                 GameEvent::EvidenceCollected(x) => (x.player, k::collect_evidence, false, None),
                 _ => unreachable!(),
             };
-            if player != you || !t[k::kinds].lists(kind) || (t[k::firstEachTurn].t() && !first) { none() } else { one(TriggerInfo { amount: looked, ..of_player(player) }) }
+            let theirs = if t[k::who].t() { !c.not_by(&t[k::who], player) } else { player == you };
+            if !theirs || !t[k::kinds].lists(kind) || (t[k::firstEachTurn].t() && !first) { none() } else { one(TriggerInfo { amount: looked, ..of_player(player) }) }
         }
         // CR 122.1.
         (k::counters_put, GameEvent::PlayerCounters(x)) if t[k::players].t() && !(t[k::byYou].t() && x.by != Some(you)) && !c.not_by(&t[k::who], x.player) && x.delta > 0 => {
@@ -707,7 +793,10 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             // CR 702.110b.
             if (t[k::other].t() && o.id == c.source.id)
                 || (t[k::self_].t() && o.id != c.source.id)
-                || (t[k::exploit].t() && !x.exploited_by.is_some_and(|id| if subject.t() { g.get(id).is_some_and(|o| c.subject(subject, o, ANYWHERE)) } else { id == c.source.id }))
+                || (t[k::exploit].is(k::emerge) && !c.batch.iter().any(|e| matches!(&**e, GameEvent::Cast(y) if y.player == x.player && has_emerge(g, y))))
+                || (t[k::exploit].t()
+                    && !t[k::exploit].is(k::emerge)
+                    && !x.exploited_by.is_some_and(|id| if subject.t() { g.get(id).is_some_and(|o| c.subject(subject, o, ANYWHERE)) } else { id == c.source.id }))
                 || !fits(o, x.player)
             {
                 return none();
@@ -732,6 +821,15 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
         // CR 110.2: "Whenever an opponent gains control of a permanent from you".
         (k::control_gained, GameEvent::ControlChanged(x)) if !c.not_by(&t[k::who], x.controller) && !(t[k::from].t() && c.not_by(&t[k::from], x.from)) => {
             g.get(x.object).filter(|o| c.card_fits(o, &t[k::filter])).map(|o| TriggerInfo { player: Some(x.controller), ..about(o) }).into_iter().collect()
+        }
+        // CR 603.10a: "When you lose control of the creature": to another player, or because it's no longer there.
+        (k::control_lost, GameEvent::ControlChanged(x)) if x.from == you => {
+            let look = Look { any_zone: true, last_controller: Some(you), look_back: true };
+            g.get(x.object).filter(|o| c.subject(subject, o, look)).map(|o| TriggerInfo { player: Some(x.controller), ..about(o) }).into_iter().collect()
+        }
+        (k::control_lost, GameEvent::Moved(m)) if m.from == k::battlefield && m.controller == you => {
+            let look = Look { any_zone: true, last_controller: Some(you), look_back: true };
+            g.get(m.object).filter(|o| c.subject(subject, o, look)).map(|o| TriggerInfo { player: Some(you), ..about(o) }).into_iter().collect()
         }
         // CR 701.34.
         (k::proliferated, GameEvent::Proliferated(x)) if x.player == you => one(of_player(you)),
@@ -763,12 +861,21 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             let me = x.source == c.source.id;
             if c.not_by(&t[k::who], x.player)
                 || (t[k::loyalty].t() && !x.loyalty)
+                || (t.has(k::atLeast) && x.removed.or0() < t[k::atLeast].n())
                 || (t[k::keyword].some() && !t[k::keyword].word().into_iter().chain(t[k::keyword].atoms()).any(|w| ability_of_keyword(x.text, w)))
                 || (t[k::withoutTap].t() && x.taps)
+                // Imprison: "with {T} in its activation cost".
+                || (t[k::cost].is(k::tap) && !x.taps)
+                // CR 107.3: "if that ability's activation cost contains {X}".
+                || (t[k::xCost].t() && !x.has_x)
                 || (t[k::from].t() && t[k::from].word() != x.from)
                 || t[k::targets].opt().is_some_and(|f| !g.stack.iter().any(|s| s.id == Some(x.entry) && fits_targets(g, f, &s.targets, you, c.source)))
                 // CR 702.29c.
                 || (t[k::self_].t() && !me)
+                // Tyvar the Bellicose: "whenever a mana ability of this creature resolves".
+                || (t[k::produced].t() && x.made.is_none())
+                || (t[k::cost].is(k::life) && x.life.is_none())
+                || (t[k::cost].is(k::sacrifice) && !x.sacrificed)
                 || (t[k::other].t() && me)
             {
                 return none();
@@ -787,7 +894,8 @@ fn match_trigger(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                     return none();
                 }
             }
-            one(TriggerInfo { entry: Some(x.entry).filter(|e| e.some()), ..of_player(x.player) })
+            let by = Some(CostLki { mana_from: x.mana_from.clone(), ..d() }).filter(|l| !l.mana_from.is_empty());
+            one(TriggerInfo { entry: Some(x.entry).filter(|e| e.some()), amount: x.made.or(x.life), mana_spent: x.paid, lki_this_way: by, ..of_player(x.player) })
         }
         // CR 707.10.
         (k::cast, GameEvent::Copied(x)) if t[k::orCopy].t() && x.controller == you => {
@@ -852,6 +960,7 @@ fn deals(c: &Check, t: &Node, x: &EvDamage) -> Vec<TriggerInfo> {
     // "An instant or sorcery spell you control": it was one as it dealt the damage, wherever it is by now.
     let as_spell = t[k::subject][k::filter][k::zone].is(k::stack);
     let such = |s: &GameObject| {
+        let s = as_damage_source(g, s);
         if !as_spell {
             return c.subject(&t[k::subject], s, ANYWHERE);
         }
@@ -896,7 +1005,14 @@ fn deals(c: &Check, t: &Node, x: &EvDamage) -> Vec<TriggerInfo> {
         }
         _ => {
             let fits = |y: &GameEvent| damage(y).is_some_and(|y| y.source == x.source && y.combat == x.combat);
-            out.extend(c.first_of(fits).map(|l| TriggerInfo { amount: dealt(&l), ..about(src) }));
+            let l = c.first_of(fits);
+            // Matoc: "if at least one permanent or player was dealt exactly 2 of that damage".
+            if to == k::any_one {
+                let much = |y: &EvDamage| y.amount >= t[k::atLeast].n() && y.amount <= t[k::atMost].n();
+                out.extend(l.filter(|l| l.iter().any(|y| damage(y).is_some_and(much))).map(|l| TriggerInfo { amount: dealt(&l), ..about(src) }));
+                return out;
+            }
+            out.extend(l.map(|l| TriggerInfo { amount: dealt(&l), ..about(src) }));
             out.retain(|i| !t[k::atLeast].is_num() || i.amount.or0() >= t[k::atLeast].n());
             out.retain(|i| !t[k::atMost].is_num() || i.amount.or0() <= t[k::atMost].n());
         }
@@ -933,7 +1049,16 @@ fn you_attack(c: &Check, t: &Node, x: &EvAttacksDeclared) -> Vec<TriggerInfo> {
     // CR 508.3e. ("A player or planeswalker": once for each that is attacked.)
     if t[k::perPlayer].is(k::planeswalkers) {
         let such = uniq(l.iter().map(|a| a.target)).into_iter().filter(|t| !matches!(t, AttackTarget::Battle { .. }));
-        return such.map(|t| TriggerInfo { created: l.iter().filter(|a| a.target == t).filter_map(|a| g.get(a.attacker).and_then(refer)).collect(), player: attacked(g, t), ..d() }).collect();
+        return such
+            .map(|t| TriggerInfo { created: l.iter().filter(|a| a.target == t).filter_map(|a| g.get(a.attacker).and_then(refer)).collect(), player: attacked(g, t), ..d() })
+            .collect();
+    }
+    // Chatzuk: "Whenever two or more creatures you control attack in a band", for each such band (CR 702.22c).
+    if t[k::perPlayer].is(k::band) {
+        let band = |id: Oid| g.combat.as_ref()?.attackers.get(id)?.band;
+        let bands = uniq(l.iter().filter_map(|a| band(a.attacker)));
+        let of = |b: i32| l.iter().filter(|a| band(a.attacker) == Some(b)).filter_map(|a| g.get(a.attacker).and_then(refer)).collect::<Vec<_>>();
+        return bands.into_iter().map(of).filter(|l| l.len() >= min).map(|l| TriggerInfo { amount: Some(l.len() as i32), created: l, ..d() }).collect();
     }
     if t[k::perPlayer].t() {
         let at = |a: &&AttackDecl| if matches!(a.target, AttackTarget::Player { .. }) || t[k::atOpponents].is(k::opponents_side) { attacked(g, a.target) } else { None };
@@ -958,6 +1083,10 @@ fn counters_put(c: &Check, t: &Node, x: &EvCounters) -> Vec<TriggerInfo> {
         return vec![];
     }
     let Some(o) = g.get(x.object).filter(|o| c.subject(&t[k::subject], o, d())) else { return vec![] };
+    // Bold Plagiarist: "whenever an opponent puts one or more counters on a creature they control".
+    if t[k::who].is(k::opponent) && (x.by == Some(c.controller) || x.by != Some(o.controller)) {
+        return vec![];
+    }
     // "… on one or more creatures you control": once for all of them.
     if t[k::batch].t() {
         let such = |y: &EvCounters| {
@@ -981,7 +1110,15 @@ fn counters_put(c: &Check, t: &Node, x: &EvCounters) -> Vec<TriggerInfo> {
     if t[k::each].t() {
         return vec![TriggerInfo { amount: Some(1), ..about(o) }; amount.max(0) as usize];
     }
-    vec![TriggerInfo { amount: Some(amount), ..about(o) }]
+    let mut kinds = OptMap::default();
+    if in_game(g, a!("counters:kinds")) {
+        for e in &l {
+            if let GameEvent::Counters(y) = &***e {
+                kinds.add(y.counter, y.delta);
+            }
+        }
+    }
+    vec![TriggerInfo { amount: Some(amount), kinds, ..about(o) }]
 }
 fn put_into(c: &Check, t: &Node, m: &EvMoved) -> Vec<TriggerInfo> {
     let g = c.g;
@@ -1013,7 +1150,8 @@ fn put_into(c: &Check, t: &Node, m: &EvMoved) -> Vec<TriggerInfo> {
         }
         let created =
             if t[k::fromZone].t() { l.iter().filter_map(|x| if let GameEvent::Moved(m) = &***x { g.get(m.object).and_then(refer) } else { None }).collect() } else { vec![] };
-        return vec![TriggerInfo { created, ..d() }];
+        // Voracious Brood: "put that many +1/+1 counters".
+        return vec![TriggerInfo { created, amount: Some(l.len() as i32), ..d() }];
     }
     let me = m.object == c.source.id && c.source.zone == k::graveyard && !(t[k::fromZone].t() && !t[k::fromZone].is(m.from));
     if me { vec![about(c.source)] } else { vec![] }
@@ -1030,7 +1168,7 @@ fn casts_it(c: &Check, t: &Node, x: &EvCast) -> Vec<TriggerInfo> {
         let before = all
             .iter()
             .take(at.unwrap_or(all.len()))
-            .filter(|y| (at.is_some() || y.id != x.object) && y.player == x.player && cast_matches(g, y, t[k::filter].opt(), &c.fx()))
+            .filter(|y| (at.is_some() || y.id != x.object) && (y.player == x.player || t[k::nthOfKind].is(k::anyone)) && cast_matches(g, y, t[k::filter].opt(), &c.fx()))
             .count() as i32;
         if if nth.is_num() { before != nth.n() - 1 } else { before < t[k::nthAtLeast].n() - 1 } {
             return none;
@@ -1062,7 +1200,12 @@ fn casts_it(c: &Check, t: &Node, x: &EvCast) -> Vec<TriggerInfo> {
         return none;
     }
     if t[k::self_].t() {
-        return if x.object == c.source.id { vec![TriggerInfo { player: Some(x.player), ..about(c.source) }] } else { none };
+        if x.object != c.source.id {
+            return none;
+        }
+        // Ob Nixilis: "casualty X" — with what was sacrificed for the very spell.
+        let lki_this_way = g.stack.iter().find(|s| s.object == Some(x.object)).and_then(|e| e.cost_lki.clone());
+        return vec![TriggerInfo { player: Some(x.player), lki_this_way, ..about(c.source) }];
     }
     let theirs = match t[k::who].a() {
         k::you => x.player == you,
@@ -1136,6 +1279,7 @@ fn quiet(e: &GameEvent) -> bool {
             | AbilityActivated(_)
             | Exerted(_)
             | Mutated(_)
+            | Stickered(_)
             | Clashed(_)
             | Sacrificed(_)
             | BlockersDone
@@ -1173,13 +1317,16 @@ fn quiet(e: &GameEvent) -> bool {
 fn heard(g: &Game, e: &GameEvent) -> bool {
     use GameEvent::*;
     match e {
-        Attached(_) | Shuffled(_) | PlayerLost(_) | Phased(_) => in_game(g, kinds::HEARD),
+        Attached(_) | Shuffled(_) | PlayerLost(_) | Phased(_) | Regenerated(_) => in_game(g, kinds::HEARD),
         _ => !quiet(e),
     }
 }
 /// CR 603.6c, 603.10a.
 fn looks_back(t: &Node) -> bool {
-    matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached) || (t.tag == k::either && t[k::of].nodes().any(looks_back))
+    matches!(t.tag, k::dies | k::leaves | k::sacrificed | k::unattached | k::control_lost)
+        // (Thought Lash: sacrificed because it wasn't paid.)
+        || matches!(t[k::what].a(), k::unpaid_upkeep | k::exiled_to_craft)
+        || (t.tag == k::either && t[k::of].nodes().any(looks_back))
 }
 fn about_host(t: &Node) -> bool {
     t[k::subject][k::ref_].is(k::attached) || (t.tag == k::either && t[k::of].nodes().any(about_host))
@@ -1251,7 +1398,11 @@ pub fn collect_triggers(g: &mut Game, ev: &mut Events) {
     let turn = g.turn;
     for (t, once) in found {
         if let Some((id, i)) = once {
-            g.om(id).triggered_turn.set(i, turn);
+            let again = g.o(id).triggered_turn.get(i) == Some(&turn);
+            let n = if again { g.o(id).triggered_times.n(i) } else { 0 };
+            let o = g.om(id);
+            o.triggered_turn.set(i, turn);
+            o.triggered_times.set(i, n + 1);
         }
         if let Some(t) = t {
             g.trigger(t);
@@ -1266,6 +1417,7 @@ fn collect(g: &Game, batch: &[Arc<GameEvent>]) -> Vec<Triggered> {
         return out;
     }
     let extras = trigger_extras(g, &candidates_left(g, batch));
+    let again = g.effects.iter().any(|e| e.rules.contains(&k::triggers_again));
     let mut spent: Vec<(Oid, i32)> = Vec::new();
     let asks_cause = in_game(g, a!("when:caused"));
     for event in batch {
@@ -1273,7 +1425,14 @@ fn collect(g: &Game, batch: &[Arc<GameEvent>]) -> Vec<Triggered> {
             for (index, ability) in c.abilities.iter() {
                 let t = ability[k::trigger].node();
                 let once = ability[k::oncePerTurn].t();
-                if once && (c.o.triggered_turn.get(*index) == Some(&g.turn) || spent.contains(&(c.o.id, *index))) {
+                // Acrobatic Cheerleader: "This ability triggers only once."
+                let ever = ability[k::oncePerGame].t();
+                let had = c.o.triggered_turn.get(*index).is_some_and(|t| ever || *t == g.turn);
+                // Nadu, Winged Wisdom: "This ability triggers only twice each turn."
+                let most = ability[k::maxPerTurn].n_or(1);
+                let once = once || ever || ability[k::maxPerTurn].t();
+                let before = if had { c.o.triggered_times.n(*index).max(1) } else { 0 } + spent.iter().filter(|x| **x == (c.o.id, *index)).count() as i32;
+                if once && before >= most {
                     continue;
                 }
                 // CR 603.2h.
@@ -1292,9 +1451,11 @@ fn collect(g: &Game, batch: &[Arc<GameEvent>]) -> Vec<Triggered> {
                     continue;
                 }
                 if once {
-                    spent.push((c.o.id, *index));
-                    out.push((None, Some((c.o.id, *index))));
-                    infos.truncate(1);
+                    infos.truncate((most - before) as usize);
+                    for _ in &infos {
+                        spent.push((c.o.id, *index));
+                        out.push((None, Some((c.o.id, *index))));
+                    }
                 }
                 let host = if about_host(t) { c.o.attached_to.or_else(|| g.lk(c.o.id).filter(|_| c.left).and_then(|l| l.attached_to)) } else { None };
                 // CR 603.3a, 400.7, 603.10a.
@@ -1304,7 +1465,7 @@ fn collect(g: &Game, batch: &[Arc<GameEvent>]) -> Vec<Triggered> {
                     let info = TriggerInfo { host: host.or(info.host), ..info };
                     // CR 603.2d.
                     let cause = if asks_cause { cause_of(event, &info) } else { None };
-                    let times = if extras.is_empty() || info.state { 1 } else { trigger_times(g, &extras, event, &info, c, ability) };
+                    let times = if (extras.is_empty() && !again) || info.state { 1 } else { trigger_times(g, &extras, event, &info, c, ability) };
                     for _ in 0..times {
                         out.push((
                             Some(PendingTrigger {
@@ -1366,7 +1527,9 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
             }
             continue;
         }
-        if !(given || o.ring_bearer.is_some() || has_printed_trigger(face)) {
+        // (CR 122.1b: nor is anything else of a counter's making.)
+        let counted = || COUNTER_KEYWORDS.iter().any(|x| o.counters.n(x.tag) > 0);
+        if !(given || o.ring_bearer.is_some() || has_printed_trigger(face) || counted()) {
             continue;
         }
         if o.zone == k::battlefield {
@@ -1382,13 +1545,12 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
         // CR 708.2, 603.10a, 707.2.
         let face = match last {
             Some(l) if l.face_down.is_some() => Some(&*face_down_def(face_down_key(&GameObject { face_down: l.face_down, ..d() })).unwrap().faces[0]),
-            _ => g.card(at.card).and_then(|c| c.faces.get(at.face as usize)).map(|f| match last.and_then(|l| l.text_box) {
-                Some(text) => with_text(g, f, text),
-                None => &**f,
-            }),
+            _ => g.card(at.card).and_then(|c| c.faces.get(at.face as usize)).map(|f| own_words(g, f, last.and_then(|l| l.text_box), last.map_or(&[], |l| &l.reworded))),
         };
         if let Some(f) = face {
-            add(&mut out, o, m.controller, true, f.name, &mut f.index().all.iter().chain(last.into_iter().flat_map(|l| &l.granted)));
+            // CR 603.10a: what it has lost says nothing.
+            let own = f.index().all.iter().filter(|_| last.is_none_or(|l| l.silenced.is_none()));
+            add(&mut out, o, m.controller, true, f.name, &mut own.chain(last.into_iter().flat_map(|l| &l.granted)));
         }
     }
     let own_face = |o: &GameObject| g.card(o.card).and_then(|c| c.faces.get(o.face as usize));
@@ -1398,8 +1560,20 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
             let GameEvent::Phased(x) = &**e else { continue };
             let Some(o) = g.get(x.object).filter(|o| x.out && o.phased_out.is_some()) else { continue };
             let f = trigger_face(g, o);
-            let its = |a: &&Node| a[k::trigger].node().tag == k::did && a[k::trigger][k::subject][k::ref_].is(k::self_);
+            // (Ertai's Familiar: "phases out or leaves the battlefield".)
+            let says = |t: &Node| t.tag == k::did && t[k::subject][k::ref_].is(k::self_);
+            let its = |a: &&Node| says(a[k::trigger].node()) || (a[k::trigger].node().tag == k::either && a[k::trigger][k::of].nodes().any(says));
             add(&mut out, o, o.controller, false, f.name, &mut f.index().all.iter().filter(its));
+        }
+    }
+    // Khârn the Betrayer: "When you lose control of ~" is said by whoever had it (CR 603.10a).
+    if in_game(g, a!("when:control_lost")) {
+        for e in batch {
+            let GameEvent::ControlChanged(x) = &**e else { continue };
+            let Some(o) = g.get(x.object).filter(|o| o.zone == k::battlefield) else { continue };
+            let f = trigger_face(g, o);
+            let its = |a: &&Node| a[k::trigger].node().tag == k::control_lost && a[k::trigger][k::subject][k::ref_].is(k::self_);
+            add(&mut out, o, x.from, false, f.name, &mut f.index().all.iter().filter(its));
         }
     }
     // CR 113.6m.
@@ -1414,6 +1588,16 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
             add(&mut out, o, o.owner, false, f.name, &mut f.index().all.iter());
         }
     }
+    // Golgari Brownscale: "When this card is put into your hand from your graveyard" (CR 113.6k).
+    if in_game(g, a!("when:graveyard_to_hand")) {
+        for e in batch {
+            let GameEvent::Moved(m) = &**e else { continue };
+            let Some(o) = g.get(m.object).filter(|o| m.from == k::graveyard && m.to == k::hand && o.zone == k::hand) else { continue };
+            if let Some(f) = own_face(o) {
+                add(&mut out, o, o.owner, false, f.name, &mut f.index().all.iter().filter(|a| a[k::trigger].node().tag == k::graveyard_to_hand));
+            }
+        }
+    }
     // A suspended card's "whenever a time counter is removed from this card while it's exiled".
     if in_game(g, a!("triggers from exile")) {
         for o in g.zones.exile.iter().filter_map(|id| g.get(*id)).filter(|o| o.face_down.is_none()) {
@@ -1421,6 +1605,10 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
                 add(&mut out, o, o.owner, false, f.name, &mut f.index().all.iter());
             }
         }
+    }
+    for o in g.zones.exile.iter().filter_map(|id| g.get(*id)).filter(|o| given_in_exile(g, o)) {
+        let its = |a: &&Node| a.tag == k::triggered && a[k::zone].is(k::exile);
+        add(&mut out, o, o.owner, false, face_of(g, o).name, &mut keyword_abilities(&chars(g, o).keywords).filter(its));
     }
     if in_game(g, a!("triggers from command")) {
         for o in g.zones.command.iter().filter_map(|id| g.get(*id)).filter(|o| !o.emblem) {
@@ -1451,10 +1639,7 @@ fn trigger_face<'a>(g: &'a Game, o: &GameObject) -> &'a FaceDef {
     }
     let at = o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face });
     let Some(f) = g.card(at.card).and_then(|c| c.faces.get(at.face as usize)) else { return face_of(g, o) };
-    match o.text_box {
-        Some(text) => with_text(g, f, text),
-        None => f,
-    }
+    own_words(g, f, o.text_box, &o.reworded)
 }
 /// The keywords it has beyond those printed on it.
 fn granted_keywords<'a>(all: &'a [Node], printed: &[Node]) -> Vec<&'a Node> {
@@ -1558,6 +1743,8 @@ fn caused_by(g: &Game, cause: &Node, event: &GameEvent, info: &TriggerInfo, x: &
         },
         k::draw => matches!(event, GameEvent::Drew(_)),
         k::turned_face_up => matches!(event, GameEvent::TurnedFaceUp(e) if fits(e.object, false, None)),
+        // Wayta: "a creature you control being dealt damage".
+        k::damaged => matches!(event, GameEvent::Damage(e) if matches!(e.to, DamageRecipient::Permanent { object } if fits(object, true, None))),
         k::gain_life => matches!(event, GameEvent::Life(e) if e.delta > 0 && e.player == x.controller),
         k::combat_damage_player => matches!(event, GameEvent::Damage(e) if e.combat && hurt_player(e).is_some() && fits(e.source, true, None)),
         _ => false,
@@ -1574,7 +1761,8 @@ fn cause_of(event: &GameEvent, info: &TriggerInfo) -> Option<(Oid, bool)> {
 }
 fn trigger_times(g: &Game, extras: &[Extra], event: &GameEvent, info: &TriggerInfo, c: &Candidate, ability: &Node) -> i32 {
     let name_of_ability = ability[k::text].a().s().to_ascii_lowercase();
-    let mut n = 1;
+    // Lwaxana Troi: "for as long as ~ remains tapped, if a triggered ability of that creature triggers, that ability triggers an additional time".
+    let mut n = 1 + (c.o.zone == k::battlefield && has_rule(g, c.o, k::triggers_again)) as i32;
     for x in extras {
         let e = x.node;
         if e[k::permanent].t() && (c.o.emblem || !(c.left || c.o.zone == k::battlefield)) {
@@ -1798,11 +1986,6 @@ fn collect_exile_keywords(g: &mut Game, batch: &mut [Arc<GameEvent>]) {
                 }
                 let t = own(o, "Miracle", node! { type_: k::drew }, k::miracle_cast, f.name);
                 g.trigger(t);
-                let shown: Arc<GameEvent> = Arc::new(EvDrew { revealed: true, ..x.clone() }.into());
-                if let Some(h) = g.history.iter_mut().rev().find(|h| Arc::ptr_eq(&h.e, e)) {
-                    Arc::make_mut(h).e = shown.clone();
-                }
-                *e = shown;
             }
             GameEvent::Discarded(x) if x.madness => {
                 let Some(o) = g.get(x.object).filter(|o| o.zone == k::exile) else { continue };
@@ -1819,6 +2002,10 @@ fn collect_turn_triggers(g: &mut Game, batch: &[Arc<GameEvent>]) {
         return;
     }
     let turn = g.turn;
+    if g.turn_triggers.iter().any(|t| t.while_tapped) {
+        let over: Vec<Atom> = g.turn_triggers.iter().filter(|t| t.while_tapped && !g.at(t.source).is_some_and(|o| o.tapped)).map(|t| t.id).collect();
+        g.turn_triggers.retain(|t| !over.contains(&t.id));
+    }
     g.turn_triggers.retain(|t| t.turn >= turn);
     let mut found = Vec::new();
     let mut spent: Vec<Atom> = Vec::new();
@@ -1869,7 +2056,7 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
     if g.delayed.is_empty() {
         return;
     }
-    let stays = |x: &DelayedTrigger| x.on.is_none() || x.created_turn == turn;
+    let stays = |x: &DelayedTrigger| (x.on.is_none() && !x.this_turn) || x.lasting || x.created_turn == turn;
     if !g.delayed.iter().all(stays) {
         g.delayed.retain(stays);
     }
@@ -1901,7 +2088,9 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
                 let zcc = o.map_or(was.zcc + 1, |o| o.zcc);
                 let x = g.delayed.remove(i);
                 if x.leaves_any_zone || matches!(m.to, k::graveyard | k::exile) {
-                    let info = TriggerInfo { object: Some(ObjectRef::new(m.object, zcc)), ..x.info.clone().unwrap_or_default() };
+                    // CR 603.10a: with what it last was (Splintering Wind: "it deals 1 damage").
+                    let lki = Some(TriggerInfoLki { counters: m.counters.clone() });
+                    let info = TriggerInfo { object: Some(ObjectRef::new(m.object, zcc)), lki, ..x.info.clone().unwrap_or_default() };
                     g.trigger(ready(x, node! { type_: k::leaves, subject: node! { ref_: k::self_ } }, info, vec![]));
                 }
             }
@@ -1939,7 +2128,18 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
                     i += 1;
                     continue;
                 }
+                // CR 702.50a.
+                if x.kept.is_some() {
+                    let x = x.clone();
+                    let info = TriggerInfo { entry: Some(x.id), ..d() };
+                    g.trigger(ready(x, node! { type_: k::phase, step: k::upkeep, whose: k::you }, info, vec![]));
+                    i += 1;
+                    continue;
+                }
                 let x = g.delayed.remove(i);
+                if let Some(rule) = x.unless {
+                    remove_object_entirely(g, rule);
+                }
                 let (step, info, targets) = (x.step, x.info.clone().unwrap_or_default(), x.targets.clone());
                 g.trigger(ready(x, node! { type_: k::phase, step: step, whose: k::each }, info, targets));
             }
@@ -1951,15 +2151,69 @@ fn collect_delayed(g: &mut Game, batch: &[Arc<GameEvent>]) {
 
 /// CR 603.3b.
 pub fn stack_triggers(g: &mut Game, ev: &mut Events) -> R {
-    while !g.triggers.is_empty() && g.pending.is_none() && !g.over {
+    loop {
+        ask_opponents_pick(g, ev)?;
+        if g.triggers.is_empty() || g.pending.is_some() || g.over {
+            break;
+        }
         let live = live_players(g);
         g.triggers.retain(|t| live.contains(&t.controller));
         let next = apnap(g).into_iter().find_map(|p| g.triggers.iter().find(|t| t.controller == p)).cloned();
+        if next.as_ref().is_some_and(|t| g.p(t.controller).orders_triggers && !t.ordered && ask_trigger_order(g, t.controller)) {
+            break;
+        }
+        // (Those just put in order.)
+        let next = next.and_then(|t| g.triggers.iter().find(|x| x.controller == t.controller).cloned());
         match next {
             Some(t) => put_on_stack(g, t, ev, None)?,
             None => break,
         }
     }
+    Ok(())
+}
+const ANY_ORDER: &str = "The others in any order";
+fn trigger_label(t: &PendingTrigger) -> Atom {
+    f!("{}: {}", t.source_name, t.ability[k::text].a())
+}
+/// CR 603.3b: this player's waiting triggers that aren't in order yet, the one that would resolve first at the front.
+fn unordered(g: &Game, player: Pid) -> Vec<(Atom, Atom)> {
+    let named = g.trigger_order.as_deref().unwrap_or(&[]);
+    g.triggers.iter().rev().filter(|t| t.controller == player && !named.contains(&t.id)).map(|t| (t.id, trigger_label(t))).collect()
+}
+/// CR 603.3b: which of their triggers resolves first, which next, and so on; true while there is something to ask. Then they are in that order.
+fn ask_trigger_order(g: &mut Game, player: Pid) -> bool {
+    let left = unordered(g, player);
+    let mut options: Vec<Atom> = uniq(left.iter().map(|x| x.1));
+    if options.len() >= 2 {
+        let first = g.trigger_order.get_or_insert_default().is_empty();
+        if options.len() > 2 {
+            options.push(ANY_ORDER.into());
+        }
+        let text = if first { "Which of these abilities resolves first?" } else { "Which of these abilities resolves next?" };
+        g.pending = Some(AskChooseOption { player, options, text: text.into(), source_name: a!("Triggered abilities"), ..d() }.into());
+        return true;
+    }
+    in_that_order(g, player);
+    false
+}
+/// The last to resolve goes on the stack first.
+fn in_that_order(g: &mut Game, player: Pid) {
+    let rest = unordered(g, player);
+    let order: Vec<Atom> = g.trigger_order.take().unwrap_or_default().into_iter().chain(rest.into_iter().map(|x| x.0)).collect();
+    let (mut theirs, others): (Vec<PendingTrigger>, Vec<PendingTrigger>) = std::mem::take(&mut g.triggers).into_iter().partition(|t| t.controller == player);
+    theirs.sort_by_key(|t| std::cmp::Reverse(order.iter().position(|id| *id == t.id)));
+    theirs.iter_mut().for_each(|t| t.ordered = true);
+    g.triggers = theirs.into_iter().chain(others).collect();
+}
+pub fn answer_trigger_order(g: &mut Game, player: Pid, choice: Atom) -> R {
+    let left = unordered(g, player);
+    if choice == Atom::new(ANY_ORDER) && uniq(left.iter().map(|x| x.1)).len() > 2 {
+        in_that_order(g, player);
+    } else {
+        let Some((id, _)) = left.into_iter().find(|x| x.1 == choice) else { bail!("Choose one of the abilities waiting.") };
+        g.trigger_order.get_or_insert_default().push(id);
+    }
+    g.pending = None;
     Ok(())
 }
 fn push_ability(
@@ -2033,9 +2287,89 @@ fn available(aim: &Aim, s: &Node, c: &[Target]) -> i32 {
     let owner = |t: &Target| if let Target::Object { object } = t { aim.g.get(*object).map(|o| o.owner) } else { None };
     c.iter().map(|t| c.iter().filter(|u| owner(u) == owner(t)).count()).max().unwrap_or(0) as i32
 }
+/// CR 700.2b, 603.3c: how many modes there are to choose as it is put on the stack, or the one chosen at random. `Err`: none.
+fn settle_modes(g: &mut Game, t: &PendingTrigger) -> Result<Option<Node>, ()> {
+    let m = t.ability[k::modes].node().clone();
+    if ![k::random, k::bonus, k::upTo].iter().any(|w| m.has(*w)) {
+        return Ok(None);
+    }
+    let options: Vec<Node> = m[k::options].nodes().cloned().collect();
+    let used = used_modes(g, Some(t.source), &t.ability);
+    let (random, bonus, most, open) = {
+        let source = ability_source(g, t.source.id);
+        let x = enters_x(g, &t.ability, source, &t.info);
+        let cx = Cx { trigger: Some(&t.info), x, ..Cx::new(g, t.controller, source) };
+        let aim = Aim { trigger: Some(&t.info), x: Some(x), ..Aim::new(g, t.controller, source).ability() };
+        let legal = |o: &Node| {
+            o[k::targets].nodes().all(|s| {
+                let c = target_candidates(&aim, s);
+                c.len() as i32 >= targets_required(&aim, s, &c)
+            })
+        };
+        let random = m[k::random].opt().map_or(m[k::random].t(), |c| eval_condition(c, &cx));
+        let bonus = m[k::bonus].opt().filter(|b| eval_condition(b[k::condition].node(), &cx)).cloned();
+        let most = m.has(k::upTo).then(|| amount_of(&cx, &m[k::upTo]).clamp(0, options.len() as i32));
+        (random, bonus, most, (0..options.len()).filter(|i| !used.contains(&(*i as i32)) && legal(&options[*i])).collect::<Vec<_>>())
+    };
+    if random {
+        // Cult of Skaro, Typhoid Mary: from here on it is that one and no other.
+        if open.is_empty() {
+            return Err(());
+        }
+        let o = &options[open[g.random_below(open.len())]];
+        let text = t.ability[k::text].a();
+        let text = f!("{}\n• {}", text.s().lines().next().unwrap_or_default(), o[k::text].a());
+        return Ok(Some(t.ability.without(&[k::modes]).with(k::targets, o[k::targets].clone()).with(k::effects, o[k::effects].clone()).with(k::text, text)));
+    }
+    let max = most.unwrap_or(bonus.as_ref().map_or(m[k::max].n(), |b| b[k::max].n()));
+    if max == 0 {
+        return Err(());
+    }
+    let min = if most.is_some() {
+        0
+    } else if bonus.is_some_and(|b| b[k::exact].t()) {
+        max
+    } else {
+        m[k::min].n()
+    };
+    Ok(Some(t.ability.with(k::modes, m.without(&[k::random, k::bonus, k::upTo]).with(k::min, min).with(k::max, max))))
+}
 /// CR 603.3c–d.
-fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option<AnsTriggerTargets>) -> R {
+fn put_on_stack(g: &mut Game, mut t: PendingTrigger, ev: &mut Events, answer: Option<AnsTriggerTargets>) -> R {
+    if t.ability.has(k::modes) && t.bound_targets.is_none() {
+        match settle_modes(g, &t) {
+            Ok(None) => (),
+            Ok(Some(ability)) => {
+                if !ability.has(k::modes) {
+                    player_did(g, k::by_chance, t.controller, ev);
+                }
+                t.ability = ability.clone();
+                if let Some(x) = g.triggers.iter_mut().find(|x| x.id == t.id) {
+                    x.ability = ability;
+                }
+            }
+            Err(()) => {
+                g.triggers.retain(|x| x.id != t.id);
+                return Ok(());
+            }
+        }
+    }
     let ability = t.ability.clone();
+    // CR 702.94a: "You may reveal this card from your hand as you draw it." (Whoever doesn't says nothing.)
+    if ability[k::effects].nodes().any(|e| e.tag == k::miracle_cast) {
+        let card = g.get(t.source.id).filter(|o| o.zone == k::hand).map(|o| name_of(g, o));
+        let ways = [(a!("reveal"), "Reveal it".to_string()), (a!("keep"), "Keep it to yourself".to_string())];
+        let text = |name: Atom| format!("Reveal {name} as you draw it, to cast it for its miracle cost?");
+        let kept = match card {
+            None => true,
+            Some(name) => pick_between(g, t.controller, &text(name), name, &ways)? == 1,
+        };
+        if kept {
+            g.triggers.retain(|x| x.id != t.id);
+            return Ok(());
+        }
+        ev.push(EvRevealed { player: t.controller, objects: vec![t.source.id], ..d() });
+    }
     let trigger = ability[k::trigger].node();
     if let Some(targets) = &t.bound_targets {
         // CR 603.7c.
@@ -2069,9 +2403,12 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
             let used = used_modes(g, Some(t.source), &ability);
             let options: Vec<&Node> = modes.map_or(vec![], |m| m[k::options].nodes().collect());
             let taken = |i: usize| random.get(i).cloned().flatten();
-            let candidates: Vec<Vec<Target>> = specs.iter().enumerate().map(|(i, s)| taken(i).unwrap_or_else(|| target_candidates(&aim, s))).collect();
+            // (Batroc unkicked: "up to X targets" of which there are none.)
+            let none = |s: &Node| s[k::upTo].t() && s[k::countAmount].some() && target_count(&aim, s) == 0;
+            let candidates: Vec<Vec<Target>> =
+                specs.iter().enumerate().map(|(i, s)| if none(s) { vec![] } else { taken(i).unwrap_or_else(|| target_candidates(&aim, s)) }).collect();
             // CR 603.3d, 601.2c.
-            let short = modes.is_none() && specs.iter().zip(&candidates).any(|(s, c)| available(&aim, s, c) < targets_required(&aim, s, c));
+            let short = modes.is_none() && (specs.iter().zip(&candidates).any(|(s, c)| available(&aim, s, c) < targets_required(&aim, s, c)) || none_goes_with(&aim, &specs));
             let cap = if modes.is_some() { None } else { divided_cap(&ability[k::effects].to_nodes(), 0, &|v| amount_of(&cx, v)) };
             let together = [
                 k::perPlayer,
@@ -2083,6 +2420,7 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
                 k::maxTotalMV,
                 k::distinctNames,
                 k::maxTotalPower,
+                k::sameController,
             ];
             let fixed = |s: &Node, c: &[Target]| if s[k::upTo].t() { c.is_empty() } else { !together.iter().any(|x| s.has(*x)) && c.len() as i32 == s[k::count].n_or(1) };
             let forced = modes.is_none() && specs.iter().zip(&candidates).all(|(s, c)| fixed(s, c));
@@ -2098,10 +2436,15 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
                     if let Some(p) = prompts.get_mut(i as usize) {
                         p.count = p.count.min(total);
                         p.divide = Some(total);
+                        p.divide_less = divides_less(&ability[k::effects].to_nodes());
                     }
                 }
                 let of_mode = |o: &Node| {
                     let mut l = target_prompts(&aim, &o[k::targets].to_nodes());
+                    // Shadrix Silverquill: "Each mode must target a different player."
+                    if let (Some(p), Some(s)) = (l.first_mut(), o[k::targets].nodes().next()) {
+                        p.another = another(s);
+                    }
                     let split = divided_cap(&o[k::effects].to_nodes(), 0, &|v| amount_of(&cx, v)).and_then(|(i, total)| Some((l.get_mut(i as usize)?, total)));
                     if let Some((p, total)) = split {
                         p.count = p.count.min(total);
@@ -2109,13 +2452,17 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
                     }
                     l
                 };
-                let modes = modes.map(|m| AskModes {
-                    min: m[k::min].n(),
-                    max: m[k::max].n(),
-                    repeat: m[k::repeat].t(),
-                    used,
-                    options: options.iter().map(|o| AskModesOption { text: o[k::text].a(), prompts: of_mode(o) }).collect(),
+                let modes = modes.map(|m| {
+                    let options: Vec<AskModesOption> = options.iter().map(|o| AskModesOption { text: o[k::text].a(), prompts: of_mode(o) }).collect();
+                    let apart = options.iter().all(|o| o.prompts.first().is_some_and(|p| p.another));
+                    let there = uniq(options.iter().flat_map(|o| &o.prompts).flat_map(|p| p.candidates.iter().copied())).len() as i32;
+                    let max = if apart { m[k::max].n().min(there) } else { m[k::max].n() };
+                    AskModes { min: m[k::min].n(), max, repeat: m[k::repeat].t(), none: m[k::may].t(), used, options }
                 });
+                if modes.as_ref().is_some_and(|m| m.max < m.min) {
+                    g.triggers.retain(|x| x.id != t.id);
+                    return Ok(());
+                }
                 // CR 601.2c: "… of that player's choice".
                 let by = specs.iter().find_map(|s| s[k::chosenBy].opt()).and_then(|r| ref_players(&cx, r).first().copied());
                 let ask = AskTriggerTargets { player: by.unwrap_or(t.controller), trigger: t.id, source_name: t.source_name, text: ability[k::text].a(), prompts, modes };
@@ -2132,15 +2479,69 @@ fn put_on_stack(g: &mut Game, t: PendingTrigger, ev: &mut Events, answer: Option
     record_modes(g, t.source, &ability, chosen.as_deref())?;
     push_ability(g, &t, program, targets, x, division, ability[k::condition].opt().cloned(), ev);
     if chosen.as_ref().is_some_and(|m| !m.is_empty()) {
-        player_did(g, k::faced_dilemma, t.controller, ev);
+        face_dilemma(g, t.controller, ev);
     }
     announce_targets(g, ev);
     Ok(())
 }
+/// The newest object on the stack has a target an opponent chooses (CR 601.2c): which one, and who.
+pub fn opponents_pick(g: &Game) -> Option<(usize, Pid)> {
+    let e = g.stack.last()?;
+    let i = e.program.as_ref()?.specs.iter().position(opponent_picks)?;
+    let TargetRef::Player { player } = e.targets.get(i)?.first()? else { return None };
+    // Mogg Assassin: "… target creature an opponent controls, and that opponent chooses target creature".
+    let whose = e.program.as_ref()?.specs[i][k::byControllerOf].num().and_then(|n| e.targets.get(n as usize)?.first().copied());
+    let that = whose.and_then(|t| if let TargetRef::Object { id, .. } = t { g.get(id).map(|o| o.controller) } else { None });
+    Some((i, that.unwrap_or(*player)))
+}
+fn ask_opponents_pick(g: &mut Game, ev: &mut Events) -> R {
+    while let Some((i, player)) = opponents_pick(g).filter(|_| g.pending.is_none()) {
+        let entry = g.stack.last().cloned().unwrap();
+        let spec = entry.program.as_ref().unwrap().specs[i].clone();
+        let aim = Aim { trigger: entry.trigger.as_ref(), ..fx_spells::aim_of(g, entry.controller, &entry) };
+        let candidates = picks_of(&aim, &spec, player);
+        if candidates.len() < 2 {
+            opponent_picked(g, i, player, candidates, ev);
+            continue;
+        }
+        let mut prompts = target_prompts(&aim, std::slice::from_ref(spec[k::of].node()));
+        prompts[0].candidates = candidates;
+        let name = entry.object.and_then(|id| g.get(id)).map(|o| name_of(g, o)).or(entry.source_name).unwrap_or_default();
+        let ask = AskTriggerTargets { player, trigger: k::opponents_choice, source_name: name, text: spec[k::text].a(), prompts, modes: None };
+        g.pending = Some(ask.into());
+    }
+    Ok(())
+}
+/// From here on it's a target like any other: theirs as long as they control it, if it had to be.
+fn opponent_picked(g: &mut Game, i: usize, player: Pid, picked: Vec<Target>, ev: &mut Events) {
+    let refs = picked.iter().map(|t| as_ref(g, t)).collect();
+    let Some(e) = g.stack.last_mut().map(Arc::make_mut) else { return };
+    e.targets[i] = refs;
+    if let Some(p) = e.program.as_mut() {
+        let of = p.specs[i][k::of].node().clone();
+        p.specs[i] = if p.specs[i][k::theirs].t() { of.with(k::filter, of[k::filter].node().with(k::controllerPlayer, player)) } else { of };
+    }
+    announce_targets(g, ev);
+}
 /// The player's targets and modes for a triggered ability.
 pub fn answer_trigger_targets(g: &mut Game, player: Pid, a: &AnsTriggerTargets, ev: &mut Events) -> R {
     let Some(PendingChoice::TriggerTargets(p)) = g.pending.clone().filter(|p| p.player() == player) else { bail!("No triggered ability is waiting for targets.") };
+    if p.trigger == k::opponents_choice {
+        let (Some((i, _)), [l]) = (opponents_pick(g), &a.targets[..]) else { bail!("Choose one target.") };
+        let [t] = &l[..] else { bail!("Choose one target.") };
+        if !p.prompts[0].candidates.contains(t) {
+            bail!("Choose one of the targets offered.");
+        }
+        g.pending = None;
+        opponent_picked(g, i, player, vec![*t], ev);
+        return Ok(());
+    }
     let Some(t) = g.triggers.iter().find(|x| x.id == p.trigger).cloned() else { bail!("That triggered ability is gone.") };
+    if a.modes.is_empty() && p.modes.as_ref().is_some_and(|m| m.none) {
+        g.pending = None;
+        g.triggers.retain(|x| x.id != t.id);
+        return Ok(());
+    }
     if let Some(m) = t.ability[k::modes].opt().filter(|m| a.modes.is_empty() && m[k::min].n() > 0) {
         // CR 700.2b.
         let used = used_modes(g, Some(t.source), &t.ability);
@@ -2162,6 +2563,9 @@ pub fn answer_trigger_targets(g: &mut Game, player: Pid, a: &AnsTriggerTargets, 
 }
 /// The newest object on the stack has targets (CR 115.1), which can be a crime (CR 700.13).
 pub fn announce_targets(g: &mut Game, ev: &mut Events) {
+    if opponents_pick(g).is_some() {
+        return;
+    }
     let Some(entry) = g.stack.last().cloned() else { return };
     let me = entry.controller;
     let hostile = |t: &TargetRef| match t {
@@ -2176,11 +2580,31 @@ pub fn announce_targets(g: &mut Game, ev: &mut Events) {
     if entry.targets.iter().flatten().any(hostile) {
         ev.push(EvCrime { player: me });
     }
-    announce(g, &entry, ev);
+    put_there(g, &entry, ev);
+    chose_targets(g, me, &entry, ev);
+}
+/// Psychic Battle: "whenever a player chooses one or more targets" — as it is put onto the stack, or as its targets are changed.
+pub fn chose_targets(g: &Game, player: Pid, entry: &StackEntry, ev: &mut Events) {
+    if entry.targets.iter().flatten().next().is_some() {
+        say_did(g, EvDid { what: k::chose_targets, player, object: entry.object, entry: entry.id, ..d() }, ev);
+    }
+}
+/// It was put onto the stack: with these targets.
+pub fn put_there(g: &Game, entry: &StackEntry, ev: &mut Events) {
+    announce(g, entry, ev);
+    // Grip of Chaos: "Whenever a spell or ability is put onto the stack, if it has a single target".
+    if entry.targets.iter().flatten().count() == 1 {
+        say_did(g, EvDid { what: k::aimed, player: entry.controller, other: entry.object, entry: entry.id, ..d() }, ev);
+    }
 }
 /// What a spell or ability now targets: also one that was copied, or whose targets were changed.
 pub fn announce(g: &Game, entry: &StackEntry, ev: &mut Events) {
     let me = entry.controller;
+    // Chira: "select one or more targets at random".
+    let specs = entry.program.as_ref().map_or(&[][..], |p| &p.specs);
+    if specs.iter().zip(&entry.targets).any(|(s, l)| s[k::random].t() && !l.is_empty()) {
+        player_did(g, k::by_chance, me, ev);
+    }
     for object in uniq(entry.targets.iter().flatten().filter_map(|t| if let TargetRef::Object { id, .. } = t { Some(*id) } else { None })) {
         ev.push(EvBecameTarget { object, spell: entry.object, entry: entry.id, controller: me, ..d() });
     }

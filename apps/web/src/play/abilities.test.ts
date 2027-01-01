@@ -137,5 +137,11 @@ describe('what restricted mana is for, in a few words', () => {
     expect(spendText({ abilities: {} })).toBe('abilities');
     // A Powerstone.
     expect(spendText({ spells: { types: ['Artifact'] }, abilities: {}, special: ['unlock', 'face_up'], other: true })).toBe('anything but nonartifact spells');
+    // Jeweled Lotus, Lord of the Forsaken, Helga, Cultivator Drone, Meeting of the Five.
+    expect(spendText({ spells: { commander: true, owner: 'you' } } as never)).toBe('commander spells');
+    expect(spendText({ spells: { castFromZone: 'graveyard', owner: 'you' } } as never)).toBe('spells from your graveyard');
+    expect(spendText({ spells: { anyOf: [{ manaValue: { op: 'ge', n: 4 }, types: ['Creature'] }, { types: ['Creature'], xInCost: true }] } } as never)).toBe('creature spells with mana value 4 or more or creature spells with {X}');
+    expect(spendText({ spells: { colorless: true }, abilities: { colorless: true }, marked: ['C'] } as never)).toBe('colorless spells and abilities or costs with {C}');
+    expect(spendText({ spells: { anyOf: [{ exactColors: ['W', 'U', 'B'] }, { exactColors: ['W', 'U', 'R'] }] } } as never)).toBe('spells of exactly three colors');
   });
 });

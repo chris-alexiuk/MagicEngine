@@ -63,6 +63,17 @@ pub struct Game {
     pub(crate) alongside: Vec<Oid>,
     /// CR 510.2: while damage is dealt all at once, what has been done once for all of it.
     pub(crate) together: Option<Vec<Atom>>,
+    /// Cover of Winter: how much of the combat damage that creature is about to deal to them is prevented: by which ability, from whom, to whom.
+    pub(crate) covered: Vec<(Atom, Oid, DamageRecipient, i32)>,
+    /// Whose life total something kept from running out, of damage being dealt at the same time.
+    pub(crate) life_kept: Vec<Pid>,
+    /// The card being discarded to cycle it.
+    pub(crate) cycling: Option<Oid>,
+    /// What is entering as a copy because something else says so, and what said so for once.
+    pub(crate) copying: Option<Oid>,
+    pub(crate) copied_by: Vec<Oid>,
+    /// Whose other damage was healed by the damage being dealt now, all at once.
+    pub(crate) healed: Vec<Oid>,
 }
 impl Clone for Game {
     /// A copy to look ahead with, or to go on with.
@@ -175,6 +186,10 @@ pub(crate) struct Kept {
     /// The effects at work are being gathered.
     pub gathering: bool,
     pub settled: Option<bool>,
+    /// Cards in graveyards have lost their abilities (Yixlid Jailer).
+    pub hushed: Option<bool>,
+    /// The color every color word is now, and since when (Swirl the Mists).
+    pub one_color: Option<Option<(i32, Atom)>>,
     pub spell_grants: Option<&'static [&'static chars::Active]>,
     pub away_grants: Option<&'static [&'static chars::Active]>,
     pub flags: [Option<bool>; 8],
@@ -190,6 +205,8 @@ pub(crate) struct Kept {
     pub spells: Vec<Oid>,
     pub borrowing: Vec<(Oid, usize)>,
     pub cuts: u32,
+    /// How many characteristics are being worked out, one for the sake of another.
+    pub deep: u32,
     /// Everything the above points at.
     arena: Vec<Box<dyn Any + Send + Sync>>,
 }
@@ -209,6 +226,12 @@ impl Memo {
     }
 }
 impl Kept {
+    /// What was worked out on a wrong footing is worked out again. (What was given out of it stays where it is.)
+    pub(crate) fn again(&mut self) {
+        let arena = std::mem::take(&mut self.arena);
+        self.clear();
+        self.arena = arena;
+    }
     fn clear(&mut self) {
         self.chars.fill(None);
         self.typed.fill(None);
@@ -217,10 +240,13 @@ impl Kept {
         self.touched = None;
         self.effects = None;
         self.settled = None;
+        self.hushed = None;
+        self.one_color = None;
         self.spell_grants = None;
         self.away_grants = None;
         self.flags = [None; 8];
         self.elsewhere = None;
+        self.deep = 0;
         self.conditions.clear();
         self.amounts.clear();
         self.likes.clear();

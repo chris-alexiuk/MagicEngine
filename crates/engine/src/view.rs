@@ -61,10 +61,19 @@ fn visible(g: &Game, eyes: Eyes, hand: &mut Vec<(Pid, HandSeen)>, tops: &mut Vec
         if open {
             seen.extend(h);
         }
+        // Firestorm Phoenix: "that player plays with that card revealed in their hand".
+        if !open && !g.player_effects.is_empty() {
+            seen.extend(h.iter().filter(|id| shown_in_hand(g, *p, g.o(**id))));
+        }
+        // (Anybody may look through their own sideboard.)
+        if eyes.has(*p) {
+            seen.extend(zone_list(g, k::outside, *p));
+        }
         hand.push((*p, if open { HandSeen::Cards(h.to_vec()) } else { HandSeen::Count(h.len() as i32) }));
         seen.extend(zone_list(g, k::graveyard, *p));
     }
-    seen.extend(g.zones.battlefield.iter().chain(&g.zones.exile).chain(&g.zones.command));
+    // (CR 702.26d: what is phased out is still there, and everybody knows what it is.)
+    seen.extend(g.zones.battlefield.iter().chain(&g.phased_out).chain(&g.zones.exile).chain(&g.zones.command).chain(&g.zones.ante));
     seen.extend(g.stack.iter().filter_map(|e| e.object));
     // CR 701.22a, 701.25a.
     let looked = match g.pending.as_ref() {
@@ -81,7 +90,9 @@ fn visible(g: &Game, eyes: Eyes, hand: &mut Vec<(Pid, HandSeen)>, tops: &mut Vec
     // CR 401.5.
     for p in &g.order {
         let Some(top) = zone_list(g, k::library, *p).first() else { continue };
-        if (eyes.has(*p) && player_rule(g, *p, k::look_at_top) > 0) || player_rule(g, *p, k::top_revealed) > 0 {
+        // Xanathar, Guild Kingpin: "you may look at the top card of their library any time" (it goes with playing it).
+        let theirs = || g.order.iter().any(|q| q != p && eyes.has(*q) && [false, true].iter().any(|land| play_pass(g, *q, g.o(*top), *land).is_some()));
+        if (eyes.has(*p) && player_rule(g, *p, k::look_at_top) > 0) || player_rule(g, *p, k::top_revealed) > 0 || theirs() {
             seen.push(*top);
             if !tops.iter().any(|t| t.0 == *p) {
                 tops.push((*p, vec![*top]));
@@ -104,12 +115,17 @@ fn visible(g: &Game, eyes: Eyes, hand: &mut Vec<(Pid, HandSeen)>, tops: &mut Vec
     }
     seen
 }
+/// CR 406.3: "You may look at cards exiled with this creature."
+fn told_of(g: &Game, o: &GameObject, eyes: Eyes) -> bool {
+    statics_of(g, k::look_exiled).iter().any(|(s, _)| s.zone == k::battlefield && eyes.has(s.controller) && o.exiled_by == Some(ObjectRef::new(s.id, s.zcc)))
+}
 /// CR 708.5: others see only a face-down card.
 fn is_hidden(g: &Game, o: &GameObject, eyes: Eyes) -> bool {
-    if o.zone == k::exile && o.hidden_for.is_some_and(|p| !eyes.has(p)) {
+    if o.zone == k::exile && o.hidden_for.is_some_and(|p| !eyes.has(p)) && !told_of(g, o, eyes) {
         return true;
     }
-    let down = (o.face_down.is_some() && matches!(o.zone, k::battlefield | k::stack)) || (o.foretold.is_some() && o.zone == k::exile);
+    // (CR 315.7: a conspiracy, too.)
+    let down = (o.face_down.is_some() && matches!(o.zone, k::battlefield | k::stack | k::command)) || (o.foretold.is_some() && o.zone == k::exile);
     if !down || eyes.has(if o.zone == k::exile { o.owner } else { o.controller }) {
         return false;
     }
@@ -125,8 +141,13 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
     objects.reserve(g.next_id as usize + ROOM);
     for id in seen {
         let Some(o) = g.s.objects.get(id).filter(|_| !objects.has(id)) else { continue };
+        // "Secretly choose an opponent."
+        let secret = o.chosen.as_ref().is_some_and(|c| c.secret) && !eyes.has(o.controller);
+        let chosen = || if secret { o.chosen.clone().map(|c| Chosen { numbers: c.numbers, secret: true, ..d() }) } else { o.chosen.clone() };
         let shown = if is_hidden(g, o, eyes) {
-            Arc::new(GameObject { card: face_down_key(o), face: 0, copy_of: None, text_box: None, cast: None, commander: false, ..(**o).clone() })
+            Arc::new(GameObject { card: face_down_key(o), face: 0, copy_of: None, text_box: None, cast: None, commander: false, chosen: chosen(), ..(**o).clone() })
+        } else if secret {
+            Arc::new(GameObject { chosen: chosen(), ..(**o).clone() })
         } else {
             o.clone()
         };
@@ -151,14 +172,18 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
         let mut log = log.clone();
         if log.drawn_ids.keys().any(|p| !eyes.has(p)) {
             log.drawn_ids.0.retain(|(p, _)| eyes.has(*p));
+            log.last_drawn.0.retain(|(p, _)| eyes.has(*p));
         }
         log
     };
-    // (What the effect being carried out has worked out so far, the cards it looks at, is the engine's own.)
-    let resolving = g
-        .resolving
-        .as_ref()
-        .map(|r| Box::new(Resolution { entry: r.entry.clone(), effects: r.effects.clone(), index: r.index, targets: r.targets.clone(), lki: r.lki.clone(), ..d() }));
+    // (What the effect being carried out has worked out so far, the cards it looks at, is the engine's own: Moonlight Bargain
+    // asks about one card of the library after the other.)
+    let hidden_from = |id: Oid| objects.get(id).is_none() && g.get(id).is_some_and(|o| [k::hand, k::library].contains(&o.zone));
+    let told = |x: &Node| if x[k::eachObject].is_list() && hidden_from(Oid::from(x[k::eachObject].l()[0].a())) { x.without(&[k::eachObject]) } else { x.clone() };
+    let resolving = g.resolving.as_ref().map(|r| {
+        let effects = r.effects.iter().map(told).collect();
+        Box::new(Resolution { entry: r.entry.clone(), effects, index: r.index, targets: r.targets.clone(), lki: r.lki.clone(), ..d() })
+    });
     let z = &g.zones;
     // A delayed ability remembers what its spell found (Summoner's Pact), also a card this player has no way to follow.
     let mut delayed = g.delayed.clone();
@@ -187,12 +212,43 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
     if !triggers.iter().all(|t| followed(&t.source)) {
         triggers.retain(|t| followed(&t.source));
     }
+    // CR 717.2: nobody knows what is in an Attraction deck, or in what order; everybody how many cards.
+    let mut players = g.players.clone();
+    for p in g.order.iter().filter(|p| !g.p(**p).attractions.is_empty()) {
+        let n = g.p(*p).attractions.len();
+        players.get_mut(*p).unwrap().attractions = vec![a!("?"); n];
+    }
+    let mut outside = z.outside.clone();
+    outside.0.retain(|(p, _)| eyes.has(*p));
+    // (Wish: everybody knows that they may play a card from there; not which there are.)
+    let mut may_play = g.may_play.clone();
+    may_play.retain(|m| g.get(m.object.id).is_none_or(|o| o.zone != k::outside || eyes.has(o.owner)));
+    // (Backup Plan: nobody knows what is in the hands another player has to choose from.)
+    let mut opening = g.opening.clone();
+    if let Some(o) = opening.as_mut().filter(|o| o.hands.iter().any(|h| !eyes.has(h.player))) {
+        o.hands.retain(|h| eyes.has(h.player));
+    }
+    // (A spell another player is asked to help with: what its caster chose for it is between the two until it is cast.)
+    let casting = g.casting.clone().filter(|c| eyes.has(c.helper) || eyes.has(c.action.player));
     let s = GameState {
+        players,
+        may_play,
+        casting,
+        opening,
         delayed,
         stack,
         triggers,
         objects,
-        zones: Zones { library: d(), hand: d(), graveyard: z.graveyard.clone(), battlefield: z.battlefield.clone(), exile: z.exile.clone(), command: z.command.clone() },
+        zones: Zones {
+            library: d(),
+            hand: d(),
+            graveyard: z.graveyard.clone(),
+            battlefield: z.battlefield.clone(),
+            exile: z.exile.clone(),
+            command: z.command.clone(),
+            ante: z.ante.clone(),
+            outside,
+        },
         resolving,
         turn_log: own_draws(&g.turn_log),
         last_turn_log: g.last_turn_log.as_ref().map(own_draws),
@@ -207,13 +263,18 @@ impl PlayerView {
     pub fn cards(&self) -> Vec<(Atom, &Arc<CardDef>)> {
         let mut out: Vec<(Atom, &Arc<CardDef>)> = Vec::new();
         let mut had: Set<Atom> = d();
-        for o in self.s.objects.values() {
-            for key in [Some(o.card), o.copy_of.map(|c| c.card), o.text_box.flatten().map(|c| c.card)].into_iter().flatten() {
-                if had.insert(key) {
-                    out.extend(self.s.cards.get(key).or_else(|| face_down_def(key)).map(|c| (key, c)));
-                }
+        let mut add = |key: Atom| {
+            if had.insert(key) {
+                out.extend(self.s.cards.get(key).or_else(|| face_down_def(key)).map(|c| (key, c)));
             }
+        };
+        for o in self.s.objects.values() {
+            [Some(o.card), o.copy_of.map(|c| c.card), o.text_box.flatten().map(|c| c.card)].into_iter().flatten().for_each(&mut add);
         }
+        // CR 309.3: a dungeon card is no object here.
+        self.s.players.values().filter_map(|p| p.dungeon.as_ref()).for_each(|d| add(d.card));
+        // CR 113.7a, 608.2h: what is gone is still spoken of as it last was: a token whose ability is on the stack.
+        self.s.last_known.values().map(|l| l.copy.card).chain(self.s.ceased.values().map(|c| c.card)).for_each(&mut add);
         out
     }
     /// As JSON: `PlayerView` of the TypeScript engine's `view.ts`.
@@ -267,6 +328,14 @@ impl PlayerView {
         for (key, l) in [("battlefield", &z.battlefield), ("exile", &z.exile), ("command", &z.command)] {
             w.key(key);
             l.write(w);
+        }
+        if !z.ante.is_empty() {
+            w.key("ante");
+            z.ante.write(w);
+        }
+        if !z.outside.is_empty() {
+            w.key("outside");
+            z.outside.write(w);
         }
         w.close();
     }
@@ -338,7 +407,7 @@ fn is_open(a: &ChoiceAnswer) -> bool {
 pub fn action_for<'a>(action: &'a Action, viewer: Option<Pid>, after: Option<&GameState>) -> Option<&'a Action> {
     let me = Some(action.player()) == viewer || after.is_some_and(|g| Eyes::of(g, viewer).has(action.player()));
     match action {
-        Action::Choose(a) if !me && !is_open(&a.answer) => None,
+        Action::Choose(a) if !me && (!is_open(&a.answer) || after.is_some_and(|g| g.secret_answer)) => None,
         a => Some(a),
     }
 }

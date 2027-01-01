@@ -74,11 +74,11 @@ fn main() {
                 let commanders: Vec<Atom> = deck.commanders.iter().map(|n| key(*n)).collect();
                 let main: Vec<Atom> = deck.main.iter().flat_map(|(n, count)| vec![key(*n); *count as usize]).collect();
                 let deck = commanders.iter().copied().chain(main).collect();
-                players.push(PlayerSetup { id: f!("p{}", i + 1), name: f!("Player {}", i + 1), deck, commanders, companion: None, stickers: vec![], passes: None });
+                players.push(PlayerSetup { id: f!("p{}", i + 1), name: f!("Player {}", i + 1), deck, commanders, companion: None, passes: None, ..d() });
             }
             let cards = Arc::new(cards);
             let first = players[0].id;
-            let new = NewGame { players, cards: &cards, format: Some(k::commander), seed: spec[k::seed].clone(), first_player: Some(first) };
+            let new = NewGame { players, cards: &cards, format: Some(k::commander), seed: spec[k::seed].clone(), first_player: Some(first), ante: false };
             // (A player of the same name in two seats is one player: its dice go on from one to the other.)
             let names = uniq(spec[k::seats].nodes().map(|s| s[k::agent].a()));
             let who: Vec<usize> = spec[k::seats].nodes().map(|s| names.iter().position(|n| *n == s[k::agent].a()).unwrap()).collect();

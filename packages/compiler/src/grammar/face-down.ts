@@ -253,7 +253,7 @@ export const FACE_DOWN: Reader[] = [
     /^(You may r|R)eselect which player(?: or (?:permanent|planeswalker))? (target attacking creature|that creature|this creature|it|~) is attacking\.$/,
     (m, b) => {
       const what = one(m[2]!, b);
-      return what && may(m[1] !== 'R', [reselect(what, / or /.test(m[0]!) ? {} : { playersOnly: true })]);
+      return what && may(m[1] !== 'R', [reselect(what, / or /.test(m[0]!) ? {} : { players: true })]);
     },
   ],
   // Tuvok.

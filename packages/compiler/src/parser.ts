@@ -1,14 +1,18 @@
 import { parseEffectText, readingByHand, readingModifiers } from './grammar/effects.js';
-import type { AbilityNode, AsEntersNode, CastOptionNode, ConditionNode, EffectNode, KeywordInstance, ObjectFilter, Ref, SpellAbility, StaticAbility } from '@mtg/schema';
+import type { AbilityNode, AsEntersNode, CastOptionNode, ConditionNode, EffectNode, KeywordInstance, ModeChoice, ObjectFilter, Ref, SpellAbility, StaticAbility } from '@mtg/schema';
 import { byHand, keywordSupported, shortName, stripReminder, SUBTYPES } from '@mtg/schema';
 import { Binder, type GrammarEnv } from './grammar/binder.js';
 import { parseFilter } from './grammar/nouns.js';
 import { grantableStatic, putQuotesBack, setAsideQuotes } from './grammar/quoted.js';
+import { BLOCKS } from './grammar/modes.js';
 import { OTHER_WORDS } from './grammar/other-words.js';
 import { parseCondition } from './grammar/conditions.js';
 import { parseCount } from './grammar/amounts.js';
+import { num } from './grammar/odd.js';
+import { cards } from './grammar/whole.js';
 import { envOf, parseCost } from './grammar/lines.js';
 import { settleOther } from './grammar/other.js';
+import { apartFromEarlier } from './grammar/other-targets.js';
 import { capitalise, subtypeOf, TYPE_NOUNS } from './grammar/words.js';
 import { KEYWORD_DEFINITIONS, RULES_KEYWORDS, type KeywordDefinition } from './keyword-definitions.js';
 import { ACTION_DEFINITIONS } from './action-definitions.js';
@@ -31,7 +35,7 @@ import { CORE_RULES } from './rules/index.js';
  */
 
 /** Static abilities that work from whatever permanent has them (each is asked for among all those at work). */
-const HELD = new Set(['continuous', 'player_rule', 'cost_modifier', 'prevent_damage', 'combat_limit', 'draw_replacement', 'replace_quantity', 'trigger_extra', 'attack_tax', 'enter_counters_others', 'cast_prohibition', 'graveyard_cast', 'top_permission', 'play_pass']);
+const HELD = new Set(['continuous', 'player_rule', 'cost_modifier', 'prevent_damage', 'combat_limit', 'draw_replacement', 'replace_quantity', 'trigger_extra', 'attack_tax', 'enter_counters_others', 'cast_prohibition', 'graveyard_cast', 'top_permission', 'play_pass', 'unpreventable']);
 
 export interface ParseContext {
   /** Full card name and face name; both are used to spot self-references. */
@@ -42,6 +46,8 @@ export interface ParseContext {
   manaCost?: string;
   /** There is an X in what turning it face up costs, which its abilities can speak of (CR 702.37f). */
   faceUpX?: boolean;
+  /** It has power and toughness printed on it (a Spacecraft's are in one of its striations, CR 721.2b). */
+  sized?: boolean;
   /** Filled in by the registry for grammar rules that need to recognise keywords. */
   keywords?: KeywordRegistry;
   /** Filled in by the registry: compiles another ability text (a token's, say). */
@@ -85,6 +91,17 @@ const SIEGE: AbilityNode = {
 /** "Backup 1", "Backup 1, backup 1, backup 1" (each is an ability of its own). */
 const BACKUP = /^Backup \d+(?:, backup \d+)*$/i;
 
+/** "two creatures", "Island", "red instant and/or sorcery cards"; "a Dinosaur, a Merfolk, a Pirate, and a Vampire": one of each (CR 702.167a). */
+function craftMaterials(words: string, b: Binder): ObjectFilter[] | null {
+  if (/\bthat\b/.test(words)) return null;
+  if (!words) return [{}];
+  // The Enigma Jewel: "four or more nonlands with activated abilities".
+  if (words === 'nonlands with activated abilities') return [{ notTypes: ['Land'], activatedAbility: true } as ObjectFilter];
+  const each = words.split(/, (?:and )?(?:an? )?/);
+  const read = each.map((w) => parseFilter(w.replace(/ cards$/, 's'), b)?.filter ?? cards(`${w.replace(/ and\/or /, ' or ').replace(/ cards$/, '')} card`, b));
+  return read.every(Boolean) ? (read as ObjectFilter[]) : null;
+}
+
 export class ParserRegistry {
   readonly keywords: KeywordRegistry;
   private readonly rules: GrammarRule[] = [];
@@ -103,7 +120,27 @@ export class ParserRegistry {
     return this.rules.map((r) => r.id);
   }
 
+  /** A sticker sheet (CR 123.3c, 123.7, 123.8): what each of its ability stickers and its powers and toughnesses costs, and what it gives. */
+  private parseSheet(text: string, ctx: ParseContext): ParseResult {
+    const result: ParseResult = { keywords: [], abilities: [], unparsed: [], manualKeywords: [] };
+    for (const line of text.split('\n').filter(Boolean)) {
+      const m = /^((?:\{TK\})+) — (.+)$/.exec(line);
+      const size = m && /^(\d+)\/(\d+)$/.exec(m[2]!);
+      // ("Add {2}" is two colorless mana.)
+      const says = m && !size ? this.parse(m[2]!.replace(/\bAdd \{2\}/, 'Add {C}{C}'), { ...ctx, typeLine: 'Creature' }) : null;
+      const gives = says && !says.unparsed.length && !says.manualKeywords.length ? [...says.keywords, ...says.abilities.map((a) => ({ id: 'ability', text: a.text, abilities: [a] }))] : [];
+      if (!m || (!size && !gives.length)) result.unparsed.push(line);
+      else {
+        const cost = m[1]!.length / '{TK}'.length;
+        const effect = { type: 'sticker', cost, ...(size ? { power: Number(size[1]), toughness: Number(size[2]) } : { text: stripReminder(m[2]!), keywords: gives }) };
+        result.abilities.push({ kind: 'static', text: line, effect } as unknown as AbilityNode);
+      }
+    }
+    return result;
+  }
+
   parse(text: string, ctx: ParseContext): ParseResult {
+    if (ctx.typeLine === 'Stickers') return this.parseSheet(text, ctx);
     const env: ParseContext = {
       ...ctx,
       ...(/^(?:Morph|Megamorph|Disguise) \{X\}/m.test(text) ? { faceUpX: true } : {}),
@@ -119,6 +156,35 @@ export class ParserRegistry {
     // this turn, exile it instead." — the spell's own damage, read with the sentences before it.
     const selfName = ctx.faceName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     text = text.replace(new RegExp(`\\n(If a (?:creature|permanent) dealt damage by ${selfName} would die this turn, exile it instead\\.)$`), ' $1');
+    // Bolshack Dragon: words struck out aren't there. Map to Lorthos's Temple: a box to check is a bullet.
+    if (text.includes('\u0336')) text = text.replace(/.\u0336/gu, '').replace(/ {2,}/g, ' ');
+    text = text.replace(/^☐ /gm, '• ');
+    // Mathise: "1-9 | …"; Druid of the Emerald Grove: "9 or less | …".
+    text = text.replace(/^(\d+)-(\d+) \|/gm, '$1—$2 |').replace(/^(\d+) or less \|/gm, '0—$1 |');
+    // Comet, Stellar Pup: "1 or 2 — [+2], then …".
+    if (/^\d+(?: or \d+)? — .*\[[+−]\d\]/m.test(text)) {
+      const counters = (sign: string, n: string) => `${sign === '+' ? 'put' : 'remove'} ${n === '1' ? 'a loyalty counter' : `${['', '', 'two', 'three', 'four'][Number(n)]} loyalty counters`} ${sign === '+' ? 'on' : 'from'} this planeswalker`;
+      text = text
+        .replace(/^(\d+)(?: or (\d+))? — (?=.*\[[+−]\d\])/gm, (_, a: string, b?: string) => `${a}${b ? `—${b}` : ''} | `)
+        .replace(/ \| \[([+−])(\d)\]/g, (_, s: string, n: string) => ` | ${counters(s, n).replace(/^./, (c) => c.toUpperCase())}`)
+        .replace(/\[([+−])(\d)\]/g, (_, s: string, n: string) => counters(s, n));
+    }
+    // CR 702.159b: a prize is part of the visit ability before it.
+    text = text.replace(/^(Visit — .+ claim the prize!)\n(?=Prize — )/m, '$1 ');
+    // Celebr-8000: a die's results in bullets, each with an ability.
+    if (/For each other result, it gains the indicated ability until end of turn\./.test(text)) text = text.replace(/\n• /g, ' • ');
+    // Wood Elemental.
+    text = text.replace(/^(As .+ enters, sacrifice any number of .+\.)\n(?=.+ power and toughness are each equal to the number of \w+ sacrificed as it entered\.$)/m, '$1 ');
+    // Fugitive Codebreaker: "Disguise {5}{R}. This cost is reduced by {1} for each …": the keyword, and a line of its own.
+    text = text.replace(/^(Disguise (?:\{[^}]+\})+)\. (This cost is reduced by [^.\n]+\.)/m, '$2\n$1');
+    // Laquatus's Champion: "that player" is whom its other line made lose life.
+    text = text.replace(/^(When .+ enters, target player loses \d+ life\.)\n(?=When .+ leaves the battlefield, that player gains \d+ life\.)/m, '$1 ');
+    // Beastie Beatdown: the creatures chosen first are those of its last line.
+    if (/^Choose target creature you control and target creature an opponent controls\.\n/.test(text)) text = text.replace(/\n(?:Delirium — )?/g, ' ');
+    // Wheel of Potential: "… you may pay any amount of {E}. / Each player may … equal to the amount of {E} paid this way."
+    text = text.replace(/(\(three energy counters\), then you may pay any amount of \{E\}\.)\n(?=Each player may exile)/, '$1 ');
+    // Symbiote Spider-Man: "It gains this card's other abilities": the one on the line before.
+    text = text.replace(/^([^\n"]+)(\n.+: .+ )It gains this card's other abilities\./, (_, one: string, before: string) => `${one}${before}It gains "${one}"`);
     // Battle Angels of Tyr: "Flying, myriad" — a keyword line is read once each of its keywords is (myriad's ability is
     // attached below).
     const lineKeywords = new Map<string, KeywordInstance[]>();
@@ -299,10 +365,14 @@ export class ParserRegistry {
         // Temur Battle Rage: "Ferocious — That creature also gains trample …" — about what the line before did.
         const wordless = next !== lines[i];
         // Dispatch: "Metalcraft — If you control three or more artifacts, exile that creature." — the target of the line before.
-        const refersBack = /\b(?:that|those) (?:creature|creatures|spell|permanent|player|card|lands?)\b|\bthe same (?:target|creature)\b|\bcountered this way\b/i.test(next);
+        const refersBack = /\b(?:that|those) (?:creature|creatures|spell|permanent|player|card|lands?)\b|\bthe same (?:target|creature)\b|\bcountered this way\b|\bthe creature you control\b/i.test(next);
         // Demonic Counsel: "Delirium — If there are four or more card types …, instead search your library for any card, …".
         const joins =
           /^[A-Z][^.]* instead if [^.]+\.$/.test(next) ||
+          // Talent of the Telepath.
+          /^If [^.]+ from among the revealed cards instead of one\.$/.test(next) ||
+          // Savage Punch.
+          /^(?:Ferocious — )?The creature you control gets [^.]+ before it fights if [^.]+\.$/.test(next) ||
           /^If (?![^,]* would )[^.]+, [^.]+ instead\.$/.test(next) ||
           /^If (?![^,]* would )[^,]+, instead [^.]+\.$/.test(next) ||
           (wordless && refersBack && /^(?:If|That|Those)\b[^.]*\.(?: You may choose new targets for the copy\.)?$/.test(next));
@@ -387,7 +457,7 @@ export class ParserRegistry {
           cost.amount = 'any';
           result.abilities.push(base!);
           if (sacAny[2]) {
-            result.abilities.push({ kind: 'static', text: line, effect: { type: 'cost_modifier', self: true, change: 'less', amount: Number(sacAny[2]), perSacrificed: true } } as AbilityNode);
+            result.abilities.push({ kind: 'static', text: line, effect: { type: 'cost_modifier', self: true, change: 'less', amount: Number(sacAny[2]), perPaid: 'sacrifice' } } as AbilityNode);
           } else {
             result.abilities.push({
               kind: 'triggered',
@@ -416,14 +486,14 @@ export class ParserRegistry {
       }
       // March of Swirling Mist: "As an additional cost to cast this spell, you may exile any number of blue cards from your hand.
       // This spell costs {2} less to cast for each card exiled this way." — as many as you choose (CR 601.2b, 601.2f).
-      const exileAny = /^As an additional cost to cast (?:this spell|~), you may exile any number of (.+?) cards from your hand\. (?:This spell|~) costs \{(\d+)\} less to cast for each card exiled this way\.$/.exec(line);
+      const exileAny = /^As an additional cost to cast (?:this spell|~), you may exile any number of (.+?) cards from your (hand|graveyard)\. (?:This spell|~) costs \{(\d+)\} less to cast for each card exiled this way\.$/.exec(line);
       if (exileAny) {
         const one = /^[aeiou]/i.test(exileAny[1]!) ? 'an' : 'a';
-        const base = this.parseBlock([`As an additional cost to cast this spell, exile ${one} ${exileAny[1]} card from your hand.`], env, line);
+        const base = this.parseBlock([`As an additional cost to cast this spell, exile ${one} ${exileAny[1]} card from your ${exileAny[2]}.`], env, line);
         const cost = base?.kind === 'static' && base.effect.type === 'additional_cost' ? (base.effect as unknown as { cost: { type: string; amount?: unknown; from?: string } }).cost : null;
-        if (cost?.type === 'exile_cards' && cost.from === 'hand' && cost.amount === 1) {
+        if (cost?.type === 'exile_cards' && (cost.from ?? 'graveyard') === exileAny[2] && cost.amount === 1) {
           cost.amount = 'any';
-          result.abilities.push(base!, { kind: 'static', text: line, effect: { type: 'cost_modifier', self: true, change: 'less', amount: Number(exileAny[2]), perExiled: true } } as AbilityNode);
+          result.abilities.push(base!, { kind: 'static', text: line, effect: { type: 'cost_modifier', self: true, change: 'less', amount: Number(exileAny[3]), perPaid: 'exile_cards' } } as AbilityNode);
         } else result.unparsed.push(line);
         continue;
       }
@@ -536,7 +606,7 @@ export class ParserRegistry {
       if (keywordX && (!keywordX[1] || selfName(keywordX[1]))) {
         const b = new Binder(env as GrammarEnv);
         b.it = { ref: 'self' };
-        const n = parseCount(keywordX[3]!.replace(/^this creature's /, "~'s "), b);
+        const n = parseCount(normaliseSelf(keywordX[3]!, env).replace(/^this creature's /, "~'s "), b);
         const id = keywordX[2]!.toLowerCase();
         const SOME = 987;
         const put = (x: unknown): unknown => (x === SOME ? n : Array.isArray(x) ? x.map(put) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'text' ? line : put(v)])) : x);
@@ -544,7 +614,7 @@ export class ParserRegistry {
         if (n && id === 'firebending') {
           result.keywords.push({
             id: 'firebending',
-            abilities: [{ kind: 'triggered', text: line, trigger: { type: 'attacks', subject: { ref: 'self' } }, effects: [{ type: 'add_mana', options: [['R']], times: n, keep: 'end_of_combat' }] }],
+            abilities: [{ kind: 'triggered', text: line, trigger: { type: 'attacks', subject: { ref: 'self' } }, effects: [{ type: 'add_mana', options: [['R']], times: n, keep: 'end_of_combat', bend: 'fire' }] }],
           } as KeywordInstance);
         } else if (kw?.abilities?.length) {
           result.keywords.push({ id: kw.id, abilities: put(kw.abilities) } as KeywordInstance);
@@ -602,7 +672,7 @@ export class ParserRegistry {
       }
       // The Sieges, Mirrodin Besieged: "As this enchantment enters, choose Khans or Dragons." then "• Khans — [ability]" and
       // "• Dragons — [ability]" — each ability is the permanent's only while that word is the one chosen (CR 614.12).
-      const words = /^As (?:this enchantment|this permanent|~) enters, choose ([A-Z][A-Za-z]+) or ([A-Z][A-Za-z]+)\.$/.exec(line);
+      const words = /^As (?:this (?:enchantment|permanent|creature|artifact)|~) enters, choose ([A-Z][A-Za-z]+) or ([A-Z][A-Za-z]+)\.$/.exec(line);
       if (words && lines.slice(i + 1).some((l) => l.startsWith(`• ${words[1]} — `) || l.startsWith(`• ${words[2]} — `))) {
         wordOptions = [words[1]!, words[2]!];
         result.abilities.push({ kind: 'static', text: line, effect: { type: 'as_enters', choice: 'word', options: wordOptions } } as AbilityNode);
@@ -673,10 +743,37 @@ export class ParserRegistry {
         result.keywords.push({ id: 'splice', text: splice[1]!, cost: splice[2]! });
         continue;
       }
+      // "Splice onto Arcane—Sacrifice two Mountains."
+      const spliceFor = /^Splice onto (Arcane|instant or sorcery)—(.+?)\.?$/.exec(line);
+      const spliceCost = spliceFor ? parseCost(spliceFor[2]!, false, new Binder(env as GrammarEnv)) : null;
+      if (spliceFor && spliceCost) {
+        result.keywords.push({ id: 'splice', text: spliceFor[1]!, abilities: [{ kind: 'static', text: line, effect: { type: 'splice_cost', cost: spliceCost } } as AbilityNode] });
+        continue;
+      }
+      // CR 702.167a: "Craft with a Dinosaur, a Merfolk, a Pirate, and a Vampire {4}".
+      const crafted = /^Craft (with .+ (?:\{[^}]+\})+)$/.exec(line);
+      if (crafted) {
+        result.keywords.push({ id: 'craft', cost: crafted[1]! });
+        // (Until its materials are read, below.)
+        result.manualKeywords.push(line);
+        continue;
+      }
+      // CR 702.62a, 107.3a: "Suspend X—{X}{3}{U}. X can't be 0."
+      const suspendX = /^Suspend X—((?:\{[^}]+\})+)\. X can't be 0\.?$/.exec(line);
+      if (suspendX) {
+        result.keywords.push({ id: 'suspend', n: 'X' as unknown as number, cost: suspendX[1]! });
+        continue;
+      }
       // CR 702.119b: "Emerge from artifact {5}{B}{B}".
       const emerge = /^Emerge from (artifact|enchantment|land) ((?:\{[^}]+\})+)$/.exec(line);
       if (emerge) {
         result.keywords.push({ id: 'emerge', filter: { types: [capitalise(emerge[1]!)] }, cost: emerge[2]! } as KeywordInstance);
+        continue;
+      }
+      // CR 702.48a: "Snake offering".
+      const offering = /^(Artifact|Goblin|Fox|Moonfolk|Rat|Snake) offering$/.exec(line);
+      if (offering) {
+        result.keywords.push({ id: 'offering', filter: offering[1] === 'Artifact' ? { types: ['Artifact'] } : { subtypes: [offering[1]!] } } as KeywordInstance);
         continue;
       }
       // CR 702.177a: "Exhaust — [Cost]: [Effect]" means "[Cost]: [Effect]. Activate only once."
@@ -752,12 +849,15 @@ export class ParserRegistry {
         const bullets: string[] = [];
         const costs: string[] = [];
         const spree = line === 'Spree';
+        // Vincent's Limit Break: what they have in common comes first, and each says how large.
+        const common = !spree && /^(?!• ).+ has the chosen base power and toughness\.$/.test(lines[i + 1] ?? '') ? lines[++i]! : null;
+        if (common) raw.push(common);
         while (i + 1 < lines.length) {
           const m = spree ? /^\+ ((?:\{[^}]+\})+) — (.+)$/.exec(lines[i + 1]!) : /^• [^—]+ — ((?:\{[^}]+\})+) — (.+)$/.exec(lines[i + 1]!);
           if (!m) break;
           raw.push(lines[++i]!);
           costs.push(m[1]!);
-          bullets.push(`• ${m[2]}`);
+          bullets.push(`• ${common ? common.replace('the chosen base power and toughness', `base power and toughness ${m[2]!.replace(/\.$/, '')}`) : m[2]}`);
         }
         const node = bullets.length ? this.parseBlock([spree ? 'Choose one or more —' : 'Choose one —', ...bullets], env, raw.join('\n')) : null;
         if (node && node.kind === 'spell' && node.modes && node.modes.options.length === costs.length) {
@@ -793,17 +893,23 @@ export class ParserRegistry {
       if (
         /\bchoose (?:one|two|three|four|five|one or both|one or more|any number|up to one|up to two) —$/i.test(line) ||
         /\bchoose one that hasn['’]t been chosen(?: this turn)?(?: —|\.)$/i.test(line) ||
-        /^Choose (?:one|two)\. If .+ instead\.$/.test(line) ||
-        /\b[Cc]hoose (?:one|two|three|four|five)\. You may choose the same mode more than once\.$/.test(line) ||
+        /(?:^C|, c| — C)hoose (?:one|two)\. If .+ instead\.$/.test(line) ||
+        /\b[Cc]hoose (?:up to )?(?:one|two|three|four|five|X)\. You may choose the same mode more than once\.$/.test(line) ||
         /^Choose up to \w+ \{P\} worth of modes\. You may choose the same mode more than once\.$/.test(line)
       ) {
         while (i + 1 < lines.length && (lines[i + 1]!.startsWith('• ') || /^(?:\{P\})+ — /.test(lines[i + 1]!))) block.push(lines[++i]!);
         if (tail) block[block.length - 1] += tail;
+        // Marath, Atalya: "X can't be 0.", "Spend only white mana on X." of each mode is the ability's: said once, at the end.
+        const same = / (?:X can['’]t be 0|Spend only \w+ mana on X)\.$/.exec(block.at(-1)!)?.[0];
+        if (same && block.length > 2 && block.slice(1).every((l) => l.endsWith(same))) for (let k = 1; k < block.length - 1; k++) block[k] = block[k]!.slice(0, -same.length);
       }
       // CR 706.3b: a die roll and its results table are one ability.
-      if (/\b[Rr]oll (?:a|two) d\d+(?: and ignore the lower roll| and add [^.]+)?\.$/.test(line)) {
+      // (Wizard's Spellbook: … "Activate only as a sorcery."; Loathsome Troll: "… if this card is in your graveyard.")
+      if (/\b[Rr]oll (?:a|two) d\d+(?: and ignore the lower roll| and add [^.]+)?\.(?: Activate only (?:as a sorcery|if this card is in your graveyard)\.)?$/.test(line)) {
         while (i + 1 < lines.length && /^\d+(?:—\d+|\+)? \| /.test(lines[i + 1]!)) block.push(lines[++i]!);
       }
+      // Six-Sided Die: "1 — It has base toughness 1 until end of turn."
+      if (/[Rr]oll an? [\w-]+ die\.$/.test(line)) while (/^\d+(?: —|(?:—\d+)? \|) /.test(lines[i + 1] ?? '')) block.push(lines[++i]!.replace(/^(\d+) — /, '$1 | '));
 
       let node = this.parseBlock(block, env);
       // Elenda, Saint of Dusk: "As long as …, Elenda gets +1/+1 and has menace. Elenda gets an additional +5/+5 as long as …"
@@ -923,16 +1029,33 @@ export class ParserRegistry {
       if (qualified) {
         // CR 702.6e: "Equip planeswalker" — that planeswalker, as though it were a creature.
         const quality = /creature$|^planeswalker$/.test(qualified[1]!) ? qualified[1]! : `${qualified[1]} creature`;
-        const node = this.parseBlock([`${qualified[2]}: Attach ~ to target ${quality} you control. Activate only as a sorcery.`], env, `Equip ${kw.cost}`);
+        // Mjölnir: "a creature is worthy if it's a legendary non-Villain that's red and/or white".
+        const worthy = qualified[1] === 'worthy';
+        const node = this.parseBlock([`${qualified[2]}: Attach ~ to target ${worthy ? 'legendary creature' : quality} you control. Activate only as a sorcery.`], env, `Equip ${kw.cost}`);
+        if (worthy && node?.kind === 'activated' && node.targets?.[0]) node.targets[0] = { ...node.targets[0], text: 'target worthy creature you control', filter: { ...node.targets[0].filter, notSubtypes: ['Villain'], colors: ['R', 'W'] } };
         if (node?.kind === 'activated') kw.abilities = [node];
       }
       // CR 702.34a with other costs: "Flashback—{1}{G}, Pay 3 life."
       if (kw.id === 'flashback' && kw.cost && !/^(\{[^}]+\})+$/.test(kw.cost)) {
-        const cost = parseCost(kw.cost.replace(/\.$/, ''), false, new Binder(env as GrammarEnv));
+        // Light Up the Night: "Flashback—{3}{R}, Remove X loyalty counters from among planeswalkers you control. If you cast this spell this way, X can't be 0."
+        const some = /^(.+)\. If you cast (?:this spell|~) this way, X can't be 0\.?$/.exec(kw.cost);
+        const cost = parseCost((some?.[1] ?? kw.cost).replace(/\.$/, ''), false, new Binder(env as GrammarEnv));
         if (cost && !cost.tap && !cost.untap && cost.loyalty === undefined) {
           kw.abilities = [{ kind: 'static', text: `Flashback—${kw.cost}`, effect: { type: 'cast_option', id: 'flashback', kind: 'alternative', cost, zone: 'graveyard', exileOnLeave: true } as CastOptionNode }];
+          if (some) kw.abilities.push({ kind: 'static', text: "If you cast this spell this way, X can't be 0.", effect: { type: 'x_range', min: 1, condition: { type: 'paid', cost: 'flashback' } } } as unknown as AbilityNode);
         }
       }
+      // CR 702.35a, 702.103a with other costs: "Madness—{2}{B}, Pay 8 life.", "Madness—Pay six {C}.", "Bestow—{R}, Collect evidence 6."
+      if ((kw.id === 'madness' || kw.id === 'bestow') && kw.cost && !/^(\{[^}]+\})+$/.test(kw.cost)) {
+        const six = /^Pay (\w+) (\{\w\})$/.exec(kw.cost.replace(/\.$/, ''));
+        const cost = parseCost(six ? six[2]!.repeat(Number(num(six[1]!))) : kw.cost.replace(/\.$/, ''), false, new Binder(env as GrammarEnv));
+        const from = kw.id === 'madness' ? { zone: 'exile' as const } : {};
+        if (cost && !cost.tap && !cost.untap && cost.loyalty === undefined) {
+          kw.abilities = [{ kind: 'static', text: `${capitalise(kw.id)}—${kw.cost}`, effect: { type: 'cast_option', id: kw.id, kind: 'alternative', cost, ...from } as CastOptionNode }];
+        }
+      }
+      // Flavor Disaster: megamorph, but for the counter.
+      if (kw.id === 'negamorph') Object.assign(kw, { id: 'megamorph', counter: '-1/-1' });
       // CR 702.37a, 702.168a with other costs, or an X in it (CR 702.37f): "Morph—Discard a card.", "Morph {X}{B}{B}".
       if (['morph', 'megamorph', 'disguise'].includes(kw.id) && kw.cost && (kw.cost.includes('{X}') || !/^(\{[^}]+\})+$/.test(kw.cost))) {
         const cost = parseCost(kw.cost.replace(/\.$/, ''), false, new Binder(env as GrammarEnv));
@@ -948,8 +1071,15 @@ export class ParserRegistry {
       if (spells.length !== 1 || result.unparsed.length) continue;
       const counters = kw.n === 1 ? 'a +1/+1 counter' : `${kw.n} +1/+1 counters`;
       const awakened = this.parse(`${spells[0]!.text} Put ${counters} on target land you control. That land becomes a 0/0 Elemental creature with haste. It's still a land.`, ctx);
-      const spell = awakened.abilities.find((a): a is SpellAbility => a.kind === 'spell');
-      if (!spell || awakened.unparsed.length || awakened.abilities.length !== 1) continue;
+      let spell = awakened.abilities.find((a): a is SpellAbility => a.kind === 'spell');
+      const first = spells[0] as SpellAbility;
+      if ((!spell || awakened.unparsed.length || awakened.abilities.length !== 1) && !first.targets?.length && !first.modes) {
+        // Ondu Rising: what the spell does can't be read with something after it, and has no targets.
+        const land = this.parse(`Put ${counters} on target land you control. That land becomes a 0/0 Elemental creature with haste. It's still a land.`, ctx);
+        const then = land.abilities.find((a): a is SpellAbility => a.kind === 'spell');
+        spell = then && !land.unparsed.length && land.abilities.length === 1 ? { ...then, text: `${first.text} ${then.text}`, effects: [...first.effects, ...then.effects] } : undefined;
+      } else if (awakened.unparsed.length || awakened.abilities.length !== 1) continue;
+      if (!spell) continue;
       kw.abilities = [{ kind: 'static', text: `Awaken ${kw.n}—${kw.cost}`, effect: { type: 'cast_option', id: 'awaken', kind: 'alternative', cost: { mana: kw.cost }, spell } as CastOptionNode }];
       result.manualKeywords = result.manualKeywords.filter((l) => !/^Awaken\b/.test(l));
     }
@@ -960,14 +1090,17 @@ export class ParserRegistry {
       // CR 702.167a: "Craft with [materials] [cost]" — "[Cost], Exile this permanent, Exile [materials] from among
       // permanents you control and/or cards in your graveyard: Return this card to the battlefield transformed under its
       // owner's control. Activate only as a sorcery."
-      const craft = kw.id === 'craft' ? /^with (an? |one or more )?(artifact|creature|land|enchantment|artifacts|creatures|lands) ((?:\{[^}]+\})+)$/.exec(kw.cost ?? '') : null;
-      if (craft) {
-        const TYPES: Record<string, string> = { artifact: 'Artifact', creature: 'Creature', land: 'Land', enchantment: 'Enchantment' };
-        const type = TYPES[craft[2]!.replace(/s$/, '')]!;
+      // "Craft with two creatures", "with one or more artifacts", "with Island", "with four or more red instant and/or sorcery cards".
+      const craft = kw.id === 'craft' ? /^with (?:an? |(one|two|three|four|five|six)( or more)?\b ?)?(.*?) ?((?:\{[^}]+\})+)$/.exec(kw.cost ?? '') : null;
+      // Eye of Ojer Taq: "two that share a card type".
+      const alike = craft?.[3] === 'that share a card type';
+      const materials = craft ? (alike ? [{}] : craftMaterials(craft[3]!, new Binder(env as GrammarEnv))) : null;
+      if (craft && materials) {
+        const n = craft[1] ? ['one', 'two', 'three', 'four', 'five', 'six'].indexOf(craft[1]) + 1 : 1;
         kw.abilities = [{
           kind: 'activated',
-          text: `Craft with ${craft[1] ?? ''}${craft[2]} ${craft[3]}`,
-          cost: { mana: craft[3]!, other: [{ type: 'craft', filter: { types: [type] }, amount: 1, ...(craft[1] === 'one or more ' ? { anyNumber: true } : {}) }] },
+          text: `Craft ${kw.cost}`,
+          cost: { mana: craft[4]!, other: materials.map((filter) => ({ type: 'craft', filter, amount: n, ...(craft[2] ? { anyNumber: true } : {}), ...(alike ? { sharing: 'card_type' } : {}) })) },
           effects: [{ type: 'craft_return' }],
           timing: 'sorcery',
         }];
@@ -1008,7 +1141,7 @@ export class ParserRegistry {
           kind: 'triggered',
           text: `Firebending ${kw.n}`,
           trigger: { type: 'attacks', subject: { ref: 'self' } },
-          effects: [{ type: 'add_mana', options: [Array.from({ length: kw.n }, () => 'R')], keep: 'end_of_combat' }],
+          effects: [{ type: 'add_mana', options: [Array.from({ length: kw.n }, () => 'R')], keep: 'end_of_combat', bend: 'fire' }],
         }];
         result.manualKeywords = result.manualKeywords.filter((l) => !/^Firebending\b/.test(l));
       }
@@ -1055,8 +1188,9 @@ export class ParserRegistry {
         effects: [{ type: 'add_counters', what: { ref: 'self' }, counter: 'charge', amount: { kind: 'cost_lki', cost: 'tapped', stat: 'power' } }],
       }];
       result.manualKeywords = result.manualKeywords.filter((l) => l !== 'Station');
-      // CR 721.2b: a power/toughness box in a striation — "It's an artifact creature at 8+." (in the reminder text).
-      const at = /It's an artifact creature at (\d+)\+/.exec(text);
+      // CR 721.2b: a power/toughness box in a striation — "It's an artifact creature at 8+." (in the reminder text). Where that isn't
+      // printed (Borg Cube), it is the last one's.
+      const at = /It's an artifact creature at (\d+)\+/.exec(text) ?? (ctx.sized ? [...text.matchAll(/^(\d+)\+ \| /gm)].at(-1) : undefined);
       if (at) {
         result.abilities.push({
           kind: 'static',
@@ -1122,7 +1256,14 @@ export class ParserRegistry {
     for (const a of result.abilities) {
       if (a.kind === 'static' && a.effect.type === 'as_enters' && (a.effect as AsEntersNode).copyByHand && a.text && !result.unparsed.includes(a.text)) result.unparsed.push(a.text);
     }
-    return this.inOtherWords(result, ctx, env, gates);
+    // Diabolic Servitude, Havengul Mystery: "the creature put onto the battlefield with ~" is kept in mind by what puts it there.
+    if (/ the creature put onto the battlefield with /.test(text)) {
+      for (const a of result.abilities) {
+        const last = a.kind === 'triggered' && a.effects.length === 1 ? (a.effects[0] as EffectNode & { to?: unknown }) : null;
+        if (last?.type === 'move' && last.to === 'battlefield' && a.kind === 'triggered') a.effects = [last, { type: 'choose_object', among: { ref: 'moved_onto' }, scope: 'source' } as EffectNode];
+      }
+    }
+    return apartFromEarlier(this.inOtherWords(result, ctx, env, gates));
   }
 
   /**
@@ -1164,9 +1305,14 @@ export class ParserRegistry {
 
   /** Lines nothing read, said in other words (grammar/other-words.ts): each keeps its own text. */
   private inOtherWords(result: ParseResult, ctx: ParseContext, env: ParseContext, gates: ReadonlyMap<string, ConditionNode>): ParseResult {
+    // CR 702.169a, 702.178a, 702.186b: words before a line that say when it is there.
+    const wordGate = (line: string): ConditionNode | undefined => {
+      const w = /^(Solved|Max speed|∞) — /.exec(line)?.[1];
+      return w ? { type: w === 'Solved' ? 'solved' : w === '∞' ? 'harnessed' : 'max_speed' } : undefined;
+    };
     // What is read of a line below a level bar is that level's, as it is where the line is read at once.
     const add = (line: string, abilities: AbilityNode[], keywords: KeywordInstance[]): void => {
-      const gate = gates.get(line);
+      const gate = gates.get(line) ?? wordGate(line);
       result.abilities.push(...abilities.map((a) => (gate && !a.gate ? { ...a, gate } : a)));
       if (gate && keywords.length) result.abilities.push({ kind: 'static', text: line, gate, effect: { type: 'continuous', affected: { ref: 'self' }, keywords } });
       else result.keywords.push(...keywords);
@@ -1176,8 +1322,8 @@ export class ParserRegistry {
         if (line.includes('\n')) return true;
         const quotes: string[] = [];
         const masked = setAsideQuotes(stripReminder(line), quotes);
-        // ("Solved — " means something: CR 702.169a.)
-        const said = normaliseSelf(/^Solved — /.test(masked) ? masked : stripAbilityWord(masked), env).replace(/[‘’]/g, "'");
+        // (Those that say how often it can be activated stay: CR 702.142a, 702.177a, 702.193a.)
+        const said = normaliseSelf(/^(?:Boast|Exhaust|Power-up|Visit) — /.test(masked) ? masked : stripAbilityWord(masked), env).replace(/[‘’]/g, "'");
         const held = quotes.length ? this.held(said, quotes, ctx, env) : null;
         if (held) {
           const r = held.rest ? this.parse(putQuotesBack(held.rest, quotes), ctx) : null;
@@ -1208,9 +1354,58 @@ export class ParserRegistry {
         }
         return true;
       });
+    const ROW = /^\d+(?:—\d+|\+)? (?:\||—) /;
+    // A header and its bullets are one ability (CR 700.2), and are rewritten as one (grammar/modes.ts).
+    const blocks = (lines: string[]): string[] => {
+      const left: string[] = [];
+      for (let i = 0; i < lines.length; ) {
+        let end = i + 1;
+        while (!lines[i]!.startsWith('• ') && lines[end]?.startsWith('• ')) end++;
+        // … as is a die roll with its table (CR 706.3b).
+        while (!ROW.test(lines[i]!) && ROW.test(lines[end] ?? '')) end++;
+        const block = lines.slice(i, end);
+        i = end;
+        if (block.length < 2 || !this.blockInOtherWords(block, ctx, env, add)) left.push(...block);
+        else result.abilities = result.abilities.filter((a) => !((a.text === block[0] || a.text === block.join('\n')) && a.kind === 'triggered' && a.manual));
+      }
+      return left;
+    };
+    if (result.unparsed.some((l) => l.startsWith('• ') || ROW.test(l))) result.unparsed = blocks(result.unparsed);
     if (result.unparsed.length) result.unparsed = again(result.unparsed);
     if (result.manualKeywords.length) result.manualKeywords = again(result.manualKeywords);
+    // Light Up the Night: what its flashback says of X is said of the spell.
+    for (const kw of result.keywords) {
+      const own = kw.abilities?.filter((a) => a.kind === 'static' && a.effect.type === 'x_range');
+      if (own?.length) result.abilities.push(...own);
+      if (own?.length) kw.abilities = kw.abilities!.filter((a) => !own.includes(a));
+    }
     return result;
+  }
+
+  private blockInOtherWords(block: string[], ctx: ParseContext, env: ParseContext, add: (line: string, abilities: AbilityNode[], keywords: KeywordInstance[]) => void): boolean {
+    const quotes: string[] = [];
+    const [header, ...bullets] = block.map((l, n) => {
+      const masked = setAsideQuotes(stripReminder(l), quotes);
+      return normaliseSelf(n === 0 && !masked.startsWith('Visit — ') ? stripAbilityWord(masked) : masked, env).replace(/[‘’]/g, "'");
+    });
+    const grammar = envOf(quotes.length ? { ...env, quotes } : env);
+    for (const [re, words] of grammar ? BLOCKS : []) {
+      const m = re.exec(header!);
+      const made = m && words(m, bullets, grammar!);
+      if (!made) continue;
+      const text = block.join('\n');
+      const read = (Array.isArray(made) ? made : [made]).map((one): AbilityNode | null => {
+        const r = this.parse(putQuotesBack(one.text, quotes), ctx);
+        const [ability] = r.abilities;
+        if (r.unparsed.length || r.manualKeywords.length || r.keywords.length || r.abilities.length !== 1 || byHand(r.abilities).length) return null;
+        if ((ability as { modes?: ModeChoice }).modes?.options.some((o) => o.manual) || one.add?.(ability!) === false) return null;
+        return { ...ability!, text };
+      });
+      if (!read.every((a) => a !== null)) continue;
+      add(text, read, []);
+      return true;
+    }
+    return false;
   }
 
   /** One ability's lines (a modal block has several) through the grammar rules. */
@@ -1304,6 +1499,8 @@ export class ParserRegistry {
     const kws = this.keywords.parseLine(line);
     if (!kws) return null;
     for (const kw of kws) {
+      // Mothers Yamazaki: "Partner with itself".
+      if (kw.id === 'partner_with' && kw.text === 'itself') kw.text = env.faceName;
       // CR 702.5a / CR 303.4a: what an Aura can enchant is also what the Aura spell targets.
       if (kw.id === 'enchant' && kw.text) {
         if (kw.text === 'player' || kw.text === 'opponent') kw.player = kw.text === 'player' ? 'any' : 'opponent';
@@ -1385,7 +1582,7 @@ export class ParserRegistry {
       const text = keywordText(sentence, kw)?.replace(/‘([^’']*)['’]/g, '"$1"') ?? null;
       const node = text === null ? null : this.parseBlock([text], env, printed);
       if (!node) return null;
-      if (def.zone && node.kind === 'activated') node.zone = def.zone;
+      if (def.zone && (node.kind === 'activated' || (node.kind === 'triggered' && kw.id === 'recover'))) node.zone = def.zone;
       // "Evoke [cost]": the option is named after its keyword, for "if its evoke cost was paid".
       if (node.kind === 'static' && node.effect.type === 'cast_option') node.effect.id = kw.id;
       out.push(node);
@@ -1421,6 +1618,11 @@ const EXTRA_DEFINITIONS: Record<string, KeywordDefinition> = {
       '[cost]: Unattach this permanent. Activate only if this permanent is attached to a creature and only as a sorcery.',
     ],
   },
+  aura_swap: {
+    rule: '702.65a',
+    pattern: 'Aura swap [cost]',
+    meaning: ['[cost]: You may exchange this permanent with an Aura card in your hand.'],
+  },
   casualty: {
     rule: '702.153a',
     pattern: 'Casualty N',
@@ -1445,6 +1647,9 @@ function paysCost(cost: string): string | null {
   if (/^(\{[^}]+\})+$/.test(cost)) return `pays ${cost}`;
   const life = /^(?:((?:\{[^}]+\})+), )?[Pp]ay (\d+) life$/.exec(cost);
   if (life) return life[1] ? `pays ${life[1]} and ${life[2]} life` : `pays ${life[2]} life`;
+  // (CR 701.67a.)
+  const bend = /^Waterbend (\{\d+\})$/.exec(cost);
+  if (bend) return `waterbends ${bend[1]}`;
   const verb = /^(Discard|Sacrifice) (an? .+|one .+|two .+|three .+)$/.exec(cost);
   // "Ward—Discard a card or pay {2}."
   if (verb) return `${verb[1]!.toLowerCase()}s ${verb[2]!.replace(/ or pay /, ' or pays ')}`;
@@ -1462,13 +1667,16 @@ function keywordText(template: string, kw: KeywordInstance): string | null {
     .replace(/pays \[cost\]/g, () => (kw.cost ? (paysCost(kw.cost) ?? ((ok = false), '')) : ((ok = false), '')))
     // "you may pay [cost] for each age counter" with "Pay 1 life" (cumulative upkeep).
     .replace(/\bpay \[cost\]/g, (m) => {
-      const life = kw.cost ? /^[Pp]ay (\d+) life$/.exec(kw.cost) : null;
-      if (life) return `pay ${life[1]} life`;
+      const life = kw.cost ? /^[Pp]ay (\d+ life|half your life, rounded up)$/.exec(kw.cost) : null;
+      if (life) return `pay ${life[1]}`;
+      // Infernal Darkness.
+      const both = kw.cost ? /^[Pp]ay ((?:\{[^}]+\})+) and (\d+) life$/.exec(kw.cost) : null;
+      if (both) return `pay ${both[1]} and ${both[2]} life`;
       // "Cumulative upkeep {U} or {B}": either, each time.
       const either = kw.cost ? /^\{([WUBRG])\} or \{([WUBRG])\}$/.exec(kw.cost) : null;
       if (either) return `pay {${either[1]}/${either[2]}}`;
       // "Cumulative upkeep—Sacrifice a creature.", "Echo—Discard a card.", "Cumulative upkeep—An opponent gains 1 life."
-      const doing = kw.cost && (kw.id === 'cumulative_upkeep' || kw.id === 'echo') ? /^(?:(Sacrifice|Discard|Exile|Draw|Put|Add|Gain control|Have) .+|An opponent gains (\d+) life)$/.exec(kw.cost.replace(/\.$/, '')) : null;
+      const doing = kw.cost && (kw.id === 'cumulative_upkeep' || kw.id === 'echo') ? /^(?:(Sacrifice|Discard|Exile|Draw|Put|Add|Gain control|Have|Flip) .+|An opponent gains (\d+) life)$/.exec(kw.cost.replace(/\.$/, '')) : null;
       if (doing) return doing[1] ? doing[0]!.replace(/^\w/, (c) => c.toLowerCase()) : `have an opponent gain ${doing[2]} life`;
       return m;
     })
@@ -1541,17 +1749,21 @@ export function normaliseSelf(line: string, ctx: ParseContext): string {
   const legendary = /\bLegendary\b/.test(ctx.typeLine);
   const ofName = legendary ? firstName(ctx.faceName) : undefined;
   // "Rosie Cotton of South Lane" → "Rosie Cotton"; "Tor Wauki the Younger" → "Tor Wauki".
-  const beforeOf = legendary && !ctx.faceName.includes(',') ? /^([A-Z][\p{L}'’-]+ [A-Z][\p{L}'’-]+) (?:of|the) [A-Z]/u.exec(ctx.faceName)?.[1] : undefined;
+  const beforeOf = legendary && !ctx.faceName.includes(',') ? /^([A-Z][\p{L}'’-]+ [A-Z][\p{L}'’-]+|[A-Z][\p{L}'’-]+(?= and the )) (?:of|the|and the) [A-Z]/u.exec(ctx.faceName)?.[1] : undefined;
   // "Captain Kathryn Janeway" → "Captain Janeway"; "Dr. Beverly Crusher" → "Dr. Crusher".
-  const ranked = legendary ? /^([A-Z][a-z]+\.?) [A-Z][\p{L}'’-]+ ([A-Z][\p{L}'’-]+)$/u.exec(shortName(ctx.faceName)) : null;
-  const names = new Set([ctx.faceName, ctx.cardName, shortName(ctx.faceName), ...(ranked ? [`${ranked[1]} ${ranked[2]}`] : []), ...(ofName ? [ofName] : []), ...(beforeOf ? [beforeOf] : [])].filter((n) => n.length > 1));
+  const ranked = legendary ? /^([A-Z][a-z]+\.?) (?:["“]?[A-Z][\p{L}'’.-]*["”]? )+([A-Z][\p{L}'’-]+)$/u.exec(shortName(ctx.faceName)) : null;
+  // "King Darien XLVIII" → "King Darien".
+  const numbered = legendary ? /^(.+) [IVXLC]{2,}$/.exec(ctx.faceName)?.[1] : undefined;
+  const names = new Set([ctx.faceName, ctx.cardName, shortName(ctx.faceName), ...(ranked ? [`${ranked[1]} ${ranked[2]}`] : []), ...(ofName ? [ofName] : []), ...(beforeOf ? [beforeOf] : []), ...(numbered ? [numbered] : [])].filter((n) => n.length > 1));
   // Longest first so "Kinnan, Bonder Prodigy" is replaced before "Kinnan".
   // (Not inside another card's name: Nissa Revane's "a card named Nissa's Chosen", Kookus's "a creature named Keeper of Kookus",
   // Mishra's "its name is Mishra's Warform".)
   // (Nor a creature type a one-word name shares: Aurochs's "for each other attacking Aurochs", "an Aurochs card".)
   for (const name of [...names].sort((a, b) => b.length - a.length)) {
     const asType = /^[A-Z][a-z]+$/.test(name) ? '(?<!\\b(?:other|attacking|blocking|each|an?|another|non-) )' : '';
-    out = out.replace(new RegExp(`(?<![\\w'])(?<!\\b[A-Z][a-z]+ of )${asType}${escapeRegExp(name)}(?![\\w])(?!['’]s [A-Z][a-z]+(?![a-z]* (?:creature|card|token|permanent)s?\\b))`, 'g'), '~');
+    // (The card Exile's own "Exile target …" is what to do, not who does it.)
+    const asVerb = /^[A-Z][a-z]+$/.test(name) ? '(?! target )' : '';
+    out = out.replace(new RegExp(`(?<![\\w'])(?<!\\b[A-Z][a-z]+ of )${asType}${escapeRegExp(name)}(?![\\w])${asVerb}(?!['’]s [A-Z][a-z]+(?![a-z]* (?:creature|card|token|permanent)s?\\b))`, 'g'), '~');
   }
   // (A pair: "Whenever Aang and La attack, …")
   // "this creature", "this Aura", "this Equipment" (the subtype words are capitalised).

@@ -7,7 +7,7 @@ import { Roundel } from '../components/Rose';
 import { shownCard } from './cards';
 import { fitCardWidth, fitRow, itemWidth, RATIO, type Item } from './fit';
 import { publicName } from '@mtg/host';
-import { spendText } from '@mtg/host';
+import { counterWord, spendText, standing } from '@mtg/host';
 import { isChosen, type Pick } from './pick';
 import { touching } from './pointer';
 
@@ -33,13 +33,15 @@ export interface BoardHandlers {
   onMenu: (id: string, el: HTMLElement) => void;
   onPlayer: (id: PlayerId) => void;
   onHover: (id: string | null, el?: HTMLElement) => void;
-  onZone: (player: PlayerId, zone: 'graveyard' | 'exile') => void;
+  onZone: (player: PlayerId, zone: ShownZone) => void;
   /** Dragging a hand card onto the battlefield plays it. */
   onDragPlay?: (id: string) => void;
   /** Puts that player's companion into their hand, where they can now. */
   onCompanion?: ((player: PlayerId) => void) | undefined;
   /** Characteristics of permanents (layers applied), computed once per state. */
   chars: (id: string) => Characteristics;
+  /** What was chosen for a permanent, or has become of it, that its card doesn't show ("chose blue", "goaded by Bob"). */
+  marks: (id: string) => readonly string[];
 }
 
 const obj = (id: string): Target => ({ kind: 'object', object: id });
@@ -82,6 +84,8 @@ function menuProps(id: string, h: BoardHandlers) {
   };
 }
 
+/** Counters that a player has, and pays with, by their symbol (CR 107.14, 107.17). */
+const PLAYER_COUNTER: Record<string, string> = { energy: 'E', ticket: 'TK' };
 const COUNTER_LABEL: Record<string, string> = { '+1/+1': '+1/+1', '-1/-1': '−1/−1' };
 
 /** Which attacker each creature in combat belongs to, numbered for pairing badges (1 = first attacker). */
@@ -152,12 +156,16 @@ function Permanent({ g, view, o, h, attached, members, pair }: { g: GameState; v
         {stats.pt && <span className={`chip-pt${stats.mod ? ` ${stats.mod}` : ''}`}>{stats.pt}</span>}
         {o.damage > 0 && <span className="chip-dmg" title="Damage marked">−{o.damage}</span>}
         {counters.map(([k, n]) => (
-          <span key={k} className="chip-ctr" title={`${n} ${k} counter${n === 1 ? '' : 's'}`}>
-            {COUNTER_LABEL[k] ? `${n}× ${COUNTER_LABEL[k]}` : `${n} ${k}`}
+          <span key={k} className="chip-ctr" title={`${n} ${counterWord(k)} counter${n === 1 ? '' : 's'}`}>
+            {COUNTER_LABEL[k] ? `${n}× ${COUNTER_LABEL[k]}` : `${n} ${counterWord(k)}`}
           </span>
         ))}
         {o.faceDown && <span className="chip-ctr">{['face down', faceDownLook(o.faceDown)].filter(Boolean).join(': ')}</span>}
-        {o.protector && <span className="chip-ctr">{g.players[o.protector]?.name ?? o.protector} protects it</span>}
+        {h.marks(o.id).map((m) => (
+          <span key={m} className="chip-mark" title={m}>
+            {m}
+          </span>
+        ))}
       </span>
       {attached.length > 0 && (
         <span className="perm-attached">
@@ -185,6 +193,8 @@ function group(g: GameState, list: GameObject[], h: BoardHandlers, attachedTo: M
       !o.faceDown &&
       !o.copyOf &&
       o.textBox === undefined &&
+      !o.reworded &&
+      !h.marks(o.id).length &&
       !g.combat?.attackers[o.id] &&
       !g.combat?.blockers[o.id] &&
       h.selected !== o.id;
@@ -338,7 +348,7 @@ export function Pool({ g, player }: { g: GameState; player: PlayerId }) {
 }
 
 /** Life, name and status. The plate is the player's button when a player can be chosen (a target, who to attack). */
-export function Plate({ g, player, h, deciding, me, look }: { g: GameState; player: PlayerId; h: BoardHandlers; deciding: boolean; me?: boolean; look?: SeatLook }) {
+export function Plate({ g, view, player, h, deciding, me, look }: { g: GameState; view: PlayerView; player: PlayerId; h: BoardHandlers; deciding: boolean; me?: boolean; look?: SeatLook }) {
   const ps = g.players[player]!;
   const t: Target = { kind: 'player', player };
   const pickable = Boolean(h.pick?.players.has(player));
@@ -379,12 +389,31 @@ export function Plate({ g, player, h, deciding, me, look }: { g: GameState; play
         <span className="plate-name">{ps.name}</span>
         <span className="plate-chips">
           {g.active === player && <span className="chip turn-chip">{me ? 'Your turn' : 'Their turn'}</span>}
+          {extraZones(g, view, player).map(({ zone, ids }) => (
+            <button
+              key={zone}
+              type="button"
+              className="chip chip-pile"
+              onClick={(e) => {
+                // (An opponent's plate is in a tab that is itself pressed.)
+                e.stopPropagation();
+                h.onZone(player, zone);
+              }}
+            >
+              {EXTRA_NAME[zone]} {ids.length}
+            </button>
+          ))}
           {ps.lost && <span className="chip warn-chip">Out</span>}
           {g.monarch === player && <span className="chip">Monarch</span>}
           {g.initiative === player && <span className="chip">Initiative</span>}
           {Object.keys(ps.designations ?? {}).map((d) => (
             <span key={d} className="chip" title={`Has ${d} for the rest of the game`}>
               {d.replace(/^(?:the|an?) /, '').replace(/^\w/, (c) => c.toUpperCase())}
+            </span>
+          ))}
+          {standing(g, player).map((x) => (
+            <span key={x.short} className="chip" title={x.long}>
+              {x.short}
             </span>
           ))}
           {ps.poison > 0 && <span className="chip warn-chip" title="Poison counters">☠ {ps.poison}</span>}
@@ -395,8 +424,8 @@ export function Plate({ g, player, h, deciding, me, look }: { g: GameState; play
             </span>
           ))}
           {others.map(([k, n]) => (
-            <span key={k} className="chip">
-              {n} {k}
+            <span key={k} className="chip" title={`${n} ${counterWord(k)} counter${n === 1 ? '' : 's'}`}>
+              {n} {PLAYER_COUNTER[k] ? <ManaSymbol symbol={PLAYER_COUNTER[k]} /> : counterWord(k)}
             </span>
           ))}
         </span>
@@ -405,11 +434,28 @@ export function Plate({ g, player, h, deciding, me, look }: { g: GameState; play
   );
 }
 
-/** Library, graveyard and exile; graveyard and exile open a viewer. */
+/** The zones that open in a dialog: a player's cards there. */
+export type ShownZone = 'graveyard' | 'exile' | 'ante' | 'outside' | 'phased';
+export const ZONE_NAMES: Record<ShownZone, string> = { graveyard: 'graveyard', exile: 'exile', ante: 'ante', outside: 'sideboard', phased: 'phased-out permanents' };
+export const cardsIn = (g: GameState, view: PlayerView, player: PlayerId, zone: ShownZone): string[] => {
+  if (zone === 'graveyard') return g.zones.graveyard[player] ?? [];
+  // CR 702.26: as though they didn't exist, until their controller's next untap step.
+  if (zone === 'phased') return (g.phasedOut ?? []).filter((id) => g.objects[id]?.controller === player);
+  if (zone === 'outside') return (g.zones.outside?.[player] ?? []).filter((id) => view.objects[id]);
+  return (g.zones[zone] ?? []).filter((id) => g.objects[id]?.owner === player);
+};
+const EXTRA_NAME = { ante: 'Ante', outside: 'Sideboard', phased: 'Phased out' } as const;
+/** The zones most games never have a card in, where there is one: a pile each, or on a phone a chip on the plate. */
+const extraZones = (g: GameState, view: PlayerView, player: PlayerId) =>
+  (['ante', 'outside', 'phased'] as const).map((zone) => ({ zone, ids: cardsIn(g, view, player, zone) })).filter((x) => x.ids.length);
+/** Library, graveyard and exile; graveyard and exile open a viewer, as do the ante and the player's own sideboard where there are any. */
 export function Piles({ g, view, player, h }: { g: GameState; view: PlayerView; player: PlayerId; h: BoardHandlers }) {
-  const yard = g.zones.graveyard[player] ?? [];
-  const exiled = g.zones.exile.filter((id) => g.objects[id]?.owner === player);
+  const yard = cardsIn(g, view, player, 'graveyard');
+  const exiled = cardsIn(g, view, player, 'exile');
+  const more = extraZones(g, view, player);
   const lib = (g.zones.library[player] ?? []).length;
+  // CR 717.2.
+  const rides = (g.players[player]?.attractions ?? []).length;
   const lit = (ids: string[]) => ids.some((id) => h.actionable.has(id) && !h.manaOnly.has(id));
   const top = (ids: string[]) => {
     const id = ids[ids.length - 1];
@@ -426,6 +472,15 @@ export function Piles({ g, view, player, h }: { g: GameState; view: PlayerView; 
         </span>
         <span className="pile-name">Library</span>
       </span>
+      {rides > 0 && (
+        <span className="pile" title={`Attraction deck: ${rides}`} aria-label={`Attraction deck, ${rides} cards`}>
+          <span className={`pile-card${rides > 1 ? ' deep' : ''}`}>
+            <CardBackFace />
+            <span className="pile-n">{rides}</span>
+          </span>
+          <span className="pile-name">Attractions</span>
+        </span>
+      )}
       <button type="button" data-pile={`${player}:graveyard`} className={`pile${lit(yard) ? ' lit' : ''}`} onClick={() => h.onZone(player, 'graveyard')} title={`Graveyard: ${yard.length}`} aria-label={`Graveyard, ${yard.length} cards`}>
         <span className="pile-card">
           {top(yard)}
@@ -440,6 +495,18 @@ export function Piles({ g, view, player, h }: { g: GameState; view: PlayerView; 
         </span>
         <span className="pile-name">Exile</span>
       </button>
+      {more.map(({ zone, ids }) => {
+        const name = EXTRA_NAME[zone];
+        return (
+          <button key={zone} type="button" className={`pile pile-extra${lit(ids) ? ' lit' : ''}`} onClick={() => h.onZone(player, zone)} title={`${name}: ${ids.length}`} aria-label={`${name}, ${ids.length} cards`}>
+            <span className="pile-card">
+              {top(ids)}
+              <span className="pile-n">{ids.length}</span>
+            </span>
+            <span className="pile-name">{name}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -479,11 +546,12 @@ export function Command({ g, view, player, h }: { g: GameState; view: PlayerView
   );
 }
 
-/** Cards the player can play from somewhere other than their hand (graveyard, exile, top of library). */
+const PLACES: Record<string, string> = { library: 'Library', graveyard: 'Graveyard', exile: 'Exile', hand: 'Hand', outside: 'Sideboard', stack: 'Stack' };
+/** Cards the player can do something with that aren't on the table or in their hand: in a graveyard, exile, a library, anybody's; on the stack. */
 export function Elsewhere({ g, view, player, h }: { g: GameState; view: PlayerView; player: PlayerId; h: BoardHandlers }) {
   const ids = [...h.actionable].filter((id) => {
     const o = g.objects[id];
-    return o && o.owner === player && (o.zone === 'graveyard' || o.zone === 'exile' || o.zone === 'library') && !h.manaOnly.has(id);
+    return o && o.zone in PLACES && !(o.zone === 'hand' && o.owner === player) && !h.manaOnly.has(id);
   });
   if (!ids.length) return null;
   return (
@@ -497,7 +565,10 @@ export function Elsewhere({ g, view, player, h }: { g: GameState; view: PlayerVi
             <button type="button" data-id={id} className={cardClass(id, h, 'else-card')} onClick={(e) => h.onCard(id, e.currentTarget)} onMouseEnter={(e) => h.onHover(id, e.currentTarget)} onMouseLeave={() => h.onHover(null)} {...menuProps(id, h)} aria-label={`${publicName(id, view as unknown as GameState)} (${o.zone})`}>
               <CardView card={shown.card} faceIndex={shown.face} sizes="80px" />
             </button>
-            <span className="else-zone">{o.zone === 'library' ? 'Library' : o.zone === 'graveyard' ? 'Graveyard' : 'Exile'}</span>
+            <span className="else-zone">
+              {o.owner === player ? '' : `${g.players[o.owner]?.name ?? 'Their'}: `}
+              {PLACES[o.zone] ?? o.zone}
+            </span>
           </span>
         );
       })}
@@ -699,14 +770,14 @@ function OtherHand({ g, view, player, h }: { g: GameState; view: PlayerView; pla
  * Several opponents on a narrow screen: all their life totals side by side, and the seat of one of them at a time.
  * Hidden where there's room for every seat.
  */
-export function OpponentTabs({ g, players, watched, onWatch, h, who, lookOf }: { g: GameState; players: PlayerId[]; watched: PlayerId; onWatch: (p: PlayerId) => void; h: BoardHandlers; who: PlayerId | null; lookOf: (p: PlayerId) => SeatLook }) {
+export function OpponentTabs({ g, view, players, watched, onWatch, h, who, lookOf }: { g: GameState; view: PlayerView; players: PlayerId[]; watched: PlayerId; onWatch: (p: PlayerId) => void; h: BoardHandlers; who: PlayerId | null; lookOf: (p: PlayerId) => SeatLook }) {
   return (
     <div className="opp-tabs">
       {players.map((p) => {
         const has = [...(h.pick?.objects ?? [])].some((id) => g.objects[id]?.zone === 'battlefield' && g.objects[id]?.controller === p);
         return (
           <div key={p} role="button" tabIndex={0} aria-pressed={p === watched} aria-label={`Show ${g.players[p]!.name}’s side`} className={`opp-tab${p === watched ? ' on' : ''}${has ? ' has-picks' : ''}`} onClick={() => onWatch(p)} onKeyDown={(e) => e.key === 'Enter' && onWatch(p)}>
-            <Plate g={g} player={p} h={h} deciding={who === p} look={lookOf(p)} />
+            <Plate g={g} view={view} player={p} h={h} deciding={who === p} look={lookOf(p)} />
           </div>
         );
       })}
@@ -719,7 +790,7 @@ export function OpponentSeat({ g, view, player, h, deciding, maxW, extra, look, 
   return (
     <section className={`seat opp${watched ? ' watched' : ''}${deciding ? ' deciding' : ''}${g.active === player ? ' active' : ''}${g.players[player]!.lost ? ' lost' : ''}`} data-player={player} aria-label={g.players[player]!.name}>
       <header className="seat-bar">
-        <Plate g={g} player={player} h={h} deciding={deciding} look={look} />
+        <Plate g={g} view={view} player={player} h={h} deciding={deciding} look={look} />
         <Command g={g} view={view} player={player} h={h} />
         <Pool g={g} player={player} />
         {extra}

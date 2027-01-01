@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dice } from '@mtg/sim';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { held, LONG, Model, raids, Rival, ROLE, Seatmate, STORM, withField, won, type After, type Field, type FieldSurvey, type Plays, type Race } from '../src/index.js';
 import { find, prepared, study } from './cards.js';
 
@@ -91,6 +91,7 @@ describe('the race, in the solver', () => {
   const race = (scripts: Race['scripts'], ways = 2): Race => ({ scripts, stops: new Map([['Mental Misstep', { id: 0, ways: 2 }], ['Mindbreak Trap', { id: 1, ways: STORM }], ['Force of Will', { id: 2, ways: 8 }], ['Deadly Rollick', { id: 3, ways }]]), keep: () => 1 });
   const none = Array.from({ length: 7 }, () => [] as ReturnType<typeof threat>[]), after = (t: number, ...r: ReturnType<typeof threat>[]) => [none.map((x, i) => (i === t ? r : x))];
   const dir = mkdtempSync(join(tmpdir(), 'lab-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
   execFileSync('sh', [new URL('../solver/build.sh', import.meta.url).pathname, dir, 'native']);
   /** One game with this hand: won by turn, lost by turn, attempts faced and stopped, with which cards. */
   const play = (names: string[], r: Race, seat = 1, wait?: After): { won: number[]; lost: number[]; faced: number; held: number; used: number; slow: number[] } => {

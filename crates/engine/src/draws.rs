@@ -18,6 +18,8 @@ struct Instead {
 pub fn draws_are_open(g: &Game) -> bool {
     g.next_draw.iter().any(|x| x.turn == g.turn)
         || statics_of(g, k::draw_replacement).iter().any(|(_, a)| a[k::effect].node().has(k::effects))
+        // God-Eternal Kefnet asks about the first before the second is drawn.
+        || (g.cards.has_rule(k::may_reveal_first_draw) && statics_of(g, k::player_rule).iter().any(|(_, a)| a[k::effect][k::rule].is(k::may_reveal_first_draw)))
         || statics_of(g, k::replace_quantity).iter().any(|(_, a)| a[k::effect][k::event].is(k::draw))
 }
 fn insteads(g: &Game, player: Pid, first: bool, applied: &[Atom]) -> Vec<Instead> {
@@ -27,10 +29,14 @@ fn insteads(g: &Game, player: Pid, first: bool, applied: &[Atom]) -> Vec<Instead
         let theirs = match e[k::who].a() {
             k::opponents => s.controller != player,
             k::each => true,
+            // Plagiarize: "if target player would draw a card".
+            k::chosen => s.chosen.as_ref().and_then(|c| c.player) == Some(player),
             _ => s.controller == player,
         };
         // Scion of Halaster: "the first time you would draw a card each turn".
-        let late = e[k::firstEachTurn].t() && g.turn_log.drawn.n(player) > 0;
+        // (Reed Richards: "except the first card you draw during each of your draw steps", which isn't it.)
+        let apart = (e[k::exceptFirst].t() && g.turn_log.draw_step_drew.contains(&player)) as i32;
+        let late = e[k::firstEachTurn].t() && g.turn_log.drawn.n(player) > apart;
         if !e.has(k::effects) || !theirs || late || (first && e[k::exceptFirst].t()) || applied.contains(&key) {
             continue;
         }
@@ -161,7 +167,8 @@ pub fn owed_draws(g: &mut Game, ev: &mut Events) -> R<bool> {
         let effects = entry.program.as_ref().map_or(vec![], |p| p.effects.clone());
         let cast_spells = entry.object.and_then(|id| g.get(id)).map(|o| ObjectRef::new(o.id, o.zcc)).into_iter().collect::<Vec<_>>();
         let entry = StackEntry { object: None, ..entry };
-        g.resolving = Some(Box::new(Resolution { entry: Arc::new(entry), effects, cast_spells, ..d() }));
+        let targets = entry.targets.clone();
+        g.resolving = Some(Box::new(Resolution { entry: Arc::new(entry), effects, cast_spells, targets, ..d() }));
         continue_resolution(g, ev, None)?;
         if g.pending.is_some() || g.over {
             return Ok(true);

@@ -16,6 +16,8 @@ pub struct Aim<'a> {
     pub trigger: Option<&'a TriggerInfo>,
     /// How often the spell was kicked ("one more target for each time").
     pub kicks: i32,
+    /// The additional costs paid, one for each time.
+    pub paid: &'a [Atom],
     /// CR 601.2b: the chosen X, if one is chosen.
     pub x: Option<i32>,
     /// The targets chosen so far, for "target creature that player controls".
@@ -23,7 +25,7 @@ pub struct Aim<'a> {
 }
 impl<'a> Aim<'a> {
     pub fn new(g: &'a Game, controller: Pid, source: Option<&'a GameObject>) -> Aim<'a> {
-        Aim { g, controller, source, by_ability: false, resolving: false, trigger: None, kicks: 0, x: None, prior: None }
+        Aim { g, controller, source, by_ability: false, resolving: false, trigger: None, kicks: 0, paid: &[], x: None, prior: None }
     }
     pub fn ability(self) -> Aim<'a> {
         Aim { by_ability: true, ..self }
@@ -52,6 +54,22 @@ pub fn plain_all(l: &[Vec<TargetRef>]) -> Vec<Vec<Target>> {
 fn player_who_ok(a: &Aim, who: &Node, player: Pid) -> bool {
     let g = a.g;
     if who[k::lostLife].t() && life_change(g, player, -1, false, &[]) <= 0 {
+        return false;
+    }
+    // The Beamtown Bullies: "target opponent whose turn it is".
+    if who[k::active].t() && g.active != player {
+        return false;
+    }
+    // Lucy MacLean: "target player other than its controller".
+    if who[k::except].opt().is_some_and(|r| ref_players(&a.cx(), r).contains(&player)) {
+        return false;
+    }
+    // Diseased Vermin: "target opponent previously dealt damage by it".
+    if who[k::hurtThisGame].t() && !has_hurt(g, a.source, player) {
+        return false;
+    }
+    // Crown of Doom: "target player other than this artifact's owner".
+    if who[k::notOwner].t() && a.source.is_some_and(|s| s.owner == player) {
         return false;
     }
     if who[k::attacked].t() && !attacks_made(g, false, &[]).iter().any(|x| x.by == player) {
@@ -115,7 +133,12 @@ fn first_prior<'a>(a: &Aim<'a>, index: i32) -> Option<&'a Target> {
 /// "With equal or lesser mana value": than which earlier target's?
 fn compared_to_target(filter: &Node) -> Option<i32> {
     let of = |key: Atom| filter[key][k::n][k::of].node();
-    [k::power, k::toughness, k::manaValue].into_iter().map(of).find(|r| r.tag == k::target).map(|r| r[k::index].n())
+    [k::power, k::toughness, k::manaValue]
+        .into_iter()
+        .map(of)
+        .chain([filter[k::sharesCardTypeWith].node(), filter[k::sharesNoCreatureTypeWith].node(), filter[k::blockedWith][k::those].node()])
+        .find(|r| r.tag == k::target)
+        .map(|r| r[k::index].n())
 }
 /// What it can be with each choice for that one.
 fn goes_with(a: &Aim, specs: &[Node], spec: &Node, target: i32) -> GoesWith {
@@ -127,10 +150,34 @@ fn goes_with(a: &Aim, specs: &[Node], spec: &Node, target: i32) -> GoesWith {
     };
     GoesWith { target, allowed: first.into_iter().map(|id| (id, allowed(id))).collect() }
 }
+/// CR 601.2c: a target that has to go with an earlier one, and nothing goes with any there is ("target permanent an opponent
+/// controls that shares a card type with it").
+pub fn none_goes_with(a: &Aim, specs: &[Node]) -> bool {
+    let a = &a.at_x(a.x.or0());
+    let needed = |s: &Node| !s[k::upTo].t() && !s[k::random].t() && !s[k::perPlayer].some();
+    specs.iter().filter(|s| needed(s)).any(|s| {
+        compared_to_target(s[k::filter].node())
+            .filter(|n| specs.get(*n as usize).is_some_and(needed))
+            .is_some_and(|n| target_count(a, s) > 0 && goes_with(a, specs, s, n).allowed.values().all(|l| l.is_empty()))
+    })
+}
 /// The filter with what is known now read into it.
 fn counted_filter(a: &Aim, given: &Node) -> Node {
     let g = a.g;
     let mut f = bound_defender(g, given, a.trigger.and_then(|t| t.object));
+    // Rampaging Raptor: "target planeswalker that player controls or battle that player protects".
+    if mentions(&f[k::anyOf], k::trigger_player) {
+        let each: Vec<Node> = f[k::anyOf].nodes().map(|x| counted_filter(a, x)).collect();
+        f = f.with(k::anyOf, each);
+    }
+    // Reflecting Mirror: half X rounded up and rounded down are both its mana value.
+    if f.has(k::allOf) {
+        let each: Vec<Node> = f[k::allOf].nodes().map(|x| counted_filter(a, x)).collect();
+        f = f.with(k::allOf, each);
+    }
+    if f[k::protectedBy].node().tag == k::trigger_player {
+        f = f.with(k::protectedBy, a.trigger.and_then(|t| t.player).unwrap_or(NOBODY));
+    }
     if f.has(k::ownedBy) {
         let index = owned_by_target(&f);
         let trigger_player = f[k::ownedBy].node().tag == k::trigger_player;
@@ -146,8 +193,8 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
         let trigger_player = f[k::controlledBy].node().tag == k::trigger_player;
         let others = f[k::controlledBy].node().clone();
         f = f.without(&[k::controlledBy]);
-        // "Target permanent another player controls", said to the one whose permanent entered.
-        if others.tag == k::players {
+        // "Target permanent another player controls", said to the one whose permanent entered; whoever's turn it is.
+        if index.is_none() && !trigger_player {
             f = f.with(k::controllerPlayer, ref_players(&a.cx(), &others));
         }
         if if trigger_player { a.trigger.is_some() } else { index.is_some() && a.prior.is_some() } {
@@ -171,9 +218,37 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
         k::granter => Some(granter_of(other)),
         _ => None,
     };
+    // Daring Thief: with the target before it; with anything, while that isn't chosen (CR 601.2c).
+    if f[k::sharesCardTypeWith].node().tag == k::target {
+        let before = first_prior(a, f[k::sharesCardTypeWith][k::index].n()).and_then(|t| if let Target::Object { object } = t { g.get(*object) } else { None });
+        f = match before {
+            None => f.without(&[k::sharesCardTypeWith]),
+            Some(o) => {
+                let targets = vec![vec![TargetRef::Object { id: o.id, zcc: o.zcc }]];
+                bind_filter(&Cx { targets: &targets, ..a.cx() }, &f.with(k::sharesCardTypeWith, node! { ref_: k::target, index: 0 }))
+            }
+        };
+    }
+    // Glyph of Delusion: "target creature that target Wall blocked this turn".
+    if f[k::blockedWith][k::those].node().tag == k::target {
+        let before = first_prior(a, f[k::blockedWith][k::those][k::index].n()).and_then(|t| if let Target::Object { object } = t { g.get(*object) } else { None });
+        f = f.without(&[k::blockedWith]);
+        if let Some(o) = before {
+            f = f.with(k::blockedWith, node! { among: vec![f!("{}@{}", o.id, o.zcc)] });
+        }
+    }
     // "… that shares a card type with it".
     // The Apprentice's Folly: "that doesn't have the same name as a token you control".
-    if [k::sharesCardTypeWith, k::sharesCreatureTypeWith, k::sameNameAs, k::differentNameAs].iter().any(|x| f.has(*x)) {
+    // Espers to Magicite: "target creature card exiled this way".
+    // Rivals' Duel: "that share no creature types": of the one before it.
+    if f[k::sharesNoCreatureTypeWith].node().tag == k::target {
+        let before = first_prior(a, f[k::sharesNoCreatureTypeWith][k::index].n()).and_then(|t| if let Target::Object { object } = t { g.get(*object) } else { None });
+        f = f.without(&[k::sharesNoCreatureTypeWith]);
+        if let Some(o) = before {
+            f = f.with(k::noCreatureTypeOf, creature_types_of(chars(g, o)).into_owned());
+        }
+    }
+    if [k::sharesCardTypeWith, k::sharesCreatureTypeWith, k::sameNameAs, k::differentNameAs].iter().any(|x| f.has(*x)) || f[k::those].node().tag == k::moved_onto {
         f = bind_filter(&a.cx(), &f);
     }
     if let Some(r) = than {
@@ -226,8 +301,20 @@ fn hexproof_ignored(a: &Aim, o: Option<&GameObject>) -> bool {
             Some(o) => e[k::filter].opt().is_some_and(|f| matches_filter(a.g, o, f, &Fx::new(s.controller, Some(s)), None)),
             None => e[k::who].is(k::opponents),
         };
-        such && (e[k::anyone].t() || s.controller == a.controller)
+        such && !e[k::who].is(k::chosen) && (e[k::anyone].t() || s.controller == a.controller)
     })
+}
+/// Autumn Willow: "… can be the target of spells and abilities controlled by target player as though it didn't have shroud."
+fn shroud_ignored(a: &Aim, o: &GameObject) -> bool {
+    statics_of(a.g, k::ignore_hexproof).iter().any(|(s, x)| {
+        let e = x[k::effect].node();
+        let theirs = || s.chosen.as_ref().is_some_and(|c| c.player == Some(a.controller));
+        e[k::who].is(k::chosen) && theirs() && matches_filter(a.g, o, e[k::filter].node(), &Fx::new(s.controller, Some(s)), None)
+    })
+}
+/// Peace Talks: "players and permanents can't be the targets of spells or activated abilities."
+fn at_peace(a: &Aim) -> bool {
+    !(a.by_ability && a.trigger.is_some()) && player_rule(a.g, a.controller, k::at_peace) > 0
 }
 fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
     let g = a.g;
@@ -242,19 +329,29 @@ fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
         // Ground Seal: "Cards in graveyards can't be the targets of spells or abilities."
         return o.zone != k::graveyard || !in_game(g, a!("continuous:away")) || !chars(g, o).keywords.iter().any(|x| x.tag == k::untargetable && untargetable_by(a, x));
     }
+    if at_peace(a) {
+        return false;
+    }
     let c = chars(g, o);
     let theirs = o.controller != a.controller;
     // CR 702.18a.
-    !c.has_keyword(k::shroud)
+    !(c.has_keyword(k::shroud) && !shroud_ignored(a, o))
         // CR 702.11b, 702.11d.
         && !(theirs && (c.has_keyword(k::hexproof) || a.source.is_some_and(|s| has_hexproof_from(g, o, s, a.by_ability))) && !hexproof_ignored(a, Some(o)))
         && !c.keywords.iter().any(|x| match x.tag {
             k::untargetable_by_opponents => x[k::you].some() && !x[k::you].is(a.controller),
+            // Wall of Shadows: "spells that can target only Walls or abilities that can target only Walls".
+            k::untargetable if x.has(k::only) => filter[k::subtypes].l().len() == 1 && filter[k::subtypes].lists(x[k::only].a()),
             k::untargetable => untargetable_by(a, x),
             _ => false,
         })
         // CR 702.16b.
-        && !a.source.is_some_and(|s| has_protection_from(g, o, s))
+        && !a.source.is_some_and(|s| protected_as_target(g, o, s, a.by_ability))
+}
+/// What may only be asked as the spell is cast: Dream Leash's permanent has to be tapped then, and not later.
+fn fits_as_cast(a: &Aim, spec: &Node, o: &GameObject) -> bool {
+    let casting = !a.resolving && a.source.is_some_and(|s| s.zone != k::stack && s.zone != k::battlefield);
+    spec[k::asCast].opt().filter(|_| casting).is_none_or(|f| matches_filter(a.g, o, f, &a.fx(), None))
 }
 /// CR 115.10: "with a single target", "that targets you".
 fn stack_entry_ok(a: &Aim, spec: &Node, entry: Option<&StackEntry>) -> bool {
@@ -262,15 +359,31 @@ fn stack_entry_ok(a: &Aim, spec: &Node, entry: Option<&StackEntry>) -> bool {
     if spec[k::singleTarget].t() && entry.is_none_or(|e| e.targets.iter().map(Vec::len).sum::<usize>() != 1) {
         return false;
     }
+    // Radiate: "that targets only a single permanent or player".
+    let on_board = |t: &TargetRef| match t {
+        TargetRef::Object { id, zcc } => g.at(ObjectRef::new(*id, *zcc)).is_some_and(|o| o.zone == k::battlefield),
+        t => matches!(t, TargetRef::Player { .. }),
+    };
+    if spec[k::singleTarget].is(k::on_board) && !entry.is_some_and(|e| e.targets.iter().flatten().all(on_board)) {
+        return false;
+    }
     let Some(want) = spec[k::targeting].opt() else { return true };
-    entry.is_some_and(|e| targets_such(g, e, want, a.controller))
+    entry.is_some_and(|e| targets_such(g, e, want, a.controller, a.source))
 }
 /// Whether a spell or ability has such a target: a player, "you", or an object of a kind.
-pub fn targets_such(g: &Game, e: &StackEntry, want: &Node, controller: Pid) -> bool {
+pub fn targets_such(g: &Game, e: &StackEntry, want: &Node, controller: Pid, source: Option<&GameObject>) -> bool {
+    // Wyll's Reversal: "with one or more targets".
+    if want[k::any].t() {
+        return e.targets.iter().any(|l| !l.is_empty());
+    }
+    // Meddle: "has only one target and that target is a creature".
+    if want[k::only].t() && e.targets.iter().flatten().count() != 1 {
+        return false;
+    }
     e.targets.iter().flatten().any(|t| match *t {
         TargetRef::Player { player } => want[k::anyPlayer].t() || (want[k::you].t() && player == controller),
         TargetRef::Object { id, zcc } => {
-            want[k::filter].opt().is_some_and(|f| g.at(ObjectRef::new(id, zcc)).is_some_and(|o| matches_filter(g, o, f, &Fx::new(controller, None), None)))
+            want[k::filter].opt().is_some_and(|f| g.at(ObjectRef::new(id, zcc)).is_some_and(|o| matches_filter(g, o, f, &Fx::new(controller, source), None)))
         }
         TargetRef::Ability { .. } => false,
     })
@@ -278,7 +391,7 @@ pub fn targets_such(g: &Game, e: &StackEntry, want: &Node, controller: Pid) -> b
 fn can_target_ability(a: &Aim, spec: &Node, id: Atom) -> bool {
     let Some(entry) = a.g.stack.iter().find(|s| s.kind == k::ability && s.id == Some(id)) else { return false };
     let kind = if entry.trigger.is_some() { k::triggered } else { k::activated };
-    if !stack_entry_ok(a, spec, Some(entry)) || (spec.has(k::abilities) && !spec[k::abilities].lists(kind)) {
+    if !stack_entry_ok(a, spec, Some(entry)) || (spec.has(k::abilities) && !spec[k::abilities].lists(kind) && !(entry.loyalty && spec[k::abilities].lists(k::loyalty))) {
         return false;
     }
     let mine = entry.controller == a.controller;
@@ -299,6 +412,9 @@ fn can_target_player(a: &Aim, spec: &Node, player: Pid) -> bool {
         || (spec[k::damagedThisTurn].t() && damage_taken(g, player, false, &[], false) <= 0)
         || spec[k::who].opt().is_some_and(|w| !player_who_ok(a, w, player))
     {
+        return false;
+    }
+    if at_peace(a) {
         return false;
     }
     // CR 702.18; CR 702.16j; CR 702.16b; CR 702.11c.
@@ -326,9 +442,23 @@ fn asks_of_entry(spec: &Node) -> bool {
 fn spell_entry(g: &Game, id: Oid) -> Option<&StackEntry> {
     g.stack.iter().find(|s| s.object == Some(id)).map(|e| &**e)
 }
+/// CR 601.2c: a target "of an opponent's choice". Whoever announces it names the opponent; they choose as soon as it's on the
+/// stack, before anyone could do anything (`ask_opponents_pick`).
+pub fn opponent_picks(spec: &Node) -> bool {
+    spec[k::what].is(k::opponents_choice)
+}
+/// What this opponent could choose: of all there is, or ("target creature of an opponent's choice they control") of their own.
+pub fn picks_of(a: &Aim, spec: &Node, who: Pid) -> Vec<Target> {
+    let mut l = target_candidates(a, spec[k::of].node());
+    l.retain(|t| !spec[k::theirs].t() || player_of(a.g, Some(t)) == Some(who));
+    l
+}
 /// Is this a legal target? `zcc`: which object it was as it was chosen (CR 608.2b).
 pub fn is_legal_target(a: &Aim, spec: &Node, t: &Target, zcc: Option<i32>) -> bool {
     let what = spec[k::what].a();
+    if opponent_picks(spec) {
+        return matches!(*t, Target::Player { player } if player != a.controller && !picks_of(a, spec, player).is_empty());
+    }
     match *t {
         Target::Player { player } => what != k::object && what != k::ability && can_target_player(a, spec, player),
         Target::Ability { entry } => what == k::ability && can_target_ability(a, spec, entry),
@@ -340,7 +470,7 @@ pub fn is_legal_target(a: &Aim, spec: &Node, t: &Target, zcc: Option<i32>) -> bo
             if (asks_of_entry(spec) && !stack_entry_ok(a, spec, spell_entry(a.g, object))) || zcc.is_some_and(|z| z != o.zcc) {
                 return false;
             }
-            can_target_object(a, &object_filter(spec), o)
+            can_target_object(a, &object_filter(spec), o) && fits_as_cast(a, spec, o)
         }
     }
 }
@@ -352,6 +482,11 @@ pub fn target_candidates(a: &Aim, spec: &Node) -> Vec<Target> {
     let g = a.g;
     let what = spec[k::what].a();
     let mut out = Vec::new();
+    if opponent_picks(spec) {
+        let able = |p: &Pid| *p != a.controller && !picks_of(a, spec, *p).is_empty();
+        out.extend(live_players(g).into_iter().filter(able).map(|player| Target::Player { player }));
+        return out;
+    }
     if what == k::ability {
         for s in &g.stack {
             match (s.id, s.object) {
@@ -377,7 +512,7 @@ pub fn target_candidates(a: &Aim, spec: &Node) -> Vec<Target> {
         for zone in filter_zones(Some(filter)) {
             let ids: Vec<Oid> = match zone {
                 k::stack => g.stack.iter().filter_map(|e| e.object).collect(),
-                k::battlefield | k::exile | k::command => zone_list(g, zone, Atom::NONE).to_vec(),
+                k::battlefield | k::exile | k::command | k::ante => zone_list(g, zone, Atom::NONE).to_vec(),
                 _ => g.order.iter().flat_map(|p| zone_list(g, zone, *p)).copied().collect(),
             };
             for id in ids {
@@ -385,7 +520,7 @@ pub fn target_candidates(a: &Aim, spec: &Node) -> Vec<Target> {
                 if (asks_of_entry(spec) && !stack_entry_ok(a, spec, spell_entry(g, id))) || players.as_ref().is_some_and(|l| !l.contains(&player_of_object(o))) {
                     continue;
                 }
-                if can_target_object(a, filter, o) {
+                if can_target_object(a, filter, o) && fits_as_cast(a, spec, o) {
                     out.push(Target::Object { object: id });
                 }
             }
@@ -404,15 +539,34 @@ pub fn per_player_set(a: &Aim, spec: &Node) -> Vec<Pid> {
     }
     live_players(a.g).into_iter().filter(|p| spec[k::perPlayer].is(k::each) || *p != a.controller).collect()
 }
-fn whose_target(g: &Game, t: &Target) -> Option<Pid> {
+pub fn whose_target(g: &Game, t: &Target) -> Option<Pid> {
     if let Target::Object { object } = t { g.get(*object).map(player_of_object) } else { None }
+}
+/// Reap: "up to X target cards …, where X is the number of black permanents target opponent controls": with the target before it, or the most
+/// that could be while that isn't chosen.
+fn count_by_target(a: &Aim, amount: &Node, index: i32) -> i32 {
+    let of = |p: Pid| {
+        let f = amount[k::filter].node().without(&[k::controlledBy]).with(k::controllerPlayer, p);
+        amount_of(&a.cx(), &amount.with(k::filter, f).v())
+    };
+    match a.prior {
+        Some(_) => player_of(a.g, first_prior(a, index)).map_or(0, of),
+        None => live_players(a.g).into_iter().filter(|p| *p != a.controller).map(of).max().unwrap_or(0),
+    }
 }
 /// CR 601.2c: how many are chosen, at most.
 pub fn target_count(a: &Aim, spec: &Node) -> i32 {
     if spec[k::countX].t() {
         return a.x.or0().max(0);
     }
+    if let Some(id) = spec[k::countPaid].word() {
+        return a.paid.iter().filter(|p| **p == id).count() as i32;
+    }
     if spec[k::countAmount].some() {
+        let amount = spec[k::countAmount].node();
+        if let Some(i) = controlled_by_target(amount[k::filter].node()) {
+            return count_by_target(a, amount, i).max(0);
+        }
         return amount_of(&a.cx(), &spec[k::countAmount]).max(0);
     }
     let count = spec[k::count].n_or(1);
@@ -428,6 +582,9 @@ pub fn targets_required(a: &Aim, spec: &Node, candidates: &[Target]) -> i32 {
     }
     if spec[k::countX].t() {
         return a.x.or0().max(0);
+    }
+    if spec.has(k::countPaid) {
+        return target_count(a, spec);
     }
     let count = spec[k::count].n_or(1);
     if spec[k::plusKicks].t() {
@@ -478,6 +635,7 @@ pub fn target_prompts(a: &Aim, specs: &[Node]) -> Vec<TargetPrompt> {
                 attached_to_target: (f[k::attachedToRef].node().tag == k::target).then(|| f[k::attachedToRef][k::index].n()),
                 goes_with: compared_to_target(f).map(|n| goes_with(a, specs, spec, n)),
                 divide: None,
+                divide_less: d(),
                 candidates,
             }
         })
@@ -491,14 +649,14 @@ pub fn can_choose_targets(a: &Aim, specs: &[Node]) -> bool {
         let need = targets_required(a, spec, &candidates);
         let n = if related(spec) { related_pick(a, spec, &candidates, need).len() } else { candidates.len() };
         n as i32 >= need
-    })
+    }) && !none_goes_with(a, specs)
 }
 
 // --- dividing (CR 601.2d) -----------------------------------------------------------------------------------
 
 fn find_divided<'a>(effects: impl IntoIterator<Item = &'a Node>) -> Option<&'a Node> {
     for e in effects {
-        if matches!(e.tag, k::deal_damage | k::add_counters) && e[k::divided].t() {
+        if matches!(e.tag, k::deal_damage | k::add_counters | k::prevent) && e[k::divided].t() {
             return Some(e);
         }
         for key in [k::effects, k::then, k::else_] {
@@ -541,12 +699,18 @@ pub fn division_for(effects: &[Node], targets: &[Vec<TargetRef>], x: i32, given:
         bail!("Each target needs at least 1 of the {total} {what}.");
     }
     if let Some(l) = given {
-        if l.len() as i32 != n || l.iter().any(|x| *x < 1) || l.iter().sum::<i32>() != total {
+        // Lathiel: "distribute up to that many".
+        let sum = l.iter().sum::<i32>();
+        if l.len() as i32 != n || l.iter().any(|x| *x < 1) || sum > total || (sum < total && !divides_less(effects)) {
             bail!("Divide {total} {what} among the {n} target(s), at least 1 each.");
         }
         return Ok(Some(l.clone()));
     }
     Ok(Some((0..n).map(|i| total / n + (i < total % n) as i32).collect()))
+}
+/// May less than all of it be divided?
+pub fn divides_less(effects: &[Node]) -> bool {
+    find_divided(effects).is_some_and(|e| e[k::divided].is(k::up_to))
 }
 /// Which target is divided among, and how much.
 pub fn divided_cap(effects: &[Node], x: i32, count: &dyn Fn(&Val) -> i32) -> Option<(i32, i32)> {
@@ -558,7 +722,32 @@ pub fn divided_cap(effects: &[Node], x: i32, count: &dyn Fn(&Val) -> i32) -> Opt
 /// The first legal choice of targets, if there is one.
 pub fn default_targets(a: &Aim, specs: &[Node]) -> Option<Vec<Vec<Target>>> {
     let mut out: Vec<Vec<Target>> = Vec::new();
-    fill_targets(&a.at_x(a.x.or0()), specs, &mut out).then_some(out)
+    let found = fill_targets(&a.at_x(a.x.or0()), specs, &mut out).then_some(out)?;
+    Some(one_left_out(a, specs, &found).unwrap_or(found))
+}
+/// CR 601.2c, Standard Bearer: "must choose at least one Flagbearer on the battlefield if able". These targets with one of them in the place of
+/// another, if none was chosen and that would do. (Asked of whoever casts a spell or activates an ability.)
+pub fn one_left_out(a: &Aim, specs: &[Node], chosen: &[Vec<Target>]) -> Option<Vec<Vec<Target>>> {
+    let g = a.g;
+    if chosen.iter().all(Vec::is_empty) || !in_game(g, a!("rule:target_one")) || !under_rule(g, a.controller, k::target_one) {
+        return None;
+    }
+    let such = |t: &Target| matches!(t, Target::Object { object } if g.get(*object).is_some_and(|o| o.zone == k::battlefield && rule_about(g, a.controller, k::target_one, o)));
+    if chosen.iter().flatten().any(such) {
+        return None;
+    }
+    for (i, spec) in specs.iter().enumerate().filter(|(_, s)| !s[k::random].t()) {
+        for t in target_candidates(&Aim { prior: Some(chosen), x: Some(a.x.or0()), ..*a }, spec).into_iter().filter(such) {
+            for j in 0..chosen[i].len() {
+                let mut other = chosen.to_vec();
+                other[i][j] = t;
+                if choose_targets(a, specs, Some(&other)).is_ok() {
+                    return Some(other);
+                }
+            }
+        }
+    }
+    None
 }
 /// Targets for the specs that have none yet. What a later one can be may hang on an earlier one ("target player and target creature
 /// that player controls", "another target creature"): if the first choice leaves a later one without, the next is tried.
@@ -574,7 +763,9 @@ fn fill_targets(a: &Aim, specs: &[Node], out: &mut Vec<Vec<Target>>) -> bool {
     out.truncate(i);
     let hangs = |s: &Node| {
         let f = s[k::filter].node();
-        another(s) || [controlled_by_target(f), owned_by_target(f)].contains(&Some(i as i32)) || (f.has(k::attachedToRef) && f[k::attachedToRef][k::index].n() == i as i32)
+        another(s)
+            || [controlled_by_target(f), owned_by_target(f), compared_to_target(f)].contains(&Some(i as i32))
+            || (f.has(k::attachedToRef) && f[k::attachedToRef][k::index].n() == i as i32)
     };
     if !specs[i + 1..].iter().any(hangs) {
         return false;
@@ -637,6 +828,7 @@ fn related(spec: &Node) -> bool {
         || spec[k::distinctNames].t()
         || spec[k::maxTotalPower].some()
         || spec[k::equalToughness].t()
+        || spec[k::sameController].t()
 }
 fn max_total(a: &Aim, spec: &Node) -> Option<i32> {
     spec[k::maxTotalMV].some().then(|| if spec[k::maxTotalMV].is(k::X) { a.x.or0() } else { spec[k::maxTotalMV].n() })
@@ -651,6 +843,7 @@ fn relation_of(a: &Aim, spec: &Node) -> TargetsRelation {
         distinct_names: spec[k::distinctNames].t(),
         max_total_power: spec[k::maxTotalPower].num(),
         equal_toughness: spec[k::equalToughness].t(),
+        same_controller: spec[k::sameController].t(),
     }
 }
 /// Its card types, or its permanent types only (CR 110.4: kindred isn't one).
@@ -682,6 +875,9 @@ pub fn targets_related(a: &Aim, spec: &Node, list: &[Target]) -> bool {
     if spec[k::differentControllers].t() && !differ(uniq(os.iter().map(|o| player_of_object(o))).len()) {
         return false;
     }
+    if spec[k::sameController].t() && uniq(os.iter().map(|o| player_of_object(o))).len() > 1 {
+        return false;
+    }
     let shared = |sets: Vec<Vec<Atom>>| sets[0].iter().any(|t| sets.iter().all(|s| s.contains(t)));
     if os.len() > 1 {
         if spec[k::shareCreatureType].t() && !shared(os.iter().map(|o| creature_types_of(chars(g, o)).into_owned()).collect()) {
@@ -711,6 +907,11 @@ pub fn related_pick(a: &Aim, spec: &Node, candidates: &[Target], n: i32) -> Vec<
         }
         out
     };
+    if spec[k::sameController].t() {
+        let whose = |t: &Target| player_of(a.g, Some(t));
+        let each = uniq(candidates.iter().filter_map(whose)).into_iter().map(|p| greedy(&candidates.iter().filter(|t| whose(t) == Some(p)).copied().collect::<Vec<_>>()));
+        return each.fold(vec![], |best, l| if l.len() > best.len() { l } else { best });
+    }
     if !spec[k::shareCreatureType].t() && !spec[k::shareCardType].t() {
         return greedy(candidates);
     }
@@ -732,7 +933,7 @@ pub fn related_pick(a: &Aim, spec: &Node, candidates: &[Target], n: i32) -> Vec<
     best
 }
 /// CR 115.3: "another target …" can't be one chosen before.
-fn another(spec: &Node) -> bool {
+pub fn another(spec: &Node) -> bool {
     let t = spec[k::text].a().s();
     let low = t.to_ascii_lowercase();
     ["another target", "other target"].iter().any(|w| {
@@ -807,6 +1008,8 @@ pub fn choose_targets(a: &Aim, specs: &[Node], chosen: Option<&Vec<Vec<Target>>>
                 "have different names".into()
             } else if spec[k::equalToughness].t() {
                 "have equal toughness".into()
+            } else if spec[k::sameController].t() {
+                "be controlled by the same player".into()
             } else if let Some(n) = spec[k::maxTotalPower].num() {
                 format!("have total power {n} or less")
             } else {
@@ -833,6 +1036,16 @@ pub fn choose_targets(a: &Aim, specs: &[Node], chosen: Option<&Vec<Vec<Target>>>
         out.push(list.iter().map(|t| as_ref(g, t)).collect());
     }
     Ok(out)
+}
+/// The same, of a spell being cast or an ability being activated (CR 601.2c): with a Flagbearer among them, if there has to be one.
+pub fn own_targets(a: &Aim, specs: &[Node], chosen: Option<&Vec<Vec<Target>>>) -> R<Vec<Vec<TargetRef>>> {
+    let targets = choose_targets(a, specs, chosen)?;
+    if let Some(other) = one_left_out(a, specs, &plain_all(&targets)) {
+        let there = |t: &Target| matches!(t, Target::Object { object } if a.g.get(*object).is_some_and(|o| rule_about(a.g, a.controller, k::target_one, o)));
+        let name = other.iter().flatten().find(|t| there(t)).and_then(|t| if let Target::Object { object } = t { a.g.get(*object) } else { None });
+        bail!("Choose {} as a target, or another like it.", name.map_or("one", |o| name_of(a.g, o).s()));
+    }
+    Ok(targets)
 }
 /// The target as the object it is now (CR 400.7).
 pub fn as_ref(g: &Game, t: &Target) -> TargetRef {

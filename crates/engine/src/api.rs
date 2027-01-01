@@ -149,21 +149,37 @@ fn mana_cost(v: &Val) -> ManaCost {
         hybrid: Js::read(&v[k::hybrid]),
         x: v[k::x].n(),
         snow: v[k::snow].n(),
+        wide: v[k::wide].n(),
         unsupported: Js::read(&v[k::unsupported]),
         phyrexian: Js::read(&v[k::phyrexian]),
     }
 }
-fn new_game<'a>(o: &Val, cards: &'a Arc<Cards>) -> NewGame<'a> {
-    let player = |p: &Val| PlayerSetup {
+/// One player, as the options of a new game give them.
+pub fn player_setup(p: &Val) -> PlayerSetup {
+    PlayerSetup {
         id: p[k::id].a(),
         name: p[k::name].a(),
         deck: p[k::deck].to_atoms(),
         commanders: p[k::commanders].to_atoms(),
         companion: p[k::companion].word(),
+        outside: p[k::outside].to_atoms(),
         stickers: p[k::stickers].to_atoms(),
         passes: p[k::passes].word(),
-    };
-    NewGame { players: o[k::players].l().iter().map(player).collect(), cards, format: o[k::format].word(), seed: o[k::seed].clone(), first_player: o[k::firstPlayer].word() }
+        orders_triggers: p[k::ordersTriggers].t(),
+        attractions: p[k::attractions].to_atoms(),
+        conspiracies: p[k::conspiracies].to_atoms(),
+        drafted: p[k::drafted].opt().map_or(vec![], |n| n.fields.iter().map(|(name, l)| (*name, l.to_atoms())).collect()),
+    }
+}
+pub fn new_game<'a>(o: &Val, cards: &'a Arc<Cards>) -> NewGame<'a> {
+    NewGame {
+        players: o[k::players].l().iter().map(player_setup).collect(),
+        cards,
+        format: o[k::format].word(),
+        seed: o[k::seed].clone(),
+        first_player: o[k::firstPlayer].word(),
+        ante: o[k::ante].t(),
+    }
 }
 fn mana_cost_node(c: &ManaCost) -> Node {
     let groups = |l: &[Vec<Atom>]| l.iter().map(|x| Val::from(x.clone())).collect::<Vec<Val>>();
@@ -356,6 +372,11 @@ impl Core {
                 self.cards.retain(|x| x.0 != n);
                 return Json("null".into());
             }
+            // A text with a word changed, as a check asks for it.
+            "reworded" => {
+                let of = |key: Atom| reworded(&a(0)[key].to_nodes(), a(1).a(), None, &Reworded::read(a(2)));
+                return out(&node! { keywords: of(k::keywords), abilities: of(k::abilities) });
+            }
             // A card every game knows: a face-down one, one that isn't known.
             "card" => {
                 return match face_down_def(a(0).a()).or_else(|| (a(0).a() == UNKNOWN_CARD).then(unknown_card)) {
@@ -466,6 +487,7 @@ impl Core {
                 return out(&random_games(&pool, &games));
             }
             // The fastest win there is to be found from a shuffle.
+            #[cfg(not(target_arch = "wasm32"))]
             "find_line" => {
                 let Some(cards) = self.table(a(0).n() as u32) else { return Gone };
                 let o = a(2);
@@ -672,6 +694,7 @@ impl Core {
             "must_attack" => out(&there(0).is_some_and(|o| must_attack(g, o))),
             "fewest_attackers" => out(&fewest_attackers(g)),
             "block_problem" => reason(there(0).zip(there(1)).and_then(|(b, x)| evasion_problem(g, b, x))),
+            "band_problem" => reason(band_problem(g, &Vec::<AttackDecl>::read(a(0)), &Vec::<Oid>::read(a(1))).map(String::from)),
             "blocks_problem" => reason(block_problem(g, a(0).a(), &Vec::<BlockDecl>::read(a(1)))),
             "defending_players" => out(&defending_players(g)),
             "plan_auto_tap" => {
@@ -683,6 +706,19 @@ impl Core {
             "mana_made" => {
                 let (amount, now) = mana_made(g, a(0).a(), id(1), a(2).n() as usize);
                 out(&node! { amount: amount, now: now })
+            }
+            // What is to be written on the permanents, the spells and the cards in exile, by their ids.
+            "marks" => {
+                let viewer = a(0).word();
+                let all: Vec<(Atom, Val)> = g
+                    .board()
+                    .chain(g.zones.exile.iter().map(|id| g.o(*id)))
+                    .chain(g.stack.iter().filter_map(|e| g.get(e.object?)))
+                    .map(|o| (f!("{}", o.id), words::marks(g, o, viewer)))
+                    .filter(|x| !x.1.is_empty())
+                    .map(|(id, l)| (id, l.iter().map(|s| Atom::new(s)).collect::<Vec<_>>().into()))
+                    .collect();
+                out(&Node::new(all))
             }
             "any_color" => out(&any_color_choices(g, a(0).a(), a(1).t(), a(2).opt(), there(3))),
             "max_hand_size" => or_null(&max_hand_size(g, a(0).a())),

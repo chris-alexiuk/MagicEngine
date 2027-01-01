@@ -47,6 +47,13 @@ pub fn draw(a: &mut Act, e: &Node) -> R<Done> {
             return Ok(Done::Expand(players.iter().zip(&counts).map(one).collect()));
         }
         if let ([p], [n]) = (&players[..], &counts[..]) {
+            // Unpredictable Cyclone: "If a cycling ability of another nonland card would cause you to draw a card".
+            let cycled = a.g.resolving.as_ref().filter(|r| r.entry.text.is_some_and(is_cycling)).and(a.source);
+            if let Some(card) = cycled.filter(|_| *n > 0) {
+                if let Some(done) = acts::acts_instead(a, k::cycling_draw, *p, Some(card), *n)? {
+                    return Ok(done);
+                }
+            }
             if let Some(done) = acts::acts_instead(a, k::draw, *p, None, *n)? {
                 return Ok(done);
             }
@@ -93,6 +100,17 @@ pub fn draw(a: &mut Act, e: &Node) -> R<Done> {
         if let Some(r) = a.res().filter(|_| n > 0) {
             r.drew.add(p, n);
         }
+    }
+    Ok(Done::Yes)
+}
+/// God-Eternal Kefnet: the first card its controller drew this turn, revealed as they drew it.
+pub fn reveal_as_drawn(a: &mut Act) -> R<Done> {
+    let player = a.controller;
+    let first = a.g.turn_log.drawn_ids.get(player).and_then(|l| l.first().copied());
+    if let Some(id) = first.filter(|id| a.zone_of(*id) == k::hand) {
+        a.ev.push(EvRevealed { player, objects: vec![id], ..d() });
+        let zcc = Some(a.g.o(id).zcc);
+        say_did(a.g, EvDid { what: k::revealed_draw, player, object: Some(id), zcc, ..d() }, a.ev);
     }
     Ok(Done::Yes)
 }
@@ -259,6 +277,9 @@ pub fn discard(a: &mut Act, e: &Node) -> R<Done> {
                 a.discard_recorded(*id)?;
             }
             note_discarded(a, p, picked.len());
+            if !picked.is_empty() {
+                player_did(a.g, k::by_chance, p, a.ev);
+            }
         }
         return Ok(Done::Yes);
     }
@@ -367,7 +388,7 @@ pub fn scry(a: &mut Act, e: &Node) -> R<Done> {
 /// CR 701.29a.
 pub fn fateseal(a: &mut Act, e: &Node) -> R<Done> {
     let p = if e.has(k::who) { a.players(&e[k::who]).first().copied() } else { None };
-    let Some(p) = p.filter(|p| *p != a.controller) else { return Ok(Done::Yes) };
+    let Some(p) = p else { return Ok(Done::Yes) };
     let n = a.amount(&e[k::amount]);
     look_at_top(a, n, true, false, Some(p), true)
 }
@@ -390,6 +411,37 @@ pub fn surveil(a: &mut Act, e: &Node) -> R<Done> {
     };
     a.memo.set(k::n, n.into());
     look_at_top(a, n, false, false, None, false)
+}
+/// CR 404.2: Fossil Find: "reorder your graveyard as you choose"; Search for Survivors: "at random".
+pub fn reorder_graveyard(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let mut pile = zone_list(a.g, k::graveyard, you).to_vec();
+    if pile.len() < 2 {
+        return Ok(Done::Yes);
+    }
+    if e[k::random].t() {
+        shuffle(a.g, &mut pile);
+    } else {
+        let Some(l) = a.picked() else {
+            let n = pile.len() as i32;
+            return ask(AskChooseObjects {
+                player: you,
+                candidates: pile,
+                min: n,
+                max: n,
+                ordered: true,
+                text: a!("Reorder your graveyard: the last one goes on top."),
+                source_name: Some(a.source_name()),
+                ..d()
+            });
+        };
+        if l.len() != pile.len() || !all_of(&l, &pile) {
+            bail!("Put all of them in order.");
+        }
+        pile = l;
+    }
+    *zone_list_mut(a.g, k::graveyard, you) = pile;
+    Ok(Done::Yes)
 }
 pub fn reorder_top(a: &mut Act, e: &Node) -> R<Done> {
     let owner = if e.has(k::library) { a.players(&e[k::library]).first().copied() } else { None };
@@ -442,7 +494,7 @@ fn look_at_top(a: &mut Act, n: i32, scry: bool, reorder: bool, owner: Option<Pid
             r.moves.extend(kept);
         }
     }
-    let (top, away) = (top.len() as i32, away.len() as i32);
+    let (top, objects, away) = (top.len() as i32, away.clone(), away.len() as i32);
     if scry {
         a.g.turn_log.scried.note(you);
         a.ev.push(EvScried { player: you, top, bottom: away });
@@ -451,7 +503,7 @@ fn look_at_top(a: &mut Act, n: i32, scry: bool, reorder: bool, owner: Option<Pid
         if first {
             a.g.turn_log.surveilled.push(you);
         }
-        a.ev.push(EvSurveilled { player: you, top, graveyard: away, first });
+        a.ev.push(EvSurveilled { player: you, top, graveyard: away, first, objects });
     }
     Ok(Done::Yes)
 }
@@ -621,6 +673,9 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
         ensure_face_down(a.g, how_face_down(&e[k::faceDown]));
     }
     for id in what {
+        if to == k::exile && fx_board::tokens_stay(a, id) {
+            continue;
+        }
         let o = a.g.o(id);
         let zone = o.zone;
         if to == k::library {
@@ -635,7 +690,9 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             if matches!(zone, k::stack | k::battlefield) {
                 continue;
             }
-            let controller = if e[k::under].is(k::you) { you } else { o.owner };
+            // Sol'Kanar the Tainted: "under an opponent's control".
+            let another = if e[k::under].opt().is_some() { a.players(&e[k::under]).first().copied() } else { None };
+            let controller = if e[k::under].is(k::you) { you } else { another.unwrap_or(o.owner) };
             // CR 708.2, 708.3.
             let down = e[k::faceDown].t().then(|| how_face_down(&e[k::faceDown]));
             // CR 712.14a.
@@ -655,10 +712,20 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             }
             let opts = MoveOptions {
                 controller: Some(controller),
-                counters: if e[k::countersIfCreature].t() && !face.types.has(k::Creature) { vec![] } else { counters.clone() },
+                counters: {
+                    // Semester's End: "… if it's a creature and an additional loyalty counter on it if it's a planeswalker."
+                    // Tawnos's Coffin: "with the noted number and kind of counters on it": as it had when it left.
+                    let noted = a.g.lk(id).filter(|_| e[k::counters].is(k::noted)).map(|l| l.counters.iter().filter(|c| *c.1 > 0).map(|c| (c.0, *c.1)).collect::<Vec<_>>());
+                    let counters = noted.as_ref().unwrap_or(&counters);
+                    let takes = |c: Atom| !e[k::countersIfCreature].t() || face.types.has(if c == k::loyalty { k::Planeswalker } else { k::Creature });
+                    counters.iter().filter(|c| takes(c.0)).cloned().collect()
+                },
                 face: e[k::transformed].t().then_some(1),
-                tapped: e[k::tapped].t(),
+                // Silver Surfer: "if a land enters this way, it enters tapped".
+                tapped: e[k::tapped].opt().map_or(e[k::tapped].t(), |f| a.fits(id, &f.with(k::zone, a.zone_of(id)))),
                 attached: attach_to.is_some() || attach_to_player.is_some(),
+                // (What an Aura may be put onto.)
+                enchants: e[k::filter].opt().cloned(),
                 face_down: down,
                 ..d()
             };
@@ -697,14 +764,21 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
             plan.push(PlannedMove { then: Some(Box::new(then)), ..PlannedMove::new(id, k::exile) });
         } else if until == k::source_leaves {
             // CR 610.3a.
-            let Some(source) = a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer) else { continue };
+            // Calix, Destiny's Hand: "until target enchantment you control leaves the battlefield".
+            let source = if e.has(k::of) {
+                a.objects(&e[k::of]).first().map(|id| a.g.o(*id)).filter(|o| o.zone == k::battlefield).map(refer)
+            } else {
+                a.src().filter(|s| s.zone == k::battlefield && a.source_zcc.is_none_or(|z| z == s.zcc)).map(refer)
+            };
+            let Some(source) = source else { continue };
             // Idol of Endurance, Angel of Sanctions' kind: cards from a graveyard go back there (CR 610.3).
-            if !matches!(zone, k::battlefield | k::graveyard) {
+            // (Cloak and Dagger, Entwined: one from a hand too.)
+            if !matches!(zone, k::battlefield | k::graveyard | k::hand) {
                 continue;
             }
             let then = move |g: &mut Game, _: Option<&Move>, _: &mut Events| -> R {
                 let object = refer(g.o(id));
-                g.exiled_until.push(ExiledUntil { source, object, return_to: (zone == k::graveyard).then_some(zone), ..d() });
+                g.exiled_until.push(ExiledUntil { source, object, return_to: (zone != k::battlefield).then_some(zone), ..d() });
                 Ok(())
             };
             plan.push(PlannedMove { then: Some(Box::new(then)), ..PlannedMove::new(id, k::exile) });
@@ -737,11 +811,11 @@ pub fn move_(a: &mut Act, e: &Node) -> R<Done> {
                 // CR 702.185a.
                 if e[k::warp].t() && g.get(id).is_some_and(|o| o.zone == k::exile) {
                     let (object, player, first_turn) = (refer(g.o(id)), g.o(id).owner, Some(g.turn + 1));
-                    g.may_play.push(MayPlay { object, player, mode: k::cast, first_turn, last_turn: i32::MAX, ..d() });
+                    g.may_play.push(MayPlay { object, player, mode: k::cast, first_turn, last_turn: i32::MAX, warped: true, ..d() });
                 }
                 // CR 607.2a.
                 if to == k::exile {
-                    if let Some(s) = mine.filter(|s| *s != id).and_then(|s| g.get(s)) {
+                    if let Some(s) = mine.and_then(|s| g.get(s)).filter(|s| exiled_with(g, s, id)) {
                         let by = ObjectRef::new(s.id, battlefield_zcc(g, s));
                         if g.get(id).is_some() {
                             g.om(id).exiled_by = Some(by);
@@ -822,6 +896,44 @@ pub fn exchange_with_card(a: &mut Act, e: &Node) -> R<Done> {
     let first = |r: &Val| a.objects(r).first().copied();
     let (Some(id), Some(card)) = (first(&e[k::what]), first(&e[k::of])) else { return Ok(Done::Yes) };
     let player = a.g.o(id).controller;
+    // Arcanum Things: an Equipment for one in hand, attached to what this one was.
+    if a.zone_of(card) == k::hand && chars(a.g, a.g.o(card)).subtypes.has(k::Equipment) {
+        if !a.on_board(id) || a.g.o(id).owner != player {
+            return Ok(Done::Yes);
+        }
+        let host = a.g.o(id).attached_to.and_then(|r| a.g.at(r)).map(|h| h.id);
+        let then = move |g: &mut Game, _: Option<&Move>, ev: &mut Events| -> R {
+            if let Some(h) = host.filter(|h| g.o(card).zone == k::battlefield && could_attach_as(g, g.o(card), player, None, Ok(g.o(*h)))) {
+                attach(g, card, h, ev);
+            }
+            Ok(())
+        };
+        let plan = vec![
+            PlannedMove::new(id, k::hand),
+            PlannedMove { opts: MoveOptions { controller: Some(player), ..d() }, then: Some(Box::new(then)), ..PlannedMove::new(card, k::battlefield) },
+        ];
+        move_together(a.g, plan, a.ev)?;
+        return Ok(Done::Yes);
+    }
+    // CR 702.65a, 702.65b: with an Aura card in hand, both or neither.
+    if a.zone_of(card) == k::hand {
+        let host = a.g.o(id).attached_to.and_then(|r| a.g.at(r)).map(|h| h.id);
+        let Some(host) = host.filter(|h| a.on_board(id) && a.g.o(id).owner == player && could_attach_as(a.g, a.g.o(card), player, None, Ok(a.g.o(*h)))) else {
+            return Ok(Done::Yes);
+        };
+        let then = move |g: &mut Game, _: Option<&Move>, ev: &mut Events| -> R {
+            if g.o(card).zone == k::battlefield {
+                enchant_as_enters(g, card, Some(host), None, ev);
+            }
+            Ok(())
+        };
+        let plan = vec![
+            PlannedMove::new(id, k::hand),
+            PlannedMove { opts: MoveOptions { controller: Some(player), attached: true, ..d() }, then: Some(Box::new(then)), ..PlannedMove::new(card, k::battlefield) },
+        ];
+        move_together(a.g, plan, a.ev)?;
+        return Ok(Done::Yes);
+    }
     if !a.on_board(id) || a.zone_of(card) != k::graveyard || a.g.o(card).owner != player {
         return Ok(Done::Yes);
     }
@@ -853,11 +965,13 @@ pub fn exile_until(a: &mut Act, e: &Node) -> R<Done> {
     let reveal = e[k::reveal].t();
     let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
     let total = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
+    // Thought Dissector: "until an artifact card or X cards are revealed, whichever comes first".
+    let most = e.has(k::atMost).then(|| a.amount(&e[k::atMost]));
     let (mut hits, mut all) = (Vec::new(), Vec::new());
     for p in apnap(a.g).into_iter().filter(|p| players.contains(p)) {
         let (mut found, mut sum, mut seen) = (0, 0, Vec::new());
         for id in a.library(p) {
-            if total.map_or(found >= n, |t| sum >= t) {
+            if total.map_or(found >= n, |t| sum >= t) || most.is_some_and(|m| seen.len() as i32 >= m) {
                 break;
             }
             if !reveal {
@@ -902,6 +1016,14 @@ pub fn craft_return(a: &mut Act) -> R<Done> {
     if a.g.card(o.card).is_some_and(|c| c.layout == k::transform && c.faces.len() == 2) {
         let (id, owner) = (o.id, o.owner);
         a.onto_board(id, MoveOptions { controller: Some(owner), face: Some(1), ..d() })?;
+        // CR 702.167c: "the exiled cards used to craft it".
+        let used = a.cx().resolution.and_then(|r| r.entry.cost_lki.as_ref()).map_or(vec![], |l| l.exiled_cards.to_vec());
+        let made = a.g.get(id).filter(|o| o.zone == k::battlefield).map(refer);
+        for r in used.into_iter().filter(|r| r.id != id) {
+            if a.g.at(r).is_some_and(|o| o.zone == k::exile) {
+                a.g.om(r.id).exiled_by = made;
+            }
+        }
     }
     Ok(Done::Yes)
 }
@@ -985,7 +1107,7 @@ pub fn choose_from_hand(a: &mut Act, e: &Node) -> R<Done> {
             }
             if candidates.is_empty() {
                 if e[k::lookHand].t() && !hand.is_empty() {
-                    return ask(AskChooseObjects { player: you, candidates, text: f!("Looking at: {p}'s hand."), seen: hand, ..d() });
+                    return ask(AskChooseObjects { player: you, candidates, text: f!("Looking at {}’s hand.", combat::player_name(a.g, p)), seen: hand, ..d() });
                 }
                 return Ok(if e.has(k::ifNone) { Done::Expand(e[k::ifNone].to_nodes()) } else { Done::Yes });
             }
@@ -1003,7 +1125,7 @@ pub fn choose_from_hand(a: &mut Act, e: &Node) -> R<Done> {
                         99.. => "any number of cards".to_string(),
                         _ => format!("{}{n} cards", if optional { "up to " } else { "" }),
                     };
-                    f!("Choose {what} from {} hand.", if p == you { "your".to_string() } else { format!("{p}'s") })
+                    f!("Choose {what} from {} hand.", if p == you { "your".to_string() } else { format!("{}’s", combat::player_name(a.g, p)) })
                 };
                 return ask(AskChooseObjects {
                     player: if theirs { p } else { you },
@@ -1025,6 +1147,13 @@ pub fn choose_from_hand(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Expand(e[k::ifNone].to_nodes()));
     }
     match then {
+        k::mark => {
+            let picked = a.refs(&chosen);
+            if let Some(r) = a.res() {
+                r.picked = picked;
+            }
+            return Ok(Done::Yes);
+        }
         k::reveal => {
             if !chosen.is_empty() {
                 a.ev.push(EvRevealed { player: p, objects: chosen, ..d() });
@@ -1107,7 +1236,7 @@ fn dig_rest(a: &mut Act, e: &Node, looked: &[Oid], chosen: &[Oid], who: Pid) -> 
     let mut rest: Vec<Oid> = looked.iter().copied().filter(|id| !chosen.contains(id) && a.zone_of(*id) == k::library).collect();
     let how = e[k::rest].a();
     let random = e[k::order].is(k::random);
-    if matches!(how, k::graveyard | k::hand) {
+    if matches!(how, k::graveyard | k::hand | k::exile) {
         for id in rest {
             a.move_to(id, how)?;
         }
@@ -1474,7 +1603,7 @@ pub fn look_at_hand(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Yes);
     }
     let what = if random { "a card in " } else { "" };
-    let text = f!("{}: {what}{p}'s hand.", if reveal { "Revealed" } else { "Looking at" });
+    let text = f!("{}: {what}{}’s hand.", if reveal { "Revealed" } else { "Looking at" }, combat::player_name(a.g, p));
     ask(AskChooseObjects { player: a.controller, text, revealed: if reveal { hand.clone() } else { vec![] }, seen: hand, ..d() })
 }
 /// The opponent chosen, by name or id; or the question.
@@ -1495,9 +1624,44 @@ fn an_opponent(a: &mut Act, ask: impl Into<Atom>, wrong: &str) -> R<Result<Pid, 
     let names = opponents.iter().map(|p| a.g.p(*p).name).collect();
     a.ask_option(a.controller, names, ask).map(Err)
 }
+/// Jötun Grunt: "Put two cards from a single graveyard on the bottom of their owner's library."
+pub fn bury(a: &mut Act, e: &Node) -> R<Done> {
+    let n = e[k::amount].n_or(1).max(1);
+    let yards: Vec<Pid> = a.g.order.iter().copied().filter(|p| zone_list(a.g, k::graveyard, *p).len() as i32 >= n).collect();
+    let of = match a.memo.get(k::owner) {
+        Some(p) => p.a(),
+        None => match (&yards[..], a.said()) {
+            ([], _) => return Ok(Done::No),
+            ([one], _) => *one,
+            (l, Some(x)) => match l.iter().find(|p| **p == x || a.g.p(**p).name == x) {
+                Some(p) => *p,
+                None => bail!("Choose one of those players."),
+            },
+            (l, None) => return a.ask_option(a.controller, l.iter().map(|p| a.g.p(*p).name).collect(), "Choose whose graveyard to put cards from."),
+        },
+    };
+    a.memo.set(k::owner, of.into());
+    let cards = zone_list(a.g, k::graveyard, of).to_vec();
+    let picked = match a.picked() {
+        Some(l) => l,
+        None if cards.len() as i32 == n && n == 1 => cards.clone(),
+        None => {
+            let text = f!("Choose {n} cards to put on the bottom of their owner’s library (the last one chosen goes to the very bottom).");
+            return ask(AskChooseObjects { player: a.controller, candidates: cards, min: n, max: n, ordered: true, text, ..d() });
+        }
+    };
+    if picked.len() as i32 != n || !all_of(&picked, &cards) {
+        bail!("Choose {n} cards from that graveyard.");
+    }
+    for id in picked {
+        a.move_at(id, Position::Bottom)?;
+    }
+    Ok(Done::Yes)
+}
 /// CR 700.3, 700.3a.
 pub fn piles(a: &mut Act, e: &Node) -> R<Done> {
     let me = a.controller;
+    fx_group::note_grouping(a);
     let all = match a.memo.get(k::cards) {
         Some(v) => oids(Some(v)),
         None => {
@@ -1599,6 +1763,10 @@ pub fn clash(a: &mut Act, e: &Node) -> R<Done> {
         },
     };
     a.memo.set(k::opponent, opponent.into());
+    // Pollen Lullaby: "creatures that player controls don't untap".
+    if let Some(r) = a.res() {
+        r.chosen_opponent = Some(opponent);
+    }
     let mut asked = a.memo.get(k::asked).map_or(0, Val::n);
     let mut bottom = a.memo.get(k::bottom).map_or(vec![], Val::to_atoms);
     if !a.memo.has(k::cards) {
@@ -1670,7 +1838,9 @@ pub fn exile_top(a: &mut Act, e: &Node) -> R<Done> {
             if from_board {
                 if let Some(s) = a.src().filter(|s| s.id != id) {
                     let by = ObjectRef::new(s.id, battlefield_zcc(a.g, s));
-                    a.g.om(id).exiled_by = Some(by);
+                    let who = a.controller;
+                    let o = a.g.om(id);
+                    (o.exiled_by, o.exiled_player) = (Some(by), Some(who));
                 }
             }
             let object = refer(a.g.o(id));
@@ -1681,6 +1851,8 @@ pub fn exile_top(a: &mut Act, e: &Node) -> R<Done> {
             let last_turn = match until {
                 k::exiled => i32::MAX,
                 k::next_end_step => next_end_step_turn(a.g, you),
+                // Memory Vessel: until the turn of whoever's ability it is, whoever may play it.
+                k::your_next_turn => last_turn_for(&play[k::until], a.g, a.controller),
                 _ => last_turn_of(a.g, you, until != k::eot),
             };
             a.g.may_play.push(MayPlay {
@@ -1690,6 +1862,7 @@ pub fn exile_top(a: &mut Act, e: &Node) -> R<Done> {
                 last_turn,
                 first_turn: (until == k::during_next_turn).then_some(last_turn),
                 until_end_step: until == k::next_end_step,
+                until_combat_ends: until == k::your_next_combat,
                 free: play[k::free].t(),
                 any_color: Some(play[k::anyColor].clone()).filter(Val::t),
                 ..d()
@@ -1716,6 +1889,21 @@ pub fn become_foretold(a: &mut Act, e: &Node) -> R<Done> {
         o.foretold = Some(turn);
         o.foretell_cost = cost;
     }
+    Ok(Done::Yes)
+}
+/// CR 702.62: "If it doesn't have suspend, it gains suspend."
+pub fn gain_suspend(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.objects(&e[k::what]) {
+        if a.zone_of(id) == k::exile {
+            a.g.om(id).suspended = true;
+        }
+    }
+    Ok(Done::Yes)
+}
+/// Aeon Engine: "Reverse the game's turn order." (CR 103.1: who sits where stays as it is.)
+pub fn reverse_turn_order(a: &mut Act) -> R<Done> {
+    a.g.order.reverse();
+    a.g.reversed = !a.g.reversed;
     Ok(Done::Yes)
 }
 /// CR 702.170.
@@ -1874,7 +2062,16 @@ fn describe_search(e: &Node, count: i32) -> Atom {
     let many = match count {
         999.. => "any number of cards".to_string(),
         1 => format!("{}a card", if e[k::upTo].t() { "up to " } else { "" }),
-        n => format!("{}{n} cards", if e[k::upTo].t() { "up to " } else { "" }),
+        n => format!(
+            "{}{n} cards",
+            if e[k::upTo].t() {
+                "up to "
+            } else if e[k::exactly].t() {
+                "exactly "
+            } else {
+                ""
+            }
+        ),
     };
     if e.has(k::then) {
         return f!("Search your library for {many}.");
@@ -1905,12 +2102,29 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
         let mut list = std::mem::take(zone_list_mut(a.g, k::library, owner));
         shuffle(a.g, &mut list);
         *zone_list_mut(a.g, k::library, owner) = list;
-        a.ev.push(EvShuffled { player });
+        a.ev.push(EvShuffled { player, by: made_by(a.g, player) });
     };
     // CR 101.2.
     if player_rule(a.g, player, k::cant_search) > 0 && zones.iter().all(|z| *z == k::library) {
         shuffled(a);
         return Ok(Done::Yes);
+    }
+    // Panglacial Wurm: "While you're searching your library, you may cast this card from your library."
+    if player == owner && zones.contains(&k::library) && in_game(a.g, k::castable_while_searching) {
+        let asked = oids(Some(&e[k::seen]));
+        let such = |o: &GameObject| !asked.contains(&o.id) && !printed_statics(face_of(a.g, o), k::castable_while_searching).is_empty();
+        // (Asked only where it can be paid for.)
+        let paid = |o: &GameObject| {
+            let mut g = a.g.clone();
+            cast_during_resolution(&mut g, player, o.id, CastNow { pay: true, ..d() }, &mut Events::default()).is_ok()
+        };
+        let may = |o: &GameObject| such(o) && paid(o);
+        let next = in_zone(a.g, k::library, player).find(|o| may(o)).map(refer);
+        if let Some(r) = next {
+            let cast = node! { type_: k::cast_among_free, what: that_very(r), pay: k::costs, asPlayer: player };
+            let asked: Vec<Oid> = asked.iter().copied().chain([r.id]).collect();
+            return Ok(Done::Expand(vec![cast, e.with(k::seen, listed(&asked))]));
+        }
     }
     let mut filter = e[k::filter].node().clone();
     if e.has(k::filters) {
@@ -1968,6 +2182,7 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
                 text: describe_search(e, count),
                 same_land_type: e[k::sameLandType].t(),
                 distinct_names: e[k::distinct].is(k::name),
+                exactly: e[k::exactly].t(),
                 kinds: kinds.or(powers).unwrap_or_default(),
             });
         };
@@ -1976,7 +2191,7 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
         }
         let mut chosen = answer.objects;
         if let Some(l) = &descriptions {
-            let one_each = each_assignable(&|id, i| fits(a, id, &l[i], k::library), l.len(), &chosen, &mut vec![]);
+            let one_each = each_assignable(&|id, i| fits(a, id, &l[i], a.zone_of(id)), l.len(), &chosen, &mut vec![]);
             if chosen.len() > l.len() || !all_of(&chosen, &candidates) || !one_each {
                 bail!("Choose at most one card for each description.");
             }
@@ -1988,6 +2203,10 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
                 bail!("Choose {need} card(s).");
             }
             bail!("Choose up to {count} matching card(s).");
+        }
+        // Burning-Rune Demon: "exactly two cards".
+        if e[k::exactly].t() && n != 0 && n != count {
+            bail!("Choose {count} cards, or none.");
         }
         if e.has(k::totalMV) {
             let max = a.amount(&e[k::totalMV]);
@@ -2139,7 +2358,7 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
         if to == k::exile {
             // CR 406.3.
             if e[k::faceDown].t() {
-                exiled_face_down(a.g, id, player, a.ev);
+                exiled_face_down(a.g, id, if e[k::faceDown].is(k::nobody) { a!("") } else { player }, a.ev);
             }
             // CR 607.2a.
             if a.src().is_some_and(|s| s.zone != k::stack) {
@@ -2199,8 +2418,15 @@ pub fn manifest(a: &mut Act, e: &Node) -> R<Done> {
     }
     chosen.retain(|id| a.on_board(*id));
     let made = a.refs(&chosen);
+    // CR 701.62a: and which card went to the graveyard (Paranormal Analyst).
+    let mut put = None;
     for id in rest {
         a.move_to(id, k::graveyard)?;
+        put = Some(id).filter(|id| a.zone_of(*id) == k::graveyard);
+    }
+    if e[k::dread].t() {
+        let zcc = put.map(|id| a.g.o(id).zcc);
+        say_did(a.g, EvDid { what: k::manifested_dread, player: by, object: put, zcc, ..d() }, a.ev);
     }
     if let Some(r) = a.res() {
         // Valgavoth's Onslaught: "on each of those creatures", however many times over.
@@ -2490,7 +2716,7 @@ pub fn wheel(a: &mut Act, e: &Node) -> R<Done> {
         let all = mode == k::all;
         let ordering = all && e[k::ordered].t() && hand.len() > 1;
         let size = hand.len() as i32;
-        let max = if mode == k::up_to { e[k::upTo].n().min(size) } else { size };
+        let max = if mode == k::up_to { a.amount(&e[k::upTo]).clamp(0, size) } else { size };
         let chosen = if all && !ordering {
             hand
         } else if let Some(l) = answer.take() {
@@ -2657,7 +2883,14 @@ pub fn reveal_until(a: &mut Act, e: &Node) -> R<Done> {
         if to == k::battlefield && put {
             a.onto_board(id, MoveOptions { controller: Some(you), tapped: e[k::tapped].t(), ..d() })?;
         } else if to != k::cast && put {
-            a.move_to(id, if to == k::graveyard { k::graveyard } else { k::hand })?;
+            a.move_to(id, if matches!(to, k::graveyard | k::exile) { to } else { k::hand })?;
+        }
+        // Aspiring Champion: "if that creature is a Demon".
+        if put && a.zone_of(id) == to {
+            let created = a.refs(&[id]);
+            if let Some(r) = a.res() {
+                r.created = created;
+            }
         }
         a.memo.set(k::placed, true.into());
     }
@@ -2782,7 +3015,15 @@ pub fn process(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 /// CR 701.65a.
+/// CR 701.65b, 701.66b, 701.67c, 702.189b: somebody airbends, earthbends, waterbends or firebends.
+pub fn note_bend(g: &mut Game, player: Pid, how: Atom, ev: &mut Events) {
+    if in_game(g, k::bends_this_turn) {
+        g.turn_log.bent.push((player, how));
+        say_did(g, EvDid { what: k::bent, player, ..d() }, ev);
+    }
+}
 pub fn airbend(a: &mut Act, e: &Node) -> R<Done> {
+    let mut any = false;
     for id in a.objects(&e[k::what]) {
         let o = a.g.o(id);
         if !matches!(o.zone, k::battlefield | k::stack) {
@@ -2790,11 +3031,262 @@ pub fn airbend(a: &mut Act, e: &Node) -> R<Done> {
         }
         let token = o.token || o.spell_copy;
         a.move_to(id, k::exile)?;
+        any |= a.g.get(id).is_none_or(|o| o.zone == k::exile);
         // CR 111.7.
         if let Some(o) = a.g.get(id).filter(|o| o.zone == k::exile && !token) {
             let (object, player) = (refer(o), o.owner);
             a.g.may_play.push(MayPlay { object, player, mode: k::cast, last_turn: i32::MAX, cost: Some(a!("{2}")), ..d() });
         }
     }
+    if any {
+        note_bend(a.g, a.controller, k::air, a.ev);
+    }
     Ok(Done::Yes)
+}
+
+/// CR 400.11b: up to so many cards the player owns from outside the game (their sideboard, CR 400.11a). Those cards are part of the game from then on.
+pub fn wish(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
+    let mut got = a.memo.get(k::taken).map_or(vec![], Val::to_atoms);
+    let filter = a.filter(&e[k::filter]);
+    pack_up(a.g, you);
+    let mut left = a.g.p(you).outside.to_vec();
+    for key in &got {
+        if let Some(i) = left.iter().position(|x| x == key) {
+            left.remove(i);
+        }
+    }
+    let fits = |g: &Game, key: Atom| {
+        let o = GameObject { card: key, owner: you, controller: you, ..d() };
+        matches_filter(g, &o, &filter, &Fx::new(you, None).anywhere(), None)
+    };
+    let g: &Game = a.g;
+    left.retain(|key| fits(g, *key));
+    let name = |g: &Game, key: Atom| g.card(key).map_or(key, |c| c.faces[0].name);
+    let enough = a!("None");
+    let mut done = false;
+    if let Some(said) = a.said() {
+        done = said == enough;
+        if !done {
+            let Some(i) = left.iter().position(|key| name(a.g, *key) == said) else { bail!("Choose one of those cards.") };
+            got.push(left.remove(i));
+        }
+    }
+    if !done && (got.len() as i32) < n && !left.is_empty() {
+        let mut options = uniq(left.iter().map(|key| name(a.g, *key)));
+        if e[k::optional].t() || n > 1 {
+            options.push(enough);
+        }
+        if options.len() > 1 {
+            a.memo.set(k::taken, got.into());
+            return a.ask_option(you, options, "Choose a card from outside the game.");
+        }
+        got.push(left[0]);
+    }
+    if got.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let to = e[k::to].word().unwrap_or(k::hand);
+    let mut made = Vec::new();
+    for key in got {
+        if let Some(i) = a.g.p(you).outside.iter().position(|x| *x == key) {
+            a.g.pm(you).outside.remove(i);
+        }
+        made.push(create_object(a.g, key, you, to));
+    }
+    if e[k::reveal].t() {
+        a.ev.push(EvRevealed { player: you, objects: made.clone(), ..d() });
+    }
+    if to == k::library {
+        if e[k::position].is(k::top) {
+            let library = zone_list_mut(a.g, to, you);
+            let from = library.len() - made.len();
+            library.rotate_right(made.len());
+            debug_assert!(from <= library.len());
+        } else {
+            shuffle_library(a.g, you, a.ev);
+        }
+    }
+    let refs = a.refs(&made);
+    if let Some(r) = a.res() {
+        r.created = refs;
+    }
+    Ok(Done::Yes)
+}
+
+/// CR 701.48a (its `effects`), unless something is done instead.
+pub fn learn(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    // Retriever Phoenix: "As long as this card is in your graveyard, if you would learn, you may instead return this card to the battlefield."
+    let such = |o: &&GameObject| printed_statics(face_of(a.g, o), k::does_instead).iter().any(|s| s[k::effect][k::action].is(k::learn));
+    let candidates: Vec<Oid> = in_zone(a.g, k::graveyard, you).filter(such).map(|o| o.id).collect();
+    if candidates.is_empty() {
+        return Ok(Done::Expand(e[k::effects].to_nodes()));
+    }
+    let Some(l) = a.picked() else {
+        let text = a!("You may return one of these to the battlefield instead of learning.");
+        return ask(AskChooseObjects { player: you, candidates, min: 0, max: 1, text, ..d() });
+    };
+    let Some(id) = l.first().copied() else { return Ok(Done::Expand(e[k::effects].to_nodes())) };
+    if l.len() > 1 || !candidates.contains(&id) {
+        bail!("Choose one of those cards.");
+    }
+    Ok(Done::Expand(vec![node! { type_: k::move_, what: that_very(refer(a.g.o(id))), to: k::battlefield }]))
+}
+
+/// The cards an ability names, as they were compiled with it: this game knows them from now on.
+fn named_cards(a: &mut Act, e: &Node) -> Vec<Atom> {
+    let own = a.src().map(|s| s.card);
+    let defs: Vec<Atom> = e[k::defs].to_atoms();
+    let read = |w: &Atom| -> Option<Atom> {
+        // (Sigardian Evangel names itself.)
+        if *w == k::self_ {
+            return own;
+        }
+        let def = parse(w.s()).ok()?.node().clone();
+        let key = def[k::id].a();
+        made_card(a.g, key, || def);
+        Some(key)
+    };
+    defs.iter().filter_map(read).collect()
+}
+/// "Conjure a card named Midnight Clock onto the battlefield": a card of its own, no token, that wasn't there before.
+pub fn conjure(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let mut cards = named_cards(a, e);
+    if e[k::random].t() && cards.len() > 1 {
+        let i = a.g.random_below(cards.len());
+        cards = vec![cards[i]];
+    }
+    let n = if e.has(k::amount) { a.amount(&e[k::amount]).max(0) } else { 1 };
+    let to = e[k::to].a();
+    // Perforator Crocodile: "for each creature your opponents control, … attached to that creature".
+    let hosts: Vec<Option<Oid>> = if e.has(k::attachTo) { a.here(&e[k::attachTo]).into_iter().map(Some).collect() } else { vec![None] };
+    let mut made = Vec::new();
+    for host in hosts {
+        for key in &cards {
+            for _ in 0..n {
+                let id = create_object(a.g, *key, you, k::command);
+                if to == k::battlefield {
+                    a.onto_board(id, MoveOptions { controller: Some(you), attached: host.is_some(), ..d() })?;
+                    if let Some(h) = host.filter(|h| a.on_board(*h) && a.on_board(id)) {
+                        attach(a.g, id, h, a.ev);
+                    }
+                } else {
+                    a.move_to(id, to)?;
+                }
+                made.push(id);
+            }
+        }
+    }
+    made.retain(|id| a.zone_of(*id) == to);
+    if e[k::reveal].t() && !made.is_empty() {
+        a.ev.push(EvRevealed { player: you, objects: made.clone(), ..d() });
+    }
+    let created = a.refs(&made);
+    if let Some(r) = a.res() {
+        r.created = created;
+    }
+    Ok(Done::Yes)
+}
+/// Garth One-Eye: "Choose a card name that hasn't been chosen from among …. Create a copy of the card with the chosen name. You may cast the copy."
+/// Jund 'Em Out: one of them at random, cast without paying; `to: battlefield`: a token that's a copy of it (CR 707.2).
+pub fn copy_named(a: &mut Act, e: &Node) -> R<Done> {
+    let cards = named_cards(a, e);
+    if e[k::random].t() && !cards.is_empty() {
+        player_did(a.g, k::by_chance, a.controller, a.ev);
+        let card = cards[if cards.len() > 1 { a.g.random_below(cards.len()) } else { 0 }];
+        if !e[k::to].is(k::battlefield) {
+            return Ok(Done::Expand(vec![node! { type_: k::cast_copy_of, ofCard: card, face: 0, mandatory: e[k::mandatory].clone() }]));
+        }
+        let opts = TokenOptions { by: Some(a.me()), ..d() };
+        let mut made = Vec::new();
+        for p in a.players(&e[k::who]) {
+            made.extend(create_token_copies(a.g, p, CardFace { card, face: 0 }, 1, a.ev, &opts, None)?);
+        }
+        let created = a.refs(&made);
+        if let Some(r) = a.res() {
+            r.created = created;
+        }
+        return Ok(Done::Yes);
+    }
+    let had = a.src().and_then(|s| s.chosen.as_ref()).map_or(vec![], |c| c.noted_types.to_vec());
+    let name = |a: &Act, key: &Atom| a.g.card(*key).map_or(*key, |c| c.faces[0].name);
+    let options: Vec<Atom> = cards.iter().map(|key| name(a, key)).filter(|n| !had.contains(n)).collect();
+    if options.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let Some(said) = a.said() else { return a.ask_option(a.controller, options, a!("Choose a card name that hasn’t been chosen.")) };
+    let Some(key) = cards.iter().copied().find(|key| name(a, key) == said && options.contains(&said)) else { bail!("Choose one of those names.") };
+    if let Some(me) = a.source.filter(|_| a.src().is_some()) {
+        a.g.om(me).chosen.get_or_insert_default().noted_types.push(said);
+    }
+    a.ev.push(EvChosen { object: a.source.unwrap_or(Oid::new("")), choice: said });
+    Ok(Done::Expand(vec![node! { type_: k::cast_copy_of, ofCard: key, face: 0, pay: k::costs }]))
+}
+/// Glyph of Reincarnation: "for each creature that died this way, put a creature card from the graveyard of the player who controlled that
+/// creature the last time it became blocked by that Wall onto the battlefield under its owner's control".
+pub fn reincarnate(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(wall) = ref_refs(&a.cx(), e[k::what].node()).first().copied() else { return Ok(Done::Yes) };
+    let died = moved_this_way(&a.cx(), &node! { how: k::destroyed });
+    let whose: Vec<Pid> = died.iter().filter(|m| m.to == k::graveyard).filter_map(|m| controller_when_blocked(a.g, a.g.get(m.id)?, wall)).filter(|p| !a.g.p(*p).lost).collect();
+    let mut picks = oids(a.memo.get(k::picks));
+    let mut answer = a.picked();
+    for p in apnap(a.g).into_iter().filter(|p| whose.contains(p)) {
+        let n = whose.iter().filter(|x| **x == p).count();
+        let cards: Vec<Oid> = in_zone(a.g, k::graveyard, p).filter(|o| chars(a.g, o).types.has(k::Creature)).map(|o| o.id).collect();
+        if cards.iter().any(|id| picks.contains(id)) {
+            continue;
+        }
+        if cards.len() <= n {
+            picks.extend(cards);
+            continue;
+        }
+        let Some(l) = answer.take() else {
+            a.memo.set(k::picks, picks.into());
+            let text = f!("Choose what to put onto the battlefield from {}’s graveyard.", a.g.p(p).name);
+            return ask(AskChooseObjects { player: a.controller, candidates: cards, min: n as i32, max: n as i32, text, source_name: Some(a.source_name()), ..d() });
+        };
+        if l.len() != n || uniq(l.iter().copied()).len() != n || !l.iter().all(|id| cards.contains(id)) {
+            bail!("Choose {n} of those creature cards.");
+        }
+        picks.extend(l);
+    }
+    let plan = picks.iter().map(|id| PlannedMove { opts: MoveOptions { controller: Some(a.g.o(*id).owner), ..d() }, ..PlannedMove::new(*id, k::battlefield) }).collect();
+    move_together(a.g, plan, a.ev)?;
+    Ok(Done::Yes)
+}
+/// Takklemaggot: that player "chooses a creature that this card could enchant", and it comes back attached to it. With none to choose it comes back
+/// all the same, as no Aura, and remembers the player.
+pub fn return_attached(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let Some(id) = a.objects(&e[k::what]).first().copied().filter(|id| a.zone_of(*id) == k::graveyard) else { return Ok(Done::Yes) };
+    let Some(who) = a.players(&e[k::who]).first().copied() else { return Ok(Done::Yes) };
+    let hosts: Vec<Oid> = a.g.board().filter(|o| is_creature(a.g, o) && could_attach_as(a.g, a.g.o(id), you, None, Ok(o))).map(|o| o.id).collect();
+    let host = match a.picked() {
+        _ if hosts.len() < 2 || a.g.p(who).lost => hosts.first().copied(),
+        Some(l) => match l[..] {
+            [one] if hosts.contains(&one) => Some(one),
+            _ => bail!("Choose one of those creatures."),
+        },
+        None => {
+            let text = f!("Choose what {} enchants.", name_of(a.g, a.g.o(id)));
+            return ask(AskChooseObjects { player: who, candidates: hosts, min: 1, max: 1, text, source_name: Some(a.source_name()), ..d() });
+        }
+    };
+    if let Some(h) = host {
+        let to = that_very(refer(a.g.o(h)));
+        return Ok(Done::Expand(vec![node! { type_: k::move_, what: e[k::what].clone(), to: k::battlefield, under: k::you, attachTo: to }]));
+    }
+    move_object(a.g, id, k::battlefield, a.ev, MoveOptions { controller: Some(you), attached: true, ..d() })?;
+    if !a.on_board(id) {
+        return Ok(Done::Yes);
+    }
+    a.g.om(id).chosen.get_or_insert_default().player = Some(who);
+    let now = refer(a.g.o(id));
+    if let Some(r) = a.res() {
+        r.moved_onto.push(now);
+    }
+    Ok(Done::Expand(e[k::else_].to_nodes()))
 }

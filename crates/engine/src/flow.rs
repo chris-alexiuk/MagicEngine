@@ -7,6 +7,7 @@ use crate::*;
 pub const STEPS: [Atom; 12] =
     [k::untap, k::upkeep, k::draw, k::main1, k::beginning_of_combat, k::declare_attackers, k::declare_blockers, k::combat_damage, k::end_of_combat, k::main2, k::end, k::cleanup];
 pub fn give_priority(g: &mut Game, player: Pid) {
+    used_up(g);
     g.priority = Some(player);
     g.passed.clear();
 }
@@ -24,14 +25,27 @@ pub fn settle(g: &mut Game, ev: &mut Events, mut unchanged: bool) -> R {
                 return Ok(());
             }
             return_exiled_until(g, ev)?;
+            fx_choice::end_exchanged_texts(g);
+            if in_game(g, k::color_words) {
+                respeak(g);
+            }
             collect_triggers(g, ev);
             if g.pending.is_some() || !g.started || owed_draws(g, ev)? {
                 return Ok(());
+            }
+            if g.turn_waits.is_some() {
+                begin_next_turn(g, ev)?;
+                continue;
+            }
+            if let Some(held) = g.casting.take() {
+                cast_with_help(g, *held, ev)?;
+                continue;
             }
             // CR 614.12.
             if prompt_as_enters(g, ev)? {
                 return Ok(());
             }
+            orders_end(g);
             apply_control_effects(g, ev)?;
             // CR 702.145c.
             sync_day_night(g, ev);
@@ -41,12 +55,18 @@ pub fn settle(g: &mut Game, ev: &mut Events, mut unchanged: bool) -> R {
             if g.over || g.pending.is_some() {
                 return Ok(());
             }
+            // (The player whose turn it was lost, and the next one is asked something first: Time Vault.)
+            if g.turn_waits.is_some() {
+                continue;
+            }
+            fx_choice::end_exchanged_texts(g);
+            end_permissions(g);
             if return_exiled_until(g, ev)? {
                 continue;
             }
         }
         let Some(player) = g.priority else { return Ok(()) };
-        if !g.triggers.is_empty() {
+        if !g.triggers.is_empty() || opponents_pick(g).is_some() {
             // CR 117.5.
             stack_triggers(g, ev)?;
             if g.pending.is_some() {
@@ -95,12 +115,16 @@ fn return_exiled_until(g: &mut Game, ev: &mut Events) -> R<bool> {
                 i += 1;
                 continue;
             }
-        } else if g.at(link.source).is_some_and(|s| s.zone == k::battlefield) {
+        } else if if link.low_roll_of.is_some() { !link.rolled_low } else { g.at(link.source).is_some_and(|s| s.zone == k::battlefield && (s.tapped || !link.while_tapped)) } {
             i += 1;
             continue;
         }
         let link = g.exiled_until.remove(i);
         if link.phased {
+            // (It "phases in" now or, while nothing can, in its controller's next untap step.)
+            if phasing_in_banned(g) {
+                continue;
+            }
             let Some(id) = g.at(link.object).filter(|o| o.phased_out.is_some()).map(|o| o.id) else { continue };
             let with: Vec<Oid> = g.phased_out.iter().copied().filter(|x| *x == id || held_with(g, *x) == Some(id)).collect();
             for x in with {
@@ -151,6 +175,9 @@ pub fn resolve_top(g: &mut Game, ev: &mut Events) -> R {
     let Some(entry) = g.stack.last().cloned() else { return Ok(()) };
     let runs = entry.program.as_ref().is_some_and(|p| !p.manual);
     let player = entry.controller;
+    if let Some(by) = entry.told_by {
+        under_orders(g, player, by, false);
+    }
     if entry.kind == k::ability && !runs {
         g.pending = Some(AskManualResolution { player, text: entry.text.unwrap_or_default(), source_name: entry.source_name.unwrap_or_default(), ..d() }.into());
         return Ok(());
@@ -261,7 +288,7 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             source: entry.object.or(entry.source.map(|s| s.id)),
             targets: r.targets.clone(),
             x: entry.x,
-            trigger: entry.trigger.clone().filter(|_| entry.kind == k::ability),
+            trigger: entry.trigger.clone().filter(|_| matches!(entry.kind, k::ability | k::owed_draws)),
             answer: answer.take(),
             memo: std::mem::take(&mut r.memo),
             resolving: true,
@@ -269,12 +296,37 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             each_object: e[k::eachObject].is_list().then(|| ObjectRef::new(Oid::from(e[k::eachObject].l()[0].a()), e[k::eachObject].l()[1].n())),
             ..d()
         };
+        if let Some(id) = e[k::eachEntry].word() {
+            let at = g.stack.iter().find(|s| fx_spells::entry_id(s) == Oid::from(id));
+            let it = at.map(|s| match s.object {
+                Some(o) if s.kind == k::spell => TargetRef::Object { id: o, zcc: g.o(o).zcc },
+                _ => TargetRef::Ability { entry: id },
+            });
+            fx.targets = vec![it.into_iter().collect()];
+        }
         fx.source_zcc = match entry.kind {
             k::ability => entry.source.map(|s| s.zcc),
             _ => fx.source.and_then(|id| ability_source(g, id)).map(|o| o.zcc),
         };
         let before = ev.list.len();
         let done = run_effect(g, &e, &mut fx, ev)?;
+        used_up(g);
+        if in_game(g, k::caused) {
+            let source = entry.source.or(fx.source.and_then(|id| g.get(id)).map(|o| ObjectRef::new(o.id, o.zcc))).unwrap_or_default();
+            let it = Cause { player: entry.controller, source, spell: entry.kind == k::spell };
+            for e in ev.list.iter_mut().skip(before) {
+                match Arc::make_mut(e) {
+                    // (Sahir: life lost to damage is the damage's doing.)
+                    GameEvent::Life(x) if x.by_damage => {}
+                    GameEvent::Moved(EvMoved { cause, .. }) | GameEvent::Life(EvLife { cause, .. }) if cause.is_none() => *cause = Some(it),
+                    _ => {}
+                }
+            }
+        }
+        // Earthbending, and a firebending ability that has resolved.
+        if let Some(how) = e[k::bend].word().filter(|_| matches!(done, Done::Yes)) {
+            fx_cards::note_bend(g, entry.controller, how, ev);
+        }
         let r = g.resolving.as_mut().unwrap();
         for e in &ev.list[before.min(ev.list.len())..] {
             if let GameEvent::Revealed(x) = &**e {
@@ -289,7 +341,7 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             }
             Done::Expand(list) => {
                 let mut list = list;
-                for key in [k::asPlayer, k::eachPlayer, k::eachObject] {
+                for key in [k::asPlayer, k::eachPlayer, k::eachObject, k::eachEntry] {
                     if e[key].t() {
                         list.iter_mut().filter(|x| !x[key].t()).for_each(|x| *x = x.with(key, e[key].clone()));
                     }
@@ -304,8 +356,22 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             }
             _ => {
                 r.index += 1;
+                if !r.moves.is_empty() {
+                    r.earlier = Some(r.moves.len() as i32);
+                }
                 if g.over {
                     break;
+                }
+                // "… as you draw it", "as ~ becomes attached": asked now, and then this goes on.
+                let at_once = |x: &EnteringNow| !x.doing && x.node[k::now].t() && x.node[k::choice].is(k::do_);
+                if let Some(i) = g.as_enters.iter().position(at_once) {
+                    let x = g.as_enters.remove(i);
+                    if let Some(o) = g.at(ObjectRef::new(x.object, x.zcc)) {
+                        let (controller, source, source_name) = (o.controller, Some(ObjectRef::new(x.object, x.zcc)), Some(name_of(g, o)));
+                        let entry = Arc::new(StackEntry { kind: k::as_enters, controller, source, source_name, ..d() });
+                        let outer = g.resolving.take();
+                        g.resolving = Some(Box::new(Resolution { entry, effects: x.node[k::effects].to_nodes(), outer, ..d() }));
+                    }
                 }
             }
         }
@@ -331,9 +397,25 @@ pub fn continue_resolution(g: &mut Game, ev: &mut Events, answer: Option<ChoiceA
 }
 fn spell_resolved(g: &mut Game, entry: &StackEntry, ev: &mut Events) -> R {
     match entry.object.filter(|id| g.get(*id).is_some_and(|o| o.zone == k::stack)) {
-        Some(id) => to_graveyard_after_resolving(g, id, ev),
+        Some(id) => {
+            if face_of(g, g.o(id)).keywords.iter().any(|x| x.tag == k::epic) {
+                epic(g, entry, id);
+            }
+            to_graveyard_after_resolving(g, id, ev)
+        }
         None => Ok(()),
     }
+}
+/// CR 702.50a: "For the rest of the game, you can't cast spells", and a copy of it, "except for its epic ability", in each of your upkeeps.
+fn epic(g: &mut Game, entry: &StackEntry, id: Oid) {
+    let o = g.o(id).clone();
+    let (controller, source, source_name) = (o.controller, ObjectRef::new(id, o.zcc), name_of(g, &o));
+    g.cast_bans.push(CastBan { players: vec![controller], controller, last_turn: i32::MAX, ..d() });
+    let face = with_exceptions(g, copiable(&o), Some(&node! { withoutKeywords: vec![Val::from(k::epic)] }));
+    let kept = KeptSpell { entry: Arc::new(entry.clone()), object: Arc::new(GameObject { copy_of: Some(face), ..o }) };
+    let effects = vec![node! { type_: k::copy_spell, what: node! { ref_: k::epic }, newTargets: true }];
+    let text = a!("At the beginning of each of your upkeeps, copy this spell except for its epic ability.");
+    delay(g, DelayedTrigger { controller, source, source_name, text, step: k::upkeep, whose: Some(k::you), effects, kept: Some(Arc::new(kept)), ..d() });
 }
 fn resolve_permanent_spell(g: &mut Game, entry: &Arc<StackEntry>, id: Oid, ev: &mut Events) -> R {
     // CR 608.3f.
@@ -369,7 +451,9 @@ fn resolve_permanent_spell(g: &mut Game, entry: &Arc<StackEntry>, id: Oid, ev: &
             Some(TargetRef::Object { id, .. }) => g.get(id).map(|o| ObjectRef::new(o.id, o.zcc)),
             _ => None,
         };
-        if let Some(host) = host {
+        // (Guardian Beast: "can't be enchanted", though those there stay.)
+        let shut = |h: &ObjectRef| g.at(*h).is_some_and(|t| has_rule(g, t, k::cant_become_enchanted));
+        if let Some(host) = host.filter(|h| !shut(h)) {
             // CR 608.3c.
             move_object(g, id, k::battlefield, ev, plain)?;
             g.om(id).attached_to = Some(host);
@@ -406,7 +490,7 @@ fn enter_as_it_is(g: &mut Game, entry: &Arc<StackEntry>, id: Oid, ev: &mut Event
         let o = g.o(id);
         let (zcc, creature) = (o.zcc, is_creature(g, o));
         if let Some(c) = g.combat.as_mut().filter(|c| c.attackers_declared && creature) {
-            c.attackers.set(id, AttackerState { zcc, target, blocked: false, blockers: vec![] });
+            c.attackers.set(id, AttackerState { zcc, target, blocked: false, ..d() });
         }
     }
     finish_resolution(g, entry, ev);
@@ -505,9 +589,13 @@ fn finish_resolution(g: &mut Game, entry: &Arc<StackEntry>, ev: &mut Events) {
         if there && ability_of_keyword(text, k::crew) {
             did(g, k::crewed, r.id, None, ev);
         }
-        let grew = || ev.list.iter().rev().take(8).any(|e| matches!(&**e, GameEvent::Counters(x) if x.object == r.id && x.delta > 0 && x.counter == a!("+1/+1")));
-        if there && ability_of_keyword(text, k::evolve) && grew() {
+        let grew = ev.list.iter().rev().take(8).any(|e| matches!(&**e, GameEvent::Counters(x) if x.object == r.id && x.delta > 0 && x.counter == a!("+1/+1")));
+        if there && ability_of_keyword(text, k::evolve) && grew {
             did(g, k::evolved, r.id, None, ev);
+        }
+        // CR 702.149c.
+        if there && ability_of_keyword(text, k::training) && grew {
+            did(g, k::trained, r.id, None, ev);
         }
         // CR 702.134c.
         if ability_of_keyword(text, k::mentor) && g.get(r.id).is_some() {
@@ -524,13 +612,18 @@ fn finish_resolution(g: &mut Game, entry: &Arc<StackEntry>, ev: &mut Events) {
         }
         // CR 702.24a, 702.30a: it is still there, so its cost was paid.
         if there && (ability_of_keyword(text, a!("cumulative upkeep")) || ability_of_keyword(text, k::echo)) {
-            did(g, k::paid_upkeep, r.id, None, ev);
+            let (o, mana) = (g.o(r.id), g.turn_log.paid_resolving.clone());
+            say_did(g, EvDid { what: k::paid_upkeep, player: o.controller, object: Some(r.id), zcc: Some(o.zcc), mana, ..d() }, ev);
+        } else if !there && ability_of_keyword(text, a!("cumulative upkeep")) {
+            // Thought Lash.
+            say_did(g, EvDid { what: k::unpaid_upkeep, player: entry.controller, object: Some(r.id), zcc: Some(r.zcc), ..d() }, ev);
         }
         // CR 714.2d, 608.2h: a Saga that its own last chapter turned over is another object by now.
         if entry.trigger.is_some() && of_final_chapter(g, r, text) {
             say_did(g, EvDid { what: k::final_chapter_resolved, player: entry.controller, object: Some(r.id), zcc: Some(r.zcc), ..d() }, ev);
         }
     }
+    g.turn_log.paid_resolving = d();
     // CR 117.3b.
     let active = g.active;
     give_priority(g, active);
@@ -556,13 +649,15 @@ fn extra_phase_step(g: &mut Game, next: Option<Atom>) -> Option<Atom> {
         return next;
     }
     let end_of_combat = g.step == k::end_of_combat;
+    let now = |x: &ExtraPhase| !matches!(x.phase, Some(k::upkeep | k::end)) && (end_of_combat || x.phase != Some(k::after_combat));
     if let Some(x) = g.in_extra.as_mut().filter(|x| end_of_combat && x.main && !x.main_now) {
         x.main_now = true;
         return Some(k::main2);
     }
     let was = g.in_extra.as_ref().map(|x| x.then);
-    if let Some(i) = g.extra_phases.iter().position(|x| !matches!(x.phase, Some(k::upkeep | k::end))) {
-        let queued = g.extra_phases.remove(i);
+    if let Some(i) = g.extra_phases.iter().position(now) {
+        let mut queued = g.extra_phases.remove(i);
+        queued.phase = queued.phase.filter(|p| *p != k::after_combat);
         if queued.phase == Some(k::upkeep_alone) {
             g.in_extra = Some(InExtra { alone: true, then: was.or(next).unwrap_or(k::end), ..d() });
             return Some(k::upkeep);
@@ -588,7 +683,11 @@ fn extra_phase_step(g: &mut Game, next: Option<Atom>) -> Option<Atom> {
 /// CR 723.1, 723.2: "End the turn."
 fn end_the_turn(g: &mut Game, ev: &mut Events) -> R {
     // CR 724.2.
-    let only_combat = g.end_turn.take().is_some_and(|v| v.is(k::combat));
+    let how = g.end_turn.take();
+    if let Some(n) = how.as_ref().and_then(Val::opt).filter(|n| n.tag == k::restart_game) {
+        return restart_game(g, Js::read(&n[k::by]), &fx_kit::oids(Some(&n[k::what])), ev);
+    }
+    let only_combat = how.is_some_and(|v| v.is(k::combat));
     let spells: Vec<Oid> = g.stack.iter().rev().filter_map(|e| e.object).collect();
     for id in spells {
         let Some(o) = g.get(id).filter(|o| o.zone == k::stack) else { continue };
@@ -616,12 +715,12 @@ fn end_the_turn(g: &mut Game, ev: &mut Events) -> R {
     g.in_extra = None;
     g.extra_phases.clear();
     // CR 500.5.
-    empty_mana_pools(g, true);
+    empty_mana_pools(g, true, ev);
     collect_triggers(g, ev);
     begin_step(g, k::cleanup, ev)
 }
 /// CR 500.5.
-fn empty_mana_pools(g: &mut Game, combat_ends: bool) {
+fn empty_mana_pools(g: &mut Game, combat_ends: bool, ev: &mut Events) {
     let cleanup = g.step == k::cleanup;
     for id in g.order.clone() {
         if g.p(id).pool == Pool::default() && g.p(id).restricted.is_empty() {
@@ -630,6 +729,10 @@ fn empty_mana_pools(g: &mut Game, combat_ends: bool) {
         let keep = kept_mana_colors(g, id);
         // CR 614.1a.
         let becomes = mana_becomes(g, id);
+        // Yurlok of Scorch Thrash: "A player losing unspent mana causes that player to lose that much life."
+        let hurts = player_rule(g, id, k::lost_mana_hurts);
+        let unspent = |p: &PlayerState| p.pool.total() + p.restricted.iter().map(|r| r.amount).sum::<i32>();
+        let had = unspent(g.p(id));
         let p = g.pm(id);
         let was = p.pool;
         p.pool = Pool::default();
@@ -652,14 +755,20 @@ fn empty_mana_pools(g: &mut Game, combat_ends: bool) {
                 if survives { Some(r) } else { becomes.map(|color| RestrictedMana { keep: None, color, ..r }) }
             })
             .collect();
+        let lost = had - unspent(g.p(id));
+        for _ in 0..if lost > 0 { hurts } else { 0 } {
+            let n = life_loss(g, id, lost);
+            lose_life(g, id, n, ev);
+        }
     }
 }
 pub fn end_step(g: &mut Game, ev: &mut Events) -> R {
     let step = g.step;
-    empty_mana_pools(g, step == k::end_of_combat);
+    empty_mana_pools(g, step == k::end_of_combat, ev);
     // CR 511.3.
     if step == k::end_of_combat {
         control_as_combat_ends(g);
+        g.prevention.retain(|p| !p.end_of_combat);
         g.player_effects.retain(|e| !e.end_of_combat);
         g.turn_triggers.retain(|t| !t.end_of_combat);
         end_standing(g, |s| s.end_of_combat);
@@ -668,8 +777,11 @@ pub fn end_step(g: &mut Game, ev: &mut Events) -> R {
             g.om(id).attacks_player = None;
         }
     }
-    if step == k::end_of_combat && g.effects.iter().any(|e| e.end_of_combat) {
-        g.effects.retain(|e| !e.end_of_combat);
+    let combats = g.p(g.active).combats.or0();
+    let over = |g: &GameState, e: &ContinuousEffect| e.end_of_combat || e.next_combat.is_some_and(|x| x.player == g.active && combats > x.after);
+    if step == k::end_of_combat && g.effects.iter().any(|e| over(g, e)) {
+        let kept: Vec<_> = g.effects.iter().filter(|e| !over(g, e)).cloned().collect();
+        g.effects = kept.into();
         apply_copies(g);
     }
     if step == k::cleanup {
@@ -773,7 +885,7 @@ pub fn draw_or_dredge(g: &mut Game, player: Pid, dredge: Option<Oid>, ev: &mut E
 
 // --- turns (CR 500.7) -----------------------------------------------------------------------------------------------------
 
-fn begin_next_turn(g: &mut Game, ev: &mut Events) -> R {
+pub fn begin_next_turn(g: &mut Game, ev: &mut Events) -> R {
     // CR 500.7, 614.10.
     fn take_extra(g: &mut Game) -> Option<ExtraTurn> {
         while let Some(t) = g.extra_turns.first() {
@@ -785,14 +897,33 @@ fn begin_next_turn(g: &mut Game, ev: &mut Events) -> R {
         }
         None
     }
-    let mut base = g.in_order.unwrap_or(g.active);
-    let mut extra = take_extra(g);
-    let mut player = extra.as_ref().map_or_else(|| next_player(g, base), |x| x.player);
+    let waiting = g.turn_waits.take();
+    let (mut base, mut extra, mut player, mut asked) = match waiting {
+        Some(w) => (w.base, w.extra, w.player, w.asked),
+        None => {
+            let base = g.in_order.unwrap_or(g.active);
+            let extra = take_extra(g);
+            let player = extra.as_ref().map_or_else(|| next_player(g, base), |x| x.player);
+            (base, extra, player, vec![])
+        }
+    };
     // CR 614.10.
     for _ in 0..1000 {
         if g.p(player).skip_next.as_ref().is_none_or(|s| s.turn.or0() == 0) {
-            break;
+            // Time Vault: "If you would begin your turn while this artifact is tapped, you may skip that turn instead. If you do, untap this artifact."
+            let vaults = statics_of(g, k::may_skip_turn);
+            let offers = |s: &&GameObject| s.controller == player && s.tapped && !asked.contains(&s.id);
+            let Some(vault) = vaults.iter().map(|(s, _)| *s).find(offers).map(|s| ObjectRef::new(s.id, s.zcc)) else { break };
+            asked.push(vault.id);
+            let me = || node! { ref_: k::you };
+            let skips = vec![node! { type_: k::skip_next, who: me(), what: k::turn, amount: 1 }, node! { type_: k::untap, what: node! { ref_: k::self_ } }];
+            let text = a!("Skip your turn to untap it?");
+            let program = CompiledProgram { effects: vec![node! { type_: k::may, effects: skips, text: text }], ..d() };
+            g.owed_riders.push(StackEntry { kind: k::owed_draws, controller: player, source: Some(vault), program: Some(program), text: Some(text), ..d() });
+            g.turn_waits = Some(Box::new(TurnWaits { player, base, extra, asked }));
+            return Ok(());
         }
+        asked.clear();
         let sk = g.pm(player).skip_next.as_mut().unwrap();
         sk.turn = Some(sk.turn.or0() - 1);
         if extra.is_none() {
@@ -813,21 +944,55 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
         let active = g.active;
         let at = |a: &Attack| if let AttackTarget::Player { player } = a.target { (a.by == active).then_some(player) } else { None };
         g.pm(active).attacked_last_turn = uniq(attacks_made(g, false, &[]).iter().filter_map(at));
+        // Arboria: "that player cast a spell or put a nontoken permanent onto the battlefield during their last turn".
+        if in_game(g, k::idle_last_turn) {
+            let cast = casts(g, false, &[]).iter().any(|c| c.player == active);
+            let put = g
+                .turn_log
+                .entered
+                .get(active)
+                .is_some_and(|l| l.iter().any(|id| g.get(*id).map_or_else(|| !g.turn_log.entered_as.get(*id).is_some_and(|x| x.token), |o| !o.token)));
+            g.pm(active).idle_last_turn = !cast && !put;
+        }
     }
     let log = std::mem::take(&mut g.turn_log);
     g.last_turn_log = Some(log);
     turn_history(g);
     g.turn += 1;
     g.active = player;
+    g.turn_log.monarch_then = g.monarch.flatten();
+    if in_game(g, k::untapped_lands_as_turn_began) {
+        let lands = |p: Pid| g.board().filter(|o| o.controller == p && !o.tapped && has_type(g, o, k::Land)).count() as i32;
+        g.turn_log.untapped_then = g.order.iter().map(|p| (*p, lands(*p))).collect();
+    }
+    // Rasputin Dreamweaver: "if ~ started the turn untapped".
+    if in_game(g, k::beganTurnUntapped) {
+        g.turn_log.untapped_objects = g.board().filter(|o| !o.tapped).map(|o| ObjectRef::new(o.id, o.zcc)).collect();
+    }
+    if in_game(g, k::hand_as_turn_began) {
+        g.turn_log.hand_then = g.order.iter().map(|p| (*p, zone_list(g, k::hand, *p).len() as i32)).collect();
+    }
+    if in_game(g, k::life_as_turn_began) {
+        g.turn_log.life_then = g.order.iter().map(|p| (*p, g.p(*p).life)).collect();
+    }
     // (The last turn's end step is over: what lasts until this one's has begun.)
     g.step = k::untap;
     if extra.is_none() {
         g.in_order = Some(player);
     }
     g.extra_turn = extra.as_ref().map(|x| x.id);
+    if extra.is_some() {
+        g.pm(player).had_extra_turn = true;
+    }
     if extra.as_ref().is_some_and(|x| x.no_untap) {
         let sk = g.pm(player).skip_next.get_or_insert_default();
         sk.untap = Some(sk.untap.or0() + 1);
+    }
+    for rule in extra.iter().flat_map(|x| x.rules.iter().copied()) {
+        let last_turn = g.turn;
+        for player in live_players(g) {
+            g.player_effects.push(PlayerEffect { player, rule, last_turn, ..d() });
+        }
     }
     if extra.is_some_and(|x| x.unpreventable) {
         g.unpreventable_turn = Some(g.turn);
@@ -836,6 +1001,10 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
     let turn = g.turn;
     let p = g.pm(player);
     p.turns_begun = Some(p.turns_begun.or0() + 1);
+    if p.own_turns.len() > 1 {
+        p.own_turns.remove(0);
+    }
+    p.own_turns.push(turn);
     if let Some(sk) = p.skip_next.as_mut().filter(|s| s.combat_turn.or0() != 0) {
         sk.combat_turn = Some(sk.combat_turn.or0() - 1);
         sk.combat_all_turn = Some(turn);
@@ -862,17 +1031,36 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
     check_day_night(g, previous, ev);
     begin_step(g, k::untap, ev)
 }
+/// CR 614.10: on to whatever comes after it.
+pub fn skip_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
+    g.step = step;
+    g.priority = None;
+    g.passed.clear();
+    end_step(g, ev)
+}
 pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
     let active = g.active;
     // CR 614.10.
     if step == k::upkeep && player_rule(g, active, k::skip_upkeep) > 0 {
         return begin_step(g, k::draw, ev);
     }
+    // (A step that is skipped doesn't happen: nothing triggers at the beginning of it.)
+    if step == k::draw && (player_rule(g, active, k::skip_draw) > 0 || take_skip(g, k::draw)) {
+        return skip_step(g, step, ev);
+    }
+    if step == k::draw && !g.turn_log.draw_step_kept && player_rule(g, active, k::may_skip_draw) > 0 {
+        return ask_alone(g, active, node! { type_: k::skip_draw_step }, ev);
+    }
     g.step = step;
     g.priority = None;
     g.passed.clear();
     // CR 702.30a.
     if step == k::upkeep {
+        if g.effects.iter().any(|e| e.until_upkeep_of == Some(active)) {
+            g.effects.retain(|e| e.until_upkeep_of != Some(active));
+            apply_copies(g);
+        }
+        end_standing(g, |s| s.until_upkeep_of == Some(active));
         g.clock += 1;
         let clock = g.clock;
         let l = &mut g.pm(active).upkeeps;
@@ -880,6 +1068,16 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
             l.drain(..l.len() - 1);
         }
         l.push(clock);
+    }
+    let over = |e: &ContinuousEffect, turn: i32| e.through_upkeep.is_some_and(|x| x.player == active && turn > x.after);
+    if !matches!(step, k::untap | k::upkeep) && g.effects.iter().any(|e| over(e, g.turn)) {
+        let turn = g.turn;
+        g.effects.retain(|e| !over(e, turn));
+        apply_copies(g);
+    }
+    if step == k::end && g.effects.iter().any(|e| e.until_end_step) {
+        g.effects.retain(|e| !e.until_end_step);
+        apply_copies(g);
     }
     if step == k::beginning_of_combat {
         control_as_combat_begins(g);
@@ -908,6 +1106,10 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
                 }
                 return begin_step(g, k::upkeep, ev);
             }
+            // Storage Matrix: a type is chosen first.
+            if player_rule(g, active, k::untaps_one_type) > 0 && g.turn_log.untap_type.is_none() {
+                return ask_alone(g, active, node! { type_: k::choose_untap_type }, ev);
+            }
             // CR 502.1.
             phasing_step(g, ev);
             // CR 502.3.
@@ -921,8 +1123,8 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
         k::draw => {
             // CR 103.8a, 103.8c.
             let skip = g.turn == 1 && g.order.len() == 2;
-            // CR 504.1, 614.10.
-            if !skip && player_rule(g, active, k::skip_draw) == 0 && !take_skip(g, k::draw) {
+            // CR 504.1.
+            if !skip {
                 g.draw_step = vec![active];
             }
             for p in apnap(g).into_iter().filter(|p| *p != active) {
@@ -936,12 +1138,13 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
         }
         k::main1 => {
             // CR 714.3c.
-            for id in g.zones.battlefield.clone() {
-                if g.o(id).controller == active {
-                    add_lore(g, id, ev, false);
-                }
+            tell_sagas(g, false, ev);
+            // CR 703.4g, 717.4.
+            if yours_to_visit(g, active) {
+                return ask_alone(g, active, node! { type_: k::visit_attractions, turn: true }, ev);
             }
         }
+        k::end => tell_sagas(g, true, ev),
         k::beginning_of_combat => {
             // CR 500.8, 507.1, 802.2.
             g.turn_log.combat_phases = Some(g.turn_log.combat_phases.or0() + 1);
@@ -949,6 +1152,10 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
         }
         // CR 508.1.
         k::declare_attackers => {
+            if let Some(chooser) = who_picks_attackers(g) {
+                ask_alone(g, chooser, node! { type_: k::choose_attackers }, ev)?;
+                return Ok(());
+            }
             if prompt_attackers(g) {
                 return Ok(());
             }
@@ -978,6 +1185,20 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
     give_priority(g, active);
     Ok(())
 }
+/// CR 714.3c: a lore counter on each of the active player's Sagas; a bedtime story's comes at the beginning of the end step.
+fn tell_sagas(g: &mut Game, bedtime: bool, ev: &mut Events) {
+    for id in g.zones.battlefield.clone() {
+        if g.o(id).controller == g.active && bedtime_story(face_of(g, g.o(id))) == bedtime {
+            add_lore(g, id, ev, false);
+        }
+    }
+}
+/// A question of a turn-based action: a resolution of its own, that goes on with the turn once it is answered.
+pub fn ask_alone(g: &mut Game, player: Pid, effect: Node, ev: &mut Events) -> R {
+    let entry = StackEntry { kind: k::owed_draws, controller: player, ..d() };
+    g.resolving = Some(Box::new(Resolution { entry: Arc::new(entry), effects: vec![effect], ..d() }));
+    continue_resolution(g, ev, None)
+}
 /// Is what keeps it from untapping still there?
 fn lock_holds(g: &Game, l: &UntapLock) -> bool {
     g.at(ObjectRef::new(l.id, l.zcc)).filter(|s| s.zone == k::battlefield).is_some_and(|s| match l.while_ {
@@ -989,7 +1210,10 @@ fn lock_holds(g: &Game, l: &UntapLock) -> bool {
 /// CR 502.3. `keep`: left tapped by choice; `chosen`: what is untapped where only so many may be.
 pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid>]) -> R {
     let active = g.active;
-    let held: Vec<Oid> = g.board().filter(|o| o.controller == active && has_rule(g, o, k::doesnt_untap)).map(|o| o.id).collect();
+    let still = g.p(active).skip_next.as_ref().is_some_and(|s| s.creature_untap.or0() > 0);
+    let only = g.turn_log.untap_type.take();
+    let other = |o: &GameObject| only.is_some_and(|t| !has_type(g, o, t));
+    let held: Vec<Oid> = g.board().filter(|o| o.controller == active && (has_rule(g, o, k::doesnt_untap) || other(o) || (still && is_creature(g, o)))).map(|o| o.id).collect();
     let mut allowed: Option<Vec<Oid>> = None;
     let limits = untap_limits(g, active);
     if !limits.is_empty() {
@@ -1018,6 +1242,10 @@ pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid
         }
         allowed = Some(open);
     }
+    if still {
+        g.pm(active).skip_next.get_or_insert_default().creature_untap = None;
+    }
+    let first = ev.len();
     for id in g.zones.battlefield.clone() {
         let o = g.o(id);
         if o.controller != active {
@@ -1042,8 +1270,34 @@ pub fn untap_step(g: &mut Game, ev: &mut Events, keep: &[Oid], chosen: &[Vec<Oid
             continue;
         }
         if allowed.as_ref().is_none_or(|a| !g.o(id).tapped || a.contains(&id)) {
-            set_tapped(g, id, false, ev);
+            // Freyalise's Winds: "would untap during its controller's untap step, remove all wind counters from it instead".
+            let whole = |a: &Node| !a[k::effect][k::self_].t();
+            let instead = statics_of(g, k::untap_instead).iter().filter(|(_, a)| whole(a)).map(|(_, a)| a[k::effect][k::counter].a());
+            let instead = instead.into_iter().find(|c| g.o(id).tapped && g.o(id).counters.n(*c) > 0);
+            // Bewitching Leechcraft: "remove a +1/+1 counter from it instead. If you do, untap it."
+            let given = in_game(g, k::untap_instead).then(|| chars(g, g.o(id)).keywords.iter().flat_map(|x| x[k::abilities].nodes()).map(|a| a[k::effect].node()));
+            let own = given.into_iter().flatten().find(|e| e.tag == k::untap_instead).map(|e| e[k::counter].a());
+            if let Some(c) = own.filter(|_| g.o(id).tapped) {
+                if g.o(id).counters.n(c) == 0 {
+                    continue;
+                }
+                remove_counters(g, id, c, 1, ev);
+            }
+            match instead {
+                Some(c) => remove_counters(g, id, c, g.o(id).counters.n(c), ev),
+                None => set_tapped(g, id, false, ev),
+            }
         }
+    }
+    for e in &mut ev.list[first..] {
+        if let GameEvent::Tapped(x) = &**e {
+            *e = Arc::new(EvTapped { untap_step: true, ..x.clone() }.into());
+        }
+    }
+    // Undiscovered Paradise: "During your next untap step, as you untap your permanents, return this land to its owner's hand."
+    let going: Vec<Oid> = g.board().filter(|o| o.controller == active && has_rule(g, o, k::returns_as_you_untap)).map(|o| o.id).collect();
+    for id in going {
+        move_object(g, id, k::hand, ev, d())?;
     }
     for p in g.order.clone() {
         if p == active || player_rule(g, p, k::untap_during_others) == 0 {
@@ -1098,7 +1352,7 @@ fn turn_effects_end(g: &mut Game, ev: &mut Events) -> R {
     for id in all {
         let Some(o) = g.get(id) else { continue };
         let heals = o.damage != 0 && !has_rule(g, o, k::damage_not_removed);
-        if !heals && o.regen_shields.is_none() {
+        if !heals && o.regen_shields.is_none() && o.spared.is_none() && o.regen_then.is_empty() {
             continue;
         }
         let o = g.om(id);
@@ -1106,6 +1360,8 @@ fn turn_effects_end(g: &mut Game, ev: &mut Events) -> R {
             o.damage = 0;
         }
         o.regen_shields = None;
+        o.spared = None;
+        o.regen_then.clear();
     }
     let turn = g.turn;
     let s = &mut g.s;
@@ -1113,8 +1369,9 @@ fn turn_effects_end(g: &mut Game, ev: &mut Events) -> R {
     let there = |r: &ObjectRef| objects.get(r.id).is_some_and(|o| o.zcc == r.zcc);
     s.effects.retain(|e| e.until != k::eot && e.through_turn.is_none_or(|t| t > turn) && (e.filter.is_some() || e.objects.iter().any(there)));
     // CR 514.2.
-    g.prevention.retain(|p| p.until_turn_of.is_some());
+    s.prevention.retain(|p| p.until_turn_of.is_some() || p.while_there.as_ref().is_some_and(there));
     end_standing(g, |s| s.until == k::eot || s.through_turn.is_some_and(|t| t <= turn));
+    end_rewording(g);
     apply_control_effects(g, ev)
 }
 /// Rules that stood for a while are over.
@@ -1134,10 +1391,21 @@ fn end_standing(g: &mut Game, over: impl Fn(&Stands) -> bool) {
 
 /// CR 611.2b: effects that last as long as something is so.
 pub fn prune_durations(g: &mut Game, ev: &mut Events) -> R<bool> {
-    if !g.effects.iter().any(|e| e.while_tapped.is_some() || e.while_present.is_some() || e.while_exiled.is_some() || e.while_attached.is_some() || e.while_counter.is_some()) {
+    if !g.effects.iter().any(|e| {
+        e.while_tapped.is_some() || e.while_present.is_some() || e.while_exiled.is_some() || e.while_attached.is_some() || e.while_counter.is_some() || e.while_like.is_some()
+    }) {
         return Ok(false);
     }
     let there = |g: &Game, r: ObjectRef| g.at(r).filter(|o| o.zone == k::battlefield).map(|o| o.id);
+    for i in 0..g.effects.len() {
+        let Some(f) = g.effects[i].while_like.clone() else { continue };
+        let e = &g.effects[i];
+        let fx = Fx::new(e.controller, g.get(e.source.id));
+        let still: Vec<ObjectRef> = e.objects.iter().copied().filter(|r| there(g, *r).is_some_and(|id| matches_filter(g, g.o(id), &f, &fx, None))).collect();
+        if still.len() != e.objects.len() {
+            Arc::make_mut(&mut g.effects[i]).objects = still;
+        }
+    }
     // CR 514.3a.
     for i in 0..g.effects.len() {
         let Some(c) = g.effects[i].while_counter else { continue };
@@ -1152,7 +1420,7 @@ pub fn prune_durations(g: &mut Game, ev: &mut Events) -> R<bool> {
             && e.while_present.as_ref().is_none_or(|r| there(g, ObjectRef::new(r.id, r.zcc)).is_some_and(|id| r.player.is_none_or(|p| g.o(id).controller == p)))
             && e.while_attached.is_none_or(|r| there(g, r).is_some_and(|id| g.o(id).attached_to.is_some_and(|to| e.objects.contains(&to) && there(g, to).is_some())))
             && e.while_exiled.is_none_or(|r| g.at(r).is_some_and(|o| o.zone == k::exile))
-            && (e.while_counter.is_none() || !e.objects.is_empty())
+            && ((e.while_counter.is_none() && e.while_like.is_none()) || !e.objects.is_empty())
     };
     let keep: Vec<bool> = g.effects.iter().map(|e| lasts(e)).collect();
     if keep.iter().all(|x| *x) {
@@ -1177,6 +1445,14 @@ struct Found {
     vanish: Vec<Oid>,
     /// Dealt damage by a deathtouch source: looked at once (CR 704.5h).
     touched: Vec<Oid>,
+}
+/// How many counters of a kind a permanent can have, where its own text says.
+pub fn counter_limit(g: &Game, id: Oid, counter: Atom) -> Option<i32> {
+    if !in_game(g, k::counter_limit) {
+        return None;
+    }
+    let l = statics_of(g, k::counter_limit);
+    l.iter().filter(|(s, a)| s.id == id && a[k::effect][k::counter].is(counter)).map(|(_, a)| a[k::effect][k::amount].n()).min()
 }
 pub fn check_state_based_actions(g: &mut Game, ev: &mut Events) -> R<bool> {
     let mut any = false;
@@ -1207,6 +1483,16 @@ pub fn check_state_based_actions(g: &mut Game, ev: &mut Events) -> R<bool> {
         }
         for id in g.zones.battlefield.clone() {
             let o = g.o(id);
+            // CR 704.5r.
+            if in_game(g, k::counter_limit) {
+                for (c, n) in o.counters.iter().map(|(c, n)| (c, *n)).collect::<Vec<_>>() {
+                    if let Some(most) = counter_limit(g, id, c).filter(|m| n > *m) {
+                        g.om(id).counters.set(c, most);
+                        changed = true;
+                    }
+                }
+            }
+            let o = g.o(id);
             // CR 704.5q.
             let (plus, minus) = (o.counters.n(a!("+1/+1")), o.counters.n(a!("-1/-1")));
             if plus > 0 && minus > 0 {
@@ -1220,7 +1506,7 @@ pub fn check_state_based_actions(g: &mut Game, ev: &mut Events) -> R<bool> {
                 g.om(id).unsized_ = false;
             }
         }
-        if protect_battles(g, ev)? {
+        if protect_battles(g, ev)? || (in_game(g, a!("keyword:space_sculptor")) && assign_sectors(g, ev)?) {
             return Ok(true);
         }
         let mut f = Found::default();
@@ -1282,12 +1568,17 @@ pub fn check_state_based_actions(g: &mut Game, ev: &mut Events) -> R<bool> {
             g.pending = Some(AskLegendRule { player, name, objects }.into());
             return Ok(true);
         }
+        // (Kitnap fell off what has protection from blue now: its owner has it back before anything is looked at again.)
+        apply_control_effects(g, ev)?;
     }
     Ok(any)
 }
 /// CR 104.2b, 104.3, 704.5a–c, 704.6c.
 fn losers(g: &mut Game, f: &mut Found) {
     let live = live_players(g);
+    if in_game(g, k::outside) {
+        live.iter().for_each(|p| lay_out(g, *p));
+    }
     if let Some(winner) = live.iter().copied().find(|p| g.p(*p).won_by_effect == Some(true)) {
         g.pm(winner).won_by_effect = None;
         if !cant_win(g, winner) {
@@ -1301,6 +1592,8 @@ fn losers(g: &mut Game, f: &mut Found) {
             "life total 0 or less"
         } else if ps.drew_from_empty_library {
             "drew from an empty library"
+        } else if ps.lost_by_effect {
+            "an effect says so"
         } else if ps.poison >= 10 {
             // CR 704.5c.
             "ten poison counters"
@@ -1314,10 +1607,20 @@ fn losers(g: &mut Game, f: &mut Found) {
         if !why.is_empty() && !cant_lose(g, p) {
             f.losers.push((p, why.into()));
         }
-        if g.p(p).drew_from_empty_library {
-            g.pm(p).drew_from_empty_library = false;
+        if g.p(p).drew_from_empty_library || g.p(p).lost_by_effect {
+            let ps = g.pm(p);
+            (ps.drew_from_empty_library, ps.lost_by_effect) = (false, false);
         }
     }
+}
+/// Ogre Enforcer: "can't be destroyed by lethal damage unless lethal damage dealt by a single source is marked on it".
+pub fn spread_thin(g: &Game, o: &GameObject) -> bool {
+    if o.deathtouched || !has_rule(g, o, k::lethal_by_one_source) {
+        return false;
+    }
+    let all = dealt_to(g, o);
+    let most = all.iter().map(|d| all.iter().filter(|x| x.source == d.source && x.zcc == d.zcc).map(|x| x.amount).sum::<i32>()).max().unwrap_or(0);
+    most.min(o.damage) < lethal_stat(g, o)
 }
 /// CR 704.5f–n, 714.4: permanents that can't stay as they are.
 fn permanents_done(g: &Game, f: &mut Found) {
@@ -1331,7 +1634,7 @@ fn permanents_done(g: &Game, f: &mut Found) {
             // CR 704.5f, 704.5g, 702.12b, 704.5h.
             if t <= 0 {
                 f.to_graveyard.push(id);
-            } else if (o.deathtouched || o.damage > 0 && o.damage >= lethal_stat(g, o)) && !has_keyword(g, o, k::indestructible) {
+            } else if (o.deathtouched || o.damage > 0 && o.damage >= lethal_stat(g, o)) && !has_keyword(g, o, k::indestructible) && !spread_thin(g, o) {
                 f.to_destroy.push(id);
             }
         }
@@ -1350,7 +1653,8 @@ fn permanents_done(g: &Game, f: &mut Found) {
         if face.subtypes.has(k::Saga) && saga_done(g, o) {
             f.to_graveyard.note(id);
         }
-        let aura = face.subtypes.has(k::Aura);
+        // (Takklemaggot can be one that no longer is an Aura.)
+        let aura = face.subtypes.has(k::Aura) && (o.attached_to.is_some() || chars(g, o).subtypes.has(k::Aura));
         if o.attached_to.is_none() && !o.became_aura && !aura {
             continue;
         }
@@ -1404,6 +1708,31 @@ fn protect_battles(g: &mut Game, ev: &mut Events) -> R<bool> {
     }
     if g.as_enters.is_empty() { Ok(false) } else { prompt_as_enters(g, ev) }
 }
+/// CR 704.5u, 702.158c: each creature in none is put into a sector by its controller, those without space sculptor first. True if there is a choice
+/// to make.
+fn assign_sectors(g: &mut Game, ev: &mut Events) -> R<bool> {
+    let sculptors: Vec<Pid> = g.board().filter(|o| has_keyword(g, o, k::space_sculptor)).map(|o| o.controller).collect();
+    if sculptors.is_empty() {
+        // CR 702.158b.
+        let speaks = |r: ObjectRef| g.get(r.id).is_some_and(|o| face_of(g, o).keywords.iter().any(|x| x.tag == k::space_sculptor));
+        if !g.stack.iter().any(|e| e.kind == k::ability && e.source.is_some_and(speaks)) {
+            let those: Vec<Oid> = g.board().filter(|o| o.sector.is_some()).map(|o| o.id).collect();
+            those.into_iter().for_each(|id| g.om(id).sector = None);
+        }
+        return Ok(false);
+    }
+    let mut out: Vec<Oid> = vec![];
+    for has in [false, true] {
+        for p in apnap(g).into_iter().filter(|p| sculptors.contains(p) == has) {
+            out.extend(g.board().filter(|o| o.controller == p && o.sector.is_none() && is_creature(g, o) && !g.as_enters.iter().any(|e| e.object == o.id)).map(|o| o.id));
+        }
+    }
+    for id in out {
+        let zcc = g.o(id).zcc;
+        g.as_enters.push(EnteringNow { object: id, zcc, node: node! { type_: k::as_enters, choice: k::sector }, ..d() });
+    }
+    if g.as_enters.is_empty() { Ok(false) } else { prompt_as_enters(g, ev) }
+}
 /// CR 714.4: its last chapter is over.
 fn saga_done(g: &Game, o: &GameObject) -> bool {
     let last = final_chapter(face_of(g, o));
@@ -1441,7 +1770,9 @@ fn legend_rule_group(g: &Game, leaving: &[Oid]) -> Option<(Pid, Atom, Vec<Oid>)>
         if !c.supertypes.has(k::Legendary) || legend_rule_exempt(g, o) {
             continue;
         }
-        match groups.iter_mut().find(|x| x.0 == o.controller && x.1 == c.name) {
+        // (Spy Kit: two of them that share a name, whichever it is.)
+        let more = in_game(g, k::more_names);
+        match groups.iter_mut().find(|x| x.0 == o.controller && (x.1 == c.name || (more && shares_name(g, g.o(x.2[0]), o)))) {
             Some(x) => x.2.push(o.id),
             None => groups.push((o.controller, c.name, vec![o.id])),
         }
@@ -1483,9 +1814,17 @@ pub fn player_loses(g: &mut Game, player: Pid, reason: Atom, ev: &mut Events) ->
         return Ok(());
     }
     g.pm(player).lost = true;
-    ev.push(EvPlayerLost { player, reason });
+    // Miss Highwater: "for as long as they have a contract counter, when they lose the game, for each artifact and creature they controlled".
+    let asked = in_game(g, k::left_with_them) && g.p(player).counters.n(k::contract) > 0;
+    let had: Vec<Oid> = if asked { g.board().filter(|o| o.controller == player && (is_creature(g, o) || has_type(g, o, k::Artifact))).map(|o| o.id).collect() } else { vec![] };
+    for id in &had {
+        remember(g, *id);
+    }
+    let had: Vec<ObjectRef> = had.iter().map(|id| ObjectRef::new(*id, g.o(*id).zcc)).collect();
+    ev.push(EvPlayerLost { player, reason, had });
     // CR 800.4a.
-    let theirs: Vec<Oid> = g.objects.values().filter(|o| o.owner == player).map(|o| o.id).collect();
+    // CR 800.4n: all but what they put up for ante.
+    let theirs: Vec<Oid> = g.objects.values().filter(|o| o.owner == player && o.zone != k::ante).map(|o| o.id).collect();
     for id in theirs {
         remove_object_entirely(g, id);
     }
@@ -1516,16 +1855,22 @@ pub fn player_loses(g: &mut Game, player: Pid, reason: Atom, ev: &mut Events) ->
         g.monarch = Some(Some(p));
         ev.push(EvMonarch { player: p });
     }
+    // (Paying their last life to cast a card of another player's: Bismuth Mindrender.)
+    for id in casting {
+        move_object(g, id, k::exile, ev, d())?;
+    }
     if remaining.len() <= 1 {
         // CR 104.2a.
         g.winner = remaining.first().copied();
         g.over = true;
+        // CR 407.2.
+        let (stakes, winner) = (g.zones.ante.clone(), g.winner);
+        for id in stakes.iter() {
+            g.om(*id).owner = winner.unwrap_or(g.o(*id).owner);
+        }
         g.priority = None;
         ev.push(EvGameOver { winner: g.winner });
         return Ok(());
-    }
-    for id in casting {
-        move_object(g, id, k::exile, ev, d())?;
     }
     apply_control_effects(g, ev)?;
     // CR 800.4a.
@@ -1580,8 +1925,10 @@ pub fn apply_control_effects(g: &mut Game, ev: &mut Events) -> R {
     let mut changes: Vec<(i32, ObjectRef, Pid)> = Vec::new();
     for (s, a) in statics_of(g, k::continuous) {
         let e = a[k::effect].node();
-        if let Some(to) = s.attached_to.filter(|_| e[k::control].is(k::you) && e[k::affected][k::ref_].is(k::attached) && static_condition_holds(g, e, s)) {
-            changes.push((s.timestamp, to, s.controller));
+        // Fealty to the Realm: "The monarch controls enchanted creature."
+        let who = if e[k::control].is(k::monarch) { g.monarch.flatten() } else { e[k::control].is(k::you).then_some(s.controller) };
+        if let Some((to, who)) = s.attached_to.zip(who).filter(|_| e[k::affected][k::ref_].is(k::attached) && static_condition_holds(g, e, s)) {
+            changes.push((s.timestamp, to, who));
         }
     }
     for e in g.effects.iter() {
@@ -1623,6 +1970,20 @@ pub fn decides_for(g: &GameState, player: Pid) -> Pid {
     match &g.controlled {
         Some(c) if c.player == player && !g.players.get(c.by).is_some_and(|p| p.lost) => c.by,
         _ => player,
+    }
+}
+/// Word of Command: "you control that player until ~ finishes resolving", "while that spell is resolving".
+pub fn under_orders(g: &mut Game, player: Pid, by: Pid, lands: bool) {
+    let was = g.controlled.replace(Controlled { player, by, ..d() });
+    match &mut g.told {
+        Some(t) => t.lands = lands,
+        None => g.told = Some(Told { was, lands }),
+    }
+}
+/// … and then whoever controlled somebody before does again.
+fn orders_end(g: &mut Game) {
+    if g.told.is_some() && g.resolving.is_none() && g.as_enters.is_empty() {
+        g.controlled = g.told.take().and_then(|t| t.was);
     }
 }
 /// CR 500.7.
@@ -1770,6 +2131,9 @@ pub fn give_designation(g: &mut Game, player: Pid, name: Atom, ev: &mut Events) 
 /// CR 702.26b, 702.26d, 702.26g.
 pub fn phase_out(g: &mut Game, id: Oid, ev: &mut Events, indirectly: bool) {
     let Some(i) = g.zones.battlefield.iter().position(|x| *x == id) else { return };
+    if !indirectly && has_rule(g, g.o(id), k::cant_phase_out) {
+        return;
+    }
     g.zones.battlefield.remove(i);
     g.phased_out.push(id);
     g.om(id).phased_out = Some(if indirectly { k::indirectly } else { k::directly });
@@ -1785,6 +2149,8 @@ pub fn phase_out(g: &mut Game, id: Oid, ev: &mut Events, indirectly: bool) {
 fn phase_in(g: &mut Game, id: Oid, ev: &mut Events) {
     g.phased_out.retain(|x| *x != id);
     g.om(id).phased_out = None;
+    g.om(id).out_through = None;
+    g.om(id).out_while = None;
     g.zones.battlefield.push(id);
     ev.push(EvPhased { object: id, out: false });
 }
@@ -1793,12 +2159,36 @@ fn held_with(g: &Game, id: Oid) -> Option<Oid> {
     let o = g.get(id).filter(|o| o.phased_out == Some(k::indirectly))?;
     o.attached_to.map(|r| held_with(g, r.id).unwrap_or(r.id))
 }
+/// Disciple of Caelus Nin: "Permanents can't phase in."
+fn phasing_in_banned(g: &Game) -> bool {
+    g.order.iter().any(|p| player_rule(g, *p, k::no_phasing_in) > 0)
+}
+/// "Until the end of your next turn, they can't phase in", "for as long as you control this".
+fn kept_out(g: &Game, o: &GameObject) -> bool {
+    let held = |w: &OutWhile| g.at(w.source).is_some_and(|s| s.zone == k::battlefield && s.controller == w.player);
+    o.out_through.is_some_and(|t| g.turn <= t) || o.out_while.as_ref().is_some_and(held)
+}
+/// Time and Tide: "Simultaneously, all phased-out creatures phase in and all creatures with phasing phase out."
+pub fn swap_phases(g: &mut Game, ev: &mut Events) {
+    let out: Vec<Oid> = g.board().filter(|o| is_creature(g, o) && has_keyword(g, o, k::phasing)).map(|o| o.id).collect();
+    let creature = |id: Oid| g.get(id).is_some_and(|o| is_creature(g, o) && !kept_out(g, o));
+    let shut = phasing_in_banned(g);
+    let back: Vec<Oid> = g.phased_out.iter().copied().filter(|id| !shut && creature(held_with(g, *id).unwrap_or(*id))).collect();
+    for id in back {
+        phase_in(g, id, ev);
+    }
+    for id in out {
+        phase_out(g, id, ev, false);
+    }
+}
 /// CR 502.1.
 fn phasing_step(g: &mut Game, ev: &mut Events) {
     let active = g.active;
     let out: Vec<Oid> = g.board().filter(|o| o.controller == active && has_keyword(g, o, k::phasing)).map(|o| o.id).collect();
-    let held = |id: Oid| g.exiled_until.iter().any(|l| l.phased && (l.object.id == id || held_with(g, id) == Some(l.object.id)));
-    let back: Vec<Oid> = g.phased_out.iter().copied().filter(|id| g.get(*id).is_some_and(|o| o.controller == active) && !held(*id)).collect();
+    let out_still = |id: Oid| g.get(held_with(g, id).unwrap_or(id)).is_some_and(|o| kept_out(g, o));
+    let held = |id: Oid| out_still(id) || g.exiled_until.iter().any(|l| l.phased && (l.object.id == id || held_with(g, id) == Some(l.object.id)));
+    let shut = phasing_in_banned(g);
+    let back: Vec<Oid> = g.phased_out.iter().copied().filter(|id| g.get(*id).is_some_and(|o| o.controller == active) && !shut && !held(*id)).collect();
     for id in back {
         phase_in(g, id, ev);
     }
@@ -1831,9 +2221,11 @@ pub fn dungeon_source(player: Pid) -> Oid {
 pub fn enter_dungeon(g: &mut Game, player: Pid, card: Atom, ev: &mut Events) {
     let room = rooms_of(g.card(card).unwrap())[0].name;
     g.pm(player).dungeon = Some(InDungeon { card, room });
+    g.turn_log.ventured.note(player);
     ev.push(EvRoomEntered { player, card, room });
 }
 pub fn move_to_room(g: &mut Game, player: Pid, room: Atom, ev: &mut Events) {
+    g.turn_log.ventured.note(player);
     let at = g.pm(player).dungeon.as_mut().expect("in a dungeon");
     at.room = room;
     let card = at.card;
@@ -1885,7 +2277,7 @@ pub fn last_turn_for(until: &Val, g: &GameState, controller: Pid) -> i32 {
     match until.a() {
         k::your_next_turn => next_turn_of(g, controller) - 1,
         k::end_of_your_next_turn => next_turn_of(g, controller),
-        k::game => i32::MAX,
+        k::game | k::source_tapped => i32::MAX,
         _ => g.turn,
     }
 }
@@ -1896,20 +2288,39 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
     let yours = matches!(until, k::source_controlled | k::source_controlled_tapped);
     ContinuousEffect {
         // CR 611.2a, 514.2.
-        until: if matches!(until, k::eot | k::eoc) { k::eot } else { k::game },
+        until: if matches!(until, k::eot | k::eoc | k::one_rolled) { k::eot } else { k::game },
         end_of_combat: until == k::eoc,
         // CR 611.2b.
         while_tapped: src.filter(|_| matches!(until, k::source_tapped | k::source_controlled_tapped)),
         while_present: src.filter(|_| yours || until == k::source_present).map(|r| WhilePresent { id: r.id, zcc: r.zcc, player: yours.then_some(controller) }),
         until_cast: src.filter(|_| until == k::cast_from_exile).map(|r| r.id),
         until_turn_of: (until == k::your_next_turn).then_some(controller),
+        until_upkeep_of: (until == k::your_next_upkeep).then_some(controller),
+        until_end_step: until == k::next_end_step,
+        through_upkeep: (until == k::end_of_your_next_upkeep).then(|| NextCombat { player: controller, after: g.turn }),
+        until_creature_cast: until == k::creature_cast,
+        loses: e[k::loses].word(),
+        until_one_rolled: until == k::one_rolled,
         // CR 514.2.
-        through_turn: matches!(until, k::end_of_your_next_turn | k::end_of_their_next_turn).then(|| next_turn_of(g, controller)),
+        through_turn: match until {
+            k::end_of_your_next_turn | k::end_of_their_next_turn => Some(next_turn_of(g, controller)),
+            // Peace Talks: "this turn and next turn".
+            k::end_of_next_turn => Some(g.turn + 1),
+            _ => None,
+        },
         while_counter: e[k::whileCounter].word(),
+        while_like: e[k::while_].opt().cloned().filter(|_| e.tag == k::gain_control),
         ..d()
     }
 }
-const DURATIONS: [Atom; 11] = [
+const DURATIONS: [Atom; 18] = [
+    k::end_of_next_turn,
+    k::end_of_your_next_upkeep,
+    k::creature_cast,
+    k::one_rolled,
+    k::next_end_step,
+    k::their_next_combat,
+    k::your_next_upkeep,
     k::cast_from_exile,
     k::eot,
     k::eoc,

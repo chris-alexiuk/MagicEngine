@@ -3,7 +3,7 @@
 use crate::*;
 
 /// CR 614.1c: it goes to the graveyard instead of entering.
-fn never_entered(g: &mut Game, id: Oid, ev: &mut Events) -> R {
+pub fn never_entered(g: &mut Game, id: Oid, ev: &mut Events) -> R {
     let came = |e: &Arc<GameEvent>| match &**e {
         GameEvent::Moved(m) if m.object == id && m.to == k::battlefield => Some(m.from),
         _ => None,
@@ -57,13 +57,21 @@ fn as_itself(g: &mut Game, id: Oid, node: &Node, ev: &mut Events) -> R {
     }
     Ok(())
 }
+/// Each two players, as a choice.
+fn player_pairs(g: &Game) -> Vec<(Atom, [Pid; 2])> {
+    let l = live_players(g);
+    let name = |p: Pid| g.p(p).name;
+    l.iter().enumerate().flat_map(|(i, p)| l[i + 1..].iter().map(move |q| (f!("{} and {}", name(*p), name(*q)), [*p, *q]))).collect()
+}
 /// Ask what is to be chosen next as something enters. True if a player has a choice to make.
+/// CR 702.158b.
+pub const SECTORS: [Atom; 3] = [k::alpha, k::beta, k::gamma];
 pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
     while g.pending.is_none() {
         let Some(next) = g.as_enters.first().cloned() else { break };
         let id = next.object;
         let node = &next.node;
-        let Some(o) = g.at(ObjectRef::new(id, next.zcc)).filter(|o| o.zone == k::battlefield) else {
+        let Some(o) = g.at(ObjectRef::new(id, next.zcc)).filter(|o| matches!(o.zone, k::battlefield | k::stack)) else {
             g.as_enters.remove(0);
             continue;
         };
@@ -75,6 +83,12 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
         let you = o.controller;
         let name = name_of(g, o);
         let choice = node[k::choice].a();
+        // Deification: "choose a planeswalker type". (If no planeswalker in this game has one, any that is named says as much.)
+        let walkers = || node[k::filter][k::types].atoms().any(|t| t == k::Planeswalker);
+        if choice == k::creature_type && walkers() && planeswalker_types(g).is_empty() {
+            g.as_enters.remove(0);
+            continue;
+        }
         // "As this creature enters, mill three cards for each time it was kicked.": done as anything else is, before it has entered for others to see.
         if choice == k::do_ {
             if next.doing {
@@ -91,12 +105,19 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
         let fits = |x: &GameObject, f: &Val| matches_filter(g, x, f.node(), &Fx::new(you, Some(o)), None);
         let others = |f: &Val, mine: bool| -> Vec<Oid> { g.board().filter(|x| x.id != id && (!mine || x.controller == you) && fits(x, f)).map(|x| x.id).collect() };
         let in_hand = || -> Vec<Oid> { in_zone(g, k::hand, you).filter(|x| fits(x, &node[k::filter])).map(|x| x.id).collect() };
-        let ask = AskAsEnters { player: you, object: id, source_name: name, choice, ..d() };
+        // Library of Lat-Nam: "An opponent chooses one" (CR 700.2e).
+        let chooser = if node[k::chooser].is(k::chosen_player) { o.chosen.as_ref().and_then(|c| c.player).unwrap_or(you) } else { you };
+        let ask = AskAsEnters { player: chooser, object: id, source_name: name, choice, ..d() };
         let words = |l: &[Atom], sep: &str| l.iter().map(|w| w.s()).collect::<Vec<_>>().join(sep);
         let given = node[k::options].to_atoms();
         let n = node[k::amount].n_or(1);
         let ask = match choice {
             k::pay_life => AskAsEnters { text: f!("Pay {} life, or {name} enters tapped.", node[k::amount].n()), amount: Some(node[k::amount].n()), ..ask },
+            // Theorist's Sanctum: "you may behold a Jace" (CR 701.4a) — one you control does as well.
+            k::behold => {
+                let candidates = in_hand().into_iter().chain(others(&node[k::filter].node().without(&[k::zone, k::owner]).v(), true)).collect();
+                AskAsEnters { text: f!("Behold one, or {name} enters tapped."), candidates, ..ask }
+            }
             k::reveal => {
                 if node[k::unlessControl].opt().is_some() && !others(&node[k::unlessControl], true).is_empty() {
                     g.as_enters.remove(0);
@@ -130,13 +151,36 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 AskAsEnters { text: f!("Sacrifice {n} for {name} to enter."), candidates, amount: Some(n), ..ask }
             }
             k::color => AskAsEnters { text: a!("Choose a color."), options: COLORS.into_iter().filter(|c| !node[k::except].is(*c)).collect(), ..ask },
+            // Deification.
+            k::creature_type if walkers() => AskAsEnters { text: a!("Choose a planeswalker type."), options: planeswalker_types(g), ..ask },
+            // Celestial Reunion: "choose a creature type and behold two creatures of that type" — one they share.
+            k::creature_type if node[k::options].is(k::revealed) => {
+                let shown = g.stack.iter().find(|x| x.object == Some(id)).and_then(|x| x.cost_lki.as_ref()).map_or(vec![], |l| l.revealed.to_vec());
+                let options: Vec<Atom> =
+                    shown.first().map_or(vec![], |x| x.creature_types.iter().copied().filter(|t| shown.iter().all(|y| y.creature_types.contains(t))).collect());
+                if options.len() < 2 {
+                    g.as_enters.remove(0);
+                    if let Some(choice) = options.first().copied() {
+                        g.om(id).chosen.get_or_insert_default().creature_type = Some(choice);
+                        ev.push(EvChosen { object: id, choice });
+                    }
+                    continue;
+                }
+                AskAsEnters { text: a!("Choose a creature type."), options, ..ask }
+            }
             k::creature_type => AskAsEnters { text: a!("Choose a creature type."), options: if given.is_empty() { creature_types().to_vec() } else { given }, ..ask },
             // CR 800.4a.
+            // Sower of Discord: "choose two players".
+            k::player if n == 2 => {
+                let options = player_pairs(g).iter().map(|x| x.0).collect();
+                AskAsEnters { text: a!("Choose two players."), options, ..ask }
+            }
             k::player => {
                 let opponent = node[k::opponent].t();
                 let text = if opponent { a!("Choose an opponent.") } else { a!("Choose a player.") };
                 AskAsEnters { text, options: live_players(g).into_iter().filter(|p| !opponent || *p != you).collect(), ..ask }
             }
+            k::sector => AskAsEnters { text: f!("Put {name} into a sector."), options: SECTORS.to_vec(), ..ask },
             k::protector => {
                 let options = protectors_for(g, o);
                 if options.len() < 2 {
@@ -157,12 +201,40 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 let options = live_players(g).into_iter().filter(|p| *p != you).collect();
                 AskAsEnters { text: f!("Choose the opponent {} enters under the control of.", ask.source_name), options, ..ask }
             }
+            // Haktos the Unscarred: "choose 2, 3, or 4 at random".
+            k::number if node[k::random].t() && !given.is_empty() => {
+                g.as_enters.remove(0);
+                let choice = given[g.random_below(given.len())];
+                g.om(id).chosen.get_or_insert_default().number = choice.s().parse().ok();
+                ev.push(EvChosen { object: id, choice });
+                continue;
+            }
             k::number => AskAsEnters { text: a!("Choose a number."), options: given, ..ask },
-            // CR 205.3i.
+            // Illusionary Terrain: "choose two basic land types", the first and the second.
+            k::land_type if n == 2 => {
+                let pairs = BASIC_TYPES.iter().flat_map(|x| BASIC_TYPES.iter().filter(move |y| *y != x).map(move |y| f!("{x}, then {y}"))).collect();
+                AskAsEnters { text: a!("Choose two basic land types: the first becomes the second."), options: pairs, ..ask }
+            }
+            // CR 205.3i: Shimmer names any of them.
+            k::land_type if !given.is_empty() => AskAsEnters { text: a!("Choose a land type."), options: given, ..ask },
             k::land_type => AskAsEnters { text: a!("Choose a basic land type."), options: BASIC_TYPES.to_vec(), ..ask },
             // CR 614.1c.
-            k::counter_kind => AskAsEnters { text: f!("Choose the counter {name} enters with: {}.", words(&given, " or ")), options: given, ..ask },
+            k::counter_kind => AskAsEnters {
+                text: f!("Choose the counter {name} enters with: {}.", given.iter().map(|x| counter_word(*x)).collect::<Vec<_>>().join(" or ")),
+                options: given,
+                ..ask
+            },
             k::word => AskAsEnters { text: f!("Choose {}.", words(&given, " or ")), options: given, ..ask },
+            // Apex Observatory: "a card type shared among two exiled cards used to craft it".
+            k::card_type if node[k::options].is(k::shared) => {
+                let used = ref_objects(&Cx::of(g, o), &node! { ref_: k::exiled_with });
+                let options: Vec<Atom> = CARD_TYPES.into_iter().filter(|t| used.iter().filter(|x| chars(g, x).types.has(*t)).count() > 1).collect();
+                if options.is_empty() {
+                    g.as_enters.remove(0);
+                    continue;
+                }
+                AskAsEnters { text: a!("Choose a card type."), options, ..ask }
+            }
             // CR 205.2a.
             k::card_type => AskAsEnters { text: a!("Choose a card type."), options: if node.has(k::options) { given } else { CARD_TYPES.to_vec() }, ..ask },
             k::card_name => {
@@ -193,12 +265,19 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
             k::amplify => {
                 let its = creature_types_of(chars(g, o));
                 let shares = |x: &&GameObject| creature_types_of(chars(g, x)).iter().any(|t| its.contains(t));
-                let candidates: Vec<Oid> = in_zone(g, k::hand, you).filter(shares).map(|x| x.id).collect();
+                // Arsenal Thresher: "any number of other artifact cards".
+                let like = node[k::filter].opt();
+                let fits = |x: &&GameObject| if let Some(f) = like { x.id != id && matches_filter(g, x, f, &Fx::new(you, None).anywhere(), None) } else { shares(x) };
+                let candidates: Vec<Oid> = in_zone(g, k::hand, you).filter(fits).map(|x| x.id).collect();
                 if candidates.is_empty() {
                     g.as_enters.remove(0);
                     continue;
                 }
-                AskAsEnters { text: f!("Reveal any number of cards from your hand that share a creature type with {name} (amplify {}).", node[k::amount].n()), candidates, ..ask }
+                let text = match like.and_then(|f| f[k::types].atoms().next()) {
+                    Some(t) => f!("Reveal any number of {} cards from your hand.", t.s().to_lowercase()),
+                    None => f!("Reveal any number of cards from your hand that share a creature type with {name} (amplify {}).", node[k::amount].n()),
+                };
+                AskAsEnters { text, candidates, ..ask }
             }
             // CR 702.136a, 702.98a.
             k::counter => {
@@ -260,6 +339,9 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 let f = &node[k::filter];
                 let candidates: Vec<Oid> = if choice == k::copy && f[k::zone].is(k::graveyard) {
                     g.zones.graveyard.values().flatten().map(|x| g.o(*x)).filter(|x| x.id != id && fits(x, f)).map(|x| x.id).collect()
+                } else if choice == k::copy && f[k::zone].is(k::exile) {
+                    // The Master, Formed Anew: "a creature card in exile with a takeover counter on it".
+                    g.zones.exile.iter().map(|x| g.o(*x)).filter(|x| x.id != id && x.hidden_for.is_none() && fits(x, f)).map(|x| x.id).collect()
                 } else {
                     others(f, false)
                 };
@@ -354,10 +436,12 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             if !all_of(&a.sacrifice, &p.candidates) {
                 bail!("Choose permanents you control to sacrifice.");
             }
+            let kinds: Vec<Atom> = a.sacrifice.iter().flat_map(|id| chars(g, g.o(*id)).subtypes.to_vec()).collect();
             sacrifice_all(g, &a.sacrifice, player, ev)?;
             let count = a.sacrifice.len() as i32;
             let n = if node[k::amount].is_num() { node[k::amount].n() } else { count } * count;
             g.om(id).devoured = Some(count);
+            g.om(id).devoured_kinds = kinds;
             enter_counters(g, id, you, a!("+1/+1"), n, ev);
         }
         k::amplify => {
@@ -389,7 +473,7 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             Some(_) => bail!("Discard one of the cards that qualify."),
             None => never_entered(g, id, ev)?,
         },
-        k::reveal => match a.reveal.flatten() {
+        k::behold | k::reveal => match a.reveal.flatten() {
             Some(x) if p.candidates.contains(&x) => ev.push(EvRevealed { player, objects: vec![x], ..d() }),
             Some(_) => bail!("Reveal one of the cards that qualify."),
             None => g.om(id).tapped = true,
@@ -449,6 +533,11 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
                 enter_counters(g, id, player, a!("+1/+1"), p.amount.unwrap_or(1), ev);
             }
         }
+        k::sector => {
+            let Some(which) = a.choice.filter(|x| p.options.contains(x)) else { bail!("Choose alpha, beta or gamma.") };
+            g.om(id).sector = Some(which);
+            ev.push(EvChosen { object: id, choice: which });
+        }
         k::protector => {
             let Some(who) = a.choice.filter(|x| p.options.contains(x)) else { bail!("Choose an opponent.") };
             g.om(id).protector = Some(who);
@@ -465,7 +554,8 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
         }
         k::counter_kind => {
             let Some(counter) = a.choice.filter(|x| p.options.contains(x)) else { bail!("Choose {}.", p.options.iter().map(|w| w.s()).collect::<Vec<_>>().join(" or ")) };
-            enter_counters(g, id, player, counter, 1, ev);
+            // Grimdancer: "two different counters", each pair an option.
+            counter.s().split(" and ").for_each(|c| enter_counters(g, id, player, Atom::new(c), 1, ev));
         }
         k::read_ahead => {
             // CR 702.155b.
@@ -477,9 +567,11 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             let Some(choice) = a.choice.filter(|x| p.options.contains(x)) else {
                 bail!("Choose one of: {}…", p.options.iter().take(6).map(|w| w.s()).collect::<Vec<_>>().join(", "))
             };
+            let pair = player_pairs(g).into_iter().find(|x| p.choice == k::player && node[k::amount].is_num() && x.0 == choice).map(|x| x.1);
             let c = g.om(id).chosen.get_or_insert_default();
             let of = match p.choice {
                 k::color => &mut c.color,
+                k::card_name if c.card_name.is_some() && node[k::opponent].t() => &mut c.second_name,
                 k::card_name => &mut c.card_name,
                 k::card_type => &mut c.card_type,
                 k::player => &mut c.player,
@@ -487,12 +579,18 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
                 k::land_type => &mut c.land_type,
                 _ => &mut c.creature_type,
             };
-            if p.choice == k::number {
+            if let Some((one, other)) = choice.s().split_once(", then ").filter(|_| p.choice == k::land_type) {
+                (c.land_type, c.word) = (Some(Atom::new(one)), Some(Atom::new(other)));
+            } else if p.choice == k::number {
                 c.number = choice.s().parse().ok()
+            } else if let Some([one, other]) = pair {
+                (c.player, c.second_player) = (Some(one), Some(other));
             } else {
                 *of = Some(choice)
             }
-            ev.push(EvChosen { object: id, choice });
+            c.secret = node[k::secret].t();
+            let secret = c.secret;
+            ev.push(EvChosen { object: id, choice: if secret { a!("something in secret") } else { choice } });
             // CR 122.6.
             if let Some(then) = node[k::thenCounters].opt() {
                 let o = g.o(id);
@@ -506,6 +604,16 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
     }
     g.pending = None;
     Ok(())
+}
+/// CR 306.5b, 310.4b: the loyalty or defense printed on what it is a copy of.
+pub fn counters_of_its_face(g: &mut Game, id: Oid) {
+    let face = face_of(g, g.o(id));
+    let digits = |t: Option<Atom>| t.filter(|t| !t.s().is_empty() && t.s().bytes().all(|b| b.is_ascii_digit())).and_then(|t| t.s().parse::<i32>().ok());
+    for (counter, n) in [(k::loyalty, digits(face.loyalty)), (k::defense, digits(face.defense))] {
+        if let Some(n) = n.filter(|_| g.o(id).counters.n(counter) == 0) {
+            g.om(id).counters.set(counter, n);
+        }
+    }
 }
 /// CR 707.2, 707.5, 707.9: it enters as a copy of that.
 fn enter_as_copy(g: &mut Game, id: Oid, of: Oid, node: &Node, ev: &mut Events) -> R {
@@ -522,6 +630,13 @@ fn enter_as_copy(g: &mut Game, id: Oid, of: Oid, node: &Node, ev: &mut Events) -
     if !node[k::copyByHand].l().is_empty() {
         settled = Some(settled.unwrap_or_default().with(k::byHand, node[k::copyByHand].clone()));
     }
+    // Hulking Metamorph: "its power and toughness are equal to this creature's power and toughness" (CR 718.3b: those it was cast with).
+    if settled.as_ref().is_some_and(|x| x[k::ownSize].t()) {
+        let f = face_of(g, o);
+        let whole = |t: Option<Atom>| t.and_then(|t| t.s().parse::<i32>().ok()).unwrap_or(0);
+        let (p, t) = (whole(f.power), whole(f.toughness));
+        settled = settled.map(|x| x.without(&[k::ownSize]).with(k::power, p).with(k::toughness, t));
+    }
     let base = copiable(original);
     let copy = with_exceptions(g, base, settled.as_ref());
     if node[k::copyUntil].is(k::eot) {
@@ -531,14 +646,7 @@ fn enter_as_copy(g: &mut Game, id: Oid, of: Oid, node: &Node, ev: &mut Events) -
     }
     g.om(id).tapped |= node[k::copyTapped].t();
     ev.push(EvBecameCopy { object: id, of });
-    // CR 306.5b.
-    let face = face_of(g, g.o(id));
-    let digits = |t: Option<Atom>| t.filter(|t| !t.s().is_empty() && t.s().bytes().all(|b| b.is_ascii_digit())).and_then(|t| t.s().parse::<i32>().ok());
-    for (counter, n) in [(k::loyalty, digits(face.loyalty)), (k::defense, digits(face.defense))] {
-        if let Some(n) = n.filter(|_| g.o(id).counters.n(counter) == 0) {
-            g.om(id).counters.set(counter, n);
-        }
-    }
+    counters_of_its_face(g, id);
     // CR 707.5. (Something turned face up doesn't enter: CR 708.8.)
     if !node[k::now].t() {
         on_enter_battlefield(g, id, ev, Which::All)?;
@@ -548,6 +656,19 @@ fn enter_as_copy(g: &mut Game, id: Oid, of: Oid, node: &Node, ev: &mut Events) -
         let o = g.o(id);
         let you = o.controller;
         if (w[k::ifType].t() && !chars(g, o).types.has(w[k::ifType].a())) || (w[k::ifControlled].t() && theirs != you) {
+            continue;
+        }
+        // Dominion Saboteur: "the same number and kinds of counters the copied permanent has on it".
+        if w[k::counter].is(k::those) {
+            let its: Vec<(Atom, i32)> = g.o(of).counters.iter().filter(|x| *x.1 > 0).map(|x| (x.0, *x.1)).collect();
+            its.into_iter().for_each(|(counter, n)| _ = put_counters(g, id, you, counter, n, None));
+            continue;
+        }
+        // The Fourteenth Doctor: "it gains haste until end of turn".
+        if w.has(k::keywords) {
+            let source = ObjectRef::new(id, o.zcc);
+            let effect = ContinuousEffect { source, controller: you, objects: vec![source], keywords: w[k::keywords].to_nodes(), until: k::eot, ..d() };
+            add_effect(g, effect);
             continue;
         }
         let n = if w[k::amount].is(k::X) { o.x.or0() } else { w[k::amount].n() };

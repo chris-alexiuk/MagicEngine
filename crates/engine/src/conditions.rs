@@ -41,6 +41,7 @@ pub const CONDITION_TYPES: &[&str] = &[
     "step",
     "prepared",
     "won_clash",
+    "assisted",
     "ring_bearer",
     "chose_other_ring_bearer",
     "completed_dungeon",
@@ -61,6 +62,9 @@ pub const CONDITION_TYPES: &[&str] = &[
     "had_keyword",
     "not",
     "early_turn",
+    "later_turn",
+    "was_starting_player",
+    "most_permanents",
     "distinct_names",
     "unique_name",
     "greatest_mv",
@@ -68,7 +72,10 @@ pub const CONDITION_TYPES: &[&str] = &[
     "cast_in_main_phase",
     "cast_off_sorcery_timing",
     "chosen_word",
+    "draft_noted",
+    "whole_pool",
     "most_of",
+    "entry_is",
     "lki_was",
     "cast_named_before",
     "same_name",
@@ -140,6 +147,14 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         }
         // CR 614.12.
         k::chosen_word => chosen_for(g, source).and_then(|x| x.word).is_some_and(|w| c[k::word].is(w)),
+        // Spire Phantasm: "if you guessed correctly for a card named ~"; Animus of Predation: "if you removed a creature card with flying from the
+        // draft with cards named ~".
+        k::draft_noted => yes({
+            let notes = notes_for(g, you, c[k::named].a());
+            c[k::word].word().map_or(!notes.is_empty(), |w| notes.contains(&w))
+        }),
+        // Worldknit: "as long as every card in your card pool started the game in your library or in the command zone".
+        k::whole_pool => yes(me.is_some_and(|p| !p.left_out)),
         // CR 307.5; CR 707.10: a copy wasn't cast.
         k::cast_off_sorcery_timing => how_cast(cx, None).is_some_and(|h| h.off_sorcery_timing && !h.copy && h.by == you),
         k::cast_in_main_phase => how_cast(cx, None).is_some_and(|h| h.main_phase && !h.copy && h.by == you),
@@ -162,6 +177,8 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         // CR 701.30d.
         k::won_clash => yes(res.is_some_and(|r| r.clash_won == Some(true))),
         // CR 705.2.
+        // Yume: "if another player spent mana to cast it" (CR 702.132a).
+        k::assisted => yes(ref_objects(cx, &node! { ref_: k::trigger_object }).first().and_then(|o| o.cast.as_ref()).is_some_and(|c| c.assisted.is_some())),
         k::cast_this_way => yes(res.is_some_and(|r| r.cast_spells.iter().any(|s| c[k::filter].none() || g.at(*s).is_some_and(|o| matches_filter(g, o, f, &fx.anywhere(), None))))),
         k::won_flip => res.is_some_and(|r| r.flip_won == Some(!not)),
         k::step => {
@@ -183,6 +200,10 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         k::max_speed => yes(me.is_some_and(|p| p.speed.or0() >= 4)),
         // CR 702.131c, 702.195b.
         k::has_designation => me.is_some_and(|p| p.designations.has(c[k::name].a())),
+        // Emissary of Grudges: "if it's controlled by the chosen player and if it targets you or a permanent you control".
+        k::entry_is => ref_entries(cx, c[k::of].node())
+            .iter()
+            .any(|e| c[k::who].opt().is_none_or(|p| ref_players(cx, p).contains(&e.controller)) && c[k::targets].opt().is_none_or(|t| targets_such(g, e, t, you, source))),
         // CR 603.10a, 608.2h.
         k::lki_was => {
             let what = c[k::what].a();
@@ -202,12 +223,23 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
                 _ if c.has(k::of) => return false,
                 _ => trigger.and_then(|t| t.object),
             };
+            // Thijarian Witness: "if it was attacking or blocking alone".
+            if c[k::alone].t() {
+                return r.and_then(last_of).is_some_and(|l| l.alone);
+            }
             let (Some(r), Some(combat)) = (r, &g.combat) else { return false };
             let at = if c[k::blocking].t() { combat.blockers.get(r.id).map(|b| b.zcc) } else { combat.attackers.get(r.id).map(|a| a.zcc) };
             let zcc = if t.is_some() { r.zcc } else { last_of(r).map_or(r.zcc, |l| l.zcc) };
             at == Some(zcc)
         }
         k::was_type => {
+            // Soul Exchange: "if the exiled creature was a Thrull" — exiled to pay for it.
+            if c[k::of].node().tag == k::exiled_with {
+                let paid = cx.resolution.and_then(|r| r.entry.cost_lki.as_ref()).map_or(&[][..], |l| &l.exiled);
+                return paid.iter().any(|x| {
+                    c[k::subtype].word().is_none_or(|t| x.subtypes.contains(&t) || x.creature_types.contains(&t)) && c[k::cardType].word().is_none_or(|t| x.types.contains(&t))
+                });
+            }
             if c.has(k::of) {
                 let Some(TargetRef::Object { id, zcc }) = target_of() else { return false };
                 let r = ObjectRef::new(*id, *zcc);
@@ -238,6 +270,10 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
                     k::Equipment => last.equipped,
                     _ => last.enchanted || last.equipped,
                 };
+            }
+            // Xira, the Golden Sting: "if it has an egg counter on it".
+            if let Some(x) = c[k::counter].word() {
+                return last.counters.n(x) > 0;
             }
             match c[k::subtype].word() {
                 Some(t) => last.subtypes.contains(&t),
@@ -347,6 +383,8 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             .is_some_and(|h| !h.copy && (c[k::anyone].t() || h.by == you) && (!c[k::fromHand].t() || h.from == k::hand) && c[k::from].word().is_none_or(|z| h.from == z)),
         k::self_tapped => on_board.or_else(|| ref_as_last(cx, &node! { ref_: k::self_ })).is_some_and(|o| o.zone == k::battlefield && o.tapped == c[k::tapped].t()),
         // CR 500.7.
+        // H.M.S. Bounty: "if you … haven't begun an extra turn this game".
+        k::extra_turn if c[k::who].t() => g.p(cx.controller).had_extra_turn,
         k::extra_turn => g.extra_turn.is_some(),
         k::your_turn => (player(k::who) == Some(g.active)) == c[k::value].t(),
         k::count => {
@@ -358,6 +396,8 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
                 k::all => cmp(live_players(g).into_iter().map(count).sum(), c),
                 k::opponents_total => cmp(others().map(count).sum(), c),
                 k::any_opponent => others().any(|p| cmp(count(p), c)),
+                // CR 802.2: every player who isn't the active one is a defending player; Arcum's Sleigh asks about one of them.
+                k::defending => live_players(g).into_iter().any(|p| p != g.active && cmp(count(p), c)),
                 _ => others().next().is_some() && others().all(|p| cmp(count(p), c)),
             }
         }
@@ -435,6 +475,12 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             let who = ref_players(cx, c[k::who].node());
             if c[k::all].t() { !who.is_empty() && who.iter().all(ask) } else { who.iter().any(ask) }
         }
+        // Sacred Ground: "a spell or ability an opponent controls causes …"; Firesong and Sunspeaker: "a white instant or sorcery spell".
+        k::caused => cx.trigger.as_ref().and_then(|t| t.cause).is_some_and(|x| {
+            let whose = if c[k::who].is(k::opponent) { x.player != cx.controller } else { !c[k::who].t() || x.player == cx.controller };
+            let such = |f: &Node| x.spell && g.get(x.source.id).is_some_and(|o| matches_filter(g, o, f, &Fx::new(cx.controller, None).anywhere(), None));
+            whose && c[k::filter].opt().is_none_or(such)
+        }),
         // "If that player is you".
         k::player_is_you => ref_players(cx, c[k::who].node()).contains(&cx.controller),
         k::damaged => damaged(c, cx),
@@ -474,8 +520,23 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         // "If two cards that share a color were milled this way", "if two or more of those cards have the same name".
         k::alike => {
             let l: Vec<&GameObject> = ref_objects(cx, c[k::of].node()).into_iter().filter(|o| c[k::filter].none() || matches_filter(g, o, f, &fx.anywhere(), None)).collect();
-            let same =
-                |a: &GameObject, b: &GameObject| if c[k::by].is(k::name) { name_of(g, a) == name_of(g, b) } else { chars(g, a).colors.iter().any(|x| chars(g, b).colors.has(*x)) };
+            let same = |a: &GameObject, b: &GameObject| {
+                if c[k::by].is(k::name) {
+                    shares_name(g, a, b)
+                } else if c[k::by].is(k::card_types) {
+                    // Demonic Covenant: "that share all their card types".
+                    let (one, two) = (&chars(g, a).types, &chars(g, b).types);
+                    one.iter().all(|x| two.has(*x)) && two.iter().all(|x| one.has(*x))
+                } else if c[k::by].is(k::card_type) {
+                    chars(g, a).types.iter().any(|x| chars(g, b).types.has(*x))
+                } else {
+                    chars(g, a).colors.iter().any(|x| chars(g, b).colors.has(*x))
+                }
+            };
+            // All Good Things...: "if all cards exiled with this Saga share a card type": one that all of them have.
+            if c[k::all].t() {
+                return l.first().is_some_and(|a| chars(g, a).types.iter().any(|t| l.iter().all(|b| chars(g, b).types.has(*t))));
+            }
             l.iter().enumerate().any(|(i, a)| l[i + 1..].iter().any(|b| same(a, b)))
         }
         // CR 404.2: a graveyard is in order.
@@ -488,13 +549,18 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         }),
         k::first_step => (if c[k::step].is(k::end) { g.turn_log.end_steps } else { g.turn_log.upkeep_steps }).or0() <= 1,
         k::first_combat => g.turn_log.combat_phases.or0() <= 1,
+        k::controlled_at_cast if c.has(k::filter) => counted_at_cast(cx, c) > 0,
         k::controlled_at_cast => how_cast(cx, None).is_some_and(|h| c[k::subtypes].atoms().any(|t| h.controlled_at_cast.contains(&t))),
         k::most_common_color => {
             let mut n = Pool::default();
-            for x in g.board().flat_map(|o| chars(g, o).colors.iter()) {
+            for x in g.board().filter(|o| f.fields.is_empty() || matches_filter(g, o, f, &fx, None)).flat_map(|o| chars(g, o).colors.iter()) {
                 n[*x] += 1;
             }
-            Some(&n[c[k::color].a()]) == n.0[..5].iter().max()
+            // Call to Arms: "the chosen color is the most common color among … but isn't tied for most common".
+            let color = if c[k::color].is(k::chosen) { source.and_then(|s| s.chosen.as_ref()?.color) } else { c[k::color].word() };
+            let Some(color) = color else { return false };
+            let most = n.0[..5].iter().max().copied().unwrap_or(0);
+            n[color] == most && !(c[k::alone].t() && (most == 0 || n.0[..5].iter().filter(|x| **x == most).count() > 1))
         }
         // CR 712.4a.
         k::meld_pair => source.is_some_and(|s| !meld_partners(g, s, &node! { partner: &c[k::partner], partnerTypes: &c[k::partnerTypes] }, you).is_empty()),
@@ -543,6 +609,11 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
                     && d.object.zip(d.zcc).and_then(|(id, z)| as_it_last_was(g, ObjectRef::new(id, z))).is_some_and(like))
             })
         }),
+        k::most_permanents => has_most_permanents(g, you),
+        // Forsaken Crossroads: "If you weren't the starting player".
+        k::was_starting_player => g.first_player == you,
+        // Wall of Dust: "that creature can't attack during its controller's next turn" (and not before it, in another combat of this one).
+        k::later_turn => cx.source.and_then(|s| s.stands.as_ref()).and_then(|s| s.made).is_some_and(|t| g.turn > t),
         k::early_turn => g.active == you && me.map_or(0, |p| p.turns_begun.or0()) <= c[k::max].n(),
         k::this_turn => this_turn(c, cx),
         k::spells_last_turn => {
@@ -570,12 +641,12 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         k::made_aura => cx.source.is_some_and(|s| cx.g.effects.iter().any(|e| e.controller == cx.controller && made_aura(e, ObjectRef::new(s.id, s.zcc)))),
         k::monarch => {
             let who = g.monarch.flatten();
-            if c[k::none].t() {
-                who.is_none()
-            } else if c[k::opponent].t() {
-                who.is_some_and(|p| p != you)
-            } else {
-                who == Some(you)
+            match c[k::who].a() {
+                k::nobody => who.is_none(),
+                k::opponent => who.is_some_and(|p| p != you),
+                // Knights of the Black Rose: "if you were the monarch as the turn began".
+                k::you_as_turn_began => g.turn_log.monarch_then == Some(you),
+                _ => who == Some(you),
             }
         }
         // CR 102.3.
@@ -602,6 +673,7 @@ fn lki_fits(s: &LkiStats, f: &Node) -> bool {
         && (!f[k::multicolored].t() || s.colors.len() > 1)
         && (f[k::token].none() || f[k::token].t() == s.token)
         && (f[k::commander].none() || f[k::commander].t() == s.commander)
+        && (f[k::suspected].none() || f[k::suspected].t() == s.suspected)
 }
 fn life_condition(c: &Node, cx: &Cx) -> bool {
     let g = cx.g;
@@ -671,6 +743,31 @@ fn this_turn(c: &Node, cx: &Cx) -> bool {
         }
         k::opponent_noncombat_damaged => dealt().iter().any(|x| to_other(x.to, you) && !x.combat && x.amount > 0),
         k::you_attacked => attacks_made(g, last, fresh).iter().any(|a| a.by == you),
+        // Visions of Phyrexia: a card, whether cast or a land.
+        k::played_from_exile => casts(g, last, fresh).iter().any(|s| s.player == you && s.from == Some(k::exile)) || lands_played(g, last, fresh).contains(&(you, Some(k::exile))),
+        // Spider-Man 2099: "from anywhere other than your hand".
+        k::played_from_elsewhere => {
+            casts(g, last, fresh).iter().any(|s| s.player == you && s.from != Some(k::hand)) || lands_played(g, last, fresh).iter().any(|(p, z)| *p == you && *z != Some(k::hand))
+        }
+        // Faramir: "if they didn't attack you that turn".
+        k::attacked_you => {
+            let who = ref_players(cx, c[k::of].node());
+            attacks_made(g, last, fresh).iter().any(|a| who.contains(&a.by) && a.target == AttackTarget::Player { player: you })
+        }
+        // Ramses, Assassin Lord: "if they were attacked this turn by an Assassin you controlled".
+        k::was_attacked_by => {
+            // (They have lost: no player the game would speak of now.)
+            let who: Vec<Pid> = cx.trigger.and_then(|t| t.player).into_iter().collect();
+            attacks_made(g, last, fresh)
+                .iter()
+                .any(|a| matches!(a.target, AttackTarget::Player { player } if who.contains(&player)) && a.was.is_some_and(|w| was_matches(w, c[k::filter].opt(), you, false)))
+        }
+        // Marchesa, Resolute Monarch: "if you haven't been dealt combat damage since your last turn".
+        k::you_hit_since_your_turn => {
+            let p = g.p(you);
+            let own = if g.active == you { p.own_turns.iter().rev().nth(1) } else { p.own_turns.last() };
+            p.combat_hit.is_some_and(|t| own.is_none_or(|l| t > *l))
+        }
         k::plus_counters_on_yours => log.plus_counters_on.contains(&you),
         k::anyone_attacked => !attacks_made(g, last, fresh).is_empty(),
         k::you_gained_life => life_changed(g, 1, last, fresh).contains(&you),
@@ -692,7 +789,7 @@ fn this_turn(c: &Node, cx: &Cx) -> bool {
         }
         k::you_lost_life => life_changed(g, -1, last, fresh).contains(&you),
         k::you_cycled => len(log.cycled.iter().filter(|x| x.player == you).count()) >= min,
-        k::you_played_land => g.players.get(you).is_some_and(|p| p.lands_played_this_turn > 0),
+        k::you_played_land => g.players.get(you).is_some_and(|p| p.lands_played_this_turn >= min),
         k::entered_yours => {
             let whose = if c[k::opponents].t() { live_players(g).into_iter().filter(|p| *p != you).collect() } else { vec![you] };
             let any = node! {};
@@ -703,6 +800,8 @@ fn this_turn(c: &Node, cx: &Cx) -> bool {
         k::self_dealt_damage_to_opponent => dealt().iter().any(|x| to_other(x.to, you) && own(x)),
         k::self_dealt_combat_damage => dealt().iter().any(|x| x.combat && matches!(x.to, DamageRecipient::Player { .. }) && own(x)),
         k::opponent_searched => searched_own(g, last).iter().any(|p| *p != you),
+        // Laboratory Drudge: "activated an ability of a card in a graveyard".
+        k::you_activated_from_graveyard => activated(g, last, fresh).iter().any(|a| a.player == you && a.from == Some(k::graveyard)),
         k::you_scried => log.scried.contains(&you),
         k::you_surveilled => log.surveilled.contains(&you),
         // "If a source you controlled dealt 5 or more damage this turn": one source, all of its damage.
@@ -711,6 +810,17 @@ fn this_turn(c: &Node, cx: &Cx) -> bool {
             let mine = |x: &&Dealt| x.was.is_some_and(|w| w.controller == you);
             all.iter().filter(mine).any(|x| all.iter().filter(mine).filter(|y| (y.source, y.zcc) == (x.source, x.zcc)).map(|y| y.amount).sum::<i32>() >= min)
         }
+        k::opponent_destroyed_yours | k::opponent_countered_yours => {
+            let theirs = |h: &Happening| match &*h.e {
+                GameEvent::Did(x) => x.what == k::destroyed && c[k::event].is(k::opponent_destroyed_yours) && x.player == you && x.by.is_some_and(|p| p != you),
+                GameEvent::Countered(x) => c[k::event].is(k::opponent_countered_yours) && x.caster == Some(you) && x.by.is_some_and(|p| p != you),
+                _ => false,
+            };
+            happenings(g, last, fresh, |e| matches!(e, GameEvent::Did(_) | GameEvent::Countered(_)))
+                .iter()
+                .any(|h| theirs(h) && h.was.as_ref().is_some_and(|w| was_matches(w, f, you, false)))
+        }
+        k::you_exhausted => log.exhausted.contains(&you),
         // CR 700.11.
         k::you_descended => descended(g, you, last) > 0,
         _ => false,
@@ -732,6 +842,11 @@ fn is_condition(c: &Node, cx: &Cx) -> bool {
     let g = cx.g;
     let of = c[k::of].node();
     let f = c[k::filter].node();
+    // "If it shares a card type with that spell": what the filter speaks of is read now.
+    // (Not "other than …", which the filter asks of the source itself.)
+    let speaks = |(x, v): &(Atom, Val)| *x != k::otherThan && v.opt().is_some_and(|v| v.has(k::ref_) || v[k::those].node().tag.some());
+    let read = f.fields.iter().any(speaks).then(|| bind_filter(cx, f));
+    let f = read.as_ref().unwrap_or(f);
     let was = c[k::was].t();
     let o = ref_objects(cx, of).first().copied();
     // Shirei: "if Shirei is still on the battlefield" — not another object it became since (CR 400.7).
@@ -849,6 +964,8 @@ pub fn log_turn_events(g: &mut Game, events: &mut Events) {
                 let (by, c) = (o.controller, chars(g, o));
                 let was = EnteredAs { types: c.types.to_vec(), subtypes: c.subtypes.to_vec(), supertypes: c.supertypes.to_vec(), token: o.token };
                 g.turn_log.entered.at(by).push(id);
+                let turn = g.turn;
+                g.om(id).entered_on = Some(turn);
                 g.turn_log.entered_as.set(id, Arc::new(was));
             }
             GameEvent::BecameTarget(t) => {

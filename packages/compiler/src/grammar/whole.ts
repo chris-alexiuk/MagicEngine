@@ -37,6 +37,48 @@ import { SCARCE } from './scarce.js';
 import { LESSER } from './lesser.js';
 import { SPARSE } from './sparse.js';
 import { STRAY } from './stray.js';
+import { BRIM } from './brim.js';
+import { RIM } from './rim.js';
+import { EDGE } from './edge.js';
+import { BRINK } from './brink.js';
+import { CREST } from './crest.js';
+import { APEX } from './apex.js';
+import { CROWN } from './crown.js';
+import { ZENITH } from './zenith.js';
+import { ACME } from './acme.js';
+import { ATLAS } from './atlas.js';
+import { BEACON } from './beacon.js';
+import { CAIRN } from './cairn.js';
+import { DOLMEN } from './dolmen.js';
+import { EMBER } from './ember.js';
+import { FLINT } from './flint.js';
+import { MARBLE } from './marble.js';
+import { ONYX } from './onyx.js';
+import { OPAL } from './opal.js';
+import { PEARL } from './pearl.js';
+import { QUARTZ } from './quartz.js';
+import { RIDES } from './rides.js';
+import { TOPAZ } from './topaz.js';
+import { GARNET } from './garnet.js';
+import { JASPER } from './jasper.js';
+import { CORAL } from './coral.js';
+import { AMBER } from './amber.js';
+import { BERYL } from './beryl.js';
+import { COBALT } from './cobalt.js';
+import { DUNE } from './dune.js';
+import { EBONY } from './ebony.js';
+import { FERN } from './fern.js';
+import { HAZEL } from './hazel.js';
+import { STICKERS } from './stickers.js';
+import { SLATE } from './slate.js';
+import { BASALT } from './basalt.js';
+import { GRANITE } from './granite.js';
+import { SUMMIT } from './summit.js';
+import { MODES } from './modes.js';
+import { PEAK } from './peak.js';
+import { VERGE } from './verge.js';
+import { FRINGE } from './fringe.js';
+import { LOOSE } from './loose.js';
 import { SELDOM } from './seldom.js';
 import { ONTO } from './onto-board.js';
 import { REPEATS } from './repeats.js';
@@ -769,7 +811,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
 }
 
 /** The readers by subject, in the order they are tried. */
-const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM, FEWER, SCARCE, PILES, SPARSE, LESSER, STRAY];
+const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM, FEWER, SCARCE, PILES, SPARSE, LESSER, STRAY, LOOSE, FRINGE, BRIM, VERGE, RIM, EDGE, BRINK, CREST, PEAK, MODES, APEX, SUMMIT, CROWN, ZENITH, ACME, ATLAS, BEACON, CAIRN, DOLMEN, EMBER, FLINT, GRANITE, BASALT, SLATE, MARBLE, ONYX, OPAL, PEARL, QUARTZ, RIDES, TOPAZ, GARNET, JASPER, CORAL, STICKERS, AMBER, BERYL, COBALT, DUNE, EBONY, FERN, HAZEL];
 const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {

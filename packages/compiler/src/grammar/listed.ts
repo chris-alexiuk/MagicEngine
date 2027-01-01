@@ -396,7 +396,7 @@ export const LISTED: Reader[] = [
     /^Choose a kind of counter at random that ~ doesn't have on it from among ([^.]+?)\. Put a counter of that kind on ~\.$/,
     (m) => {
       const kinds = m[1]!.split(/, (?:and )?/);
-      const options = kinds.map((counter) => [node('if', { cond: cond('not', { cond: cond('counters', { of: SELF, counter, min: 1 }) }), effects: [node('add_counters', { what: SELF, counter, amount: 1 })] })]);
+      const options = kinds.map((kind) => kind.replace(' ', '_')).map((counter) => [node('if', { cond: cond('not', { cond: cond('counters', { of: SELF, counter, min: 1 }) }), effects: [node('add_counters', { what: SELF, counter, amount: 1 })] })]);
       return [node('choose_one', { labels: kinds, options, random: true, feasibleOnly: true })];
     },
   ],

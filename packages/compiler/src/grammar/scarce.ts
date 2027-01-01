@@ -380,7 +380,7 @@ export const SCARCE: Reader[] = [
       const it = target(m[1]!, b);
       const made = effectsOf(`Create a ${m[3]!.replace(/\btokens\b/, 'token')}`, new Binder(b.env))?.[0];
       if (!it || made?.type !== 'create_token') return null;
-      return [node('prevent', { amount: 'all', combat: true, by: it, to: each('each'), once: true, until: 'combat', then: [{ ...made, amount: { kind: 'event' } }] })];
+      return [node('prevent', { amount: 'all', combat: true, by: it, to: each('each'), once: true, until: 'eoc', then: [{ ...made, amount: { kind: 'event' } }] })];
     },
   ],
   // Boreas Charger.

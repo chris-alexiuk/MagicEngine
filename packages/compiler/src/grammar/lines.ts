@@ -108,19 +108,23 @@ function parseProgramText(text: string, b: Binder): Program | null {
   const [head, ...bullets] = text.split('\n');
   // "Choose one. If you control a commander as you cast this spell, you may choose both instead."
   const bonus =
-    /^Choose (one|two)\. If (.+?)(?: as you cast ~)?, you may choose (both|any number|two|three) instead\.$/.exec(head!.trim()) ??
+    /^Choose (one|two)\. If (.+?)(?: as you cast ~)?, you may choose (both|any number|two|three) instead\.$/i.exec(head!.trim()) ??
+    // Captain James T. Kirk: "choose one. If you have no cards in hand, choose one or more instead."
+    /^Choose (one)\. If (.+?)(?: as you cast ~)?, choose (one or more) instead\.$/i.exec(head!.trim()) ??
     // CR 702.194b: "Choose one. If this spell was cast using teamwork, choose both instead."
     /^Choose (one|two)\. If ~ (was cast using teamwork), choose (both|any number|three) instead\.$/.exec(head!.trim()) ??
     // Pyrrhic Strike: "Choose one. If this spell's additional cost was paid, choose both instead."
     /^Choose (one|two)\. If (~'s additional cost was paid), choose (both|any number|three) instead\.$/.exec(head!.trim()) ??
     // Inscription of Abundance: "Choose one. If this spell was kicked, choose any number instead."
-    /^Choose (one|two)\. If (~ was kicked), choose (both|any number|three) instead\.$/.exec(head!.trim());
+    /^Choose (one|two)\. If (~ was kicked), choose (both|any number|three) instead\.$/.exec(head!.trim()) ??
+    // Prophetic Titan, Depth Defiler.
+    /^Choose (one)\. If (.+?), choose (both) instead\.$/i.exec(head!.trim());
   if (bonus) {
     const cond = bonus[2] === 'was cast using teamwork' ? ({ type: 'paid', cost: 'teamwork' } as ConditionNode) : parseCondition(bonus[2]!, b);
     const inner = cond && parseProgram([`Choose ${bonus[1]} —`, ...bullets].join('\n'), b);
     if (!cond || !inner?.modes) return null;
     const max = bonus[3] === 'both' || bonus[3] === 'two' ? 2 : bonus[3] === 'three' ? 3 : inner.modes.options.length;
-    return { ...inner, modes: { ...inner.modes, bonus: { condition: cond, max, ...(/, you may choose /.test(head!) || bonus[3] === 'any number' ? {} : { exact: true as const }) } } };
+    return { ...inner, modes: { ...inner.modes, bonus: { condition: cond, max, ...(/, you may choose /.test(head!) || ['any number', 'one or more'].includes(bonus[3]!) ? {} : { exact: true as const }) } } };
   }
   // CR 706.3: a die roll and its results table ("1—9 | Draw a card.", "20 | …"), all one ability (CR 706.3b).
   const ROW = /^(\d+)(?:—(\d+)|(\+))? \| (.+)$/;
@@ -140,7 +144,8 @@ function parseProgramText(text: string, b: Binder): Program | null {
       const made = those && table[0]?.effects.length === 1 && table[0].effects[0]!.type === 'create_token' ? table[0].effects[0]! : null;
       const effects = made ? [{ ...made, amount: parseAmount(those![1]!)! }] : parseEffectText(m[4]!.replace(/^[A-Z][a-z]+! — /, ''), b);
       if (!effects) return null;
-      table.push({ min: Number(m[1]), max: m[3] ? 999 : Number(m[2] ?? m[1]), effects });
+      // ("9 or less", which the parser says as "0—9".)
+      table.push({ min: Number(m[1]) || -999, max: m[3] ? 999 : Number(m[2] ?? m[1]), effects });
     }
     roll.table = table;
     return { ...(b.targets.length ? { targets: b.targets } : {}), effects: top.effects };
@@ -157,13 +162,18 @@ function parseProgramText(text: string, b: Binder): Program | null {
     const options = inner.modes.options.map((o, i) => ({ ...o, weight: rows[i]![1]!.length / 3 }));
     return { ...inner, modes: { ...inner.modes, options, min: 1, max: budget, repeat: true, budget } };
   }
+  // Doomsday Confluence: "Choose X. You may choose the same mode more than once." (X is announced first: CR 601.2b.)
+  if (/^Choose X\. You may choose the same mode more than once\.$/.test(head!.trim()) && b.env.manaCost?.includes('{X}')) {
+    const inner = parseProgram(['Choose one —', ...bullets].join('\n'), b);
+    return inner?.modes ? { ...inner, modes: { ...inner.modes, min: 'X', max: 'X', repeat: true } as never } : null;
+  }
   // CR 700.2d: "Choose three. You may choose the same mode more than once."
-  const repeat = /^Choose (one|two|three|four|five)\. You may choose the same mode more than once\.$/.exec(head!.trim());
+  const repeat = /^Choose (up to )?(one|two|three|four|five)\. You may choose the same mode more than once\.$/.exec(head!.trim());
   if (repeat) {
     // With repeats, there can be more choices than modes ("Choose three" of two).
     const inner = parseProgram(['Choose one —', ...bullets].join('\n'), b);
-    const n = modeCount(repeat[1]!, 99).min;
-    return inner?.modes ? { ...inner, modes: { ...inner.modes, min: n, max: n, repeat: true } } : null;
+    const n = modeCount(repeat[2]!, 99).min;
+    return inner?.modes ? { ...inner, modes: { ...inner.modes, min: repeat[1] ? 0 : n, max: n, repeat: true } } : null;
   }
   const modal = MODAL_HEADER.exec(head!.trim());
   if (modal) {
@@ -171,7 +181,7 @@ function parseProgramText(text: string, b: Binder): Program | null {
     const options: ModeChoice['options'] = [];
     for (const bullet of bullets) {
       // A mode's name ("• Sell Contraband — Create a Treasure token.") has no rules meaning.
-      const text = bullet.slice(2).replace(/^[A-Z][\w' ,!-]{1,40} — (?=[A-Z])/, '');
+      const text = bullet.slice(2).replace(/^(?:[A-Z][\w' ,!-]{1,40}|~) — (?=[A-Z~])/, '');
       const reads = (shared: boolean) => {
         const mb = b.clone();
         mb.targets = [];
@@ -222,10 +232,45 @@ export const spellRule: GrammarRule = {
     // "X target creatures" with X the announced X only (CR 601.2b), not an X the text works out.
     if (hasCountX(program) && /\bX is\b(?! \w+ or (?:more|less|greater)\b)|\bthat many target/.test(line)) return null;
     if (unfindable(program)) return null;
-    const node: SpellAbility = { kind: 'spell', text: original, ...program };
+    const node: SpellAbility = { kind: 'spell', text: original, ...targetsIfPaid(program) };
     return node;
   },
 };
+
+/** The places of the targets something speaks of. */
+const targetsOf = (x: unknown, found = new Set<number>()): Set<number> => {
+  if (Array.isArray(x)) x.forEach((y) => targetsOf(y, found));
+  else if (x && typeof x === 'object') {
+    const r = x as { ref?: string; index?: number };
+    if (r.ref === 'target') found.add(r.index ?? 0);
+    Object.values(x).forEach((y) => targetsOf(y, found));
+  }
+  return found;
+};
+/** The same, with the targets at other places. */
+const placed = <T>(x: T, at: ReadonlyMap<number, number>): T => {
+  if (Array.isArray(x)) return x.map((y) => placed(y, at)) as T;
+  if (!x || typeof x !== 'object') return x;
+  const o = Object.fromEntries(Object.entries(x).map(([k, y]) => [k, placed(y, at)])) as { ref?: string; index?: number };
+  return (o.ref === 'target' ? { ...o, index: at.get(o.index ?? 0) } : o) as T;
+};
+/**
+ * CR 601.2c: what is a target only if a cost was paid is chosen only then: Hulk's Thunderclap "If this spell's additional cost was
+ * paid, destroy target noncreature artifact", Brave the Wilds "If this spell was bargained, target land you control becomes …".
+ */
+function targetsIfPaid(p: Program): Program {
+  const n = p.effects.findIndex((e) => e.type === 'if' && ['kicked', 'paid'].includes((e.cond as ConditionNode).type) && !e.else);
+  if (p.variant || p.modes || !p.targets || n < 0) return p;
+  const paid = p.effects[n]! as EffectNode & { cond: ConditionNode; effects: EffectNode[] };
+  const rest = p.effects.filter((_, i) => i !== n);
+  const others = targetsOf([rest, paid.cond, p.targets]);
+  const only = new Set([...targetsOf(paid.effects)].filter((i) => !others.has(i)));
+  if (![...only].some((i) => p.targets![i] && !p.targets![i]!.upTo)) return p;
+  const kept = p.targets.map((_, i) => i).filter((i) => !only.has(i));
+  const base = placed({ targets: kept.map((i) => p.targets![i]!), effects: rest }, new Map(kept.map((i, at) => [i, at])));
+  const variant = { condition: paid.cond, targets: p.targets, effects: p.effects.flatMap((e, i) => (i === n ? paid.effects : [e])) };
+  return { ...p, ...base, ...(base.targets.length ? {} : { targets: undefined }), variant } as Program;
+}
 
 /** … with targets of its own: "Exile target creature with mana value 3 or less. If this spell was cast using teamwork, instead exile target creature …". */
 function insteadOf(line: string, env: GrammarEnv, original: string): SpellAbility | null {
@@ -318,6 +363,8 @@ function hasFreeX(v: unknown): boolean {
   if ((v as { kind?: unknown }).kind === 'x') return true;
   // Yusri, Fortune's Flame: "choose a number between 1 and 5 …" — X is the number chosen.
   if ((v as { type?: unknown }).type === 'choose_number') return hasFreeX((v as { max?: unknown }).max);
+  // (The number guessed.)
+  if ((v as { type?: unknown }).type === 'guess_number') return false;
   // "You may pay {X}. If you do, draw X cards." — that X is the one paid.
   if ((v as { type?: unknown }).type === 'may_pay' && (String((v as { cost?: unknown }).cost).includes('{X}') || 'xIs' in v || 'lifeX' in v || 'energyX' in v)) return false;
   return Object.entries(v).some(([k, x]) => k !== 'token' && k !== 'abilities' && k !== 'grant' && hasFreeX(x));
@@ -453,11 +500,13 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
     return { type: 'reveal_from_hand', amount: reveal[1] === 'X' ? 'X' : 1, filter };
   }
   // Champions of the Perfect: "behold an Elf and exile it".
-  const behold = /^[Bb]ehold (a|an) (.+?)( and exile it)?$/.exec(item);
+  // Kindle the Inner Flame: "Behold three Elementals".
+  const behold = /^[Bb]ehold (a|an|two|three|four) (.+?)( and exile it)?$/.exec(item);
   if (behold && b) {
     const pf = parseFilter(behold[2]!, b);
-    if (!pf || pf.plural || pf.filter.zone || pf.filter.controller) return null;
-    return { type: 'behold', amount: 1, filter: pf.filter, ...(behold[3] ? { exile: true } : {}) };
+    const amount = { two: 2, three: 3, four: 4 }[behold[1]!] ?? 1;
+    if (!pf || pf.plural !== amount > 1 || pf.filter.zone || pf.filter.controller) return null;
+    return { type: 'behold', amount, filter: pf.filter, ...(behold[3] ? { exile: true } : {}) };
   }
   // O'aka: "Remove a counter from a nonland permanent you control"; Hopeful Initiate: "Remove two +1/+1 counters from among
   // creatures you control"; Tekuthal: "Remove three counters from among other artifacts, creatures, and planeswalkers you
@@ -468,11 +517,12 @@ function choiceCostOf(item: string, b: Binder | null): EffectNode | null {
     const among = removeFrom[3] === 'among';
     const other = removeFrom[3] === 'another' || /^other /.test(removeFrom[4]!);
     const pf = parseFilter(removeFrom[4]!.replace(/^other /, '').replace(/, and /g, ', or ').replace(/ and (?=\w+ you control$)/, ' or '), b);
-    if ((typeof amount !== 'number' && (amount !== 'X' || !among)) || !pf || pf.plural !== among || pf.filter.zone || pf.filter.controller !== 'you') return null;
+    if ((typeof amount !== 'number' && amount !== 'X') || !pf || pf.plural !== among || pf.filter.zone || pf.filter.controller !== 'you') return null;
     if (other) pf.filter.other = true;
-    if (!among && amount !== 1) return null;
+    // Moxite Refinery: "Remove X counters from an artifact or creature you control" — all of them from the one.
+    const one = !among && amount !== 1;
     const counter = removeFrom[2]?.replace(/−/g, '-');
-    return { type: 'remove_counters', amount, filter: pf.filter, ...(counter ? { counter } : {}), ...(amount === 'X' ? { xAnnounced: true } : {}) };
+    return { type: 'remove_counters', amount, filter: pf.filter, ...(counter ? { counter } : {}), ...(one ? { one: true } : {}), ...(amount === 'X' ? { xAnnounced: true } : {}) };
   }
   // Glen Elendra Guardian: "Remove a counter from this creature" — any kind, the player's choice (CR 118.3).
   const removeAny = /^[Rr]emove (a|an|one|two|three) counters? from ~$/.exec(item);
@@ -549,6 +599,8 @@ export function parseCost(text: string, planeswalker: boolean, b: Binder | null 
     else if (/^(?:sacrifice|unattach|exile|tap) §$/i.test(item))
       (cost.other ??= []).push({ type: { s: 'sacrifice_self', u: 'unattach_self', e: 'exile_self_battlefield', t: 'tap_self' }[item[0]!.toLowerCase()]!, granter: true });
     else if (/^[Ss]acrifice ~$/.test(item)) (cost.other ??= []).push({ type: 'sacrifice_self' });
+    // Stalking Leonin, A Killer Among Us. (Told before the card itself goes.)
+    else if (/^[Rr]eveal the (?:player|creature type) you chose$/.test(item)) (cost.other ??= []).unshift({ type: 'reveal_chosen' });
     // Sunforger: "{R}{W}, Unattach this Equipment" (CR 701.3d).
     else if (/^[Uu]nattach ~$/.test(item) && /\bEquipment\b/.test(b?.env.typeLine ?? '')) (cost.other ??= []).push({ type: 'unattach_self' });
     // CR 701.43a: Arena of Glory: "{R}, {T}, Exert this land: Add {R}{R}."
@@ -711,6 +763,8 @@ const ACTIVATION_LIMITS: [RegExp, (a: ActivatedAbility) => void][] = [
   [/ Any player may activate this ability but only during their turn\.$/, (a) => ((a.anyPlayer = true), andIf(a, { type: 'your_turn', value: true }))],
   // Detention Vortex: "Only your opponents may activate this ability and only as a sorcery."
   [/ Only your opponents may activate this ability\.$/, (a) => (a.anyPlayer = 'opponents')],
+  // Personal Incarnation.
+  [/ Only ~'s owner may activate this ability\.$/, (a) => (a.anyPlayer = 'owner')],
   [/ Only your opponents may activate this ability and only as a sorcery\.$/, (a) => ((a.anyPlayer = 'opponents'), (a.timing = 'sorcery'))],
   // CR 702.177a (exhaust)
   [/ Activate only once\.$/, (a) => (a.oncePerGame = true)],
@@ -2649,6 +2703,8 @@ export const triggeredRule: GrammarRule = {
         if (byHandOn() && !goesOn && b.selfZone !== 'hand' && b.selfZone !== 'command') triggers.push({ kind: 'triggered', text: original, trigger: trig.trigger, effects: [], manual: true, ...(b.selfZone ? { zone: b.selfZone } : {}) });
         b.it = trig.it;
         b.player = trig.player;
+        // CR 107.3m: "When Orcus enters, … total mana value X or less": the X it was cast for.
+        if (trig.trigger.type === 'enters' && (trig.trigger.subject as Ref | undefined)?.ref === 'self' && /\{X\}/.test(env.manaCost ?? '')) b.xAllowed = true;
         // God-Eternal Bontu: "When ~ dies or is put into exile from the battlefield, you may put her into her owner's library"
         // — the card where it went (CR 603.10a), as "it" would be.
         const leavesSelf = (t: TriggerNode): boolean =>
@@ -2743,6 +2799,9 @@ export const triggeredRule: GrammarRule = {
         }
         if (/^unless /i.test(effectText)) return null;
         let oncePerTurn = false;
+        // Nadu, Winged Wisdom.
+        const twice = / This ability triggers only twice each turn\.$/.test(effectText);
+        if (twice) effectText = effectText.replace(/ This ability triggers only twice each turn\.$/, '');
         if (/ This ability triggers only once each turn\.$/.test(effectText)) {
           effectText = effectText.replace(/ This ability triggers only once each turn\.$/, '');
           oncePerTurn = true;
@@ -2777,14 +2836,14 @@ export const triggeredRule: GrammarRule = {
           offers[0]!.doOnce = true;
         }
         if (eminence && b.selfZone) return null;
-        return program ? { trig, program, oncePerTurn, doOnce, condition, zone: eminence ? ('command' as const) : (b.selfZone as 'graveyard' | 'exile' | null) } : null;
+        return program ? { trig, program, oncePerTurn, twice, doOnce, condition, zone: eminence ? ('command' as const) : (b.selfZone as 'graveyard' | 'exile' | null) } : null;
       });
       if (r) {
         // CR 701.37c: Death Kiss: "When ~ becomes monstrous, goad up to X target creatures …" — X is known as it triggers.
         if (r.trig.trigger.type === 'becomes_monstrous') for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'event' }));
         // The Rollercrusher Ride, Lost in the Maze: the X it was cast with (CR 107.3m).
         if (r.trig.trigger.type === 'enters' && (r.trig.trigger as { subject?: Ref }).subject?.ref === 'self' && /\{X\}/.test(env.manaCost ?? ''))
-          for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'x' }));
+          for (const t of [...(r.program.targets ?? []), ...(r.program.modes?.options ?? []).flatMap((o) => o.targets ?? [])]) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'x' }));
         // Rampaging War Mammoth: the X its cycling cost was paid with (CR 107.3k).
         if (r.trig.trigger.type === 'activate' && (r.trig.trigger as { self?: true; keyword?: string }).self && (r.trig.trigger as { keyword?: string }).keyword === 'cycling')
           for (const t of r.program.targets ?? []) if (t.countX) (delete t.countX, (t.countAmount = { kind: 'x' }));
@@ -2793,6 +2852,7 @@ export const triggeredRule: GrammarRule = {
         if (unfindable(r.program)) return null;
         const node: TriggeredAbility = { kind: 'triggered', text: original, trigger: r.trig.trigger, ...r.program };
         if (r.oncePerTurn) node.oncePerTurn = true;
+        if (r.twice) node.maxPerTurn = 2;
         if (r.doOnce) node.doOnce = true;
         // (Screams from Within, the Genjus: what it is attached to goes first, and the Aura is in the graveyard only as the ability resolves.)
         if (r.zone && !(r.zone === 'graveyard' && (node.trigger as { subject?: Ref }).subject?.ref === 'attached')) node.zone = r.zone;
@@ -4063,11 +4123,11 @@ export const castRestrictionRule: GrammarRule = {
       rest = rest.slice(0, turn.index);
     }
     // "during your upkeep"; Necrologia: "during your end step" — that step of your own turn.
-    const yourStep = /^during your (upkeep|end step)$/.exec(rest);
+    const yourStep = /^during your (upkeep|end step|declare attackers step)$/.exec(rest);
     if (rest === "during an opponent's turn") effect.whose = 'opponent';
     else if (rest === 'during your turn') effect.whose = 'your';
     else if (yourStep) {
-      effect.during = yourStep[1] === 'upkeep' ? 'upkeep' : 'end';
+      effect.during = ({ upkeep: 'upkeep', 'end step': 'end' } as Record<string, string>)[yourStep[1]!] ?? 'declare_attackers';
       effect.whose = 'your';
     } else if (DURING[rest]) effect.during = DURING[rest];
     else {
@@ -5174,7 +5234,7 @@ export const chapterRule: GrammarRule = {
     b.it = { ref: 'self' };
     // Summon: Bahamut: "IV — Mega Flare — This creature deals …" — a name for the chapter, with no rules meaning (CR 207.2c).
     const named = /^([A-Z][A-Za-z' ]*?!?) — (.+)$/s.exec(m[2]!);
-    const body = named && !/^Choose\b/.test(named[1]!) ? named[2]! : m[2]!;
+    const body = named && !/^Choose\b|\bchoice$/.test(named[1]!) ? named[2]! : m[2]!;
     const program = parseProgram(body.replace(/^\w/, (c) => c.toUpperCase()), b);
     if (!program) return null;
     const node: TriggeredAbility = { kind: 'triggered', text: original, trigger: { type: 'chapter', chapters }, ...program };
@@ -5308,6 +5368,8 @@ export const castOptionRule: GrammarRule = {
       const cost = parseCost(`${also[2]}, ${also[3]!.replace(/^\w/, (c) => c.toUpperCase())}`, false, b);
       if (!cost || cost.tap || cost.untap || cost.loyalty !== undefined || !cost.other?.length) return null;
       if (also[4] && !also[1]) return null;
+      // (A creature that "can't be beamed up" isn't returned for it.)
+      if (also[4]) cost.other = cost.other.map((x) => (x.type === 'return_permanents' ? { ...x, beam: true } : x));
       return { kind: 'static', text: original, effect: { type: 'cast_option', id: 'alt', kind: 'alternative', cost, ...(also[1] ? { zone: 'graveyard' } : {}), ...(also[4] ? { exileOnLeave: true } : {}) } as CastOptionNode };
     }
     // CR 702.81a (retrace): from the graveyard, discarding a land card as well as paying its mana cost.
@@ -5406,7 +5468,7 @@ export const castOptionRule: GrammarRule = {
     if (mayBend) return { kind: 'static', text: original, effect: { type: 'cast_option', id: 'additional', kind: 'additional', cost: { mana: `{${mayBend[1]}}`, waterbend: Number(mayBend[1]) } } as CastOptionNode };
     // CR 702.166a (bargain): "As an additional cost to cast this spell, you may sacrifice an artifact, enchantment, or token."
     // Dispelling Exhale: "you may behold a Dragon"; Silumgar's Scorn: "you may reveal a Dragon card from your hand".
-    const mayAdditional = /^As an additional cost to cast ~, you may (sacrifice .+|discard .+|tap .+|collect evidence \d+|blight \d+|behold an? [A-Z]\w+|reveal an? [A-Z]\w+ card from your hand)$/.exec(t);
+    const mayAdditional = /^As an additional cost to cast ~, you may (sacrifice .+|discard .+|tap .+|collect evidence \d+|blight \d+|behold an? [A-Z]\w+(?: creature)?|reveal an? [A-Z]\w+ card from your hand)$/.exec(t);
     if (mayAdditional) {
       const choice = choiceCost(mayAdditional[1]!.replace(/^\w/, (x) => x.toUpperCase()), b);
       if (!choice) return null;
