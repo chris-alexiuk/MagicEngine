@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { appendFileSync, copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -31,7 +31,11 @@ beforeAll(async () => {
   await build({ entryPoints: [join(import.meta.dirname, '../games/main.ts')], bundle: true, platform: 'node', format: 'esm', target: 'node22', outfile: games, logLevel: 'error' });
   copyFileSync(join(import.meta.dirname, '../../../packages/engine/core/magicengine.node'), join(dir, 'magicengine.node'));
 }, 60_000);
-afterAll(() => running?.child.kill('SIGKILL'));
+afterAll(async () => {
+  running?.child.kill('SIGKILL');
+  await running?.ended;
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
 
 async function start(data: string, env: Record<string, string> = {}): Promise<number> {
   const child = spawn(program, [], { env: { PATH: process.env.PATH ?? '', NODE: process.execPath, GAMES: games, PORT: '0', HOST: '127.0.0.1', DATA_DIR: data, CARDS: cardsFile, WORKERS: '2', ACTION_TIME_MS: '3000', TEST_HOOKS: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });

@@ -1,13 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { LONG, Model, won } from '../src/index.js';
 import { find, prepared, study } from './cards.js';
 
 describe('the solver', () => {
   const dir = mkdtempSync(join(tmpdir(), 'lab-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
   execFileSync('sh', [new URL('../solver/build.sh', import.meta.url).pathname, dir, 'native']);
   /** Hands of a size: the seven seen, those kept, and what they are worth. */
   const hands = (size: number, onePart: boolean, count: number): string[] => {

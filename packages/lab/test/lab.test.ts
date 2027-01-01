@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { Judge, Model, Reader, Referee, families, readLines, SETTINGS, shown, swapped, type Branch, type Objective } from '../src/index.js';
 import { find, prepared, study } from './cards.js';
 
@@ -72,6 +72,7 @@ const covers = (goal: string, p: string): boolean => Object.values(prepared.answ
 
 describe('the solver, and the engine as its referee', () => {
   const dir = mkdtempSync(join(tmpdir(), 'lab-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
   execFileSync('sh', [new URL('../solver/build.sh', import.meta.url).pathname, dir, 'native']);
   const model = new Model(study, find, objectives, undefined, prepared.found);
   const run = (m: Model, ...args: (string | number)[]): Buffer => { set(m.config(covers)); return solver(...args); };

@@ -187,3 +187,17 @@ data and the art packs under a file type the host serves). The card data is the 
 branch. Default printings change as sets come out: when popular cards start showing as drawn stand-ins there, bump
 `build` in `tools/art/request.json`, wait for the **Card art bundle** workflow, and build again. Check it under the
 host's security policy with `node tools/dev/serve-hosted.cjs OUT`.
+
+## Opening the app in a browser
+
+Tests run the app's parts in Node. Whether Chrome takes the engine, and whether the buttons are on the screen, only a browser
+says. CI does this on every push, and it takes half a minute here:
+
+```
+pnpm cards:some POOL ../../apps/web/public ../sim/decks/starters.json   # the cards of the ready-made decks
+pnpm --filter @mtg/web build
+node tools/dev/open-app.mjs apps/web/dist --shots /tmp/shots
+```
+
+It plays nine turns against the computer with the mouse, at a desktop's size and a phone's, and fails on any error the page
+reports, on a button that is off the screen or under something, and when nothing happens any more.

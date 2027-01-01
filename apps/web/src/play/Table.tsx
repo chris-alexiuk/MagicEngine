@@ -21,7 +21,7 @@ import { ActionFlow, CHOICE_TITLE, ChoicePanel, needsChoices, type Choosing, typ
 import { actionLabel, actionObject, chosenModes, manaPreview, previewLabel, targetLabel } from '@mtg/host';
 import { spendText } from '@mtg/host';
 import { asYou, lineFor, narrate, publicName, STEP_NAME, type LogLine } from '@mtg/host';
-import type { Pick } from './pick';
+import { pickPlaces, type Pick } from './pick';
 import { touching } from './pointer';
 import { openView, previewTaps } from './preview';
 import { extraCasts, hasXRange, LoopRun, LoopWatch, type Loop, type LoopStep, type ShownLoop } from '@mtg/host';
@@ -717,6 +717,21 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
       Repeat loop
     </button>
   );
+  // What can be picked is brought into sight where a side of the table is longer than its room (a small screen).
+  const toPick = pick && prompt ? [...pick.objects].join() : '';
+  useEffect(() => {
+    if (!toPick) return;
+    // (Once the cards have been fitted to the room there is now.)
+    const t = setTimeout(() => {
+      for (const side of tableRef.current?.querySelectorAll('.lanes') ?? []) {
+        if (side.scrollHeight <= side.clientHeight + 1) continue;
+        const room = side.getBoundingClientRect();
+        const all = [...side.querySelectorAll('.pickable')].map((e) => e.getBoundingClientRect());
+        if (all.length && !all.some((r) => r.top >= room.top - 1 && r.bottom <= room.bottom + 1)) side.scrollTop += Math.min(...all.map((r) => r.top)) - room.top;
+      }
+    }, 200);
+    return () => clearTimeout(t);
+  }, [toPick]);
   const nOpp = others.length;
   // The largest a battlefield card is drawn; each seat's cards shrink from there to fit its room.
   const oppMax = nOpp === 1 ? 138 : nOpp === 2 ? 112 : 96;
@@ -733,7 +748,7 @@ export function Table({ live, setLive, onLeave, toolsEl, online }: { live: Live;
   return (
     <PlanArrows.Provider value={setPlanArrows}>
       <ActionBarSlot.Provider value={barEl}>
-        <div className={`play mode-${mode} seats-${g.order.length}${prompt ? ' prompting' : ''}${busy ? ' showing' : ''}${myPriority ? ' my-priority' : ''}${viewer && who === viewer ? ' my-move' : ''}`} style={{ ['--hand-w' as string]: `${handW}px` }}>
+        <div className={`play mode-${mode} seats-${g.order.length}${prompt ? ` prompting${curtained ? '' : pickPlaces(g, seat, pick)}` : ''}${busy ? ' showing' : ''}${myPriority ? ' my-priority' : ''}${viewer && who === viewer ? ' my-move' : ''}`} style={{ ['--hand-w' as string]: `${handW}px` }}>
           <Light colors={activeLook.colors} sun={g.over ? 0.5 : sunAt(g.step)} heat={heat} power={g.over ? 1.35 : 0.82} size={g.over ? 1.25 : 1.12} at={[0.5, 0.47]} still={settings.speed === 'off'} />
           <div className="table" ref={tableRef} tabIndex={-1} onPointerDownCapture={() => busy && skip()}>
             <div className={`opps n${nOpp}`}>

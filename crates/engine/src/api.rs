@@ -487,6 +487,7 @@ impl Core {
                 return out(&random_games(&pool, &games));
             }
             // The fastest win there is to be found from a shuffle.
+            #[cfg(not(target_arch = "wasm32"))]
             "find_line" => {
                 let Some(cards) = self.table(a(0).n() as u32) else { return Gone };
                 let o = a(2);

@@ -1,6 +1,10 @@
-import { apply, choicePrompts, legalActions, marks, type Action, type GameState } from '@mtg/engine';
+import { apply, choicePrompts, legalActions, marks, viewFor, type Action, type GameState } from '@mtg/engine';
 import { actionLabel, describeGame, extraCasts, narrate, standing } from '@mtg/host';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { OtherHand, type BoardHandlers } from './Board';
+import { pickOf, pickPlaces } from './pick';
 import { card, compiled, scene, soloSetup } from './testkit';
 
 // Every way a card can be cast is in its menu, and called something a player would call it; and what was chosen for a
@@ -108,5 +112,32 @@ describe('what is so of a player', () => {
     expect(standing(g, 'p1').map((x) => x.short)).toEqual(['Dungeon done', 'The Ring ×2', 'Max speed', 'Skips turn, draw step', `${g.players.p2!.name} decides`]);
     expect(standing(g, 'p1')[1]!.long).toMatch(/draw a card, then discard a card\.$/);
     expect(describeGame(g, 'p2')).toMatch(/It's night\.[\s\S]*Max speed/);
+  });
+});
+
+describe('another player’s hand', () => {
+  it('face down, but for a card they have to show', () => {
+    const s = scene(soloSetup(['Breath', 'Test Bear']), cards, [], ['Breath', 'Test Bear']);
+    const drawn = (view: ReturnType<typeof viewFor>) => renderToStaticMarkup(createElement(OtherHand, { g: s.g, view, player: 'p1', h: {} as BoardHandlers }));
+    const closed = viewFor(s.g, 'p2');
+    expect(drawn(closed)).not.toMatch(/Test Bear|Breath/);
+    const bear = s.inHand('Test Bear');
+    const shown = { ...closed, objects: { ...closed.objects, [bear]: viewFor(s.g, 'p1').objects[bear]! }, cards: s.g.cards } as typeof closed;
+    const html = drawn(shown);
+    expect(html).toMatch(/Test Bear/);
+    expect(html).not.toMatch(/Breath/);
+    const count = (h: string) => h.match(/class="mini-card/g)!.length;
+    expect(count(html)).toBe(count(drawn(closed)));
+  });
+});
+
+describe('what can be picked', () => {
+  it('says which part of the table it is on, for a small screen to give it the room', () => {
+    const s = scene(soloSetup(['Breath', 'Test Bear', 'Forest']), cards, ['Test Bear', 'Forest'], ['Breath']);
+    const at = (ids: string[], entries: string[] = []) => pickPlaces(g, 'p1', pickOf([...ids.map((object) => ({ kind: 'object' as const, object })), ...entries.map((entry) => ({ kind: 'ability' as const, entry }))], [], () => {}));
+    const g = structuredClone(s.g);
+    const [bear, forest, breath] = [s.id('Test Bear'), s.id('Forest'), s.inHand('Breath')];
+    g.objects[forest]!.controller = 'p2';
+    expect([at([bear]), at([forest]), at([bear, forest]), at([breath]), at([bear, breath]), at([], ['a1']), pickPlaces(g, 'p1', null)]).toEqual([' picking pick-mine', ' picking pick-theirs', ' picking', ' picking pick-hand', ' picking pick-mine pick-hand', ' picking pick-stack', '']);
   });
 });

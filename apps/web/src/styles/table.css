@@ -549,6 +549,10 @@ span.pile {
   inset: 0;
   box-shadow: 0 3px 8px -3px rgba(0, 0, 0, 0.8);
 }
+/* (Its power and toughness would lie under the count, and matter to nobody there.) */
+.pile-card .cf-pt {
+  display: none;
+}
 /* A library with cards under the top one */
 .pile-card.deep .card {
   box-shadow: 1px -1px 0 #0b0f16, 2px -2px 0 #323d4f, 3px -3px 0 #0b0f16, 4px -4px 0 #323d4f, 0 3px 8px -3px rgba(0, 0, 0, 0.8);
@@ -2314,16 +2318,20 @@ button.pile:hover .pile-name {
   }
   .other-hand.open .mini-card {
     width: 34px;
-    margin-left: -20px;
+    margin-left: -23px;
   }
   .plate-name {
     font-size: 13px;
   }
-  .other-hand:not(.open) .mini-card:nth-child(n + 5) {
+  .other-hand:not(.open) .mini-card.back:nth-child(n + 5) {
     display: none;
   }
   .lanes {
     gap: 5px;
+    /* (Cards get no smaller than can be read and hit: past that there is more of a side than is seen at once.) */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
   }
   .lane,
   .lane-lands,
@@ -2563,6 +2571,18 @@ button.pile:hover .pile-name {
   .prompt-panel .prompt-kind {
     margin-bottom: 2px;
   }
+  /* (What is asked comes first on a small screen: the card says the rest, and is a tap away.) */
+  .prompt-panel .resolving {
+    margin-bottom: 6px;
+    padding: 6px 8px;
+  }
+  .prompt-panel .resolving-card {
+    width: 32px;
+  }
+  .prompt-panel .resolving-text {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
   .prompt-panel .hint {
     margin: 0;
   }
@@ -2602,6 +2622,40 @@ button.pile:hover .pile-name {
   }
 }
 
+/* Upright, while something is picked: the side it is on gets the room, and the hand and the stack make way. */
+@media (max-width: 920px) and (min-height: 501px) {
+  .play.prompting.pick-theirs .table {
+    grid-template-rows: minmax(0, 1.5fr) auto minmax(0, 0.7fr) auto auto;
+  }
+  .play.prompting.pick-mine .table {
+    grid-template-rows: minmax(0, 0.5fr) auto minmax(0, 1.3fr) auto auto;
+  }
+  .picking:not(.pick-hand) .dock-hand {
+    height: calc(var(--hand-w) * 0.4 + env(safe-area-inset-bottom));
+  }
+  .picking:not(.pick-hand) .hand-card {
+    bottom: calc(var(--hand-w) * -1.04);
+  }
+}
+@media (max-width: 920px), (max-height: 500px) {
+  .picking:not(.pick-stack) .stack-zone {
+    padding: 5px 7px;
+  }
+  .picking:not(.pick-stack) .stack-item {
+    --sw: 48px;
+    width: 48px;
+  }
+  .picking:not(.pick-stack) :is(.stack-meta, .stack-modes, .ability-text, .ability-card strong) {
+    display: none;
+  }
+  .picking:not(.pick-stack) .ability-card {
+    padding: 4px;
+  }
+  .picking:not(.pick-stack) .ability-src {
+    width: 100%;
+  }
+}
+
 /* A phone on its side: the two sides of the table next to each other. */
 @media (max-height: 500px) and (min-width: 600px) {
   .table,
@@ -2623,6 +2677,10 @@ button.pile:hover .pile-name {
   }
   .step.now .step-name {
     display: none;
+  }
+  .stack-zone {
+    top: 2px;
+    translate: none;
   }
   .opps {
     grid-area: opps;

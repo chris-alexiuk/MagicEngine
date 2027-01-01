@@ -90,10 +90,20 @@ jobs:
       # (There is no other build of the engine in this job, so that Node takes this one.)
       - run: pnpm --filter @mtg/engine test casting combat layers triggers instead staples-160
       - run: pnpm --filter @mtg/host test
-      - name: Build the web app against the sample card DB
+      - name: Build the web app with the cards of its ready-made decks
+        # (Their texts are the last card DB's, from the `reports` branch; this checkout's compiler reads them again.)
         run: |
-          pnpm cards:fixture
+          git fetch -q --depth 1 origin reports && git show FETCH_HEAD:cards.json.gz > /tmp/cards.json.gz
+          pnpm cards:some /tmp/cards.json.gz ../../apps/web/public ../sim/decks/starters.json
           pnpm --filter @mtg/web build
+      - name: Open it in Chrome and play a few turns, on a desktop's screen and a phone's
+        run: node tools/dev/open-app.mjs apps/web/dist --shots /tmp/shots
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: what-chrome-showed
+          path: /tmp/shots
+          if-no-files-found: ignore
       - name: Keep the module on the wasm branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |

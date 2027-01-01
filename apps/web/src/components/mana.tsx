@@ -19,7 +19,8 @@ export function manaClass(symbol: string): string | null {
   const parts = s.split('/').map((p) => p.toLowerCase());
   if (parts.length === 1) return NUMBERS.has(parts[0]!) || SINGLE.has(parts[0]!) ? parts[0]! : null;
   const [a, b, c] = parts as [string, string, string | undefined];
-  if (parts.length === 2 && b === 'p') return SINGLE.has(a) ? `${a}p` : null;
+  // ({C/P}, on Kozilek, Compleated: the font has no colorless one of its own, and its plain one is as gray.)
+  if (parts.length === 2 && b === 'p') return a === 'c' ? 'p' : SINGLE.has(a) ? `${a}p` : null;
   if (parts.length === 3 && c === 'p') {
     const p = pair(a, b);
     return p ? `${p}p` : null;

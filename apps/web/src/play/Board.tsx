@@ -731,32 +731,36 @@ export function Hand({ view, player, h, cardW }: { view: PlayerView; player: Pla
   );
 }
 
-/** Another player's hand: face-down (with the count), or face up when every hand is open. */
-function OtherHand({ g, view, player, h }: { g: GameState; view: PlayerView; player: PlayerId; h: BoardHandlers }) {
+/** Another player's hand: face-down (with the count), face up when every hand is open, and a card of it they have to show (Firestorm Phoenix). */
+export function OtherHand({ g, view, player, h }: { g: GameState; view: PlayerView; player: PlayerId; h: BoardHandlers }) {
   const ids = view.zones.hand[player];
   const count = (g.zones.hand[player] ?? []).length;
+  const faceUp = (id: string) => {
+    const o = view.objects[id];
+    const shown = o ? shownCard(view.cards, o) : null;
+    return (
+      <span key={id} className="mini-card" data-id={id} onMouseEnter={(e) => h.onHover(id, e.currentTarget)} onMouseLeave={() => h.onHover(null)}>
+        {shown ? <CardView card={shown.card} faceIndex={shown.face} sizes="60px" /> : <CardBackFace />}
+      </span>
+    );
+  };
   if (Array.isArray(ids) && ids.length) {
     return (
       <span className="other-hand open" data-hand={player} aria-label={`${g.players[player]!.name}’s hand, ${count} cards`}>
-        {ids.map((id) => {
-          const o = view.objects[id];
-          const shown = o ? shownCard(view.cards, o) : null;
-          return (
-            <span key={id} className="mini-card" data-id={id} onMouseEnter={(e) => h.onHover(id, e.currentTarget)} onMouseLeave={() => h.onHover(null)}>
-              {shown ? <CardView card={shown.card} faceIndex={shown.face} sizes="60px" /> : <CardBackFace />}
-            </span>
-          );
-        })}
+        {ids.map(faceUp)}
       </span>
     );
   }
+  // (Of a hand that isn't open the view has the cards that are shown, and no others.)
+  const shownOnes = Object.values(view.objects).filter((o) => o.zone === 'hand' && o.owner === player).map((o) => o.id);
   return (
     <span className="other-hand" data-hand={player} title={`${count} cards in hand`} aria-label={`${count} cards in hand`}>
-      {Array.from({ length: Math.min(count, 7) }, (_, i) => (
+      {Array.from({ length: Math.max(0, Math.min(count, 7) - shownOnes.length) }, (_, i) => (
         <span key={i} className="mini-card back">
           <CardBackFace />
         </span>
       ))}
+      {shownOnes.map(faceUp)}
       <span className="other-hand-n">{count}</span>
     </span>
   );

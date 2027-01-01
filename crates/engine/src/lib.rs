@@ -58,6 +58,7 @@ pub mod questions;
 pub mod reword;
 pub mod rule_checks;
 pub mod setup;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod solve;
 pub mod state;
 pub mod stickers;
@@ -112,6 +113,7 @@ pub use questions::*;
 pub use reword::*;
 pub use rule_checks::*;
 pub use setup::*;
+#[cfg(not(target_arch = "wasm32"))]
 pub use solve::*;
 pub use state::*;
 pub use stickers::*;

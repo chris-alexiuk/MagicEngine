@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { CardDef } from '@mtg/schema';
 import { CARDS, makeCard } from '../../engine/test/helpers.js';
 import pool20 from '../decks/cedh-2026.json';
@@ -167,6 +167,7 @@ describe('a pod', () => {
 describe('players outside this program', () => {
   it('a command is asked in lines of JSON and answers in any order', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'agent-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const file = join(dir, 'agent.mjs');
     writeFileSync(file, `import { createInterface } from 'node:readline'; console.log('not an answer'); for await (const l of createInterface({ input: process.stdin })) { const m = JSON.parse(l); if (m.type === 'ask') setTimeout(() => console.log(JSON.stringify({ id: m.id, picks: Array.from({ length: m.question.min }, (_, i) => i) })), m.id % 3); }`);
     const agent = processAgent('mine', `node ${file}`);

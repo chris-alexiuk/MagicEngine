@@ -261,10 +261,11 @@ export function TargetPicker({
 
   useEffect(() => {
     if (!pr) return;
-    setPick(pickOf(candidates, mine, toggle));
+    // (While damage is divided among them they stand: one more would have no share.)
+    setPick(pickOf(dividing ? [] : candidates, mine, toggle));
     return () => setPick(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candidates, mine, pr]);
+  }, [candidates, mine, pr, dividing]);
 
   if (!pr) return null;
   const last = at === prompts.length - 1;
@@ -1194,7 +1195,7 @@ export function ChoicePanel({ g, view, pending, me, answer, act, setPick }: { g:
     case 'may':
       return (
         <div className="flow-step">
-          <p className="flow-title">{p.sourceName}</p>
+          {named(g) !== p.sourceName && <p className="flow-title">{p.sourceName}</p>}
           <blockquote className="manual-text">
             <RulesText text={p.text} />
           </blockquote>
@@ -1209,7 +1210,7 @@ export function ChoicePanel({ g, view, pending, me, answer, act, setPick }: { g:
         </div>
       );
     case 'choose_option':
-      return <OptionsPanel title={p.sourceName} text={p.text} options={p.options} label={counterWord} onChoose={(choice) => answer({ kind: 'choose_option', choice })} />;
+      return <OptionsPanel {...(named(g) === p.sourceName ? {} : { title: p.sourceName })} text={p.text} options={p.options} label={counterWord} onChoose={(choice) => answer({ kind: 'choose_option', choice })} />;
     case 'cast_free':
       return <CastFreePanel g={g} view={view} p={p} setPick={setPick} answer={answer} />;
     case 'copy_targets':
@@ -1274,13 +1275,21 @@ export function ChoicePanel({ g, view, pending, me, answer, act, setPick }: { g:
   }
 }
 
+/** What is resolving, by name: the table shows that above the question already (`Resolving` in Table.tsx). */
+const named = (g: GameState): string | null => {
+  const e = g.resolving?.entry;
+  return e ? (e.kind === 'spell' ? publicName(e.object, g) : e.sourceName) : null;
+};
+/** "Choose: Artifact or Creature or Land." above three buttons that say so. */
+const saysOnly = (text: string, labels: string[]): boolean => text === `Choose: ${labels.join(' or ')}.`;
+
 function OptionsPanel({ title, text, options, label, onChoose }: { title?: string; text?: string; options: string[]; label: (o: string) => string; onChoose: (o: string) => void }) {
   const [q, setQ] = useState('');
   const shown = options.length > 12 ? options.filter((o) => label(o).toLowerCase().includes(q.toLowerCase())) : options;
   return (
     <div className="flow-step">
       {title && <p className="flow-title">{title}</p>}
-      {text && (
+      {text && !saysOnly(text, options.map(label)) && (
         <blockquote className="manual-text">
           <RulesText text={text} />
         </blockquote>

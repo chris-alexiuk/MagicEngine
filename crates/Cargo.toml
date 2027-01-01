@@ -19,9 +19,12 @@ lto = false
 codegen-units = 16
 incremental = true
 
-# For the browser: small.
+# For the browser: small. ("s" makes 5.7 MB of it where 3 makes 8.2, and 1.9 where 2.5 once compressed. In the app a click takes as
+# long either way, and games between bots a seventh longer. "z" is smaller still, and a fifth slower at everything. What wasm-opt
+# takes off is gone again once it is compressed. Measured Jan 1, 2027.)
 [profile.wasm]
 inherits = "release"
+opt-level = "s"
 debug = false
 strip = true
 panic = "abort"
