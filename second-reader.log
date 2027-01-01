@@ -1,0 +1,9 @@
+
+> magic-engine@ cards:read /home/runner/work/MagicEngine/MagicEngine
+> pnpm --filter @mtg/checks second-reader -- ../../apps/web/public/cards.json.gz
+
+
+> @mtg/checks@0.1.0 second-reader /home/runner/work/MagicEngine/MagicEngine/packages/checks
+> node --import tsx src/second-reader.ts -- ../../apps/web/public/cards.json.gz
+
+32899 cards, 15411 plays with a text of their own; 6977 comparisons; 242 disagree, 0 of them not on record; 0 abilities never triggered; 0 triggered and changed nothing

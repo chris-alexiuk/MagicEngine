@@ -1,0 +1,34 @@
+
+> magic-engine@ cards:check /home/runner/work/MagicEngine/MagicEngine
+> pnpm --filter @mtg/checks cards -- ../../apps/web/public/cards.json.gz --commit cca8bda0e5c5b1d23e30043b2242e4c3f6a18355 --out /tmp/checks.json.gz --baseline /tmp/last/checks.json.gz --previous-pool /tmp/last/cards.json.gz --report /tmp/changes.md --save ../../apps/web/public --strict --allow-regrades 0
+
+
+> @mtg/checks@0.1.0 cards /home/runner/work/MagicEngine/MagicEngine/packages/checks
+> node --import tsx src/cards.ts -- ../../apps/web/public/cards.json.gz --commit cca8bda0e5c5b1d23e30043b2242e4c3f6a18355 --out /tmp/checks.json.gz --baseline /tmp/last/checks.json.gz --previous-pool /tmp/last/cards.json.gz --report /tmp/changes.md --save ../../apps/web/public --strict --allow-regrades 0
+
+32979 cards played in 13.5 s (1.5 ms each), 46769 runs
+  read in full:  32899 cards, 0 with a certain problem, 363 more to look at
+  read in part:     33 cards, 1 with a certain problem, 4 more to look at
+  read not at all:     47 cards, 0 with a certain problem, 12 more to look at
+
+To look at, cards read in full:
+    342  resolved and changed nothing
+         Command Beacon, Dauthi Voidwalker, Pyroblast, Nesting Grounds, Basalt Monolith
+      9  enters and dies with N toughness on this board
+         Famished Worldsire, Activated Sleeper, Thromok the Insatiable, Force of Savagery, Cryptborn Horror
+      5  enters and dies with -N toughness on this board
+         Death's Shadow, Enemy of Enlightenment, Canker Abomination, Dread Slag, Mogg Squad
+      3  enters and dies with N toughness (…) on this board
+         Scourge of the Skyclaves, Detritivore, Roiling Horror
+      3  these choices, each listed as possible, are refused together: Choose N for “two target creature cards that share a creat
+         Unbury, Raise the Draugr, Return from Extinction
+      1  enters with no loyalty and is put into the graveyard on this board
+         Jeska, Thrice Reborn
+      1  enters and dies with -N toughness (…) on this board
+         Scourge of the Skyclaves
+
+Certain problems, other cards:
+      1  can't be cast: Paying {D} isn’t supported yet. Use manual moves for this card.
+         Boulder Jockey
+
+Since the last run: 0 left the pool, 0 no longer fully automatic, 0 fully automatic now, 0 new problems, 0 problems gone, 0 played differently

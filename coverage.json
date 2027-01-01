@@ -1,0 +1,1086 @@
+{
+  "builtAt": "2027-01-01T11:57:35.404Z",
+  "cardCount": 32979,
+  "totals": {
+    "full": 32899,
+    "partial": 33,
+    "manual": 47
+  },
+  "byLayout": {
+    "normal": {
+      "full": 31699,
+      "partial": 32,
+      "manual": 47
+    },
+    "transform": {
+      "full": 389,
+      "partial": 1,
+      "manual": 0
+    },
+    "prepare": {
+      "full": 67,
+      "partial": 0,
+      "manual": 0
+    },
+    "class": {
+      "full": 34,
+      "partial": 0,
+      "manual": 0
+    },
+    "modal_dfc": {
+      "full": 99,
+      "partial": 0,
+      "manual": 0
+    },
+    "saga": {
+      "full": 194,
+      "partial": 0,
+      "manual": 0
+    },
+    "flip": {
+      "full": 25,
+      "partial": 0,
+      "manual": 0
+    },
+    "split": {
+      "full": 124,
+      "partial": 0,
+      "manual": 0
+    },
+    "adventure": {
+      "full": 154,
+      "partial": 0,
+      "manual": 0
+    },
+    "prototype": {
+      "full": 19,
+      "partial": 0,
+      "manual": 0
+    },
+    "mutate": {
+      "full": 34,
+      "partial": 0,
+      "manual": 0
+    },
+    "meld": {
+      "full": 21,
+      "partial": 0,
+      "manual": 0
+    },
+    "leveler": {
+      "full": 26,
+      "partial": 0,
+      "manual": 0
+    },
+    "case": {
+      "full": 14,
+      "partial": 0,
+      "manual": 0
+    }
+  },
+  "topTemplates": [
+    {
+      "template": "At the beginning of the Horde's first main phase, reveal an additional card from the top of the Horde's library. The Horde casts that card.",
+      "count": 5,
+      "examples": [
+        "Altar of Mogis",
+        "Massacre Totem",
+        "Plundered Statue"
+      ]
+    },
+    {
+      "template": "Cannot be the target of spells or effects. World Champion has power and toughness equal to the life total of target opponent.",
+      "count": 1,
+      "examples": [
+        "1996 World Champion"
+      ]
+    },
+    {
+      "template": "{M}: Discard your hand to search your library for ~ and reveal it to all players. Shuffle your library and put ~ on top of it. Use this ability only at the beginning of your upkeep, and only if ~ is in your library.",
+      "count": 1,
+      "examples": [
+        "1996 World Champion"
+      ]
+    },
+    {
+      "template": "When ~ enters the battlefield and at the beginning of your upkeep, create a N/N white legendary Dog creature token and name it.",
+      "count": 1,
+      "examples": [
+        "A Girl and Her Dogs"
+      ]
+    },
+    {
+      "template": "Sinecure",
+      "count": 1,
+      "examples": [
+        "Abbot of the Sacred Meeple"
+      ]
+    },
+    {
+      "template": "Once on each of your odd-numbered production phases, you may spend N additional sheep when constructing a building. If you do, you may activate the lesser production ability of any building of prestige N or lower you control. Exceptions: Apiary, Cobbler, Wainwright.",
+      "count": 1,
+      "examples": [
+        "Abbot of the Sacred Meeple"
+      ]
+    },
+    {
+      "template": "Assist kicker {M}",
+      "count": 1,
+      "examples": [
+        "All-Star Kicker"
+      ]
+    },
+    {
+      "template": "When ~ enters the battlefield, your team may pass the ball. Then if ~ was kicked, creatures your team controls get ±N/±N and gain haste until end of turn.",
+      "count": 1,
+      "examples": [
+        "All-Star Kicker"
+      ]
+    },
+    {
+      "template": "The top card of your library is a Food token. It's still a card.",
+      "count": 1,
+      "examples": [
+        "All-You-Can-Eat Buffet"
+      ]
+    },
+    {
+      "template": "When ~ is put into a graveyard from anywhere, the Horde sacrifices N Minotaurs.",
+      "count": 1,
+      "examples": [
+        "Altar of Mogis"
+      ]
+    },
+    {
+      "template": "At the beginning of your end step, put a toy you own onto the battlefield as a N/N creature token with that toy's name, colors, and creature types. If the toy has wings, the token has flying. If the toy has a horn, scry N. If it has neither, create a Food token.",
+      "count": 1,
+      "examples": [
+        "Applejack"
+      ]
+    },
+    {
+      "template": "Each creature you control that's a Clamfolk, Crab, Crocodile, Fish, Homarid, Jellyfish, Kraken, Leviathan, Lobster, Merfolk, Nautilus, Octopus, Otter, Oyster, Seal, Serpent, Shark, Shrimp, Sponge, Squid, Starfish, Trilobite, Turtle, Walrus, or Whale gets ±N/±N.",
+      "count": 1,
+      "examples": [
+        "Auspicious Aquarium"
+      ]
+    },
+    {
+      "template": "At the beginning of your upkeep, if you control twelve different creatures from the above list and don't control a Brushwagg, you win the game.",
+      "count": 1,
+      "examples": [
+        "Auspicious Aquarium"
+      ]
+    },
+    {
+      "template": "Roll 2d4 and create that many Treasure tokens.",
+      "count": 1,
+      "examples": [
+        "Baldur's Gate Wilderness"
+      ]
+    },
+    {
+      "template": "Create a token that's a copy of N of your commanders, except it's not legendary.",
+      "count": 1,
+      "examples": [
+        "Baldur's Gate Wilderness"
+      ]
+    },
+    {
+      "template": "Reveal the top N cards of your library and put them into your hand. Each opponent loses life equal to those cards' total mana value.",
+      "count": 1,
+      "examples": [
+        "Baldur's Gate Wilderness"
+      ]
+    },
+    {
+      "template": "As ~ enters, choose a word.",
+      "count": 1,
+      "examples": [
+        "Bicycle Elemental"
+      ]
+    },
+    {
+      "template": "Each card in your hand with the chosen word in its name, type line, and/or rules text has cycling {M}.",
+      "count": 1,
+      "examples": [
+        "Bicycle Elemental"
+      ]
+    },
+    {
+      "template": "When ~ enters the battlefield, look at the top N cards of your library and put them back-to-back in the same sleeve with either card in front. They become a modal double-faced card for the rest of the game. Then put that card into your hand.",
+      "count": 1,
+      "examples": [
+        "Blurry Visionary"
+      ]
+    },
+    {
+      "template": "Whenever ~ attacks, you may pay {M}. If you do, create a N/N colorless Construct artifact creature token named Boulder that's tapped and attacking. Sacrifice that token at the beginning of the next end step.",
+      "count": 1,
+      "examples": [
+        "Boulder Jockey"
+      ]
+    },
+    {
+      "template": "Kithkin you control have thoughtweft.",
+      "count": 1,
+      "examples": [
+        "Brigid, Who's Seen Some Stuff"
+      ]
+    },
+    {
+      "template": "Legacy",
+      "count": 1,
+      "examples": [
+        "Built Bear"
+      ]
+    },
+    {
+      "template": "N point each → Flash; deathtouch; reach; vigilance; or ward {M}",
+      "count": 1,
+      "examples": [
+        "Built Bear"
+      ]
+    },
+    {
+      "template": "N points → {T}: Add N mana of any color.",
+      "count": 1,
+      "examples": [
+        "Built Bear"
+      ]
+    },
+    {
+      "template": "N points each → ±N/±N; or ±N/±N",
+      "count": 1,
+      "examples": [
+        "Built Bear"
+      ]
+    },
+    {
+      "template": "N points → When ~ enters the battlefield, draw a card.",
+      "count": 1,
+      "examples": [
+        "Built Bear"
+      ]
+    },
+    {
+      "template": "As ~ enters the battlefield, choose N for each of the following.",
+      "count": 1,
+      "examples": [
+        "Catch of the Day"
+      ]
+    },
+    {
+      "template": "Keyword → Vigilance; ward {M}; or islandwalk.",
+      "count": 1,
+      "examples": [
+        "Catch of the Day"
+      ]
+    },
+    {
+      "template": "Whenever ~ attacks → Scry N; goad target creature an opponent controls; or tap target creature an opponent controls.",
+      "count": 1,
+      "examples": [
+        "Catch of the Day"
+      ]
+    },
+    {
+      "template": "Size → N/N; N/N; or N/N.",
+      "count": 1,
+      "examples": [
+        "Catch of the Day"
+      ]
+    },
+    {
+      "template": "Buddy list",
+      "count": 1,
+      "examples": [
+        "Champion of the Hareish"
+      ]
+    },
+    {
+      "template": "Whenever another creature enters the battlefield under your control, put a ±N/±N counter on ~ if N of that creature's creature types is on your buddy list. Otherwise, write N of its creature types on your buddy list.",
+      "count": 1,
+      "examples": [
+        "Champion of the Hareish"
+      ]
+    },
+    {
+      "template": "{M}, {T}: If ~ is on the battlefield, flip it onto the battlefield from a height of at least N foot. If ~ turns over completely at least once during the flip, destroy all nontoken permanents it touches. Then destroy ~.",
+      "count": 1,
+      "examples": [
+        "Chaos Orb"
+      ]
+    },
+    {
+      "template": "Multicleave {M}",
+      "count": 1,
+      "examples": [
+        "Cleaver Blow"
+      ]
+    },
+    {
+      "template": "Destroy target [nonblack] creature [with mana value N or less] [an opponent controls]. You [and its controller each] draw a card [and lose N life]. Create a [tapped] N/N white Spirit creature token with flying.",
+      "count": 1,
+      "examples": [
+        "Cleaver Blow"
+      ]
+    },
+    {
+      "template": "Whenever you cast a spell that [CHOICE A], create a green Elemental creature token named Maro with \"~'s power and toughness are each equal to the number of [CHOICE B].\"",
+      "count": 1,
+      "examples": [
+        "Convention Maro"
+      ]
+    },
+    {
+      "template": "— As you create your deck, choose an [A] and a [B] —",
+      "count": 1,
+      "examples": [
+        "Convention Maro"
+      ]
+    },
+    {
+      "template": "• [A1] \"is an Elemental\" | [A2] \"has a watermark or landscape orientation\" | [A3] \"targets a creature you control\"",
+      "count": 1,
+      "examples": [
+        "Convention Maro"
+      ]
+    },
+    {
+      "template": "• [B1] \"cards in your hand\" | [B2] \"card types among cards in your graveyard\" | [B3] \"artists among nonland, nontoken permanents you control\"",
+      "count": 1,
+      "examples": [
+        "Convention Maro"
+      ]
+    },
+    {
+      "template": "Whenever ~ deals combat damage to a player who is afraid of you, that player discards a card and you draw a card.",
+      "count": 1,
+      "examples": [
+        "Creepy Crawler"
+      ]
+    },
+    {
+      "template": "Positioning",
+      "count": 1,
+      "examples": [
+        "Defender of the Queue"
+      ]
+    },
+    {
+      "template": "Adjacent creatures to the left and right of ~ get ±N/±N and have vigilance.",
+      "count": 1,
+      "examples": [
+        "Defender of the Queue"
+      ]
+    },
+    {
+      "template": "At the beginning of your end step, choose a random nonland Magic card name. Until your next end step, you may cast a copy of a spell with that name, and mana of any type can be spent to cast it. If you cast a spell this way, copy this ability if ~ is on the battlefield.",
+      "count": 1,
+      "examples": [
+        "Discord, Lord of Disharmony"
+      ]
+    },
+    {
+      "template": "Players can't cast spells until the Hydra's next turn.",
+      "count": 1,
+      "examples": [
+        "Disorienting Glower"
+      ]
+    },
+    {
+      "template": "Each player may sacrifice a creature. Each player who sacrificed a creature this way chooses a Head and taps it. Each player who didn't sacrifice a creature loses N life.",
+      "count": 1,
+      "examples": [
+        "Distract the Hydra"
+      ]
+    },
+    {
+      "template": "Enchanted card costs {M} less to cast.",
+      "count": 1,
+      "examples": [
+        "Don't Worry About It"
+      ]
+    },
+    {
+      "template": "When you cast enchanted card, copy it.",
+      "count": 1,
+      "examples": [
+        "Don't Worry About It"
+      ]
+    },
+    {
+      "template": "When ~ enters the battlefield, choose a N-digit number at random and write it down.",
+      "count": 1,
+      "examples": [
+        "Duelists' Convocation International"
+      ]
+    },
+    {
+      "template": "Whenever you play a land or cast a spell, if it shares a mana value with N or more uncrossed digits in the chosen number, cross out N of those digits and draw a card. Then if all N digits are crossed out, you win the game.",
+      "count": 1,
+      "examples": [
+        "Duelists' Convocation International"
+      ]
+    },
+    {
+      "template": "Flip ~ onto the playing area from a height of at least N foot. ~ deals N damage to each creature it lands on. Tap all creatures dealt damage by ~. If ~ doesn't turn completely over at least once during the flip, it has no effect.",
+      "count": 1,
+      "examples": [
+        "Falling Star"
+      ]
+    },
+    {
+      "template": "{M}, {T}: Put a ±N/±N counter on each creature with a tail target player controls. Stare down up to N target creature until end of turn.",
+      "count": 1,
+      "examples": [
+        "Fluttershy"
+      ]
+    },
+    {
+      "template": "Sneak into your parents' closet to get a deck. Your new brother is joining the game.",
+      "count": 1,
+      "examples": [
+        "Fraternal Exaltation"
+      ]
+    },
+    {
+      "template": "N: Put a N/N green Wolf creature token onto the battlefield.",
+      "count": 1,
+      "examples": [
+        "Garruk the Slayer"
+      ]
+    },
+    {
+      "template": "−N: Destroy all creatures ~ doesn't control.",
+      "count": 1,
+      "examples": [
+        "Garruk the Slayer"
+      ]
+    },
+    {
+      "template": "Put loyalty counters on ~ equal to that creature's toughness.",
+      "count": 1,
+      "examples": [
+        "Garruk the Slayer"
+      ]
+    },
+    {
+      "template": "~ can't be chosen.",
+      "count": 1,
+      "examples": [
+        "Glimpse, the Unthinkable"
+      ]
+    },
+    {
+      "template": "The name ~ can't be chosen.",
+      "count": 1,
+      "examples": [
+        "Glimpse, the Unthinkable"
+      ]
+    },
+    {
+      "template": "Place exactly N cards named Hydra Head onto the battlefield from the Hydra's graveyard. If you can't, reveal cards from the top of the Hydra's library until you reveal a Head card. Put that card onto the battlefield and the rest into the Hydra's graveyard.",
+      "count": 1,
+      "examples": [
+        "Grown from the Stump"
+      ]
+    },
+    {
+      "template": "You may draw cards from anywhere in your library.",
+      "count": 1,
+      "examples": [
+        "Heart of a Duelist"
+      ]
+    },
+    {
+      "template": "Each Head gains indestructible until the end of the Hydra's next turn.",
+      "count": 1,
+      "examples": [
+        "Hydra's Impenetrable Hide"
+      ]
+    },
+    {
+      "template": "Hosted creatures get ±N/±N and have haste.",
+      "count": 1,
+      "examples": [
+        "Immersturm Battlefield"
+      ]
+    },
+    {
+      "template": "Host {M}",
+      "count": 1,
+      "examples": [
+        "Immersturm Battlefield"
+      ]
+    },
+    {
+      "template": "Return N cards named Ecstatic Piper from Xenagos's graveyard to the battlefield. At the beginning of combat this turn, ~ deals damage to each player equal to the number of Revelers on the battlefield.",
+      "count": 1,
+      "examples": [
+        "Impulsive Return"
+      ]
+    },
+    {
+      "template": "At the beginning of your first main phase, you may introduce the exiled card using an introduction you haven't used this game. If you do, put that card onto the battlefield. It gains haste. Exile that creature at the beginning of the next end step.",
+      "count": 1,
+      "examples": [
+        "In Residence"
+      ]
+    },
+    {
+      "template": "All creatures are tokens.",
+      "count": 1,
+      "examples": [
+        "Intangible Vibes"
+      ]
+    },
+    {
+      "template": "As long as you are way behind, ~ gets ±N/±N and has indestructible.",
+      "count": 1,
+      "examples": [
+        "Knight of Lost Causes"
+      ]
+    },
+    {
+      "template": "When ~ enters the battlefield, exile the top N cards of your library face down as shields.",
+      "count": 1,
+      "examples": [
+        "Lich's Duel Mastery"
+      ]
+    },
+    {
+      "template": "If you would lose life, instead put N of your shields into your hand. If you can't, sacrifice ~.",
+      "count": 1,
+      "examples": [
+        "Lich's Duel Mastery"
+      ]
+    },
+    {
+      "template": "When ~ is put into a graveyard from anywhere, put the top N cards of the Horde's library into its graveyard.",
+      "count": 1,
+      "examples": [
+        "Massacre Totem"
+      ]
+    },
+    {
+      "template": "Destroy target artifact, enchantment, emblem, or gameplay tracker.",
+      "count": 1,
+      "examples": [
+        "Naturalize 2"
+      ]
+    },
+    {
+      "template": "If there are N or more Heads on the battlefield, tap N of them and they don't untap during the Hydra's next untap step. Otherwise, reveal the top card of the Hydra's library and the Hydra casts that card.",
+      "count": 1,
+      "examples": [
+        "Neck Tangle"
+      ]
+    },
+    {
+      "template": "Any time you could mulligan and ~ is in your hand, you may reveal ~. If you do, look at the top N cards of your library.",
+      "count": 1,
+      "examples": [
+        "No-Regrets Egret"
+      ]
+    },
+    {
+      "template": "At the beginning of each combat, creatures you control gain banding until end of turn if a creature you control has banding. The same is true for changeling, devoid, fear, flanking, horsemanship, ingest, intimidate, landwalk, shroud, tantrum, wither, and the activated ability \"Sacrifice ~: Add {M}.\"",
+      "count": 1,
+      "examples": [
+        "Oddric, Lunar Marquis"
+      ]
+    },
+    {
+      "template": "~ has all card names.",
+      "count": 1,
+      "examples": [
+        "Omnipresent Impostor"
+      ]
+    },
+    {
+      "template": "As you search your library for N or more cards, you may choose ~ as N of those cards.",
+      "count": 1,
+      "examples": [
+        "Omnipresent Impostor"
+      ]
+    },
+    {
+      "template": "Other noncreature artifacts are mono and continuous.",
+      "count": 1,
+      "examples": [
+        "Orb of Origin"
+      ]
+    },
+    {
+      "template": "Library ninjutsu {M}",
+      "count": 1,
+      "examples": [
+        "Panglacial Shinobi"
+      ]
+    },
+    {
+      "template": "Koni and Richard continue the game and play all games as partners forever.",
+      "count": 1,
+      "examples": [
+        "Phoenix Heart"
+      ]
+    },
+    {
+      "template": "Whenever you cast a spell with a smile in its art, create a tapped Treasure token.",
+      "count": 1,
+      "examples": [
+        "Pinkie Pie"
+      ]
+    },
+    {
+      "template": "Your party consists of each creature you control, and your party is always full.",
+      "count": 1,
+      "examples": [
+        "Pinkie Pie"
+      ]
+    },
+    {
+      "template": "Enchanted creature is a planeswalker in addition to its other types. Its toughness becomes its loyalty. It can't block and gains the following abilities —",
+      "count": 1,
+      "examples": [
+        "Planeswalkerificate"
+      ]
+    },
+    {
+      "template": "+N: Add {M}.",
+      "count": 1,
+      "examples": [
+        "Planeswalkerificate"
+      ]
+    },
+    {
+      "template": "−N: Exile the top card of your library. You may play it this turn.",
+      "count": 1,
+      "examples": [
+        "Planeswalkerificate"
+      ]
+    },
+    {
+      "template": "−N: ~ deals N damage to any target.",
+      "count": 1,
+      "examples": [
+        "Planeswalkerificate"
+      ]
+    },
+    {
+      "template": "Search your library for a basic land card, reveal it, put it into your hand, then shuffle ~ into its owner's library transformed.",
+      "count": 1,
+      "examples": [
+        "Plant a Sapling // Fully-Grown Treefolk"
+      ]
+    },
+    {
+      "template": "If you would flip a coin, you may instead roll a d20. N−N is tails and N−N is heads.",
+      "count": 1,
+      "examples": [
+        "Pokey, the Scallywagg"
+      ]
+    },
+    {
+      "template": "If you would roll a d20, you may instead flip a coin. Tails is N and heads is N.",
+      "count": 1,
+      "examples": [
+        "Pokey, the Scallywagg"
+      ]
+    },
+    {
+      "template": "Allows Richard to propose marriage to Lily. If the proposal is accepted both players win; mix the cards in play, both libraries, and both graveyards as a shared deck.",
+      "count": 1,
+      "examples": [
+        "Proposal"
+      ]
+    },
+    {
+      "template": "Teach {M}",
+      "count": 1,
+      "examples": [
+        "Pyromancy 101"
+      ]
+    },
+    {
+      "template": "Whenever a creature you control with flying and/or haste attacks, you get N% cooler.",
+      "count": 1,
+      "examples": [
+        "Rainbow Dash"
+      ]
+    },
+    {
+      "template": "{T}: If you're at least N% cool, add {M}, draw a card, and reset your coolness.",
+      "count": 1,
+      "examples": [
+        "Rainbow Dash"
+      ]
+    },
+    {
+      "template": "Instead of taking turns as normal, players take their phases sequentially.",
+      "count": 1,
+      "examples": [
+        "Runed Terror"
+      ]
+    },
+    {
+      "template": "Players play a Magic subgame, using their libraries as their decks. Each player who doesn't win the subgame loses half their life, rounded up.",
+      "count": 1,
+      "examples": [
+        "Shahrazad"
+      ]
+    },
+    {
+      "template": "Shuffle all cards in the game together and deal them into N decks. The game continues with a new player.",
+      "count": 1,
+      "examples": [
+        "Splendid Genesis"
+      ]
+    },
+    {
+      "template": "You make all choices for Spuzzems you control.",
+      "count": 1,
+      "examples": [
+        "Spuzzem Strategist"
+      ]
+    },
+    {
+      "template": "Each creature card in your hand has a {M} Adventure sorcery named Fetch Herbs with \"You gain N life.\"",
+      "count": 1,
+      "examples": [
+        "Starting Town NPC"
+      ]
+    },
+    {
+      "template": "Each creature card you cast from exile enters the battlefield with an additional ±N/±N counter on it.",
+      "count": 1,
+      "examples": [
+        "Starting Town NPC"
+      ]
+    },
+    {
+      "template": "Destroy target Head. If that Head was elite, the Hydra takes an extra turn after this N.",
+      "count": 1,
+      "examples": [
+        "Strike the Weak Spot"
+      ]
+    },
+    {
+      "template": "Each player exiles a creature they control. Until the Hydra's next turn, when a Head leaves the battlefield, return the exiled cards to the battlefield under their owners' control.",
+      "count": 1,
+      "examples": [
+        "Swallow the Hero Whole"
+      ]
+    },
+    {
+      "template": "Whenever an opponent pays a tax from a spell or permanent you control, create a number of Treasure tokens equal to the amount of mana they paid.",
+      "count": 1,
+      "examples": [
+        "Tax Taker"
+      ]
+    },
+    {
+      "template": "You may cast creature cards from your hand as though they were the card Colossal Dreadmaw.",
+      "count": 1,
+      "examples": [
+        "The Colossal Dreadmaw"
+      ]
+    },
+    {
+      "template": "I — Exile up to N target Saga card from a graveyard. Copy its chapter I ability.",
+      "count": 1,
+      "examples": [
+        "The Many Deeds of Belzenlok"
+      ]
+    },
+    {
+      "template": "II — Exile up to N target Saga card from a graveyard. Copy its chapter II ability.",
+      "count": 1,
+      "examples": [
+        "The Many Deeds of Belzenlok"
+      ]
+    },
+    {
+      "template": "III — Exile up to N target Saga card from a graveyard. Copy its chapter III ability.",
+      "count": 1,
+      "examples": [
+        "The Many Deeds of Belzenlok"
+      ]
+    },
+    {
+      "template": "You start the game with an additional N life.",
+      "count": 1,
+      "examples": [
+        "The Slayer"
+      ]
+    },
+    {
+      "template": "Your starting hand size is increased by N.",
+      "count": 1,
+      "examples": [
+        "The Vanquisher"
+      ]
+    },
+    {
+      "template": "Collect your {M} here! Spend them whenever you place a sticker with a {M} cost.",
+      "count": 1,
+      "examples": [
+        "Ticket Bucket-Bot"
+      ]
+    },
+    {
+      "template": "Whenever a spell you control causes you to gain card advantage, each opponent loses N life.",
+      "count": 1,
+      "examples": [
+        "Toofer, Keeper of the Full Grip"
+      ]
+    },
+    {
+      "template": "Tap up to N Heads. They don't untap during the Hydra's next untap step. ~ deals N damage to each player.",
+      "count": 1,
+      "examples": [
+        "Torn Between Heads"
+      ]
+    },
+    {
+      "template": "As ~ enters the battlefield, you may exile a creature card from your graveyard or hand. If you do, that card becomes ~'s back face and that back face has nightbound. If you exiled a card from your hand this way, draw a card.",
+      "count": 1,
+      "examples": [
+        "Werewhat"
+      ]
+    },
+    {
+      "template": "Xenagos Ascended gains trample until end of turn and attacks this turn if able.",
+      "count": 1,
+      "examples": [
+        "Xenagos's Scorn"
+      ]
+    },
+    {
+      "template": "You may cast spells from your graveyard. Only mana produced by abilities that caused you to lose life may be spent to cast spells this way.",
+      "count": 1,
+      "examples": [
+        "Yawgmoth's Day Planner"
+      ]
+    },
+    {
+      "template": "You may cast an instant or sorcery spell from your sideboard. If you cast a modal spell this way, you may choose an additional mode.",
+      "count": 1,
+      "examples": [
+        "Your Wish Is My Command"
+      ]
+    },
+    {
+      "template": "Whenever N or more cards enter or leave enchanted zone, ~ deals N damage to each opponent.",
+      "count": 1,
+      "examples": [
+        "Zone of Flame"
+      ]
+    }
+  ],
+  "keywordCounts": {
+    "flying": 3209,
+    "enchant": 1262,
+    "trample": 1013,
+    "vigilance": 747,
+    "haste": 652,
+    "equip": 637,
+    "flash": 635,
+    "reach": 431,
+    "menace": 403,
+    "first_strike": 378,
+    "lifelink": 369,
+    "deathtouch": 333,
+    "defender": 311,
+    "cycling": 301,
+    "kicker": 230,
+    "flashback": 216,
+    "ward": 198,
+    "protection": 194,
+    "crew": 182,
+    "morph": 153,
+    "devoid": 133,
+    "landwalk": 133,
+    "double_strike": 121,
+    "typecycling": 110,
+    "indestructible": 110,
+    "convoke": 104,
+    "prowess": 102,
+    "cumulative_upkeep": 80,
+    "hexproof": 80,
+    "partner": 77,
+    "affinity": 76,
+    "suspend": 70,
+    "station": 66,
+    "changeling": 64,
+    "madness": 62,
+    "unearth": 56,
+    "partner_with": 53,
+    "foretell": 51,
+    "echo": 50,
+    "infect": 45,
+    "disguise": 43,
+    "bestow": 43,
+    "cascade": 42,
+    "start_your_engines": 41,
+    "fear": 40,
+    "buyback": 39,
+    "shadow": 39,
+    "toxic": 37,
+    "bushido": 36,
+    "daybound": 36,
+    "evoke": 35,
+    "shroud": 35,
+    "nightbound": 35,
+    "rebound": 35,
+    "ninjutsu": 35,
+    "exalted": 34,
+    "fuse": 34,
+    "mutate": 34,
+    "storm": 33,
+    "plot": 33,
+    "choose_a_background": 32,
+    "entwine": 32,
+    "megamorph": 32,
+    "escape": 32,
+    "warp": 32,
+    "splice": 31,
+    "saddle": 30,
+    "flanking": 29,
+    "delve": 28,
+    "ascend": 28,
+    "horsemanship": 28,
+    "soulshift": 28,
+    "doctor_s_companion": 27,
+    "aftermath": 27,
+    "backup": 27,
+    "overload": 27,
+    "sneak": 27,
+    "encore": 26,
+    "firebending": 26,
+    "level_up": 26,
+    "wither": 26,
+    "banding": 25,
+    "disturb": 25,
+    "soulbond": 25,
+    "persist": 24,
+    "craft": 24,
+    "myriad": 24,
+    "intimidate": 23,
+    "improvise": 23,
+    "modular": 23,
+    "bloodthirst": 23,
+    "devour": 23,
+    "exploit": 23,
+    "evolve": 22,
+    "dash": 22,
+    "undying": 22,
+    "split_second": 21,
+    "renown": 20,
+    "offspring": 20,
+    "bargain": 20,
+    "multikicker": 19,
+    "job_select": 19,
+    "mentor": 19,
+    "vanishing": 19,
+    "living_weapon": 19,
+    "replicate": 19,
+    "reconfigure": 18,
+    "extort": 18,
+    "retrace": 18,
+    "fading": 17,
+    "teamwork": 17,
+    "miracle": 17,
+    "blitz": 17,
+    "fabricate": 16,
+    "sunburst": 16,
+    "squad": 16,
+    "umbra_armor": 16,
+    "assist": 16,
+    "hideaway": 16,
+    "mayhem": 15,
+    "emerge": 15,
+    "embalm": 15,
+    "cipher": 15,
+    "more_than_meets_the_eye": 15,
+    "awaken": 15,
+    "skulk": 15,
+    "casualty": 14,
+    "battle_cry": 14,
+    "hidden_agenda": 14,
+    "annihilator": 14,
+    "scavenge": 14,
+    "unleash": 14,
+    "transmute": 14,
+    "dredge": 14,
+    "eternalize": 13,
+    "melee": 13,
+    "graft": 13,
+    "riot": 13,
+    "living_metal": 13,
+    "mobilize": 13,
+    "for_mirrodin": 13,
+    "hexproof_from": 13,
+    "ravenous": 12,
+    "outlast": 12,
+    "freerunning": 12,
+    "rampage": 12,
+    "cleave": 12,
+    "training": 12,
+    "enlist": 12,
+    "jump_start": 12,
+    "phasing": 12,
+    "conspire": 11,
+    "spectacle": 11,
+    "surge": 11,
+    "harmonize": 11,
+    "afterlife": 11,
+    "tribute": 11,
+    "companion": 11,
+    "haunt": 10,
+    "beam_me_up": 10,
+    "web_slinging": 10,
+    "afflict": 10,
+    "prowl": 10,
+    "read_ahead": 10,
+    "increment": 9,
+    "amplify": 9,
+    "storied": 9,
+    "reinforce": 9,
+    "ingest": 9,
+    "escalate": 9,
+    "dethrone": 9,
+    "provoke": 8,
+    "compleated": 7,
+    "recover": 7,
+    "offering": 6,
+    "demonstrate": 6,
+    "undaunted": 5,
+    "epic": 5,
+    "impending": 5,
+    "ripple": 5,
+    "gravestorm": 3,
+    "fortify": 2,
+    "aura_swap": 1,
+    "nimble": 1,
+    "transfigure": 1,
+    "deworded": 1,
+    "bedtime_story": 1,
+    "proliferatelink": 1,
+    "decayed": 1,
+    "space_sculptor": 1,
+    "double_agenda": 1,
+    "trample_over_planeswalkers": 1,
+    "commander_ninjutsu": 1
+  },
+  "manualKeywords": {
+    "equip": 5,
+    "typecycling": 5,
+    "protection": 2,
+    "companion": 1,
+    "reconfigure": 1,
+    "enchant": 1
+  }
+}

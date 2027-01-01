@@ -1,0 +1,33 @@
+
+> magic-engine@ fuzz /home/runner/work/MagicEngine/MagicEngine
+> pnpm --filter @mtg/checks games -- ../../apps/web/public/cards.json.gz --games 400 --format constructed --seed 293 --report-unlisted
+
+
+> @mtg/checks@0.1.0 games /home/runner/work/MagicEngine/MagicEngine/packages/checks
+> node --import tsx src/games.ts -- ../../apps/web/public/cards.json.gz --games 400 --format constructed --seed 293 --report-unlisted
+
+400 games, 15166 turns, 506945 actions in 27.4 s (18474 a second)
+  slowest action: 3 ms (game 351) 
+  triggers 3218, resolved 13522, by hand 1, fizzled 66, tokens 650, X above 0 43
+  crash: 0
+  rejected: 0
+  invariant: 0
+  leak: 0 (looked for in 50520 states)
+  unlisted: 0 (looked for in 12212 states)
+
+> magic-engine@ fuzz /home/runner/work/MagicEngine/MagicEngine
+> pnpm --filter @mtg/checks games -- ../../apps/web/public/cards.json.gz --games 400 --format commander --seed 293 --report-unlisted
+
+
+> @mtg/checks@0.1.0 games /home/runner/work/MagicEngine/MagicEngine/packages/checks
+> node --import tsx src/games.ts -- ../../apps/web/public/cards.json.gz --games 400 --format commander --seed 293 --report-unlisted
+
+400 games, 15784 turns, 531604 actions in 32.3 s (16482 a second)
+  slowest action: 5 ms (game 139) 
+  triggers 3458, resolved 15153, by hand 0, fizzled 72, tokens 884, X above 0 43
+  commander: a cast from the command zone offered 2669 times, 200 command-zone choices
+  crash: 0
+  rejected: 0
+  invariant: 0
+  leak: 0 (looked for in 52987 states)
+  unlisted: 0 (looked for in 12784 states)

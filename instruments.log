@@ -1,0 +1,23 @@
+
+> magic-engine@ grammar:wording /home/runner/work/MagicEngine/MagicEngine
+> pnpm --filter @mtg/compiler mutate -- ../../apps/web/public/cards.json.gz 600 --check
+
+
+> @mtg/compiler@0.1.0 mutate /home/runner/work/MagicEngine/MagicEngine/packages/compiler
+> tsx scripts/mutate.ts -- ../../apps/web/public/cards.json.gz 600 --check
+
+  593 / 600    98.8%  a number (3 damage → 4 damage)
+  565 / 600    94.2%  a number word (two → three)
+  429 / 437    98.2%  a bonus (+1/+1 → +2/+2 until end of turn)
+  599 / 600    99.8%  a mana amount ({2} → {3})
+  593 / 600    98.8%  a color (red → green)
+  583 / 600    97.2%  a keyword (flying → trample)
+  581 / 600    96.8%  a creature type (Elf → Goblin)
+  582 / 600    97.0%  a card type (artifact → enchantment)
+  490 / 600    81.7%  whose (you control → you don't control)
+  499 / 600    83.2%  which player (each opponent → each player)
+  579 / 600    96.5%  how long (until end of turn → until your next turn)
+  580 / 600    96.7%  a counter (+1/+1 counter → -1/-1 counter)
+  576 / 600    96.0%  optional (… → you may …)
+  587 / 600    97.8%  a trigger's condition (…, do X → …, if you control a creature, do X)
+wording test: no kind more than 1.5 points below its score on record

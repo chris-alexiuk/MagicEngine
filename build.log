@@ -1,0 +1,10 @@
+
+> magic-engine@ cards:build /home/runner/work/MagicEngine/MagicEngine
+> pnpm --filter @mtg/compiler compile -- --download --out apps/web/public --reuse /tmp/last
+
+
+> @mtg/compiler@0.1.0 compile /home/runner/work/MagicEngine/MagicEngine/packages/compiler
+> tsx src/cli.ts -- --download --out apps/web/public --reuse /tmp/last
+
+reused the card DB built 2027-01-01T11:57:35.404Z: Scryfall's files (2027-01-01T10:02:01.324+00:00) and the compiler are the ones it was built from
+  32979 cards; wrote /home/runner/work/MagicEngine/MagicEngine/apps/web/public
