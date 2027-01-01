@@ -61,6 +61,7 @@ pub const CONDITION_TYPES: &[&str] = &[
     "had_keyword",
     "not",
     "early_turn",
+    "later_turn",
     "was_starting_player",
     "most_permanents",
     "distinct_names",
@@ -590,6 +591,8 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         k::most_permanents => has_most_permanents(g, you),
         // Forsaken Crossroads: "If you weren't the starting player".
         k::was_starting_player => g.first_player == you,
+        // Wall of Dust: "that creature can't attack during its controller's next turn" (and not before it, in another combat of this one).
+        k::later_turn => cx.source.and_then(|s| s.stands.as_ref()).and_then(|s| s.made).is_some_and(|t| g.turn > t),
         k::early_turn => g.active == you && me.map_or(0, |p| p.turns_begun.or0()) <= c[k::max].n(),
         k::this_turn => this_turn(c, cx),
         k::spells_last_turn => {

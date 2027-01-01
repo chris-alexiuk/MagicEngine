@@ -312,6 +312,8 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
         k::graveyard_this_way => in_zone_now(moved_this_way(cx, &node! { how: "graveyard" }), Some(k::graveyard)),
         k::discarded_this_way => discarded_now(cx).filter_map(|m| g.get(m.id).filter(|o| o.zone == m.to)).collect(),
         k::countered_source => res.map_or(vec![], |r| on_board(&r.countered_sources)),
+        // Charmed Pendant: "the milled card".
+        k::paid_with => res.and_then(|r| r.entry.cost_lki.as_ref()).map_or(vec![], |c| at_all(g, c.exiled_cards.iter().copied())),
         // CR 702.51c.
         k::convoked => how_cast(cx, None).map_or(vec![], |c| on_board(&c.convoked)),
         // CR 607.2a: "the exiled card" is the one this very object exiled.
@@ -699,6 +701,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "tapped_this_way",
     "counters_among",
     "counters_removed",
+    "lost_mana",
     "attacks_this_turn",
     "convoked",
     "sacrificed_to_cast",
@@ -1144,6 +1147,7 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             };
             len(uniq(fitting(true).iter().filter_map(pair)).len())
         }
+        k::lost_mana => res.and_then(|r| r.lost_mana).or0(),
         k::discover_shortfall => res.and_then(|r| r.discovered_mv).map_or(0, |mv| max(0, e[k::n].n() - mv)),
         k::excess_this_way => res.map_or(0, |r| r.excess.or0()),
         k::accepted_this_way => res.map_or(0, |r| r.accepted.or0()),

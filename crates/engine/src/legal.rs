@@ -64,6 +64,15 @@ fn list(g: &Game, player: Pid, mana: bool) -> Vec<Action> {
     l.list();
     l.out
 }
+/// What its controller could do for mana with this permanent, if they could now.
+pub fn mana_actions_of(g: &Game, player: Pid, id: Oid) -> Vec<Action> {
+    let Some(o) = g.get(id) else { return vec![] };
+    let mut l = Lister { g, player, out: vec![], whether: false, mana: true, given: false, purse: None };
+    if !activation_prohibited(g, player, o, k::mana) {
+        mana_abilities(g, o).iter().enumerate().for_each(|(i, ab)| l.mana_ability(o, ab, i));
+    }
+    l.out
+}
 impl<'a> Lister<'a> {
     fn list(&mut self) {
         let (g, player) = (self.g, self.player);
@@ -240,7 +249,8 @@ impl<'a> Lister<'a> {
         }
         // CR 702.29a, 113.6m, 702.49d.
         let command = g.zones.command.iter().filter(|c| g.get(**c).is_some_and(|o| o.owner == player));
-        let exiled = g.zones.exile.iter().filter(|c| g.get(**c).is_some_and(|o| o.owner == player && o.face_down.is_none() && face0(o).index().exile_abilities));
+        let exiled =
+            g.zones.exile.iter().filter(|c| g.get(**c).is_some_and(|o| o.owner == player && o.face_down.is_none() && (face0(o).index().exile_abilities || given_in_exile(g, o))));
         for id in hand.iter().chain(yard).chain(command).chain(exiled) {
             let o = g.o(*id);
             let all = activated_abilities(g, o);
@@ -262,8 +272,8 @@ impl<'a> Lister<'a> {
             if !mine && !anyone {
                 continue;
             }
-            if mine && self.mana {
-                mana_abilities(g, o).iter().enumerate().for_each(|(i, ab)| self.mana_ability(o, ab, i));
+            if self.mana {
+                mana_abilities(g, o).iter().enumerate().filter(|(_, ab)| mine || ab[k::anyPlayer].t()).for_each(|(i, ab)| self.mana_ability(o, ab, i));
             }
             let all = activated_abilities(g, o);
             if !all.is_empty() && (mine || all.iter().any(|a| a[k::anyPlayer].t())) {
@@ -324,7 +334,7 @@ impl<'a> Lister<'a> {
             }
             return;
         }
-        if let Some(values) = x_of_cards(g, self.player, o, &printed_cost_parts(g, &way)) {
+        if let Some(values) = x_one_of(g, self.player, o, &way.cast_face).or_else(|| x_of_cards(g, self.player, o, &printed_cost_parts(g, &way))) {
             for x in values {
                 let a = self.args(o, &how, x);
                 if let Some(done) = cast_way(g, &a).ok().and_then(|w| self.complete_cast(&a, &w)) {

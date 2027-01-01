@@ -2041,6 +2041,23 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
         shuffled(a);
         return Ok(Done::Yes);
     }
+    // Panglacial Wurm: "While you're searching your library, you may cast this card from your library."
+    if player == owner && zones.contains(&k::library) && in_game(a.g, k::castable_while_searching) {
+        let asked = oids(Some(&e[k::seen]));
+        let such = |o: &GameObject| !asked.contains(&o.id) && !printed_statics(face_of(a.g, o), k::castable_while_searching).is_empty();
+        // (Asked only where it can be paid for.)
+        let paid = |o: &GameObject| {
+            let mut g = a.g.clone();
+            cast_during_resolution(&mut g, player, o.id, CastNow { pay: true, ..d() }, &mut Events::default()).is_ok()
+        };
+        let may = |o: &GameObject| such(o) && paid(o);
+        let next = in_zone(a.g, k::library, player).find(|o| may(o)).map(refer);
+        if let Some(r) = next {
+            let cast = node! { type_: k::cast_among_free, what: that_very(r), pay: k::costs, asPlayer: player };
+            let asked: Vec<Oid> = asked.iter().copied().chain([r.id]).collect();
+            return Ok(Done::Expand(vec![cast, e.with(k::seen, listed(&asked))]));
+        }
+    }
     let mut filter = e[k::filter].node().clone();
     if e.has(k::filters) {
         filter = filter.with(k::anyOf, e[k::filters].clone());

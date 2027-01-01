@@ -66,11 +66,14 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
         return out;
     }
     let About { source, combat, unpreventable } = a;
+    // Lava Burst: "that damage can't be prevented or dealt instead to another permanent or player".
+    let stays = stays_put(g, source, h.to);
+    let unpreventable = unpreventable || stays;
     let from = source.id;
     let about = DamageAbout { source, to: h.to, combat };
     let there = if let DamageRecipient::Permanent { object } = h.to { g.get(object) } else { None };
     // CR 614.1b: redirected.
-    for (holder, x) in statics_of(g, k::redirect_damage).iter().filter(|(s, _)| s.zone == k::battlefield) {
+    for (holder, x) in statics_of(g, k::redirect_damage).iter().filter(|(s, _)| s.zone == k::battlefield && !stays) {
         let e = x[k::effect].node();
         if !static_condition_holds(g, e, holder) || !fits_damage(g, e[k::damage].opt(), holder, &about) {
             continue;
@@ -103,7 +106,8 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
     // CR 614.9, 615.6: what effects of this turn do to it.
     for p in &g.prevention {
         let prevents = p.redirect.is_none() && p.redirect_to.is_none() && p.times.is_none();
-        if (unpreventable && prevents) || !shielded(g, p, &about, there) {
+        let moves = p.redirect.is_some() || p.redirect_to.is_some();
+        if (unpreventable && prevents) || (stays && moves) || !shielded(g, p, &about, there) {
             continue;
         }
         let (id, once, all, most) = (p.id, p.once, p.amount.is(k::all), p.amount.n());
@@ -373,6 +377,10 @@ pub fn dealt_together<T>(g: &mut Game, f: impl FnOnce(&mut Game) -> T) -> T {
     g.life_kept.clear();
     g.healed.clear();
     out
+}
+fn stays_put(g: &Game, source: &GameObject, to: DamageRecipient) -> bool {
+    let creature = |id: Oid| g.get(id).is_some_and(|o| is_creature(g, o));
+    source.zone == k::stack && in_game(g, k::damage_stays) && has_rule(g, source, k::damage_stays) && matches!(to, DamageRecipient::Permanent { object } if creature(object))
 }
 /// CR 615.12: "damage can't be prevented".
 fn static_unpreventable(g: &Game, about: &DamageAbout) -> bool {

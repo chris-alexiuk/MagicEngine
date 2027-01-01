@@ -215,6 +215,8 @@ pub struct PlayerState {
     /// How many cards were in their starting deck (CR 103.2a), commanders and all.
     pub deck_size: Option<i32>,
     pub mulligans: i32,
+    /// How many cards they have put on the bottom for those already.
+    pub bottomed: Option<i32>,
     pub kept_hand: bool,
     /// Clock values at the beginning of this player's last two upkeeps (CR 702.30a echo).
     pub upkeeps: OptVec<i32>,
@@ -236,6 +238,8 @@ pub struct Stands {
     pub until_turn_of: Option<Pid>,
     /// "until the end of your next turn": it ends in the cleanup step of this turn.
     pub through_turn: Option<i32>,
+    /// The turn it was made in, for what only holds later.
+    pub made: Option<i32>,
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
@@ -626,6 +630,8 @@ pub struct Zones {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AskMulligan {
     pub player: Pid,
+    /// Cards in that hand that it may be exiled with for as many new ones (Serum Powder).
+    pub powders: OptVec<Oid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -744,6 +750,10 @@ pub struct DamageChoice {
     pub unblocked_target: Option<DamageRecipient>,
     /// CR 702.19c: with trample over planeswalkers, the controller of the planeswalker it's attacking.
     pub beyond_target: Option<DamageRecipient>,
+    /// Creatures it may assign its damage to instead, blocking it or not (Cunning Giant),
+    pub elsewhere: OptVec<Oid>,
+    /// divided among them and the defending player (Butcher Orgg).
+    pub divides: Option<Pid>,
     pub suggested: Vec<DamageAssignment>,
 }
 
@@ -875,6 +885,7 @@ pub struct ActPass {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AnsMulligan {
     pub keep: bool,
+    pub powder: Option<Oid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1513,6 +1524,8 @@ pub enum PendingChoice {
 pub struct OpeningBottom {
     pub player: Pid,
     pub count: i32,
+    /// The rest of the hand is then exiled with this.
+    pub powder: Option<Oid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1523,6 +1536,8 @@ pub struct Opening {
     pub mulligans: Vec<Pid>,
     pub bottoms: Vec<OpeningBottom>,
     pub actions: OptVec<Pid>,
+    /// CR 727.4: what the first player gets just before the first untap step of a game that was restarted.
+    pub first: OptVec<Oid>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1953,6 +1968,8 @@ pub struct Resolution {
     pub numbers: OptMap<Atom, i32>,
     /// Hit the Mother Lode: the mana value of the card discovered (CR 701.57a).
     pub discovered_mv: Option<i32>,
+    /// "The amount of mana that player lost this way."
+    pub lost_mana: Option<i32>,
     /// CR 120.10: excess damage this resolution dealt to permanents ("the amount of excess damage dealt this way").
     pub excess: Option<i32>,
     /// What this resolution moved, by the effect that moved it ("for each creature destroyed this way"). `controller`: who controlled it as it moved ("its
@@ -3088,6 +3105,8 @@ pub struct TurnLog {
     pub graveyard_casts: OptVec<Atom>,
     /// Storage Matrix: the type of permanents that untap in this untap step.
     pub untap_type: Option<Atom>,
+    /// Fasting: whoever could skip their draw step this turn didn't.
+    pub draw_step_kept: Flag,
     /// Darksteel Monolith: the once-each-turn free-cast permissions used this turn (source id:zcc).
     pub free_once: OptVec<Atom>,
     /// CR 116.2d: who ignores the effect of which permanent's static ability until end of turn.

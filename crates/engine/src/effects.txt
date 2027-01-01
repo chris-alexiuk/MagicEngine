@@ -203,6 +203,7 @@ repeat_may
 repeat_process
 reselect_attack
 resolves_elsewhere
+restart_game
 retarget
 return_chosen
 return_from_each_graveyard
@@ -228,6 +229,7 @@ set_life
 set_x
 shuffle
 shuffle_zones
+skip_draw_step
 skip_next
 skip_two_untaps
 skip_untap
@@ -249,6 +251,7 @@ tainted_pact
 take_initiative
 tap
 tap_choice
+tap_lands_for_mana
 tap_or_untap
 tempting_offer
 timesift

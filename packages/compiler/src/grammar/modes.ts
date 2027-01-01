@@ -1,3 +1,4 @@
+import { CORAL_BLOCKS } from './coral.js';
 import type { AbilityNode, ConditionNode, EffectNode, ModeChoice, Ref, TriggeredAbility } from '@mtg/schema';
 import { Binder, type GrammarEnv } from './binder.js';
 import { parseCondition } from './conditions.js';
@@ -629,4 +630,5 @@ export const BLOCKS: BlockWords[] = [
       return c && block(`${m[1]}Choose one —`, bullets, (a) => (a.kind === 'activated' && !a.activateIf ? void Object.assign(a, { activateIf: c }) : false));
     },
   ],
+  ...CORAL_BLOCKS,
 ];

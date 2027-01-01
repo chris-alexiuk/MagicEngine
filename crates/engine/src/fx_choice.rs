@@ -550,6 +550,12 @@ pub fn end_turn(a: &mut Act) -> R<Done> {
     a.g.end_turn = Some(true.into());
     Ok(Done::Yes)
 }
+/// CR 727: Karn Liberated. (Done as soon as this has resolved.)
+pub fn restart_game(a: &mut Act, e: &Node) -> R<Done> {
+    let stays = a.objects(&e[k::what]);
+    a.g.end_turn = Some(node! { type_: k::restart_game, what: listed(&stays), by: a.controller }.v());
+    Ok(Done::Yes)
+}
 /// CR 724.2, 724.2g.
 pub fn end_combat(a: &mut Act) -> R<Done> {
     if matches!(a.g.step, k::beginning_of_combat | k::declare_attackers | k::declare_blockers | k::combat_damage | k::end_of_combat) {
@@ -2005,7 +2011,8 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
     let how = stands.then(|| lasting(e, a.g, whose, a.src(), k::eot));
     let object = create_emblem(a.g, &face, you);
     if let Some(l) = how {
-        let stands = Stands { until: l.until, end_of_combat: l.end_of_combat, until_turn_of: l.until_turn_of, through_turn: l.through_turn };
+        let made = mentions(&e[k::abilities], k::later_turn).then_some(a.g.turn);
+        let stands = Stands { until: l.until, end_of_combat: l.end_of_combat, until_turn_of: l.until_turn_of, through_turn: l.through_turn, made };
         a.g.om(object).stands = Some(stands);
         // (A rule about the name, the type or the direction chosen knows which.)
         let word = a.cx().resolution.and_then(|r| r.chosen.as_ref()?.word);
@@ -2124,6 +2131,18 @@ pub fn redistribute_life(a: &mut Act) -> R<Done> {
     }
     let to: Vec<Node> = players.iter().zip(&given).filter_map(|(p, to)| life_to(a, *p, to.s().parse().unwrap_or(0))).collect();
     Ok(if to.is_empty() { Done::Yes } else { Done::Expand(to) })
+}
+/// Fasting: "If you would begin your draw step, you may skip that step instead. If you do, you gain 2 life."
+pub fn skip_draw_step(a: &mut Act) -> R<Done> {
+    let Some(yes) = a.yes() else { return a.ask_may(a.controller, "Skip your draw step and gain 2 life?") };
+    if yes {
+        apply_life_gain(a.g, a.controller, 2, a.ev)?;
+        skip_step(a.g, k::draw, a.ev)?;
+    } else {
+        a.g.turn_log.draw_step_kept = true;
+        begin_step(a.g, k::draw, a.ev)?;
+    }
+    Ok(Done::Yes)
 }
 /// Storage Matrix: "each player chooses artifact, creature, or land during their untap step".
 pub fn choose_untap_type(a: &mut Act) -> R<Done> {

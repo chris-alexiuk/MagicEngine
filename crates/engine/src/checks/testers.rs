@@ -254,7 +254,8 @@ impl Tester {
         let hand = zone_list(g, k::hand, me);
         let constructive = self.dice.is_none();
         let answer: ChoiceAnswer = match p {
-            PendingChoice::Mulligan(_) => AnsMulligan { keep: self.coin(0.85, true) || g.p(me).mulligans >= 2 }.into(),
+            PendingChoice::Mulligan(p) if !p.powders.is_empty() && self.coin(0.5, false) => AnsMulligan { keep: false, powder: p.powders.first().copied() }.into(),
+            PendingChoice::Mulligan(_) => AnsMulligan { keep: self.coin(0.85, true) || g.p(me).mulligans >= 2, ..d() }.into(),
             PendingChoice::BottomCards(p) => AnsBottomCards { objects: self.some(hand, p.count) }.into(),
             PendingChoice::OpeningBattlefield(p) => {
                 let objects: Vec<Oid> = p.candidates.iter().copied().filter(|_| self.coin(0.8, false)).collect();
@@ -363,7 +364,14 @@ impl Tester {
                     Some(to) => vec![DamageAssignment { to, amount: c.power }],
                     None => c.suggested.clone(),
                 };
-                let each = p.choices.iter().map(|c| (c.attacker, all(c, c.unblocked_target.is_some() && self.coin(0.5, false))));
+                let mut each = Vec::new();
+                for c in &p.choices {
+                    let past = c.unblocked_target.is_some() && self.coin(0.5, false);
+                    let other = if c.elsewhere.is_empty() || !self.coin(0.5, false) { None } else { self.some(&c.elsewhere, 1).first().copied() };
+                    let there = other.map(|object| vec![DamageAssignment { to: DamageRecipient::Permanent { object }, amount: c.power }]);
+                    each.push((c.attacker, there.unwrap_or_else(|| all(c, past))));
+                }
+                let each = each.into_iter();
                 AnsAssignCombatDamage { assignments: each.collect() }.into()
             }
             PendingChoice::TriggerTargets(p) => {

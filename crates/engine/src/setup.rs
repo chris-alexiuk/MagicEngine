@@ -61,7 +61,6 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
     }
     let rng = if o.seed.is_num() { Rng::One(o.seed.n()) } else { rng_from(o.seed.a().s()) };
     let config = default_config(o.format.unwrap_or(k::constructed), ids.len(), o.seed.clone());
-    let hand = config.starting_hand_size;
     let life = config.starting_life;
     let mut game = Game::new(GameState { config, cards: Arc::new(cards), order: ids.clone(), active: ids[0], first_player: ids[0], step: k::untap, rng, next_id: 1, ..d() });
     let g = &mut game;
@@ -125,10 +124,15 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
     for p in o.players.iter().filter(|_| rides) {
         deal_attractions(g, p.id, &p.attractions, opens(p))?;
     }
-    // CR 103.5.
-    for p in &ids {
-        for _ in 0..hand {
-            draw_card(g, *p, &mut ev)?;
+    deal_hands(g, &mut ev, vec![])?;
+    Ok((game, ev))
+}
+/// CR 103.5: everybody draws their opening hand, and looks at it.
+fn deal_hands(g: &mut Game, ev: &mut Events, then: Vec<Oid>) -> R {
+    let first = g.first_player;
+    for p in live_players(g) {
+        for _ in 0..g.config.starting_hand_size {
+            draw_card(g, p, ev)?;
         }
     }
     let colored = |id: &Oid| opening_static(g, *id, k::commander_color).next().is_some();
@@ -144,9 +148,76 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
             colors.extend(there);
         }
     }
-    g.opening = Some(Opening { undecided: turn_order_from(g, first), colors, ..d() });
+    g.opening = Some(Opening { undecided: turn_order_from(g, first), colors, first: then, ..d() });
     prompt_opening(g, false);
-    Ok((game, ev))
+    Ok(())
+}
+/// CR 727.1, 727.2: this game ends, and the players still in it begin another with all of its cards; `by` goes first.
+/// `stays`: the cards that are left in exile, for them to put onto the battlefield as that game begins (CR 727.4, 727.5).
+pub fn restart_game(g: &mut Game, by: Pid, stays: &[Oid], ev: &mut Events) -> R {
+    let all: Vec<GameObject> = g.objects.values().filter(|o| !o.spell_copy && !o.emblem && o.prepare_of.is_none() && !g.p(o.owner).lost).map(|o| (**o).clone()).collect();
+    let live = live_players(g);
+    let old = std::mem::take(&mut g.s);
+    let (config, cards, order) = (old.config.clone(), old.cards.clone(), old.order.clone());
+    let fresh = GameState { config, cards, order, active: by, first_player: by, step: k::untap, rng: old.rng, next_id: old.next_id, clock: old.clock, ..d() };
+    *g = Game { orders: g.orders.take(), ..Game::new(fresh) };
+    for (p, was) in old.players.iter() {
+        g.zones.library.set(p, vec![]);
+        g.zones.hand.set(p, vec![]);
+        g.zones.graveyard.set(p, vec![]);
+        let new = PlayerState {
+            id: p,
+            name: was.name,
+            life: g.config.starting_life,
+            passes: was.passes,
+            orders_triggers: was.orders_triggers,
+            companion: was.companion,
+            outside: was.outside.clone(),
+            stickers: was.stickers.clone(),
+            attractions: was.attractions.clone(),
+            ..d()
+        };
+        g.players.set(p, if was.lost { was.clone() } else { new });
+    }
+    let mut then = Vec::new();
+    for o in all {
+        // (Each card of a melded or merged permanent is one; a token isn't.)
+        let part = o.merged.as_ref().and_then(|m| m.parts.iter().find(|p| p.object == o.id));
+        if part.map_or(o.token, |p| p.token) {
+            continue;
+        }
+        let card = part.map_or(o.melded.as_ref().map_or(o.card, |m| m.own), |p| p.is.card);
+        let commander = part.map_or(o.commander, |p| p.commander);
+        if g.card(card).is_some_and(attraction) {
+            g.pm(o.owner).attractions.push(card);
+            continue;
+        }
+        let stays = stays.contains(&o.id);
+        // CR 727.5a, 903.6.
+        let to = if stays {
+            k::exile
+        } else if commander {
+            k::command
+        } else {
+            k::library
+        };
+        let id = create_object(g, card, o.owner, to);
+        g.om(id).commander = commander;
+        if stays {
+            then.push(id);
+        }
+    }
+    // What happened in the other game is over with it.
+    ev.logged = ev.list.len();
+    ev.push(EvGameStarted { order: turn_order_from(g, by) });
+    for p in live {
+        g.pm(p).deck_size = Some(g.objects.values().filter(|o| o.owner == p && o.zone != k::exile).count() as i32);
+        let mut rides = g.p(p).attractions.to_vec();
+        shuffle(g, &mut rides);
+        g.pm(p).attractions = rides;
+        shuffle_library(g, p, ev);
+    }
+    deal_hands(g, ev, then)
 }
 /// CR 702.139a, 702.139b: why this card can't be the companion of a player's starting deck (their library, before the game begins).
 pub fn companion_problem(g: &Game, player: Pid, key: Atom) -> Option<String> {
@@ -217,7 +288,21 @@ pub fn free_stickers(g: &Game, player: Pid) -> Vec<Atom> {
 
 fn bottom_count(g: &Game, player: Pid) -> i32 {
     // CR 103.5c.
-    (g.p(player).mulligans - g.config.free_mulligan as i32).max(0)
+    (g.p(player).mulligans - g.config.free_mulligan as i32 - g.p(player).bottomed.or0()).max(0)
+}
+/// Serum Powder: "Any time you could mulligan and this card is in your hand, you may exile all the cards from your hand, then draw that many cards."
+fn powders(g: &Game, player: Pid) -> Vec<Oid> {
+    zone_list(g, k::hand, player).iter().copied().filter(|id| opening_static(g, *id, k::swap_opening_hand).next().is_some()).collect()
+}
+fn swap_hand(g: &mut Game, player: Pid, ev: &mut Events) -> R {
+    let hand = zone_list(g, k::hand, player).to_vec();
+    for id in &hand {
+        move_object(g, *id, k::exile, ev, d())?;
+    }
+    for _ in hand {
+        draw_card(g, player, ev)?;
+    }
+    Ok(())
 }
 fn opening_static(g: &Game, id: Oid, kind: Atom) -> impl Iterator<Item = &Node> {
     g.card(g.o(id).card)
@@ -271,7 +356,7 @@ fn prompt_opening(g: &mut Game, acted: bool) {
         return;
     }
     if let Some(p) = o.undecided.first() {
-        g.pending = Some(AskMulligan { player: *p }.into());
+        g.pending = Some(AskMulligan { player: *p, powders: powders(g, *p) }.into());
         return;
     }
     // CR 103.6.
@@ -310,12 +395,22 @@ pub fn answer_opening(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut
             g.om(id).card = key;
             o.colors.remove(0);
         }
+        // (For the mulligans taken so far, what goes on the bottom goes there first: CR 103.5.)
+        ChoiceAnswer::Mulligan(AnsMulligan { keep, powder: Some(id) }) => {
+            if *keep || !powders(g, player).contains(id) {
+                bail!("You can’t exile your hand with that.");
+            }
+            match bottom_count(g, player) {
+                0 => swap_hand(g, player, ev)?,
+                count => o.bottoms.push(OpeningBottom { player, count, powder: Some(*id) }),
+            }
+        }
         ChoiceAnswer::Mulligan(a) => {
             if a.keep {
                 g.pm(player).kept_hand = true;
                 let count = bottom_count(g, player);
                 if count > 0 {
-                    o.bottoms.push(OpeningBottom { player, count });
+                    o.bottoms.push(OpeningBottom { player, count, ..d() });
                 }
                 ev.push(EvKept { player, bottomed: count });
             } else {
@@ -335,6 +430,7 @@ pub fn answer_opening(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut
                         draw_card(g, p, ev)?;
                     }
                     g.pm(p).mulligans += 1;
+                    g.pm(p).bottomed = None;
                     let count = g.p(p).mulligans;
                     ev.push(EvMulligan { player: p, count });
                 }
@@ -345,8 +441,16 @@ pub fn answer_opening(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut
             if a.objects.len() as i32 != job.count || !distinct(&a.objects) || !a.objects.iter().all(|id| zone_list(g, k::hand, player).contains(id)) {
                 bail!("Choose exactly {} card(s) from your hand.", job.count);
             }
+            let powder = job.powder;
+            if powder.is_some_and(|id| a.objects.contains(&id)) {
+                bail!("Keep the card you exile your hand with.");
+            }
+            g.pm(player).bottomed = Some(g.p(player).bottomed.or0() + job.count);
             for id in &a.objects {
                 move_object(g, *id, k::library, ev, MoveOptions { position: Position::Bottom, ..d() })?;
+            }
+            if powder.is_some() {
+                swap_hand(g, player, ev)?;
             }
             o.bottoms.remove(0);
         }
@@ -411,9 +515,12 @@ pub fn answer_opening(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut
     g.opening = Some(o);
     prompt_opening(g, matches!(answer, ChoiceAnswer::OpeningBattlefield(_)));
     if g.pending.is_none() {
-        g.opening = None;
+        let then = g.opening.take().map_or(vec![], |o| o.first);
         g.started = true;
         let first = g.first_player;
+        for id in then {
+            move_object(g, id, k::battlefield, ev, MoveOptions { controller: Some(first), ..d() })?;
+        }
         begin_turn(g, first, ev, None)?;
     }
     Ok(())

@@ -515,9 +515,9 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     }
     // CR 116.2c: a special action doesn't use the stack.
     if ability[k::special].t() {
-        for e in &program.effects {
-            run_effect(g, e, &mut Doing::new(player, Some(id)), ev)?;
-        }
+        let entry = StackEntry { kind: k::owed_draws, controller: player, source: Some(source), source_name: Some(*name), cost_lki: lki, ..d() };
+        g.resolving = Some(Box::new(Resolution { entry: Arc::new(entry), effects: program.effects.clone(), ..d() }));
+        continue_resolution(g, ev, None)?;
         give_priority(g, player);
         return Ok(());
     }

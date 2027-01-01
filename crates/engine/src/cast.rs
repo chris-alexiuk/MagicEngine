@@ -783,6 +783,12 @@ pub fn cast_targets(g: &Game, a: &CastArgs, way: &CastWay) -> R<CastChosen> {
     }
     Ok(CastChosen { splices, program, targets })
 }
+/// Spoils of War: "X is the number of artifact and/or creature cards in an opponent's graveyard as you cast this spell."
+pub fn x_one_of(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Option<Vec<i32>> {
+    let r = statics(face, k::x_range).find(|r| r[k::who].is(k::opponent))?;
+    let of = |p: Pid| amount_of(&Cx { controller: player, each_player: Some(p), ..Cx::of(g, o) }, &r[k::max]);
+    Some(uniq(live_players(g).into_iter().filter(|p| *p != player).map(of)))
+}
 /// The mana cost as announced, before anything changes it (CR 601.2b).
 fn announced_cost(a: &CastArgs, way: &CastWay) -> ManaCost {
     // CR 601.2f, 118.9, 107.3b.
@@ -790,8 +796,8 @@ fn announced_cost(a: &CastArgs, way: &CastWay) -> ManaCost {
     let text = if a.during.is_some_and(|x| x.free) || way.alt_is(k::plot) || way.life_instead || way.free_from_exile {
         Atom::NONE
     } else if let Some(instead) = way.pass.as_ref().and_then(|p| p[k::cost][k::mana].word()) {
-        // "… by paying {U} rather than paying its mana cost."
-        instead
+        // "… by paying {U} rather than paying its mana cost.", or "by paying {R}{R} in addition to its other costs".
+        if way.pass.as_ref().is_some_and(|p| p[k::cost][k::withManaCost].t()) { f!("{}{}", way.face.mana_cost, instead) } else { instead }
     } else if let Some(f) = way.flashback {
         f
     } else if let Some(alt) = &way.alt {
@@ -853,7 +859,13 @@ pub fn cast_cost_parts(g: &Game, way: &CastWay, x: i32) -> Vec<Node> {
 /// CR 701.67a.
 fn printed_waterbends(way: &CastWay) -> Vec<Val> {
     let of = |y: &Node| y[k::cost][k::waterbend].clone();
-    statics(&way.cast_face, k::additional_mana).map(|e| e[k::waterbend].clone()).chain(way.added.iter().map(of)).chain(way.alt.iter().map(of)).collect()
+    statics(&way.cast_face, k::additional_mana)
+        .map(|e| e[k::waterbend].clone())
+        .chain(way.added.iter().map(of))
+        .chain(way.alt.iter().map(of))
+        .chain(way.pass.iter().map(of))
+        .filter(|v| v.t())
+        .collect()
 }
 pub fn cast_waterbend(way: &CastWay, x: i32) -> i32 {
     printed_waterbends(way).iter().map(|w| if w.is(k::X) { x } else { w.n() }).sum()
@@ -950,6 +962,12 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     for r in statics(cast_face, k::x_range).filter(|r| (!r[k::whenKicked].t() || way.kicked) && r[k::condition].opt().is_none_or(|c| way.holds(g, c))) {
         if x < r[k::min].n_or(0) {
             bail!("X can’t be {x}.");
+        }
+        if r[k::who].t() {
+            if !free && x_one_of(g, player, o, cast_face).is_some_and(|l| !l.contains(&x)) {
+                bail!("X can’t be {x}.");
+            }
+            continue;
         }
         let most = r[k::max].opt().map(|_| amount_of(&Cx { controller: player, ..Cx::of(g, o) }, &r[k::max]));
         if most.is_some_and(|n| x > n) {
@@ -1383,7 +1401,8 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     // CR 601.2b: "As an additional cost to cast this spell, choose a creature type." — asked before anything else can happen.
     for a in printed_statics(&way.cast_face, k::as_cast) {
         let e = a[k::effect].node();
-        g.as_enters.push(EnteringNow { object: id, zcc: me.zcc, node: node! { type_: k::as_enters, choice: &e[k::choice], options: &e[k::options] }, ..d() });
+        let asked = node! { type_: k::as_enters, choice: &e[k::choice], options: &e[k::options], opponent: &e[k::opponent], chooser: &e[k::chooser] };
+        g.as_enters.push(EnteringNow { object: id, zcc: me.zcc, node: asked, ..d() });
     }
     // CR 601.2i.
     if during.is_none() {

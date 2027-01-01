@@ -130,6 +130,17 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
         }
     }
     let mut out = Vec::new();
+    // Uvilda: an exiled card "gains \"When the last refine counter is removed from this card, if it's exiled, …\"".
+    fn gives_in_exile(v: &Val) -> bool {
+        match v {
+            Val::List(l) => l.iter().any(gives_in_exile),
+            Val::Node(n) => (n.tag == k::ability && n[k::abilities].nodes().any(|a| a[k::zone].is(k::exile))) || n.fields.iter().any(|(_, v)| gives_in_exile(v)),
+            _ => false,
+        }
+    }
+    if gives_in_exile(&def.raw[k::faces]) {
+        out.push(GIVEN_IN_EXILE);
+    }
     if has_key(&def.raw[k::faces], k::manaToo) {
         out.push(a!("when:mana_ability"));
     }
@@ -189,7 +200,7 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
         out.push(a!("was:power"));
     }
     out.extend(
-        [k::open_attraction, k::counters_removed, k::exchange_text, k::grouped_this_turn, k::after_roll, k::idle_last_turn, k::untap_instead]
+        [k::open_attraction, k::counters_removed, k::exchange_text, k::grouped_this_turn, k::after_roll, k::idle_last_turn, k::untap_instead, k::damage_stays]
             .into_iter()
             .filter(|w| mentions(&def.raw[k::faces], *w)),
     );
@@ -225,6 +236,8 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
 }
 /// Some card of the game has a trigger on what is `did` (or becomes attached): only then is it said (EvDid), or listened to.
 pub const HEARD: Atom = k::did;
+/// Some effect gives a card in exile an ability that works there.
+pub const GIVEN_IN_EXILE: Atom = a!("given in exile");
 pub fn in_game(g: &GameState, kind: Atom) -> bool {
     g.cards.has_kind(kind)
 }

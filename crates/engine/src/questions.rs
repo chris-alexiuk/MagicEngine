@@ -342,12 +342,18 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
     let hand = zone_list(g, k::hand, me);
     let from = |name: Atom| if name.some() { format!("{name}: ") } else { String::new() };
     Ok(match p {
-        PendingChoice::Mulligan(_) => {
+        PendingChoice::Mulligan(p) => {
             let n = g.p(me).mulligans;
             let cards: Vec<String> = hand.iter().map(|id| object_text(g, *id)).collect();
+            if let Some(id) = p.powders.first() {
+                let text = format!("Your opening hand: {}. Exile it with {} and draw that many cards?", cards.join("; "), name_of(g, g.o(*id)));
+                if by.yes(kind, text, YES, NO)? {
+                    return Ok(AnsMulligan { keep: false, powder: Some(*id) }.into());
+                }
+            }
             let taken = if n > 0 { format!(" You have taken {n} mulligan{}.", many(n)) } else { String::new() };
             let text = format!("Your opening hand: {}.{taken} Keep it?", cards.join("; "));
-            AnsMulligan { keep: !by.yes(kind, text, a!("Mulligan"), a!("Keep"))? }.into()
+            AnsMulligan { keep: !by.yes(kind, text, a!("Mulligan"), a!("Keep"))?, ..d() }.into()
         }
         PendingChoice::BottomCards(p) => {
             let text = format!("Put {} card{} from your hand on the bottom of your library.", p.count, many(p.count));
@@ -609,7 +615,15 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
                     Some(to) if by.yes(kind, text, YES, NO)? => Some(vec![DamageAssignment { to: *to, amount: c.power }]),
                     _ => None,
                 };
-                assignments.set(c.attacker, through.unwrap_or_else(|| c.suggested.clone()));
+                let text = format!("{} may deal its damage to a creature instead. Do that?", object_text(g, c.attacker));
+                let to = if through.is_none() && !c.elsewhere.is_empty() && by.yes(kind, text, YES, NO)? {
+                    let text = format!("Which creature does {} deal its damage to?", object_text(g, c.attacker));
+                    by.some(kind, text, &c.elsewhere, 1, 1, false)?.first().copied()
+                } else {
+                    None
+                };
+                let there = to.map(|object| vec![DamageAssignment { to: DamageRecipient::Permanent { object }, amount: c.power }]);
+                assignments.set(c.attacker, through.or(there).unwrap_or_else(|| c.suggested.clone()));
             }
             AnsAssignCombatDamage { assignments }.into()
         }
@@ -657,7 +671,7 @@ pub fn plain_answers(g: &Game, p: &PendingChoice) -> Vec<ChoiceAnswer> {
     };
     let one = |x: ChoiceAnswer| vec![x];
     match p {
-        PendingChoice::Mulligan(_) => one(AnsMulligan { keep: true }.into()),
+        PendingChoice::Mulligan(_) => one(AnsMulligan { keep: true, ..d() }.into()),
         PendingChoice::BottomCards(p) => one(AnsBottomCards { objects: last(p.count) }.into()),
         PendingChoice::OpeningBattlefield(_) => one(AnsOpeningBattlefield::default().into()),
         PendingChoice::DiscardToHandSize(p) => one(AnsDiscardToHandSize { objects: last(p.count) }.into()),

@@ -103,7 +103,9 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
         let fits = |x: &GameObject, f: &Val| matches_filter(g, x, f.node(), &Fx::new(you, Some(o)), None);
         let others = |f: &Val, mine: bool| -> Vec<Oid> { g.board().filter(|x| x.id != id && (!mine || x.controller == you) && fits(x, f)).map(|x| x.id).collect() };
         let in_hand = || -> Vec<Oid> { in_zone(g, k::hand, you).filter(|x| fits(x, &node[k::filter])).map(|x| x.id).collect() };
-        let ask = AskAsEnters { player: you, object: id, source_name: name, choice, ..d() };
+        // Library of Lat-Nam: "An opponent chooses one" (CR 700.2e).
+        let chooser = if node[k::chooser].is(k::chosen_player) { o.chosen.as_ref().and_then(|c| c.player).unwrap_or(you) } else { you };
+        let ask = AskAsEnters { player: chooser, object: id, source_name: name, choice, ..d() };
         let words = |l: &[Atom], sep: &str| l.iter().map(|w| w.s()).collect::<Vec<_>>().join(sep);
         let given = node[k::options].to_atoms();
         let n = node[k::amount].n_or(1);

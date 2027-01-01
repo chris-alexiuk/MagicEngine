@@ -660,7 +660,11 @@ fn extra_phase_step(g: &mut Game, next: Option<Atom>) -> Option<Atom> {
 /// CR 723.1, 723.2: "End the turn."
 fn end_the_turn(g: &mut Game, ev: &mut Events) -> R {
     // CR 724.2.
-    let only_combat = g.end_turn.take().is_some_and(|v| v.is(k::combat));
+    let how = g.end_turn.take();
+    if let Some(n) = how.as_ref().and_then(Val::opt).filter(|n| n.tag == k::restart_game) {
+        return restart_game(g, Js::read(&n[k::by]), &fx_kit::oids(Some(&n[k::what])), ev);
+    }
+    let only_combat = how.is_some_and(|v| v.is(k::combat));
     let spells: Vec<Oid> = g.stack.iter().rev().filter_map(|e| e.object).collect();
     for id in spells {
         let Some(o) = g.get(id).filter(|o| o.zone == k::stack) else { continue };
@@ -985,11 +989,25 @@ pub fn begin_turn(g: &mut Game, player: Pid, ev: &mut Events, extra: Option<Extr
     check_day_night(g, previous, ev);
     begin_step(g, k::untap, ev)
 }
+/// CR 614.10: on to whatever comes after it.
+pub fn skip_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
+    g.step = step;
+    g.priority = None;
+    g.passed.clear();
+    end_step(g, ev)
+}
 pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
     let active = g.active;
     // CR 614.10.
     if step == k::upkeep && player_rule(g, active, k::skip_upkeep) > 0 {
         return begin_step(g, k::draw, ev);
+    }
+    // (A step that is skipped doesn't happen: nothing triggers at the beginning of it.)
+    if step == k::draw && (player_rule(g, active, k::skip_draw) > 0 || take_skip(g, k::draw)) {
+        return skip_step(g, step, ev);
+    }
+    if step == k::draw && !g.turn_log.draw_step_kept && player_rule(g, active, k::may_skip_draw) > 0 {
+        return ask_alone(g, active, node! { type_: k::skip_draw_step }, ev);
     }
     g.step = step;
     g.priority = None;
@@ -1056,8 +1074,8 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
         k::draw => {
             // CR 103.8a, 103.8c.
             let skip = g.turn == 1 && g.order.len() == 2;
-            // CR 504.1, 614.10.
-            if !skip && player_rule(g, active, k::skip_draw) == 0 && !take_skip(g, k::draw) {
+            // CR 504.1.
+            if !skip {
                 g.draw_step = vec![active];
             }
             for p in apnap(g).into_iter().filter(|p| *p != active) {

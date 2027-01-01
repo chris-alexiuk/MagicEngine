@@ -461,6 +461,10 @@ export interface DamageChoice {
   unblockedTarget?: DamageRecipient;
   /** CR 702.19c: with trample over planeswalkers, the controller of the planeswalker it's attacking. */
   beyondTarget?: DamageRecipient;
+  /** Creatures it may assign its damage to instead, blocking it or not (Cunning Giant), */
+  elsewhere?: ObjectId[];
+  /** divided among them and this player (Butcher Orgg). */
+  divides?: PlayerId;
   suggested: DamageAssignment[];
 }
 
@@ -864,7 +868,8 @@ export interface TargetPrompt {
 }
 
 export type PendingChoice =
-  | { kind: 'mulligan'; player: PlayerId }
+  /** `powders`: cards in that hand that it may be exiled with for as many new ones (Serum Powder). */
+  | { kind: 'mulligan'; player: PlayerId; powders?: ObjectId[] }
   | { kind: 'bottom_cards'; player: PlayerId; count: number }
   /** CR 103.6a: cards in the opening hand that may begin the game on the battlefield (leylines). */
   /** `exileFor`: Gemstone Caverns — candidates that need a card from the hand exiled if chosen (CR 103.6a). */
@@ -971,7 +976,7 @@ export type PendingChoice =
     };
 
 export type ChoiceAnswer =
-  | { kind: 'mulligan'; keep: boolean }
+  | { kind: 'mulligan'; keep: boolean; powder?: ObjectId }
   | { kind: 'bottom_cards'; objects: ObjectId[] }
   /** `exile`: a card from the hand for each chosen card that needs one (Gemstone Caverns), in order. */
   | { kind: 'opening_battlefield'; objects: ObjectId[]; exile?: ObjectId[] }

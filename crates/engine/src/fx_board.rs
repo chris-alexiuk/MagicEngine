@@ -379,6 +379,32 @@ pub fn reselect_attack(a: &mut Act, e: &Node) -> R<Done> {
 /// Portal Manipulator: "Those creatures are now attacking that player."
 pub fn now_attacking(a: &mut Act, e: &Node) -> R<Done> {
     let Some(player) = a.players(&e[k::who]).first().copied() else { return Ok(Done::Yes) };
+    // Tahngarth, First Mate: "choose a player or planeswalker that opponent is attacking. Tahngarth is attacking that player or planeswalker."
+    if e[k::attacking].is(k::with_them) {
+        let theirs = |g: &Game| {
+            let all = g.combat.iter().flat_map(|c| c.attackers.iter()).filter(|(id, _)| g.get(*id).is_some_and(|o| o.controller == player));
+            uniq(all.map(|(_, x)| x.target).filter(|t| !matches!(t, AttackTarget::Battle { .. })))
+        };
+        let all = theirs(a.g);
+        let label = |t: &AttackTarget| match t {
+            AttackTarget::Player { player } => a.g.p(*player).name,
+            AttackTarget::Planeswalker { object } | AttackTarget::Battle { object } => f!("{} ({})", name_of(a.g, a.g.o(*object)), object),
+        };
+        let labels: Vec<Atom> = all.iter().map(label).collect();
+        let at = match all.len() {
+            0 => return Ok(Done::Yes),
+            1 => all[0],
+            _ => {
+                let Some(said) = a.said() else { return a.ask_option(a.controller, labels, a!("Which player or planeswalker is it attacking?")) };
+                let Some(i) = labels.iter().position(|l| *l == said) else { bail!("Choose one of them.") };
+                all[i]
+            }
+        };
+        for id in a.here(&e[k::what]) {
+            enter_attacking(a.g, id, Attacking { with: None, at: Some(at) });
+        }
+        return Ok(Done::Yes);
+    }
     for id in a.here(&e[k::what]) {
         if let Some(x) = a.g.combat.as_mut().and_then(|c| c.attackers.get_mut(id)) {
             x.target = AttackTarget::Player { player };
@@ -1350,6 +1376,12 @@ pub fn transform(a: &mut Act, e: &Node) -> R<Done> {
         // Shinryu: "As this creature transforms, choose an opponent": what asks something is this resolution's own to ask.
         if Some(id) == a.source && then.iter().any(|x| x.tag == k::choose_opponent) {
             asks.extend(then);
+            continue;
+        }
+        // Olag, Ludevic's Hubris: which card it becomes a copy of is chosen right then, whatever transformed it.
+        if then.iter().any(|x| x.tag == k::choose_object) {
+            let zcc = a.g.o(id).zcc;
+            a.g.as_enters.push(EnteringNow { object: id, zcc, node: node! { type_: k::as_enters, choice: k::do_, now: true, effects: then }, ..d() });
             continue;
         }
         for x in then {

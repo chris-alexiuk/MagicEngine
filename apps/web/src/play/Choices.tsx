@@ -850,7 +850,9 @@ function DamagePanel({ g, view, p, answer }: { g: GameState; view: PlayerView; p
     if (c.trampleTarget) out.push(c.trampleTarget);
     if (c.beyondTarget) out.push(c.beyondTarget);
     if (c.unblockedTarget && !out.some((r) => JSON.stringify(r) === JSON.stringify(c.unblockedTarget))) out.push(c.unblockedTarget);
-    return out;
+    if (c.divides) out.push({ kind: 'player', player: c.divides });
+    for (const object of c.elsewhere ?? []) out.push({ kind: 'permanent', object });
+    return out.filter((r, i) => out.findIndex((x) => JSON.stringify(x) === JSON.stringify(r)) === i);
   };
   const label = (r: DamageAssignment['to']) => (r.kind === 'player' ? (g.players[r.player]?.name ?? r.player) : publicName(r.object, g));
   return (
@@ -1061,6 +1063,11 @@ export function ChoicePanel({ g, view, pending, me, answer, act, setPick }: { g:
             <button type="button" className="secondary" disabled={next >= g.config.startingHandSize} onClick={() => answer({ kind: 'mulligan', keep: false })}>
               Mulligan
             </button>
+            {(p.powders ?? []).slice(0, 1).map((id) => (
+              <button key={id} type="button" className="secondary" onClick={() => answer({ kind: 'mulligan', keep: false, powder: id })}>
+                Exile this hand with {publicName(id, g)}, draw {hand.length - owed}
+              </button>
+            ))}
           </Actions>
         </div>
       );

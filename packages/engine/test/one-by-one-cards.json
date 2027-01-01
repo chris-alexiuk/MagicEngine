@@ -39821,5 +39821,291 @@
 "mana_cost": "{2}{U}",
 "oracle_text": "Each player shuffles their hand and graveyard into their library, then draws seven cards. (Then put Timetwister into its owner's graveyard.)",
 "cmc": 3
+},
+{
+"name": "Alaundo the Seer",
+"type_line": "Legendary Creature — Human Shaman",
+"mana_cost": "{2}{G}{U}",
+"oracle_text": "{T}: Draw a card, then exile a card from your hand and put a number of time counters on it equal to its mana value. It gains \"When the last time counter is removed from this card, if it's exiled, you may cast it without paying its mana cost. If you cast a creature spell this way, it gains haste until end of turn.\" Then remove a time counter from each other card you own in exile.",
+"power": "3",
+"toughness": "5",
+"cmc": 4
+},
+{
+"name": "Butcher Orgg",
+"type_line": "Creature — Orgg",
+"mana_cost": "{4}{R}{R}{R}",
+"oracle_text": "You may assign this creature's combat damage divided as you choose among defending player and/or any number of creatures they control.",
+"power": "6",
+"toughness": "6",
+"cmc": 7
+},
+{
+"name": "Charmed Pendant",
+"type_line": "Artifact",
+"mana_cost": "{4}",
+"oracle_text": "{T}, Mill a card: For each colored mana symbol in the milled card's mana cost, add one mana of that color. (Activate only as an instant. For example, if the card's mana cost is {3}{U}{U}{B}, you add {U}{U}{B}.)",
+"cmc": 4
+},
+{
+"name": "Cunning Giant",
+"type_line": "Creature — Giant",
+"mana_cost": "{5}{R}",
+"oracle_text": "If this creature is unblocked, you may have it assign its combat damage to a creature defending player controls.",
+"power": "4",
+"toughness": "4",
+"cmc": 6
+},
+{
+"name": "Don't Blink",
+"type_line": "Instant",
+"mana_cost": "{1}{U}",
+"oracle_text": "Until end of turn, if one or more creatures would enter from exile or after being cast from exile, their owners shuffle them into their libraries instead.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+"cmc": 2
+},
+{
+"name": "Drain Power",
+"type_line": "Sorcery",
+"mana_cost": "{U}{U}",
+"oracle_text": "Target player activates a mana ability of each land they control. Then that player loses all unspent mana and you add the mana lost this way.",
+"cmc": 2
+},
+{
+"name": "Fasting",
+"type_line": "Enchantment",
+"mana_cost": "{W}",
+"oracle_text": "At the beginning of your upkeep, put a hunger counter on this enchantment. Then destroy this enchantment if it has five or more hunger counters on it.\nIf you would begin your draw step, you may skip that step instead. If you do, you gain 2 life.\nWhen you draw a card, destroy this enchantment.",
+"cmc": 1
+},
+{
+"name": "Hama, the Bloodbender",
+"type_line": "Legendary Creature — Human Warlock",
+"mana_cost": "{2}{U/B}{U/B}{U/B}",
+"oracle_text": "When Hama enters, target opponent mills three cards. Exile up to one noncreature, nonland card from that player's graveyard. For as long as you control Hama, you may cast the exiled card during your turn by waterbending {X} rather than paying its mana cost, where X is its mana value. (While paying a waterbend cost, you can tap your artifacts and creatures to help. Each one pays for {1}.)",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Harvest Mage",
+"type_line": "Creature — Human Spellshaper",
+"mana_cost": "{G}",
+"oracle_text": "{G}, {T}, Discard a card: Until end of turn, if you tap a land for mana, it produces one mana of a color of your choice instead of any other type and amount.",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Karn Liberated",
+"type_line": "Legendary Planeswalker — Karn",
+"mana_cost": "{7}",
+"oracle_text": "+4: Target player exiles a card from their hand.\n−3: Exile target permanent.\n−14: Restart the game, leaving in exile all non-Aura permanent cards exiled with Karn. Then put those cards onto the battlefield under your control.",
+"loyalty": "6",
+"cmc": 7
+},
+{
+"name": "Lava Burst",
+"type_line": "Sorcery",
+"mana_cost": "{X}{R}",
+"oracle_text": "Lava Burst deals X damage to any target. If Lava Burst would deal damage to a creature, that damage can't be prevented or dealt instead to another permanent or player.",
+"cmc": 1
+},
+{
+"name": "Library of Lat-Nam",
+"type_line": "Sorcery",
+"mana_cost": "{4}{U}",
+"oracle_text": "An opponent chooses one —\n• You draw three cards at the beginning of the next turn's upkeep.\n• You search your library for a card, put that card into your hand, then shuffle.",
+"cmc": 5
+},
+{
+"name": "Ludevic, Necrogenius // Olag, Ludevic's Hubris",
+"layout": "transform",
+"cmc": 2,
+"type_line": "Legendary Creature — Human Wizard // Legendary Creature — Zombie",
+"card_faces": [
+{
+"name": "Ludevic, Necrogenius",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{U}{B}",
+"oracle_text": "Whenever Ludevic enters or attacks, mill a card.\n{X}{U}{U}{B}{B}, Exile X creature cards from your graveyard: Transform Ludevic. X can't be 0. Activate only as a sorcery.",
+"power": "2",
+"toughness": "3"
+},
+{
+"name": "Olag, Ludevic's Hubris",
+"type_line": "Legendary Creature — Zombie",
+"mana_cost": "",
+"oracle_text": "As this creature transforms into Olag, Ludevic's Hubris, it becomes a copy of a creature card exiled with it, except its name is Olag, Ludevic's Hubris, it's 4/4, and it's a legendary blue and black Zombie in addition to its other colors and types. Put a number of +1/+1 counters on Olag equal to the number of creature cards exiled with it.",
+"power": "4",
+"toughness": "4",
+"colors": [
+"U",
+"B"
+]
+}
+]
+},
+{
+"name": "Magar of the Magic Strings",
+"type_line": "Legendary Creature — Minotaur Performer",
+"mana_cost": "{1}{B}{R}",
+"oracle_text": "{1}{B}{R}: Note the name of target instant or sorcery card in your graveyard and put it onto the battlefield face down. It's a 3/3 creature with \"Whenever this creature deals combat damage to a player, you may create a copy of the card with the noted name. You may cast the copy without paying its mana cost\" and \"If this creature would leave the battlefield, exile it instead of putting it anywhere else.\"",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Mana Cache",
+"type_line": "Enchantment",
+"mana_cost": "{1}{R}{R}",
+"oracle_text": "At the beginning of each player's end step, put a charge counter on this enchantment for each untapped land that player controls.\nRemove a charge counter from this enchantment: Add {C}. Any player may activate this ability but only during their turn before the end step.",
+"cmc": 3
+},
+{
+"name": "Misfortune",
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}{R}{G}",
+"oracle_text": "An opponent chooses one —\n• You put a +1/+1 counter on each creature you control and gain 4 life.\n• You put a -1/-1 counter on each creature that player controls and Misfortune deals 4 damage to that player.",
+"cmc": 4
+},
+{
+"name": "Ogre Battlecaster",
+"type_line": "Creature — Ogre Shaman",
+"mana_cost": "{2}{R}",
+"oracle_text": "First strike\nWhenever this creature attacks, you may cast target instant or sorcery card from your graveyard by paying {R}{R} in addition to its other costs. If that spell would be put into a graveyard, exile it instead. When you cast that spell, this creature gets +X/+0 until end of turn, where X is that spell's mana value.",
+"power": "3",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Oracle en-Vec",
+"type_line": "Creature — Human Wizard",
+"mana_cost": "{1}{W}",
+"oracle_text": "{T}: Target opponent chooses any number of creatures they control. During that player's next turn, the chosen creatures attack if able, and other creatures can't attack. At the beginning of that turn's end step, destroy each of the chosen creatures that didn't attack this turn. Activate only during your turn.",
+"power": "1",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Panglacial Wurm",
+"type_line": "Creature — Wurm",
+"mana_cost": "{5}{G}{G}",
+"oracle_text": "Trample\nWhile you're searching your library, you may cast this card from your library.",
+"power": "9",
+"toughness": "5",
+"cmc": 7
+},
+{
+"name": "Pulse of Llanowar",
+"type_line": "Enchantment",
+"mana_cost": "{3}{G}",
+"oracle_text": "If a basic land you control is tapped for mana, it produces mana of a color of your choice instead of any other type.",
+"cmc": 4
+},
+{
+"name": "Pygmy Hippo",
+"type_line": "Creature — Hippo",
+"mana_cost": "{G}{U}",
+"oracle_text": "Whenever this creature attacks and isn't blocked, you may have defending player activate a mana ability of each land they control and lose all unspent mana. If you do, this creature assigns no combat damage this turn and at the beginning of your next main phase this turn, you add an amount of {C} equal to the amount of mana that player lost this way.",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Q, Stacking the Deck",
+"type_line": "Legendary Creature — Q",
+"mana_cost": "{2}{R}{R}",
+"oracle_text": "When Q enters, shuffle your library, then exile cards from the top of your library until you exile a nonland card. That nonland card gains \"Exile a card from your hand: Create a copy of this card. You may cast the copy. Activate only during your turn and only if this card is exiled.\"",
+"power": "4",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Sanar, Innovative First-Year",
+"type_line": "Legendary Creature — Goblin Sorcerer",
+"mana_cost": "{2}{U/R}{U/R}",
+"oracle_text": "Vivid — At the beginning of your first main phase, reveal cards from the top of your library until you reveal X nonland cards, where X is the number of colors among permanents you control. For each of those colors, you may exile a card of that color from among the revealed cards. Then shuffle. You may cast the exiled cards this turn.",
+"power": "2",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Selective Adaptation",
+"type_line": "Sorcery",
+"mana_cost": "{4}{G}{G}",
+"oracle_text": "Reveal the top seven cards of your library. Choose from among them a card with flying, a card with first strike, and so on for double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, reach, trample, and vigilance. Put one of the chosen cards onto the battlefield, the other chosen cards into your hand, and the rest into your graveyard.",
+"cmc": 6
+},
+{
+"name": "Serum Powder",
+"type_line": "Artifact",
+"mana_cost": "{3}",
+"oracle_text": "{T}: Add {C}.\nAny time you could mulligan and this card is in your hand, you may exile all the cards from your hand, then draw that many cards. (You can do this in addition to taking mulligans.)",
+"cmc": 3
+},
+{
+"name": "Spoils of War",
+"type_line": "Sorcery",
+"mana_cost": "{X}{B}",
+"oracle_text": "X is the number of artifact and/or creature cards in an opponent's graveyard as you cast this spell.\nDistribute X +1/+1 counters among any number of target creatures.",
+"cmc": 1
+},
+{
+"name": "Tahngarth, First Mate",
+"type_line": "Legendary Creature — Minotaur Warrior",
+"mana_cost": "{2}{R}{G}",
+"oracle_text": "Tahngarth can't be blocked by more than one creature.\nWhenever an opponent attacks with one or more creatures, if Tahngarth is tapped, you may have that opponent gain control of Tahngarth until end of combat. If you do, choose a player or planeswalker that opponent is attacking. Tahngarth is attacking that player or planeswalker.",
+"power": "5",
+"toughness": "5",
+"cmc": 4
+},
+{
+"name": "The Face of Boe",
+"type_line": "Legendary Creature — Alien Advisor",
+"mana_cost": "{1}{U}{R}{W}",
+"oracle_text": "{T}: You may cast a spell with suspend from your hand. If you do, pay its suspend cost rather than its mana cost. Activate only as a sorcery.",
+"power": "0",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Uvilda, Dean of Perfection // Nassari, Dean of Expression",
+"layout": "modal_dfc",
+"cmc": 3,
+"type_line": "Legendary Creature — Djinn Wizard // Legendary Creature — Efreet Shaman",
+"card_faces": [
+{
+"name": "Uvilda, Dean of Perfection",
+"type_line": "Legendary Creature — Djinn Wizard",
+"mana_cost": "{2}{U}",
+"oracle_text": "{T}: You may exile an instant or sorcery card from your hand and put three refine counters on it. It gains \"At the beginning of your upkeep, if this card is exiled, remove a refine counter from it\" and \"When the last refine counter is removed from this card, if it's exiled, you may cast it. It costs {4} less to cast this way.\"",
+"power": "2",
+"toughness": "2"
+},
+{
+"name": "Nassari, Dean of Expression",
+"type_line": "Legendary Creature — Efreet Shaman",
+"mana_cost": "{3}{R}{R}",
+"oracle_text": "At the beginning of your upkeep, exile the top card of each opponent's library. Until end of turn, you may cast spells from among those exiled cards, and you may spend mana as though it were mana of any color to cast those spells.\nWhenever you cast a spell from exile, put a +1/+1 counter on Nassari.",
+"power": "4",
+"toughness": "4"
+}
+]
+},
+{
+"name": "Wall of Dust",
+"type_line": "Creature — Wall",
+"mana_cost": "{2}{R}",
+"oracle_text": "Defender (This creature can't attack.)\nWhenever this creature blocks a creature, that creature can't attack during its controller's next turn.",
+"power": "1",
+"toughness": "4",
+"cmc": 3
+},
+{
+"name": "Winter's Chill",
+"type_line": "Instant",
+"mana_cost": "{X}{U}",
+"oracle_text": "Cast this spell only during combat before blockers are declared.\nX can't be greater than the number of snow lands you control.\nChoose X target attacking creatures. For each of those creatures, its controller may pay {1} or {2}. If that player doesn't, destroy that creature at end of combat. If that player pays only {1}, prevent all combat damage that would be dealt to and dealt by that creature this combat.",
+"cmc": 1
 }
 ]

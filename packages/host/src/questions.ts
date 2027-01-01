@@ -224,6 +224,8 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
   switch (p.kind) {
     case 'mulligan': {
       const n = g.players[me]!.mulligans;
+      const powder = p.powders?.[0];
+      if (powder && (yield* yesNo(p.kind, `Your opening hand: ${hand.map((id) => objectText(g, id)).join('; ')}. Exile it with ${g.cards[g.objects[powder]!.card]?.name} and draw that many cards?`))) return { kind: p.kind, keep: false, powder };
       return { kind: p.kind, keep: !(yield* yesNo(p.kind, `Your opening hand: ${hand.map((id) => objectText(g, id)).join('; ')}.${n ? ` You have taken ${n} mulligan${n > 1 ? 's' : ''}.` : ''} Keep it?`, 'Mulligan', 'Keep')) };
     }
     case 'bottom_cards':
@@ -387,7 +389,9 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
       const assignments: Extract<ChoiceAnswer, { kind: 'assign_combat_damage' }>['assignments'] = {};
       for (const c of p.choices) {
         const through = c.unblockedTarget && (yield* yesNo(p.kind, `${objectText(g, c.attacker)} may deal its damage as though it weren't blocked. Do that?`));
-        assignments[c.attacker] = through ? [{ to: c.unblockedTarget!, amount: c.power }] : c.suggested;
+        const other = !through && c.elsewhere?.length && (yield* yesNo(p.kind, `${objectText(g, c.attacker)} may deal its damage to a creature instead. Do that?`));
+        const [object] = other ? yield* some(g, p.kind, `Which creature does ${objectText(g, c.attacker)} deal its damage to?`, c.elsewhere!, 1, 1) : [];
+        assignments[c.attacker] = through ? [{ to: c.unblockedTarget!, amount: c.power }] : object ? [{ to: { kind: 'permanent', object }, amount: c.power }] : c.suggested;
       }
       return { kind: p.kind, assignments };
     }

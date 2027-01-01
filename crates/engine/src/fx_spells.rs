@@ -140,6 +140,8 @@ fn paid_with(a: &Act, e: &Node, o: &GameObject) -> Option<String> {
         k::life => (you.life >= n && (n == 0 || player_rule(a.g, a.controller, k::life_cant_change) == 0)).then(|| format!("by paying {n} life")),
         k::energy => (you.counters.n(k::energy) >= n).then(|| format!("by paying {n} energy")),
         k::costs => Some("paying its costs".into()),
+        // The Face of Boe (CR 702.62a).
+        k::suspend => exile_action_cost(a.g, o, k::suspend).map(|c| format!("paying {c}, its suspend cost")),
         _ => Some("without paying its mana cost".into()),
     }
 }
@@ -728,7 +730,10 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
         let id = match a.memo.get(k::copy) {
             Some(v) => Oid::from(v.a()),
             None => {
-                let (card, face) = (e[k::ofCard].a(), e[k::face].n_or(0));
+                // Magar: "a copy of the card with the noted name": of the card this is.
+                let its = a.objects(&e[k::what]).first().copied().or(a.source).and_then(|id| a.g.get(id)).map(|o| o.card);
+                let card = if e[k::ofCard].word().is_some() { e[k::ofCard].a() } else { its.unwrap_or_default() };
+                let face = e[k::face].n_or(0);
                 let id = Oid(a.g.next_id as u32);
                 a.g.next_id += 1;
                 a.g.clock += 1;
@@ -824,8 +829,8 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
         exile_on_leave: exiles_it(a.g, you, a.g.o(id), &e[k::exileOnLeave]),
         life: e[k::pay].is(k::life),
         energy: e[k::pay].is(k::energy),
-        pay: e[k::pay].is(k::costs),
-        pass: e[k::pass].opt().cloned(),
+        pay: matches!(e[k::pay].a(), k::costs | k::suspend),
+        pass: if e[k::pay].is(k::suspend) { exile_action_cost(a.g, a.g.o(id), k::suspend).map(|c| node! { cost: node! { mana: c } }) } else { e[k::pass].opt().cloned() },
         ..d()
     };
     // CR 715.3a: what each half would be, and cost.
@@ -842,7 +847,8 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
         let most = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
         let whole = a.objects(&e[k::what]);
         let mut candidates = whole.clone();
-        candidates.retain(|id| there(a.zone_of(*id)) && Some(*id) != a.source && (land(a, *id) || !halves(a, *id, most, &filter).is_empty()));
+        let itself = e[k::what][k::ref_].is(k::self_);
+        candidates.retain(|id| there(a.zone_of(*id)) && (itself || Some(*id) != a.source) && (land(a, *id) || !halves(a, *id, most, &filter).is_empty()));
         if candidates.is_empty() {
             return Ok(Done::Yes);
         }
@@ -912,7 +918,7 @@ pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
             let Some(paying) = l.first().and_then(|h| paid_with(a, e, as_cast(a.g, a.g.o(id), *h))) else { continue };
             a.memo.set(k::i, i.into());
             any_mana_for(a, id, &e[k::pass][k::anyColor]);
-            let text = f!("Cast {}{} {paying}?", name_of(a.g, a.g.o(id)), if e[k::pay].is(k::costs) { "," } else { "" });
+            let text = f!("Cast {}{} {paying}?", name_of(a.g, a.g.o(id)), if matches!(e[k::pay].a(), k::costs | k::suspend) { "," } else { "" });
             return ask_cast_half(a, id, l, text);
         };
         let object = refer(a.g.o(id));
@@ -1074,6 +1080,12 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
         let last_turn = if until == k::next_end_step { fx_cards::next_end_step_turn(a.g, player) } else { last_turn };
         let object = refer(a.g.o(id));
         let exile_on_leave = exiles_it(a.g, you, a.g.o(id), &e[k::exileOnLeave]);
+        // Hama: "by waterbending {X} rather than paying its mana cost, where X is its mana value".
+        let bends = |p: &Node| {
+            let n = mana_value_of(a.g, a.g.o(id));
+            if p[k::cost][k::waterbend].is(k::mana_value) { p.with(k::cost, node! { mana: f!("{{{n}}}"), waterbend: n }) } else { p.clone() }
+        };
+        let pass = e[k::pass].opt().map(bends);
         a.g.may_play.push(MayPlay {
             object,
             player,
@@ -1089,7 +1101,7 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
             one_of,
             until_end_step: until == k::next_end_step,
             until_upkeep: until == k::your_next_upkeep,
-            pass: e[k::pass].opt().cloned(),
+            pass,
             by,
             held,
             ..d()

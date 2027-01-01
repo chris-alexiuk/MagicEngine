@@ -1329,7 +1329,13 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
             let others = |id: &Oid| *id != o.id && c.attackers.get(*id).is_some_and(|x| x.target == a.target);
             let at_it = || amount + dealers.iter().filter(|id| others(id)).map(|id| combat_damage_of(g, g.o(*id)).max(0)).sum::<i32>();
             let over = beyond.is_some() && blockers.is_empty() && at_it() > loyalty_left(g, target, &[]);
-            if blockers.len() > 1 || (trample && !blockers.is_empty()) || unblocked.is_some() || over {
+            // Butcher Orgg, whatever blocks it; Cunning Giant, if nothing does.
+            let divides = has_rule(g, o, k::divides_freely);
+            let defender = defender_of(g, a.target).filter(|_| divides || (!a.blocked && has_rule(g, o, k::may_hit_a_creature)));
+            let elsewhere: Vec<Oid> = defender.map_or(vec![], |p| g.board().filter(|x| x.controller == p && is_creature(g, x)).map(|x| x.id).collect());
+            let divides = defender.filter(|_| divides);
+            let unblocked = if elsewhere.is_empty() || a.blocked { unblocked } else { target };
+            if !elsewhere.is_empty() || (divides.is_some() && a.blocked) || blockers.len() > 1 || (trample && !blockers.is_empty()) || unblocked.is_some() || over {
                 let through = target.filter(|_| trample);
                 let choice = DamageChoice {
                     attacker: o.id,
@@ -1338,7 +1344,13 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
                     trample_target: through,
                     unblocked_target: unblocked,
                     beyond_target: beyond,
-                    suggested: suggest_assignment(g, o, &blockers, through, beyond, amount),
+                    suggested: if blockers.is_empty() && !a.blocked && !elsewhere.is_empty() {
+                        target.map(|to| DamageAssignment { to, amount }).into_iter().collect()
+                    } else {
+                        suggest_assignment(g, o, &blockers, through, beyond, amount)
+                    },
+                    elsewhere,
+                    divides,
                 };
                 // Defensive Formation: "Rather than the attacking player, you assign the combat damage of each creature attacking you."
                 let own = if let AttackTarget::Player { player } = a.target { (player_rule(g, player, k::assigns_damage_dealt_to_them) > 0).then_some(player) } else { None };
@@ -1423,6 +1435,14 @@ pub fn assign_combat_damage(g: &mut Game, assignments: &Map<Oid, Vec<DamageAssig
             continue;
         }
         let at = |d: &DamageAssignment| if let DamageRecipient::Permanent { object } = d.to { Some(object) } else { None };
+        // (Its own rule in place of CR 510.1c.)
+        let hit: Vec<&DamageAssignment> = given.iter().filter(|d| d.amount > 0).collect();
+        let other = |d: &DamageAssignment| at(d).is_some_and(|o| choice.elsewhere.contains(&o));
+        let whole = hit.len() == 1 && other(hit[0]);
+        let split = choice.divides.is_some_and(|p| hit.iter().all(|d| other(d) || d.to == DamageRecipient::Player { player: p }));
+        if whole || split {
+            continue;
+        }
         let past: Vec<&DamageAssignment> = given.iter().filter(|d| d.amount > 0 && !at(d).is_some_and(|o| choice.blockers.contains(&o))).collect();
         // CR 510.1c, 702.19b.
         if past.iter().any(|d| choice.trample_target != Some(d.to) && choice.beyond_target != Some(d.to)) {

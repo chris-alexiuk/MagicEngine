@@ -1910,11 +1910,15 @@ fn intrinsic_mana_ability(color: Atom) -> Node {
     });
     MADE[color_at(color).unwrap()].clone()
 }
+/// Has something given this exiled card an ability that works there?
+pub fn given_in_exile(g: &Game, o: &GameObject) -> bool {
+    in_game(g, kinds::GIVEN_IN_EXILE) && o.face_down.is_none() && keyword_abilities(&chars(g, o).keywords).any(|a| a[k::zone].is(k::exile))
+}
 /// Its mana abilities that work where it is (CR 605.1a).
 pub fn mana_abilities<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
     let ix = face_of(g, o).index();
     let printed = || (untouched(g, o) && !any_adds_land_types(g) && !any_cant_activate(g)) || as_printed(g, o);
-    if ix.statics.get(k::mana_ability_cost).is_none() && printed() {
+    if ix.statics.get(k::mana_ability_cost).is_none() && printed() && !any_color_from_lands(g) {
         return ix.mana[zone_at(o.zone)].get_or_init(|| mana_abilities_now(g, o));
     }
     if g.get(o.id).is_some_and(|x| std::ptr::eq(x, o)) { g.once(k::mana, o.id.0, || mana_abilities_now(g, o)) } else { g.keep(mana_abilities_now(g, o)) }
@@ -1928,10 +1932,43 @@ fn mana_abilities_now(g: &Game, o: &GameObject) -> Vec<Node> {
     }
     // Katabatic Winds: "their activated abilities with {T} in their costs can't be activated".
     let mut all = its_mana_abilities(g, o);
+    if on_board && !all.is_empty() {
+        of_any_color(g, o, &mut all);
+    }
     if banned && has_rule(g, o, k::cant_activate_tap) {
         all.retain(|a| !a[k::cost][k::tap].t());
     }
     all
+}
+fn any_color_from_lands(g: &Game) -> bool {
+    statics_of(g, k::lands_make).iter().any(|(_, a)| a[k::effect][k::mana].is(k::any))
+}
+/// CR 106.12b, 614.1a: "If a basic land you control is tapped for mana, it produces mana of a color of your choice instead of any other type."
+fn of_any_color(g: &Game, land: &GameObject, all: &mut [Node]) {
+    if !any_color_from_lands(g) || !has_type(g, land, k::Land) {
+        return;
+    }
+    let such = |(s, e, ..): (&GameObject, &Node, Atom, Atom)| {
+        let fits = e[k::mana].is(k::any) && e[k::filter].opt().is_none_or(|f| matches_filter(g, land, f, &Fx::new(s.controller, Some(s)), None));
+        fits.then(|| e[k::one].t())
+    };
+    let Some(one) = in_force(g, k::lands_make).filter_map(such).reduce(|a, b| a || b) else { return };
+    let any = |n: usize| COLORS.iter().map(|c| Val::from(vec![*c; n])).collect::<Vec<Val>>();
+    for a in all.iter_mut().filter(|a| a[k::cost][k::tap].t()) {
+        let mut made = false;
+        let effects = a[k::effects].nodes().filter_map(|e| {
+            if e.tag != k::add_mana {
+                return Some(e.clone());
+            }
+            // "… and amount": one in all.
+            let first = !std::mem::replace(&mut made, true);
+            let n = e[k::options].l().first().map_or_else(|| e[k::anyColor].n_or(1), |l| l.l().len() as i32).max(1);
+            let kept = e.without(&[k::anyColor, k::anyType, k::couldProduce, k::couldProduceFilter, k::combination, k::colorsAmong, k::eachColor, k::identity, k::produced]);
+            let kept = if one { kept.without(&[k::times]) } else { kept };
+            (first || !one).then(|| kept.with(k::options, any(if one { 1 } else { n as usize })))
+        });
+        *a = a.with(k::effects, effects.collect::<Vec<Node>>());
+    }
 }
 fn its_mana_abilities(g: &Game, o: &GameObject) -> Vec<Node> {
     let on_board = o.zone == k::battlefield;
@@ -2067,6 +2104,10 @@ pub fn land_makes(g: &Game, land: &GameObject) -> Vec<LandMakes> {
         // Naked Singularity: "Plains produce {R}, Islands produce {G}, …"
         let by_type = || e[k::byType].node().fields.iter().find(|(t, _)| chars(g, land).subtypes.has(*t)).map(|(_, c)| c.a());
         let colored = e[k::mana].is(k::chosen_color);
+        if e[k::mana].is(k::any) {
+            // (See `of_any_color`.)
+            return None;
+        }
         let mana = if colored { s.chosen.as_ref()?.color? } else { e[k::mana].word().or_else(by_type)? };
         Some(LandMakes { mana, colored, one: e[k::one].t(), at_least: e[k::atLeast].n_or(1) as usize, of: e[k::color].word() })
     };

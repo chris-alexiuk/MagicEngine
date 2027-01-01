@@ -154,9 +154,22 @@ fn move_rules(g: &Game, h: &Move) -> Vec<Replacement<Move>> {
             out.push(discard_instead(g, e, s, key, text, h));
         }
     }
-    if h.to == k::battlefield && h.from != k::battlefield && h.from != k::stack && !o.token {
+    if h.to == k::battlefield && h.from != k::battlefield && !o.token {
         for (s, e, text, key) in in_force(g, k::enter_exile_uncast) {
-            if e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)).anywhere(), None)) {
+            // Don't Blink: "if one or more creatures would enter from exile or after being cast from exile".
+            let cast_there = || h.from == k::stack && o.cast.as_ref().is_some_and(|c| c.from == k::exile);
+            let such = if e[k::from].is(k::exile) { h.from == k::exile || cast_there() } else { h.from != k::stack };
+            if !such || !e[k::filter].opt().is_none_or(|f| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)).anywhere(), None)) {
+                continue;
+            }
+            if e[k::to].is(k::library) {
+                let shuffle = Also::new(k::shuffled, When::Late, |g, id, ev| {
+                    let player = g.o(id).owner;
+                    shuffle_library(g, player, ev);
+                    Ok(())
+                });
+                out.push(Replacement::new(key, says(g, s, text), move |m: &Move| m.elsewhere(k::library, Position::None, std::slice::from_ref(&shuffle))));
+            } else {
                 exile(&mut out, key, &says(g, s, text));
             }
         }

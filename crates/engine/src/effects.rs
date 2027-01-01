@@ -197,10 +197,12 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::encore => fx_board::encore(a),
         k::end_combat => fx_choice::end_combat(a),
         k::end_turn => fx_choice::end_turn(a),
+        k::restart_game => fx_choice::restart_game(a, e),
         k::exchange_control => fx_board::exchange_control(a, e),
         k::redistribute_life => fx_choice::redistribute_life(a),
         k::choose_attackers => combat::choose_attackers(a),
         k::choose_untap_type => fx_choice::choose_untap_type(a),
+        k::skip_draw_step => fx_choice::skip_draw_step(a),
         k::exchange_life => fx_choice::exchange_life(a, e),
         k::exchange_text => fx_choice::exchange_text(a, e),
         k::exchange_life_stat => fx_choice::exchange_life_stat(a, e),
@@ -296,6 +298,7 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::copy_named => fx_cards::copy_named(a, e),
         k::learn => fx_cards::learn(a, e),
         k::lose_mana => lose_mana(a, e),
+        k::tap_lands_for_mana => tap_lands_for_mana(a, e),
         k::pay_energy => fx_choice::pay_energy(a, e),
         k::phase_out => fx_board::phase_out(a, e),
         k::haunt => fx_cards::haunt(a, e),
@@ -456,6 +459,25 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
         (a.fx.controller, a.fx.choice) = (p, None);
     }
     let you = a.controller;
+    // Charmed Pendant: "For each colored mana symbol in the milled card's mana cost, add one mana of that color."
+    if let Some(of) = e[k::of].opt() {
+        let costs: Vec<ManaCost> = a.objects(&of.v()).iter().map(|id| ManaCost::parse(face_of(a.g, a.g.o(*id)).mana_cost)).collect();
+        let mut all: Vec<Vec<Atom>> = vec![costs.iter().flat_map(|c| COLORS.into_iter().flat_map(|x| vec![x; c.specific[x].max(0) as usize])).collect()];
+        // (Of a symbol that is two colors, one of them.)
+        for h in costs.iter().flat_map(|c| c.hybrid.iter().chain(&c.phyrexian)) {
+            let of: Vec<Atom> = h.iter().copied().filter(|c| COLORS.contains(c)).collect();
+            all = all.iter().flat_map(|l| of.iter().map(|c| [&l[..], &[*c]].concat())).collect();
+        }
+        all.iter_mut().for_each(|l| l.sort_by_key(|c| COLORS.iter().position(|x| x == c)));
+        let options: Vec<Val> = uniq(all.iter().map(|l| Atom::new(&l.iter().map(|c| c.s()).collect::<String>())))
+            .iter()
+            .map(|w| w.s().chars().map(|c| Atom::new(&c.to_string())).collect::<Vec<Atom>>().into())
+            .collect();
+        if all[0].is_empty() {
+            return Ok(Done::Yes);
+        }
+        return Ok(Done::Expand(vec![e.without(&[k::of]).with(k::options, options)]));
+    }
     if e[k::eachColor].t() && e.has(k::colorsAmong) {
         let colors = colors_among(a.g, you, e[k::colorsAmong].node(), a.src());
         if !colors.is_empty() {
@@ -583,13 +605,61 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
     );
     Ok(Done::Yes)
 }
+/// Drain Power: "Target player activates a mana ability of each land they control."
+fn tap_lands_for_mana(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(player) = a.players(&e[k::who]).first().copied() else { return Ok(Done::Yes) };
+    let order = match a.memo.get(k::order) {
+        Some(l) => fx_kit::oids(Some(l)),
+        None => a.g.board().filter(|o| o.controller == player && has_type(a.g, o, k::Land)).map(|o| o.id).collect(),
+    };
+    // (What it does, without which land it is and whose turn it isn't.)
+    let label = |g: &Game, x: &Action| {
+        let text = action_text(g, x);
+        let does = text.split_once("]: ").map_or(text.as_str(), |t| t.1);
+        Atom::new(does.strip_suffix(" (no mana right now)").unwrap_or(does))
+    };
+    for i in a.memo.get(k::i).map_or(0, Val::n) as usize..order.len() {
+        let all = mana_actions_of(a.g, player, order[i]);
+        let labels = || uniq(all.iter().map(|x| label(a.g, x)));
+        let pick = match all.len() {
+            0 => continue,
+            1 => 0,
+            _ => match a.fx.answer.take() {
+                Some(ChoiceAnswer::ChooseOption(x)) => match all.iter().position(|y| label(a.g, y) == x.choice) {
+                    Some(n) => n,
+                    None => bail!("Choose one of those."),
+                },
+                _ => {
+                    let options = labels();
+                    a.memo.set(k::order, fx_kit::listed(&order));
+                    a.memo.set(k::i, (i as i32).into());
+                    return a.ask_option(player, options, f!("Which mana ability of {} do you activate?", name_of(a.g, a.g.o(order[i]))));
+                }
+            },
+        };
+        let Action::ActivateMana(x) = &all[pick] else { continue };
+        let step = PlannedActivation { object: x.object, ability: x.ability as usize, choice: x.choice.clone(), bonus: x.bonus.clone(), costs: x.costs.clone(), ..d() };
+        run_mana_ability(a.g, player, &step, a.ev, x.auto_tap == Some(true))?;
+    }
+    Ok(Done::Yes)
+}
 /// "Loses all unspent mana" (CR 106.4).
 fn lose_mana(a: &mut Act, e: &Node) -> R<Done> {
     for p in a.players(&e[k::who]) {
         let ps = a.g.pm(p);
         let lost = ps.pool.total() + ps.restricted.iter().map(|r| r.amount).sum::<i32>();
-        ps.pool = d();
-        ps.restricted = d();
+        let (pool, restricted) = (std::mem::take(&mut ps.pool), std::mem::take(&mut ps.restricted));
+        if let Some(r) = a.res() {
+            r.lost_mana = Some(r.lost_mana.or0() + lost);
+        }
+        // Drain Power: "and you add the mana lost this way".
+        if e.has(k::to) {
+            let mut mana: Vec<Atom> = COLORS.into_iter().chain([k::C]).flat_map(|c| vec![c; pool[c].max(0) as usize]).collect();
+            mana.extend(restricted.iter().flat_map(|r| vec![r.color; r.amount.max(0) as usize]));
+            if !mana.is_empty() {
+                to_pool(a, mana, &d());
+            }
+        }
         for _ in 0..if lost > 0 { player_rule(a.g, p, k::lost_mana_hurts) } else { 0 } {
             let n = life_loss(a.g, p, lost);
             lose_life(a.g, p, n, a.ev);

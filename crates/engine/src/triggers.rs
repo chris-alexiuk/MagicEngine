@@ -1584,6 +1584,10 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
             }
         }
     }
+    for o in g.zones.exile.iter().filter_map(|id| g.get(*id)).filter(|o| given_in_exile(g, o)) {
+        let its = |a: &&Node| a.tag == k::triggered && a[k::zone].is(k::exile);
+        add(&mut out, o, o.owner, false, face_of(g, o).name, &mut keyword_abilities(&chars(g, o).keywords).filter(its));
+    }
     if in_game(g, a!("triggers from command")) {
         for o in g.zones.command.iter().filter_map(|id| g.get(*id)).filter(|o| !o.emblem) {
             if own_face(o).is_some_and(|f| f.index().command_triggers) {

@@ -1131,7 +1131,7 @@ pub fn cost_lki_of(g: &Game, player: Pid, source: &GameObject, cost: &Node, choi
     let stats = |l: Vec<&GameObject>| l.into_iter().map(|o| lki_stats(g, o)).collect::<Vec<_>>();
     let all = cost[k::other].nodes().find(|c| c.tag == k::remove_counters_self && c[k::amount].is(k::all));
     // Phyrexian Devourer, Storm Elemental: "Exile the top card of your library: … the exiled card …".
-    let top: i32 = cost[k::other].nodes().filter(|c| c.tag == k::exile_top).map(|c| c[k::amount].num().unwrap_or(1)).sum();
+    let top: i32 = cost[k::other].nodes().filter(|c| matches!(c.tag, k::exile_top | k::mill)).map(|c| c[k::amount].num().unwrap_or(1)).sum();
     let top = zone_list(g, k::library, player).iter().take(top.max(0) as usize).filter_map(|x| g.get(*x));
     let out = CostLki {
         sacrificed: stats(of(k::sacrifice, None)),
@@ -1393,10 +1393,12 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
     let name = || name_of(g, o);
     // CR 602.2.
     let elsewhere = ((o.zone == k::hand || o.zone == k::graveyard) && o.owner == player) || (o.emblem && o.controller == player);
-    if !elsewhere && (o.zone != k::battlefield || o.controller != player) {
+    let all = mana_abilities(g, o);
+    // CR 602.2: "Any player may activate this ability."
+    let anyone = all.get(index).is_some_and(|a| a[k::anyPlayer].t());
+    if !elsewhere && (o.zone != k::battlefield || (o.controller != player && !anyone)) {
         bail!("You don’t control that permanent.");
     }
-    let all = mana_abilities(g, o);
     let Some(ability) = all.get(index) else { bail!("{} has no such mana ability.", name()) };
     let cost = ability[k::cost].node();
     if activation_prohibited(g, player, o, k::mana) {
