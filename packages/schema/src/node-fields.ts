@@ -278,7 +278,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   exile_self_battlefield: ['granter'],
   exile_self_hand: [],
   exile_top: ['amount', 'bottom', 'by', 'faceDown', 'lookAt', 'play', 'who'],
-  exile_until: ['amount', 'filter', 'reveal', 'totalMV', 'who'],
+  exile_until: ['amount', 'atMost', 'filter', 'reveal', 'totalMV', 'who'],
   expend: ['n'],
   exploited: ['of'],
   explore: ['what'],
@@ -354,7 +354,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   look_at_top: ['amount', 'quiet', 'reveal', 'who'],
   look_face_down: ['reveal', 'what'],
   look_sort: ['amount', 'slots'],
-  lose_life: ['amount', 'atMost', 'batch', 'firstEachTurn', 'paid', 'while', 'who'],
+  lose_life: ['amount', 'atLeast', 'atMost', 'batch', 'firstEachTurn', 'paid', 'while', 'who'],
   made_aura: [],
   mana_ability_cost: ['life'],
   mana_multiplier: ['basicLand', 'factor'],
@@ -371,11 +371,11 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   mill: ['amount', 'who'],
   milled: ['batch', 'filter', 'who'],
   mode_cost: ['cost'],
-  modify: ['abilitiesOf', 'addColors', 'allCreatureTypes', 'anyColor', 'becomesAura', 'cantHave', 'colors', 'combat', 'creatureTypes', 'double', 'except', 'keywords', 'landTypes', 'livePower', 'liveToughness', 'loseAbilities', 'loseKeywords', 'loseTypes', 'only', 'power', 'powerOnly', 'retainTypes', 'rules', 'setName', 'setPower', 'setToughness', 'subtypes', 'supertypes', 'switchPT', 'toughness', 'triple', 'types', 'until', 'what', 'whileCounter'],
+  modify: ['abilitiesOf', 'addColors', 'allCreatureTypes', 'anyColor', 'becomesAura', 'cantHave', 'colors', 'combat', 'creatureTypes', 'double', 'except', 'keywords', 'landTypes', 'livePower', 'liveToughness', 'loseAbilities', 'loseKeywords', 'loseTypes', 'loses', 'only', 'power', 'powerOnly', 'retainTypes', 'rules', 'setName', 'setPower', 'setToughness', 'subtypes', 'supertypes', 'switchPT', 'toughness', 'triple', 'types', 'until', 'what', 'whileCounter'],
   monarch: ['who'],
   monstrosity: ['amount'],
   monstrous: [],
-  most_common_color: ['color'],
+  most_common_color: ['alone', 'color', 'filter'],
   most_of: ['of', 'what'],
   move: ['attachTo', 'attacking', 'beneath', 'chooser', 'counters', 'countersIfCreature', 'faceDown', 'filter', 'gainSuspend', 'of', 'orPlaneswalker', 'order', 'position', 'secondFromTop', 'tapped', 'to', 'transformed', 'under', 'until', 'warp', 'what'],
   move_chosen: ['amount', 'filter', 'to'],
@@ -533,6 +533,56 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   whole_pool: [],
   mission_done: [],
   ante: ['what', 'who'],
+  perpetuate: ['keywords', 'what'],
+  more_names: [],
+  full_text_of_top: ['abilities'],
+  planar_deck: [],
+  bury: ['amount'],
+  copy_for_others: ['what'],
+  store_results: ['what'],
+  reroll_stored: ['what'],
+  // Dracoplasm: one number more stored on it.
+  store_number: ['amount'],
+  // Backdraft: one of the spells cast this turn: whose it was is the chosen player, and the damage it dealt the noted number.
+  choose_spell_cast: ['filter'],
+  // CR 702.132a: what another player asked to help with a spell is asked (made by the engine).
+  assist_cast: [],
+  // Fatal Lore: the targets of the mode that was chosen.
+  aim_spell: ['targets'],
+  // Psychic Battle: what the player with the greatest mana value on top of their library does.
+  psychic_battle: ['effects'],
+  // Ertai's Meddling.
+  meddle: ['amount', 'what'],
+  unmeddle: ['what'],
+  // Takklemaggot: `who` chooses what it enchants; with nothing to choose it comes back as it is, and then `else`.
+  return_attached: ['else', 'what', 'who'],
+  // Glyph of Reincarnation, after creatures blocked by it were destroyed.
+  reincarnate: ['what'],
+  // Cyclopean Tomb, once it is gone.
+  drain_mires: [],
+  reroll_dice: ['cost'],
+  // Space Beleren: the creatures of one sector.
+  choose_sector: [],
+  // Equinox.
+  counter_if_destroys: ['what'],
+  // Ice Cauldron.
+  note_all_mana: [],
+  // Illusionary Mask.
+  cast_masked: [],
+  // Word of Command: `who` plays it, told how by you.
+  play_as_told: ['what', 'who'],
+  // Cover of Winter.
+  covers: ['amount'],
+  // Swirl the Mists: every color word is the chosen one.
+  color_words: [],
+  exchange_roll: [],
+  // Ghostly Flame: what has one of these colors is a colorless source of damage.
+  colorless_sources: ['colors'],
+  // Yixlid Jailer (beside the same said of what they are).
+  hush_graveyards: [],
+  // Fatal Lore: what is chosen right after an opponent chose its mode.
+  settles_as_cast: ['effects'],
+  may_skip_turn: [],
   ante_only: [],
   own: ['to', 'what', 'who', 'with'],
   state: ['condition', 'each'],
@@ -590,7 +640,7 @@ export const NODE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   wish: ['amount', 'filter', 'optional', 'position', 'reveal', 'to'],
   vote: ['among', 'optional', 'options', 'other', 'players', 'secret', 'who'],
   votes: ['option', 'orTied'],
-  was_attacking: ['blocking', 'of'],
+  was_attacking: ['alone', 'blocking', 'of'],
   was_type: ['attachment', 'cardType', 'colors', 'counter', 'notSupertype', 'of', 'subtype', 'supertype'],
   wheel: ['delta', 'mode', 'ordered', 'to', 'upTo', 'who'],
   won_clash: [],

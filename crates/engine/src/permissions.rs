@@ -42,6 +42,9 @@ fn effect_permission(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool 
     given(g, player, o).any(|p| !land || p.mode == k::play)
 }
 fn own_passes<'a>(g: &'a Game, o: &GameObject) -> &'a [Node] {
+    if o.zone == k::graveyard && hushed(g) {
+        return &[];
+    }
     g.card(o.card).map_or(&[], |c| printed_statics(&c.faces[0], k::play_pass))
 }
 /// Can each of these have a type of its own?
@@ -454,20 +457,44 @@ pub fn playable_from_outside(g: &Game, player: Pid) -> Vec<Oid> {
     let there = in_zone(g, k::outside, player);
     there.filter(|o| any_way(g, o, |x| may_play_from(g, player, x, false) || may_play_from(g, player, x, true))).map(|o| o.id).collect()
 }
+/// Shaman's Trance: "you may play lands and cast spells from other players' graveyards this turn as though those cards were in your graveyard".
+pub fn as_in_own_yard<'a>(g: &'a Game, player: Pid, o: &'a GameObject) -> &'a GameObject {
+    if o.zone != k::graveyard || o.owner == player || player_rule(g, player, k::all_yards) == 0 {
+        return o;
+    }
+    g.keep(GameObject { owner: player, controller: player, ..o.clone() })
+}
+/// … "Other players can't play lands or cast spells from their graveyards this turn."
+pub fn yard_shut(g: &Game, player: Pid, o: &GameObject) -> bool {
+    o.zone == k::graveyard && o.owner == player && player_rule(g, player, k::own_yard_shut) > 0
+}
+/// The cards that player could play from a graveyard as from their own, if anything lets them.
+pub fn yard_cards(g: &Game, player: Pid) -> Vec<&GameObject> {
+    if player_rule(g, player, k::all_yards) == 0 {
+        return in_zone(g, k::graveyard, player).filter(|o| !yard_shut(g, player, o)).collect();
+    }
+    g.order.iter().flat_map(|p| in_zone(g, k::graveyard, *p)).filter(|o| !yard_shut(g, player, o)).map(|o| as_in_own_yard(g, player, o)).collect()
+}
 pub fn playable_from_graveyard(g: &Game, player: Pid) -> Vec<Oid> {
     let statics = g.graveyard_grants.iter().any(|p| p.player == player && p.turn == g.turn) || statics_of(g, k::graveyard_cast).iter().any(|(s, _)| s.controller == player);
-    let by_rule = in_zone(g, k::graveyard, player).filter(|o| statics && any_way(g, o, |x| graveyard_permission(g, player, x).is_some())).map(|o| o.id);
+    let by_rule = yard_cards(g, player).into_iter().filter(|o| statics && any_way(g, o, |x| graveyard_permission(g, player, x).is_some())).map(|o| o.id);
     let pass = !statics_of(g, k::play_pass).is_empty();
     let by_pass = g
         .order
         .iter()
         .flat_map(|p| in_zone(g, k::graveyard, *p))
+        .map(|o| as_in_own_yard(g, player, o))
         .filter(|o| pass || !own_passes(g, o).is_empty())
         .filter(|o| any_way(g, o, |x| play_pass(g, player, x, false).is_some() || (o.owner != player && play_pass(g, player, x, true).is_some())))
         .map(|o| o.id);
     uniq(g.may_play.iter().filter(|p| p.player == player).map(|p| p.object.id).chain(by_rule).chain(by_pass))
         .into_iter()
-        .filter(|id| g.get(*id).is_some_and(|o| o.zone == k::graveyard && any_way(g, o, |x| may_play_from(g, player, x, false) || may_play_from(g, player, x, true))))
+        .filter(|id| {
+            g.get(*id)
+                .filter(|o| !yard_shut(g, player, o))
+                .map(|o| as_in_own_yard(g, player, o))
+                .is_some_and(|o| o.zone == k::graveyard && any_way(g, o, |x| may_play_from(g, player, x, false) || may_play_from(g, player, x, true)))
+        })
         .collect()
 }
 pub fn prune_permissions(g: &mut Game) {

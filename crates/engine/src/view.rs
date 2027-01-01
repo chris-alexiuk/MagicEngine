@@ -72,7 +72,8 @@ fn visible(g: &Game, eyes: Eyes, hand: &mut Vec<(Pid, HandSeen)>, tops: &mut Vec
         hand.push((*p, if open { HandSeen::Cards(h.to_vec()) } else { HandSeen::Count(h.len() as i32) }));
         seen.extend(zone_list(g, k::graveyard, *p));
     }
-    seen.extend(g.zones.battlefield.iter().chain(&g.zones.exile).chain(&g.zones.command).chain(&g.zones.ante));
+    // (CR 702.26d: what is phased out is still there, and everybody knows what it is.)
+    seen.extend(g.zones.battlefield.iter().chain(&g.phased_out).chain(&g.zones.exile).chain(&g.zones.command).chain(&g.zones.ante));
     seen.extend(g.stack.iter().filter_map(|e| e.object));
     // CR 701.22a, 701.25a.
     let looked = match g.pending.as_ref() {
@@ -227,9 +228,12 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
     if let Some(o) = opening.as_mut().filter(|o| o.hands.iter().any(|h| !eyes.has(h.player))) {
         o.hands.retain(|h| eyes.has(h.player));
     }
+    // (A spell another player is asked to help with: what its caster chose for it is between the two until it is cast.)
+    let casting = g.casting.clone().filter(|c| eyes.has(c.helper) || eyes.has(c.action.player));
     let s = GameState {
         players,
         may_play,
+        casting,
         opening,
         delayed,
         stack,
@@ -259,13 +263,16 @@ impl PlayerView {
     pub fn cards(&self) -> Vec<(Atom, &Arc<CardDef>)> {
         let mut out: Vec<(Atom, &Arc<CardDef>)> = Vec::new();
         let mut had: Set<Atom> = d();
-        for o in self.s.objects.values() {
-            for key in [Some(o.card), o.copy_of.map(|c| c.card), o.text_box.flatten().map(|c| c.card)].into_iter().flatten() {
-                if had.insert(key) {
-                    out.extend(self.s.cards.get(key).or_else(|| face_down_def(key)).map(|c| (key, c)));
-                }
+        let mut add = |key: Atom| {
+            if had.insert(key) {
+                out.extend(self.s.cards.get(key).or_else(|| face_down_def(key)).map(|c| (key, c)));
             }
+        };
+        for o in self.s.objects.values() {
+            [Some(o.card), o.copy_of.map(|c| c.card), o.text_box.flatten().map(|c| c.card)].into_iter().flatten().for_each(&mut add);
         }
+        // CR 113.7a, 608.2h: what is gone is still spoken of as it last was: a token whose ability is on the stack.
+        self.s.last_known.values().map(|l| l.copy.card).chain(self.s.ceased.values().map(|c| c.card)).for_each(&mut add);
         out
     }
     /// As JSON: `PlayerView` of the TypeScript engine's `view.ts`.

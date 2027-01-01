@@ -46,18 +46,22 @@ pub fn add_cost(into: &mut ManaCost, extra: &ManaCost) {
         into.specific[c] += n;
     }
 }
-/// CR 601.2f: X as chosen becomes generic mana, or mana of a color ("spend only black mana on X").
-pub fn fold_x(face: &FaceDef, cost: &mut ManaCost, x: i32) {
+/// CR 601.2f: X as chosen becomes generic mana, or mana of a color ("spend only black mana on X"). How much of it is left to be paid with as
+/// many different colors (Emblazoned Golem: "no more than one mana of each color may be spent this way").
+pub fn fold_x(face: &FaceDef, cost: &mut ManaCost, x: i32) -> usize {
     if cost.x == 0 {
-        return;
+        return 0;
     }
+    let mut distinct = 0;
     match statics(face, k::x_color).next().and_then(|e| e[k::color].word()) {
+        Some(k::each) => distinct = (cost.x * x).max(0) as usize,
         // Soul Burn: "Spend only black and/or red mana on X."
         Some(c) if c.s().contains('/') => add_cost(cost, &ManaCost::parse(Atom::new(&format!("{{{c}}}").repeat((cost.x * x).max(0) as usize)))),
         Some(c) => cost.specific[c] += cost.x * x,
         None => cost.generic += cost.x * x,
     }
     cost.x = 0;
+    distinct
 }
 /// "Spells your opponents cast that target this cost 3 life more."
 pub fn target_life_tax(g: &Game, player: Pid, targets: &[Vec<TargetRef>]) -> i32 {
@@ -195,7 +199,10 @@ pub fn spell_keywords<'a>(g: &'a Game, player: Pid, o: &GameObject) -> Vec<&'a N
     statics_of(g, k::spell_keyword).iter().copied().filter(says).map(|(_, a)| a[k::effect].node()).collect()
 }
 fn options_there(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<Node> {
-    let mut base = cast_options(face).to_vec();
+    let mut base = as_spell_lists(g, face.name, cast_options(face));
+    if o.zone == k::graveyard && hushed(g) {
+        base.retain(|x| !x[k::zone].is(k::graveyard));
+    }
     let split = o.zone == k::hand && g.card(o.card).is_some_and(|c| c.layout == k::split);
     if face.types.has(k::Land) || (!options_given(g) && !(o.zone == k::exile && (o.plotted.is_some() || o.foretell_cost.is_some())) && !split) {
         return base;
@@ -205,13 +212,15 @@ fn options_there(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Vec<N
     if o.zone == k::graveyard && o.owner == player {
         // CR 702.138a.
         if !has(&base, k::escape) {
-            if let Some((_, a)) = statics_of(g, k::grant_escape).iter().find(|(s, a)| fits(s, a[k::effect].node())) {
+            if let Some((_, a)) = statics_of(g, k::grant_escape).iter().find(|(s, a)| fits(s, a[k::effect].node()) && outlives_hush(g, o, s)) {
                 let exile = node! { type_: k::exile_cards, amount: a[k::effect][k::exile].n(), other: true };
                 base.push(option!(k::escape, alternative, node! { mana: face.mana_cost, other: vec![exile] }, zone: k::graveyard));
             }
         }
         // CR 702.81a.
-        if !has(&base, k::retrace) && statics_of(g, k::grant_retrace).iter().any(|(s, a)| static_condition_holds(g, a[k::effect].node(), s) && fits(s, a[k::effect].node())) {
+        if !has(&base, k::retrace)
+            && statics_of(g, k::grant_retrace).iter().any(|(s, a)| static_condition_holds(g, a[k::effect].node(), s) && fits(s, a[k::effect].node()) && outlives_hush(g, o, s))
+        {
             let land = node! { type_: k::discard, amount: 1, filter: node! { types: vec![k::Land] } };
             base.push(option!(k::retrace, alternative, node! { other: vec![land] }, zone: k::graveyard, withManaCost: true));
         }
@@ -315,7 +324,8 @@ pub fn has_no_mana_cost(face: &FaceDef) -> bool {
 }
 /// CR 702.34a: its flashback cost, its own or one it was given.
 pub fn flashback_cost_of(g: &Game, o: &GameObject, face: &FaceDef) -> Option<Atom> {
-    if let Some(x) = face.keywords.iter().find(|x| x.tag == k::flashback) {
+    let quiet = o.zone == k::graveyard && hushed(g);
+    if let Some(x) = face.keywords.iter().find(|x| x.tag == k::flashback && !quiet) {
         if let Some(c) = keyword_mana(x) {
             return Some(c);
         }
@@ -356,6 +366,8 @@ pub struct CastArgs {
     pub extras: Vec<Atom>,
     pub during: Option<During>,
     pub divide: Option<Vec<i32>>,
+    /// CR 702.132a: who pays how much of its generic mana.
+    pub assist: Option<(Pid, i32)>,
     /// Choose for the player what pays the costs.
     pub auto_costs: bool,
     /// Only whether it can be done is asked.
@@ -384,6 +396,8 @@ impl CastArgs {
 #[derive(Clone)]
 pub struct CastWay {
     pub player: Pid,
+    /// The total mana value of what it is to target.
+    pub aimed: i32,
     pub which: Option<Vec<i32>>,
     pub kicks: i32,
     pub kicked: bool,
@@ -398,6 +412,8 @@ pub struct CastWay {
     pub fused: bool,
     /// The face it is cast as.
     pub cast_face: Arc<FaceDef>,
+    /// The same with the words printed on it.
+    pub plain_face: Arc<FaceDef>,
     pub modes: Option<Vec<i32>>,
     pub from_command: bool,
     pub graveyard_key: Option<Atom>,
@@ -489,9 +505,13 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         Some(d) => d,
         None => bail!("no card definition for {}", o.card),
     };
-    let Some(face) = def.faces.get(a.face) else { bail!("That card has no such face.") };
-    let o = as_cast(g, o, a.face as i32);
+    let Some(printed) = def.faces.get(a.face) else { bail!("That card has no such face.") };
+    let face = &as_spell_says(g, printed);
     let name = face.name;
+    if yard_shut(g, player, o) {
+        bail!("You can’t cast spells from your graveyard this turn.");
+    }
+    let o = as_in_own_yard(g, player, as_cast(g, o, a.face as i32));
     if during.is_none() && a.whether && !main_phase_now(g, player) && never_fast(g, def) {
         bail!("Only during your main phase.");
     }
@@ -499,6 +519,8 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     let options = cast_options_for(g, player, o, face);
     let find = |kind: Atom, id: Atom| options.iter().find(|x| x[k::kind].is(kind) && x[k::id].is(id)).cloned();
     let alt = match a.alt {
+        // Illusionary Mask: "you may cast that card face down as a 2/2 creature spell without paying its mana cost".
+        Some(k::masked) if during.is_some() => Some(option!(k::masked, alternative, Node::default())),
         Some(w) => match find(k::alternative, w) {
             Some(x) => Some(x),
             None => bail!("{name} has no “{w}” cost."),
@@ -531,7 +553,11 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         }
     }
     // CR 702.37c, 702.168b, 708.4.
-    let face_down = alt.as_ref().map(|a| a[k::id].a()).filter(|w| FACE_DOWN_KEYWORDS.contains(w)).map(|w| if w == k::disguise { w } else { k::morph });
+    let down = |w: Atom| match w {
+        k::disguise | k::masked => Some(w),
+        _ => FACE_DOWN_KEYWORDS.contains(&w).then_some(k::morph),
+    };
+    let face_down = alt.as_ref().and_then(|a| down(a[k::id].a()));
     // CR 601.3e: whether it may be cast from there is asked of the 2/2 creature it would be.
     let o = if let Some(w) = face_down { as_face_down(g, o, w) } else { o };
     let mut face_index = a.face;
@@ -545,23 +571,25 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     }
     // CR 702.102.
     let fused = a.extras.contains(&k::fuse);
-    let cast_face: Arc<FaceDef> = if let Some(w) = face_down {
+    let plain_face: Arc<FaceDef> = if let Some(w) = face_down {
         face_down_def(if w == k::disguise { FACE_DOWN_WARD } else { FACE_DOWN }).unwrap().faces[0].clone()
     } else if fused {
         fused_face(def).clone()
     } else if is_alt(k::bestow) {
-        bestowed_face(face).clone()
+        bestowed_face(printed).clone()
     } else if transformed {
         def.faces[1].clone()
     } else if let Some(spell) = alt.as_ref().and_then(|a| a[k::spell].opt()) {
         // CR 702.96b: overloaded, and the like: other text.
-        Arc::new(face.changed(|f| {
+        let spell = cast_options(printed).iter().find(|x| is_alt(x[k::id].a())).and_then(|x| x[k::spell].opt()).unwrap_or(spell);
+        Arc::new(printed.changed(|f| {
             f.abilities.retain(|a| a.tag != k::spell);
             f.abilities.push(spell.clone());
         }))
     } else {
-        face.clone()
+        printed.clone()
     };
+    let cast_face = as_spell_says(g, &plain_face);
     // CR 702.42a.
     let all_modes = added.iter().any(|a| a[k::allModes].t());
     let modes = if all_modes {
@@ -607,7 +635,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     let graveyard_key = paying.as_ref().map(|p| p.0).or(graveyard_key);
     let flashback = if o.zone == k::graveyard && own && !escape && !permitted && during.is_none() { flashback_cost_of(g, o, face) } else { None };
     // CR 702.127a.
-    let aftermath = face.keywords.iter().any(|x| x.tag == k::aftermath);
+    let aftermath = face.keywords.iter().any(|x| x.tag == k::aftermath) && !(o.zone == k::graveyard && hushed(g));
     let from_exile = ((matches!(o.zone, k::exile | k::library | k::outside) || (o.zone == k::hand && !own)) && may_play_from(g, player, o, false)) || permitted;
     // CR 118.9, 107.3b.
     let plain = during.is_none() && alt.is_none();
@@ -681,6 +709,8 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
             // Silver Scrutiny: "as though it had flash if X is 3 or less".
             || statics(&cast_face, k::flash_if).any(|e| e.has(k::maxX) && x <= e[k::maxX].n())
             || pass.as_ref().is_some_and(|p| p[k::flash].t())
+            // Quantum Reduction: "as though it had flash if it's cast using teamwork".
+            || statics(&cast_face, k::flash_if).any(|e| e[k::condition].node().tag == k::paid && added.iter().any(|a| a[k::id] == e[k::condition][k::cost]))
             || (is_alt(k::free) && fast_for_free(g, player, o))
             || is_alt(k::sneak)
             || alt.iter().chain(&added).any(|a| a[k::flash].t()));
@@ -705,6 +735,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     }
     Ok(CastWay {
         player,
+        aimed: total_aimed(g, a.targets.iter().flatten().flatten()),
         which,
         kicks,
         kicked: kicks > 0,
@@ -718,6 +749,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
         face_down,
         fused,
         cast_face,
+        plain_face,
         modes,
         from_command,
         graveyard_key,
@@ -743,8 +775,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     })
 }
 /// CR 303.4a: an Aura spell targets what it will enchant; a spell by hand has no program.
-fn spell_program(g: &Game, way: &CastWay) -> R<Option<CompiledProgram>> {
-    let face = &way.cast_face;
+fn spell_program(g: &Game, way: &CastWay, face: &FaceDef) -> R<Option<CompiledProgram>> {
     let modes = way.modes.as_deref();
     let modal = modes.is_some_and(|m| !m.is_empty());
     if is_permanent_card(face) {
@@ -761,11 +792,21 @@ fn spell_program(g: &Game, way: &CastWay) -> R<Option<CompiledProgram>> {
     };
     flatten(&modes_at_x(&programs, way.x), modes, Some(&|c| way.holds(g, c)), way.all_modes).map(Some)
 }
+/// The total mana value of what is to be targeted.
+pub fn total_aimed<'a>(g: &Game, targets: impl Iterator<Item = &'a Target>) -> i32 {
+    targets.filter_map(|t| if let Target::Object { object } = t { g.get(*object) } else { None }).map(|o| mana_value_of(g, o)).sum()
+}
+/// Urgent Necropsy: does a cost hang on what it targets?
+pub fn aim_is_paid_for(face: &FaceDef) -> bool {
+    additional_costs(face).iter().any(|c| matches!(&c[k::amount], Val::Node(n) if n[k::kind].is(k::targets_mana_value)))
+}
 /// CR 601.2b–c.
 #[derive(Clone, Default)]
 pub struct CastChosen {
     pub splices: Vec<Splice>,
     pub program: Option<CompiledProgram>,
+    /// The same in the words printed on it, where Swirl the Mists changes them.
+    pub plain: Option<CompiledProgram>,
     pub targets: Vec<Vec<TargetRef>>,
 }
 #[derive(Clone)]
@@ -779,13 +820,18 @@ pub fn cast_targets(g: &Game, a: &CastArgs, way: &CastWay) -> R<CastChosen> {
     let name = way.face.name;
     // CR 601.2b, 702.47.
     let splices = splice_cards(g, a.player, o, &way.cast_face, &a.costs.splice)?;
-    let mut program = spell_program(g, way)?;
-    for s in &splices {
-        match &mut program {
-            Some(p) => append_program(p, &s.program),
-            None => bail!("{name} is resolved by hand; nothing can be spliced onto it here."),
+    let whole = |face: &FaceDef| -> R<Option<CompiledProgram>> {
+        let mut program = spell_program(g, way, face)?;
+        for s in &splices {
+            match &mut program {
+                Some(p) => append_program(p, &s.program),
+                None => bail!("{name} is resolved by hand; nothing can be spliced onto it here."),
+            }
         }
-    }
+        Ok(program)
+    };
+    let program = whole(&way.cast_face)?;
+    let plain = if one_color(g).is_some() { whole(&way.plain_face)? } else { None };
     let targets = match &program {
         Some(p) => own_targets(&Aim { kicks: way.kicks, paid: &way.extras, x: Some(way.x), ..Aim::new(g, a.player, Some(o)) }, &p.specs, a.targets.as_ref())?,
         None if a.targets.iter().flatten().any(|l| !l.is_empty()) => bail!("{name} is resolved by hand; it doesn’t take targets here."),
@@ -794,7 +840,7 @@ pub fn cast_targets(g: &Game, a: &CastArgs, way: &CastWay) -> R<CastChosen> {
     if way.need_flash_target && !way.flash_if_targets.iter().any(|f| fits_targets(g, f, &targets, a.player, o)) {
         bail!("{name} can be cast at instant speed only if it targets what its ability says.");
     }
-    Ok(CastChosen { splices, program, targets })
+    Ok(CastChosen { splices, program, plain, targets })
 }
 /// Spoils of War: "X is the number of artifact and/or creature cards in an opponent's graveyard as you cast this spell."
 pub fn x_one_of(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> Option<Vec<i32>> {
@@ -837,7 +883,12 @@ pub fn printed_cost_parts(g: &Game, way: &CastWay) -> Vec<Node> {
     let mut out = additional_costs(&way.cast_face);
     // "Sacrifice half the lands you control, rounded up."
     if let Some(o) = g.get(way.id) {
-        let counted = |c: Node| if matches!(c[k::amount], Val::Node(_)) { c.with(k::amount, amount_of(&Cx::new(g, way.player, Some(o)), &c[k::amount])) } else { c };
+        let counted = |c: Node| match &c[k::amount] {
+            // Urgent Necropsy: "where X is the total mana value of the permanents this spell targets".
+            Val::Node(n) if n[k::kind].is(k::targets_mana_value) => c.with(k::amount, way.aimed),
+            Val::Node(_) => c.with(k::amount, amount_of(&Cx::new(g, way.player, Some(o)), &c[k::amount])),
+            _ => c,
+        };
         out = out.into_iter().map(counted).collect();
     }
     if way.from_command {
@@ -958,6 +1009,10 @@ pub struct CastCosted {
     pub bent: Vec<Oid>,
     pub payment: Vec<PlannedActivation>,
     pub gift_to: Option<Pid>,
+    /// North Star's leave is what makes the mana good for it.
+    pub starred: bool,
+    /// How much another player pays (CR 702.132a).
+    pub helped: i32,
 }
 /// The permanents that can be tapped to waterbend (CR 701.67a).
 /// Heirloom Epic: "you may tap an untapped creature you control rather than pay that mana".
@@ -1019,7 +1074,7 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
         let parts = |x: &Node| x[k::cost].a().s().split(" and/or ").map(Atom::new).collect::<Vec<_>>();
         let kicker = face.keywords.iter().find(|x| matches!(x.tag, k::kicker | k::multikicker) && x[k::cost].t() && parts(x).len() < 3 && parts(x).iter().all(|p| mana_text(*p)));
         let Some(kicker) = kicker else { bail!("{name} has no kicker cost the engine can pay.") };
-        if kicker.tag == k::kicker && way.kicks > 1 {
+        if kicker.tag == k::kicker && (way.kicks > 1 || way.extras.contains(&k::kicker)) {
             bail!("{name} can be kicked only once.");
         }
         let parts = parts(kicker);
@@ -1046,7 +1101,7 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     if a.x > 0 && cost.x == 0 && !printed_cost_parts(g, way).iter().any(|c| c[k::amount].is(k::X) || asks_card_of_x(c)) && !printed_waterbends(way).iter().any(|w| w.is(k::X)) {
         bail!("There is no X to choose when {name} is cast this way.");
     }
-    fold_x(cast_face, &mut cost, x);
+    let distinct = fold_x(cast_face, &mut cost, x);
     let spare = target_ids(targets);
     let mut costs = a.costs.clone();
     let offering = way.added.iter().any(|a| a[k::reduceBySacrificed].t());
@@ -1153,6 +1208,15 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     if life > 0 && life > g.p(player).life {
         bail!("You don’t have {life} life to pay.");
     }
+    // CR 702.132a. (Only what is generic mana in the cost itself.)
+    let mut helped = 0;
+    if let Some((_, n)) = a.assist {
+        helped = n.min(cost.generic);
+        if n != i32::MAX && helped < n {
+            bail!("There isn’t that much generic mana in its cost.");
+        }
+        cost.generic -= helped;
+    }
     if a.auto_costs && plan_mana_only(g, player, &cost, x, &costs.crew, purpose, a.whether).is_none() {
         if bendable > 0 {
             let tappable: Vec<Oid> = g.board().filter(|p| bends(g, player, p) && !costs.crew.contains(&p.id)).map(|p| p.id).collect();
@@ -1195,9 +1259,32 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
         }
         cost.generic -= bent.len() as i32;
     }
+    let out = [&busy[..], &bent].concat();
+    if distinct > 0 {
+        let with = |colors: u32| {
+            let mut c = cost.clone();
+            COLORS.iter().enumerate().filter(|(i, _)| colors >> i & 1 == 1).for_each(|(_, x)| c.specific[*x] += 1);
+            c
+        };
+        let pays = |c: &ManaCost| if a.auto_tap { plan_mana_only(g, player, c, x, &out, purpose, a.whether).is_some() } else { can_pay_mana(g, player, c, x, purpose) };
+        let way = (0u32..32).filter(|m| m.count_ones() as usize == distinct).map(with).find(pays);
+        let Some(way) = way else { bail!("X is paid with one mana each of different colors.") };
+        cost = way;
+    }
+    // North Star: "for one spell this turn, you may spend mana as though it were mana of any type to pay that spell's mana cost" — and not its
+    // additional costs. It is kept for a spell that needs it.
+    let pays = |c: &ManaCost| if a.auto_tap { plan_mana_only(g, player, c, x, &out, purpose, a.whether).is_some() } else { can_pay_mana(g, player, c, x, purpose) };
+    let mut starred = false;
+    if player_rule(g, player, k::any_type_once) > 0 && way.alt.is_none() && !a.during.is_some_and(|d| d.free) && !pays(&cost) {
+        let any = any_type_for(&cost, &ManaCost::parse(cast_face.mana_cost));
+        starred = pays(&any);
+        if starred {
+            cost = any;
+        }
+    }
     // CR 601.2g.
     let payment = if a.auto_tap {
-        match plan_mana_only(g, player, &cost, x, &[busy, bent.clone()].concat(), purpose, a.whether) {
+        match plan_mana_only(g, player, &cost, x, &out, purpose, a.whether) {
             Some(p) => p,
             None => bail!("You don’t have enough untapped mana sources."),
         }
@@ -1214,14 +1301,20 @@ pub fn cast_cost(g: &Game, a: &CastArgs, way: &CastWay, chosen: &CastChosen) -> 
     if gift_to.is_some_and(|p| !opponents.contains(&p)) {
         bail!("Promise the gift to an opponent.");
     }
-    Ok(CastCosted { x, cost, helping, phyrexian_life, additional, costs, any_sacrificed, kicked_with, bent, payment, gift_to })
+    Ok(CastCosted { x, cost, helping, phyrexian_life, additional, costs, any_sacrificed, kicked_with, bent, payment, gift_to, starred, helped })
 }
 pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let CastArgs { player, id, during, .. } = *a;
-    let way = cast_way(g, a)?;
+    let mut way = cast_way(g, a)?;
+    // CR 601.2b: "Choose one at random" (Who's That Praetor?), whatever the player says.
+    let by_chance = way.cast_face.abilities.iter().find(|p| p.tag == k::spell && p[k::modes][k::random].t()).map(|p| p[k::modes][k::options].l().len());
+    if let Some(n) = by_chance {
+        player_did(g, k::by_chance, player, ev);
+        way.modes = Some(vec![g.random_below(n) as i32]);
+    }
     let chosen = cast_targets(g, a, &way)?;
     let costed = cast_cost(g, a, &way, &chosen)?;
-    let CastChosen { splices, mut program, targets } = chosen;
+    let CastChosen { splices, mut program, mut plain, targets } = chosen;
     let x = costed.x;
     let additional = &costed.additional;
     // CR 701.9b.
@@ -1233,9 +1326,26 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     for b in &costed.bent {
         set_tapped(g, *b, true, ev);
     }
+    // CR 702.132a.
+    let mut theirs = Pool::default();
+    if let Some((helper, _)) = a.assist.filter(|_| costed.helped > 0) {
+        let before = std::mem::take(&mut g.turn_log.paid_resolving);
+        pay_during_resolution(g, helper, f!("{{{}}}", costed.helped), ev, 0)?;
+        for (c, n) in std::mem::replace(&mut g.turn_log.paid_resolving, before).iter() {
+            theirs[c] += *n;
+        }
+    }
     run_payment(g, player, &costed.payment, ev)?;
     // CR 601.2h.
-    let Some((spent, restricted)) = pay_mana(g, player, &costed.cost, x, way.purpose()) else { bail!("Not enough mana to cast {}.", way.face.name) };
+    let Some((mut spent, restricted)) = pay_mana(g, player, &costed.cost, x, way.purpose()) else { bail!("Not enough mana to cast {}.", way.face.name) };
+    for c in MANA {
+        spent[c] += theirs[c];
+    }
+    if costed.starred {
+        if let Some(i) = g.player_effects.iter().position(|e| e.player == player && e.rule == k::any_type_once) {
+            g.player_effects.remove(i);
+        }
+    }
     let o = g.o(id);
     let turn = g.turn;
     let next_used: Vec<bool> = g.next_spell.iter().map(|n| n.player == player && n.turn == turn && next_fits(g, n, player, o)).collect();
@@ -1244,7 +1354,14 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let uncounterable = restricted.iter().any(|r| r.spend.as_ref().is_some_and(|s| s[k::uncounterable].t()))
         || riders.iter().any(|x| x[k::uncounterable].t())
         || g.next_spell.iter().zip(&next_used).any(|(n, used)| *used && n.uncounterable);
-    let more_counters: i32 = riders.iter().map(|x| x[k::counters].n_or(0)).sum();
+    // Chorus of the Conclave: "if you do, that creature enters with that many additional +1/+1 counters on it".
+    let paid_for = |x: &Node| -> i32 {
+        let times = way.added.iter().filter(|a| a[k::id].is(x.tag)).count() as i32;
+        let of = |a: &Node| a[k::effect].node().tag == k::enters_with_counters && a[k::effect][k::amount][k::kind].is(k::paid_times);
+        if x[k::abilities].nodes().any(of) { times } else { 0 }
+    };
+    let bought: i32 = uniq(spell_keywords(g, player, o).into_iter().flat_map(|e| e[k::keywords].nodes()).map(|x| (x.tag, paid_for(x)))).into_iter().map(|x| x.1).sum();
+    let more_counters: i32 = riders.iter().map(|x| x[k::counters].n_or(0)).sum::<i32>() + bought;
     let spent_triggers: Vec<PendingTrigger> = restricted
         .iter()
         .filter_map(|r| {
@@ -1284,6 +1401,9 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let cast_from = g.o(id).zone;
     if cast_from == k::exile {
         g.effects.retain(|e| e.until_cast != Some(id));
+    }
+    if way.cast_face.types.has(k::Creature) && g.effects.iter().any(|e| e.until_creature_cast) {
+        g.effects.retain(|e| !e.until_creature_cast);
     }
     if way.permitted_by_effect {
         one_was_played(g, player, id);
@@ -1357,6 +1477,7 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     let spent_now = spent.total();
     let info = CastInfo {
         by: player,
+        assisted: a.assist.filter(|_| costed.helped > 0).map(|x| x.0),
         spliced: splices.iter().map(|s| name_of(g, g.o(s.id))).collect(),
         prepared: way.prepared.is_some(),
         from: cast_from,
@@ -1401,8 +1522,10 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
         played_by(g, player, me, p, way.pass_by);
     }
     // CR 702.174b, 702.174j.
-    if let (Some(p), Some(gift)) = (&mut program, statics(&way.cast_face, k::gift_spell).next().filter(|_| costed.gift_to.is_some())) {
-        p.effects.insert(0, node! { type_: k::give_gift, effects: &gift[k::effects] });
+    if let Some(gift) = statics(&way.cast_face, k::gift_spell).next().filter(|_| costed.gift_to.is_some()) {
+        for p in [&mut program, &mut plain].into_iter().flatten() {
+            p.effects.insert(0, node! { type_: k::give_gift, effects: &gift[k::effects] });
+        }
     }
     // CR 601.2d.
     let division = match &program {
@@ -1412,7 +1535,8 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
         }
         None => None,
     };
-    let entry = StackEntry { kind: k::spell, object: Some(id), controller: player, x, targets, program, cost_lki: lki, division, ..d() };
+    let words = if plain.is_some() { words_now(g, g.o(id)) } else { vec![] };
+    let entry = StackEntry { kind: k::spell, object: Some(id), controller: player, x, targets, program, cost_lki: lki, division, unworded: plain, words, ..d() };
     g.stack.push(Arc::new(entry));
     // CR 700.14.
     ev.push(EvCast { player, object: id, nth: Some(0), mana_before: Some(0), mana_spent: Some(spent_now) });
@@ -1427,6 +1551,10 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
         let e = a[k::effect].node();
         let asked = node! { type_: k::as_enters, choice: &e[k::choice], options: &e[k::options], opponent: &e[k::opponent], chooser: &e[k::chooser] };
         g.as_enters.push(EnteringNow { object: id, zcc: me.zcc, node: asked, ..d() });
+    }
+    // Fatal Lore: what is chosen once it is known which mode it is.
+    for a in printed_statics(&way.cast_face, k::settles_as_cast) {
+        ask_at_once(g, id, a[k::effect][k::effects].to_nodes());
     }
     // CR 702.33h.
     for x in way.added.iter().filter(|x| x.has(k::then)) {
@@ -1484,7 +1612,7 @@ fn splice_cost(face: &FaceDef) -> Option<&Node> {
     abilities.map(|a| a[k::effect].node()).find(|e| e.tag == k::splice_cost).map(|e| e[k::cost].node())
 }
 /// CR 702.47a.
-fn splice_cards(g: &Game, player: Pid, spell: &GameObject, face: &FaceDef, ids: &[Oid]) -> R<Vec<Splice>> {
+pub fn splice_cards(g: &Game, player: Pid, spell: &GameObject, face: &FaceDef, ids: &[Oid]) -> R<Vec<Splice>> {
     if uniq(ids.iter()).len() != ids.len() {
         bail!("Each card can be spliced onto a spell only once.");
     }
@@ -1499,7 +1627,7 @@ fn splice_cards(g: &Game, player: Pid, spell: &GameObject, face: &FaceDef, ids: 
         if !(if arcane { face.subtypes.has(k::Arcane) } else { face.types.has(k::Instant) || face.types.has(k::Sorcery) }) {
             bail!("{} splices only onto {} spells.", f.name, if arcane { "Arcane" } else { "instant or sorcery" });
         }
-        let Some(programs) = spell_programs(f) else { bail!("{}'s text is resolved by hand; it can't be spliced here.", f.name) };
+        let Some(programs) = spell_programs(&as_spell_says(g, f)) else { bail!("{}'s text is resolved by hand; it can't be spliced here.", f.name) };
         out.push(Splice { id: *id, cost, program: flatten(&programs, None, None, false)? });
     }
     Ok(out)
@@ -1521,6 +1649,7 @@ pub struct CastNow {
     pub costs: Option<CostChoices>,
     /// What goes with it, in the words of a `play_pass`.
     pub pass: Option<Node>,
+    pub x: i32,
 }
 /// CR 608.2g.
 pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, ev: &mut Events) -> R {
@@ -1528,7 +1657,7 @@ pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, 
     let def = g.card(g.o(id).card).unwrap();
     let index = if how.transformed { 1 } else { how.face };
     let face = def.faces.get(index).unwrap_or(&def.faces[0]).clone();
-    let choices: Vec<&Node> = cast_options(&face).iter().filter(|x| x[k::required].t()).collect();
+    let choices: Vec<&Node> = cast_options(&face).iter().filter(|x| x[k::required].t() && how.alt != Some(k::masked)).collect();
     let pick = choices.iter().find(|x| x[k::cost][k::other].nodes().all(|c| c.tag == k::pay_life)).or(choices.first());
     // CR 608.2g, 601.2f.
     let args = CastArgs {
@@ -1541,6 +1670,7 @@ pub fn cast_during_resolution(g: &mut Game, player: Pid, id: Oid, how: CastNow, 
         auto_costs: how.costs.is_none(),
         costs: how.costs.unwrap_or_default(),
         alt: how.alt,
+        x: how.x,
         face: index,
         extras: pick.iter().map(|x| x[k::id].a()).collect(),
         pass: how.pass,
@@ -1568,4 +1698,67 @@ pub fn castable_halves(g: &Game, o: &GameObject, asked: impl Fn(&GameObject) -> 
     let made = o.spell_copy && o.face > 0;
     let ways = ways_to_cast(g, o).enumerate().filter(|(i, _)| !made || *i as i32 == o.face);
     ways.filter(|(_, x)| !face_of(g, x).types.has(k::Land) && asked(x)).map(|(i, _)| i as i32).collect()
+}
+
+// --- assist (CR 702.132) --------------------------------------------------------------------------------------------------
+
+/// Has the spell assist, its own or given to it?
+pub fn has_assist(g: &Game, player: Pid, o: &GameObject, face: &FaceDef) -> bool {
+    face.keywords.iter().any(|x| x.tag == k::assist) || spell_keywords(g, player, o).iter().any(|e| e[k::keyword].is(k::assist))
+}
+/// How much of this generic mana that player can pay.
+pub fn can_help_with(g: &Game, helper: Pid, most: i32) -> i32 {
+    let pays = |n: i32| {
+        let c = ManaCost { generic: n, ..d() };
+        can_pay_mana(g, helper, &c, 0, Purpose::Other) || plan_auto_tap(g, helper, &c, 0, &[], Purpose::Other, true).is_some()
+    };
+    (1..=most).take_while(|n| pays(*n)).last().unwrap_or(0)
+}
+/// CR 702.132a: "you may choose another player. … the player you chose may pay for any amount of the generic mana in the spell's total cost."
+pub fn ask_for_help(g: &mut Game, a: &ActCast, helper: Pid, ev: &mut Events) -> R {
+    let player = a.player;
+    if helper == player || g.players.get(helper).is_none_or(|p| p.lost) {
+        bail!("Ask another player.");
+    }
+    let args = CastArgs { assist: Some((helper, i32::MAX)), ..CastArgs::of(a) };
+    let way = cast_way(g, &args)?;
+    let name = way.face.name;
+    if !has_assist(g, player, g.o(way.id), &way.cast_face) {
+        bail!("{name} doesn’t have assist.");
+    }
+    let chosen = cast_targets(g, &args, &way)?;
+    // (That the rest can be paid is asked when it is known what is left.)
+    let most = cast_cost(g, &args, &way, &chosen)?.helped;
+    let most = can_help_with(g, helper, most);
+    if most == 0 {
+        bail!("{} can’t pay for any of it.", g.p(helper).name);
+    }
+    ev.push(EvRevealed { player, objects: vec![way.id], ..d() });
+    g.casting = Some(Box::new(HeldCast { action: a.clone(), helper, most, pays: None }));
+    ask_alone(g, helper, node! { type_: k::assist_cast }, ev)
+}
+/// They have said how much they pay: the spell is cast, or, if its caster can't pay the rest, nothing was (CR 732.1).
+pub fn cast_with_help(g: &mut Game, held: HeldCast, ev: &mut Events) -> R {
+    let (player, id) = (held.action.player, held.action.object);
+    let args = CastArgs { assist: Some((held.helper, held.pays.or0())), ..CastArgs::of(&held.action) };
+    let mut trial = g.clone();
+    // (Whatever has to be asked on the way is asked as it always is.)
+    trial.orders = g.orders.take();
+    let mut more = Events::default();
+    let done = cast(&mut trial, &args, &mut more);
+    if done.is_err() {
+        g.orders = trial.orders.take();
+    }
+    match done {
+        Ok(()) => {
+            *g = trial;
+            more.list.into_iter().for_each(|e| ev.list.push(e));
+        }
+        Err(Stop::No(_)) => {
+            g.turn_log.unhelped.note((held.helper, id));
+            g.set_priority(player);
+        }
+        Err(other) => return Err(other),
+    }
+    Ok(())
 }

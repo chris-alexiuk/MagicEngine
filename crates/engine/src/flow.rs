@@ -26,14 +26,26 @@ pub fn settle(g: &mut Game, ev: &mut Events, mut unchanged: bool) -> R {
             }
             return_exiled_until(g, ev)?;
             fx_choice::end_exchanged_texts(g);
+            if in_game(g, k::color_words) {
+                respeak(g);
+            }
             collect_triggers(g, ev);
             if g.pending.is_some() || !g.started || owed_draws(g, ev)? {
                 return Ok(());
+            }
+            if g.turn_waits.is_some() {
+                begin_next_turn(g, ev)?;
+                continue;
+            }
+            if let Some(held) = g.casting.take() {
+                cast_with_help(g, *held, ev)?;
+                continue;
             }
             // CR 614.12.
             if prompt_as_enters(g, ev)? {
                 return Ok(());
             }
+            orders_end(g);
             apply_control_effects(g, ev)?;
             // CR 702.145c.
             sync_day_night(g, ev);
@@ -42,6 +54,10 @@ pub fn settle(g: &mut Game, ev: &mut Events, mut unchanged: bool) -> R {
             check_state_based_actions(g, ev)?;
             if g.over || g.pending.is_some() {
                 return Ok(());
+            }
+            // (The player whose turn it was lost, and the next one is asked something first: Time Vault.)
+            if g.turn_waits.is_some() {
+                continue;
             }
             fx_choice::end_exchanged_texts(g);
             end_permissions(g);
@@ -159,6 +175,9 @@ pub fn resolve_top(g: &mut Game, ev: &mut Events) -> R {
     let Some(entry) = g.stack.last().cloned() else { return Ok(()) };
     let runs = entry.program.as_ref().is_some_and(|p| !p.manual);
     let player = entry.controller;
+    if let Some(by) = entry.told_by {
+        under_orders(g, player, by, false);
+    }
     if entry.kind == k::ability && !runs {
         g.pending = Some(AskManualResolution { player, text: entry.text.unwrap_or_default(), source_name: entry.source_name.unwrap_or_default(), ..d() }.into());
         return Ok(());
@@ -297,6 +316,8 @@ fn run_resolution(g: &mut Game, ev: &mut Events, mut answer: Option<ChoiceAnswer
             let it = Cause { player: entry.controller, source, spell: entry.kind == k::spell };
             for e in ev.list.iter_mut().skip(before) {
                 match Arc::make_mut(e) {
+                    // (Sahir: life lost to damage is the damage's doing.)
+                    GameEvent::Life(x) if x.by_damage => {}
                     GameEvent::Moved(EvMoved { cause, .. }) | GameEvent::Life(EvLife { cause, .. }) if cause.is_none() => *cause = Some(it),
                     _ => {}
                 }
@@ -591,7 +612,8 @@ fn finish_resolution(g: &mut Game, entry: &Arc<StackEntry>, ev: &mut Events) {
         }
         // CR 702.24a, 702.30a: it is still there, so its cost was paid.
         if there && (ability_of_keyword(text, a!("cumulative upkeep")) || ability_of_keyword(text, k::echo)) {
-            did(g, k::paid_upkeep, r.id, None, ev);
+            let (o, mana) = (g.o(r.id), g.turn_log.paid_resolving.clone());
+            say_did(g, EvDid { what: k::paid_upkeep, player: o.controller, object: Some(r.id), zcc: Some(o.zcc), mana, ..d() }, ev);
         } else if !there && ability_of_keyword(text, a!("cumulative upkeep")) {
             // Thought Lash.
             say_did(g, EvDid { what: k::unpaid_upkeep, player: entry.controller, object: Some(r.id), zcc: Some(r.zcc), ..d() }, ev);
@@ -601,6 +623,7 @@ fn finish_resolution(g: &mut Game, entry: &Arc<StackEntry>, ev: &mut Events) {
             say_did(g, EvDid { what: k::final_chapter_resolved, player: entry.controller, object: Some(r.id), zcc: Some(r.zcc), ..d() }, ev);
         }
     }
+    g.turn_log.paid_resolving = d();
     // CR 117.3b.
     let active = g.active;
     give_priority(g, active);
@@ -862,7 +885,7 @@ pub fn draw_or_dredge(g: &mut Game, player: Pid, dredge: Option<Oid>, ev: &mut E
 
 // --- turns (CR 500.7) -----------------------------------------------------------------------------------------------------
 
-fn begin_next_turn(g: &mut Game, ev: &mut Events) -> R {
+pub fn begin_next_turn(g: &mut Game, ev: &mut Events) -> R {
     // CR 500.7, 614.10.
     fn take_extra(g: &mut Game) -> Option<ExtraTurn> {
         while let Some(t) = g.extra_turns.first() {
@@ -874,14 +897,33 @@ fn begin_next_turn(g: &mut Game, ev: &mut Events) -> R {
         }
         None
     }
-    let mut base = g.in_order.unwrap_or(g.active);
-    let mut extra = take_extra(g);
-    let mut player = extra.as_ref().map_or_else(|| next_player(g, base), |x| x.player);
+    let waiting = g.turn_waits.take();
+    let (mut base, mut extra, mut player, mut asked) = match waiting {
+        Some(w) => (w.base, w.extra, w.player, w.asked),
+        None => {
+            let base = g.in_order.unwrap_or(g.active);
+            let extra = take_extra(g);
+            let player = extra.as_ref().map_or_else(|| next_player(g, base), |x| x.player);
+            (base, extra, player, vec![])
+        }
+    };
     // CR 614.10.
     for _ in 0..1000 {
         if g.p(player).skip_next.as_ref().is_none_or(|s| s.turn.or0() == 0) {
-            break;
+            // Time Vault: "If you would begin your turn while this artifact is tapped, you may skip that turn instead. If you do, untap this artifact."
+            let vaults = statics_of(g, k::may_skip_turn);
+            let offers = |s: &&GameObject| s.controller == player && s.tapped && !asked.contains(&s.id);
+            let Some(vault) = vaults.iter().map(|(s, _)| *s).find(offers).map(|s| ObjectRef::new(s.id, s.zcc)) else { break };
+            asked.push(vault.id);
+            let me = || node! { ref_: k::you };
+            let skips = vec![node! { type_: k::skip_next, who: me(), what: k::turn, amount: 1 }, node! { type_: k::untap, what: node! { ref_: k::self_ } }];
+            let text = a!("Skip your turn to untap it?");
+            let program = CompiledProgram { effects: vec![node! { type_: k::may, effects: skips, text: text }], ..d() };
+            g.owed_riders.push(StackEntry { kind: k::owed_draws, controller: player, source: Some(vault), program: Some(program), text: Some(text), ..d() });
+            g.turn_waits = Some(Box::new(TurnWaits { player, base, extra, asked }));
+            return Ok(());
         }
+        asked.clear();
         let sk = g.pm(player).skip_next.as_mut().unwrap();
         sk.turn = Some(sk.turn.or0() - 1);
         if extra.is_none() {
@@ -1018,6 +1060,7 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
             g.effects.retain(|e| e.until_upkeep_of != Some(active));
             apply_copies(g);
         }
+        end_standing(g, |s| s.until_upkeep_of == Some(active));
         g.clock += 1;
         let clock = g.clock;
         let l = &mut g.pm(active).upkeeps;
@@ -1025,6 +1068,12 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
             l.drain(..l.len() - 1);
         }
         l.push(clock);
+    }
+    let over = |e: &ContinuousEffect, turn: i32| e.through_upkeep.is_some_and(|x| x.player == active && turn > x.after);
+    if !matches!(step, k::untap | k::upkeep) && g.effects.iter().any(|e| over(e, g.turn)) {
+        let turn = g.turn;
+        g.effects.retain(|e| !over(e, turn));
+        apply_copies(g);
     }
     if step == k::end && g.effects.iter().any(|e| e.until_end_step) {
         g.effects.retain(|e| !e.until_end_step);
@@ -1457,7 +1506,7 @@ pub fn check_state_based_actions(g: &mut Game, ev: &mut Events) -> R<bool> {
                 g.om(id).unsized_ = false;
             }
         }
-        if protect_battles(g, ev)? {
+        if protect_battles(g, ev)? || (in_game(g, a!("keyword:space_sculptor")) && assign_sectors(g, ev)?) {
             return Ok(true);
         }
         let mut f = Found::default();
@@ -1519,6 +1568,8 @@ pub fn check_state_based_actions(g: &mut Game, ev: &mut Events) -> R<bool> {
             g.pending = Some(AskLegendRule { player, name, objects }.into());
             return Ok(true);
         }
+        // (Kitnap fell off what has protection from blue now: its owner has it back before anything is looked at again.)
+        apply_control_effects(g, ev)?;
     }
     Ok(any)
 }
@@ -1602,7 +1653,8 @@ fn permanents_done(g: &Game, f: &mut Found) {
         if face.subtypes.has(k::Saga) && saga_done(g, o) {
             f.to_graveyard.note(id);
         }
-        let aura = face.subtypes.has(k::Aura);
+        // (Takklemaggot can be one that no longer is an Aura.)
+        let aura = face.subtypes.has(k::Aura) && (o.attached_to.is_some() || chars(g, o).subtypes.has(k::Aura));
         if o.attached_to.is_none() && !o.became_aura && !aura {
             continue;
         }
@@ -1656,6 +1708,31 @@ fn protect_battles(g: &mut Game, ev: &mut Events) -> R<bool> {
     }
     if g.as_enters.is_empty() { Ok(false) } else { prompt_as_enters(g, ev) }
 }
+/// CR 704.5u, 702.158c: each creature in none is put into a sector by its controller, those without space sculptor first. True if there is a choice
+/// to make.
+fn assign_sectors(g: &mut Game, ev: &mut Events) -> R<bool> {
+    let sculptors: Vec<Pid> = g.board().filter(|o| has_keyword(g, o, k::space_sculptor)).map(|o| o.controller).collect();
+    if sculptors.is_empty() {
+        // CR 702.158b.
+        let speaks = |r: ObjectRef| g.get(r.id).is_some_and(|o| face_of(g, o).keywords.iter().any(|x| x.tag == k::space_sculptor));
+        if !g.stack.iter().any(|e| e.kind == k::ability && e.source.is_some_and(speaks)) {
+            let those: Vec<Oid> = g.board().filter(|o| o.sector.is_some()).map(|o| o.id).collect();
+            those.into_iter().for_each(|id| g.om(id).sector = None);
+        }
+        return Ok(false);
+    }
+    let mut out: Vec<Oid> = vec![];
+    for has in [false, true] {
+        for p in apnap(g).into_iter().filter(|p| sculptors.contains(p) == has) {
+            out.extend(g.board().filter(|o| o.controller == p && o.sector.is_none() && is_creature(g, o) && !g.as_enters.iter().any(|e| e.object == o.id)).map(|o| o.id));
+        }
+    }
+    for id in out {
+        let zcc = g.o(id).zcc;
+        g.as_enters.push(EnteringNow { object: id, zcc, node: node! { type_: k::as_enters, choice: k::sector }, ..d() });
+    }
+    if g.as_enters.is_empty() { Ok(false) } else { prompt_as_enters(g, ev) }
+}
 /// CR 714.4: its last chapter is over.
 fn saga_done(g: &Game, o: &GameObject) -> bool {
     let last = final_chapter(face_of(g, o));
@@ -1693,7 +1770,9 @@ fn legend_rule_group(g: &Game, leaving: &[Oid]) -> Option<(Pid, Atom, Vec<Oid>)>
         if !c.supertypes.has(k::Legendary) || legend_rule_exempt(g, o) {
             continue;
         }
-        match groups.iter_mut().find(|x| x.0 == o.controller && x.1 == c.name) {
+        // (Spy Kit: two of them that share a name, whichever it is.)
+        let more = in_game(g, k::more_names);
+        match groups.iter_mut().find(|x| x.0 == o.controller && (x.1 == c.name || (more && shares_name(g, g.o(x.2[0]), o)))) {
             Some(x) => x.2.push(o.id),
             None => groups.push((o.controller, c.name, vec![o.id])),
         }
@@ -1735,7 +1814,14 @@ pub fn player_loses(g: &mut Game, player: Pid, reason: Atom, ev: &mut Events) ->
         return Ok(());
     }
     g.pm(player).lost = true;
-    ev.push(EvPlayerLost { player, reason });
+    // Miss Highwater: "for as long as they have a contract counter, when they lose the game, for each artifact and creature they controlled".
+    let asked = in_game(g, k::left_with_them) && g.p(player).counters.n(k::contract) > 0;
+    let had: Vec<Oid> = if asked { g.board().filter(|o| o.controller == player && (is_creature(g, o) || has_type(g, o, k::Artifact))).map(|o| o.id).collect() } else { vec![] };
+    for id in &had {
+        remember(g, *id);
+    }
+    let had: Vec<ObjectRef> = had.iter().map(|id| ObjectRef::new(*id, g.o(*id).zcc)).collect();
+    ev.push(EvPlayerLost { player, reason, had });
     // CR 800.4a.
     // CR 800.4n: all but what they put up for ante.
     let theirs: Vec<Oid> = g.objects.values().filter(|o| o.owner == player && o.zone != k::ante).map(|o| o.id).collect();
@@ -1884,6 +1970,20 @@ pub fn decides_for(g: &GameState, player: Pid) -> Pid {
     match &g.controlled {
         Some(c) if c.player == player && !g.players.get(c.by).is_some_and(|p| p.lost) => c.by,
         _ => player,
+    }
+}
+/// Word of Command: "you control that player until ~ finishes resolving", "while that spell is resolving".
+pub fn under_orders(g: &mut Game, player: Pid, by: Pid, lands: bool) {
+    let was = g.controlled.replace(Controlled { player, by, ..d() });
+    match &mut g.told {
+        Some(t) => t.lands = lands,
+        None => g.told = Some(Told { was, lands }),
+    }
+}
+/// … and then whoever controlled somebody before does again.
+fn orders_end(g: &mut Game) {
+    if g.told.is_some() && g.resolving.is_none() && g.as_enters.is_empty() {
+        g.controlled = g.told.take().and_then(|t| t.was);
     }
 }
 /// CR 500.7.
@@ -2197,15 +2297,26 @@ pub fn lasting(e: &Node, g: &Game, controller: Pid, source: Option<&GameObject>,
         until_turn_of: (until == k::your_next_turn).then_some(controller),
         until_upkeep_of: (until == k::your_next_upkeep).then_some(controller),
         until_end_step: until == k::next_end_step,
+        through_upkeep: (until == k::end_of_your_next_upkeep).then(|| NextCombat { player: controller, after: g.turn }),
+        until_creature_cast: until == k::creature_cast,
+        loses: e[k::loses].word(),
         until_one_rolled: until == k::one_rolled,
         // CR 514.2.
-        through_turn: matches!(until, k::end_of_your_next_turn | k::end_of_their_next_turn).then(|| next_turn_of(g, controller)),
+        through_turn: match until {
+            k::end_of_your_next_turn | k::end_of_their_next_turn => Some(next_turn_of(g, controller)),
+            // Peace Talks: "this turn and next turn".
+            k::end_of_next_turn => Some(g.turn + 1),
+            _ => None,
+        },
         while_counter: e[k::whileCounter].word(),
         while_like: e[k::while_].opt().cloned().filter(|_| e.tag == k::gain_control),
         ..d()
     }
 }
-const DURATIONS: [Atom; 15] = [
+const DURATIONS: [Atom; 18] = [
+    k::end_of_next_turn,
+    k::end_of_your_next_upkeep,
+    k::creature_cast,
     k::one_rolled,
     k::next_end_step,
     k::their_next_combat,

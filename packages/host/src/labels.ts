@@ -1,5 +1,5 @@
 import type { ManaSpend } from '@mtg/schema';
-import { activatedAbilities, foresee, manaAbilities, type Action, type GameState, type Target } from '@mtg/engine';
+import { activatedAbilities, foresee, manaAbilities, type Action, type GameState, type StackEntry, type Target } from '@mtg/engine';
 import { publicName } from './log.js';
 import { manaSymbols, shortName } from './mana-text.js';
 
@@ -24,7 +24,54 @@ const ALT_NAMES: Record<string, string> = {
   sneak: 'with sneak',
   warp: 'with warp',
   alt: 'for its alternative cost',
+  alternative: 'for its alternative cost',
+  discarded: 'for its alternative cost',
+  reveal_hand: 'for its alternative cost',
+  retrace: 'with retrace',
+  jump_start: 'with jump-start',
+  disturb: 'transformed, with disturb',
+  prototype: 'as a prototype',
+  more_than_meets_the_eye: 'converted',
+  awaken: 'with awaken',
+  mayhem: 'with mayhem',
+  freerunning: 'for its freerunning cost',
+  web_slinging: 'with web-slinging',
+  impending: 'with impending',
+  cleave: 'with cleave',
+  mutate: 'mutating',
+  harmonize: 'with harmonize',
+  flashforward: 'with flashforward',
+  beam_me_up: 'beamed up',
+  free: 'without paying its mana cost',
+  free_once: 'without paying its mana cost',
+  pass: 'the way an effect lets you',
+  'instead pay_energy': 'paying energy instead of its mana cost',
+  'instead collect_evidence': 'collecting evidence instead of its mana cost',
 };
+const altName = (alt: string): string => ALT_NAMES[alt] ?? (alt.startsWith('instead {') ? `for ${alt.slice(8)} instead of its mana cost` : `(${alt.replace(/_/g, ' ')})`);
+
+/** Additional costs that are paid, or what is gained for them. */
+const EXTRA_NAMES: Record<string, string> = {
+  fuse: 'fused',
+  kicker: 'kicked',
+  alt: 'paying its additional cost',
+  additional: 'paying its additional cost',
+  gift: 'promising a gift',
+  bargain: 'bargained',
+  behold: 'beholding',
+  reveal: 'revealing a card',
+  flash: 'paying more to cast it as though it had flash',
+  collect_evidence: 'collecting evidence',
+  exiled: 'exiling a card',
+  sticker_kicker: 'with a sticker kicker',
+};
+function extraNames(g: GameState, extras: readonly string[]): string[] {
+  return [...new Set(extras)].map((x) => {
+    const [w, who] = x.split(':') as [string, string?];
+    const n = extras.filter((y) => y === x).length;
+    return `${EXTRA_NAMES[w] ?? `paying ${w.replace(/_/g, ' ')}`}${n > 1 ? ` ×${n}` : ''}${who ? ` (${g.players[who]?.name ?? who})` : ''}`;
+  });
+}
 
 /**
  * What activating a mana ability would add right now — found by doing it on a copy of the game, so it is exactly what
@@ -84,8 +131,10 @@ export function actionLabel(g: GameState, a: Action): string {
       if (o?.zone === 'command') parts.push('from the command zone');
       else if (o?.zone === 'graveyard' && !a.alt) parts.push('from your graveyard');
       else if (o?.zone === 'exile' && !a.alt) parts.push('from exile');
-      if (a.alt) parts.push(ALT_NAMES[a.alt] ?? `(${a.alt.replace(/_/g, ' ')})`);
-      for (const x of a.extras ?? []) parts.push(x === 'fuse' ? 'fused' : `paying ${x.replace(/_/g, ' ')}`);
+      if (a.alt) parts.push(altName(a.alt));
+      parts.push(...extraNames(g, a.extras ?? []));
+      if (a.costs?.splice?.length) parts.push(`splicing ${a.costs.splice.map((id) => publicName(id, g)).join(' and ')}`);
+      if (a.costs?.assist) parts.push(`with help from ${g.players[a.costs.assist]?.name ?? 'another player'}`);
       if (Array.isArray(a.kicked)) parts.push(a.kicked.length > 1 ? 'kicked twice' : `kicked (${a.kicked[0] === 0 ? 'first' : 'second'} kicker)`);
       else if (a.kicked) parts.push(typeof a.kicked === 'number' && a.kicked > 1 ? `kicked ×${a.kicked}` : 'kicked');
       if (a.x !== undefined) parts.push(`(X = ${a.x})`);
@@ -146,6 +195,10 @@ export function actionLabel(g: GameState, a: Action): string {
   }
 }
 
+/** What the modes chosen for a spell or an ability say (CR 601.2b, 603.3c). */
+export const chosenModes = (e: StackEntry, name: string): string[] => (e.program?.modes ?? []).filter(Boolean).map((t) => t.replaceAll('~', name));
+/** "a first strike counter". */
+export const counterWord = (kind: string): string => kind.replaceAll('_', ' ');
 export function targetLabel(g: GameState, t: Target): string {
   if (t.kind === 'player') return g.players[t.player]?.name ?? t.player;
   if (t.kind === 'ability') {

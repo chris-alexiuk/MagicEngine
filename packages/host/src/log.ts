@@ -1,4 +1,5 @@
-import type { AttackTarget, DamageRecipient, GameEvent, GameObject, GameState, ManualOp, PlayerId, Step, TargetRef, ZoneName } from '@mtg/engine';
+import { marks, type AttackTarget, type DamageRecipient, type GameEvent, type GameObject, type GameState, type ManualOp, type PlayerId, type Step, type TargetRef, type ZoneName } from '@mtg/engine';
+import { chosenModes, counterWord } from './labels.js';
 import { manaSymbols, spendText } from './mana-text.js';
 
 /**
@@ -40,6 +41,7 @@ export const STEP_NAME: Record<Step, string> = {
   cleanup: 'Cleanup',
 };
 
+const COLOR_WORD: Record<string, string> = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
 const PUBLIC_ZONES: ZoneName[] = ['battlefield', 'graveyard', 'stack', 'exile', 'command'];
 
 function objectOf(id: string, ...states: GameState[]): GameObject | undefined {
@@ -131,13 +133,17 @@ export function narrate(before: GameState, after: GameState, events: GameEvent[]
       case 'cast': {
         const entry = after.stack.find((s) => s.kind === 'spell' && s.object === e.object);
         const aimed = entry?.targets.flat().map(targetText) ?? [];
-        push('play', `${who(e.player)} casts ${name(e.object)}${aimed.length ? ` targeting ${aimed.join(', ')}` : ''}.`);
+        // CR 601.2b: how it is cast, and with which modes, is for everybody to hear. (Another look at the state only where there is something to say.)
+        const how = entry ? (marks(after, null)[e.object] ?? []) : [];
+        const modes = entry ? chosenModes(entry, name(e.object)) : [];
+        push('play', `${who(e.player)} casts ${name(e.object)}${how.length ? ` ${how.join(', ')}` : ''}${entry?.x ? `, X = ${entry.x}` : ''}${aimed.length ? `${how.length || entry?.x ? ',' : ''} targeting ${aimed.join(', ')}` : ''}${modes.length ? `: ${modes.join(' ')}` : '.'}`);
         break;
       }
       case 'ability_activated': {
         const entry = after.stack.find((s) => s.kind === 'ability' && s.id === e.entry);
         const aimed = entry?.targets.flat().map(targetText) ?? [];
-        push('play', `${who(e.player)} activates ${name(e.source)}: ${e.text}${aimed.length ? ` → ${aimed.join(', ')}` : ''}`);
+        const modes = entry ? chosenModes(entry, name(e.source)) : [];
+        push('play', `${who(e.player)} activates ${name(e.source)}: ${modes.length ? modes.join(' ') : e.text}${aimed.length ? ` → ${aimed.join(', ')}` : ''}`);
         break;
       }
       case 'triggered':
@@ -171,10 +177,10 @@ export function narrate(before: GameState, after: GameState, events: GameEvent[]
         if (e.delta !== 0) push('life', `${who(e.player)} ${e.delta > 0 ? 'gains' : 'loses'} ${Math.abs(e.delta)} life (${e.life}).`);
         break;
       case 'counters':
-        if (e.delta) push('info', `${name(e.object)} ${e.delta > 0 ? 'gets' : 'loses'} ${plural(Math.abs(e.delta), `${e.counter} counter`)}.`);
+        if (e.delta) push('info', `${name(e.object)} ${e.delta > 0 ? 'gets' : 'loses'} ${plural(Math.abs(e.delta), `${counterWord(e.counter)} counter`)}.`);
         break;
       case 'player_counters':
-        if (e.delta) push('info', `${who(e.player)} ${e.delta > 0 ? 'gets' : 'loses'} ${plural(Math.abs(e.delta), `${e.counter} counter`)}.`);
+        if (e.delta) push('info', `${who(e.player)} ${e.delta > 0 ? 'gets' : 'loses'} ${plural(Math.abs(e.delta), `${counterWord(e.counter)} counter`)}.`);
         break;
       case 'discarded':
         push('play', `${who(e.player)} discards ${name(e.object)}${e.madness ? ' (madness: exiled)' : ''}.`);
@@ -241,7 +247,7 @@ export function narrate(before: GameState, after: GameState, events: GameEvent[]
         push('info', `${who(e.player)} rolls a d${e.sides}: ${e.result}.`);
         break;
       case 'chosen':
-        push('info', `${name(e.object)}: ${e.choice} chosen.`);
+        push('info', `${name(e.object)}: ${after.players[e.choice]?.name ?? COLOR_WORD[e.choice] ?? counterWord(e.choice)} chosen.`);
         break;
       case 'goaded':
         push('info', `${who(e.by)} goads ${name(e.object)}.`);
@@ -285,7 +291,7 @@ export function narrate(before: GameState, after: GameState, events: GameEvent[]
         push('end', `${who(e.player)} loses the game (${e.reason}).`);
         break;
       case 'game_over':
-        push('end', e.winner ? `${who(e.winner)} wins the game.` : 'The game is a draw.');
+        push('end', e.winner ? `${who(e.winner)} wins the game${after.matchRides ? ', and the match with it' : ''}.` : 'The game is a draw.');
         break;
       default:
         break;
@@ -323,7 +329,7 @@ function manualText(op: ManualOp, ...states: GameState[]): string {
     case 'tap':
       return `${op.tapped ? 'taps' : 'untaps'} ${publicName(op.object, ...states)}`;
     case 'counters':
-      return `${op.delta >= 0 ? '+' : ''}${op.delta} ${op.counter} on ${publicName(op.object, ...states)}`;
+      return `${op.delta >= 0 ? '+' : ''}${op.delta} ${counterWord(op.counter)} on ${publicName(op.object, ...states)}`;
     case 'size':
       return `sets ${publicName(op.object, ...states)} to ${op.power}/${op.toughness}`;
     case 'draw':

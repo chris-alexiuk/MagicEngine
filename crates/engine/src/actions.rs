@@ -115,7 +115,10 @@ fn handle(g: &mut Game, a: &Action, ev: &mut Events) -> R<bool> {
         Action::Foretell(a) => exile_to_cast_later(g, player, a.object, k::foretell, None, auto(a.auto_tap), ev)?,
         Action::Plot(a) => exile_to_cast_later(g, player, a.object, k::plot, None, auto(a.auto_tap), ev)?,
         Action::Suspend(a) => exile_to_cast_later(g, player, a.object, k::suspend, a.x, auto(a.auto_tap), ev)?,
-        Action::Cast(a) => cast(g, &CastArgs::of(a), ev)?,
+        Action::Cast(a) => match a.costs.as_ref().and_then(|c| c.assist) {
+            Some(helper) => ask_for_help(g, a, helper, ev)?,
+            None => cast(g, &CastArgs::of(a), ev)?,
+        },
         Action::Activate(a) => activate(g, player, a.object, a.ability as usize, &ActivationChoices::of(a), ev)?,
         Action::ActivateManual(a) => activate_manual(g, a, ev)?,
         _ => unreachable!(),
@@ -404,6 +407,15 @@ pub struct TurnedUp {
     pub paid: bool,
     pub x: Option<i32>,
 }
+/// Illusionary Mask: "if the creature that spell becomes as it resolves has not been turned face up and would assign or deal damage, be dealt damage, or
+/// become tapped, instead it's turned face up and …".
+pub fn unmask(g: &mut Game, id: Oid, ev: &mut Events) {
+    let Some(o) = g.get(id).filter(|o| o.face_down == Some(k::masked) && o.zone == k::battlefield) else { return };
+    if !has_rule(g, o, k::cant_turn_face_up) {
+        let by = o.controller;
+        turned_up(g, id, TurnedUp { by, ..d() }, ev);
+    }
+}
 /// CR 708.8: a face-down permanent is turned face up, whatever does it.
 pub fn turned_up(g: &mut Game, id: Oid, how: TurnedUp, ev: &mut Events) {
     let player = g.o(id).controller;
@@ -424,7 +436,11 @@ pub fn turned_up(g: &mut Game, id: Oid, how: TurnedUp, ev: &mut Events) {
 }
 fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) -> R {
     // CR 712.12.
-    let o = as_cast(g, there(g, id)?, index);
+    let o = there(g, id)?;
+    if yard_shut(g, player, o) {
+        bail!("You can’t play lands from your graveyard this turn.");
+    }
+    let o = as_in_own_yard(g, player, as_cast(g, o, index));
     let def = g.card(o.card).unwrap();
     let Some(face) = def.faces.get(index as usize) else { bail!("That card has no such face.") };
     let from = o.zone;

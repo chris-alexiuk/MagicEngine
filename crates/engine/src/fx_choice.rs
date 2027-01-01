@@ -393,11 +393,160 @@ pub fn rolls(g: &mut Game, player: Pid, sides: i32, ev: &mut Events) -> i32 {
     let result = (0..n).map(|_| 1 + g.random_below(sides.max(1) as usize) as i32).max().unwrap_or(1);
     g.turn_log.dice.add(player, 1);
     let nth = g.turn_log.dice.n(player);
+    g.turn_log.rolled.at(player).push(result);
     ev.push(EvDieRolled { player, sides, result, natural: result, nth });
+    player_did(g, k::by_chance, player, ev);
     if result == 1 && g.effects.iter().any(|e| e.until_one_rolled) {
         g.effects.retain(|e| !e.until_one_rolled);
     }
     result
+}
+fn said_numbers(l: &[i32]) -> Val {
+    l.iter().map(|r| Val::from(*r)).collect::<Vec<_>>().into()
+}
+/// Which of these dice? One after the other, until "Done". None: still being asked (the question comes with it).
+fn some_dice(a: &mut Act, player: Pid, rolls: &[i32], text: &str) -> R<Result<Vec<usize>, Done>> {
+    let mut picked: Vec<usize> = a.memo.get(k::dice).map_or(vec![], |v| v.l().iter().map(|n| n.n() as usize).collect());
+    loop {
+        let open: Vec<(Atom, usize)> = (0..rolls.len()).filter(|i| !picked.contains(i)).map(|i| (f!("Die {}: {}", i + 1, rolls[i]), i)).collect();
+        if open.is_empty() {
+            break;
+        }
+        let Some(word) = a.said() else {
+            a.memo.set(k::dice, picked.iter().map(|i| Val::from(*i as i32)).collect::<Vec<_>>().into());
+            let options = [a!("Done")].into_iter().chain(open.iter().map(|o| o.0)).collect();
+            return a.ask_option(player, options, Atom::new(text)).map(Err);
+        };
+        if word == a!("Done") {
+            break;
+        }
+        let Some(o) = open.iter().find(|o| o.0 == word) else { bail!("Choose one of those dice.") };
+        picked.push(o.1);
+    }
+    a.memo.remove(k::dice);
+    Ok(Ok(picked))
+}
+/// Monitor Monitor: "Once each turn, you may pay {1} to reroll one or more dice you rolled."
+fn reroll(a: &mut Act, player: Pid, sides: i32, rolls: &mut [i32]) -> R<Option<Done>> {
+    let by: Vec<(Oid, Atom)> = statics_of(a.g, k::reroll_dice).iter().filter(|(s, _)| s.controller == player).map(|(s, x)| (s.id, x[k::effect][k::cost].a())).collect();
+    for (i, (id, cost)) in by.iter().enumerate().skip(a.memo.get(k::rerolls).map_or(0, Val::n) as usize) {
+        let affords =
+            || plan_auto_tap(a.g, player, &ManaCost::parse(*cost), 0, &[], Purpose::Other, true).is_some() || can_pay_mana(a.g, player, &ManaCost::parse(*cost), 0, Purpose::Other);
+        if a.g.o(*id).adjusted_on == Some(a.g.turn) || !affords() {
+            continue;
+        }
+        a.memo.set(k::rerolls, (i as i32).into());
+        let text = format!("{}: choose dice to roll again for {cost}, if you like.", name_of(a.g, a.g.o(*id)));
+        let picked = match some_dice(a, player, rolls, &text)? {
+            Ok(l) => l,
+            Err(asks) => return Ok(Some(asks)),
+        };
+        if picked.is_empty() {
+            continue;
+        }
+        pay_during_resolution(a.g, player, *cost, a.ev, 0)?;
+        a.g.om(*id).adjusted_on = Some(a.g.turn);
+        for die in picked {
+            rolls[die] = 1 + a.g.random_below(sides as usize) as i32;
+        }
+        a.memo.set(k::natural, said_numbers(rolls));
+        a.memo.set(k::rolls, said_numbers(rolls));
+    }
+    a.memo.set(k::rerolls, (by.len() as i32).into());
+    Ok(None)
+}
+/// Vedalken Squirrel-Whacker: "… and you may exchange one result with this creature's base power or base toughness."
+fn exchange_roll(a: &mut Act, player: Pid, rolls: &mut [i32]) -> R<Option<Done>> {
+    let by: Vec<Oid> = statics_of(a.g, k::exchange_roll).iter().filter(|(s, _)| s.controller == player && has_type(a.g, s, k::Creature)).map(|(s, _)| s.id).collect();
+    for (i, id) in by.iter().enumerate().skip(a.memo.get(k::exchanged).map_or(0, Val::n) as usize) {
+        a.memo.set(k::exchanged, (i as i32).into());
+        let (power, toughness) = {
+            let c = chars(a.g, a.g.o(*id));
+            (c.base_power.unwrap_or(c.power), c.base_toughness.unwrap_or(c.toughness))
+        };
+        let ways = |r: i32| [(f!("{r} for base power {power}"), true), (f!("{r} for base toughness {toughness}"), false)];
+        let options: Vec<(Atom, bool, i32)> = uniq(rolls.iter().copied()).into_iter().flat_map(|r| ways(r).map(|w| (w.0, w.1, r))).collect();
+        let Some(word) = a.said() else {
+            let l = [a!("No exchange")].into_iter().chain(options.iter().map(|o| o.0)).collect();
+            return a.ask_option(player, l, f!("{}: exchange a result?", name_of(a.g, a.g.o(*id)))).map(Some);
+        };
+        if word == a!("No exchange") {
+            continue;
+        }
+        let Some((_, of_power, r)) = options.iter().find(|o| o.0 == word).copied() else { bail!("Choose one of the options.") };
+        let die = rolls.iter().position(|x| *x == r).expect("one of the results");
+        rolls[die] = if of_power { power } else { toughness };
+        let o = a.g.o(*id);
+        let (me, controller) = (refer(o), o.controller);
+        let mut e = ContinuousEffect { source: me, controller, objects: vec![me], until: k::game, ..d() };
+        if of_power {
+            e.set_power = Some(r);
+        } else {
+            e.set_toughness = Some(r);
+        }
+        add_effect(a.g, e);
+        a.memo.set(k::rolls, said_numbers(rolls));
+    }
+    a.memo.set(k::exchanged, (by.len() as i32).into());
+    Ok(None)
+}
+/// CR 706.8a: the results of the roll just made are stored on it, after what is stored there already.
+pub fn store_results(a: &mut Act, e: &Node) -> R<Done> {
+    let results = a.cx().resolution.map_or(vec![], |r| r.die_results.clone());
+    for id in a.here(&e[k::what]) {
+        a.g.om(id).chosen.get_or_insert_default().numbers.extend(results.iter().copied());
+    }
+    Ok(Done::Yes)
+}
+/// Dracoplasm: the total power of what was sacrificed, and then its total toughness: one number after another.
+pub fn store_number(a: &mut Act, e: &Node) -> R<Done> {
+    let n = a.amount(&e[k::amount]);
+    if let Some(o) = a.source.and_then(|id| a.g.om_if(id)) {
+        o.chosen.get_or_insert_default().numbers.push(n);
+    }
+    Ok(Done::Yes)
+}
+/// Backdraft: "choose a player who cast one or more sorcery spells this turn", and one of those spells. What it dealt is noted.
+pub fn choose_spell_cast(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let fx = Fx::new(you, a.src());
+    let those: Vec<(Pid, ObjectRef, Atom)> = casts(a.g, false, &[])
+        .iter()
+        .filter(|c| cast_matches(a.g, c, e[k::filter].opt(), &fx))
+        .filter_map(|c| Some((c.player, ObjectRef::new(c.id, c.zcc?), c.spell?.name)))
+        .collect();
+    let dealt: Vec<i32> = those.iter().map(|x| dealt_by(a.g, x.1, false, &[]).iter().map(|d| d.amount).sum()).collect();
+    let options: Vec<Atom> = those.iter().zip(&dealt).enumerate().map(|(i, ((p, _, name), n))| f!("{}. {}’s {name}: {n} damage", i + 1, a.g.p(*p).name)).collect();
+    if options.is_empty() || !a.resolving {
+        return Ok(Done::Yes);
+    }
+    let said = a.said().or_else(|| options.first().copied().filter(|_| options.len() == 1));
+    let Some(said) = said else {
+        return ask(AskChooseOption { player: you, options, text: a!("Choose one of the spells cast this turn."), source_name: a.source_name(), ..d() });
+    };
+    let Some(i) = options.iter().position(|o| *o == said) else { bail!("Choose one of those spells.") };
+    let (player, n) = (those[i].0, dealt[i]);
+    if let Some(r) = a.res() {
+        (r.chosen_opponent, r.noted_number) = (Some(player), Some(n));
+    }
+    Ok(Done::Yes)
+}
+/// CR 706.8b: "you may reroll any number of this creature's stored results".
+pub fn reroll_stored(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(id) = a.here(&e[k::what]).first().copied() else { return Ok(Done::Yes) };
+    let stored = a.g.o(id).chosen.as_ref().map_or(vec![], |c| c.numbers.to_vec());
+    if stored.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let picked = match some_dice(a, a.controller, &stored, "Choose stored results to roll again, if you like.")? {
+        Ok(l) if l.is_empty() => return Ok(Done::Yes),
+        Ok(l) => l,
+        Err(asks) => return Ok(asks),
+    };
+    let kept: Vec<i32> = (0..stored.len()).filter(|i| !picked.contains(i)).map(|i| stored[i]).collect();
+    a.g.om(id).chosen.get_or_insert_default().numbers = kept;
+    let roll = node! { type_: k::roll_die, sides: 6, count: picked.len() as i32 };
+    Ok(Done::Expand(vec![roll, node! { type_: k::store_results, what: e[k::what].clone() }]))
 }
 pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
     let player = a.controller;
@@ -448,6 +597,19 @@ pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
         a.memo.set(k::natural, numbers(&rolls.iter().map(|r| r - plus).collect::<Vec<_>>()));
         a.memo.set(k::rolls, numbers(&rolls));
     }
+    if !a.memo.has(k::told) && !e[k::random].t() && !rolls.is_empty() {
+        // CR 706.2b: what rolls a die again comes first.
+        if in_game(a.g, k::reroll_dice) {
+            if let Some(asks) = reroll(a, player, sides, &mut rolls)? {
+                return Ok(asks);
+            }
+        }
+        if sides == 6 && in_game(a.g, k::exchange_roll) {
+            if let Some(asks) = exchange_roll(a, player, &mut rolls)? {
+                return Ok(asks);
+            }
+        }
+    }
     if !a.memo.has(k::told) {
         // Xenosquirrels: "After you roll a die, you may remove a +1/+1 counter from this creature. If you do, increase or decrease the
         // result by 1."
@@ -487,11 +649,15 @@ pub fn roll_die(a: &mut Act, e: &Node) -> R<Done> {
             a.memo.set(k::rolls, numbers(&rolls));
         }
         // CR 706.1.
+        if !e[k::random].t() && !rolls.is_empty() {
+            player_did(a.g, k::by_chance, player, a.ev);
+        }
         if !e[k::random].t() {
             let natural: Vec<i32> = a.memo.get(k::natural).map_or(vec![], |v| v.l().iter().map(Val::n).collect());
             for (r, natural) in rolls.iter().zip(natural) {
                 a.g.turn_log.dice.add(player, 1);
                 let nth = a.g.turn_log.dice.n(player);
+                a.g.turn_log.rolled.at(player).push(*r);
                 a.ev.push(EvDieRolled { player, sides, result: *r, natural, nth });
                 if *r == 1 && a.g.effects.iter().any(|e| e.until_one_rolled) {
                     a.g.effects.retain(|e| !e.until_one_rolled);
@@ -627,6 +793,11 @@ pub fn secret_numbers(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// CR 104.2a.
 pub fn game_result(a: &mut Act, e: &Node) -> R<Done> {
+    // Snap Judgment.
+    if e[k::result].is(k::match_) {
+        a.g.match_rides = true;
+        return Ok(Done::Yes);
+    }
     // CR 104.4c.
     if e[k::result].is(k::draw) {
         a.g.winner = None;
@@ -647,7 +818,7 @@ pub fn game_result(a: &mut Act, e: &Node) -> R<Done> {
         } else if !cant_win(a.g, p) {
             for q in live_players(a.g) {
                 if q != p && !cant_lose(a.g, q) {
-                    player_loses(a.g, q, f!("{p} won the game"), a.ev)?;
+                    player_loses(a.g, q, f!("{} won the game", combat::player_name(a.g, p)), a.ev)?;
                 }
             }
         }
@@ -683,6 +854,19 @@ pub fn note_mana(a: &mut Act) -> R<Done> {
     let kind = a.cx().resolution.and_then(|r| r.entry.cost_lki.as_ref()).and_then(|l| l.mana_types.first().copied());
     if let (Some(kind), Some(o)) = (kind, a.source.and_then(|id| a.g.om_if(id))) {
         o.chosen.get_or_insert_default().noted = Some(kind);
+    }
+    Ok(Done::Yes)
+}
+/// Ice Cauldron: "note the type and amount of mana spent to pay this activation cost", and which card was the last exiled with it.
+pub fn note_all_mana(a: &mut Act) -> R<Done> {
+    let paid = a.cx().resolution.and_then(|r| r.entry.cost_lki.as_ref()).map_or(vec![], |l| l.mana_paid.to_vec());
+    let card = a.objects(&node! { ref_: k::created }.v()).into_iter().find(|id| a.zone_of(*id) == k::exile).map(|id| refer(a.g.o(id)));
+    if let Some(o) = a.source.and_then(|id| a.g.om_if(id)) {
+        let c = o.chosen.get_or_insert_default();
+        c.noted_mana = paid;
+        if card.is_some() {
+            c.last_exiled = card;
+        }
     }
     Ok(Done::Yes)
 }
@@ -765,22 +949,13 @@ pub fn change_words(a: &mut Act, e: &Node) -> R<Done> {
     if !words(kind).contains(&to) || e[k::except].lists(to) {
         bail!("Choose one of the options.");
     }
-    let w = Reworded { kind, from: of_word(kind, from), to: of_word(kind, to), through_turn: e[k::until].is(k::eot).then_some(a.g.turn) };
-    for id in those {
-        let (name, says) = (name_of(a.g, a.g.o(id)), face_of(a.g, a.g.o(id)).oracle);
-        a.g.om(id).reworded.push(w.clone());
-        // What a spell says was taken down as it was cast; its targets are looked at again as it resolves (CR 608.2b).
-        if let Some(at) = a.g.stack.iter().position(|x| x.object == Some(id)) {
-            let entry = Arc::make_mut(&mut a.g.stack[at]);
-            if let Some(p) = &mut entry.program {
-                let was = p.clone();
-                let new = |l: &[Node]| reworded(l, name, Some(says), &w);
-                *p = CompiledProgram { specs: new(&p.specs), effects: new(&p.effects), ..p.clone() };
-                entry.unworded.get_or_insert(was);
-            }
-        }
-    }
     a.g.clock += 1;
+    let w = Reworded { kind, from: of_word(kind, from), to: of_word(kind, to), through_turn: e[k::until].is(k::eot).then_some(a.g.turn), at: a.g.clock };
+    for id in those {
+        a.g.om(id).reworded.push(w.clone());
+    }
+    // (A spell's targets are looked at again as it resolves: CR 608.2b.)
+    respeak(a.g);
     Ok(Done::Yes)
 }
 pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
@@ -953,6 +1128,9 @@ pub fn flip_coin(a: &mut Act, e: &Node) -> R<Done> {
             *n = Some(n.or0() + 1);
             // Goblin Assassin: "each player whose coin comes up tails".
             if won { r.tails.retain(|p| *p != player) } else { r.tails.push(player) }
+        }
+        if flipped == 0 {
+            player_did(a.g, k::by_chance, player, a.ev);
         }
         a.ev.push(EvCoinFlip { player, won, sides: e[k::sides].t() && !a.memo.has(k::sure) });
         if !e[k::untilLose].t() || !won || e.has(k::times) {
@@ -1149,6 +1327,14 @@ pub fn choose_opponent(a: &mut Act, e: &Node) -> R<Done> {
 pub fn note_type(a: &mut Act, e: &Node) -> R<Done> {
     let Some(me) = a.src().map(|o| o.id) else { return Ok(Done::Yes) };
     let noted = a.g.o(me).chosen.as_ref().map_or(vec![], |c| c.noted_types.to_vec());
+    // Map to Lorthos's Temple: an objective is checked off.
+    if let Some(objective) = e[k::of].word() {
+        if !noted.contains(&objective) {
+            a.g.om(me).chosen.get_or_insert_default().noted_types.push(objective);
+            a.ev.push(EvChosen { object: me, choice: objective });
+        }
+        return Ok(Done::Yes);
+    }
     let of = match e[k::choice].word() {
         // Long List of the Ents: any type; Day of the Moon: a creature card's name (the same one again, too).
         Some(k::creature_type) => creature_types().to_vec(),
@@ -2051,7 +2237,8 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
     let object = create_emblem(a.g, &face, you);
     if let Some(l) = how {
         let made = mentions(&e[k::abilities], k::later_turn).then_some(a.g.turn);
-        let stands = Stands { until: l.until, end_of_combat: l.end_of_combat, until_turn_of: l.until_turn_of, through_turn: l.through_turn, made };
+        let stands =
+            Stands { until: l.until, end_of_combat: l.end_of_combat, until_turn_of: l.until_turn_of, until_upkeep_of: l.until_upkeep_of, through_turn: l.through_turn, made };
         a.g.om(object).stands = Some(stands);
         // (A rule about the name, the type or the direction chosen knows which.)
         let word = a.cx().resolution.and_then(|r| r.chosen.as_ref()?.word);
@@ -2061,6 +2248,10 @@ pub fn emblem(a: &mut Act, e: &Node, stands: bool) -> R<Done> {
         if word.is_some() || color.is_some() || chosen.is_some() {
             let chosen = chosen.unwrap_or_default();
             a.g.om(object).chosen = Some(Chosen { word: word.or(chosen.word), color: color.or(chosen.color), ..chosen });
+        }
+        // Cyclopean Tomb: what was done "with this artifact".
+        if mentions(&e[k::abilities], k::drain_mires) {
+            a.g.om(object).chosen.get_or_insert_default().object = a.as_permanent();
         }
         // "… to that player or a permanent that player controls": the rule's "chosen player".
         if e.has(k::who) {
@@ -2341,7 +2532,8 @@ pub fn prevent_chosen_source(a: &mut Act, e: &Node) -> R<Done> {
     // (Mourner's Shield: "that shares a color with the exiled card".)
     let filter = a.filter(&e[k::filter]).without(&[k::zone]);
     let all = a.g.zones.battlefield.iter().copied().chain(a.g.stack.iter().filter_map(|x| x.object));
-    let candidates: Vec<Oid> = all.filter(|id| a.is_such(*id, &filter)).collect();
+    let fx = a.cx().fx().anywhere();
+    let candidates: Vec<Oid> = all.filter(|id| a.g.get(*id).is_some_and(|o| matches_filter(a.g, as_damage_source(a.g, o), &filter, &fx, None))).collect();
     if candidates.is_empty() {
         return Ok(Done::Yes);
     }
@@ -2598,4 +2790,60 @@ pub fn timesift(a: &mut Act) -> R<Done> {
             return Ok(Done::Expand(vec![node! { type_: k::extra_turn, who: node! { ref_: k::you }, asPlayer: one }]));
         }
     }
+}
+/// CR 702.132a: how much of the generic mana in its cost they pay for.
+pub fn assist_cast(a: &mut Act) -> R<Done> {
+    let Some(held) = a.g.casting.clone() else { return Ok(Done::Yes) };
+    let Some(x) = pays(a) else {
+        let name = name_of(a.g, a.g.o(held.action.object));
+        let text = f!("help {} cast {name}: up to {{{}}}", a.g.p(held.action.player).name, held.most);
+        return ask_pay(a, held.helper, a!("{X}"), text, Some(AskPayX { max: Some(held.most) }));
+    };
+    let n = if x.pay { x.x.or0() } else { 0 };
+    if !(0..=held.most).contains(&n) {
+        bail!("Pay between 0 and {}.", held.most);
+    }
+    if let Some(c) = a.g.casting.as_mut() {
+        c.pays = Some(n);
+    }
+    Ok(Done::Yes)
+}
+/// CR 702.158d: "each creature in the sector of your choice".
+pub fn choose_sector(a: &mut Act) -> R<Done> {
+    let Some(said) = a.said() else { return a.ask_option(a.controller, SECTORS.to_vec(), "Choose a sector.") };
+    if !SECTORS.contains(&said) {
+        bail!("Choose alpha, beta or gamma.");
+    }
+    let those: Vec<ObjectRef> = a.g.board().filter(|o| o.sector == Some(said) && is_creature(a.g, o)).map(refer).collect();
+    if let Some(r) = a.res() {
+        r.picked = those;
+    }
+    Ok(Done::Yes)
+}
+/// Equinox: "counter target spell if it would destroy a land you control".
+pub fn counter_if_destroys(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(entry) = ref_entries(&a.cx(), e[k::what].node()).first().map(|x| (*x).clone()) else { return Ok(Done::Yes) };
+    let you = a.controller;
+    if spell_destroys(a.g, &entry).iter().any(|o| o.controller == you && has_type(a.g, o, k::Land)) {
+        return Ok(Done::Expand(vec![node! { type_: k::counter, what: e[k::what].clone() }]));
+    }
+    Ok(Done::Yes)
+}
+/// What is there now that this spell would destroy, as it is.
+fn spell_destroys<'a>(g: &'a Game, entry: &'a StackEntry) -> Vec<&'a GameObject> {
+    fn each<'a>(g: &'a Game, cx: &Cx<'a>, effects: &Val, out: &mut Vec<&'a GameObject>) {
+        for e in effects.nodes() {
+            match e.tag {
+                k::destroy => out.extend(ref_objects(cx, e[k::what].node()).into_iter().filter(|o| o.zone == k::battlefield && !has_keyword(g, o, k::indestructible))),
+                k::if_ => each(g, cx, if eval_condition(e[k::cond].node(), cx) { &e[k::effects] } else { &e[k::else_] }, out),
+                // ("You may …": it would if it is let.)
+                _ => [k::effects, k::then].iter().for_each(|key| each(g, cx, &e[*key], out)),
+            }
+        }
+    }
+    let Some(program) = &entry.program else { return vec![] };
+    let cx = Cx { x: entry.x, targets: &entry.targets, ..Cx::new(g, entry.controller, entry.object.and_then(|id| g.get(id))) };
+    let mut out = Vec::new();
+    each(g, &cx, &program.effects.clone().into(), &mut out);
+    out
 }

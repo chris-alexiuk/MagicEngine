@@ -157,8 +157,8 @@ describe('a word the rules don\'t have yet, read from the reminder text printed 
 });
 
 describe('what the reminder text is never asked', () => {
-  it('a keyword the rules define — even one whose definition doesn\'t read yet (space sculptor, CR 702.158)', () => {
-    expect(read('Space sculptor (When this creature dies, you gain 1 life.)')).toMatchObject({ grade: 'manual', unread: ['Space sculptor'] });
+  it('a keyword the rules define — even one whose definition doesn\'t read by itself (tiered, CR 702.183)', () => {
+    expect(read('Tiered (When this creature dies, you gain 1 life.)')).toMatchObject({ grade: 'manual', unread: ['Tiered'] });
   });
 
   it('a variant of a keyword the rules define ("Artifact landcycling", "Ministorm")', () => {

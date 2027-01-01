@@ -164,6 +164,23 @@ pub fn pack_up(g: &mut Game, player: Pid) {
     }
 }
 
+// --- perpetually -----------------------------------------------------------------------------------------------------------
+
+/// Pearl Collector: "perpetually gains lifelink": now, and as whatever new object that card becomes.
+pub fn perpetuate(a: &mut Act, e: &Node) -> R<Done> {
+    for id in a.objects(&e[k::what]) {
+        let gains = e[k::keywords].to_nodes();
+        a.g.om(id).perpetual.extend(gains.iter().cloned());
+        gains_for_good(a.g, id, gains);
+    }
+    Ok(Done::Yes)
+}
+pub fn gains_for_good(g: &mut Game, id: Oid, keywords: Vec<Node>) {
+    let o = g.o(id);
+    let (me, controller) = (ObjectRef::new(id, o.zcc), o.owner);
+    add_effect(g, ContinuousEffect { source: me, controller, objects: vec![me], keywords, until: k::game, ..d() });
+}
+
 // --- drafts ----------------------------------------------------------------------------------------------------------------
 
 /// CR 905.2b: what was noted for cards of a name as they were drafted. Some of those cards say what to do with it before the game begins.

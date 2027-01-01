@@ -82,7 +82,12 @@ describe('keyword batch: myriad, encore, miracle, emerge, enlist', () => {
     const lib = g.zones.library.alice!;
     lib.unshift(lib.pop()!);
     g = toStep(g, 'upkeep', 'bob');
-    g = toStep(g, 'draw', 'alice');
+    g = toStep(g, 'upkeep', 'alice');
+    while (!g.pending) g = act(g, { type: 'pass', player: g.priority! });
+    // Nobody hears of it unless its player wants them to.
+    expect([g.pending.kind, (g.pending as { text: string }).text]).toEqual(['choose_option', 'Reveal Miracle Lite as you draw it, to cast it for its miracle cost?']);
+    expect(act(g, { type: 'choose', player: 'alice', answer: { kind: 'choose_option', choice: 'Keep it to yourself' } }).stack).toEqual([]);
+    g = act(g, { type: 'choose', player: 'alice', answer: { kind: 'choose_option', choice: 'Reveal it' } });
     // The miracle trigger is waiting; there's mana for it now.
     expect(g.stack.some((e) => e.kind === 'ability' && e.text === 'Miracle')).toBe(true);
     g.players.alice!.pool = { W: 1, U: 0, B: 0, R: 0, G: 0, C: 0 };

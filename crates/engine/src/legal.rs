@@ -83,7 +83,7 @@ impl<'a> Lister<'a> {
         let land_drop = main && g.p(player).lands_played_this_turn < lands_allowed(g, player);
         let play_land = |object: Oid, face: usize| Action::PlayLand(ActPlayLand { player, object, face: (face > 0).then_some(face as i32) });
         if land_drop {
-            for card in in_zone(g, k::graveyard, player) {
+            for card in yard_cards(g, player) {
                 let def = g.card(card.card).unwrap();
                 // CR 712.11: the face that is a land, of a card with one on its back too.
                 let faces = def.faces.iter().enumerate().filter(|(i, f)| f.types.has(k::Land) && (*i == 0 || def.layout == k::modal_dfc));
@@ -147,7 +147,7 @@ impl<'a> Lister<'a> {
             self.option_casts(o, false);
         }
         // CR 702.138a.
-        for o in in_zone(g, k::graveyard, player) {
+        for o in yard_cards(g, player) {
             self.option_casts(o, true);
         }
         // CR 116.2.
@@ -242,7 +242,7 @@ impl<'a> Lister<'a> {
             }
         }
         // CR 702.34a.
-        for o in in_zone(g, k::graveyard, player) {
+        for o in yard_cards(g, player) {
             let face = face0(o);
             if flashback_cost_of(g, o, face).is_none() {
                 continue;
@@ -259,7 +259,7 @@ impl<'a> Lister<'a> {
             }
         }
         // CR 702.127a.
-        for o in in_zone(g, k::graveyard, player) {
+        for o in yard_cards(g, player) {
             for (face, f) in g.card(o.card).unwrap().faces.iter().enumerate() {
                 if f.keywords.iter().any(|x| x.tag == k::aftermath) {
                     self.cast(o, How { face, ..d() }, None);
@@ -285,14 +285,22 @@ impl<'a> Lister<'a> {
             mana_abilities(g, o).iter().enumerate().for_each(|(i, ab)| self.mana_ability(o, ab, i));
         }
         let anyone = in_game(g, a!("any player"));
+        let pirate = self.mana && taps_any_land(g, player);
+        for o in g.stack.iter().filter(|_| anyone).filter_map(|x| g.get(x.object?)) {
+            activated_abilities(g, o).iter().enumerate().filter(|(_, ab)| ab[k::anyPlayer].t()).for_each(|(i, ab)| self.activation(o, ab, i));
+        }
         for o in g.board() {
             // CR 602.2.
             let mine = o.controller == player;
-            if !mine && !anyone {
+            if !mine && !anyone && !pirate {
                 continue;
             }
             if self.mana {
-                mana_abilities(g, o).iter().enumerate().filter(|(_, ab)| mine || ab[k::anyPlayer].t()).for_each(|(i, ab)| self.mana_ability(o, ab, i));
+                mana_abilities(g, o)
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, ab)| mine || ab[k::anyPlayer].t() || (pirate && taps_anyway(g, o, ab)))
+                    .for_each(|(i, ab)| self.mana_ability(o, ab, i));
             }
             let all = activated_abilities(g, o);
             if !all.is_empty() && (mine || all.iter().any(|a| a[k::anyPlayer].t())) {
@@ -321,6 +329,9 @@ impl<'a> Lister<'a> {
     /// CR 601.2b: the card cast this way, if it can be, with the least X it can have.
     fn cast(&mut self, o: &GameObject, how: How, only: Option<&dyn Fn(&CastWay) -> bool>) {
         let g = self.g;
+        if in_game(g, k::assist) {
+            self.assisted(o, &how, only);
+        }
         // Most of what a player holds can't be paid for most of the time.
         if let Some(purse) = self.purse.filter(|_| how.alt.is_none() && !how.extras.contains(&k::offering) && matches!(o.zone, k::hand | k::command)) {
             let face = g.card(o.card).and_then(|c| c.faces.get(how.face));
@@ -333,6 +344,9 @@ impl<'a> Lister<'a> {
         let Ok(way) = cast_way(g, &a0) else { return };
         if only.is_some_and(|f| !f(&way)) {
             return;
+        }
+        if in_game(g, a!("keyword:splice")) {
+            self.spliced(o, &how, &way);
         }
         let build = |x: Option<i32>, (choice, costs): (Chosen_, CostChoices)| ActCast {
             player: self.player,
@@ -395,6 +409,62 @@ impl<'a> Lister<'a> {
             self.out.push(Action::Cast(c));
         }
     }
+    /// CR 702.47a: with a card that can be spliced onto it, each of them; and with all of them.
+    fn spliced(&mut self, o: &GameObject, how: &How, way: &CastWay) {
+        let (g, player) = (self.g, self.player);
+        let a0 = self.args(o, how, 0);
+        if cast_asks_x(&a0, way) {
+            return;
+        }
+        let fits = |id: &Oid| *id != o.id && splice_cards(g, player, o, &way.cast_face, &[*id]).is_ok();
+        let those: Vec<Oid> = zone_list(g, k::hand, player).iter().copied().filter(fits).collect();
+        let sets = those.iter().map(|id| vec![*id]).chain((those.len() > 1).then(|| those.clone()));
+        for splice in sets {
+            let a = CastArgs { costs: CostChoices { splice: splice.clone(), ..d() }, ..a0.clone() };
+            let Some((choice, paid)) = cast_way(g, &a).ok().and_then(|w| self.complete_cast(&a, &w)) else { continue };
+            self.out.push(Action::Cast(ActCast {
+                player,
+                object: o.id,
+                auto_tap: YES,
+                face: (how.face > 0).then_some(how.face as i32),
+                alt: how.alt,
+                extras: how.extras.clone(),
+                targets: choice.targets.unwrap_or_default(),
+                modes: choice.modes.unwrap_or_default(),
+                costs: Some(CostChoices { splice, ..paid }),
+                ..d()
+            }));
+        }
+    }
+    /// CR 702.132a: with another player asked to pay for some of it, if that can do.
+    fn assisted(&mut self, o: &GameObject, how: &How, only: Option<&dyn Fn(&CastWay) -> bool>) {
+        let (g, player) = (self.g, self.player);
+        let a0 = self.args(o, how, 0);
+        let Ok(way) = cast_way(g, &a0) else { return };
+        if !has_assist(g, player, o, &way.cast_face) || only.is_some_and(|f| !f(&way)) || cast_asks_x(&a0, &way) {
+            return;
+        }
+        for p in live_players(g).into_iter().filter(|p| *p != player && !g.turn_log.unhelped.contains(&(*p, o.id))) {
+            let with = |n: i32| CastArgs { assist: Some((p, n)), ..a0.clone() };
+            let most = cast_cost(g, &with(i32::MAX), &way, &CastChosen::default()).map_or(0, |c| can_help_with(g, p, c.helped));
+            if most == 0 {
+                continue;
+            }
+            let Some((choice, paid)) = self.complete_cast(&with(most), &way) else { continue };
+            self.out.push(Action::Cast(ActCast {
+                player,
+                object: o.id,
+                auto_tap: YES,
+                face: (how.face > 0).then_some(how.face as i32),
+                alt: how.alt,
+                extras: how.extras.clone(),
+                targets: choice.targets.unwrap_or_default(),
+                modes: choice.modes.unwrap_or_default(),
+                costs: Some(CostChoices { assist: Some(p), ..paid }),
+                ..d()
+            }));
+        }
+    }
     /// Targets, modes and payment with which it can be cast.
     fn complete_cast(&self, a: &CastArgs, way: &CastWay) -> Option<(Chosen_, CostChoices)> {
         let g = self.g;
@@ -407,15 +477,34 @@ impl<'a> Lister<'a> {
             bare = Some(cast_cost(g, a, way, &d()).ok()?.costs);
         }
         for choice in self.default_choices(way, a.x) {
+            // CR 702.47b: what is spliced onto it has targets of its own.
+            let choice = if a.costs.splice.is_empty() {
+                choice
+            } else {
+                let more = splice_cards(g, self.player, g.o(way.id), &way.cast_face, &a.costs.splice).ok()?;
+                let aim = way.aim(g, self.player);
+                let mut targets = choice.targets.unwrap_or_default();
+                for s in &more {
+                    targets.extend(default_targets(&aim, &s.program.specs)?);
+                }
+                Chosen_ { targets: (!targets.is_empty()).then_some(targets), modes: choice.modes }
+            };
             let w = if way.all_modes { way.clone() } else { CastWay { modes: choice.modes.clone(), ..way.clone() } };
             let costs_with = |targets: &Option<Vec<Vec<Target>>>| {
                 let full = CastArgs { targets: targets.clone(), modes: choice.modes.clone(), ..a.clone() };
-                let chosen = cast_targets(g, &full, &w).ok()?;
-                // (With nothing chosen it costs what it cost before.)
-                if let Some(costs) = bare.as_ref().filter(|_| w.modes.is_none() && chosen.targets.is_empty()) {
+                let dearer;
+                let w = if aim_is_paid_for(&w.cast_face) {
+                    dearer = CastWay { aimed: total_aimed(g, targets.iter().flatten().flatten()), ..w.clone() };
+                    &dearer
+                } else {
+                    &w
+                };
+                let chosen = cast_targets(g, &full, w).ok()?;
+                // (With nothing chosen it costs what it cost before; but what is spliced onto it costs more.)
+                if let Some(costs) = bare.as_ref().filter(|_| w.modes.is_none() && chosen.targets.is_empty() && chosen.splices.is_empty()) {
                     return Some(costs.clone());
                 }
-                cast_cost(g, &full, &w, &chosen).ok().map(|c| c.costs)
+                cast_cost(g, &full, w, &chosen).ok().map(|c| c.costs)
             };
             if let Some(costs) = costs_with(&choice.targets) {
                 return Some((choice, costs));
@@ -438,7 +527,7 @@ impl<'a> Lister<'a> {
             let e = x[k::effect].node();
             x.tag == k::static_ && (e.tag == k::per_target_cost || (e.tag == k::cost_modifier && e[k::targets].t()))
         };
-        if !way.need_flash_target && !spared_by_targets(way) && !face.abilities.iter().any(counts) && !target_cost_modifiers_in_play(g) {
+        if !way.need_flash_target && !spared_by_targets(way) && !aim_is_paid_for(face) && !face.abilities.iter().any(counts) && !target_cost_modifiers_in_play(g) {
             return vec![];
         }
         let aura = if is_permanent_card(face) { way.permanent_target() } else { None };
@@ -452,6 +541,19 @@ impl<'a> Lister<'a> {
         let o = g.o(way.id);
         let prompts = target_prompts(&way.aim(g, a.player).at_x(a.x), &specs);
         let mut out = Vec::new();
+        // Urgent Necropsy: one target of each kind, the cheapest, and then none that needn't be.
+        if aim_is_paid_for(face) {
+            let least: Vec<Vec<Target>> =
+                prompts.iter().zip(targets).map(|(pr, l)| l[..(if pr.up_to { pr.min.or0() } else { pr.count }).clamp(0, l.len() as i32) as usize].to_vec()).collect();
+            for (i, pr) in prompts.iter().enumerate() {
+                if let Some(t) = pr.candidates.iter().min_by_key(|t| total_aimed(g, [*t].into_iter())) {
+                    let mut one = least.clone();
+                    one[i] = vec![*t];
+                    out.push(one);
+                }
+            }
+            out.push(least);
+        }
         let instead = |i: usize, l: Vec<Target>| {
             let mut all = targets.clone();
             all[i] = l;
@@ -780,7 +882,7 @@ fn default_program_choices(aim: &Aim, programs: &[Node], holds: Option<&dyn Fn(&
     let mut found = Vec::new();
     let modal = programs.iter().find(|p| p.has(k::modes));
     let mut sets: Vec<Option<Vec<i32>>> = vec![None];
-    if let Some(p) = modal {
+    if let Some(p) = modal.filter(|p| !p[k::modes][k::random].t()) {
         let m = p[k::modes].node();
         let used = if p.has(k::text) { used_modes(aim.g, aim.source.map(|o| ObjectRef::new(o.id, o.zcc)), p) } else { vec![] };
         let bonus = m[k::bonus].opt().filter(|b| b[k::exact].t() && b[k::condition].opt().is_some_and(|c| holds.is_some_and(|h| h(c))));

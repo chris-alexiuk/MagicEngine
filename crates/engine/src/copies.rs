@@ -144,8 +144,12 @@ pub fn copy_spell(g: &mut Game, entry: &StackEntry, controller: Pid, ev: &mut Ev
     let mut it = StackEntry { object: Some(id), controller, ..entry.clone() };
     if let Some(said) = it.unworded.take() {
         it.program = Some(said);
+        it.words = d();
     }
     g.stack.push(Arc::new(it));
+    if in_game(g, k::color_words) {
+        respeak(g);
+    }
     ev.push(EvCopied { object: id, of: orig.id, controller });
     id
 }

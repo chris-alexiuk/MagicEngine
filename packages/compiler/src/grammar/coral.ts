@@ -345,6 +345,15 @@ export const CORAL_BLOCKS: BlockWords[] = [
           ],
         );
       }
+      // Fatal Lore: its targets are chosen once the mode is.
+      if (/^• You draw three cards\.\n• You destroy up to two target creatures that player controls\. They can't be regenerated\. That player draws up to three cards\.$/.test(lines)) {
+        const [draw, kill] = ['They draw three cards', 'They destroy up to two creatures you control, and you draw up to three cards'] as const;
+        const prey = { what: 'object', filter: like({ ...CREATURE, zone: 'battlefield', controlledBy: THEY }), count: 2, upTo: true, text: 'up to two target creatures that player controls' };
+        const aims = rule({ type: 'settles_as_cast', effects: [when(said(kill), [node('aim_spell', { targets: [prey] })])] }, lines);
+        const kills = [node('destroy', { what: { ref: 'target', index: 0 }, noRegen: true }), node('draw', { amount: 3, upTo: true, who: THEY })];
+        const effects = [when(said(draw), [node('draw', { amount: 3, who: YOU })]), when(said(kill), kills)];
+        return madeOf([...opponentPicks([draw, kill], lines), aims, { kind: 'spell', text: lines, effects } as unknown as AbilityNode]);
+      }
       return null;
     },
   ],

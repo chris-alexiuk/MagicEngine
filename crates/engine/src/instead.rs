@@ -276,6 +276,15 @@ fn chosen<H>(g: &Game, chooser: Pid, about: &dyn Fn() -> (String, Atom), options
     }
 }
 
+/// A choice in the middle of what can't wait for it, asked as the order of replacement effects is. Where nobody is asked: the first.
+pub fn pick_between(g: &Game, player: Pid, text: &str, source_name: Atom, options: &[(Atom, String)]) -> R<usize> {
+    if g.orders.is_none() || options.len() < 2 {
+        return Ok(0);
+    }
+    let steps: Vec<Step<()>> = options.iter().enumerate().map(|(of, (key, label))| Step { key: *key, label: label.clone(), of, effect: *key, apply: None }).collect();
+    chosen(g, player, &|| (text.to_string(), source_name), &steps)
+}
+
 // --- what the kinds of replacement share ----------------------------------------------------------------------------
 
 /// "Leyline of the Void: If a card would be put into …"

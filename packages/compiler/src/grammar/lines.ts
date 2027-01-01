@@ -4123,11 +4123,11 @@ export const castRestrictionRule: GrammarRule = {
       rest = rest.slice(0, turn.index);
     }
     // "during your upkeep"; Necrologia: "during your end step" — that step of your own turn.
-    const yourStep = /^during your (upkeep|end step)$/.exec(rest);
+    const yourStep = /^during your (upkeep|end step|declare attackers step)$/.exec(rest);
     if (rest === "during an opponent's turn") effect.whose = 'opponent';
     else if (rest === 'during your turn') effect.whose = 'your';
     else if (yourStep) {
-      effect.during = yourStep[1] === 'upkeep' ? 'upkeep' : 'end';
+      effect.during = ({ upkeep: 'upkeep', 'end step': 'end' } as Record<string, string>)[yourStep[1]!] ?? 'declare_attackers';
       effect.whose = 'your';
     } else if (DURING[rest]) effect.during = DURING[rest];
     else {

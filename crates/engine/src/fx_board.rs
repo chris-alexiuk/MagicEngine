@@ -589,7 +589,7 @@ pub fn add_counters(a: &mut Act, e: &Node) -> R<Done> {
         }
         a.memo.set(k::picks, picks.clone().into());
         if picks.len() < n && !candidates.is_empty() {
-            let text = f!("Choose what gets {counter} counter {} of {n}.", picks.len() + 1);
+            let text = f!("Choose what gets {} counter {} of {n}.", counter_word(counter), picks.len() + 1);
             return ask(AskChooseObjects { player: a.controller, candidates, min: 1, max: 1, text, source_name: Some(a.source_name()), ..d() });
         }
         for id in uniq(picks.iter().copied()) {
@@ -637,8 +637,13 @@ pub fn add_counters(a: &mut Act, e: &Node) -> R<Done> {
     }
     // CR 122.1: a card in exile can have counters too (Ecstatic Beauty).
     for id in a.objects(&e[k::what]) {
-        if a.on_board(id) || a.zone_of(id) == k::exile {
+        if a.on_board(id) || matches!(a.zone_of(id), k::exile | k::stack) {
             a.add_counters(id, counter, n);
+        }
+        // Cyclopean Tomb: "a land that a mire counter was put onto with this artifact".
+        if let Some(tomb) = a.as_permanent().filter(|_| counter == k::mire && a.on_board(id)) {
+            let land = refer(a.g.o(id));
+            a.g.mired.note((tomb, land));
         }
         // CR 702.62b: Jhoira of the Ghitu.
         if e[k::gainSuspend].t() && a.zone_of(id) == k::exile {
@@ -1688,7 +1693,7 @@ pub fn put_same_counters(a: &mut Act, e: &Node) -> R<Done> {
     }
     Ok(Done::Yes)
 }
-fn take(a: &mut Act, id: Oid, counter: Atom, n: i32) {
+pub fn take(a: &mut Act, id: Oid, counter: Atom, n: i32) {
     let c = &mut a.g.om(id).counters;
     if c.add(counter, -n) == 0 {
         c.remove(counter);
@@ -1763,7 +1768,7 @@ pub fn move_counters(a: &mut Act, e: &Node) -> R<Done> {
                 return Ok(Done::Yes);
             }
             let Some(picked) = a.picked() else {
-                let text = f!("Move a {counter} counter from {} onto which creature? (Choose none to stop.)", name_of(a.g, a.g.o(from)));
+                let text = f!("Move a {} counter from {} onto which creature? (Choose none to stop.)", counter_word(counter), name_of(a.g, a.g.o(from)));
                 return ask(AskChooseObjects { player: a.controller, candidates: to, min: 0, max: 1, text, source_name: Some(a.source_name()), ..d() });
             };
             if picked.is_empty() {
@@ -3016,4 +3021,28 @@ pub fn exchange_control(a: &mut Act, e: &Node) -> R<Done> {
     }
     apply_control_effects(a.g, a.ev)?;
     Ok(Done::Yes)
+}
+/// Cyclopean Tomb: "remove all mire counters from a land that a mire counter was put onto with this artifact but that a mire counter has not been
+/// removed from with this artifact".
+pub fn drain_mires(a: &mut Act) -> R<Done> {
+    let Some(tomb) = a.src().and_then(|s| s.chosen.as_ref()).and_then(|c| c.object) else { return Ok(Done::Yes) };
+    let lands: Vec<Oid> = a.g.mired.iter().filter(|x| x.0 == tomb).filter_map(|x| a.g.at(x.1)).filter(|o| o.zone == k::battlefield).map(|o| o.id).collect();
+    if lands.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let land = match a.picked() {
+        _ if lands.len() == 1 => lands[0],
+        Some(l) => match l[..] {
+            [id] if lands.contains(&id) => id,
+            _ => bail!("Choose one of those lands."),
+        },
+        None => {
+            let text = a!("Choose a land to remove the mire counters from.");
+            return ask(AskChooseObjects { player: a.controller, candidates: lands, min: 1, max: 1, text, source_name: Some(a.source_name()), ..d() });
+        }
+    };
+    a.g.mired.retain(|x| x.0 != tomb || x.1.id != land);
+    Ok(Done::Expand(vec![
+        node! { type_: k::remove_counters, what: node! { ref_: k::all, filter: node! { among: vec![f!("{land}@{}", a.g.o(land).zcc)] } }, counter: k::mire, amount: k::all },
+    ]))
 }

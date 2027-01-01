@@ -180,16 +180,16 @@ describe('a keyword the engine cannot run, wherever a card gives it', () => {
     expect(automationOf([face(grant([{ id: 'flying' }]))])).toBe('full');
     // Whatever built it: a bare instance of a keyword the engine knows only by its definition, without the definition.
     expect(manualModes(face(grant([{ id: 'flying' }, { id: 'prowess' }])))).toEqual(['Keyword: prowess']);
-    expect(automationOf([face(grant([{ id: 'space_sculptor' }]))])).toBe('partial');
+    expect(automationOf([face(grant([{ id: 'cipher' }]))])).toBe('partial');
     // With its abilities, it runs.
     expect(manualModes(face(grant([{ id: 'prowess', abilities: [{ kind: 'triggered', text: 'Prowess', trigger: { type: 'cast' }, effects: [] }] }])))).toEqual([]);
   });
 
   it('nor in what a copy or a token it makes has', () => {
-    const copy = [{ kind: 'spell', text: 'x', effects: [{ type: 'create_token', amount: 1, copyOf: { ref: 'target' }, except: { keywords: [{ id: 'space_sculptor' }] } }] }];
-    expect(manualModes(face(copy))).toEqual(['Keyword: space sculptor']);
-    const token = [{ kind: 'spell', text: 'x', effects: [{ type: 'create_token', amount: 1, token: { name: 'Knight', unparsed: [], keywords: [], abilities: grant([{ id: 'space_sculptor' }]) } }] }];
-    expect(manualModes(face(token))).toEqual(['Keyword: space sculptor']);
+    const copy = [{ kind: 'spell', text: 'x', effects: [{ type: 'create_token', amount: 1, copyOf: { ref: 'target' }, except: { keywords: [{ id: 'cipher' }] } }] }];
+    expect(manualModes(face(copy))).toEqual(['Keyword: cipher']);
+    const token = [{ kind: 'spell', text: 'x', effects: [{ type: 'create_token', amount: 1, token: { name: 'Knight', unparsed: [], keywords: [], abilities: grant([{ id: 'cipher' }]) } }] }];
+    expect(manualModes(face(token))).toEqual(['Keyword: cipher']);
   });
 
   it('no card in the pool has one', () => {

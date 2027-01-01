@@ -41,6 +41,7 @@ pub const CONDITION_TYPES: &[&str] = &[
     "step",
     "prepared",
     "won_clash",
+    "assisted",
     "ring_bearer",
     "chose_other_ring_bearer",
     "completed_dungeon",
@@ -176,6 +177,8 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         // CR 701.30d.
         k::won_clash => yes(res.is_some_and(|r| r.clash_won == Some(true))),
         // CR 705.2.
+        // Yume: "if another player spent mana to cast it" (CR 702.132a).
+        k::assisted => yes(ref_objects(cx, &node! { ref_: k::trigger_object }).first().and_then(|o| o.cast.as_ref()).is_some_and(|c| c.assisted.is_some())),
         k::cast_this_way => yes(res.is_some_and(|r| r.cast_spells.iter().any(|s| c[k::filter].none() || g.at(*s).is_some_and(|o| matches_filter(g, o, f, &fx.anywhere(), None))))),
         k::won_flip => res.is_some_and(|r| r.flip_won == Some(!not)),
         k::step => {
@@ -220,6 +223,10 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
                 _ if c.has(k::of) => return false,
                 _ => trigger.and_then(|t| t.object),
             };
+            // Thijarian Witness: "if it was attacking or blocking alone".
+            if c[k::alone].t() {
+                return r.and_then(last_of).is_some_and(|l| l.alone);
+            }
             let (Some(r), Some(combat)) = (r, &g.combat) else { return false };
             let at = if c[k::blocking].t() { combat.blockers.get(r.id).map(|b| b.zcc) } else { combat.attackers.get(r.id).map(|a| a.zcc) };
             let zcc = if t.is_some() { r.zcc } else { last_of(r).map_or(r.zcc, |l| l.zcc) };
@@ -515,7 +522,7 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
             let l: Vec<&GameObject> = ref_objects(cx, c[k::of].node()).into_iter().filter(|o| c[k::filter].none() || matches_filter(g, o, f, &fx.anywhere(), None)).collect();
             let same = |a: &GameObject, b: &GameObject| {
                 if c[k::by].is(k::name) {
-                    name_of(g, a) == name_of(g, b)
+                    shares_name(g, a, b)
                 } else if c[k::by].is(k::card_types) {
                     // Demonic Covenant: "that share all their card types".
                     let (one, two) = (&chars(g, a).types, &chars(g, b).types);
@@ -546,10 +553,14 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         k::controlled_at_cast => how_cast(cx, None).is_some_and(|h| c[k::subtypes].atoms().any(|t| h.controlled_at_cast.contains(&t))),
         k::most_common_color => {
             let mut n = Pool::default();
-            for x in g.board().flat_map(|o| chars(g, o).colors.iter()) {
+            for x in g.board().filter(|o| f.fields.is_empty() || matches_filter(g, o, f, &fx, None)).flat_map(|o| chars(g, o).colors.iter()) {
                 n[*x] += 1;
             }
-            Some(&n[c[k::color].a()]) == n.0[..5].iter().max()
+            // Call to Arms: "the chosen color is the most common color among … but isn't tied for most common".
+            let color = if c[k::color].is(k::chosen) { source.and_then(|s| s.chosen.as_ref()?.color) } else { c[k::color].word() };
+            let Some(color) = color else { return false };
+            let most = n.0[..5].iter().max().copied().unwrap_or(0);
+            n[color] == most && !(c[k::alone].t() && (most == 0 || n.0[..5].iter().filter(|x| **x == most).count() > 1))
         }
         // CR 712.4a.
         k::meld_pair => source.is_some_and(|s| !meld_partners(g, s, &node! { partner: &c[k::partner], partnerTypes: &c[k::partnerTypes] }, you).is_empty()),

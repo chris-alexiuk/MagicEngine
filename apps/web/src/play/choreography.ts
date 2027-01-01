@@ -1,4 +1,5 @@
 import type { GameEvent, GameState, ObjectId, PlayerId, StackEntry, ZoneName } from '@mtg/engine';
+import { counterWord } from '@mtg/host';
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { GLASS, GLASS_LIT, reducedMotion } from '../components/glass';
 import type { Playback, Speed } from './director';
@@ -348,7 +349,7 @@ function playMain(s: Scene, viewer: PlayerId | null) {
         const at = now.get(e.object);
         if (!at || moves.has(e.object)) break;
         const up = e.delta > 0 && e.counter !== '-1/-1';
-        const name = e.counter === '+1/+1' || e.counter === '-1/-1' ? e.counter.replace(/-/g, '−') : e.counter;
+        const name = e.counter === '+1/+1' || e.counter === '-1/-1' ? e.counter.replace(/-/g, '−') : counterWord(e.counter);
         say(middle(at.box), `${e.delta > 0 ? '' : '−'}${Math.abs(e.delta) > 1 ? `${Math.abs(e.delta)}× ` : ''}${name}`, up ? 'up' : 'down', e.object);
         fx.rise(at.box, up ? GLASS_LIT.W! : GLASS_LIT.B!, 9);
         fx.ring(at.box, up ? GLASS_LIT.W! : GLASS.B!, 14, { width: 3 });

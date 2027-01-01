@@ -63,7 +63,7 @@ describe('"discard X cards" as a cost: each X with its own cards', () => {
     // Payable up to every other card in hand…
     expect(listed.find((a) => a.type === 'cast' && a.object === id)).toMatchObject({ x: 0, xMax: others.length });
     // …and offered for as many targets as there are: the two players.
-    const options = extraCasts(s.g, 'p1', id, listed) as Extract<Action, { type: 'cast' }>[];
+    const options = extraCasts(s.g, id, listed) as Extract<Action, { type: 'cast' }>[];
     expect(options.map((a) => a.x)).toEqual([0, 1, 2]);
     for (const a of options) {
       expect(a.costs?.discard ?? []).toHaveLength(a.x ?? 0);

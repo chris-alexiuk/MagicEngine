@@ -758,14 +758,12 @@ impl Ask<'_> {
             }
             k::manaAbility => v.none() || self.has_mana_ability() == v.t(),
             // Yenna: "that doesn't have the same name as another permanent you control".
-            k::uniqueName => {
-                !v.t() || !g.board().any(|x| x.id != o.id && x.controller == o.controller && x.face_down.is_none() && o.face_down.is_none() && name_of(g, x) == name_of(g, o))
-            }
+            k::uniqueName => !v.t() || !g.board().any(|x| x.id != o.id && x.controller == o.controller && x.face_down.is_none() && o.face_down.is_none() && shares_name(g, x, o)),
             // Eye of Singularity: "with the same name as another permanent".
             // (Hint of Insanity: "as another card in their hand".)
             k::sameNameAsAnother => {
                 let others: Vec<&GameObject> = if o.zone == k::battlefield { g.board().collect() } else { in_zone(g, o.zone, o.owner).collect() };
-                !v.t() || (o.face_down.is_none() && others.iter().any(|x| x.id != o.id && x.face_down.is_none() && has_name(g, x, name_of(g, o))))
+                !v.t() || (o.face_down.is_none() && others.iter().any(|x| x.id != o.id && x.face_down.is_none() && shares_name(g, x, o)))
             }
             // Pompous Gadabout (CR 708.2).
             k::nameless => !v.t() || name_of(g, o) == Atom::NONE,
@@ -847,6 +845,10 @@ impl Ask<'_> {
             k::exiledWithSource => {
                 let until = |by: ObjectRef| g.exiled_until.iter().any(|x| x.source == by && x.object == ObjectRef::new(o.id, o.zcc));
                 let with = |by: ObjectRef| o.exiled_by == Some(by) || until(by);
+                // Ice Cauldron: "the last card exiled with this artifact".
+                if v.is(k::last) {
+                    return o.zone == k::exile && source(&|s| chosen_for(g, Some(s)).and_then(|x| x.last_exiled) == Some(ObjectRef::new(o.id, o.zcc)));
+                }
                 !v.t() || ((o.zone == k::exile || v.is(k::was)) && source(&|s| with(ObjectRef::new(s.id, battlefield_zcc(g, s)))))
             }
             k::sharesCardTypeWithExiled => {
@@ -957,13 +959,16 @@ impl Ask<'_> {
             // Kid Loki: "that you've put one or more +1/+1 counters on this turn" (CR 122.6).
             k::countersPutThisTurn => v.none() || counters_put_by(g, &node! { counter: v.clone() }, cx.controller, Some(o), &[]) > 0,
             // CR 201.2a.
-            k::sameName => v.none() || std::iter::once(name_of(g, o)).chain(halves_of(name_of(g, o))).any(|n| n.some() && (v.is(n) || v.lists(n))),
+            k::sameName => {
+                v.none()
+                    || std::iter::once(name_of(g, o)).chain(halves_of(name_of(g, o))).any(|n| n.some() && (v.is(n) || v.lists(n)))
+                    || (in_game(g, k::more_names) && v.word().into_iter().chain(v.atoms()).any(|n| has_name(g, o, n)))
+            }
             // (What the source exiled is known wherever it's asked: a trigger, a rule about casting, a count.)
             k::sameNameAs => {
                 v.none()
                     || f.has(k::sameName)
-                    || matches!(v.node().tag, k::exiled_with | k::self_ | k::all)
-                        && src.is_some_and(|s| ref_objects(&Cx::of(g, s), v.node()).iter().any(|x| name_of(g, x) == name_of(g, o)))
+                    || matches!(v.node().tag, k::exiled_with | k::self_ | k::all) && src.is_some_and(|s| ref_objects(&Cx::of(g, s), v.node()).iter().any(|x| shares_name(g, x, o)))
             }
             k::radianceOf => {
                 let r = &f[k::radiance];

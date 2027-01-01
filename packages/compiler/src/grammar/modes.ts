@@ -1,5 +1,6 @@
 import { BERYL_BLOCKS } from './beryl.js';
 import { CORAL_BLOCKS } from './coral.js';
+import { HAZEL_BLOCKS } from './hazel.js';
 import type { AbilityNode, ConditionNode, EffectNode, ModeChoice, Ref, TriggeredAbility } from '@mtg/schema';
 import { Binder, type GrammarEnv } from './binder.js';
 import { parseCondition } from './conditions.js';
@@ -426,6 +427,16 @@ export const BLOCKS: BlockWords[] = [
     /^Visit — Choose one\.$/,
     (_m, rows) => block('When ~ enters, choose one —', rows, (a) => void Object.assign(a, { trigger: { type: 'did', what: 'visited', subject: { ref: 'self' } } })),
   ],
+  // "Name Sticker" Goblin.
+  [
+    /^When (?:this creature|~) enters from anywhere other than a graveyard or exile, if it's on the battlefield and you control 9 or fewer creatures named (?:~|"?(?:QUOTED_\d+|Name Sticker)"? Goblin), roll a 20-sided die\.$/,
+    (_m, rows) =>
+      block('When ~ enters, if you control 9 or fewer creatures named ~, roll a d20.', rows, (a) => {
+        const { trigger, condition } = a as unknown as { trigger: object; condition: object };
+        const there = { type: 'is', of: { ref: 'self' }, filter: { zone: 'battlefield' } };
+        Object.assign(a, { trigger: { ...trigger, notFrom: ['graveyard', 'exile'] }, condition: { type: 'and', all: [there, condition] } });
+      }),
+  ],
   // Iron Mastiff (CR 706.6).
   [
     /^(Whenever ~ attacks, roll a d20) for each player being attacked and ignore all but the highest roll\.$/,
@@ -633,4 +644,5 @@ export const BLOCKS: BlockWords[] = [
   ],
   ...CORAL_BLOCKS,
   ...BERYL_BLOCKS,
+  ...HAZEL_BLOCKS,
 ];

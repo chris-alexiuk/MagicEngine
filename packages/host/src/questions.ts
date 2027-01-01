@@ -28,7 +28,7 @@ import {
 } from '@mtg/engine';
 import { dummyAnswer } from './dummy.js';
 import { targeting } from './flow.js';
-import { actionLabel, targetLabel } from './labels.js';
+import { actionLabel, counterWord, targetLabel } from './labels.js';
 import { objectText } from './observe.js';
 import { extraCasts, hasXRange } from './probes.js';
 import { liveCandidates, promptRange } from './targets.js';
@@ -105,7 +105,7 @@ export function priorityMenu(g: GameState, player: PlayerId, listed: readonly Ac
     all.push(a);
     if (a.type !== 'cast' || kicked.has(a.object)) continue;
     kicked.add(a.object);
-    all.push(...extraCasts(g, player, a.object, listed.filter((x) => !hasXRange(x))));
+    all.push(...extraCasts(g, a.object, listed.filter((x) => !hasXRange(x))));
   }
   // (A player that goes by the actions has no use for what they are called, and finding that out takes a while.)
   return all.map((action) => ({ text: brief ? `${action.type}${'object' in action && typeof action.object === 'string' ? ` [${action.object}]` : ''}` : actionText(g, action), action }));
@@ -256,7 +256,7 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
     case 'may':
       return { kind: p.kind, yes: yield* yesNo(p.kind, from + p.text) };
     case 'choose_option':
-      return { kind: p.kind, choice: p.options.length === 1 ? p.options[0]! : p.options[(yield { kind: p.kind, text: from + p.text, options: p.options, min: 1, max: 1 })[0]!]! };
+      return { kind: p.kind, choice: p.options.length === 1 ? p.options[0]! : p.options[(yield { kind: p.kind, text: from + p.text, options: p.options.map(counterWord), min: 1, max: 1 })[0]!]! };
     case 'pay': {
       // What can't be paid for isn't asked about.
       const cost = parseManaCost(p.cost);
@@ -354,7 +354,7 @@ function* answerPending(g: GameState, p: PendingChoice): Answering {
         }
       }
       const options = p.options ?? [];
-      return { kind: p.kind, choice: options.length === 1 ? options[0]! : options[(yield { kind: p.kind, text, options: options.map((o) => g.players[o]?.name ?? o), min: 1, max: 1 })[0]!]! };
+      return { kind: p.kind, choice: options.length === 1 ? options[0]! : options[(yield { kind: p.kind, text, options: options.map((o) => g.players[o]?.name ?? counterWord(o)), min: 1, max: 1 })[0]!]! };
     }
     case 'declare_attackers': {
       const forced = fewestAttackers(g);

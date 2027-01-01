@@ -239,6 +239,11 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::goad => fx_board::goad(a, e),
         k::attacks_player => fx_board::attacks_player(a, e),
         k::ante => ante(a, e),
+        k::perpetuate => perpetuate(a, e),
+        k::bury => fx_cards::bury(a, e),
+        k::copy_for_others => fx_spells::copy_for_others(a, e),
+        k::store_results => fx_choice::store_results(a, e),
+        k::reroll_stored => fx_choice::reroll_stored(a, e),
         k::own => own(a, e),
         k::mission_done => mission_done(a),
         k::grant_graveyard_cast => fx_spells::grant_graveyard_cast(a, e),
@@ -294,7 +299,22 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         }
         k::lock_or_unlock => fx_board::lock_or_unlock(a, e),
         k::note_number => fx_choice::note_number(a, e),
+        k::store_number => fx_choice::store_number(a, e),
+        k::choose_sector => fx_choice::choose_sector(a),
+        k::counter_if_destroys => fx_choice::counter_if_destroys(a, e),
+        k::assist_cast => fx_choice::assist_cast(a),
+        k::aim_spell => fx_spells::aim_spell(a, e),
+        k::psychic_battle => fx_spells::psychic_battle(a, e),
+        k::meddle => fx_spells::meddle(a, e),
+        k::unmeddle => fx_spells::unmeddle(a, e),
+        k::return_attached => fx_cards::return_attached(a, e),
+        k::reincarnate => fx_cards::reincarnate(a, e),
+        k::drain_mires => fx_board::drain_mires(a),
+        k::choose_spell_cast => fx_choice::choose_spell_cast(a, e),
         k::note_mana => fx_choice::note_mana(a),
+        k::note_all_mana => fx_choice::note_all_mana(a),
+        k::cast_masked => fx_spells::cast_masked(a),
+        k::play_as_told => fx_spells::play_as_told(a, e),
         k::opponents_may => fx_choice::opponents_may(a, e),
         k::paradigm => fx_spells::paradigm(a, e),
         k::double_x => fx_spells::double_x(a, e),
@@ -686,11 +706,12 @@ fn double_mana(a: &mut Act) -> R<Done> {
     Ok(Done::Yes)
 }
 /// Any word that begins with "chosen"?
+/// Does what it may be spent on hang on what made it ("the chosen type", "the last card exiled with this artifact")?
 fn speaks_of_chosen(v: &Val) -> bool {
     match v {
         Val::Str(s) => s.s().starts_with("chosen"),
         Val::List(l) => l.iter().any(speaks_of_chosen),
-        Val::Node(n) => n.fields.iter().any(|(key, v)| key.s().starts_with("chosen") || speaks_of_chosen(v)),
+        Val::Node(n) => n.fields.iter().any(|(key, v)| key.s().starts_with("chosen") || *key == k::exiledWithSource || speaks_of_chosen(v)),
         _ => false,
     }
 }
@@ -700,6 +721,7 @@ pub fn symbols(mana: &[Atom]) -> Atom {
 /// Into the pool; or, if anything is said about how it may be spent, kept apart (CR 106.6).
 fn to_pool(a: &mut Act, mana: Vec<Atom>, how: &RestrictedMana) {
     let player = a.controller;
+    let mana = whitened(a.g, player, mana);
     let mut how = how.clone();
     if in_game(a.g, k::mana_from) {
         how.made = a.src().map(|o| maker(a.g, o));

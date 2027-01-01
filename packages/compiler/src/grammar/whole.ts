@@ -65,6 +65,10 @@ import { CORAL } from './coral.js';
 import { AMBER } from './amber.js';
 import { BERYL } from './beryl.js';
 import { COBALT } from './cobalt.js';
+import { DUNE } from './dune.js';
+import { EBONY } from './ebony.js';
+import { FERN } from './fern.js';
+import { HAZEL } from './hazel.js';
 import { STICKERS } from './stickers.js';
 import { SLATE } from './slate.js';
 import { BASALT } from './basalt.js';
@@ -807,7 +811,7 @@ export function noteCards(effects: EffectNode[], b: Binder): void {
 }
 
 /** The readers by subject, in the order they are tried. */
-const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM, FEWER, SCARCE, PILES, SPARSE, LESSER, STRAY, LOOSE, FRINGE, BRIM, VERGE, RIM, EDGE, BRINK, CREST, PEAK, MODES, APEX, SUMMIT, CROWN, ZENITH, ACME, ATLAS, BEACON, CAIRN, DOLMEN, EMBER, FLINT, GRANITE, BASALT, SLATE, MARBLE, ONYX, OPAL, PEARL, QUARTZ, RIDES, TOPAZ, GARNET, JASPER, CORAL, STICKERS, AMBER, BERYL, COBALT];
+const tables = (): Reader[][] => [readSets, REVEALS, REPEATS, ODD, DAMAGE, DRAWS, FOLLOW_ON, THIS_WAY, DICE, COUNTERS, BECOMES, COPYING, PASSES, THAT_MANY, SEARCHES, CHANGES, INSTEAD, FACE_DOWN, COSTS, ATTACHING, THIS_TURN, GIVEN, ONTO, RANKED, HANDS, VALUES, FURTHER, LISTED, RANDOM, PLAYED, RARER, SELDOM, FEWER, SCARCE, PILES, SPARSE, LESSER, STRAY, LOOSE, FRINGE, BRIM, VERGE, RIM, EDGE, BRINK, CREST, PEAK, MODES, APEX, SUMMIT, CROWN, ZENITH, ACME, ATLAS, BEACON, CAIRN, DOLMEN, EMBER, FLINT, GRANITE, BASALT, SLATE, MARBLE, ONYX, OPAL, PEARL, QUARTZ, RIDES, TOPAZ, GARNET, JASPER, CORAL, STICKERS, AMBER, BERYL, COBALT, DUNE, EBONY, FERN, HAZEL];
 const wholeKnows = (t: string): boolean => READERS.some(([re]) => re.test(t)) || tables().some((l) => l.some(([re]) => re.test(t)));
 
 export function readWhole(text: string, b: Binder): EffectNode[] | null {

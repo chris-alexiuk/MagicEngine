@@ -231,6 +231,11 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
                 }
             }
         }
+        // Cover of Winter.
+        for (key, _, _, n) in g.covered.iter().filter(|c| combat && c.1 == from && c.2 == h.to) {
+            let n = *n;
+            out.push(Replacement::new(f!("cover:{key}"), "Cover of Winter: some of the damage is prevented", move |h: &Damage| less(from, h, (h.amount - n).max(0), &[])));
+        }
         for (holder, x) in statics_of(g, k::prevent_damage).iter().filter(|(_, x)| !x[k::effect][k::instead].t()) {
             let e = x[k::effect].node();
             let whom = match h.to {
@@ -377,13 +382,22 @@ pub fn dealt_together<T>(g: &mut Game, f: impl FnOnce(&mut Game) -> T) -> T {
     let was = g.together.replace(vec![]);
     let out = f(g);
     g.together = was;
+    g.covered.clear();
     g.life_kept.clear();
     g.healed.clear();
     out
 }
 fn stays_put(g: &Game, source: &GameObject, to: DamageRecipient) -> bool {
     let creature = |id: Oid| g.get(id).is_some_and(|o| is_creature(g, o));
-    source.zone == k::stack && in_game(g, k::damage_stays) && has_rule(g, source, k::damage_stays) && matches!(to, DamageRecipient::Permanent { object } if creature(object))
+    if !in_game(g, k::damage_stays) {
+        return false;
+    }
+    // Whippoorwill: "damage that would be dealt to that creature this turn can't be prevented or dealt instead to another permanent or player".
+    let marked = |id: Oid| g.get(id).is_some_and(|o| has_rule(g, o, k::damage_stays));
+    match to {
+        DamageRecipient::Permanent { object } => marked(object) || (source.zone == k::stack && has_rule(g, source, k::damage_stays) && creature(object)),
+        _ => false,
+    }
 }
 /// CR 615.12: "damage can't be prevented".
 fn static_unpreventable(g: &Game, about: &DamageAbout) -> bool {
@@ -398,6 +412,18 @@ pub fn hurt_key(o: &GameObject) -> Atom {
 pub fn has_hurt<'a>(g: &'a Game, source: Option<&'a GameObject>, whom: Atom) -> bool {
     source.is_some_and(|s| s.hurt.contains(&whom) || (s.zone != k::battlefield && just_left(g, s).is_some_and(|l| l.hurt.contains(&whom))))
 }
+/// Ghostly Flame: "black and/or red permanents and spells are colorless sources of damage": what it is as it deals damage.
+pub fn as_damage_source<'a>(g: &'a Game, s: &'a GameObject) -> &'a GameObject {
+    if !in_game(g, k::colorless_sources) || !(s.last.is_some() || matches!(s.zone, k::battlefield | k::stack)) {
+        return s;
+    }
+    let c = chars(g, s);
+    let such = |x: &Node| x[k::effect][k::colors].atoms().any(|y| c.colors.has(y));
+    if !statics_of(g, k::colorless_sources).iter().any(|(_, x)| such(x)) {
+        return s;
+    }
+    g.keep(GameObject { last: Some(Arc::new(Chars { colors: Words::default(), ..c.clone() })), ..s.clone() })
+}
 /// Damage from a source to a player or permanent; how much was dealt (CR 120.3).
 pub fn deal_damage(g: &mut Game, source: Oid, to: DamageRecipient, amount: i32, combat: bool, ev: &mut Events, cant_be_prevented: bool) -> R<i32> {
     let last = g.o(source).clone();
@@ -408,8 +434,14 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
     if amount <= 0 {
         return Ok(0);
     }
+    if source.last.is_none() {
+        actions::unmask(g, source.id, ev);
+    }
+    if let DamageRecipient::Permanent { object } = to {
+        actions::unmask(g, object, ev);
+    }
     // CR 614, 615.12.
-    let s = if source.last.is_some() { source } else { g.get(source.id).unwrap_or(source) };
+    let s = as_damage_source(g, if source.last.is_some() { source } else { g.get(source.id).unwrap_or(source) });
     let unpreventable = cant_be_prevented || g.unpreventable_turn == Some(g.turn) || static_unpreventable(g, &DamageAbout { source: s, to, combat });
     let a = About { source: s, combat, unpreventable };
     let least = |a: &Damage, b: &Damage| -> Ordering { b.amount.cmp(&a.amount).then(b.spent.cmp(&a.spent)) };
@@ -476,7 +508,15 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
                 let raw = life_loss(g, player, amount);
                 let floor = damage_floor(g, player);
                 let lost = if floor > 0 { raw.min(g.p(player).life - floor).max(0) } else { raw };
+                let before = ev.list.len();
                 lose_life(g, player, lost, ev);
+                if in_game(g, k::caused) {
+                    for e in ev.list.iter_mut().skip(before) {
+                        if let GameEvent::Life(x) = Arc::make_mut(e) {
+                            x.by_damage = true;
+                        }
+                    }
+                }
             }
             if combat {
                 // CR 120.3g, 702.164c.

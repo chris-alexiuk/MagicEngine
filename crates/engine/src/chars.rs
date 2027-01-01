@@ -119,6 +119,8 @@ pub struct Active {
     switch_pt: bool,
     /// Its filter asks about power or toughness: it applies after them.
     pt_gated: bool,
+    /// Snowblind: as much from its toughness as from its power, but never its last. (CR 613.8: what else changes the toughness comes first.)
+    to_one: bool,
 }
 impl Active {
     fn new(timestamp: i32, to: To) -> Active {
@@ -149,6 +151,7 @@ impl Active {
             combat: None,
             switch_pt: false,
             pt_gated: false,
+            to_one: false,
         }
     }
     fn applies(&self, g: &Game, o: &GameObject, c: &Chars) -> bool {
@@ -312,12 +315,18 @@ fn speaks_of_affected(v: &Val, attached: bool) -> bool {
 fn has_yard_static(def: &CardDef) -> bool {
     def.kinds.contains(&a!("continuous:graveyard"))
 }
+/// Where else than on the battlefield it works from (Torrent of Lava: "as long as ~ is on the stack").
+fn works_from(e: &Node) -> Option<Atom> {
+    let from = &e[k::fromGraveyard];
+    if from.is(k::stack) { Some(k::stack) } else { from.t().then_some(k::graveyard) }
+}
 /// CR 611.3, 113.6b: what static abilities do.
 fn static_effects(g: &Game) -> Vec<Active> {
     let mut out = Vec::new();
     let mut one = |source: &GameObject, ability: &Node| {
         let e = ability[k::effect].node();
-        if e[k::fromGraveyard].t() == (source.zone == k::graveyard) && static_condition_holds(g, e, source) {
+        let from = Some(source.zone).filter(|z| matches!(*z, k::graveyard | k::stack));
+        if works_from(e) == from && static_condition_holds(g, e, source) {
             // Duplicant: "the creature types of the last creature card exiled with it", and its own.
             let bound = e[k::creatureTypes].opt().map(|n| {
                 let of = ref_objects(&Cx::of(g, source), n[k::of].node()).first().map(|o| face_of(g, o));
@@ -332,7 +341,8 @@ fn static_effects(g: &Game) -> Vec<Active> {
         one(source, ability);
     }
     if in_game(g, a!("continuous:graveyard")) {
-        for o in g.order.iter().flat_map(|p| zone_list(g, k::graveyard, *p)).map(|id| g.o(*id)) {
+        let yards = g.order.iter().flat_map(|p| zone_list(g, k::graveyard, *p)).copied();
+        for o in yards.chain(g.stack.iter().filter_map(|x| x.object)).filter_map(|id| g.get(id)) {
             if g.card(o.card).is_some_and(has_yard_static) {
                 for a in printed_statics(face_of(g, o), k::continuous) {
                     if gate_open(g, o, a) {
@@ -352,6 +362,7 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
     let chosen = source.chosen.as_ref();
     if e.has(k::power) || e.has(k::toughness) {
         x.pt = true;
+        x.to_one = e[k::toughness][k::kind].is(k::down_to_one);
         x.pt_each = speaks_of_affected(&e[k::power], true) || speaks_of_affected(&e[k::toughness], true);
     }
     if !matches!((&e[k::setPower], &e[k::setToughness]), (Val::Undef, Val::Undef)) {
@@ -728,6 +739,17 @@ fn unmarked_but_for_counters(o: &GameObject) -> bool {
 pub fn keyword(id: Atom) -> Node {
     node! { id: id }
 }
+/// CR 122.1b: what a counter of these kinds gives, where that isn't the rules' own to know (CR 702.83a, 702.147a).
+pub static COUNTER_KEYWORDS: LazyLock<[Node; 2]> = LazyLock::new(|| {
+    let yours = node! { ref_: k::all, filter: node! { controller: k::you, types: vec![k::Creature] } };
+    let grows = node! { type_: k::modify, what: node! { ref_: k::trigger_object }, until: k::eot, power: 1, toughness: 1 };
+    let exalted = node! { kind: k::triggered, text: "Exalted", trigger: node! { type_: k::attacks, subject: yours, alone: true }, effects: vec![grows] };
+    let me = || node! { ref_: k::self_ };
+    let stays = node! { kind: k::static_, text: "Decayed", effect: node! { type_: k::continuous, affected: me(), rules: vec![k::cant_block] } };
+    let dies = node! { type_: k::delayed, step: k::end_of_combat, effects: vec![node! { type_: k::sacrifice, what: me() }] };
+    let decayed = node! { kind: k::triggered, text: "Decayed", trigger: node! { type_: k::attacks, subject: me() }, effects: vec![dies] };
+    [node! { id: k::exalted, abilities: vec![exalted] }, node! { id: k::decayed, abilities: vec![stays, decayed] }]
+});
 /// A granted ability that triggers comes once for each that grants it (CR 702.85c).
 fn stacks(x: &Node) -> bool {
     x[k::abilities].nodes().any(|a| a.tag == k::triggered)
@@ -911,7 +933,12 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     let mut suspect = o.suspected;
     let mut up_to = |t: Option<i32>, c: &mut Chars| {
         while next < counters.len() && t.is_none_or(|t| stamp(counters[next]) < t) {
-            c.keywords.push(keyword(counters[next]));
+            let kind = counters[next];
+            match COUNTER_KEYWORDS.iter().find(|x| x.tag == kind) {
+                // (CR 702.83b: each instance of exalted triggers by itself.)
+                Some(x) => c.keywords.extend(std::iter::repeat_n(x.clone(), if stacks(x) { o.counters.n(kind).max(0) as usize } else { 1 })),
+                None => c.keywords.push(keyword(kind)),
+            }
             next += 1;
         }
         if suspect.is_some_and(|s| t.is_none_or(|t| s < t)) {
@@ -946,10 +973,20 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     }
     let granted = apply_granted_statics(g, o, &mut c);
     // CR 613.4a–b.
+    let mut bases: Vec<(i32, (bool, i32))> = o.counters.iter().filter(|(_, n)| **n > 0).filter_map(|(x, _)| Some((stamp(x), base_counter(x)?))).collect();
+    bases.sort_by_key(|x| std::cmp::Reverse(x.0));
+    let mut fixed = |before: Option<i32>, c: &mut Chars| {
+        while let Some((_, (power, n))) = bases.pop_if(|x| before.is_none_or(|t| x.0 < t)) {
+            *(if power { &mut c.power } else { &mut c.toughness }) = n;
+        }
+    };
     for layer in [a!("7a"), a!("7b")] {
         for (i, e) in fx.of(&fx.set, &near) {
             if e.set != Some(layer) || !(started.contains(&i) || e.applies(g, o, &c)) {
                 continue;
+            }
+            if layer == a!("7b") {
+                fixed(Some(e.timestamp), &mut c);
             }
             let (p, t) = e.set_of(g, o);
             c.power = p.unwrap_or(c.power);
@@ -961,11 +998,17 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
             c.toughness = pt.toughness;
         }
     }
+    fixed(None, &mut c);
     c.base_power = Some(c.power);
     c.base_toughness = Some(c.toughness);
     // CR 613.4c.
+    let mut last = Vec::new();
     for (i, e) in fx.of(&fx.pt, &near) {
         if started.contains(&i) || e.applies(g, o, &c) {
+            if e.to_one {
+                last.push(e);
+                continue;
+            }
             let (p, t) = e.pt_of(g, o);
             c.power += p;
             c.toughness += t;
@@ -980,6 +1023,11 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         if e.attached_to.is_some_and(|a| a.id == o.id && a.zcc == o.zcc) && face_of(g, e).subtypes.has(k::Equipment) {
             c.power += e.counters.n(k::hone);
         }
+    }
+    for e in last {
+        let (p, _) = e.pt_of(g, o);
+        c.power += p;
+        c.toughness -= (-p).min(c.toughness - 1).max(0);
     }
     // CR 613.4d.
     for (_, e) in fx.of(&fx.switches, &near) {
@@ -1075,8 +1123,8 @@ fn apply_granted_statics(g: &Game, o: &GameObject, c: &mut Chars) -> (i32, i32) 
         i += 1;
         // (Those that aren't only about itself are at work like any printed one: `board_of`.)
         // Henzie: blitz it was given, with what that says of a permanent whose blitz cost was paid (CR 702.152a). Tesak: unleash
-        // (CR 702.98a).
-        let given = matches!(x.tag, k::blitz | k::unleash) && !face_of(g, o).keywords.iter().any(|y| y.tag == x.tag);
+        // (CR 702.98a). Ghouls' Night Out, a decayed counter: decayed (CR 702.147a).
+        let given = matches!(x.tag, k::blitz | k::unleash | k::decayed) && !face_of(g, o).keywords.iter().any(|y| y.tag == x.tag);
         if !(x.tag == k::ability || given) || x[k::holds].t() || seen.contains(&x.addr()) {
             continue;
         }
@@ -1149,6 +1197,12 @@ fn with_counters(c: &mut Chars, o: &GameObject) {
         }
     }
 }
+/// Two by Four: "a base power 4 counter" is an effect of layer 7b, as old as the counter (CR 613.4b, 613.7). Which of the two, and what.
+pub fn base_counter(kind: Atom) -> Option<(bool, i32)> {
+    let s = kind.s().strip_prefix("base_")?;
+    let (power, n) = s.strip_prefix("power_").map(|n| (true, n)).or_else(|| s.strip_prefix("toughness_").map(|n| (false, n)))?;
+    Some((power, n.parse().ok()?))
+}
 /// CR 122.1b.
 pub fn is_keyword_counter(x: Atom) -> bool {
     matches!(
@@ -1157,6 +1211,8 @@ pub fn is_keyword_counter(x: Atom) -> bool {
             | k::first_strike
             | k::double_strike
             | k::deathtouch
+            | k::decayed
+            | k::exalted
             | k::haste
             | k::hexproof
             | k::indestructible
@@ -1291,6 +1347,34 @@ pub fn statics_of(g: &Game, kind: Atom) -> Working<'_> {
     }
     working(g, false, kind)
 }
+/// Yixlid Jailer: "cards in graveyards lose all abilities".
+pub fn hushed(g: &Game) -> bool {
+    if !in_game(g, k::hush_graveyards) {
+        return false;
+    }
+    if let Some(v) = g.memo.with(|m| m.hushed) {
+        return v;
+    }
+    let there = g.board().any(|o| !printed_statics(face_of(g, o), k::hush_graveyards).is_empty());
+    // (What is in graveyards is asked about on the way to whether the Jailer has lost that ability itself.)
+    g.memo.with(|m| m.hushed = Some(there));
+    if there && hushed_since(g).is_none() {
+        g.memo.with(|m| {
+            m.again();
+            m.hushed = Some(false);
+        });
+        return false;
+    }
+    there
+}
+/// CR 613.7: what is given to them later stays.
+pub fn hushed_since(g: &Game) -> Option<i32> {
+    statics_of(g, k::hush_graveyards).iter().map(|(s, _)| s.timestamp).max()
+}
+/// Is it out of reach of what this gives to cards in graveyards?
+pub fn outlives_hush(g: &Game, o: &GameObject, from: &GameObject) -> bool {
+    o.zone != k::graveyard || !hushed(g) || hushed_since(g).is_none_or(|t| from.timestamp > t)
+}
 /// The triggered abilities at work that trigger on this.
 pub fn triggers_of(g: &Game, on: Atom) -> Working<'_> {
     if !g.cards.has_trigger(on) {
@@ -1307,11 +1391,17 @@ fn working(g: &Game, triggers: bool, kind: Atom) -> Working<'_> {
     let open: Vec<_> = l.iter().filter(|(o, a)| gate_open(g, o, a)).copied().collect();
     g.keep(open)
 }
+/// Has it lost this line of its text?
+fn loses_line(g: &Game, o: &GameObject, a: &Node) -> bool {
+    g.effects.iter().any(|e| e.loses.is_some_and(|t| a[k::text].is(t)) && e.objects.contains(&ObjectRef::new(o.id, o.zcc)))
+}
 fn board_of(g: &Game) -> &Board {
     if let Some(b) = g.memo.with(|m| m.board) {
         return b;
     }
     let mut out = Board::default();
+    // Glittering Lion: "this creature loses “Prevent all damage …”".
+    let losing = g.effects.iter().any(|e| e.loses.is_some());
     for source in ability_sources(g) {
         let ix = face_of(g, source).index();
         if (ix.statics.is_empty() && ix.triggers.is_empty() && ix.held.is_empty()) || (source.zone == k::battlefield && lost_abilities(g).contains(&source.id)) {
@@ -1330,6 +1420,9 @@ fn board_of(g: &Game) -> &Board {
             for (kind, list) in from.iter() {
                 let all = to.entry(kind).or_default();
                 for a in list {
+                    if losing && loses_line(g, source, a) {
+                        continue;
+                    }
                     if a.has(k::gate) {
                         out.gated.note((triggers, kind));
                     }
@@ -1398,7 +1491,12 @@ pub fn object_abilities<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
         return &[];
     }
     let ix = face_of(g, o).index();
-    if ix.gated { g.keep(ix.all.iter().filter(|a| gate_open(g, o, a)).cloned().collect::<Vec<_>>()) } else { &ix.all }
+    // Glittering Lion: "this creature loses “Prevent all damage that would be dealt to this creature.”"
+    let lost = |a: &Node| loses_line(g, o, a);
+    if ix.gated || (o.zone == k::battlefield && g.effects.iter().any(|e| e.loses.is_some())) {
+        return g.keep(ix.all.iter().filter(|a| gate_open(g, o, a) && !lost(a)).cloned().collect::<Vec<_>>());
+    }
+    &ix.all
 }
 /// All its abilities, those it was given among them.
 pub fn abilities_of<'a>(g: &'a Game, o: &'a GameObject) -> &'a [Node] {
@@ -1482,7 +1580,10 @@ fn touched(g: &Game) -> &Touched {
 }
 /// A permanent with the abilities and keywords printed on it and no others, whatever else about it may have changed.
 pub fn untouched(g: &Game, o: &GameObject) -> bool {
-    if o.zone != k::battlefield || !unmarked_but_for_counters(o) || o.counters.iter().any(|(x, n)| *n != 0 && (is_keyword_counter(x) || x == k::primeval)) {
+    if o.zone != k::battlefield
+        || !unmarked_but_for_counters(o)
+        || o.counters.iter().any(|(x, n)| *n != 0 && (is_keyword_counter(x) || x == k::primeval || base_counter(x).is_some()))
+    {
         return false;
     }
     let face = face_of(g, o);

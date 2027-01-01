@@ -230,6 +230,8 @@ export interface PlannedActivation {
 /** Which permanents to tap to pay for this, or null if it can't be paid. */
 export const planAutoTap = (g: GameState, player: PlayerId, cost: ManaCost, x = 0, exclude: readonly ObjectId[] = []): PlannedActivation[] | null => ask('plan_auto_tap', g, player, cost, x, exclude);
 export const manaMade = (g: GameState, player: PlayerId, id: ObjectId, index: number): { amount: number; now: boolean } => ask('mana_made', g, player, id, index);
+/** What has been chosen for the permanents, or has become of them, that their cards don't show, and how spells were cast: by their ids. */
+export const marks = (g: GameState, viewer: PlayerId | null): Record<ObjectId, string[]> => ask('marks', g, viewer);
 /** Null: as many as they like. */
 export const maxHandSize = (g: GameState, player: PlayerId): number | null => ask('max_hand_size', g, player);
 export const anyColorChoices = (g: GameState, player: PlayerId, identity = false, effect?: object, source?: GameObject | null): Color[] => ask('any_color', g, player, identity, effect, source?.id);

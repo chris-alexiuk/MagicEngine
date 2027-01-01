@@ -120,6 +120,10 @@ fn times(mana: &[Atom], n: usize) -> Vec<Atom> {
 fn makes_as_asked(g: &Game, o: &GameObject, only: Option<&Node>) -> bool {
     only.is_none() || made_as_asked(only, Some(&maker(g, o)))
 }
+/// Word of Command: "the player can activate mana abilities only if they're from lands that player controls".
+fn only_lands(g: &Game) -> bool {
+    g.told.as_ref().is_some_and(|t| t.lands)
+}
 fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: bool) -> Sources {
     let mut list = Vec::new();
     let mut left = false;
@@ -127,7 +131,9 @@ fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: 
     let (any, basic) = mana_multipliers(g, player);
     let extra = dear && adds_as_tapped(g, player);
     let only = spend_only(g, purpose);
-    for o in g.board().filter(|o| o.controller == player && !exclude.contains(&o.id) && makes_as_asked(g, o, only)) {
+    let pirate = matches!(purpose, Purpose::Spell(..)) && taps_any_land(g, player);
+    let lands = only_lands(g);
+    for o in g.board().filter(|o| (o.controller == player || pirate) && (!lands || has_type(g, o, k::Land)) && !exclude.contains(&o.id) && makes_as_asked(g, o, only)) {
         if activation_prohibited(g, player, o, k::mana) {
             continue;
         }
@@ -139,7 +145,7 @@ fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: 
             continue;
         }
         let mut modes: Vec<Mode> = Vec::new();
-        for (ability, ab) in mana_abilities(g, o).iter().enumerate() {
+        for (ability, ab) in mana_abilities(g, o).iter().enumerate().filter(|(_, ab)| o.controller == player || taps_anyway(g, o, ab)) {
             let cost = ab[k::cost].node();
             let tap = cost.has(k::tap);
             let now = effects_now(g, player, o, ab);
@@ -195,6 +201,9 @@ fn mana_sources(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, dear: 
                     }
                 }
             }
+        }
+        for m in modes.iter_mut() {
+            m.mana = whitened(g, player, std::mem::take(&mut m.mana));
         }
         if !modes.is_empty() {
             list.push(Source { object: o.id, modes });
@@ -516,6 +525,9 @@ fn asking(g: &Game, player: Pid, exclude: Vec<Oid>, purpose: Purpose, what: What
         for (o, a) in triggers_of(g, k::tapped_for_mana).iter().filter(|(o, _)| o.zone == k::battlefield) {
             note(&a[k::effects], o);
         }
+        if taps_any_land(g, player) {
+            limits.push((Some(for_spells(None)), None));
+        }
         (limits, reveals)
     });
     let can = limits.iter().map(|(s, o)| can_spend(g, player, s.as_ref(), purpose, o.and_then(|id| g.get(id)))).collect();
@@ -577,7 +589,8 @@ fn most_mana(g: &Game, player: Pid) -> Most {
     let extra = adds_as_tapped(g, player);
     let mut all = 0;
     let mut of = Pool::default();
-    for o in g.board().filter(|o| o.controller == player) {
+    let pirate = taps_any_land(g, player);
+    for o in g.board().filter(|o| o.controller == player || pirate) {
         for ab in mana_abilities(g, o) {
             let tap = ab[k::cost].get(k::tap).t();
             if tap && o.tapped {
@@ -617,6 +630,7 @@ fn most_mana(g: &Game, player: Pid) -> Most {
                     }
                     ways = more;
                 }
+                let ways: Vec<Vec<Atom>> = ways.into_iter().map(|m| whitened(g, player, m)).collect();
                 all += ways.iter().map(Vec::len).max().unwrap_or(0) as i32;
                 for c in MANA {
                     of[c] += ways.iter().map(|m| m.iter().filter(|x| **x == c).count()).max().unwrap_or(0) as i32;
@@ -784,7 +798,9 @@ impl Try {
 fn tries(g: &Game, player: Pid, exclude: &[Oid], purpose: Purpose, done: &[(Oid, usize)], extra: bool) -> Vec<Try> {
     let mut out = Vec::new();
     let only = spend_only(g, purpose);
-    for o in g.board().filter(|o| o.controller == player && !exclude.contains(&o.id) && makes_as_asked(g, o, only)) {
+    let pirate = matches!(purpose, Purpose::Spell(..)) && taps_any_land(g, player);
+    let lands = only_lands(g);
+    for o in g.board().filter(|o| (o.controller == player || pirate) && (!lands || has_type(g, o, k::Land)) && !exclude.contains(&o.id) && makes_as_asked(g, o, only)) {
         if activation_prohibited(g, player, o, k::mana) {
             continue;
         }

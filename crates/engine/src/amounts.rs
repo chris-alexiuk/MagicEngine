@@ -150,6 +150,8 @@ pub fn ref_copiables(cx: &Cx, r: &Node, card: bool) -> Vec<(CardFace, Pid)> {
         // Metamorphic Alteration: wherever that is by now.
         k::chosen_permanent => known_to(g, cx.source).and_then(|r| copiable_then(g, r)).into_iter().collect(),
         k::created => created(cx).iter().filter_map(|r| copiable_then(g, *r)).collect(),
+        // Miss Highwater: what a player who has lost the game controlled.
+        k::left_with_them => cx.trigger.map_or(vec![], |t| t.moved_onto.iter().filter_map(|r| copiable_then(g, *r)).collect()),
         // "For each artifact destroyed this way, create a token that's a copy of it": as it last was.
         k::destroyed_this_way => {
             let gone = moved_this_way(cx, &node! { how: "destroyed" });
@@ -541,6 +543,8 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
             let both = [first, of(|c| c.second_player)].concat();
             both.into_iter().filter(|p| !not.contains(p)).collect()
         }
+        // Yume: "you and that player".
+        k::assistant => live(ref_objects(cx, &node! { ref_: k::trigger_object }).first().and_then(|o| o.cast.as_ref()).and_then(|c| c.assisted)),
         k::chosen_opponent => live(cx.resolution.and_then(|r| r.chosen_opponent)),
         k::active_player => live(g.combat.as_ref().map(|_| g.active)),
         k::turn_player => live(Some(g.active)),
@@ -737,6 +741,10 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "highest_noted",
     "devoured",
     "dice_rolled_this_turn",
+    "stored_results",
+    "down_to_one",
+    "upkeep_mana",
+    "targets_mana_value",
     "mana_symbols",
     "fewest",
     "accepted_this_way",
@@ -1107,6 +1115,20 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         // CR 702.82b.
         // Balance: "the number of lands controlled by the player who controls the fewest".
         k::fewest => live_players(g).into_iter().filter(|p| !e[k::who].is(k::opponents) || *p != you).map(|p| controlled_count(cx, p, f)).min().unwrap_or(0),
+        // (Snowblind: known only once everything else is: chars.rs.)
+        k::down_to_one => 0,
+        // Balduvian Fallen: "for each {B} or {R} spent this way", on its cumulative upkeep.
+        k::upkeep_mana => cx.trigger.map_or(0, |t| e[k::colors].atoms().map(|c| t.kinds.n(c)).sum()),
+        // CR 706.8c: what is stored on it: the nth, or how many there are of the value there are most of.
+        k::stored_results => {
+            let l = cx.source.and_then(|s| s.chosen.as_ref()).map_or(&[][..], |c| &c.numbers[..]);
+            match e[k::n].num() {
+                Some(n) => l.get(n as usize).copied().unwrap_or(0),
+                None => len(l.iter().map(|x| l.iter().filter(|y| *y == x).count()).max().unwrap_or(0)),
+            }
+        }
+        k::targets_mana_value => 0,
+        k::dice_rolled_this_turn if e.has(k::n) => len(g.turn_log.rolled.get(you).into_iter().flatten().filter(|r| **r == e[k::n].n()).count()),
         k::dice_rolled_this_turn => g.turn_log.dice.n(you),
         // Nyota Uhura: "equal to the chosen number".
         // (Cosima, God of the Voyage: noted by what has moved since.)
@@ -1692,9 +1714,11 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
         }
     }
     // Reins of Power: "creatures you control and creatures that opponent controls".
-    if f.has(k::anyOf) {
-        let each: Vec<Node> = f[k::anyOf].nodes().map(|x| bind_filter(cx, x)).collect();
-        f = f.with(k::anyOf, each);
+    for key in [k::anyOf, k::allOf] {
+        if f.has(key) {
+            let each: Vec<Node> = f[key].nodes().map(|x| bind_filter(cx, x)).collect();
+            f = f.with(key, each);
+        }
     }
     // Harsh Mercy: "creatures that aren't of a type chosen this way".
     if let Some(x) = f[k::except].opt() {
@@ -1824,6 +1848,9 @@ pub fn bind_filter(cx: &Cx, f: &Node) -> Node {
     if f.has(k::sharesColorWith) {
         let colors = if f[k::sharesColorWith].node().tag == k::trigger_mana {
             cx.trigger.map_or(vec![], |t| t.kinds.iter().map(|(c, _)| c).filter(|c| COLORS.contains(c)).collect())
+        } else if f[k::sharesColorWith].node().tag == k::ability_mana {
+            // Protective Sphere: "the mana spent on this activation cost".
+            cx.resolution.and_then(|r| r.entry.cost_lki.as_ref()).map_or(vec![], |l| l.mana_types.iter().copied().filter(|c| COLORS.contains(c)).collect())
         } else if f[k::sharesColorWith].node().tag == k::last_spell {
             // Mana Maze: "the spell most recently cast this turn", as it was cast.
             casts(g, false, &[]).last().and_then(|c| c.spell).map_or(vec![], |s| s.colors.clone())

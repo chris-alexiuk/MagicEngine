@@ -335,10 +335,17 @@ export const BERYL_LINES: OtherWords[] = [
 
 const names = (rows: string[]) => rows.map((r) => r.replace(/^• /, ''));
 export const BERYL_BLOCKS: BlockWords[] = [
-  // Jund 'Em Out: one as it resolves.
+  // Jund 'Em Out, Who's That Praetor?: one at random, as it is cast (CR 700.2a).
   [
-    /^Choose one at random\. Create a copy of the chosen card\. You may cast the copy without paying its mana cost\.$/,
-    (_m, rows) => ({ text: 'Draw a card.', add: (a) => void Object.assign(a, { effects: [copyOf(names(rows))] }) }),
+    /^Choose one at random\. Create (?:a copy of the chosen card\. You may cast the copy without paying its mana cost|(a token that's a copy of the chosen card))\.$/,
+    (m, rows) => ({
+      text: ['Choose one —', ...rows.map(() => '• Draw a card.')].join('\n'),
+      add: (a) => {
+        const modes = (a as unknown as { modes: { random?: true; options: { text: string; effects: EffectNode[] }[] } }).modes;
+        modes.random = true;
+        modes.options.forEach((o, i) => Object.assign(o, { text: names(rows)[i], effects: [copyOf([names(rows)[i]!], m[1] ? { to: 'battlefield', who: YOU } : {})] }));
+      },
+    }),
   ],
   // Common Black Removal.
   [/^Choose one\. (Destroy target creature), then —$/, (m, rows) => ({ text: ['Choose one —', ...rows.map((r) => r.replace('• ', `• ${m[1]}. `))].join('\n') })],

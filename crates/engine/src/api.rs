@@ -706,6 +706,19 @@ impl Core {
                 let (amount, now) = mana_made(g, a(0).a(), id(1), a(2).n() as usize);
                 out(&node! { amount: amount, now: now })
             }
+            // What is to be written on the permanents, the spells and the cards in exile, by their ids.
+            "marks" => {
+                let viewer = a(0).word();
+                let all: Vec<(Atom, Val)> = g
+                    .board()
+                    .chain(g.zones.exile.iter().map(|id| g.o(*id)))
+                    .chain(g.stack.iter().filter_map(|e| g.get(e.object?)))
+                    .map(|o| (f!("{}", o.id), words::marks(g, o, viewer)))
+                    .filter(|x| !x.1.is_empty())
+                    .map(|(id, l)| (id, l.iter().map(|s| Atom::new(s)).collect::<Vec<_>>().into()))
+                    .collect();
+                out(&Node::new(all))
+            }
             "any_color" => out(&any_color_choices(g, a(0).a(), a(1).t(), a(2).opt(), there(3))),
             "max_hand_size" => or_null(&max_hand_size(g, a(0).a())),
             "history" => history(g, a(0).a(), a(1)),

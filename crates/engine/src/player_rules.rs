@@ -92,6 +92,9 @@ pub fn spend_any_color(g: &Game, player: Pid, spell: Option<&GameObject>, activa
                 return if e[k::anyType].t() { AnyColor::Type } else { AnyColor::Color };
             }
             only.extend(e[k::colors].atoms());
+        // False Dawn: "you may spend white mana as though it were mana of any color".
+        } else if e.has(k::colors) && e[k::quality].none() && e[k::filter].none() {
+            only.extend(e[k::colors].atoms());
         } else if e.has(k::quality) {
             instead = AnyColor::As(e[k::colors].atoms().next().unwrap_or_default(), e[k::quality].a());
         } else if e[k::filter].none() || spell.is_some_and(|s| fits(g, e, s, player, source)) {

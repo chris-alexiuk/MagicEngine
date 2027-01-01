@@ -10,6 +10,7 @@ import {
   choicePrompts,
   costPromptOpen,
   mustAttack,
+  power,
   withCostAnswers,
   type Action,
   type AttackTarget,
@@ -31,7 +32,7 @@ import { CardBackFace } from '../components/Card';
 import { Actions, PlanArrows } from './actionbar';
 import { TableCard } from './cards';
 import { needsChoices, openCostPrompts, targeting, type Choosing, type Targeting } from '@mtg/host';
-import { actionLabel, sameTarget, targetLabel } from '@mtg/host';
+import { actionLabel, counterWord, sameTarget, targetLabel } from '@mtg/host';
 
 export { needsChoices, type Choosing, type Targeting };
 import { publicName } from '@mtg/host';
@@ -651,6 +652,8 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
   /** Who attacks in a band with it, by the creature with banding (CR 702.22c). */
   const [mates, setMates] = useState<Record<string, string[]>>({});
   const [exert, setExert] = useState<string[]>([]);
+  /** CR 702.154a: which creature each attacker with enlist taps, by the attacker. */
+  const [enlist, setEnlist] = useState<Record<string, string>>({});
   const setArrows = useContext(PlanArrows);
   const targetFor = (id: string) => {
     const opts = options[id] ?? [];
@@ -695,6 +698,13 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
   }, [JSON.stringify(attacks)]);
   const tax = attacks.length ? attackTax(g, attacks) : '';
   const exertable = attacks.filter((a) => p.exertable?.includes(a.attacker));
+  // (A creature that stays home, and for one attacker only.)
+  const home = (p.enlistable ?? []).filter((id) => !plan[id]);
+  const enlisters = attacks.filter((a) => p.enlisters?.includes(a.attacker)).map((a) => a.attacker);
+  const enlisted = enlisters.reduce<{ attacker: string; tap: string }[]>((l, attacker) => {
+    const tap = enlist[attacker];
+    return tap && home.includes(tap) && !l.some((x) => x.tap === tap) ? [...l, { attacker, tap }] : l;
+  }, []);
   const bands: string[][] = [];
   const banding = attacks.flatMap((a) => {
     if (!p.banders?.includes(a.attacker) || bands.flat().includes(a.attacker)) return [];
@@ -728,6 +738,22 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
           ))}
         </div>
       )}
+      {home.length > 0 &&
+        enlisters.map((id) => (
+          <label key={id} className="check small">
+            {publicName(id, g)} enlists
+            <select value={enlisted.find((x) => x.attacker === id)?.tap ?? ''} onChange={(e) => setEnlist({ ...enlist, [id]: e.target.value })}>
+              <option value="">nobody</option>
+              {home
+                .filter((x) => !enlisted.some((y) => y.tap === x && y.attacker !== id))
+                .map((x) => (
+                  <option key={x} value={x}>
+                    {publicName(x, g)} (+{Math.max(0, power(g, g.objects[x]!))}/+0)
+                  </option>
+                ))}
+            </select>
+          </label>
+        ))}
       {banding.map(({ lead, choices }) => (
         <div key={lead} className="chip-row" role="group" aria-label={`In a band with ${publicName(lead, g)}`}>
           <span className="hint">In a band with {publicName(lead, g)}, blocked together:</span>
@@ -745,7 +771,7 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
         </div>
       ))}
       {tax && <p className="hint warn">Attacking this way costs {tax}; it’s paid automatically if you can.</p>}
-      <Confirm ok label={attacks.length ? `Attack with ${attacks.length}` : 'No attack'} onClick={() => answer({ kind: 'declare_attackers', attacks, ...(exert.length ? { exert: exert.filter((x) => plan[x]) } : {}), ...(bands.length ? { bands } : {}) })}>
+      <Confirm ok label={attacks.length ? `Attack with ${attacks.length}` : 'No attack'} onClick={() => answer({ kind: 'declare_attackers', attacks, ...(exert.length ? { exert: exert.filter((x) => plan[x]) } : {}), ...(enlisted.length ? { enlist: enlisted } : {}), ...(bands.length ? { bands } : {}) })}>
         <button type="button" className="secondary" onClick={() => setPlan(Object.fromEntries(p.attackers.flatMap((id) => (targetFor(id) ? [[id, atKey(targetFor(id)!)]] : []))))}>
           Attack with all
         </button>
@@ -760,7 +786,7 @@ function AttackersPanel({ g, p, setPick, answer }: { g: GameState; p: Extract<Pe
 }
 
 function BlockersPanel({ g, p, me, setPick, answer }: { g: GameState; p: Extract<PendingChoice, { kind: 'declare_blockers' }>; me: PlayerId; setPick: SetPick; answer: (a: ChoiceAnswer) => void }) {
-  const can = useMemo(() => Object.fromEntries(p.blockers.map((b) => [b, p.attackers.filter((a) => !blockProblem(g, g.objects[b]!, g.objects[a]!))])), [g, p]);
+  const can = useMemo(() => Object.fromEntries(p.blockers.map((b) => [b, p.attackers.filter((a) => p.piles || !blockProblem(g, g.objects[b]!, g.objects[a]!))])), [g, p]);
   // (Kemba's Legion counts its Equipment: the engine says when it's one too many.)
   const extra = useMemo(() => Object.fromEntries(p.blockers.map((b) => [b, chars(g, g.objects[b]!).combat.reduce((n, r) => n + (typeof r.extraBlocks === 'object' ? 99 : (r.extraBlocks ?? 0)), 0)])), [g, p]);
   const [plan, setPlan] = useState<Record<string, string[]>>({});
@@ -802,7 +828,7 @@ function BlockersPanel({ g, p, me, setPick, answer }: { g: GameState; p: Extract
   }, [armed, plan, can]);
   return (
     <div className="flow-step">
-      <p className="hint">{armed ? `Now click the attacker ${publicName(armed, g)} blocks.` : p.defending ? `You choose how ${g.players[p.defending]?.name ?? 'the other player'} blocks: click a creature, then the attacker it blocks.` : 'Click one of your creatures, then the attacker it blocks.'}</p>
+      <p className="hint">{p.piles ? `Camouflage: make a pile for each attacker. The piles are dealt to the attackers at random, and whatever can block its attacker does.${armed ? ` Now click the attacker whose pile ${publicName(armed, g)} goes to.` : ''}` : armed ? `Now click the attacker ${publicName(armed, g)} blocks.` : p.defending ? `You choose how ${g.players[p.defending]?.name ?? 'the other player'} blocks: click a creature, then the attacker it blocks.` : 'Click one of your creatures, then the attacker it blocks.'}</p>
       <details className="combat-details">
       <summary>Blocks as a list</summary>
       <ul className="combat-list">
@@ -918,7 +944,8 @@ const MOVE_ZONES: ZoneName[] = ['hand', 'battlefield', 'graveyard', 'exile', 'li
 
 function ManualTools({ g, view, me, act, setPick }: { g: GameState; view: PlayerView; me: PlayerId; act: (a: Action) => void; setPick: SetPick }) {
   const [obj, setObj] = useState<string | null>(null);
-  const [counter, setCounter] = useState('+1/+1');
+  const [typed, setCounter] = useState('+1/+1');
+  const counter = typed.trim().replaceAll(' ', '_');
   const [lifeFor, setLifeFor] = useState<PlayerId>(me);
   const [life, setLife] = useState(1);
   // Any card you can see: the battlefield, graveyards, exile, the command zone, your hand.
@@ -963,7 +990,7 @@ function ManualTools({ g, view, me, act, setPick }: { g: GameState; view: Player
               <button type="button" className="chip-btn" onClick={() => manual({ kind: 'tap', object: o.id, tapped: !o.tapped })}>
                 {o.tapped ? 'Untap' : 'Tap'}
               </button>
-              <input className="mini-input" value={counter} onChange={(e) => setCounter(e.target.value)} aria-label="Counter kind" />
+              <input className="mini-input" value={typed} onChange={(e) => setCounter(e.target.value)} aria-label="Counter kind" />
               <button type="button" className="chip-btn" onClick={() => manual({ kind: 'counters', object: o.id, counter, delta: 1 })}>
                 +1 counter
               </button>
@@ -1182,7 +1209,7 @@ export function ChoicePanel({ g, view, pending, me, answer, act, setPick }: { g:
         </div>
       );
     case 'choose_option':
-      return <OptionsPanel title={p.sourceName} text={p.text} options={p.options} label={(o) => o} onChoose={(choice) => answer({ kind: 'choose_option', choice })} />;
+      return <OptionsPanel title={p.sourceName} text={p.text} options={p.options} label={counterWord} onChoose={(choice) => answer({ kind: 'choose_option', choice })} />;
     case 'cast_free':
       return <CastFreePanel g={g} view={view} p={p} setPick={setPick} answer={answer} />;
     case 'copy_targets':
@@ -1487,7 +1514,7 @@ function AsEntersPanel({ g, view, p, setPick, answer }: { g: GameState; view: Pl
     </>
   );
   if (p.options?.length) {
-    const label = (o: string) => (p.choice === 'player' || p.choice === 'enchant' || p.choice === 'protector' || p.choice === 'controller' ? (g.players[o]?.name ?? o) : p.choice === 'color' ? ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' } as Record<string, string>)[o] ?? o : o);
+    const label = (o: string) => g.players[o]?.name ?? (p.choice === 'color' ? ({ W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' } as Record<string, string>)[o] ?? o : p.choice === 'counter_kind' ? counterWord(o) : o);
     return <OptionsPanel title={p.sourceName} text={p.text} options={p.options} label={label} onChoose={(choice) => answer({ kind: 'as_enters', choice })} />;
   }
   switch (p.choice) {

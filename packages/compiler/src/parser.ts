@@ -156,6 +156,9 @@ export class ParserRegistry {
     // this turn, exile it instead." — the spell's own damage, read with the sentences before it.
     const selfName = ctx.faceName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     text = text.replace(new RegExp(`\\n(If a (?:creature|permanent) dealt damage by ${selfName} would die this turn, exile it instead\\.)$`), ' $1');
+    // Bolshack Dragon: words struck out aren't there. Map to Lorthos's Temple: a box to check is a bullet.
+    if (text.includes('\u0336')) text = text.replace(/.\u0336/gu, '').replace(/ {2,}/g, ' ');
+    text = text.replace(/^☐ /gm, '• ');
     // Mathise: "1-9 | …"; Druid of the Emerald Grove: "9 or less | …".
     text = text.replace(/^(\d+)-(\d+) \|/gm, '$1—$2 |').replace(/^(\d+) or less \|/gm, '0—$1 |');
     // Comet, Stellar Pup: "1 or 2 — [+2], then …".

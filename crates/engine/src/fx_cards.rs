@@ -277,6 +277,9 @@ pub fn discard(a: &mut Act, e: &Node) -> R<Done> {
                 a.discard_recorded(*id)?;
             }
             note_discarded(a, p, picked.len());
+            if !picked.is_empty() {
+                player_did(a.g, k::by_chance, p, a.ev);
+            }
         }
         return Ok(Done::Yes);
     }
@@ -962,11 +965,13 @@ pub fn exile_until(a: &mut Act, e: &Node) -> R<Done> {
     let reveal = e[k::reveal].t();
     let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
     let total = e.has(k::totalMV).then(|| a.amount(&e[k::totalMV]));
+    // Thought Dissector: "until an artifact card or X cards are revealed, whichever comes first".
+    let most = e.has(k::atMost).then(|| a.amount(&e[k::atMost]));
     let (mut hits, mut all) = (Vec::new(), Vec::new());
     for p in apnap(a.g).into_iter().filter(|p| players.contains(p)) {
         let (mut found, mut sum, mut seen) = (0, 0, Vec::new());
         for id in a.library(p) {
-            if total.map_or(found >= n, |t| sum >= t) {
+            if total.map_or(found >= n, |t| sum >= t) || most.is_some_and(|m| seen.len() as i32 >= m) {
                 break;
             }
             if !reveal {
@@ -1102,7 +1107,7 @@ pub fn choose_from_hand(a: &mut Act, e: &Node) -> R<Done> {
             }
             if candidates.is_empty() {
                 if e[k::lookHand].t() && !hand.is_empty() {
-                    return ask(AskChooseObjects { player: you, candidates, text: f!("Looking at: {p}'s hand."), seen: hand, ..d() });
+                    return ask(AskChooseObjects { player: you, candidates, text: f!("Looking at {}’s hand.", combat::player_name(a.g, p)), seen: hand, ..d() });
                 }
                 return Ok(if e.has(k::ifNone) { Done::Expand(e[k::ifNone].to_nodes()) } else { Done::Yes });
             }
@@ -1120,7 +1125,7 @@ pub fn choose_from_hand(a: &mut Act, e: &Node) -> R<Done> {
                         99.. => "any number of cards".to_string(),
                         _ => format!("{}{n} cards", if optional { "up to " } else { "" }),
                     };
-                    f!("Choose {what} from {} hand.", if p == you { "your".to_string() } else { format!("{p}'s") })
+                    f!("Choose {what} from {} hand.", if p == you { "your".to_string() } else { format!("{}’s", combat::player_name(a.g, p)) })
                 };
                 return ask(AskChooseObjects {
                     player: if theirs { p } else { you },
@@ -1142,6 +1147,13 @@ pub fn choose_from_hand(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Expand(e[k::ifNone].to_nodes()));
     }
     match then {
+        k::mark => {
+            let picked = a.refs(&chosen);
+            if let Some(r) = a.res() {
+                r.picked = picked;
+            }
+            return Ok(Done::Yes);
+        }
         k::reveal => {
             if !chosen.is_empty() {
                 a.ev.push(EvRevealed { player: p, objects: chosen, ..d() });
@@ -1591,7 +1603,7 @@ pub fn look_at_hand(a: &mut Act, e: &Node) -> R<Done> {
         return Ok(Done::Yes);
     }
     let what = if random { "a card in " } else { "" };
-    let text = f!("{}: {what}{p}'s hand.", if reveal { "Revealed" } else { "Looking at" });
+    let text = f!("{}: {what}{}’s hand.", if reveal { "Revealed" } else { "Looking at" }, combat::player_name(a.g, p));
     ask(AskChooseObjects { player: a.controller, text, revealed: if reveal { hand.clone() } else { vec![] }, seen: hand, ..d() })
 }
 /// The opponent chosen, by name or id; or the question.
@@ -1611,6 +1623,40 @@ fn an_opponent(a: &mut Act, ask: impl Into<Atom>, wrong: &str) -> R<Result<Pid, 
     }
     let names = opponents.iter().map(|p| a.g.p(*p).name).collect();
     a.ask_option(a.controller, names, ask).map(Err)
+}
+/// Jötun Grunt: "Put two cards from a single graveyard on the bottom of their owner's library."
+pub fn bury(a: &mut Act, e: &Node) -> R<Done> {
+    let n = e[k::amount].n_or(1).max(1);
+    let yards: Vec<Pid> = a.g.order.iter().copied().filter(|p| zone_list(a.g, k::graveyard, *p).len() as i32 >= n).collect();
+    let of = match a.memo.get(k::owner) {
+        Some(p) => p.a(),
+        None => match (&yards[..], a.said()) {
+            ([], _) => return Ok(Done::No),
+            ([one], _) => *one,
+            (l, Some(x)) => match l.iter().find(|p| **p == x || a.g.p(**p).name == x) {
+                Some(p) => *p,
+                None => bail!("Choose one of those players."),
+            },
+            (l, None) => return a.ask_option(a.controller, l.iter().map(|p| a.g.p(*p).name).collect(), "Choose whose graveyard to put cards from."),
+        },
+    };
+    a.memo.set(k::owner, of.into());
+    let cards = zone_list(a.g, k::graveyard, of).to_vec();
+    let picked = match a.picked() {
+        Some(l) => l,
+        None if cards.len() as i32 == n && n == 1 => cards.clone(),
+        None => {
+            let text = f!("Choose {n} cards to put on the bottom of their owner’s library (the last one chosen goes to the very bottom).");
+            return ask(AskChooseObjects { player: a.controller, candidates: cards, min: n, max: n, ordered: true, text, ..d() });
+        }
+    };
+    if picked.len() as i32 != n || !all_of(&picked, &cards) {
+        bail!("Choose {n} cards from that graveyard.");
+    }
+    for id in picked {
+        a.move_at(id, Position::Bottom)?;
+    }
+    Ok(Done::Yes)
 }
 /// CR 700.3, 700.3a.
 pub fn piles(a: &mut Act, e: &Node) -> R<Done> {
@@ -3069,7 +3115,7 @@ pub fn wish(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 
-/// CR 701.48a: there are no Lesson cards outside the game here, so it is what is left of it: discarding a card to draw one.
+/// CR 701.48a (its `effects`), unless something is done instead.
 pub fn learn(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
     // Retriever Phoenix: "As long as this card is in your graveyard, if you would learn, you may instead return this card to the battlefield."
@@ -3149,6 +3195,7 @@ pub fn conjure(a: &mut Act, e: &Node) -> R<Done> {
 pub fn copy_named(a: &mut Act, e: &Node) -> R<Done> {
     let cards = named_cards(a, e);
     if e[k::random].t() && !cards.is_empty() {
+        player_did(a.g, k::by_chance, a.controller, a.ev);
         let card = cards[if cards.len() > 1 { a.g.random_below(cards.len()) } else { 0 }];
         if !e[k::to].is(k::battlefield) {
             return Ok(Done::Expand(vec![node! { type_: k::cast_copy_of, ofCard: card, face: 0, mandatory: e[k::mandatory].clone() }]));
@@ -3177,4 +3224,69 @@ pub fn copy_named(a: &mut Act, e: &Node) -> R<Done> {
     }
     a.ev.push(EvChosen { object: a.source.unwrap_or(Oid::new("")), choice: said });
     Ok(Done::Expand(vec![node! { type_: k::cast_copy_of, ofCard: key, face: 0, pay: k::costs }]))
+}
+/// Glyph of Reincarnation: "for each creature that died this way, put a creature card from the graveyard of the player who controlled that
+/// creature the last time it became blocked by that Wall onto the battlefield under its owner's control".
+pub fn reincarnate(a: &mut Act, e: &Node) -> R<Done> {
+    let Some(wall) = ref_refs(&a.cx(), e[k::what].node()).first().copied() else { return Ok(Done::Yes) };
+    let died = moved_this_way(&a.cx(), &node! { how: k::destroyed });
+    let whose: Vec<Pid> = died.iter().filter(|m| m.to == k::graveyard).filter_map(|m| controller_when_blocked(a.g, a.g.get(m.id)?, wall)).filter(|p| !a.g.p(*p).lost).collect();
+    let mut picks = oids(a.memo.get(k::picks));
+    let mut answer = a.picked();
+    for p in apnap(a.g).into_iter().filter(|p| whose.contains(p)) {
+        let n = whose.iter().filter(|x| **x == p).count();
+        let cards: Vec<Oid> = in_zone(a.g, k::graveyard, p).filter(|o| chars(a.g, o).types.has(k::Creature)).map(|o| o.id).collect();
+        if cards.iter().any(|id| picks.contains(id)) {
+            continue;
+        }
+        if cards.len() <= n {
+            picks.extend(cards);
+            continue;
+        }
+        let Some(l) = answer.take() else {
+            a.memo.set(k::picks, picks.into());
+            let text = f!("Choose what to put onto the battlefield from {}’s graveyard.", a.g.p(p).name);
+            return ask(AskChooseObjects { player: a.controller, candidates: cards, min: n as i32, max: n as i32, text, source_name: Some(a.source_name()), ..d() });
+        };
+        if l.len() != n || uniq(l.iter().copied()).len() != n || !l.iter().all(|id| cards.contains(id)) {
+            bail!("Choose {n} of those creature cards.");
+        }
+        picks.extend(l);
+    }
+    let plan = picks.iter().map(|id| PlannedMove { opts: MoveOptions { controller: Some(a.g.o(*id).owner), ..d() }, ..PlannedMove::new(*id, k::battlefield) }).collect();
+    move_together(a.g, plan, a.ev)?;
+    Ok(Done::Yes)
+}
+/// Takklemaggot: that player "chooses a creature that this card could enchant", and it comes back attached to it. With none to choose it comes back
+/// all the same, as no Aura, and remembers the player.
+pub fn return_attached(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let Some(id) = a.objects(&e[k::what]).first().copied().filter(|id| a.zone_of(*id) == k::graveyard) else { return Ok(Done::Yes) };
+    let Some(who) = a.players(&e[k::who]).first().copied() else { return Ok(Done::Yes) };
+    let hosts: Vec<Oid> = a.g.board().filter(|o| is_creature(a.g, o) && could_attach_as(a.g, a.g.o(id), you, None, Ok(o))).map(|o| o.id).collect();
+    let host = match a.picked() {
+        _ if hosts.len() < 2 || a.g.p(who).lost => hosts.first().copied(),
+        Some(l) => match l[..] {
+            [one] if hosts.contains(&one) => Some(one),
+            _ => bail!("Choose one of those creatures."),
+        },
+        None => {
+            let text = f!("Choose what {} enchants.", name_of(a.g, a.g.o(id)));
+            return ask(AskChooseObjects { player: who, candidates: hosts, min: 1, max: 1, text, source_name: Some(a.source_name()), ..d() });
+        }
+    };
+    if let Some(h) = host {
+        let to = that_very(refer(a.g.o(h)));
+        return Ok(Done::Expand(vec![node! { type_: k::move_, what: e[k::what].clone(), to: k::battlefield, under: k::you, attachTo: to }]));
+    }
+    move_object(a.g, id, k::battlefield, a.ev, MoveOptions { controller: Some(you), attached: true, ..d() })?;
+    if !a.on_board(id) {
+        return Ok(Done::Yes);
+    }
+    a.g.om(id).chosen.get_or_insert_default().player = Some(who);
+    let now = refer(a.g.o(id));
+    if let Some(r) = a.res() {
+        r.moved_onto.push(now);
+    }
+    Ok(Done::Expand(e[k::else_].to_nodes()))
 }

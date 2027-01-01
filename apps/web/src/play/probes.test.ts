@@ -65,7 +65,7 @@ describe('X spells and abilities in the menu', () => {
     const { g, blaze } = table();
     const listed = legalActions(g, 'p1').filter((a) => a.type === 'cast' && a.object === blaze);
     expect(listed.filter(hasXRange)).toHaveLength(1);
-    const extra = extraCasts(g, 'p1', blaze, listed);
+    const extra = extraCasts(g, blaze, listed);
     expect(xs(extra)).toEqual([0, 1, 2, 3]);
     for (const a of extra) expect(apply(g, a).ok).toBe(true);
     // The listed range itself is never a one-click action.
@@ -86,7 +86,7 @@ describe('X spells and abilities in the menu', () => {
       relic.controller = 'p1';
     }
     const listed = legalActions(g, 'p1').filter((a) => a.type === 'cast' && a.object === force.id);
-    const extra = extraCasts(g, 'p1', force.id, listed);
+    const extra = extraCasts(g, force.id, listed);
     // Four red mana: X up to 3 could be paid for, but there are only two artifacts to target.
     expect(xs(extra)).toEqual([0, 1, 2]);
     expect(extra.map((a) => (a.type === 'cast' ? (a.targets?.[0]?.length ?? 0) : -1))).toEqual([0, 1, 2]);
@@ -96,7 +96,7 @@ describe('X spells and abilities in the menu', () => {
   it('does the same for an ability with {X} in its cost', () => {
     const { g, entity } = table();
     const listed = legalActions(g, 'p1').filter((a) => a.type === 'activate' && a.object === entity);
-    const extra = extraCasts(g, 'p1', entity, listed);
+    const extra = extraCasts(g, entity, listed);
     expect(xs(extra)).toEqual([0, 1, 2, 3, 4]);
     expect(clickOutcome(listed.filter((a) => !hasXRange(a)), extra)).toEqual({ kind: 'menu' });
   });

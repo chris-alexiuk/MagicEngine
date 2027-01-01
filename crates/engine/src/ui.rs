@@ -73,7 +73,7 @@ pub fn choice_modes(g: &Game, a: &Action) -> Option<ModeMenu> {
     if r.permanent.is_some() || r.all_modes {
         return None;
     }
-    let modal = r.programs.iter().find(|p| p.has(k::modes))?;
+    let modal = r.programs.iter().find(|p| p.has(k::modes) && !p[k::modes][k::random].t())?;
     let m = modal[k::modes].node();
     let bonus = m[k::bonus].opt().filter(|b| r.holds(g, b[k::condition].node()));
     let max = bonus.map_or(m[k::max].n(), |b| m[k::max].n().max(b[k::max].n()));
@@ -106,7 +106,11 @@ pub fn choice_prompts(g: &Game, a: &Action, modes: Option<&[i32]>) -> R<Vec<Targ
         Some(l) => (l.clone(), vec![]),
         None if r.programs.is_empty() => (vec![], vec![]),
         None => {
-            let p = flatten(&r.programs, modes.or(own.as_deref()), Some(&|c| r.holds(g, c)), r.all_modes)?;
+            let mut p = flatten(&r.programs, modes.or(own.as_deref()), Some(&|c| r.holds(g, c)), r.all_modes)?;
+            // CR 702.47b.
+            if let (Action::Cast(ActCast { costs: Some(c), player, .. }), Some(way)) = (a, &r.way) {
+                splice_cards(g, *player, r.source, &way.cast_face, &c.splice)?.iter().for_each(|s| append_program(&mut p, &s.program));
+            }
             (p.specs.to_vec(), p.effects.to_vec())
         }
     };

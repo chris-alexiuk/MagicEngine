@@ -93,6 +93,10 @@ impl Act<'_> {
     pub fn me(&self) -> ObjectRef {
         self.src().map_or(ObjectRef::new(Oid::new(""), 0), refer)
     }
+    /// The source as the permanent it is, or was.
+    pub fn as_permanent(&self) -> Option<ObjectRef> {
+        self.source.map(|id| ObjectRef::new(id, self.src().map_or(self.source_zcc.or0(), |s| battlefield_zcc(self.g, s))))
+    }
     pub fn refs(&self, ids: &[Oid]) -> Vec<ObjectRef> {
         ids.iter().filter_map(|id| self.g.get(*id)).map(refer).collect()
     }
@@ -162,7 +166,7 @@ impl Act<'_> {
             return;
         }
         // CR 613.7.
-        if self.g.o(id).counters.n(counter) == 0 && is_keyword_counter(counter) {
+        if (self.g.o(id).counters.n(counter) == 0 && is_keyword_counter(counter)) || base_counter(counter).is_some() {
             self.g.clock += 1;
             let clock = self.g.clock;
             self.g.om(id).counter_stamps.set(counter, clock);
@@ -345,6 +349,12 @@ pub fn feasible(a: &mut Act, e: &Node, chooser: Pid) -> bool {
         k::tap => a.here(&e[k::what]).iter().any(|id| !a.g.o(*id).tapped),
         k::choose_one if e[k::feasibleOnly].t() => e[k::options].l().iter().any(|o| o.to_nodes().iter().all(|x| feasible(a, x, chooser))),
         k::reveal_top_card => !zone_list(a.g, k::library, chooser).is_empty(),
+        // Jötun Grunt: "put two cards from a single graveyard on the bottom of their owner's library", once for each age counter (CR 702.24a).
+        k::repeat if e[k::effects].nodes().any(|x| x.tag == k::bury) => {
+            let each = e[k::effects].nodes().next().map_or(1, |x| x[k::amount].n_or(1)).max(1);
+            let pairs: i32 = a.g.order.clone().iter().map(|p| zone_list(a.g, k::graveyard, *p).len() as i32 / each).sum();
+            pairs >= a.amount(&e[k::times])
+        }
         k::repeat if !e.has(k::while_) => a.amount(&e[k::times]) <= 0 || e[k::effects].to_nodes().iter().all(|x| feasible(a, x, chooser)),
         // "Put a +1/+1 counter on a creature an opponent controls."
         k::add_counters if e.has(k::choose) && !e[k::optional].t() => {

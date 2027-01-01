@@ -46,7 +46,7 @@ export const CORE_KEYWORDS: KeywordSpec[] = [
     'gravestorm', 'retrace', 'conspire', 'fuse', 'double team', 'demonstrate', 'banding', 'bargain',
     'living metal', 'cipher', 'aftermath', 'exploit', 'ingest', 'friends forever', 'choose a background',
     'doctor\'s companion', 'compleated', 'for mirrodin!', 'shadow', 'totem armor', 'umbra armor', 'hidden agenda', 'double agenda',
-    'station', 'start your engines!', 'job select', 'increment', 'trample over planeswalkers',
+    'station', 'start your engines!', 'space sculptor', 'job select', 'increment', 'trample over planeswalkers',
     // Playtest cards.
     'bedtime story', 'deworded', 'proliferatelink',
   ]),

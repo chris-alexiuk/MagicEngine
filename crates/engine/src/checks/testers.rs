@@ -288,7 +288,12 @@ impl Tester {
                     if constructive {
                         free.reverse();
                     }
-                    fresh.push(self.some(&free, pr.count));
+                    let mut got = self.some(&free, if pr.per_player { free.len() as i32 } else { pr.count });
+                    if pr.per_player {
+                        let first = |i: usize| got[..i].iter().all(|t| whose_target(g, t) != whose_target(g, &got[i]));
+                        got = (0..got.len()).filter(|i| first(*i)).map(|i| got[i]).take(pr.count.max(0) as usize).collect();
+                    }
+                    fresh.push(got);
                 }
                 let ok = p.prompts.iter().zip(&fresh).all(|(pr, f)| f.len() as i32 == pr.count || (pr.up_to && f.len() as i32 <= pr.count));
                 // (CR 115.7d: where there aren't enough others, they stay as they are.)

@@ -45,6 +45,10 @@ pub fn flatten(programs: &[Node], modes: Option<&[i32]>, holds: Option<&dyn Fn(&
                 bail!("Only one modal choice is supported per spell or ability.");
             }
             used = true;
+            // Who's That Praetor?: which it is, is known only as it is cast (`cast`).
+            if m[k::random].t() && chosen.is_empty() {
+                continue;
+            }
             let options: Vec<&Node> = m[k::options].nodes().collect();
             // CR 702.42a: "if …, choose both instead".
             let bonus = m[k::bonus].opt().filter(|b| !all_modes && is(&b[k::condition]));
@@ -67,6 +71,7 @@ pub fn flatten(programs: &[Node], modes: Option<&[i32]>, holds: Option<&dyn Fn(&
             order.sort();
             for o in order.iter().map(|i| options[*i as usize]) {
                 let by_hand = o[k::manual].t();
+                out.modes.push(o[k::text].a());
                 let effects = if by_hand { vec![node! { type_: k::manual, text: &o[k::text] }] } else { o[k::effects].to_nodes() };
                 add(&o[k::targets], &effects, &mut out);
                 out.manual |= by_hand && speaks_of_target(o[k::text].a());

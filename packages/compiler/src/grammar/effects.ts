@@ -2473,10 +2473,11 @@ function parseAsWritten(text: string, b: Binder): EffectNode[] | null {
         last.to = counteredTo[1]!.startsWith('on top') ? 'library_top' : counteredTo[1]!.startsWith('on the bottom') ? 'library_bottom' : 'hand';
         continue;
       }
-      // CR 701.48a: "Learn." — discard a card to draw a card; there are no Lesson cards outside the game here.
+      // CR 701.48a: "Learn." — discard a card to draw a card, or else a Lesson card from outside the game.
       if (s === 'Learn') {
         const r = parseAsWritten('You may discard a card. If you do, draw a card.', b);
-        if (!r) return null;
+        if (r?.[0]?.type !== 'may_do') return null;
+        Object.assign(r[0], { else: [{ type: 'wish', filter: { subtypes: ['Lesson'] }, optional: true, reveal: true }] });
         out.push({ type: 'learn', effects: r } as unknown as EffectNode);
         continue;
       }

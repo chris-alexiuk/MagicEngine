@@ -143,7 +143,8 @@ pub fn activation_way(g: &Game, player: Pid, id: Oid, index: usize, c: &Activati
     let yours = if o.zone == k::battlefield { o.controller == player } else { matches!(o.zone, k::hand | k::graveyard | k::command | k::exile) && o.owner == player };
     let all = activated_abilities(g, o);
     let ability = all.get(index);
-    if !yours && !(o.zone == k::battlefield && ability.is_some_and(|a| a[k::anyPlayer].t())) {
+    // (Lightning Storm: "any player may activate this ability but only if it is on the stack".)
+    if !yours && !(matches!(o.zone, k::battlefield | k::stack) && ability.is_some_and(|a| a[k::anyPlayer].t())) {
         bail!("You can’t activate abilities of that object.");
     }
     if yours && ability.is_some_and(|a| a[k::anyPlayer].is(k::opponents)) {
@@ -499,8 +500,12 @@ pub fn activate(g: &mut Game, player: Pid, id: Oid, index: usize, c: &Activation
     }
     let from = Some(g.o(id).zone).filter(|z| *z != k::battlefield);
     let mut lki = cost_lki_of(g, player, g.o(id), cost, &costs);
-    if let Some((s, how)) = spent.filter(|_| program.effects.iter().any(|e| e.tag == k::note_mana) || mentions(&ability[k::effects], k::ability_mana)) {
+    let notes = program.effects.iter().any(|e| matches!(e.tag, k::note_mana | k::note_all_mana | k::cast_masked));
+    if let Some((s, how)) = spent.filter(|_| notes || mentions(&ability[k::effects], k::ability_mana)) {
         let l = lki.get_or_insert_default();
+        if !program.effects.iter().any(|e| e.tag == k::note_mana) {
+            l.mana_paid = MANA.into_iter().flat_map(|m| vec![m; s[m].max(0) as usize]).collect();
+        }
         l.mana_types = MANA.into_iter().filter(|m| s[*m] > 0).collect();
         l.mana_from = how.into_iter().filter_map(|r| r.made).collect();
     }

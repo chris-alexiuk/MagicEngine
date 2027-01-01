@@ -33,7 +33,7 @@ fn combat(g: &Game) -> &Combat {
 fn combat_mut(g: &mut Game) -> &mut Combat {
     g.combat.as_mut().expect("there is combat")
 }
-fn player_name(g: &Game, p: Pid) -> Atom {
+pub fn player_name(g: &Game, p: Pid) -> Atom {
     g.players.get(p).map_or(p, |x| x.name)
 }
 
@@ -426,7 +426,12 @@ fn due_candidates(g: &Game, player: Pid, due: &Node, those: &[Oid]) -> Vec<Oid> 
 /// Is there enough to pay all of that with?
 fn dues_payable(g: &Game, player: Pid, dues: &[Node], those: &[Oid]) -> bool {
     let mut used: Vec<Oid> = Vec::new();
-    dues.iter().all(|due| {
+    // Heat Wave: "unless their controller pays 1 life for each blocking creature they control" (CR 119.4).
+    let life: i32 = dues.iter().filter(|due| due.tag == k::pay_life).map(|due| due[k::amount].n()).sum();
+    if life > 0 && (g.p(player).life < life || player_rule(g, player, k::life_cant_change) > 0) {
+        return false;
+    }
+    dues.iter().filter(|due| due.tag != k::pay_life).all(|due| {
         let n = due[k::amount].n_or(1) as usize;
         let some: Vec<Oid> = due_candidates(g, player, due, those).into_iter().filter(|id| !used.contains(id)).take(n).collect();
         used.extend(&some);
@@ -439,6 +444,9 @@ fn pay_dues(g: &mut Game, player: Pid, dues: Vec<Node>, those: &[Oid]) {
         .into_iter()
         .flat_map(|due| {
             let (n, f) = (due[k::amount].n_or(1), due[k::filter].node().with(k::controller, k::you));
+            if due.tag == k::pay_life {
+                return vec![node! { type_: k::lose_life, who: node! { ref_: k::you }, amount: n, paid: true }];
+            }
             if due.tag == k::sacrifice {
                 return vec![node! { type_: k::sacrifice_choice, who: node! { ref_: k::you }, filter: f, amount: n }];
             }
@@ -465,7 +473,16 @@ pub fn block_tax(g: &Game, blocks: &[(Oid, Vec<Oid>)]) -> String {
     for (src, e) in taxes(g).filter(|(_, e)| e[k::blocks].t() || e[k::alsoBlocks].t()) {
         // Awesome Presence: "… for each creature they control that's blocking it".
         if let Some(of) = e[k::attacker].opt() {
-            for a in ref_objects(&Cx::of(g, src), of) {
+            let those = ref_objects(&Cx::of(g, src), of);
+            // Hipparion: "this creature can't block creatures with power 3 or greater unless you pay {1}" (once, whatever it blocks).
+            if e[k::subject].t() {
+                let me = tax_subject(g, e, src);
+                if blocks.iter().any(|b| Some(b.0) == me && those.iter().any(|a| b.1.contains(&a.id))) {
+                    out.extend(tax_cost(g, e, src, src.id));
+                }
+                continue;
+            }
+            for a in those {
                 let n = blocks.iter().filter(|b| b.1.contains(&a.id)).count();
                 out.extend((0..n).filter_map(|_| tax_cost(g, e, src, a.id)));
             }
@@ -866,6 +883,10 @@ pub fn evasion_problem(g: &Game, blocker: &GameObject, attacker: &GameObject) ->
     if blocker.cant_block_this.iter().any(|x| x.turn == g.turn && x.attacker == ObjectRef::new(attacker.id, attacker.zcc)) {
         return Some(format!("{} can’t block {name} this turn.", name_of(g, blocker)));
     }
+    // Space Beleren: "creatures in each sector can be blocked this turn only by creatures in the same sector" (CR 702.158e).
+    if attacker.sector.is_some() && attacker.sector != blocker.sector && in_game(g, a!("keyword:space_sculptor")) && player_rule(g, g.active, k::blocks_in_sector) > 0 {
+        return Some(format!("{name} is in another sector."));
+    }
     // CR 702.16f.
     if has_protection_from(g, attacker, blocker) {
         return Some(format!("{name} has protection from it."));
@@ -987,7 +1008,8 @@ pub fn prompt_next_blocker(g: &mut Game, ev: Option<&mut Events>) {
             let by = live_players(g).into_iter().find(|p| player_rule(g, *p, k::chooses_blocks) > 0);
             // Invasion Plans: "The attacking player chooses how each creature blocks each combat."
             let by = by.or_else(|| Some(g.active).filter(|p| player_rule(g, *p, k::attacker_chooses_blocks) > 0)).filter(|p| *p != player);
-            g.pending = Some(AskDeclareBlockers { player: by.unwrap_or(player), defending: by.map(|_| player), blockers, attackers }.into());
+            let piles = camouflaged(g, player);
+            g.pending = Some(AskDeclareBlockers { piles, player: by.unwrap_or(player), defending: by.map(|_| player), blockers, attackers }.into());
             return;
         }
         combat_mut(g).to_declare_blockers.remove(0);
@@ -999,9 +1021,37 @@ pub fn prompt_next_blocker(g: &mut Game, ev: Option<&mut Events>) {
         ev.push(GameEvent::BlockersDone);
     }
 }
+/// Camouflage: "this turn, instead of declaring blockers, each defending player chooses any number of creatures they control and divides them into a
+/// number of piles equal to the number of attacking creatures for whom that player is the defending player".
+pub fn camouflaged(g: &Game, player: Pid) -> bool {
+    player_rule(g, player, k::blocks_in_piles) > 0
+}
+/// … "Assign each pile to a different one of those attacking creatures at random. Each creature in a pile that can block the creature that pile is
+/// assigned to does so." The pile put with an attacker is told by it.
+fn by_piles(g: &mut Game, player: Pid, blocks: &[BlockDecl]) -> Vec<BlockDecl> {
+    let attackers: Vec<Oid> = attacking_creatures(g).into_iter().filter(|o| attacked_by(g, o) == Some(player)).map(|o| o.id).collect();
+    let mut dealt = attackers.clone();
+    for i in (1..dealt.len()).rev() {
+        let j = g.random_below(i + 1);
+        dealt.swap(i, j);
+    }
+    let mut out = Vec::new();
+    for (pile, attacker) in attackers.iter().zip(&dealt) {
+        let a = g.o(*attacker);
+        let those: Vec<Oid> = blocks.iter().filter(|x| x.attacker == *pile).map(|x| x.blocker).collect();
+        let able: Vec<Oid> = those.into_iter().filter(|b| evasion_problem(g, g.o(*b), a).is_none()).collect();
+        // CR 702.111b: too few for it can't block it at all; of too many, as many as can.
+        let (min, max) = blocker_limits(g, a);
+        if able.len() >= min {
+            out.extend(able.into_iter().take(max).map(|blocker| BlockDecl { blocker, attacker: *attacker }));
+        }
+    }
+    out
+}
 /// What is wrong with these blocks (CR 509.1a–d).
 pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<String> {
     let c = combat(g);
+    let piles = camouflaged(g, player);
     let mut used: Vec<(Oid, Vec<Oid>)> = Vec::new();
     let mut per: Vec<(Oid, usize)> = Vec::new();
     for x in blocks {
@@ -1027,13 +1077,16 @@ pub fn block_problem(g: &Game, player: Pid, blocks: &[BlockDecl]) -> Option<Stri
         // CR 802.4a.
         let a = c.attackers.get(x.attacker).filter(|s| defender_of(g, s.target) == Some(player)).and_then(|s| still_there(g, x.attacker, s.zcc));
         let Some(a) = a else { return Some(format!("{name} can only block a creature attacking you or your planeswalkers.")) };
-        if let Some(problem) = evasion_problem(g, b, a) {
+        if let Some(problem) = evasion_problem(g, b, a).filter(|_| !piles) {
             return Some(format!("{name} can’t block {}: {problem}", name_of(g, a)));
         }
         match per.iter_mut().find(|p| p.0 == x.attacker) {
             Some(p) => p.1 += 1,
             None => per.push((x.attacker, 1)),
         }
+    }
+    if piles {
+        return None;
     }
     let count = |id: Oid| per.iter().find(|p| p.0 == id).map_or(0, |p| p.1);
     // CR 506.5.
@@ -1187,6 +1240,13 @@ pub fn declare_blockers(g: &mut Game, player: Pid, blocks: &[BlockDecl], ev: &mu
     if let Some(problem) = block_problem(g, player, blocks) {
         bail!("{problem}");
     }
+    let dealt;
+    let blocks = if camouflaged(g, player) {
+        dealt = by_piles(g, player, blocks);
+        &dealt[..]
+    } else {
+        blocks
+    };
     // CR 509.1d.
     let tax = block_tax(g, &blocks.iter().map(|x| (x.blocker, vec![x.attacker])).collect::<Vec<_>>());
     if !tax.is_empty() && pay_during_resolution(g, player, Atom::new(&tax), ev, 0).is_err() {
@@ -1293,6 +1353,10 @@ struct PlannedDamage {
 }
 pub fn start_combat_damage(g: &mut Game, ev: &mut Events) -> R {
     let dealers = dealers_this_step(g);
+    // Illusionary Mask: turned face up as it would assign damage.
+    for id in dealers.iter().filter(|id| g.o(**id).face_down == Some(k::masked) && assigns_damage(g, g.o(**id))).copied().collect::<Vec<_>>() {
+        actions::unmask(g, id, ev);
+    }
     let mut ask = damage_to_ask(g, &dealers);
     if ask.is_empty() {
         let plan = plan_damage(g, &dealers_for_current_step(g), &d());
@@ -1304,6 +1368,17 @@ pub fn start_combat_damage(g: &mut Game, ev: &mut Events) -> R {
     c.damage_queue = Some(ask);
     c.assigned = Some(d());
     Ok(())
+}
+/// Has it damage to assign, and something to assign it to (CR 510.1a–d)?
+fn assigns_damage(g: &Game, o: &GameObject) -> bool {
+    let c = combat(g);
+    let met = match (c.attackers.get(o.id), c.blockers.get(o.id)) {
+        (Some(a), _) if a.blocked && !has_rule(g, o, k::assigns_as_unblocked) => !blockers_of(g, a).is_empty() || (tramples(g, o) && target_recipient(g, a.target).is_some()),
+        (Some(a), _) => target_recipient(g, a.target).is_some(),
+        (_, Some(b)) => !blocked_attackers(g, b).is_empty(),
+        _ => false,
+    };
+    met && combat_damage_of(g, o) > 0
 }
 fn blockers_of<'a>(g: &'a Game, a: &AttackerState) -> Vec<&'a GameObject> {
     a.blockers.iter().filter_map(|b| still_there(g, b.id, b.zcc)).collect()
@@ -1355,7 +1430,7 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
                     trample_target: through,
                     unblocked_target: unblocked,
                     beyond_target: beyond,
-                    suggested: if blockers.is_empty() && !a.blocked && !elsewhere.is_empty() {
+                    suggested: if blockers.is_empty() && (unblocked.is_some() || (!a.blocked && !elsewhere.is_empty())) {
                         target.map(|to| DamageAssignment { to, amount }).into_iter().collect()
                     } else {
                         suggest_assignment(g, o, &blockers, through, beyond, amount)
@@ -1441,6 +1516,11 @@ pub fn assign_combat_damage(g: &mut Game, assignments: &Map<Oid, Vec<DamageAssig
         let attacker = g.o(choice.attacker);
         let name = name_of(g, attacker);
         let Some(given) = assignments.get(choice.attacker) else { bail!("Assign {name}’s damage.") };
+        // CR 510.1c: with nothing blocking it any more it deals no damage, unless it is as though it weren't blocked.
+        let was_blocked = combat(g).attackers.get(choice.attacker).is_some_and(|a| a.blocked);
+        if was_blocked && choice.blockers.is_empty() && choice.trample_target.is_none() && given.iter().all(|d| d.amount == 0) {
+            continue;
+        }
         // CR 510.1a.
         if given.iter().map(|d| d.amount).sum::<i32>() != choice.power || given.iter().any(|d| d.amount < 0) {
             bail!("{name} must assign exactly {} damage.", choice.power);
@@ -1534,9 +1614,60 @@ fn plan_damage(g: &Game, dealers: &[Oid], chosen: &Map<Oid, Vec<DamageAssignment
     }
     plan
 }
+/// Cover of Winter: "if a creature would deal combat damage to you and/or one or more creatures you control, prevent X of that damage": with more
+/// than one of them, the enchantment's controller says how it is divided.
+fn cover(g: &Game, plan: &[PlannedDamage]) -> R<Vec<(Atom, Oid, DamageRecipient, i32)>> {
+    let mut out = Vec::new();
+    for (holder, e, _, key) in in_force(g, k::covers) {
+        let x = static_amount(g, &e[k::amount], holder, None).max(0);
+        for source in uniq(plan.iter().map(|p| p.source)) {
+            let yours = |to: DamageRecipient| match to {
+                DamageRecipient::Player { player } => player == holder.controller,
+                DamageRecipient::Permanent { object } => g.get(object).is_some_and(|o| o.controller == holder.controller && is_creature(g, o)),
+            };
+            let hurt: Vec<&PlannedDamage> = plan.iter().filter(|p| p.source == source && yours(p.to)).collect();
+            let n = x.min(hurt.iter().map(|p| p.amount).sum());
+            // Every way to take n from them.
+            let mut ways: Vec<Vec<i32>> = vec![vec![]];
+            for (i, p) in hurt.iter().enumerate() {
+                let rest: i32 = hurt[i + 1..].iter().map(|p| p.amount).sum();
+                ways = ways
+                    .into_iter()
+                    .flat_map(|w| {
+                        let left = n - w.iter().sum::<i32>();
+                        (0.max(left - rest)..=left.min(p.amount)).rev().map(move |y| [&w[..], &[y]].concat())
+                    })
+                    .take(200)
+                    .collect();
+            }
+            if n == 0 || ways.is_empty() {
+                continue;
+            }
+            let whom = |to: DamageRecipient| match to {
+                DamageRecipient::Player { .. } => "you".to_string(),
+                DamageRecipient::Permanent { object } => name_of(g, g.o(object)).s().to_string(),
+            };
+            let options: Vec<(Atom, String)> = ways
+                .iter()
+                .enumerate()
+                .map(|(i, w)| {
+                    let parts: Vec<String> = w.iter().zip(&hurt).filter(|(y, _)| **y > 0).map(|(y, p)| format!("{y} of the {} to {}", p.amount, whom(p.to))).collect();
+                    (f!("{key}:{source}:{i}"), format!("Prevent {}", parts.join(" and ")))
+                })
+                .collect();
+            let text = format!("{}: which of {}’s combat damage is prevented?", name_of(g, holder), name_of(g, g.o(source)));
+            let way = &ways[pick_between(g, holder.controller, &text, name_of(g, holder), &options)?];
+            out.extend(way.iter().zip(&hurt).filter(|(y, _)| **y > 0).map(|(y, p)| (key, source, p.to, *y)));
+        }
+    }
+    Ok(out)
+}
 /// CR 510.2.
 fn deal_combat_damage(g: &mut Game, plan: Vec<PlannedDamage>, ev: &mut Events) -> R {
     let mut gain: Vec<(Pid, i32)> = Vec::new();
+    if in_game(g, k::covers) {
+        g.covered = cover(g, &plan)?;
+    }
     dealt_together(g, |g| -> R {
         for x in plan {
             let dealt = deal_damage(g, x.source, x.to, x.amount, true, ev, false)?;

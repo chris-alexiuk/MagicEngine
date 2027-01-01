@@ -186,6 +186,8 @@ export interface CostLKI {
   tapped?: LKIStats[];
   /** Jeweled Amulet: the types of mana spent on it (only for an ability that asks). */
   manaTypes?: ManaColor[];
+  /** Each mana spent on it (only for an ability that asks). */
+  manaPaid?: ManaColor[];
   /** What the creature returned for ninjutsu or sneak was attacking (CR 702.49c, 702.190b). */
   attackTarget?: AttackTarget;
   /** Molten Hydra: "Remove all +1/+1 counters from this creature: … equal to the number of +1/+1 counters removed this way." */
@@ -260,6 +262,10 @@ export interface GameObject {
   activatedOnce?: Record<number, number>;
   /** CR 702.143a: foretold (exiled face down from hand) on this turn. */
   foretold?: number;
+  /** Ertai's Meddling: the spell it was, to be put back onto the stack. */
+  meddled?: { entry: StackEntry; cast?: GameObject['cast']; face: number; faceDown?: string };
+  /** The turn something that works once each turn was last used for it: a die rolled again. */
+  adjustedOn?: number;
   /** CR 406.3a: exiled face down; only this player may look at it (hideaway, CR 702.75a) — '' for no one (Necropotence). */
   hiddenFor?: PlayerId;
   /** CR 702.170a: plotted on this turn. */
@@ -284,7 +290,9 @@ export interface GameObject {
   /** Exchange of Words: as long as that is there; and what was in the box before. */
   textWhile?: { source: ObjectRef; before?: { card: string; face: number } | null };
   /** CR 612.1: words of its text that were changed to others, in that order; a color is its letter. */
-  reworded?: { kind: 'color' | 'land_type' | 'creature_type'; from: string; to: string; throughTurn?: number }[];
+  reworded?: { kind: 'color' | 'land_type' | 'creature_type'; from: string; to: string; throughTurn?: number; /** Since when (CR 613.7). */ at?: number }[];
+  /** CR 702.158b: the sector it was put into. */
+  sector?: 'alpha' | 'beta' | 'gamma';
   /** Only of an object as it last existed (`asItLastWas`), which is in no zone: the characteristics it had. */
   last?: Characteristics;
   /** CR 707.2: the card (and face) whose copiable values this permanent has, if it's a copy. */
@@ -330,7 +338,7 @@ export interface GameObject {
    */
   /** `giftTo`: the opponent promised the gift (CR 702.174a). */
   /** hasteUntil: the permanent it becomes has haste through this turn (Arena of Glory's mana; MAX for good). */
-  cast?: { by: PlayerId; from: ZoneName; kicked?: true; kicks?: number; /** "Kicker A and/or B": the kicker costs paid. */ kickedWith?: string[]; colors?: number; copy?: true; paid?: string[]; suspended?: true; giftTo?: PlayerId; uncounterable?: true; mainPhase?: true; manaSpent?: number; hasteUntil?: number; enterCounters?: Record<string, number>; phyrexianLife?: number; offSorceryTiming?: true; convoked?: ObjectRef[]; sacrificed?: number; /** Subtypes among permanents its caster controlled as it was cast (only for cards that ask). */ controlledAtCast?: string[]; /** How many permanents like that (a filter, as JSON). */ countedAtCast?: Record<string, number>; spent?: Partial<Record<'W' | 'U' | 'B' | 'R' | 'G' | 'C', number>>; /** CR 608.2h: what its costs took away, for the permanent it becomes. */ costLKI?: CostLKI };
+  cast?: { by: PlayerId; from: ZoneName; kicked?: true; kicks?: number; /** "Kicker A and/or B": the kicker costs paid. */ kickedWith?: string[]; colors?: number; copy?: true; paid?: string[]; suspended?: true; giftTo?: PlayerId; /** CR 702.132a: who spent mana to help cast it. */ assisted?: PlayerId; uncounterable?: true; mainPhase?: true; manaSpent?: number; hasteUntil?: number; enterCounters?: Record<string, number>; phyrexianLife?: number; offSorceryTiming?: true; convoked?: ObjectRef[]; sacrificed?: number; /** Subtypes among permanents its caster controlled as it was cast (only for cards that ask). */ controlledAtCast?: string[]; /** How many permanents like that (a filter, as JSON). */ countedAtCast?: Record<string, number>; spent?: Partial<Record<'W' | 'U' | 'B' | 'R' | 'G' | 'C', number>>; /** CR 608.2h: what its costs took away, for the permanent it becomes. */ costLKI?: CostLKI };
   /** CR 707.10: a copy of a spell (it ceases to exist off the stack, CR 704.5e). */
   spellCopy?: true;
   /** CR 722.3a: a permanent with a prepare spell that is prepared. */
@@ -386,7 +394,7 @@ export interface GameObject {
   /** CR 702.55b: the creature this card, in exile, haunts. */
   haunts?: ObjectRef;
   /** CR 614.12: what was chosen as it entered ("As ~ enters, choose a color"). */
-  chosen?: { color?: Color; creatureType?: string; cardName?: string; cardType?: string; player?: PlayerId; word?: string; landType?: string; number?: number; /** Jeweled Amulet: the type of mana it noted last. */ noted?: ManaColor; /** Dauntless Bodyguard: the permanent chosen as it entered. */ object?: ObjectRef };
+  chosen?: { /** Results stored on it, one after the other (CR 706.8a). */ numbers?: number[]; color?: Color; creatureType?: string; cardName?: string; cardType?: string; player?: PlayerId; word?: string; landType?: string; number?: number; /** Jeweled Amulet: the type of mana it noted last. */ noted?: ManaColor; /** Ice Cauldron: the same of each mana, and the last card exiled with it. */ notedMana?: ManaColor[]; lastExiled?: ObjectRef; /** Dauntless Bodyguard: the permanent chosen as it entered. */ object?: ObjectRef; /** Volo's Journal: creature types; Map to Lorthos's Temple: objectives checked off. */ notedTypes?: string[] };
   /** CR 702.82b: how many creatures it devoured as it entered ("for each creature it devoured"). */
   devoured?: number;
   /** … and their subtypes, one after the other (Voracious Dragon: "the number of Goblins it devoured"). */
@@ -489,6 +497,8 @@ export interface CompiledProgram {
   effects: EffectNode[];
   /** A chosen mode the compiler couldn't read: players resolve it by hand. */
   manual?: true;
+  /** What the modes chosen for it say (CR 601.2b: everybody hears which); "~" is the card's name. */
+  modes?: string[];
 }
 
 /** What a trigger event was about, for "that creature" / "that player" (CR 603.10). */
@@ -539,6 +549,11 @@ interface StackBase {
   costLKI?: CostLKI;
   /** CR 601.2d: how its divided damage is split, one amount per target chosen (in order). */
   division?: number[];
+  /** Of a spell whose words were changed: what it said before, and the changes. */
+  unworded?: CompiledProgram;
+  words?: GameObject['reworded'];
+  /** Word of Command: who controls its controller while it resolves. */
+  toldBy?: PlayerId;
 }
 
 export type StackEntry =
@@ -897,7 +912,7 @@ export type PendingChoice =
   /** `banders`: attackers with banding, or "bands with other" (CR 702.22c). */
   /** `enlisters`: attackers that may enlist, and `enlistable` the creatures they could tap (CR 702.154a). */
   | { kind: 'declare_attackers'; player: PlayerId; attackers: ObjectId[]; targets: AttackTarget[]; exertable?: ObjectId[]; enlisters?: ObjectId[]; enlistable?: ObjectId[]; banders?: ObjectId[] }
-  | { kind: 'declare_blockers'; player: PlayerId; /** Whose creatures they are, if someone else chooses how they block. */ defending?: PlayerId; blockers: ObjectId[]; attackers: ObjectId[] }
+  | { kind: 'declare_blockers'; player: PlayerId; /** Camouflage: the blockers named with an attacker are a pile, which goes to an attacker at random. */ piles?: true; /** Whose creatures they are, if someone else chooses how they block. */ defending?: PlayerId; blockers: ObjectId[]; attackers: ObjectId[] }
   | { kind: 'assign_combat_damage'; player: PlayerId; choices: DamageChoice[] }
   /** CR 603.3c / 603.3d: modes and targets for a triggered ability as it goes on the stack. */
   | {
@@ -1043,6 +1058,8 @@ export interface CostChoices {
   improvise?: ObjectId[];
   /** CR 702.174a: the opponent chosen as the gift cost is paid (the next opponent in turn order by default). */
   giftTo?: PlayerId;
+  /** CR 702.132a: the player asked to help pay for a spell with assist. */
+  assist?: PlayerId;
   /** Ninjutsu, sneak: the unblocked attacking creature returned to its owner's hand (CR 702.49a, 702.190a). */
   returned?: ObjectId[];
   /** "Remove any number of storage counters from ~": how many (it's X for the ability). */
@@ -1202,7 +1219,7 @@ export type GameEvent =
    * Something the rules have a word for (CR 701, 702: "evolves", "becomes crewed", "pays life"), done by a player or a permanent, that
    * nothing else is recorded about. `other`: what it was done to; `n`: how much.
    */
-  | { type: 'did'; what: Did; player: PlayerId; object?: ObjectId; other?: ObjectId; n?: number; /** Whose spell or ability did it to them. */ by?: PlayerId; /** Which ability, on the stack. */ entry?: string }
+  | { type: 'did'; what: Did; player: PlayerId; object?: ObjectId; other?: ObjectId; n?: number; /** What a cumulative upkeep was paid with. */ mana?: Partial<Record<ManaColor, number>>; /** Whose spell or ability did it to them. */ by?: PlayerId; /** Which ability, on the stack. */ entry?: string }
   /** CR 701.30: a player clashed (and whether they won). */
   | { type: 'clashed'; player: PlayerId; won: boolean }
   | { type: 'goaded'; object: ObjectId; by: PlayerId }
@@ -1291,7 +1308,7 @@ export type GameEvent =
   | { type: 'attacks_declared'; attacks: { attacker: ObjectId; target: AttackTarget }[] }
   | { type: 'blocks_declared'; player: PlayerId; blocks: { blocker: ObjectId; attacker: ObjectId }[]; /** CR 509.4: put onto the battlefield blocking. */ put?: true; unblocked?: true; /** Attackers an effect made blocked, by no creature. */ byEffect?: ObjectId[] }
   | { type: 'damage'; source: ObjectId; /** CR 400.7: the object it was as it dealt the damage. */ sourceZcc?: number; to: DamageRecipient; /** … and the one that was dealt it. */ toZcc?: number; amount: number; combat: boolean; /** The source was a spell. */ spell?: true; /** CR 120.10: how much of it was excess damage (told only in a game with something that asks). */ excess?: number }
-  | { type: 'player_lost'; player: PlayerId; reason: string }
+  | { type: 'player_lost'; player: PlayerId; reason: string; /** The artifacts and creatures they controlled, where a card asks. */ had?: ObjectRef[] }
   | { type: 'game_over'; winner: PlayerId | null };
 
 export interface GameState {
@@ -1408,10 +1425,18 @@ export interface GameState {
   asEnters?: { object: ObjectId; zcc: number; node: AsEntersNode; /** Tribute: the opponent chosen to decide. */ opponent?: PlayerId; /** enchant (CR 303.4f): what the Aura could be attached to as it entered. */ hosts?: ObjectRef[]; players?: PlayerId[] }[];
   /** CR 500.7: extra turns to take, the most recently created first. */
   extraTurns?: ExtraTurn[];
+  /** Time Vault: a turn that is about to begin, if its player doesn't skip it. */
+  /** CR 702.132a: a spell with assist that another player is asked to help pay for. */
+  casting?: { action: Extract<Action, { type: 'cast' }>; helper: PlayerId; most: number; pays?: number };
+  /** Cyclopean Tomb: which lands each of them has put a mire counter on, and not removed them from since. */
+  mired?: [ObjectRef, ObjectRef][];
+  turnWaits?: { player: PlayerId; base: PlayerId; extra?: ExtraTurn; asked: ObjectId[] };
   /** The extra turn being taken, if this is one (its id), and the player whose turn in the turn order this is or came last. */
   extraTurn?: string;
   inOrder?: PlayerId;
   /** CR 723.1: who controls whom this turn, and whose next turn somebody will control (`extraTurn`: "After that turn, that player takes an extra turn."). */
+  /** Word of Command: who was controlled before, while another is until something finishes resolving; and whether only lands make mana meanwhile. */
+  told?: { was?: GameState['controlled']; lands?: true };
   controlled?: { player: PlayerId; by: PlayerId; /** Only for this combat phase; `before`: who decided for them until it began. */ combat?: true; before?: PlayerId };
   controlNext?: { player: PlayerId; by: PlayerId; extraTurn?: true; /** "During their next combat phase." */ combat?: true }[];
   /** CR 731.1: the game's day/night designation, once it has one. */
@@ -1439,6 +1464,8 @@ export interface GameState {
   lastHistory?: Happening[];
   winner: PlayerId | null;
   over: boolean;
+  /** Snap Judgment: whoever wins this game wins the match. */
+  matchRides?: boolean;
   rng: RngState;
   nextId: number;
 }
@@ -1506,6 +1533,10 @@ export interface TurnLog {
   dice?: Record<PlayerId, number>;
   /** CR 701.52a: the Attractions visited, each with who did. */
   visited?: [PlayerId, string][];
+  /** Who wouldn't help, or not enough, with which spell (assist). */
+  unhelped?: [PlayerId, ObjectId][];
+  /** The mana paid so far for what is resolving. */
+  paidResolving?: Partial<Record<ManaColor, number>>;
   /** Forge Anew: the players who activated an equip ability this turn. */
   equipped?: PlayerId[];
   /** Active players who have drawn in this turn's draw step ("except the first one you draw in each of your draw steps"). */

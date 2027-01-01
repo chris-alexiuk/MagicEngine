@@ -64,6 +64,8 @@ fn player_pairs(g: &Game) -> Vec<(Atom, [Pid; 2])> {
     l.iter().enumerate().flat_map(|(i, p)| l[i + 1..].iter().map(move |q| (f!("{} and {}", name(*p), name(*q)), [*p, *q]))).collect()
 }
 /// Ask what is to be chosen next as something enters. True if a player has a choice to make.
+/// CR 702.158b.
+pub const SECTORS: [Atom; 3] = [k::alpha, k::beta, k::gamma];
 pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
     while g.pending.is_none() {
         let Some(next) = g.as_enters.first().cloned() else { break };
@@ -178,6 +180,7 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 let text = if opponent { a!("Choose an opponent.") } else { a!("Choose a player.") };
                 AskAsEnters { text, options: live_players(g).into_iter().filter(|p| !opponent || *p != you).collect(), ..ask }
             }
+            k::sector => AskAsEnters { text: f!("Put {name} into a sector."), options: SECTORS.to_vec(), ..ask },
             k::protector => {
                 let options = protectors_for(g, o);
                 if options.len() < 2 {
@@ -216,7 +219,11 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
             k::land_type if !given.is_empty() => AskAsEnters { text: a!("Choose a land type."), options: given, ..ask },
             k::land_type => AskAsEnters { text: a!("Choose a basic land type."), options: BASIC_TYPES.to_vec(), ..ask },
             // CR 614.1c.
-            k::counter_kind => AskAsEnters { text: f!("Choose the counter {name} enters with: {}.", words(&given, " or ")), options: given, ..ask },
+            k::counter_kind => AskAsEnters {
+                text: f!("Choose the counter {name} enters with: {}.", given.iter().map(|x| counter_word(*x)).collect::<Vec<_>>().join(" or ")),
+                options: given,
+                ..ask
+            },
             k::word => AskAsEnters { text: f!("Choose {}.", words(&given, " or ")), options: given, ..ask },
             // Apex Observatory: "a card type shared among two exiled cards used to craft it".
             k::card_type if node[k::options].is(k::shared) => {
@@ -525,6 +532,11 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
             if paid {
                 enter_counters(g, id, player, a!("+1/+1"), p.amount.unwrap_or(1), ev);
             }
+        }
+        k::sector => {
+            let Some(which) = a.choice.filter(|x| p.options.contains(x)) else { bail!("Choose alpha, beta or gamma.") };
+            g.om(id).sector = Some(which);
+            ev.push(EvChosen { object: id, choice: which });
         }
         k::protector => {
             let Some(who) = a.choice.filter(|x| p.options.contains(x)) else { bail!("Choose an opponent.") };

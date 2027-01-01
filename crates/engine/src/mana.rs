@@ -6,6 +6,10 @@ use std::borrow::Cow;
 /// CR 614.12: a mana ability's option with "the chosen color" read from its source; none if nothing was chosen.
 pub fn mana_option(option: &Val, source: Option<&GameObject>) -> Option<Vec<Atom>> {
     let chosen = source.and_then(|s| s.chosen.as_ref());
+    // Ice Cauldron.
+    if option.l().len() == 1 && option.lists(k::all_noted) {
+        return Some(chosen.map_or(vec![], |c| c.noted_mana.to_vec()));
+    }
     option
         .atoms()
         .map(|sym| match sym {
@@ -413,6 +417,18 @@ pub fn snow_ways(cost: &ManaCost) -> Vec<ManaCost> {
     out.sort_by_key(|w| w.snow);
     out
 }
+/// Piracy: "you may tap lands you don't control for mana".
+pub fn taps_any_land(g: &Game, player: Pid) -> bool {
+    player_rule(g, player, k::taps_any_land) > 0
+}
+pub fn taps_anyway(g: &Game, o: &GameObject, ability: &Node) -> bool {
+    has_type(g, o, k::Land) && ability[k::cost][k::tap].t() && !ability[k::cost][k::other].nodes().any(|c| c.tag != k::pay_life)
+}
+/// … "Spend this mana only to cast spells."
+pub fn for_spells(spend: Option<&Node>) -> Node {
+    let any = node! {};
+    node! { spells: spend.map_or(&any, |s| s[k::spells].opt().unwrap_or(&any)) }
+}
 /// CR 609.4b, 601.2a.
 pub fn as_though_any_color(g: &Game, player: Pid, purpose: Purpose) -> AnyColor {
     let spell = if let Purpose::Spell(id, _) = purpose { g.get(id) } else { None };
@@ -484,6 +500,24 @@ pub fn any_color_cost(cost: &ManaCost, how: &AnyColor) -> ManaCost {
         }
     }
     cost
+}
+/// The cost, with any mana good for the part of it that is this spell's own mana cost.
+pub fn any_type_for(cost: &ManaCost, own: &ManaCost) -> ManaCost {
+    let mut out = cost.clone();
+    for c in MANA {
+        let n = out.specific[c].min(own.specific[c]);
+        out.specific[c] -= n;
+        out.wide += n;
+        out.generic += n;
+    }
+    for h in &own.hybrid {
+        if let Some(i) = out.hybrid.iter().position(|x| x == h) {
+            out.hybrid.remove(i);
+            out.wide += 1;
+            out.generic += 1;
+        }
+    }
+    out
 }
 /// The mana in the pool that a snow source made and that can be spent on this.
 pub fn snow_pool(g: &Game, player: Pid, purpose: Purpose) -> Pool {
@@ -601,4 +635,11 @@ pub fn pay_mana(g: &mut Game, player: Pid, cost: &ManaCost, x: i32, purpose: Pur
     }
     ps.restricted.retain(|r| r.amount > 0);
     Some((spent, restricted))
+}
+/// False Dawn: "spells and abilities you control that would add colored mana instead add that much white mana" (CR 614.1a).
+pub fn whitened(g: &Game, player: Pid, mana: Vec<Atom>) -> Vec<Atom> {
+    if player_rule(g, player, k::makes_white) == 0 {
+        return mana;
+    }
+    mana.into_iter().map(|c| if COLORS.contains(&c) { k::W } else { c }).collect()
 }

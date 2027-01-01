@@ -348,6 +348,7 @@ struct SettledMove {
     /// CR 603.10a: it had lost its abilities before any of them left.
     silenced: bool,
     greatest: bool,
+    alone: bool,
 }
 #[derive(Clone, Default)]
 pub struct Hosts {
@@ -476,7 +477,16 @@ fn settle_move(g: &Game, id: Oid, to: Atom, mut opts: MoveOptions) -> R<Option<S
     opts.position = mv.position;
     let silenced = from == k::battlefield && lost_abilities(g).contains(&id);
     let greatest = from == k::battlefield && in_game(g, k::greatestPowerTheirs) && greatest_power_theirs(g, g.o(id));
-    Ok(Some(SettledMove { from, opts, mv, hosts, meld, silenced, greatest }))
+    let alone = from == k::battlefield && in_combat_alone(g, id);
+    Ok(Some(SettledMove { from, opts, mv, hosts, meld, silenced, greatest, alone }))
+}
+/// CR 506.5.
+fn in_combat_alone(g: &Game, id: Oid) -> bool {
+    let Some(c) = &g.combat else { return false };
+    let here = |id: Oid, zcc: i32| g.at(ObjectRef::new(id, zcc)).is_some_and(|o| o.zone == k::battlefield);
+    let attackers: Vec<Oid> = c.attackers.iter().filter(|(id, a)| here(*id, a.zcc)).map(|x| x.0).collect();
+    let blockers: Vec<Oid> = c.blockers.iter().filter(|(id, b)| here(*id, b.zcc)).map(|x| x.0).collect();
+    attackers == [id] || blockers == [id]
 }
 pub fn remove_from_current_zone(g: &mut Game, id: Oid) {
     let o = g.o(id);
@@ -517,6 +527,11 @@ fn attachment_kinds(g: &Game, o: &GameObject) -> (bool, bool, Vec<ObjectRef>) {
     out
 }
 /// CR 608.2h, 603.10a: what is remembered of a permanent that leaves.
+/// What it is now is what it last was.
+pub fn remember(g: &mut Game, id: Oid) {
+    let last = as_it_leaves(g, g.o(id));
+    g.last_known.set(id, Arc::new(last));
+}
 fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
     let c = chars(g, o);
     let printed = &face_of(g, o).keywords;
@@ -558,6 +573,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
         mutated: o.mutated,
         silenced: None,
         greatest: false,
+        alone: false,
     }
 }
 /// `Number(printed)` if it is a whole number.
@@ -583,7 +599,7 @@ fn linger(g: &mut Game, id: Oid) {
     o.stands = Some(Stands { until: k::eot, ..d() });
 }
 fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<Move> {
-    let SettledMove { from, opts, mv, hosts, meld, silenced, greatest } = settled;
+    let SettledMove { from, opts, mv, hosts, meld, silenced, greatest, alone } = settled;
     let to = mv.to;
     let arrives = to == k::battlefield;
     let resolved = from == k::stack && arrives;
@@ -599,7 +615,7 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
         linger(g, id);
     }
     if from == k::battlefield {
-        let last = LastKnown { silenced: silenced.then_some(true), greatest, ..as_it_leaves(g, g.o(id)) };
+        let last = LastKnown { silenced: silenced.then_some(true), greatest, alone, ..as_it_leaves(g, g.o(id)) };
         g.last_known.set(id, Arc::new(last));
     }
     if g.resolving.is_some() {
@@ -680,6 +696,7 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
         prepare_of: was.prepare_of,
         tribute_paid: was.tribute_paid,
         melded_into: was.melded_into,
+        perpetual: was.perpetual.clone(),
         // CR 123.5.
         stickers: if hidden_zone(to) { d() } else { was.stickers },
         // CR 707.10f.
@@ -742,6 +759,9 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     // CR 714.3a.
     if arrives {
         add_lore(g, id, ev, true);
+    }
+    if let Some(gains) = g.get(id).filter(|o| on_board && !o.perpetual.is_empty()).map(|o| o.perpetual.to_vec()) {
+        gains_for_good(g, id, gains);
     }
     // CR 123.5.
     if g.get(id).is_some_and(|o| !o.stickers.is_empty()) {
@@ -1040,6 +1060,9 @@ pub fn set_tapped_by(g: &mut Game, id: Oid, tapped: bool, by: Option<Pid>, ev: &
     // Fear of Sleep Paralysis: the counter stays, and so it stays tapped.
     if !tapped && counter_stays(g, g.o(id), k::stun) && g.o(id).counters.n(k::stun) > 0 {
         return;
+    }
+    if tapped {
+        actions::unmask(g, id, ev);
     }
     let o = g.om(id);
     // CR 122.1d.

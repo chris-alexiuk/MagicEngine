@@ -23,6 +23,7 @@ const NO_USE: Record<string, string> = {
   partner_with: 'the same (its search is a triggered ability of its own)',
   dungeon_entry: 'a line on a dungeon card, whose rooms the compiler gives with where they lead',
   hope: 'a line of the same card asks for it by its name (Sliver of Hope)',
+  planar_deck: 'nobody has one here (CR 901.3): what is said of planeswalking (Susan Foreman) never happens',
 };
 
 describe('the card language, in the Rust engine', () => {

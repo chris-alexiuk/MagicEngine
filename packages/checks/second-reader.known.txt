@@ -46,6 +46,7 @@ Betrothed of Fire [ability 1] pump: says 20, was 18
 Bituminous Blast [cast] draw: says 0, was 1
 Bleed Dry [cast] pump: says 26, was 0
 Blessed Hippogriff // Tyr's Blessing [it attacks alone] triggered 0, should 1
+Bloodborn Scoundrels [cast] tap: says 0, was 6
 Bloodtracker [it blocks a flyer] none: draw
 Bloodtracker [it blocks] none: draw
 Bloodtracker [it is destroyed] none: draw
@@ -328,6 +329,7 @@ Gadrak, the Crown-Scourge [it blocks a flyer] none: tokens
 Gadrak, the Crown-Scourge [it blocks] none: tokens
 Gadrak, the Crown-Scourge [my spells in their turn] none: tokens
 Galadhrim Ambush [cast] none: tokens
+Game Plan [cast] tap: says 0, was 6
 Garza Zol, Plague Queen [it blocks] +1/+1: says 1, was 0
 Garza's Assassin [ability 0] lose: says 0, was 20; raise: says 0, was 1
 Gates Ablaze [cast] none: damage
@@ -556,6 +558,7 @@ Orah, Skyclave Hierophant [it blocks] triggered 0, should 1
 Orah, Skyclave Hierophant [it is destroyed] triggered 0, should 1
 Orah, Skyclave Hierophant [my colossus comes and goes] triggered 0, should 1
 Otherworld Atlas [ability 1] none: draw
+Out of Bounds [cast] tap: says 0, was 4
 Ovika, Enigma Goliath [Food, Clue, Treasure and Blood] none: tokens
 Ovika, Enigma Goliath [I discard] none: tokens
 Ovika, Enigma Goliath [I draw] none: tokens

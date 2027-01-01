@@ -60,6 +60,10 @@ import { CORAL_LINES } from './coral.js';
 import { AMBER_LINES } from './amber.js';
 import { BERYL_LINES } from './beryl.js';
 import { COBALT_LINES } from './cobalt.js';
+import { DUNE_LINES } from './dune.js';
+import { EBONY_LINES } from './ebony.js';
+import { FERN_LINES } from './fern.js';
+import { HAZEL_LINES } from './hazel.js';
 import { STICKER_LINES } from './stickers.js';
 import { SLATE_LINES } from './slate.js';
 import { BASALT_LINES } from './basalt.js';
@@ -160,6 +164,10 @@ export const OTHER_WORDS: OtherWords[] = [
   ...EMBER_LINES,
   ...FLINT_LINES,
   ...GRANITE_LINES, ...BASALT_LINES, ...SLATE_LINES, ...MARBLE_LINES, ...ONYX_LINES, ...OPAL_LINES, ...PEARL_LINES, ...QUARTZ_LINES, ...RIDE_LINES, ...TOPAZ_LINES, ...GARNET_LINES, ...JASPER_LINES, ...CORAL_LINES, ...STICKER_LINES, ...AMBER_LINES, ...BERYL_LINES, ...COBALT_LINES,
+  ...DUNE_LINES,
+  ...EBONY_LINES,
+  ...FERN_LINES,
+  ...HAZEL_LINES,
   // What lasts for the turn (this-turn.ts).
   ...THIS_TURN_LINES,
   // Something paid instead of the mana cost (alternative-costs.ts).

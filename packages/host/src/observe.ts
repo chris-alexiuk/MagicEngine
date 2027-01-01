@@ -1,14 +1,14 @@
-import { chars, decidesFor, hasType, type GameObject, type GameState, type ObjectId, type PlayerId } from '@mtg/engine';
+import { chars, decidesFor, hasType, marks, type GameObject, type GameState, type ObjectId, type PlayerId } from '@mtg/engine';
 import { publicName, STEP_NAME } from './log.js';
 import { decider } from './stops.js';
-import { targetLabel } from './labels.js';
+import { chosenModes, counterWord, targetLabel } from './labels.js';
 
 /**
  * The game in words, for a player that reads: what they see of it, and nothing else. `g` is a player's own view made into
  * a state again (`stateFromView`), so there is nothing hidden in it to give away.
  */
 
-const COUNTERS = (o: GameObject): string[] => Object.entries(o.counters).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k} counter${n > 1 ? 's' : ''}`);
+const COUNTERS = (o: GameObject): string[] => Object.entries(o.counters).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${counterWord(k)} counter${n > 1 ? 's' : ''}`);
 
 /** One object, in a few words: its name, what tells it from others, and its id. `inList`: under its controller's name already. */
 export function objectText(g: GameState, id: ObjectId, inList = false): string {
@@ -20,11 +20,10 @@ export function objectText(g: GameState, id: ObjectId, inList = false): string {
     const c = chars(g, o);
     if (c.types.includes('Creature')) notes.push(`${c.power}/${c.toughness}`);
     if (o.token) notes.push('token');
-    if (o.textBox !== undefined) notes.push(o.textBox ? `with the text of ${g.cards[o.textBox.card]?.faces[o.textBox.face]?.name ?? o.textBox.card}` : 'with no text');
+    notes.push(...(marks(g, decider(g))[id] ?? []));
     if (o.tapped) notes.push('tapped');
     if (o.damage) notes.push(`${o.damage} damage`);
     if (o.sick && c.types.includes('Creature') && !c.keywords.some((k) => k.id === 'haste')) notes.push('summoning sick');
-    if (o.chosen?.color ?? o.chosen?.creatureType) notes.push(`chose ${o.chosen!.color ?? o.chosen!.creatureType}`);
     if (o.attachedTo && g.objects[o.attachedTo.id]) notes.push(`on ${publicName(o.attachedTo.id, g)}`);
   }
   notes.push(...COUNTERS(o));
@@ -75,6 +74,8 @@ export function describeGame(g: GameState, me: PlayerId): string {
       left = left.filter((o) => !fits(o));
       if (these.length) out.push(`  ${title}: ${these.map((o) => objectText(g, o.id, true)).join('; ')}`);
     }
+    const gone = (g.phasedOut ?? []).map((id) => g.objects[id]!).filter((o) => o?.controller === p);
+    if (gone.length) out.push(`  Phased out: ${gone.map((o) => objectText(g, o.id, true)).join('; ')}`);
     const command = g.zones.command.map((id) => g.objects[id]!).filter((o) => o.owner === p);
     if (command.length) out.push(`  Command zone: ${command.map((o) => `${publicName(o.id, g)}${g.commanderCasts[o.id] ? ` (costs {${2 * g.commanderCasts[o.id]!}} more)` : ''} [${o.id}]`).join('; ')}`);
     const yard = g.zones.graveyard[p]!;
@@ -88,9 +89,12 @@ export function describeGame(g: GameState, me: PlayerId): string {
   if (under && decidesFor(g, under) === me) out.push(`You decide for ${g.players[under]!.name} this turn. Their hand: ${g.zones.hand[under]!.map((id) => `${publicName(id, g)} [${id}]`).join('; ') || 'empty'}.`);
   if (g.stack.length) {
     out.push('Stack, the top first:');
+    const told = marks(g, me);
     for (const e of [...g.stack].reverse()) {
       const aims = e.targets.flat().map((t) => (t.kind === 'player' ? targetLabel(g, t) : t.kind === 'object' ? objectText(g, t.id) : 'an ability')).join(', ');
-      out.push(`  ${e.kind === 'spell' ? `${publicName(e.object, g)} [${e.object}]` : `${e.sourceName}'s ability: ${e.text}`}, ${name(e.controller)}${e.x ? `, X = ${e.x}` : ''}${aims ? `, aimed at ${aims}` : ''}`);
+      const how = e.kind === 'spell' ? [...(told[e.object] ?? []), ...chosenModes(e, publicName(e.object, g)).map((m) => `“${m}”`)] : [];
+      const modes = e.kind === 'ability' ? chosenModes(e, e.sourceName) : [];
+      out.push(`  ${e.kind === 'spell' ? `${publicName(e.object, g)}${how.length ? ` (${how.join(', ')})` : ''} [${e.object}]` : `${e.sourceName}'s ability: ${modes.length ? modes.join(' ') : e.text}`}, ${name(e.controller)}${e.x ? `, X = ${e.x}` : ''}${aims ? `, aimed at ${aims}` : ''}`);
     }
   }
   const attackers = Object.entries(g.combat?.attackers ?? {});

@@ -163,6 +163,16 @@ pub fn reworded(list: &[Node], name: Atom, said: Option<Atom>, w: &Reworded) -> 
     };
     list.iter().map(|n| if there(n) { changed(&n.v(), name, w).node().clone() } else { n.clone() }).collect()
 }
+/// A whole face with that word changed.
+pub fn reword_face(f: &mut FaceDef, w: &Reworded) {
+    let name = f.name;
+    f.abilities = reworded(&f.abilities, name, None, w);
+    f.keywords = reworded(&f.keywords, name, None, w);
+    f.subtypes = f.subtypes.iter().map(|x| if *x == w.from { w.to } else { *x }).collect();
+    f.type_line = Atom::new(&in_text(f.type_line.s(), Atom::NONE, w));
+    f.oracle = Atom::new(&in_text(f.oracle.s(), name, w));
+    f.unparsed = f.unparsed.iter().map(|x| Atom::new(&in_text(x.s(), name, w))).collect();
+}
 type Table = HashMap<(usize, Vec<(Atom, Atom)>), (Option<Arc<FaceDef>>, &'static FaceDef)>;
 static CHANGED: LazyLock<Mutex<Table>> = LazyLock::new(d);
 /// CR 612.1, 613.1c: the face with those words changed, one after the other. (`keep`: what holds the face in its place in memory.)
@@ -176,17 +186,7 @@ pub fn face_reworded<'a>(face: &'a FaceDef, keep: Option<&Arc<FaceDef>>, words: 
         .unwrap()
         .entry(key)
         .or_insert_with(|| {
-            let made = face.changed(|f| {
-                for w in words {
-                    let name = f.name;
-                    f.abilities = reworded(&f.abilities, name, None, w);
-                    f.keywords = reworded(&f.keywords, name, None, w);
-                    f.subtypes = f.subtypes.iter().map(|x| if *x == w.from { w.to } else { *x }).collect();
-                    f.type_line = Atom::new(&in_text(f.type_line.s(), Atom::NONE, w));
-                    f.oracle = Atom::new(&in_text(f.oracle.s(), name, w));
-                    f.unparsed = f.unparsed.iter().map(|x| Atom::new(&in_text(x.s(), name, w))).collect();
-                }
-            });
+            let made = face.changed(|f| words.iter().for_each(|w| reword_face(f, w)));
             (keep.cloned(), Box::leak(Box::new(made)))
         })
         .1

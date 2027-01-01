@@ -8,7 +8,92 @@ use std::sync::{LazyLock, Mutex, RwLock};
 
 /// The face an object shows: what is printed on it, or on what it copies, in the form it has now.
 pub fn face_of<'a>(g: &'a Game, o: &GameObject) -> &'a FaceDef {
+    if o.zone == k::graveyard && hushed(g) {
+        return quiet_face(own_face_arc(g, o));
+    }
+    if in_game(g, k::color_words) && matches!(o.zone, k::battlefield | k::stack) {
+        return own_words(g, own_face_arc(g, o), o.text_box, &words_now(g, o));
+    }
     own_words(g, own_face_arc(g, o), o.text_box, &o.reworded)
+}
+/// Swirl the Mists: "all instances of color words in the text of spells and permanents are changed to the chosen color word": that color, and since when.
+pub fn one_color(g: &Game) -> Option<(i32, Atom)> {
+    if !in_game(g, k::color_words) {
+        return None;
+    }
+    if let Some(v) = g.memo.with(|m| m.one_color) {
+        return v;
+    }
+    // (CR 613.6: it has done so before anything could take the ability from it.)
+    let says = |o: &&GameObject| !printed_statics(own_words(g, own_face_arc(g, o), o.text_box, &[]), k::color_words).is_empty();
+    let said = g.board().filter(says).filter_map(|o| Some((o.timestamp, o.chosen.as_ref()?.color?))).max_by_key(|x| x.0);
+    g.memo.with(|m| m.one_color = Some(said));
+    said
+}
+/// The words changed in the text of this spell or permanent, in the order that was done in (CR 613.7).
+pub fn words_now(g: &Game, o: &GameObject) -> Vec<Reworded> {
+    let Some((at, to)) = one_color(g) else { return o.reworded.to_vec() };
+    let (later, before): (Vec<Reworded>, Vec<Reworded>) = o.reworded.iter().cloned().partition(|w| w.kind == k::color && w.at > at);
+    let all = all_one_color(at, to);
+    before.into_iter().filter(|w| w.kind != k::color).chain(all).chain(later).collect()
+}
+fn all_one_color(at: i32, to: Atom) -> impl Iterator<Item = Reworded> {
+    COLORS.into_iter().filter(move |c| *c != to).map(move |from| Reworded { kind: k::color, from, to, at, ..d() })
+}
+/// The face of a card as it is on the stack while it is being cast (CR 601.2a).
+pub fn as_spell_says(g: &Game, face: &Arc<FaceDef>) -> Arc<FaceDef> {
+    match one_color(g) {
+        Some((at, to)) => Arc::new(face.changed(|f| all_one_color(at, to).for_each(|w| reword_face(f, &w)))),
+        None => face.clone(),
+    }
+}
+/// … and what of it is listed on its own.
+pub fn as_spell_lists(g: &Game, name: Atom, list: &[Node]) -> Vec<Node> {
+    one_color(g).map_or_else(|| list.to_vec(), |(at, to)| all_one_color(at, to).fold(list.to_vec(), |l, w| reworded(&l, name, None, &w)))
+}
+/// What a spell says is taken down as it is cast: with other words in its text now, it is taken down again (CR 612.1).
+pub fn respeak(g: &mut Game) {
+    for at in 0..g.stack.len() {
+        let e = g.stack[at].clone();
+        let (Some(id), Some(plain)) = (e.object, e.unworded.as_ref().or(e.program.as_ref())) else { continue };
+        let o = g.o(id);
+        let words = words_now(g, o);
+        if words[..] == e.words[..] {
+            continue;
+        }
+        let (name, own) = (name_of(g, o), own_face_arc(g, o));
+        let mut program = plain.clone();
+        for (i, w) in words.iter().enumerate() {
+            let says = own_words(g, own, o.text_box, &words[..i]).oracle;
+            let new = |l: &[Node]| reworded(l, name, Some(says), w);
+            program = CompiledProgram { specs: new(&program.specs), effects: new(&program.effects), ..program };
+        }
+        let entry = Arc::make_mut(&mut g.stack[at]);
+        entry.unworded = (!words.is_empty()).then(|| plain.clone());
+        entry.program = Some(program);
+        entry.words = words;
+    }
+}
+/// Yixlid Jailer: a card that has lost all abilities. What says which colors and types it has did so first (CR 613.1d–f, 613.6).
+fn quiet_face(face: &Arc<FaceDef>) -> &FaceDef {
+    REWRITTEN
+        .lock()
+        .unwrap()
+        .entry((Arc::as_ptr(face) as usize, 1))
+        .or_insert_with(|| {
+            let made = face.changed(|f| {
+                let kind = |a: &Node| {
+                    let e = a[k::effect].node();
+                    e.tag == k::continuous && e[k::affected].node().tag == k::self_ && (e.has(k::colors) || e.has(k::addTypes)) && !e.has(k::keywords)
+                };
+                f.abilities.retain(|a| a.tag == k::static_ && kind(a));
+                f.keywords.retain(|x| matches!(x.tag, k::changeling | k::devoid));
+                f.manual_keywords.clear();
+                f.unparsed.clear();
+            });
+            (face.clone(), face.clone(), Box::leak(Box::new(made)))
+        })
+        .2
 }
 /// CR 613.1c: the face with the text box, and the words, it has now.
 pub fn own_words<'a>(g: &'a Game, face: &'a Arc<FaceDef>, text_box: Option<Option<CardFace>>, words: &[Reworded]) -> &'a FaceDef {
@@ -50,6 +135,9 @@ fn own_face_arc<'a>(g: &'a Game, o: &GameObject) -> &'a Arc<FaceDef> {
     // CR 707.2.
     let at = o.copy_of.unwrap_or(CardFace { card: o.card, face: o.face });
     let Some(def) = g.card(at.card) else { panic!("no card definition for {}", at.card) };
+    if let Some(face) = o.zone.eq(&k::battlefield).then(|| full_text_of_top(g, o, def)).flatten() {
+        return face;
+    }
     if o.copy_of.is_none() {
         // CR 709.5: a Room is its unlocked halves.
         if let Some(u) = o.unlocked.filter(|_| o.zone == k::battlefield) {
@@ -70,6 +158,26 @@ fn own_face_arc<'a>(g: &'a Game, o: &GameObject) -> &'a Arc<FaceDef> {
         return prototyped_face(face);
     }
     if o.bestowed && showing { bestowed_face(face) } else { face }
+}
+type FullTexts = Table<(usize, usize), (Arc<FaceDef>, Arc<FaceDef>, &'static Arc<FaceDef>)>;
+static FULL_TEXTS: LazyLock<Mutex<FullTexts>> = LazyLock::new(d);
+/// Volrath's Shapeshifter: "As long as the top card of your graveyard is a creature card, this creature has the full text of that card and has the text
+/// “{2}: Discard a card.”"
+fn full_text_of_top(g: &Game, o: &GameObject, own: &CardDef) -> Option<&'static Arc<FaceDef>> {
+    if !in_game(g, k::full_text_of_top) {
+        return None;
+    }
+    let mine = &own.faces[0];
+    let line = mine.abilities.iter().find(|a| a[k::effect].node().tag == k::full_text_of_top)?;
+    let top = g.card(g.get(*zone_list(g, k::graveyard, o.controller).last()?)?.card)?;
+    let face = top.faces.first().filter(|f| f.types.has(k::Creature))?;
+    // (The two faces are kept with what was made of them, so their places in memory stay theirs.)
+    let made = || {
+        let more = line[k::effect][k::abilities].nodes().cloned();
+        let full = face.changed(|f| f.abilities.extend(more));
+        &*Box::leak(Box::new(Arc::new(full)))
+    };
+    Some(FULL_TEXTS.lock().unwrap().entry((Arc::as_ptr(face) as usize, Arc::as_ptr(mine) as usize)).or_insert_with(|| (face.clone(), mine.clone(), made())).2)
 }
 fn joined(parts: impl IntoIterator<Item = Atom>, by: &str) -> Atom {
     Atom::new(&parts.into_iter().map(|p| p.s()).collect::<Vec<_>>().join(by))
@@ -299,7 +407,25 @@ pub fn halves_of(name: Atom) -> impl Iterator<Item = Atom> {
 /// CR 201.2a, 709.4a: one of its names is this one. (A card with two halves is also known by both at once, as its own text has it.)
 pub fn has_name(g: &Game, o: &GameObject, n: Atom) -> bool {
     let own = name_of(g, o);
-    own.some() && (own == n || own.s().split(" // ").any(|x| x == n.s()) || (o.copy_of.is_none() && g.card(o.card).is_some_and(|d| d.name == n)))
+    (own.some() && (own == n || own.s().split(" // ").any(|x| x == n.s()) || (o.copy_of.is_none() && g.card(o.card).is_some_and(|d| d.name == n))))
+        || (n.some() && has_more_names(g, o) && nonlegendary_creature_name(g, n))
+}
+/// Spy Kit: "has all names of nonlegendary creature cards in addition to its name".
+fn has_more_names(g: &Game, o: &GameObject) -> bool {
+    let names = |e: &GameObject| object_abilities(g, e).iter().any(|a| a[k::effect].node().tag == k::more_names);
+    o.zone == k::battlefield && in_game(g, k::more_names) && g.board().any(|e| e.attached_to == Some(ObjectRef::new(o.id, o.zcc)) && names(e))
+}
+fn nonlegendary_creature_name(g: &Game, n: Atom) -> bool {
+    let such = |f: &FaceDef| f.name == n && f.types.has(k::Creature) && !f.supertypes.has(k::Legendary);
+    g.cards.iter().any(|(_, d)| d.layout != k::token && d.faces.iter().any(|f| such(f)))
+}
+/// CR 201.2b: they have a name in common.
+pub fn shares_name(g: &Game, a: &GameObject, b: &GameObject) -> bool {
+    let (x, y) = (name_of(g, a), name_of(g, b));
+    if !in_game(g, k::more_names) {
+        return x.some() && x == y;
+    }
+    (x.some() && x == y) || (x.some() && has_name(g, b, x)) || (y.some() && has_name(g, a, y)) || (has_more_names(g, a) && has_more_names(g, b))
 }
 /// The card types a player may be asked to choose one of (CR 300.1).
 pub const CARD_TYPES: [Atom; 9] = [k::Artifact, k::Battle, k::Creature, k::Enchantment, k::Instant, k::Kindred, k::Land, k::Planeswalker, k::Sorcery];

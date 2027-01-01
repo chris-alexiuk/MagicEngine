@@ -105,6 +105,8 @@ pub struct Reworded {
     pub to: Atom,
     /// "Until end of turn": of that turn.
     pub through_turn: Option<i32>,
+    /// CR 613.7: when it was.
+    pub at: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -244,6 +246,8 @@ pub struct Stands {
     pub end_of_combat: Flag,
     /// "until your next turn": it ends as this player's next turn begins.
     pub until_turn_of: Option<Pid>,
+    /// Soul Echo: "until your next upkeep".
+    pub until_upkeep_of: Option<Pid>,
     /// "until the end of your next turn": it ends in the cleanup step of this turn.
     pub through_turn: Option<i32>,
     /// The turn it was made in, for what only holds later.
@@ -292,6 +296,8 @@ pub struct CastInfo {
     pub paid: OptVec<Atom>,
     pub suspended: Flag,
     pub gift_to: Option<Pid>,
+    /// CR 702.132a: who spent mana to help cast it.
+    pub assisted: Option<Pid>,
     pub uncounterable: Flag,
     pub main_phase: Flag,
     pub mana_spent: Option<i32>,
@@ -313,6 +319,17 @@ pub struct CastInfo {
     pub mana_from: OptVec<ManaMaker>,
     /// CR 608.2h: what its costs took away, for the permanent it becomes.
     pub cost_lki: Option<CostLki>,
+}
+
+/// CR 702.132a: a spell that is being cast, while another player says how much of it they pay for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HeldCast {
+    pub action: ActCast,
+    pub helper: Pid,
+    /// The generic mana in its cost that they can pay.
+    pub most: i32,
+    /// What they said.
+    pub pays: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -359,6 +376,9 @@ pub struct Chosen {
     pub land_type: Option<Atom>,
     pub number: Option<i32>,
     pub noted: Option<Atom>,
+    /// Ice Cauldron: "this artifact's last noted type and amount of mana", and the last card exiled with it.
+    pub noted_mana: OptVec<Atom>,
+    pub last_exiled: Option<ObjectRef>,
     /// Archangel of Strife: what each player chose as it entered.
     pub words: OptMap<Pid, Atom>,
     /// Sower of Discord: "choose two players".
@@ -391,6 +411,15 @@ pub struct MergedPart {
 pub struct Melded {
     pub own: Atom,
     pub partner: Oid,
+}
+
+/// A spell put aside, to be put back onto the stack as it was.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Meddled {
+    pub entry: StackEntry,
+    pub cast: Option<CastInfo>,
+    pub face: i32,
+    pub face_down: Option<Atom>,
 }
 
 /// Where a spell goes as it resolves, and what follows if it does.
@@ -442,6 +471,8 @@ pub struct GameObject {
     pub emblem: Flag,
     /// Arcane Savant: "a card you exiled with cards named ~", before the game: the name.
     pub set_aside: Option<Atom>,
+    /// Pearl Collector: keywords it "perpetually gains": it keeps them wherever it goes.
+    pub perpetual: OptVec<Node>,
     /// Not an emblem but a rule in force for a while ("Until your next turn, …"), kept beside them: what ends it (duration.ts).
     pub stands: Option<Stands>,
     /// CR 701.15: the players who goaded it (until each one's next turn).
@@ -472,6 +503,10 @@ pub struct GameObject {
     pub suspected: Option<i32>,
     /// CR 702.177a: abilities activated "only once" (by index).
     pub activated_once: OptMap<i64, i32>,
+    /// CR 702.158b: alpha, beta or gamma.
+    pub sector: Option<Atom>,
+    /// Ertai's Meddling: the spell it was, to be put back onto the stack.
+    pub meddled: Option<Arc<Meddled>>,
     /// CR 702.143a: foretold (exiled face down from hand) on this turn.
     pub foretold: Option<i32>,
     /// What it was foretold for, if foretell isn't its own ("its foretell cost is equal to its mana cost reduced by {2}").
@@ -738,6 +773,8 @@ pub struct AskDeclareAttackers {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AskDeclareBlockers {
+    /// Camouflage: what is put with an attacker here is a pile, and goes to one of the attackers at random.
+    pub piles: Flag,
     /// Whose creatures they are, if someone else chooses how they block.
     pub defending: Option<Pid>,
     pub player: Pid,
@@ -1029,6 +1066,8 @@ pub struct CostChoices {
     pub improvise: OptVec<Oid>,
     /// CR 702.174a: the opponent chosen as the gift cost is paid (the next opponent in turn order by default).
     pub gift_to: Option<Pid>,
+    /// CR 702.132a: the player asked to help pay for a spell with assist.
+    pub assist: Option<Pid>,
     /// Ninjutsu, sneak: the unblocked attacking creature returned to its owner's hand (CR 702.49a, 702.190a).
     pub returned: OptVec<Oid>,
     /// "Remove any number of storage counters from ~": how many (it's X for the ability).
@@ -1729,6 +1768,12 @@ pub struct ContinuousEffect {
     pub until_turn_of: Option<Pid>,
     /// "until your next upkeep": it ends as this player's next upkeep step begins.
     pub until_upkeep_of: Option<Pid>,
+    /// Halfdane: "until the end of your next upkeep": that of this player's first turn after this one (`after`).
+    pub through_upkeep: Option<NextCombat>,
+    /// Soul Sculptor: "until a player casts a creature spell".
+    pub until_creature_cast: Flag,
+    /// Glittering Lion: "this creature loses “Prevent all damage that would be dealt to this creature.”": the text of an ability.
+    pub loses: Option<Atom>,
     /// "until the end of your next turn": it ends in the cleanup step of this turn.
     pub through_turn: Option<i32>,
     /// "until the next end step": it ends as that begins.
@@ -1793,6 +1838,8 @@ pub struct CostLki {
     pub returned: OptVec<LkiStats>,
     /// Jeweled Amulet: the types of mana spent on it (only for an ability that asks).
     pub mana_types: OptVec<Atom>,
+    /// Ice Cauldron, Illusionary Mask: each of them as often as it was spent.
+    pub mana_paid: OptVec<Atom>,
     /// "If mana from a Treasure was spent to activate this ability": what made it (only for an ability that asks).
     pub mana_from: OptVec<ManaMaker>,
     /// What the creature returned for ninjutsu or sneak was attacking (CR 702.49c, 702.190b).
@@ -2282,6 +2329,8 @@ pub struct LastKnown {
     pub silenced: Option<bool>,
     /// It had the greatest power among its controller's creatures; only in a game where a card asks.
     pub greatest: Flag,
+    /// CR 506.5: it was attacking alone, or blocking alone.
+    pub alone: Flag,
     /// What it had dealt damage to.
     pub hurt: OptVec<Atom>,
 }
@@ -2360,6 +2409,22 @@ pub struct ExtraTurn {
     pub no_untap: Flag,
     /// Kang: "During that turn, power-up abilities can't be activated."
     pub rules: OptVec<Atom>,
+}
+
+/// (`base`: whose turn in the turn order came last; `asked`: what has offered its controller to skip it.)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TurnWaits {
+    pub player: Pid,
+    pub base: Pid,
+    pub extra: Option<ExtraTurn>,
+    pub asked: Vec<Oid>,
+}
+
+/// Word of Command: who was controlled before (by the one that has it now), and whether only lands are tapped for mana.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Told {
+    pub was: Option<Controlled>,
+    pub lands: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2878,6 +2943,8 @@ pub struct EvLife {
     pub life: i32,
     pub first_gain: Flag,
     pub first_loss: Flag,
+    /// It comes from damage (CR 120.3a).
+    pub by_damage: Flag,
     pub cause: Option<Cause>,
 }
 /// Whose spell or ability did it: said only where a card asks (`caused`).
@@ -2955,12 +3022,16 @@ pub struct EvDid {
     pub by: Option<Pid>,
     /// The ability that did it, where it is one: on the stack.
     pub entry: Option<Atom>,
+    /// The mana it was paid with: a cumulative upkeep.
+    pub mana: OptMap<Atom, i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EvPlayerLost {
     pub player: Pid,
     pub reason: Atom,
+    /// The artifacts and creatures they controlled (only in a game with a card that asks).
+    pub had: OptVec<ObjectRef>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -3075,6 +3146,10 @@ pub struct TurnLog {
     pub monarch_then: Option<Pid>,
     /// Sengir, the Dark Baron: each player's life total as this turn began (only in a game with a card that asks).
     pub life_then: OptMap<Pid, i32>,
+    /// Who wouldn't help, or not enough, with which spell.
+    pub unhelped: OptVec<(Pid, Oid)>,
+    /// The mana paid so far for what is resolving.
+    pub paid_resolving: OptMap<Atom, i32>,
     /// Mindstorm Crown: how many cards were in each hand as the turn began.
     pub hand_then: OptMap<Pid, i32>,
     /// CR 701.65b, 701.66b, 701.67c, 702.189b: who bent what this turn; only in a game where a card asks.
@@ -3108,6 +3183,8 @@ pub struct TurnLog {
     pub able: OptVec<ObjectRef>,
     /// How many dice each player has rolled this turn.
     pub dice: OptMap<Atom, i32>,
+    /// Eelectrocute: "as long as you've rolled a 6 this turn": what they rolled.
+    pub rolled: OptMap<Atom, Vec<i32>>,
     /// Forge Anew: the players who activated an equip ability this turn.
     pub equipped: OptVec<Pid>,
     /// Moonlit Meditation: the players who have created a token this turn.
@@ -3290,6 +3367,10 @@ pub struct GameState {
     /// of the turn. `targets`: the creator's targets, which the ability refers to. / Triggered abilities made for a while (CR 603.7): through turn `turn` —
     /// or until `untilTurnOf`'s next turn begins.
     pub turn_triggers: OptVec<TurnTrigger>,
+    /// A spell with assist that another player is asked to help with.
+    pub casting: Option<Box<HeldCast>>,
+    /// Cyclopean Tomb: which lands each of them has put a mire counter on, and not removed them from since.
+    pub mired: OptVec<(ObjectRef, ObjectRef)>,
     pub config: GameConfig,
     /// Definitions of every card in this game, so a game is self-contained and replayable.
     pub cards: Arc<Cards>,
@@ -3383,11 +3464,15 @@ pub struct GameState {
     pub as_enters: OptVec<EnteringNow>,
     /// CR 500.7: extra turns to take, the most recently created first.
     pub extra_turns: OptVec<ExtraTurn>,
+    /// Time Vault: a turn that is about to begin, if its player doesn't skip it.
+    pub turn_waits: Option<Box<TurnWaits>>,
     /// The extra turn being taken, if this is one (its id), and the player whose turn in the turn order this is or came last.
     pub extra_turn: Option<Atom>,
     pub in_order: Option<Pid>,
     /// CR 723.1: who controls whom this turn, and whose next turn somebody will control (`extraTurn`: "After that turn, that player takes an extra turn.").
     pub controlled: Option<Controlled>,
+    /// While that is only until something finishes resolving.
+    pub told: Option<Told>,
     pub control_next: OptVec<ControlNext>,
     /// CR 731.1: the game's day/night designation, once it has one.
     pub day_night: Option<Atom>,
@@ -3414,6 +3499,8 @@ pub struct GameState {
     pub last_history: OptLong<Arc<Happening>>,
     pub winner: Nullable<Pid>,
     pub over: bool,
+    /// Snap Judgment: whoever wins this game wins the match.
+    pub match_rides: Flag,
     pub rng: Rng,
     pub next_id: i32,
 }
@@ -3447,6 +3534,10 @@ pub struct StackEntry {
     pub since: Option<i32>,
     /// Of a spell whose words were changed: what it said before, which is what a copy of it says (CR 707.2).
     pub unworded: Option<CompiledProgram>,
+    /// … and the words that were changed in it.
+    pub words: OptVec<Reworded>,
+    /// Word of Command: who controls its controller while it resolves.
+    pub told_by: Option<Pid>,
 }
 
 /// What a spell or an ability does, with its modes chosen.
@@ -3455,6 +3546,8 @@ pub struct CompiledProgram {
     pub specs: Vec<Node>,
     pub effects: Vec<Node>,
     pub manual: Flag,
+    /// What the modes chosen for it say (CR 601.2b: everybody hears which).
+    pub modes: OptVec<Atom>,
 }
 
 // --- what a listed action lets its player choose (ui.rs) ---------------------------------------------------------------

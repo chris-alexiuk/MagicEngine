@@ -147,8 +147,9 @@ fn did_it(c: &Check, t: &Node) -> Vec<TriggerInfo> {
     let of = of.filter(|_| x.entry.is_none() || matches!(x.what, k::targeted | k::aimed));
     // "Whenever you become the target of a spell or ability an opponent controls": "that player" is whose it was.
     let player = if (x.what == k::targeted && t[k::who].is(k::you)) || (x.what == k::destroyed && t[k::by].t()) { x.by.unwrap_or(x.player) } else { x.player };
+    let had = if let GameEvent::PlayerLost(l) = &**c.event { l.had.clone() } else { d() };
     let votes = if x.what == k::finished_voting { g.turn_log.said.clone() } else { d() };
-    vec![TriggerInfo { object: of.and_then(|id| g.get(id)).and_then(refer), entry: x.entry, amount: x.n, said: votes, ..of_player(player) }]
+    vec![TriggerInfo { object: of.and_then(|id| g.get(id)).and_then(refer), entry: x.entry, amount: x.n, said: votes, kinds: x.mana, moved_onto: had, ..of_player(player) }]
 }
 /// A spell with emerge was cast, its own or given (CR 702.119).
 fn has_emerge(g: &Game, x: &EvCast) -> bool {
@@ -195,7 +196,7 @@ fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             if (t[k::untapped].t() && o.tapped)
                 || (t[k::tapped].t() && !o.tapped)
                 || (t[k::fromZone].t() && !moved.is_some_and(|m| t[k::fromZone].is(m.from)))
-                || t[k::notFrom].word().is_some_and(|z| moved.is_some_and(|m| m.from == z))
+                || (t.has(k::notFrom) && moved.is_some_and(|m| t[k::notFrom].is(m.from) || t[k::notFrom].lists(m.from)))
                 || (t[k::notBySource].t() && moved.is_some_and(|m| m.by == refer(c.source)))
             {
                 return none();
@@ -863,6 +864,8 @@ fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 || (t.has(k::atLeast) && x.removed.or0() < t[k::atLeast].n())
                 || (t[k::keyword].some() && !t[k::keyword].word().into_iter().chain(t[k::keyword].atoms()).any(|w| ability_of_keyword(x.text, w)))
                 || (t[k::withoutTap].t() && x.taps)
+                // Imprison: "with {T} in its activation cost".
+                || (t[k::cost].is(k::tap) && !x.taps)
                 // CR 107.3: "if that ability's activation cost contains {X}".
                 || (t[k::xCost].t() && !x.has_x)
                 || (t[k::from].t() && t[k::from].word() != x.from)
@@ -957,6 +960,7 @@ fn deals(c: &Check, t: &Node, x: &EvDamage) -> Vec<TriggerInfo> {
     // "An instant or sorcery spell you control": it was one as it dealt the damage, wherever it is by now.
     let as_spell = t[k::subject][k::filter][k::zone].is(k::stack);
     let such = |s: &GameObject| {
+        let s = as_damage_source(g, s);
         if !as_spell {
             return c.subject(&t[k::subject], s, ANYWHERE);
         }
@@ -1523,7 +1527,9 @@ fn candidates<'a>(g: &'a Game, batch: &'a [Arc<GameEvent>]) -> Vec<Candidate<'a>
             }
             continue;
         }
-        if !(given || o.ring_bearer.is_some() || has_printed_trigger(face)) {
+        // (CR 122.1b: nor is anything else of a counter's making.)
+        let counted = || COUNTER_KEYWORDS.iter().any(|x| o.counters.n(x.tag) > 0);
+        if !(given || o.ring_bearer.is_some() || has_printed_trigger(face) || counted()) {
             continue;
         }
         if o.zone == k::battlefield {
@@ -1980,11 +1986,6 @@ fn collect_exile_keywords(g: &mut Game, batch: &mut [Arc<GameEvent>]) {
                 }
                 let t = own(o, "Miracle", node! { type_: k::drew }, k::miracle_cast, f.name);
                 g.trigger(t);
-                let shown: Arc<GameEvent> = Arc::new(EvDrew { revealed: true, ..x.clone() }.into());
-                if let Some(h) = g.history.iter_mut().rev().find(|h| Arc::ptr_eq(&h.e, e)) {
-                    Arc::make_mut(h).e = shown.clone();
-                }
-                *e = shown;
             }
             GameEvent::Discarded(x) if x.madness => {
                 let Some(o) = g.get(x.object).filter(|o| o.zone == k::exile) else { continue };
@@ -2339,6 +2340,9 @@ fn put_on_stack(g: &mut Game, mut t: PendingTrigger, ev: &mut Events, answer: Op
         match settle_modes(g, &t) {
             Ok(None) => (),
             Ok(Some(ability)) => {
+                if !ability.has(k::modes) {
+                    player_did(g, k::by_chance, t.controller, ev);
+                }
                 t.ability = ability.clone();
                 if let Some(x) = g.triggers.iter_mut().find(|x| x.id == t.id) {
                     x.ability = ability;
@@ -2351,6 +2355,21 @@ fn put_on_stack(g: &mut Game, mut t: PendingTrigger, ev: &mut Events, answer: Op
         }
     }
     let ability = t.ability.clone();
+    // CR 702.94a: "You may reveal this card from your hand as you draw it." (Whoever doesn't says nothing.)
+    if ability[k::effects].nodes().any(|e| e.tag == k::miracle_cast) {
+        let card = g.get(t.source.id).filter(|o| o.zone == k::hand).map(|o| name_of(g, o));
+        let ways = [(a!("reveal"), "Reveal it".to_string()), (a!("keep"), "Keep it to yourself".to_string())];
+        let text = |name: Atom| format!("Reveal {name} as you draw it, to cast it for its miracle cost?");
+        let kept = match card {
+            None => true,
+            Some(name) => pick_between(g, t.controller, &text(name), name, &ways)? == 1,
+        };
+        if kept {
+            g.triggers.retain(|x| x.id != t.id);
+            return Ok(());
+        }
+        ev.push(EvRevealed { player: t.controller, objects: vec![t.source.id], ..d() });
+    }
     let trigger = ability[k::trigger].node();
     if let Some(targets) = &t.bound_targets {
         // CR 603.7c.
@@ -2562,6 +2581,13 @@ pub fn announce_targets(g: &mut Game, ev: &mut Events) {
         ev.push(EvCrime { player: me });
     }
     put_there(g, &entry, ev);
+    chose_targets(g, me, &entry, ev);
+}
+/// Psychic Battle: "whenever a player chooses one or more targets" — as it is put onto the stack, or as its targets are changed.
+pub fn chose_targets(g: &Game, player: Pid, entry: &StackEntry, ev: &mut Events) {
+    if entry.targets.iter().flatten().next().is_some() {
+        say_did(g, EvDid { what: k::chose_targets, player, object: entry.object, entry: entry.id, ..d() }, ev);
+    }
 }
 /// It was put onto the stack: with these targets.
 pub fn put_there(g: &Game, entry: &StackEntry, ev: &mut Events) {
@@ -2574,6 +2600,11 @@ pub fn put_there(g: &Game, entry: &StackEntry, ev: &mut Events) {
 /// What a spell or ability now targets: also one that was copied, or whose targets were changed.
 pub fn announce(g: &Game, entry: &StackEntry, ev: &mut Events) {
     let me = entry.controller;
+    // Chira: "select one or more targets at random".
+    let specs = entry.program.as_ref().map_or(&[][..], |p| &p.specs);
+    if specs.iter().zip(&entry.targets).any(|(s, l)| s[k::random].t() && !l.is_empty()) {
+        player_did(g, k::by_chance, me, ev);
+    }
     for object in uniq(entry.targets.iter().flatten().filter_map(|t| if let TargetRef::Object { id, .. } = t { Some(*id) } else { None })) {
         ev.push(EvBecameTarget { object, spell: entry.object, entry: entry.id, controller: me, ..d() });
     }

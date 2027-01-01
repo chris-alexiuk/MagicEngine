@@ -600,6 +600,17 @@ pub fn in_blocks(g: &Game, o: &GameObject, blocked: bool) -> bool {
         h.was.as_ref().is_some_and(|w| w.id == o.id && w.zcc == Some(zcc)) && (blocked || !b.put) && b.blocks.iter().any(|x| o.id == if blocked { x.attacker } else { x.blocker })
     })
 }
+/// Glyph of Reincarnation: who controlled it the last time it became blocked by that one this turn.
+pub fn controller_when_blocked(g: &Game, o: &GameObject, by: ObjectRef) -> Option<Pid> {
+    let zcc = battlefield_zcc(g, o);
+    let all = happenings(g, false, &[], |e| matches!(e, GameEvent::BlocksDeclared(_)));
+    let last = all.iter().rev().filter(|h| h.was.as_deref().is_some_and(|w| w.id == o.id && w.zcc == Some(zcc))).find(|h| {
+        let GameEvent::BlocksDeclared(b) = &*h.e else { return false };
+        b.blocks.iter().any(|x| x.attacker == o.id && x.blocker == by.id)
+            && all.iter().any(|x| x.e == h.e && x.was.as_deref().is_some_and(|w| w.id == by.id && w.zcc == Some(by.zcc)))
+    })?;
+    last.was.as_deref().map(|w| w.controller)
+}
 /// "… that blocked or was blocked by a Zombie this turn": by one that was such then.
 pub fn blocked_with(g: &Game, o: &GameObject, f: &Node, you: Pid) -> bool {
     let zcc = battlefield_zcc(g, o);

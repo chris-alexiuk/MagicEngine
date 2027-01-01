@@ -20,13 +20,16 @@
  *   'next_end_step'          until the next end step, whoever's: it ends as that begins
  *   'one_rolled'             until end of turn, or until any player rolls a 1, whichever comes first (Drop Tower)
  *   'their_next_combat'      during the next combat phase of its controller, and only then (Trench Behemoth)
+ *   'end_of_your_next_upkeep'  until the end of your next upkeep (Halfdane)
+ *   'creature_cast'          until a player casts a creature spell (Soul Sculptor)
+ *   'end_of_next_turn'       this turn and the next one, whoever's (Peace Talks)
  *   'it_stays_tapped'        for as long as the very thing it affects remains tapped (Braided Net)
  *   'source_controlled_tapped'  for as long as you control its source and it remains tapped
  *
  * One more is said with a parameter and not a name: "for as long as it has a [kind] counter on it" is `until: 'game'`
  * with `whileCounter: kind` on the node, for the kinds of effect in COUNTER_LASTING.
  */
-export const DURATIONS = ['it_stays_tapped', 'eot', 'eoc', 'your_next_turn', 'your_next_upkeep', 'end_of_your_next_turn', 'end_of_their_next_turn', 'their_next_turn', 'until_their_next_turn', 'extra_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped', 'cast_from_exile', 'next_end_step', 'one_rolled', 'their_next_combat'] as const;
+export const DURATIONS = ['it_stays_tapped', 'eot', 'eoc', 'your_next_turn', 'your_next_upkeep', 'end_of_your_next_turn', 'end_of_their_next_turn', 'their_next_turn', 'until_their_next_turn', 'extra_turn', 'game', 'source_tapped', 'source_controlled', 'source_present', 'source_controlled_tapped', 'cast_from_exile', 'next_end_step', 'one_rolled', 'their_next_combat', 'end_of_your_next_upkeep', 'creature_cast', 'end_of_next_turn'] as const;
 export type Duration = (typeof DURATIONS)[number];
 
 /** What an effect on objects can last: about nobody, so no "their". */
@@ -46,7 +49,7 @@ export const LASTING_EFFECTS: Readonly<Record<string, readonly Duration[]>> = {
   // A triggered ability made for a while (CR 603.7): "Until your next turn, whenever a creature attacks you, …".
   turn_trigger: ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'source_tapped', 'game'],
   // ("This effect lasts indefinitely": Quarum Trench Gnomes.)
-  standing_rule: ['eot', 'eoc', 'your_next_turn', 'end_of_your_next_turn', 'end_of_their_next_turn', 'game'],
+  standing_rule: ['eot', 'eoc', 'your_next_turn', 'your_next_upkeep', 'end_of_your_next_turn', 'end_of_their_next_turn', 'end_of_next_turn', 'game'],
 };
 
 /**

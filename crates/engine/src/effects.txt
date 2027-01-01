@@ -3,9 +3,11 @@ adapt_freely
 add_counters
 add_mana
 add_mana_cost
+aim_spell
 airbend
 amass
 ante
+assist_cast
 attach
 attacks_player
 become_blocked
@@ -21,6 +23,7 @@ bid_life
 blight
 block_now
 bolster
+bury
 cant_be_copied
 cant_block_attacker
 cascade
@@ -28,6 +31,7 @@ cast_among_free
 cast_copy_of
 cast_free
 cast_from_hand
+cast_masked
 cast_paid
 chain_copy
 change_words
@@ -39,6 +43,8 @@ choose_number
 choose_object
 choose_one
 choose_opponent
+choose_sector
+choose_spell_cast
 choose_untap_type
 choose_value
 claim_prize
@@ -48,9 +54,11 @@ collect_evidence
 conjure
 connive
 control_player
+copy_for_others
 copy_named
 copy_spell
 counter
+counter_if_destroys
 craft_return
 create_token
 damage_unpreventable
@@ -67,6 +75,7 @@ doesnt_enter
 double_counters
 double_mana
 double_x
+drain_mires
 draw
 draw_one
 each_deals
@@ -145,6 +154,7 @@ manual
 may
 may_do
 may_pay
+meddle
 meld
 mill
 miracle_cast
@@ -161,6 +171,7 @@ name_and_dig
 next_draw_instead
 next_spell
 ninjutsu
+note_all_mana
 note_mana
 note_number
 note_type
@@ -171,10 +182,12 @@ own
 paradigm
 pay_any_life
 pay_energy
+perpetuate
 phase_out
 phase_out_proliferated
 piles
 planeswalk
+play_as_told
 play_exiled
 play_free
 player_counters_lost
@@ -188,6 +201,7 @@ process
 process_steps
 prohibit_casting
 proliferate
+psychic_battle
 put_counters
 put_from_milled
 put_lki_counters
@@ -198,6 +212,7 @@ reanimate_attach
 redistribute_life
 reflexive
 regenerate
+reincarnate
 remove_counters
 remove_from_combat
 reorder_graveyard
@@ -205,10 +220,12 @@ reorder_top
 repeat
 repeat_may
 repeat_process
+reroll_stored
 reselect_attack
 resolves_elsewhere
 restart_game
 retarget
+return_attached
 return_chosen
 return_from_each_graveyard
 reveal_as_drawn
@@ -245,6 +262,8 @@ split
 standing_rule
 stop_blocking
 stop_process
+store_number
+store_results
 surveil
 suspect
 suspend_cast
@@ -269,6 +288,7 @@ unattach
 unless_does
 unless_pays
 unlock
+unmeddle
 untap
 untap_chosen
 venture

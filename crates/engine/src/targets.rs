@@ -64,6 +64,10 @@ fn player_who_ok(a: &Aim, who: &Node, player: Pid) -> bool {
     if who[k::except].opt().is_some_and(|r| ref_players(&a.cx(), r).contains(&player)) {
         return false;
     }
+    // Diseased Vermin: "target opponent previously dealt damage by it".
+    if who[k::hurtThisGame].t() && !has_hurt(g, a.source, player) {
+        return false;
+    }
     // Crown of Doom: "target player other than this artifact's owner".
     if who[k::notOwner].t() && a.source.is_some_and(|s| s.owner == player) {
         return false;
@@ -165,6 +169,11 @@ fn counted_filter(a: &Aim, given: &Node) -> Node {
     if mentions(&f[k::anyOf], k::trigger_player) {
         let each: Vec<Node> = f[k::anyOf].nodes().map(|x| counted_filter(a, x)).collect();
         f = f.with(k::anyOf, each);
+    }
+    // Reflecting Mirror: half X rounded up and rounded down are both its mana value.
+    if f.has(k::allOf) {
+        let each: Vec<Node> = f[k::allOf].nodes().map(|x| counted_filter(a, x)).collect();
+        f = f.with(k::allOf, each);
     }
     if f[k::protectedBy].node().tag == k::trigger_player {
         f = f.with(k::protectedBy, a.trigger.and_then(|t| t.player).unwrap_or(NOBODY));
@@ -303,6 +312,10 @@ fn shroud_ignored(a: &Aim, o: &GameObject) -> bool {
         e[k::who].is(k::chosen) && theirs() && matches_filter(a.g, o, e[k::filter].node(), &Fx::new(s.controller, Some(s)), None)
     })
 }
+/// Peace Talks: "players and permanents can't be the targets of spells or activated abilities."
+fn at_peace(a: &Aim) -> bool {
+    !(a.by_ability && a.trigger.is_some()) && player_rule(a.g, a.controller, k::at_peace) > 0
+}
 fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
     let g = a.g;
     // CR 115.5: a spell can't target itself.
@@ -315,6 +328,9 @@ fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
     if o.zone != k::battlefield {
         // Ground Seal: "Cards in graveyards can't be the targets of spells or abilities."
         return o.zone != k::graveyard || !in_game(g, a!("continuous:away")) || !chars(g, o).keywords.iter().any(|x| x.tag == k::untargetable && untargetable_by(a, x));
+    }
+    if at_peace(a) {
+        return false;
     }
     let c = chars(g, o);
     let theirs = o.controller != a.controller;
@@ -396,6 +412,9 @@ fn can_target_player(a: &Aim, spec: &Node, player: Pid) -> bool {
         || (spec[k::damagedThisTurn].t() && damage_taken(g, player, false, &[], false) <= 0)
         || spec[k::who].opt().is_some_and(|w| !player_who_ok(a, w, player))
     {
+        return false;
+    }
+    if at_peace(a) {
         return false;
     }
     // CR 702.18; CR 702.16j; CR 702.16b; CR 702.11c.
@@ -520,7 +539,7 @@ pub fn per_player_set(a: &Aim, spec: &Node) -> Vec<Pid> {
     }
     live_players(a.g).into_iter().filter(|p| spec[k::perPlayer].is(k::each) || *p != a.controller).collect()
 }
-fn whose_target(g: &Game, t: &Target) -> Option<Pid> {
+pub fn whose_target(g: &Game, t: &Target) -> Option<Pid> {
     if let Target::Object { object } = t { g.get(*object).map(player_of_object) } else { None }
 }
 /// Reap: "up to X target cards …, where X is the number of black permanents target opponent controls": with the target before it, or the most

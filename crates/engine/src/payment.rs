@@ -1215,7 +1215,12 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             k::tap_self => set_tapped(g, id, true, ev),
             k::sacrifice => chosen.into_iter().try_for_each(|x| sacrifice(g, x, ev))?,
             // CR 701.9a.
-            k::discard => chosen.into_iter().try_for_each(|x| discard_card(g, x, ev))?,
+            k::discard => {
+                if c[k::random].t() && !chosen.is_empty() {
+                    player_did(g, k::by_chance, player, ev);
+                }
+                chosen.into_iter().try_for_each(|x| discard_card(g, x, ev))?
+            }
             k::pay_life => {
                 let life = life_cost(g, player, g.o(id), c);
                 pay_life(g, player, life, ev);
@@ -1276,7 +1281,7 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
             k::discard_hand => zone_list(g, k::hand, player).to_vec().into_iter().try_for_each(|x| discard_card(g, x, ev))?,
             k::collect_evidence => {
                 for x in chosen {
-                    move_object(g, x, k::exile, ev, d())?;
+                    exile_with(g, x, ev)?;
                 }
                 ev.push(EvEvidenceCollected { player });
             }
@@ -1409,7 +1414,7 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
     let elsewhere = ((o.zone == k::hand || o.zone == k::graveyard) && o.owner == player) || (o.emblem && o.controller == player);
     let all = mana_abilities(g, o);
     // CR 602.2: "Any player may activate this ability."
-    let anyone = all.get(index).is_some_and(|a| a[k::anyPlayer].t());
+    let anyone = all.get(index).is_some_and(|a| a[k::anyPlayer].t() || (o.controller != player && taps_any_land(g, player) && taps_anyway(g, o, a)));
     if !elsewhere && (o.zone != k::battlefield || (o.controller != player && !anyone)) {
         bail!("You don’t control that permanent.");
     }
@@ -1486,7 +1491,15 @@ pub fn mana_ability_way(g: &Game, player: Pid, id: Oid, index: usize, costs: &Co
             bail!("Not enough mana in your pool to activate that.");
         }
     }
-    Ok(ManaWay { ability: ability.clone(), once_key, used, costs, mana, payment })
+    // Piracy.
+    let borrowed = o.zone == k::battlefield && o.controller != player && !ability[k::anyPlayer].t();
+    let ability = if borrowed {
+        let bound = |e: &Node| if e.tag == k::add_mana { e.with(k::spend, for_spells(e[k::spend].opt())) } else { e.clone() };
+        ability.with(k::effects, ability[k::effects].nodes().map(bound).collect::<Vec<_>>())
+    } else {
+        ability.clone()
+    };
+    Ok(ManaWay { ability, once_key, used, costs, mana, payment })
 }
 /// CR 107.3: X, for a mana ability: what was paid of the part of its cost that says X, or "any number".
 pub fn mana_x(cost: &Node, costs: &CostChoices) -> i32 {
@@ -1924,8 +1937,9 @@ pub fn pay_during_resolution(g: &mut Game, player: Pid, mana: Atom, ev: &mut Eve
     if pay_from_pool(&has.pool, &has.cost, x).is_none() {
         auto_tap(g, player, &cost, x, ev, &[], purpose)?;
     }
-    if pay_mana(g, player, &cost, x, purpose).is_none() {
-        bail!("You can’t pay {mana}.");
+    let Some((spent, _)) = pay_mana(g, player, &cost, x, purpose) else { bail!("You can’t pay {mana}.") };
+    for c in MANA.into_iter().filter(|c| spent[*c] > 0) {
+        g.turn_log.paid_resolving.add(c, spent[c]);
     }
     if life > 0 {
         pay_life(g, player, life, ev);

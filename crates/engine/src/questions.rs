@@ -141,7 +141,8 @@ fn kicked_casts(g: &Game, player: Pid, id: Oid, listed: &[Action]) -> Vec<Action
             continue;
         }
         let kicker = def.faces.get(a.face.or0() as usize).and_then(|f| f.keywords.iter().find(|x| matches!(x.tag, k::kicker | k::multikicker)));
-        let Some(kicker) = kicker else { continue };
+        // (A kicker cost of one part is listed as what it is: an additional cost.)
+        let Some(kicker) = kicker.filter(|x| !x[k::abilities].nodes().any(|a| a[k::effect].node().tag == k::cast_option)) else { continue };
         let with = |v: Val| Action::Cast(ActCast { kicked: Some(v), ..a.clone() });
         let mut offer = |v: Val| {
             let a = with(v);
@@ -599,7 +600,7 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
         PendingChoice::DeclareBlockers(p) => {
             let mut pairs = Vec::new();
             for b in &p.blockers {
-                pairs.extend(p.attackers.iter().filter(|a| evasion_problem(g, g.o(*b), g.o(**a)).is_none()).map(|a| BlockDecl { blocker: *b, attacker: *a }));
+                pairs.extend(p.attackers.iter().filter(|a| p.piles || evasion_problem(g, g.o(*b), g.o(**a)).is_none()).map(|a| BlockDecl { blocker: *b, attacker: *a }));
             }
             let mut picks = vec![];
             if !pairs.is_empty() {

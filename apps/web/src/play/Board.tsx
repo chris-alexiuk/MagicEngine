@@ -7,7 +7,7 @@ import { Roundel } from '../components/Rose';
 import { shownCard } from './cards';
 import { fitCardWidth, fitRow, itemWidth, RATIO, type Item } from './fit';
 import { publicName } from '@mtg/host';
-import { spendText } from '@mtg/host';
+import { counterWord, spendText } from '@mtg/host';
 import { isChosen, type Pick } from './pick';
 import { touching } from './pointer';
 
@@ -33,13 +33,15 @@ export interface BoardHandlers {
   onMenu: (id: string, el: HTMLElement) => void;
   onPlayer: (id: PlayerId) => void;
   onHover: (id: string | null, el?: HTMLElement) => void;
-  onZone: (player: PlayerId, zone: 'graveyard' | 'exile') => void;
+  onZone: (player: PlayerId, zone: ShownZone) => void;
   /** Dragging a hand card onto the battlefield plays it. */
   onDragPlay?: (id: string) => void;
   /** Puts that player's companion into their hand, where they can now. */
   onCompanion?: ((player: PlayerId) => void) | undefined;
   /** Characteristics of permanents (layers applied), computed once per state. */
   chars: (id: string) => Characteristics;
+  /** What was chosen for a permanent, or has become of it, that its card doesn't show ("chose blue", "goaded by Bob"). */
+  marks: (id: string) => readonly string[];
 }
 
 const obj = (id: string): Target => ({ kind: 'object', object: id });
@@ -152,12 +154,16 @@ function Permanent({ g, view, o, h, attached, members, pair }: { g: GameState; v
         {stats.pt && <span className={`chip-pt${stats.mod ? ` ${stats.mod}` : ''}`}>{stats.pt}</span>}
         {o.damage > 0 && <span className="chip-dmg" title="Damage marked">−{o.damage}</span>}
         {counters.map(([k, n]) => (
-          <span key={k} className="chip-ctr" title={`${n} ${k} counter${n === 1 ? '' : 's'}`}>
-            {COUNTER_LABEL[k] ? `${n}× ${COUNTER_LABEL[k]}` : `${n} ${k}`}
+          <span key={k} className="chip-ctr" title={`${n} ${counterWord(k)} counter${n === 1 ? '' : 's'}`}>
+            {COUNTER_LABEL[k] ? `${n}× ${COUNTER_LABEL[k]}` : `${n} ${counterWord(k)}`}
           </span>
         ))}
         {o.faceDown && <span className="chip-ctr">{['face down', faceDownLook(o.faceDown)].filter(Boolean).join(': ')}</span>}
-        {o.protector && <span className="chip-ctr">{g.players[o.protector]?.name ?? o.protector} protects it</span>}
+        {h.marks(o.id).map((m) => (
+          <span key={m} className="chip-mark" title={m}>
+            {m}
+          </span>
+        ))}
       </span>
       {attached.length > 0 && (
         <span className="perm-attached">
@@ -186,6 +192,7 @@ function group(g: GameState, list: GameObject[], h: BoardHandlers, attachedTo: M
       !o.copyOf &&
       o.textBox === undefined &&
       !o.reworded &&
+      !h.marks(o.id).length &&
       !g.combat?.attackers[o.id] &&
       !g.combat?.blockers[o.id] &&
       h.selected !== o.id;
@@ -406,10 +413,21 @@ export function Plate({ g, player, h, deciding, me, look }: { g: GameState; play
   );
 }
 
-/** Library, graveyard and exile; graveyard and exile open a viewer. */
+/** The zones that open in a dialog: a player's cards there. */
+export type ShownZone = 'graveyard' | 'exile' | 'ante' | 'outside' | 'phased';
+export const ZONE_NAMES: Record<ShownZone, string> = { graveyard: 'graveyard', exile: 'exile', ante: 'ante', outside: 'sideboard', phased: 'phased-out permanents' };
+export const cardsIn = (g: GameState, view: PlayerView, player: PlayerId, zone: ShownZone): string[] => {
+  if (zone === 'graveyard') return g.zones.graveyard[player] ?? [];
+  // CR 702.26: as though they didn't exist, until their controller's next untap step.
+  if (zone === 'phased') return (g.phasedOut ?? []).filter((id) => g.objects[id]?.controller === player);
+  if (zone === 'outside') return (g.zones.outside?.[player] ?? []).filter((id) => view.objects[id]);
+  return (g.zones[zone] ?? []).filter((id) => g.objects[id]?.owner === player);
+};
+/** Library, graveyard and exile; graveyard and exile open a viewer, as do the ante and the player's own sideboard where there are any. */
 export function Piles({ g, view, player, h }: { g: GameState; view: PlayerView; player: PlayerId; h: BoardHandlers }) {
-  const yard = g.zones.graveyard[player] ?? [];
-  const exiled = g.zones.exile.filter((id) => g.objects[id]?.owner === player);
+  const yard = cardsIn(g, view, player, 'graveyard');
+  const exiled = cardsIn(g, view, player, 'exile');
+  const more = (['ante', 'outside', 'phased'] as const).map((zone) => ({ zone, ids: cardsIn(g, view, player, zone) })).filter((x) => x.ids.length);
   const lib = (g.zones.library[player] ?? []).length;
   // CR 717.2.
   const rides = (g.players[player]?.attractions ?? []).length;
@@ -452,6 +470,18 @@ export function Piles({ g, view, player, h }: { g: GameState; view: PlayerView; 
         </span>
         <span className="pile-name">Exile</span>
       </button>
+      {more.map(({ zone, ids }) => {
+        const name = { ante: 'Ante', outside: 'Sideboard', phased: 'Phased out' }[zone];
+        return (
+          <button key={zone} type="button" className={`pile${lit(ids) ? ' lit' : ''}`} onClick={() => h.onZone(player, zone)} title={`${name}: ${ids.length}`} aria-label={`${name}, ${ids.length} cards`}>
+            <span className="pile-card">
+              {top(ids)}
+              <span className="pile-n">{ids.length}</span>
+            </span>
+            <span className="pile-name">{name}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -491,11 +521,12 @@ export function Command({ g, view, player, h }: { g: GameState; view: PlayerView
   );
 }
 
-/** Cards the player can play from somewhere other than their hand (graveyard, exile, top of library). */
+const PLACES: Record<string, string> = { library: 'Library', graveyard: 'Graveyard', exile: 'Exile', hand: 'Hand', outside: 'Sideboard', stack: 'Stack' };
+/** Cards the player can do something with that aren't on the table or in their hand: in a graveyard, exile, a library, anybody's; on the stack. */
 export function Elsewhere({ g, view, player, h }: { g: GameState; view: PlayerView; player: PlayerId; h: BoardHandlers }) {
   const ids = [...h.actionable].filter((id) => {
     const o = g.objects[id];
-    return o && o.owner === player && (o.zone === 'graveyard' || o.zone === 'exile' || o.zone === 'library') && !h.manaOnly.has(id);
+    return o && o.zone in PLACES && !(o.zone === 'hand' && o.owner === player) && !h.manaOnly.has(id);
   });
   if (!ids.length) return null;
   return (
@@ -509,7 +540,10 @@ export function Elsewhere({ g, view, player, h }: { g: GameState; view: PlayerVi
             <button type="button" data-id={id} className={cardClass(id, h, 'else-card')} onClick={(e) => h.onCard(id, e.currentTarget)} onMouseEnter={(e) => h.onHover(id, e.currentTarget)} onMouseLeave={() => h.onHover(null)} {...menuProps(id, h)} aria-label={`${publicName(id, view as unknown as GameState)} (${o.zone})`}>
               <CardView card={shown.card} faceIndex={shown.face} sizes="80px" />
             </button>
-            <span className="else-zone">{o.zone === 'library' ? 'Library' : o.zone === 'graveyard' ? 'Graveyard' : 'Exile'}</span>
+            <span className="else-zone">
+              {o.owner === player ? '' : `${g.players[o.owner]?.name ?? 'Their'}: `}
+              {PLACES[o.zone] ?? o.zone}
+            </span>
           </span>
         );
       })}

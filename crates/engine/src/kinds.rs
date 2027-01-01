@@ -145,6 +145,11 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
             _ => false,
         }
     }
+    // CR 122.1b.
+    for x in COUNTER_KEYWORDS.iter().filter(|x| mentions(&def.raw[k::faces], x.tag)) {
+        x[k::abilities].nodes().for_each(|a| kinds_of(a, &mut out));
+        out.push(f!("keyword:{}", x.tag));
+    }
     if gives_in_exile(&def.raw[k::faces]) {
         out.push(GIVEN_IN_EXILE);
     }
@@ -210,9 +215,21 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
         out.push(a!("was:power"));
     }
     out.extend(
-        [k::open_attraction, k::counters_removed, k::exchange_text, k::grouped_this_turn, k::after_roll, k::idle_last_turn, k::untap_instead, k::damage_stays, k::primeval]
-            .into_iter()
-            .filter(|w| mentions(&def.raw[k::faces], *w)),
+        [
+            k::open_attraction,
+            k::counters_removed,
+            k::exchange_text,
+            k::grouped_this_turn,
+            k::after_roll,
+            k::idle_last_turn,
+            k::untap_instead,
+            k::damage_stays,
+            k::primeval,
+            k::left_with_them,
+            k::assist,
+        ]
+        .into_iter()
+        .filter(|w| mentions(&def.raw[k::faces], *w)),
     );
     out.extend([k::life_as_turn_began, k::hand_as_turn_began, k::bends_this_turn, k::untapped_lands_as_turn_began].into_iter().filter(|w| mentions(&def.raw[k::faces], *w)));
     if asks_what_made_it(&def.raw[k::faces]) {
