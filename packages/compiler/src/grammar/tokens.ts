@@ -14,6 +14,18 @@ const PREDEFINED: Record<string, { typeLine: string; text: string; colors?: Colo
   Clue: { typeLine: 'Artifact — Clue', text: '{2}, Sacrifice this token: Draw a card.' }, // CR 111.10f
   Blood: { typeLine: 'Artifact — Blood', text: '{1}, {T}, Discard a card, Sacrifice this token: Draw a card.' }, // CR 111.10g
   Powerstone: { typeLine: 'Artifact — Powerstone', text: "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell." },
+  'Deep Dish Pizza': { typeLine: 'Artifact — Food', text: '{3}, {T}, Sacrifice this token: You gain 3 life and draw a card.' },
+  'Questing Role': {
+    typeLine: 'Enchantment — Aura Role',
+    name: 'Questing',
+    text: [
+      'Enchant creature',
+      'Enchanted creature has vigilance, deathtouch, and haste.',
+      'Enchanted creature has “This creature can’t be blocked by creatures with power 2 or less.”',
+      'Enchanted creature has “Combat damage that would be dealt by creatures you control can’t be prevented.”',
+      'Enchanted creature has “Whenever this creature deals combat damage to an opponent, it deals that much damage to target planeswalker that player controls.”',
+    ].join('\n'),
+  },
   'Cursed Role': { typeLine: 'Enchantment — Aura Role', name: 'Cursed', text: 'Enchant creature\nEnchanted creature has base power and toughness 1/1.' },
   'Monster Role': { typeLine: 'Enchantment — Aura Role', name: 'Monster', text: 'Enchant creature\nEnchanted creature gets +1/+1 and has trample.' },
   'Royal Role': { typeLine: 'Enchantment — Aura Role', name: 'Royal', text: 'Enchant creature\nEnchanted creature gets +1/+1 and has ward {1}.' },

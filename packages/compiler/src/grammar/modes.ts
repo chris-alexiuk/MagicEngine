@@ -1,3 +1,4 @@
+import { BERYL_BLOCKS } from './beryl.js';
 import { CORAL_BLOCKS } from './coral.js';
 import type { AbilityNode, ConditionNode, EffectNode, ModeChoice, Ref, TriggeredAbility } from '@mtg/schema';
 import { Binder, type GrammarEnv } from './binder.js';
@@ -631,4 +632,5 @@ export const BLOCKS: BlockWords[] = [
     },
   ],
   ...CORAL_BLOCKS,
+  ...BERYL_BLOCKS,
 ];

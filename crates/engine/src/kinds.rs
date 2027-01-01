@@ -200,7 +200,7 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
         out.push(a!("was:power"));
     }
     out.extend(
-        [k::open_attraction, k::counters_removed, k::exchange_text, k::grouped_this_turn, k::after_roll, k::idle_last_turn, k::untap_instead, k::damage_stays]
+        [k::open_attraction, k::counters_removed, k::exchange_text, k::grouped_this_turn, k::after_roll, k::idle_last_turn, k::untap_instead, k::damage_stays, k::primeval]
             .into_iter()
             .filter(|w| mentions(&def.raw[k::faces], *w)),
     );

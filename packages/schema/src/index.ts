@@ -667,6 +667,12 @@ export interface ObjectFilter {
   totalPT?: { op: 'le' | 'ge' | 'eq'; n: number | AmountExpr };
   /** Muraganda Petroglyphs: "creatures with no abilities" (CR 113). */
   noAbilities?: true;
+  /** TL;DR: "if it has any abilities other than keywords" (CR 702). */
+  otherThanKeywords?: true;
+  /** Second City: "your second spell in a turn": how many you have cast this turn before it. */
+  spellsBefore?: number;
+  /** Chea: "any creature with 'Familiar' in its name". */
+  nameHas?: string;
   /** Sovereigns of Lost Alara: "an Aura card that could enchant that creature" (CR 303.4). */
   couldEnchant?: Ref;
   /** Infectious Rage: "a creature … this Aura can enchant": something that this Aura or Equipment could be attached to. */
@@ -1346,6 +1352,8 @@ export const RULE_FLAGS = [
   'may_not_untap',
   /** CR 510.1a: Doran — "assigns combat damage equal to its toughness rather than its power". */
   'damage_by_toughness',
+  /** Narod, the Beige Flower: "Each creature assigns combat damage equal to its mana value rather than its power." */
+  'damage_by_mana_value',
   /** Port Razer: "can't attack a player it has already attacked this turn" (CR 508.1c). */
   'cant_attack_same_player',
   /** Teferi, Master of Time: "You may activate loyalty abilities of Teferi on any player's turn any time you could cast an
@@ -2157,6 +2165,10 @@ export const PLAYER_RULES = [
   'assigns_damage_dealt_to_them',
   /** Keen-Eared Sentry. */
   'venture_once',
+  /** Terry Pin: "You may ignore the words 'Activate only as a sorcery' while activating abilities." (CR 602.5d) */
+  'ignores_sorcery_words',
+  /** You Compleat Me: "your maximum life total is 10" (`amount`). */
+  'max_life',
   /** Thick-Skinned Goblin: "You may pay {0} rather than pay the echo cost". */
   'free_echo',
   /** Invasion Plans: the active player chooses how creatures block. */
@@ -2392,6 +2404,8 @@ export const CORE_NODES = {
     'indestructible', 'lifelink', 'menace', 'reach', 'trample', 'trample_over_planeswalkers', 'vigilance', 'fear', 'intimidate', 'shroud', 'skulk',
     'horsemanship', 'protection', 'landwalk', 'infect', 'wither', 'toxic', 'shadow', 'enchant', 'devoid', 'changeling',
     'flashback', 'convoke', 'delve', 'improvise', 'morph', 'megamorph', 'disguise', 'foretell', 'plot', 'suspend', 'madness', 'rebound', 'split_second', 'epic', 'daybound', 'nightbound', 'start_your_engines', 'sunburst',
+    // Playtest cards: a lore counter in the end step, no abilities as far as others ask, and damage that proliferates.
+    'bedtime_story', 'deworded', 'proliferatelink', 'tantrum', 'hope',
     // Deck-construction rules only (CR 702.124, 702.124h–k): nothing to do during a game.
     'partner', 'friends_forever', 'choose_a_background', 'doctor_s_companion',
     'kicker', 'multikicker', 'partner_with',

@@ -221,7 +221,9 @@ pub fn apply_life_gain(g: &mut Game, player: Pid, n: i32, by: Option<Pid>, ev: &
         return Ok(0);
     }
     let change = if !life.loss {
-        life.n
+        // You Compleat Me: "your maximum life total is 10."
+        let most = effects_on(g, player, k::max_life).filter_map(|e| e.amount).min();
+        most.map_or(life.n, |m| life.n.min((m - g.p(player).life).max(0)))
     } else if cant_lose_life(g, player) {
         0
     } else {

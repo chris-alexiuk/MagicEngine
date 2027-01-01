@@ -2,7 +2,7 @@ import type { Automation, CardDB, CardDef, Color, FaceDef, LegalityCode } from '
 import { COLORS, keywordSupported, linkTokenArt, manualModes, SCHEMA_VERSION, stripReminder } from '@mtg/schema';
 import { defaultRegistry, type ParserRegistry } from './parser.js';
 import type { ScryfallCard, ScryfallFace } from './scryfall.js';
-import { parseTypeLine } from './typeline.js';
+import { modernTypeLine, parseTypeLine } from './typeline.js';
 import { registerPoolSubtypes } from './grammar/words.js';
 import { altNamesFor, collectAltNames, type AltNameTable } from './printings.js';
 
@@ -138,7 +138,7 @@ export function compileCard(card: ScryfallCard, id: string, registry: ParserRegi
 /** A reminder text that the data breaks in two lines (Those Old Scientists) is one. */
 const inOneLine = (oracle: string): string => oracle.replace(/\([^()]*\)/g, (reminder) => reminder.replace(/\s*\n\s*/g, ' '));
 function compileFace(card: ScryfallCard, face: ScryfallFace, index: number, registry: ParserRegistry): FaceDef {
-  const typeLine = face.type_line ?? card.type_line ?? '';
+  const typeLine = modernTypeLine(face.type_line ?? card.type_line ?? '');
   const oracle = inOneLine(face.oracle_text ?? '');
   // CR 710.1c: the bottom half of a flip card has the card's mana cost and color.
   const half = card.layout === 'flip' && index > 0 ? card.card_faces?.[0] : undefined;
@@ -181,14 +181,16 @@ function compileFace(card: ScryfallCard, face: ScryfallFace, index: number, regi
  * measured against the full card pool without downloading Scryfall data again.
  */
 export function reparseDB(db: CardDB, registry: ParserRegistry = defaultRegistry): CardDB {
-  registerPoolSubtypes([...db.cards, ...db.tokens].flatMap((c) => c.faces.map((f) => f.typeLine)));
+  registerPoolSubtypes([...db.cards, ...db.tokens].flatMap((c) => c.faces.map((f) => modernTypeLine(f.typeLine))));
   const reparse = (card: CardDef): CardDef => {
     const faces = card.faces.map((f) => {
       const oracle = inOneLine(f.oracle);
-      const p = registry.parse(oracle, { cardName: card.name, faceName: f.name, typeLine: f.typeLine, manaCost: f.manaCost, sized: f.power !== undefined });
+      const typeLine = modernTypeLine(f.typeLine);
+      const p = registry.parse(oracle, { cardName: card.name, faceName: f.name, typeLine, manaCost: f.manaCost, sized: f.power !== undefined });
       const { manualKeywords: _old, ...rest } = f;
-      const subtypes = p.extraSubtypes ? [...new Set([...parseTypeLine(f.typeLine).subtypes, ...p.extraSubtypes])] : parseTypeLine(f.typeLine).subtypes;
-      return { ...rest, oracle, subtypes, keywords: p.keywords, abilities: p.abilities, unparsed: p.unparsed, ...(p.manualKeywords.length ? { manualKeywords: p.manualKeywords } : {}) };
+      const line = parseTypeLine(typeLine);
+      const subtypes = p.extraSubtypes ? [...new Set([...line.subtypes, ...p.extraSubtypes])] : line.subtypes;
+      return { ...rest, oracle, ...(typeLine === f.typeLine ? {} : { typeLine, ...line }), subtypes, keywords: p.keywords, abilities: p.abilities, unparsed: p.unparsed, ...(p.manualKeywords.length ? { manualKeywords: p.manualKeywords } : {}) };
     });
     // What the sandbox found (CardDef.issues) stands until the sandbox plays the card again — its run starts from the
     // compiler's grade — so a pool reparsed here compares like for like with the pool it was made from.

@@ -940,6 +940,10 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
         c.combat.extend(e.combat.clone());
     }
     up_to(None, &mut c);
+    // (Muraganda Eldrazi: "and can't gain abilities".)
+    if o.counters.n(k::primeval) > 0 {
+        c.keywords.clear();
+    }
     let granted = apply_granted_statics(g, o, &mut c);
     // CR 613.4a–b.
     for layer in [a!("7a"), a!("7b")] {
@@ -993,6 +997,9 @@ fn layered<'a>(g: &'a Game, o: &'a GameObject) -> Result<&'a Chars, Chars> {
     let banned: Vec<Atom> = fx.of(&fx.bans, &near).filter(|(_, e)| e.applies(g, o, &c)).flat_map(|(_, e)| e.cant_have.iter().copied()).collect();
     if !banned.is_empty() {
         c.keywords.retain(|x| !banned.contains(&x.tag));
+    }
+    if o.counters.n(k::primeval) > 0 {
+        c.keywords.clear();
     }
     Err(c)
 }
@@ -1475,7 +1482,7 @@ fn touched(g: &Game) -> &Touched {
 }
 /// A permanent with the abilities and keywords printed on it and no others, whatever else about it may have changed.
 pub fn untouched(g: &Game, o: &GameObject) -> bool {
-    if o.zone != k::battlefield || !unmarked_but_for_counters(o) || o.counters.iter().any(|(x, n)| *n != 0 && is_keyword_counter(x)) {
+    if o.zone != k::battlefield || !unmarked_but_for_counters(o) || o.counters.iter().any(|(x, n)| *n != 0 && (is_keyword_counter(x) || x == k::primeval)) {
         return false;
     }
     let face = face_of(g, o);
@@ -1554,7 +1561,7 @@ fn lost_sets(g: &Game) -> &Lost {
         return l;
     }
     let locked = |e: &ContinuousEffect| e.lose_abilities || e.land_types.is_some();
-    let may = g.effects.iter().any(|e| locked(e)) || in_game(g, a!("continuous:loses"));
+    let may = g.effects.iter().any(|e| locked(e)) || in_game(g, a!("continuous:loses")) || in_game(g, k::primeval);
     let kept = if may { g.keep(lost_now(g, &locked)) } else { &NOTHING };
     // SAFETY: in the arena, or static.
     g.memo.with(|m| m.lost = Some(unsafe { forever(kept) }));
@@ -1577,6 +1584,10 @@ fn lost_now(g: &Game, locked: &dyn Fn(&ContinuousEffect) -> bool) -> Lost {
         for r in e.objects.iter().filter(|r| g.at(**r).is_some()) {
             mark(&mut out, r.id, e.lose_abilities, false);
         }
+    }
+    // Muraganda Eldrazi: "A creature with a primeval counter loses all abilities and can't gain abilities."
+    if in_game(g, k::primeval) {
+        g.board().filter(|o| o.counters.n(k::primeval) > 0).for_each(|o| mark(&mut out, o.id, true, false));
     }
     let printed = |o: &'_ GameObject| printed_statics(face_of(g, g.o(o.id)), k::continuous);
     // CR 613.1d: types are settled before abilities are lost.
@@ -1852,6 +1863,215 @@ pub fn colors_among(g: &Game, controller: Pid, filter: &Node, source: Option<&Ga
     }
     COLORS.into_iter().filter(|c| out.contains(c)).collect()
 }
+/// CR 702: the keyword abilities.
+const KEYWORD_ABILITIES: [&str; 193] = [
+    "absorb",
+    "affinity",
+    "afflict",
+    "afterlife",
+    "aftermath",
+    "amplify",
+    "annihilator",
+    "ascend",
+    "assist",
+    "aura swap",
+    "awaken",
+    "backup",
+    "banding",
+    "bargain",
+    "battle cry",
+    "bestow",
+    "blitz",
+    "bloodthirst",
+    "boast",
+    "bushido",
+    "buyback",
+    "cascade",
+    "casualty",
+    "champion",
+    "changeling",
+    "cipher",
+    "cleave",
+    "companion",
+    "compleated",
+    "conspire",
+    "convoke",
+    "craft",
+    "crew",
+    "cumulative upkeep",
+    "cycling",
+    "dash",
+    "daybound and nightbound",
+    "deathtouch",
+    "decayed",
+    "defender",
+    "delve",
+    "demonstrate",
+    "dethrone",
+    "devoid",
+    "devour",
+    "disguise",
+    "disturb",
+    "double strike",
+    "dredge",
+    "echo",
+    "embalm",
+    "emerge",
+    "enchant",
+    "encore",
+    "enlist",
+    "entwine",
+    "epic",
+    "equip",
+    "escalate",
+    "escape",
+    "eternalize",
+    "evoke",
+    "evolve",
+    "exalted",
+    "exhaust",
+    "exploit",
+    "extort",
+    "fabricate",
+    "fading",
+    "fear",
+    "firebending",
+    "first strike",
+    "flanking",
+    "flash",
+    "flashback",
+    "flying",
+    "for mirrodin!",
+    "forecast",
+    "foretell",
+    "fortify",
+    "freerunning",
+    "frenzy",
+    "fuse",
+    "gift",
+    "graft",
+    "gravestorm",
+    "harmonize",
+    "haste",
+    "haunt",
+    "hexproof",
+    "hidden agenda",
+    "hideaway",
+    "horsemanship",
+    "impending",
+    "improvise",
+    "increment",
+    "indestructible",
+    "infect",
+    "ingest",
+    "intimidate",
+    "job select",
+    "jump-start",
+    "kicker",
+    "landwalk",
+    "level up",
+    "lifelink",
+    "living metal",
+    "living weapon",
+    "madness",
+    "max speed",
+    "mayhem",
+    "melee",
+    "menace",
+    "mentor",
+    "miracle",
+    "mobilize",
+    "modular",
+    "more than meets the eye",
+    "morph",
+    "mutate",
+    "myriad",
+    "ninjutsu",
+    "offering",
+    "offspring",
+    "outlast",
+    "overload",
+    "paradigm",
+    "partner",
+    "persist",
+    "phasing",
+    "plot",
+    "poisonous",
+    "power-up",
+    "protection",
+    "prototype",
+    "provoke",
+    "prowess",
+    "prowl",
+    "rampage",
+    "ravenous",
+    "reach",
+    "read ahead",
+    "rebound",
+    "reconfigure",
+    "recover",
+    "reinforce",
+    "renown",
+    "replicate",
+    "retrace",
+    "riot",
+    "ripple",
+    "saddle",
+    "scavenge",
+    "shadow",
+    "shroud",
+    "skulk",
+    "sneak",
+    "solved",
+    "soulbond",
+    "soulshift",
+    "space sculptor",
+    "spectacle",
+    "splice",
+    "split second",
+    "spree",
+    "squad",
+    "start your engines!",
+    "station",
+    "storied",
+    "storm",
+    "sunburst",
+    "surge",
+    "suspend",
+    "teamwork",
+    "tiered",
+    "toxic",
+    "training",
+    "trample",
+    "transfigure",
+    "transmute",
+    "tribute",
+    "umbra armor",
+    "undaunted",
+    "undying",
+    "unearth",
+    "unleash",
+    "vanishing",
+    "vigilance",
+    "visit",
+    "ward",
+    "warp",
+    "web-slinging",
+    "wither",
+];
+/// Is that line of text a keyword ability, written with its cost, number or quality?
+pub fn keyword_line(text: &str) -> bool {
+    let t = text.to_lowercase();
+    // CR 714.2: a chapter symbol is a keyword ability too.
+    let chapters = t.split_once(" — ").is_some_and(|(head, _)| head.split(", ").all(|r| !r.is_empty() && r.chars().all(|c| matches!(c, 'i' | 'v'))));
+    let names = |w: &&str| {
+        let Some(rest) = t.strip_prefix(*w) else { return false };
+        let after = rest.strip_prefix(' ').unwrap_or(rest);
+        let quality = matches!(*w, "equip" | "champion" | "gift" | "protection" | "enchant" | "affinity") && rest.starts_with(' ');
+        rest.is_empty() || quality || after.starts_with(|c: char| c == '{' || c == '—' || c.is_ascii_digit()) || rest.starts_with(['.', '\n']) || rest.starts_with(" x")
+    };
+    chapters || KEYWORD_ABILITIES.iter().any(names)
+}
 /// CR 702.29f, 702.49d: "cycling" is also plainscycling; "ninjutsu" also commander ninjutsu.
 pub fn ability_of_keyword(text: Atom, keyword: Atom) -> bool {
     let t = text.s().to_lowercase();
@@ -1990,7 +2210,8 @@ fn its_mana_abilities(g: &Game, o: &GameObject) -> Vec<Node> {
     }
     if !gone {
         // CR 113.6.
-        let here = |a: &&Node| a.tag == k::activated && a.has(k::mana) && a[k::zone].word().unwrap_or(k::battlefield) == o.zone && gate_open(g, o, a);
+        let home = if o.emblem { k::command } else { k::battlefield };
+        let here = |a: &&Node| a.tag == k::activated && a.has(k::mana) && a[k::zone].word().unwrap_or(home) == o.zone && gate_open(g, o, a);
         out.extend(face.abilities.iter().filter(here).cloned());
     }
     if on_board && any_granted_mana(g) {

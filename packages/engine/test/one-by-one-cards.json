@@ -41123,6 +41123,447 @@
 "cmc": 4
 },
 {
+"name": "Kozilek, Compleated",
+"type_line": "Legendary Creature — Phyrexian Eldrazi",
+"mana_cost": "{8}{C/P}{C/P}",
+"oracle_text": "({C/P} can be paid with either {C} or 2 life.)\nWhen you cast this spell, each opponent gets two poison counters, then each opponent with more than two cards in hand discards cards equal to the difference.\nAnnihinfect (Whenever this creature attacks, defending player sacrifices a permanent for each poison counter they have.)",
+"power": "12",
+"toughness": "12",
+"cmc": 10
+},
+{
+"name": "Questing Cosplayer",
+"type_line": "Creature — Human Bard",
+"mana_cost": "{1}{G}",
+"oracle_text": "When Questing Cosplayer enters the battlefield, create a Questing Role token and attach it to target creature. (If you control another Role on it, put that one into the graveyard. Enchanted creature has all the abilities of Questing Beast.)",
+"power": "1",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Wowzer, the Aspirational",
+"type_line": "Legendary Snow Creature — Wurm",
+"mana_cost": "{C}{W}{U}{B}{R}{G}{S}",
+"oracle_text": "Whenever Wowzer, the Aspirational attacks, if you have an {E}, control a Blood, a Clue, a Food, a Map, a Powerstone, and a Treasure, are the monarch, and have the city's blessing and the initiative, you win the game.",
+"power": "10",
+"toughness": "10",
+"cmc": 7
+},
+{
+"name": "Arcanum Things",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{1}{W}",
+"oracle_text": "Equipped creature has flying.\nEquip {2}\nEquipment swap {2}{W} ({2}{W}: Exchange this Equipment with an Equipment card in your hand. If this Equipment was attached to a creature, attach the new Equipment to that creature.)",
+"cmc": 2
+},
+{
+"name": "Aswan Jaguar",
+"type_line": "Summon Jaguar",
+"mana_cost": "{1}{G}{G}",
+"oracle_text": "When Aswan Jaguar comes into play, choose a random creature type from those in target opponent's deck.\n{G}{G}, {T}: Bury target creature of the chosen type.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Avacyn's Collar, the Symbol of Her Church",
+"type_line": "Artifact — Equipment",
+"mana_cost": "{1}{W}",
+"oracle_text": "Equipped creature can't attack, block, or transform, and its activated abilities can't be activated.\nShackle {3} ({3}: Attach to target creature you don't control. Shackle only as a sorcery.)",
+"cmc": 2
+},
+{
+"name": "Boltfire",
+"type_line": "Sorcery",
+"mana_cost": "{R}",
+"oracle_text": "Boltfire deals 2 damage to any target.\nFlashforward {4}{R} (You may cast this card from exile for its flashforward cost. Then put it on the bottom of your library.)",
+"cmc": 1
+},
+{
+"name": "Chatzuk, Mighty Guitarist",
+"type_line": "Legendary Creature — Human Bard",
+"mana_cost": "{1}{G}{W}",
+"oracle_text": "Banding (Just ask around until you find someone who knows.)\nCreature spells you cast with banding cost {2} less to cast.\nWhenever two or more creatures you control attack in a band, each creature in that band gets +1/+1 until end of turn for each creature in that band.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Chea, Friend to Maybe Too Many",
+"type_line": "Legendary Creature — Human Wizard",
+"mana_cost": "{1}{W}{B}{G}",
+"oracle_text": "Familiar spells you cast have flash. (Bats, Birds, Cats, Dragons, Faeries, Foxes, Frogs, Imps, Lizards, and Spiders are familiars, as well as any creature with \"Familiar\" in its name.)\n{T}: Add X {G} and each opponent loses X life, where X is the number of familiars you control.",
+"power": "2",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Common Black Removal",
+"type_line": "Instant",
+"mana_cost": "{2}{B}{B}",
+"oracle_text": "Choose one. Destroy target creature, then —\n• Create a Food token.\n• Create a Treasure token.\n• Put a menace counter on a creature you control.\n• That creature's controller mills cards equal to its power.",
+"cmc": 4
+},
+{
+"name": "Dance of Panic",
+"type_line": "Enchantment",
+"mana_cost": "",
+"oracle_text": "As long as five or more Revelers are on the battlefield, all Revelers have haste and attack each turn if able.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Dungeon of the Mad Mage",
+"type_line": "Dungeon",
+"mana_cost": "",
+"oracle_text": "Yawning Portal — You gain 1 life. (Leads to: Dungeon Level)\nDungeon Level — Scry 1. (Leads to: Goblin Bazaar, Twisted Caverns)\nGoblin Bazaar — Create a Treasure token. (Leads to: Lost Level)\nTwisted Caverns — Target creature can't attack until your next turn. (Leads to: Lost Level)\nLost Level — Scry 2. (Leads to: Runestone Caverns, Muiral's Graveyard)\nRunestone Caverns — Exile the top two cards of your library. You may play them. (Leads to: Deep Mines)\nMuiral's Graveyard — Create two 1/1 black Skeleton creature tokens. (Leads to: Deep Mines)\nDeep Mines — Scry 3. (Leads to: Mad Wizard's Lair)\nMad Wizard's Lair — Draw three cards and reveal them. You may cast one of them without paying its mana cost.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Dwarven Confluencer",
+"type_line": "Creature — Dwarf",
+"mana_cost": "{2}{R}",
+"oracle_text": "{T}: Destroy target nontoken land. Its controller creates a Mana Confluence token. (It's a land with \"{T}, Pay 1 life: Add one mana of any color.\")",
+"power": "1",
+"toughness": "1",
+"cmc": 3
+},
+{
+"name": "Fetching Garden",
+"type_line": "Land — Forest Plains",
+"mana_cost": "",
+"oracle_text": "({T}: Add {G} or {W}.)\nFetching Garden enters the battlefield tapped if it was played from your hand.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Flanking Licid",
+"type_line": "Summon Licid",
+"mana_cost": "{1}{R}",
+"oracle_text": "{R}, {T}: Flanking Licid loses this ability and becomes a creature enchantment that reads \"Enchanted creature gains flanking\" instead of a creature. Move Flanking Licid onto target creature. You may pay {R} to end this effect.",
+"power": "1",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Flavor Disaster",
+"type_line": "Enchantment Creature — Elemental Pirate",
+"mana_cost": "{4}{G}",
+"oracle_text": "Reach\nWhen Flavor Disaster enters the battlefield or when it's turned face up, target creature gets +X/+X until end of turn, where X is Flavor Disaster's power.\nNegamorph {1}{G} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its negamorph cost and put a -1/-1 counter on it.)",
+"power": "4",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Friarball",
+"type_line": "Sorcery",
+"mana_cost": "{3}{W}",
+"oracle_text": "Create a 2/2 white Monk creature token.\nCoststorm (When you cast this spell, copy it for each different mana value among other spells and lands you've played this turn.)",
+"cmc": 4
+},
+{
+"name": "Halving Season",
+"type_line": "Enchantment",
+"mana_cost": "{4}{B}",
+"oracle_text": "If an opponent would create one or more tokens, they create half that many of each of those kinds of tokens instead, rounded down.\nIf an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.",
+"cmc": 5
+},
+{
+"name": "Hish of the Snake Cult",
+"type_line": "Legendary Creature — Snake",
+"mana_cost": "{2}{B}{G}{U}",
+"oracle_text": "Nagas and Serpents you control are Snakes. (We'll errata this to be true.)\nSnakes you control have daunt, deathtouch, and poisonous 2. (A creature with daunt can't be blocked by creatures with power 2 or less. Whenever a creature with poisonous 2 deals combat damage to a player, that player gets two poison counters.)",
+"power": "2",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Impulsive Charge",
+"type_line": "Sorcery",
+"mana_cost": "",
+"oracle_text": "At the beginning of combat this turn, all Revelers gain haste until end of turn and attack this combat if able.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Impulsive Destruction",
+"type_line": "Sorcery",
+"mana_cost": "",
+"oracle_text": "Each player may sacrifice an artifact or enchantment. Impulsive Destruction deals 3 damage to each player who didn't sacrifice a permanent this way.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Intervention of Keranos",
+"type_line": "Sorcery",
+"mana_cost": "",
+"oracle_text": "At the beginning of combat this turn, Intervention of Keranos deals 3 damage to each creature.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Jund 'Em Out",
+"type_line": "Sorcery",
+"mana_cost": "{B}{R}{G}",
+"oracle_text": "Retrace (Sorry, no room for reminder text.)\nChoose one at random. Create a copy of the chosen card. You may cast the copy without paying its mana cost.\n• Abrupt Decay\n• Blightning\n• Bloodbraid Elf\n• Lightning Bolt\n• Liliana of the Veil\n• Tarmogoyf",
+"cmc": 3
+},
+{
+"name": "Maestros' Totally Safe Hideout",
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "Land casualty 2 (As this land enters, you may sacrifice a creature with power 2 or greater. If you do, create a token that's a copy of this land.)\nMaestros' Totally Safe Hideout enters the battlefield tapped.\n{T}: Add {U}, {B}, or {R}.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Meandered Towershell",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{G}",
+"oracle_text": "Enchant creature\nEnchanted creature has islandwalk and \"Whenever this creature attacks, exile it and Meandered Towershell. Return it to the battlefield under your control tapped and attacking at the beginning of the declare attackers step on your next turn, then return Meandered Towershell to the battlefield under its owner's control attached to that creature.\"",
+"cmc": 1
+},
+{
+"name": "Mothers Yamazaki",
+"type_line": "Legendary Creature — Human Samurai",
+"mana_cost": "{2}{R}{W}",
+"oracle_text": "Partner with itself (When this enters, target player may put Mothers Yamazaki into their hand from their library, then shuffle. A Commander deck can include two of this card, and they can be your commanders.)\nAs long as you control exactly two permanents named Mothers Yamazaki, the \"legend rule\" doesn't apply to them, and Samurai you control get +2/+2 and have vigilance and haste.",
+"power": "2",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Mox Poison",
+"type_line": "Artifact",
+"mana_cost": "{0}",
+"oracle_text": "{T}: Add one mana of any color. You get two poison counters.",
+"cmc": 0
+},
+{
+"name": "Muraganda Eldrazi",
+"type_line": "Creature — Eldrazi Dinosaur",
+"mana_cost": "{4}{W}",
+"oracle_text": "Devoid (This card has no color.)\nDeworded (This creature counts as having no abilities.)\nWhen you cast this spell, put a primeval counter on target creature. (A creature with a primeval counter loses all abilities and can't gain abilities.)",
+"power": "6",
+"toughness": "5",
+"cmc": 5
+},
+{
+"name": "Narod, the Beige Flower",
+"type_line": "Legendary Creature — Plant Rogue",
+"mana_cost": "{W}{U}{B}",
+"oracle_text": "Each creature assigns combat damage equal to its mana value rather than its power.",
+"power": "0",
+"toughness": "5",
+"cmc": 3
+},
+{
+"name": "New Master of Arms",
+"type_line": "Creature — Human Soldier",
+"mana_cost": "{2}{W}",
+"oracle_text": "First strike\nPrevent all combat damage that would be dealt by blocking creatures that are tapped.\n{1}{W}: Tap target creature blocking New Master of Arms.",
+"power": "2",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Night of the Flying Merfolk",
+"type_line": "Enchantment — Saga",
+"mana_cost": "{2}{U}",
+"oracle_text": "Bedtime story (Don't put a lore counter on this Saga as it enters. Put a lore counter on it at the beginning of your end step rather than your main phase. Sacrifice after III.)\nI — Create two 1/1 blue Merfolk creature tokens.\nII — Put a flying counter on each tapped creature you control.\nIII — Draw a card for each creature you control that dealt combat damage to a player this turn.",
+"cmc": 3
+},
+{
+"name": "Noble Ox",
+"type_line": "Creature — Noble Ox",
+"mana_cost": "{3}{W}",
+"oracle_text": "Flash\nWhen Noble Ox enters the battlefield, all unblocked creatures attacking you become blocked by Noble Ox.\nNoble Ox can block any number of creatures.",
+"power": "2",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Noxious Hydra Breath",
+"type_line": "Sorcery",
+"mana_cost": "",
+"oracle_text": "Choose one — Noxious Hydra Breath deals 5 damage to each player; or destroy each tapped non-Head creature.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Phyrexian Seedling",
+"type_line": "Creature — Phyrexian Plant",
+"mana_cost": "{2}{G}",
+"oracle_text": "Phyrexian Seedling enters the battlefield with a +1/+1 counter on it.\nProliferatelink (Damage dealt by this creature also causes you to proliferate that many times. You proliferate before checking for lethal damage on creatures.)",
+"power": "0",
+"toughness": "0",
+"cmc": 3
+},
+{
+"name": "Rip to Pieces",
+"type_line": "Sorcery",
+"mana_cost": "",
+"oracle_text": "At the beginning of combat this turn, each Reveler deals 1 damage to each player and each creature those players control.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Robot Chicken",
+"type_line": "Artifact Creature — Chicken Construct",
+"mana_cost": "{4}",
+"oracle_text": "Whenever you cast a spell, put a 0/1 colorless Egg artifact creature token onto the battlefield.\nWhenever an Egg you control is put into a graveyard from the battlefield, destroy target artifact or creature.",
+"power": "2",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Second City",
+"type_line": "Land — Town",
+"mana_cost": "",
+"oracle_text": "{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast your second spell in a turn. When that mana is spent, create a Deep Dish Pizza token. (It's a Food artifact with \"{3}, {T}, Sacrifice this token: You gain 3 life and draw a card.\")",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Shichifukujin Dragon",
+"type_line": "Summon Dragon",
+"mana_cost": "{6}{R}{R}{R}",
+"oracle_text": "When Shichifukujin Dragon comes into play, put seven +1/+1 counters on it.\n{R}{R}{R}, Sacrifice two +1/+1 counters: Put three +1/+1 counters on Shichifukujin Dragon at end of turn. Play this ability as a sorcery.",
+"power": "0",
+"toughness": "0",
+"cmc": 9
+},
+{
+"name": "Sliver of Hope",
+"type_line": "Creature — Sliver",
+"mana_cost": "{3}{W}",
+"oracle_text": "Slivers you control have hope. (Prevent all damage that would be dealt to attacking creatures with hope.)",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Spaghetti Junction",
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add {C}.\n{4}, {T}: Create a 3/2 colorless Vehicle artifact token with crew 1.\nWhenever a Vehicle you control attacks, put a traffic counter on this land.\nWhen this land has eight traffic counters on it, sacrifice it. If you do, create Atlantakul, a legendary 20/20 colorless Eldrazi creature token with annihilator 2.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Subgoyf",
+"type_line": "Artifact Creature — Lhurgoyf",
+"mana_cost": "{1}{U}",
+"oracle_text": "Subgoyf's power and toughness are each equal to the number of different subtypes other than creature types among cards in all graveyards and its toughness is equal to that number plus 1. (Subtypes include but are absolutely not limited to: Plains, Equipment, Aura, Arcane, Jace, Curse, Urza's, Ulamog's, etc.)",
+"power": "*",
+"toughness": "1+*",
+"cmc": 2
+},
+{
+"name": "TL;DR",
+"type_line": "Instant",
+"mana_cost": "{B}{B}",
+"oracle_text": "Exile target creature if it has any abilities other than keywords. (Flying, protection, and partner are all keywords. See rule 702 for details. Landfall and scry aren't keywords; they're an ability word and a keyword action respectively. Yes, there's a difference.)",
+"cmc": 2
+},
+{
+"name": "Terry Pin, Turboturtle",
+"type_line": "Legendary Creature — Turtle Athlete",
+"mana_cost": "{2}{U}{R}",
+"oracle_text": "Flash\nHaste\nYou may ignore the words \"Activate only as a sorcery\" while activating abilities.",
+"power": "4",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "The Heron Moon",
+"type_line": "Legendary Land",
+"mana_cost": "",
+"oracle_text": "{T}: Add {C}.\n{1}, {T}: Exile the bottom card of target opponent's library.\nWhenever one or more cards an opponent owns are put into exile, put a release counter on The Heron Moon. Then if it has thirteen or more release counters on it, sacrifice it and create a copy of Emrakul, the Promised End. Cast it without paying its mana cost.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Toddler's Rage",
+"type_line": "Enchantment — Aura",
+"mana_cost": "{1}{R}",
+"oracle_text": "Flash\nEnchant creature\nEnchanted creature gets +2/+1 and has tantrum. (It's like trample but for blocking.)",
+"cmc": 2
+},
+{
+"name": "Tomb of Annihilation",
+"type_line": "Dungeon",
+"mana_cost": "",
+"oracle_text": "Trapped Entry — Each player loses 1 life. (Leads to: Veils of Fear, Oubliette)\nVeils of Fear — Each player loses 2 life unless they discard a card. (Leads to: Sandfall Cell)\nSandfall Cell — Each player loses 2 life unless they sacrifice a creature, artifact, or land of their choice. (Leads to: Cradle of the Death God)\nOubliette — Discard a card and sacrifice a creature, an artifact, and a land. (Leads to: Cradle of the Death God)\nCradle of the Death God — Create The Atropal, a legendary 4/4 black God Horror creature token with deathtouch.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Under-Construction Skyscraper",
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "Level up {1} ({1}: Put a level counter on this. Level up only as a sorcery.)\n{T}: Add {C}.\nLEVEL 1-7\n{T}: Add {W}, {B}, {G}, or {C}.\nLEVEL 8+\n{T}: Add {W}, {B}, {G}, or {C}. Scry 1.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "You Compleat Me",
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}{B}",
+"oracle_text": "If your life total is greater than 10, it becomes 10. For the rest of the game, your maximum life total is 10. You get an emblem with \"Pay 2 life: Add one mana of any color\" and \"At the beginning of your upkeep, you draw a card and you lose 1 life.\"",
+"cmc": 3
+},
+{
+"name": "Abrupt Decay",
+"type_line": "Instant",
+"mana_cost": "{B}{G}",
+"oracle_text": "This spell can't be countered.\nDestroy target nonland permanent with mana value 3 or less.",
+"cmc": 2
+},
+{
+"name": "Blightning",
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}{R}",
+"oracle_text": "Blightning deals 3 damage to target player or planeswalker. That player or that planeswalker's controller discards two cards.",
+"cmc": 3
+},
+{
+"name": "Emrakul, the Promised End",
+"type_line": "Legendary Creature — Eldrazi",
+"mana_cost": "{13}",
+"oracle_text": "This spell costs {1} less to cast for each card type among cards in your graveyard.\nWhen you cast this spell, you gain control of target opponent during that player's next turn. After that turn, that player takes an extra turn.\nFlying, trample, protection from instants",
+"power": "13",
+"toughness": "13",
+"cmc": 13
+},
+{
+"name": "Mana Confluence",
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "{T}, Pay 1 life: Add one mana of any color.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Mystic Snake",
+"type_line": "Creature — Snake",
+"mana_cost": "{1}{G}{U}{U}",
+"oracle_text": "Flash\nWhen this creature enters, counter target spell.",
+"power": "2",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Tarmogoyf",
+"type_line": "Creature — Lhurgoyf",
+"mana_cost": "{1}{G}",
+"oracle_text": "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1.",
+"power": "*",
+"toughness": "1+*",
+"cmc": 2
+},
+{
 "name": "Candelabra of Tawnos",
 "type_line": "Artifact",
 "mana_cost": "{1}",

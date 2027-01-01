@@ -42,7 +42,7 @@ fn fits(g: &Game, e: &Node, card: &GameObject, player: Pid, source: &GameObject)
     e[k::filter].opt().is_none_or(|f| matches_filter(g, card, f, &Fx::new(player, Some(source)).anywhere(), None))
 }
 /// The effects on this player that last this turn.
-fn effects_on(g: &Game, player: Pid, rule: Atom) -> impl Iterator<Item = &PlayerEffect> {
+pub fn effects_on(g: &Game, player: Pid, rule: Atom) -> impl Iterator<Item = &PlayerEffect> {
     let there = |e: &PlayerEffect| e.while_there.is_none_or(|r| g.at(r).is_some_and(|o| o.zone == k::battlefield && e.while_yours.is_none_or(|p| o.controller == p)));
     g.player_effects.iter().filter(move |e| e.player == player && e.rule == rule && e.last_turn >= g.turn && there(e))
 }

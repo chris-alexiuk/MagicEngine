@@ -171,11 +171,19 @@ impl<'a> Lister<'a> {
         }
         for id in &g.zones.exile {
             let o = g.o(*id);
-            if o.owner != player || (o.foretold.is_none() && o.plotted.is_none()) {
+            // (Boltfire: "You may cast this card from exile for its flashforward cost.")
+            let forward = || o.face_down.is_none() && printed_statics(face0(o), k::cast_option).iter().any(|a| a[k::effect][k::id].is(k::flashforward));
+            if o.owner != player || (o.foretold.is_none() && o.plotted.is_none() && !forward()) {
                 continue;
             }
             let options = cast_options_for(g, player, o, face0(o));
-            let which = if o.foretold.is_some() { k::foretell } else { k::plot };
+            let which = if o.foretold.is_some() {
+                k::foretell
+            } else if o.plotted.is_some() {
+                k::plot
+            } else {
+                k::flashforward
+            };
             if !options.iter().any(|x| x[k::id].is(which)) {
                 continue;
             }

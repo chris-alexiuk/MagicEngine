@@ -11,6 +11,7 @@ pub fn lifelink(a: &mut Act, source: &GameObject, dealt: i32) -> R {
     if dealt > 0 && has_keyword(a.g, source, k::lifelink) {
         apply_life_gain(a.g, source.controller, dealt, Some(a.controller), a.ev)?;
     }
+    proliferate_link(a.g, source.id, dealt);
     Ok(())
 }
 /// Aurelia's Fury: "each creature dealt damage this way", "players dealt damage this way".
@@ -516,9 +517,15 @@ pub fn trade_blocks(a: &mut Act, e: &Node) -> R<Done> {
 }
 /// "It blocks that creature" (CR 509.3a); `put`: it comes to the battlefield so (CR 509.4).
 pub fn block_now(a: &mut Act, e: &Node, put: bool) -> R<Done> {
-    let Some(attacker) = a.refs(&a.here(&e[k::attacker])).first().copied() else { return Ok(Done::Yes) };
+    // (Noble Ox: "all unblocked creatures attacking you become blocked by Noble Ox".)
+    let attackers = a.refs(&a.here(&e[k::attacker]));
     for id in a.here(&e[k::what]) {
-        block_with(a.g, id, attacker, put, a.ev);
+        for (i, attacker) in attackers.iter().enumerate() {
+            // (One of a band that came to be blocked with another is no longer unblocked.)
+            if i == 0 || a.g.combat.as_ref().and_then(|c| c.attackers.get(attacker.id)).is_some_and(|x| !x.blocked_by.contains(&id)) {
+                block_with(a.g, id, *attacker, i > 0, put, a.ev);
+            }
+        }
     }
     Ok(Done::Yes)
 }

@@ -1045,6 +1045,13 @@ fn you_attack(c: &Check, t: &Node, x: &EvAttacksDeclared) -> Vec<TriggerInfo> {
             .map(|t| TriggerInfo { created: l.iter().filter(|a| a.target == t).filter_map(|a| g.get(a.attacker).and_then(refer)).collect(), player: attacked(g, t), ..d() })
             .collect();
     }
+    // Chatzuk: "Whenever two or more creatures you control attack in a band", for each such band (CR 702.22c).
+    if t[k::perPlayer].is(k::band) {
+        let band = |id: Oid| g.combat.as_ref()?.attackers.get(id)?.band;
+        let bands = uniq(l.iter().filter_map(|a| band(a.attacker)));
+        let of = |b: i32| l.iter().filter(|a| band(a.attacker) == Some(b)).filter_map(|a| g.get(a.attacker).and_then(refer)).collect::<Vec<_>>();
+        return bands.into_iter().map(of).filter(|l| l.len() >= min).map(|l| TriggerInfo { amount: Some(l.len() as i32), created: l, ..d() }).collect();
+    }
     if t[k::perPlayer].t() {
         let at = |a: &&AttackDecl| if matches!(a.target, AttackTarget::Player { .. }) || t[k::atOpponents].is(k::opponents_side) { attacked(g, a.target) } else { None };
         let these = |p: Pid| l.iter().filter(|a| at(a) == Some(p)).map(|a| a.attacker).collect::<Vec<_>>();

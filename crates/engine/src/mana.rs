@@ -143,7 +143,7 @@ impl ManaCost {
             } else if parts.len() > 2 && parts.iter().all(|c| color(*c)) {
                 // Isu the Abominable: "you may pay {G}, {W}, or {U}".
                 out.hybrid.push(parts);
-            } else if parts.len() > 1 && parts.len() < 4 && parts[parts.len() - 1] == k::P && parts[..parts.len() - 1].iter().all(|c| color(*c)) {
+            } else if parts.len() > 1 && parts.len() < 4 && parts[parts.len() - 1] == k::P && parts[..parts.len() - 1].iter().all(|c| color(*c) || *c == k::C) {
                 out.phyrexian.push(parts[..parts.len() - 1].to_vec());
             } else {
                 out.unsupported.push(Atom::new(sym));

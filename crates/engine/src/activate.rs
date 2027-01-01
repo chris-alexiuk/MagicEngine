@@ -76,7 +76,8 @@ pub fn is_equip_ability(a: &Node) -> bool {
     text.strip_prefix("Equip").is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_')) && a[k::effects].nodes().any(|e| e.tag == k::attach)
 }
 pub fn equip_at_instant_speed(g: &Game, player: Pid, a: &Node) -> bool {
-    is_equip_ability(a) && player_rule(g, player, k::equip_instant) > 0
+    // Terry Pin: "You may ignore the words 'Activate only as a sorcery' while activating abilities."
+    (is_equip_ability(a) && player_rule(g, player, k::equip_instant) > 0) || player_rule(g, player, k::ignores_sorcery_words) > 0
 }
 pub fn free_equip_available(g: &Game, player: Pid, a: &Node) -> bool {
     is_equip_ability(a)

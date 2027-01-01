@@ -578,7 +578,9 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     // CR 702.143a, 702.170d.
     let from_exile_alt = o.zone == k::exile
         && own
-        && ((is_alt(k::foretell) && o.foretold.is_some_and(|t| t < g.turn)) || (is_alt(k::plot) && o.plotted.is_some_and(|t| t < g.turn) && main_phase_now(g, player)));
+        && ((is_alt(k::foretell) && o.foretold.is_some_and(|t| t < g.turn))
+            || (is_alt(k::plot) && o.plotted.is_some_and(|t| t < g.turn) && main_phase_now(g, player))
+            || is_alt(k::flashforward));
     let permitted = o.zone == k::graveyard && !escape && may_play_from(g, player, o, false);
     let elsewhere = matches!(o.zone, k::exile | k::library) && during.is_none() && !from_exile_alt;
     let paying = if is_alt(k::pass) { pay_pass(g, player, o) } else { None };
@@ -1308,7 +1310,9 @@ pub fn cast(g: &mut Game, a: &CastArgs, ev: &mut Events) -> R {
     }
     // CR 702.34a, 702.127a, 702.133a; CR 614.1a.
     if way.flashback.is_some() || way.aftermath || way.alt_has(k::exileOnLeave) {
-        g.om(id).exile_on_leave = Some(true.into());
+        // Boltfire: "Then put it on the bottom of your library."
+        let below = way.alt.as_ref().is_some_and(|x| x[k::exileOnLeave].is(k::library_bottom));
+        g.om(id).exile_on_leave = Some(if below { k::library_bottom.into() } else { true.into() });
     } else if during.is_some_and(|x| x.exile_on_leave)
         || way.permitted_exile
         || way.pass.as_ref().is_some_and(|p| exiles_it(g, player, g.o(id), &p[k::exileOnLeave]))

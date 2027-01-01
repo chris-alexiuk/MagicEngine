@@ -2,6 +2,9 @@ const SUPERTYPES = new Set(['Basic', 'Legendary', 'Snow', 'World', 'Ongoing', 'E
 /** Words Scryfall puts on token/emblem type lines that aren't game card types. */
 const NON_TYPES = new Set(['Token', 'Card']);
 
+/** "Summon Dragon", "Summon Legend" (Astral and prize cards): a creature, as its type line has been written since Classic. */
+export const modernTypeLine = (typeLine: string): string => typeLine.replace(/^Summon Legend$/, 'Legendary Creature').replace(/^Summon (?=[A-Z])/, 'Creature — ');
+
 export interface ParsedTypeLine {
   supertypes: string[];
   types: string[];

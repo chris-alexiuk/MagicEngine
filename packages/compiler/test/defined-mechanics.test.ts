@@ -161,8 +161,8 @@ describe('what the reminder text is never asked', () => {
     expect(read('Space sculptor (When this creature dies, you gain 1 life.)')).toMatchObject({ grade: 'manual', unread: ['Space sculptor'] });
   });
 
-  it('a variant of a keyword the rules define ("Coststorm", "Annihinfect")', () => {
-    expect(read('Annihinfect (Whenever this creature attacks, you gain 1 life.)')).toMatchObject({ grade: 'manual', unread: ['Annihinfect'] });
+  it('a variant of a keyword the rules define ("Artifact landcycling", "Ministorm")', () => {
+    expect(read('Ministorm (Whenever this creature attacks, you gain 1 life.)')).toMatchObject({ grade: 'manual', unread: ['Ministorm'] });
   });
 
   it('a keyword action the rules define (abandon, CR 701.33)', () => {

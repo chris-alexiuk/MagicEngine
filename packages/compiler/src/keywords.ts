@@ -47,6 +47,8 @@ export const CORE_KEYWORDS: KeywordSpec[] = [
     'living metal', 'cipher', 'aftermath', 'exploit', 'ingest', 'friends forever', 'choose a background',
     'doctor\'s companion', 'compleated', 'for mirrodin!', 'shadow', 'totem armor', 'umbra armor', 'hidden agenda',
     'station', 'start your engines!', 'job select', 'increment', 'trample over planeswalkers',
+    // Playtest cards.
+    'bedtime story', 'deworded', 'proliferatelink',
   ]),
   ...num([
     'absorb', 'afflict', 'afterlife', 'amplify', 'annihilator', 'bloodthirst', 'bushido', 'crew', 'dredge',
@@ -57,7 +59,7 @@ export const CORE_KEYWORDS: KeywordSpec[] = [
   ...cost([
     'bestow', 'blitz', 'buyback', 'cycling', 'dash', 'disturb', 'echo', 'embalm', 'emerge', 'encore', 'entwine',
     'equip', 'escape', 'eternalize', 'evoke', 'flashback', 'foretell', 'fortify', 'kicker', 'multikicker',
-    'level up', 'madness', 'megamorph', 'morph', 'mutate', 'ninjutsu', 'commander ninjutsu', 'outlast', 'overload',
+    'level up', 'madness', 'megamorph', 'morph', 'mutate', 'negamorph', 'ninjutsu', 'commander ninjutsu', 'outlast', 'overload',
     'plot', 'prowl', 'reconfigure', 'replicate', 'scavenge', 'spectacle', 'surge', 'transmute', 'unearth', 'ward',
     'miracle', 'disguise', 'cleave', 'offspring', 'freerunning', 'squad', 'suspend', 'impending', 'transfigure',
     'more than meets the eye', 'aura swap', 'recover', 'warp', 'harmonize', 'sneak', 'exhaust', 'craft',

@@ -654,6 +654,8 @@ impl Ask<'_> {
                     )
             }
             k::firstCastThisTurn => v.none() || self.first_cast(v.node()),
+            // Second City: "your second spell in a turn", as it is being cast.
+            k::spellsBefore => v.none() || casts(g, false, cx.fresh).iter().filter(|s| s.player == cx.controller && s.id != o.id).count() as i32 == v.n(),
             k::combatWithSource => v.none() || self.combat_with_source(v.a()),
             k::statIsChosenNumber => {
                 // (Squall, Gunblade Duelist: "power or toughness".)
@@ -683,6 +685,8 @@ impl Ask<'_> {
             k::damagedThisTurn => !v.t() || o.damaged_turn == Some(g.turn),
             // CR 201.2: by any name of the card, unless it was given another.
             k::name => !v.t() || if c.name != face_of(g, o).name { v.is(c.name) } else { self.is_card_named(v.a()) },
+            // Chea: "any creature with 'Familiar' in its name".
+            k::nameHas => !v.t() || c.name.s().split(|c: char| !c.is_alphanumeric()).any(|w| w == v.a().s()),
             k::notName => !v.t() || !self.is_card_named(v.a()),
             k::namedAnyOf => !v.t() || if c.name != face_of(g, o).name { v.lists(c.name) } else { v.atoms().any(|n| self.is_card_named(n)) },
             k::manaCostIs => v.none() || v.lists(face_of(g, o).mana_cost),
@@ -728,6 +732,8 @@ impl Ask<'_> {
             }
             // Muraganda Petroglyphs, Fang-Druid Summoner
             k::noAbilities => !v.t() || self.no_abilities(),
+            // TL;DR: "any abilities other than keywords".
+            k::otherThanKeywords => !v.t() || self.more_than_keywords(),
             // Sovereigns of Lost Alara: "an Aura card that could enchant that creature" (`couldEnchant`, bound).
             k::attachableTo => {
                 v.none() || g.get(Oid::from(v.a())).is_some_and(|t| could_attach_as(g, o, if o.zone == k::battlefield { o.controller } else { cx.controller }, None, Ok(t)))
@@ -1077,7 +1083,16 @@ impl Ask<'_> {
         let lost = o.zone == k::battlefield && lost_abilities(g).contains(&o.id);
         // CR 305.6: a basic land type is an ability.
         let printed = || !face.unparsed.is_empty() || BASIC_TYPES.iter().any(|t| c.subtypes.has(*t));
-        c.keywords.is_empty() && object_abilities(g, o).is_empty() && (lost || !printed())
+        // (Muraganda Eldrazi: "This creature counts as having no abilities.")
+        let counts = !lost && face.keywords.iter().any(|x| x.tag == k::deworded);
+        counts || (c.keywords.is_empty() && object_abilities(g, o).is_empty() && (lost || !printed()))
+    }
+    fn more_than_keywords(&self) -> bool {
+        let Ask { g, o, c, .. } = *self;
+        let face = face_of(g, o);
+        let lost = o.zone == k::battlefield && lost_abilities(g).contains(&o.id);
+        let printed = || !face.unparsed.is_empty() || BASIC_TYPES.iter().any(|t| c.subtypes.has(*t));
+        c.keywords.iter().any(|x| x.tag == k::ability) || object_abilities(g, o).iter().any(|a| !keyword_line(a[k::text].a().s())) || (!lost && printed())
     }
     fn like_any(&self, f: &Node, alike: impl Fn(&Chars, &Chars) -> bool) -> bool {
         let cx = Fx { any_zone: false, last_controller: None, look_back: false, mv: None, ..*self.cx };

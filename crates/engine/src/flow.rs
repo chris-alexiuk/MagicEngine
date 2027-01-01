@@ -1089,16 +1089,13 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
         }
         k::main1 => {
             // CR 714.3c.
-            for id in g.zones.battlefield.clone() {
-                if g.o(id).controller == active {
-                    add_lore(g, id, ev, false);
-                }
-            }
+            tell_sagas(g, false, ev);
             // CR 703.4g, 717.4.
             if yours_to_visit(g, active) {
                 return ask_alone(g, active, node! { type_: k::visit_attractions, turn: true }, ev);
             }
         }
+        k::end => tell_sagas(g, true, ev),
         k::beginning_of_combat => {
             // CR 500.8, 507.1, 802.2.
             g.turn_log.combat_phases = Some(g.turn_log.combat_phases.or0() + 1);
@@ -1138,6 +1135,14 @@ pub fn begin_step(g: &mut Game, step: Atom, ev: &mut Events) -> R {
     // CR 117.3a, 502.4, 514.3.
     give_priority(g, active);
     Ok(())
+}
+/// CR 714.3c: a lore counter on each of the active player's Sagas; a bedtime story's comes at the beginning of the end step.
+fn tell_sagas(g: &mut Game, bedtime: bool, ev: &mut Events) {
+    for id in g.zones.battlefield.clone() {
+        if g.o(id).controller == g.active && bedtime_story(face_of(g, g.o(id))) == bedtime {
+            add_lore(g, id, ev, false);
+        }
+    }
 }
 /// A question of a turn-based action: a resolution of its own, that goes on with the turn once it is answered.
 pub fn ask_alone(g: &mut Game, player: Pid, effect: Node, ev: &mut Events) -> R {

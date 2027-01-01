@@ -1021,6 +1021,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             let there = fitting(true);
             len(uniq(there.iter().flat_map(|o| chars(g, o).subtypes.iter().copied()).filter(|t| subtype_kind(*t) == Some(k::planeswalker))).len())
         }
+        // Subgoyf: "different subtypes other than creature types" (CR 205.3).
+        k::creature_types_among if e[k::other].t() => {
+            let there = fitting(true);
+            len(uniq(there.iter().flat_map(|o| chars(g, o).subtypes.iter().copied()).filter(|t| subtype_kind(*t) != Some(k::creature))).len())
+        }
         // CR 702.73a.
         k::creature_types_among => len(uniq(fitting(true).iter().flat_map(|o| creature_types_of(chars(g, o)).into_owned())).len()),
         k::spells_cast_this_game => first(k::player).map_or(0, |p| g.p(p).casts.or0()),
@@ -1047,6 +1052,11 @@ fn count(cx: &Cx, e: &Node) -> i32 {
                 }
                 if e[k::opponents].t() { s.player != you } else { e[k::anyone].t() || s.player == p }
             };
+            // Friarball: "for each different mana value among other spells and lands you've played this turn".
+            if e[k::distinctMv].t() {
+                let land = lands_played(g, false, cx.fresh).iter().any(|l| l.0 == p).then_some(0);
+                return len(uniq(cast.iter().filter(fits).map(|s| s.mv).chain(land)).len());
+            }
             // "The number of card types among spells you've cast this turn."
             if e[k::cardTypes].t() {
                 return len(uniq(cast.iter().filter(fits).flat_map(|s| s.was.types.iter().copied())).len());
@@ -1449,7 +1459,9 @@ fn count(cx: &Cx, e: &Node) -> i32 {
             if e[k::stat].is(k::damage) {
                 return hit.filter(|d| d.was.is_some_and(|w| was_matches(w, e[k::filter].opt(), you, false))).map(|d| d.amount).sum();
             }
-            len(uniq(hit.filter(|d| d.was.is_some_and(|w| was_matches(w, e[k::filter].opt(), you, false))).map(|d| (d.source, d.zcc))).len())
+            // Night of the Flying Merfolk: "each creature you control that dealt combat damage": one you control now.
+            let still = |d: &Dealt| !e[k::mine].t() || g.get(d.source).is_some_and(|o| d.zcc.is_none_or(|z| z == o.zcc) && o.zone == k::battlefield && o.controller == you);
+            len(uniq(hit.filter(|d| d.was.is_some_and(|w| was_matches(w, e[k::filter].opt(), you, false)) && still(d)).map(|d| (d.source, d.zcc))).len())
         }
         // CR 702.33c.
         // Riku of Many Paths: "the number of times you chose a mode for that spell".

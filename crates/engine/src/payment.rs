@@ -1605,6 +1605,8 @@ pub fn run_mana_ability(g: &mut Game, player: Pid, step: &PlannedActivation, ev:
             Done::Yes => {}
             Done::Expand(more) => more.into_iter().rev().for_each(|x| queue.push_front(x)),
             _ if e.tag == k::add_mana => bail!("Choose which mana to add."),
+            // Under-Construction Skyscraper: "Scry 1" goes with the mana, asked as soon as it is made.
+            _ if e.tag == k::scry => ask_at_once(g, id, vec![e.clone()]),
             _ => bail!("That mana ability can’t be resolved automatically."),
         }
     }

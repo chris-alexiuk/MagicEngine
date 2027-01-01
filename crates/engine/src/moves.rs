@@ -1062,11 +1062,18 @@ pub fn final_chapter(face: &FaceDef) -> i32 {
     let chapters = |line: &str| line.split_once(" —").and_then(|(head, _)| head.split(", ").map(roman).collect::<Option<Vec<i32>>>());
     face.oracle.s().lines().filter_map(chapters).flatten().max().unwrap_or(0)
 }
+pub fn bedtime_story(face: &FaceDef) -> bool {
+    face.keywords.iter().any(|x| x.tag == k::bedtime_story)
+}
 /// CR 714.3a.
 pub fn add_lore(g: &mut Game, id: Oid, ev: &mut Events, entering: bool) {
     let face = face_of(g, g.o(id));
     let last = final_chapter(face);
     if last == 0 {
+        return;
+    }
+    // Night of the Flying Merfolk: at the beginning of your end step, and not as it enters.
+    if entering && bedtime_story(face) {
         return;
     }
     // CR 702.155b.
@@ -1128,6 +1135,7 @@ pub enum Which {
 fn own_change(g: &mut Game, id: Oid, e: &Node) -> Option<EnterChange> {
     match e.tag {
         // CR 614.1d.
+        k::enters_tapped if e.has(k::from) => None,
         k::enters_tapped => {
             if let Some(unless) = e[k::unless].opt() {
                 // CR 614.12: it isn't there yet.
@@ -1598,6 +1606,12 @@ pub fn draw_now(g: &mut Game, player: Pid, ev: &mut Events) -> R {
         ask_at_once(g, id, vec![node! { type_: k::may, effects: vec![node! { type_: k::reveal_as_drawn }] }]);
     }
     Ok(())
+}
+/// Phyrexian Seedling: "Damage dealt by this creature also causes you to proliferate that many times", before state-based actions.
+pub fn proliferate_link(g: &mut Game, source: Oid, dealt: i32) {
+    if dealt > 0 && g.get(source).is_some_and(|o| has_keyword(g, o, k::proliferatelink)) {
+        ask_at_once(g, source, vec![node! { type_: k::proliferate }; dealt as usize]);
+    }
 }
 /// Ask about something right after it has happened, before anything triggers from it.
 pub fn ask_at_once(g: &mut Game, source: Oid, effects: Vec<Node>) {

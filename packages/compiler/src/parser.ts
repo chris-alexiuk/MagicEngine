@@ -35,7 +35,7 @@ import { CORE_RULES } from './rules/index.js';
  */
 
 /** Static abilities that work from whatever permanent has them (each is asked for among all those at work). */
-const HELD = new Set(['continuous', 'player_rule', 'cost_modifier', 'prevent_damage', 'combat_limit', 'draw_replacement', 'replace_quantity', 'trigger_extra', 'attack_tax', 'enter_counters_others', 'cast_prohibition', 'graveyard_cast', 'top_permission', 'play_pass']);
+const HELD = new Set(['continuous', 'player_rule', 'cost_modifier', 'prevent_damage', 'combat_limit', 'draw_replacement', 'replace_quantity', 'trigger_extra', 'attack_tax', 'enter_counters_others', 'cast_prohibition', 'graveyard_cast', 'top_permission', 'play_pass', 'unpreventable']);
 
 export interface ParseContext {
   /** Full card name and face name; both are used to spot self-references. */
@@ -1051,6 +1051,8 @@ export class ParserRegistry {
           kw.abilities = [{ kind: 'static', text: `${capitalise(kw.id)}—${kw.cost}`, effect: { type: 'cast_option', id: kw.id, kind: 'alternative', cost, ...from } as CastOptionNode }];
         }
       }
+      // Flavor Disaster: megamorph, but for the counter.
+      if (kw.id === 'negamorph') Object.assign(kw, { id: 'megamorph', counter: '-1/-1' });
       // CR 702.37a, 702.168a with other costs, or an X in it (CR 702.37f): "Morph—Discard a card.", "Morph {X}{B}{B}".
       if (['morph', 'megamorph', 'disguise'].includes(kw.id) && kw.cost && (kw.cost.includes('{X}') || !/^(\{[^}]+\})+$/.test(kw.cost))) {
         const cost = parseCost(kw.cost.replace(/\.$/, ''), false, new Binder(env as GrammarEnv));
@@ -1494,6 +1496,8 @@ export class ParserRegistry {
     const kws = this.keywords.parseLine(line);
     if (!kws) return null;
     for (const kw of kws) {
+      // Mothers Yamazaki: "Partner with itself".
+      if (kw.id === 'partner_with' && kw.text === 'itself') kw.text = env.faceName;
       // CR 702.5a / CR 303.4a: what an Aura can enchant is also what the Aura spell targets.
       if (kw.id === 'enchant' && kw.text) {
         if (kw.text === 'player' || kw.text === 'opponent') kw.player = kw.text === 'player' ? 'any' : 'opponent';

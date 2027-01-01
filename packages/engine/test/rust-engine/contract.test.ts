@@ -22,8 +22,7 @@ const NO_USE: Record<string, string> = {
   doctor_s_companion: 'the same',
   partner_with: 'the same (its search is a triggered ability of its own)',
   dungeon_entry: 'a line on a dungeon card, whose rooms the compiler gives with where they lead',
-  devoid: 'the card’s colors are printed data, and come without any',
-  assist: 'another player may help pay: never required',
+  hope: 'a line of the same card asks for it by its name (Sliver of Hope)',
   named: 'the names of cards an effect makes: the compiler puts the cards themselves in with them (`linkNamed`)',
 };
 

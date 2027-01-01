@@ -893,6 +893,25 @@ pub fn exchange_with_card(a: &mut Act, e: &Node) -> R<Done> {
     let first = |r: &Val| a.objects(r).first().copied();
     let (Some(id), Some(card)) = (first(&e[k::what]), first(&e[k::of])) else { return Ok(Done::Yes) };
     let player = a.g.o(id).controller;
+    // Arcanum Things: an Equipment for one in hand, attached to what this one was.
+    if a.zone_of(card) == k::hand && chars(a.g, a.g.o(card)).subtypes.has(k::Equipment) {
+        if !a.on_board(id) || a.g.o(id).owner != player {
+            return Ok(Done::Yes);
+        }
+        let host = a.g.o(id).attached_to.and_then(|r| a.g.at(r)).map(|h| h.id);
+        let then = move |g: &mut Game, _: Option<&Move>, ev: &mut Events| -> R {
+            if let Some(h) = host.filter(|h| g.o(card).zone == k::battlefield && could_attach_as(g, g.o(card), player, None, Ok(g.o(*h)))) {
+                attach(g, card, h, ev);
+            }
+            Ok(())
+        };
+        let plan = vec![
+            PlannedMove::new(id, k::hand),
+            PlannedMove { opts: MoveOptions { controller: Some(player), ..d() }, then: Some(Box::new(then)), ..PlannedMove::new(card, k::battlefield) },
+        ];
+        move_together(a.g, plan, a.ev)?;
+        return Ok(Done::Yes);
+    }
     // CR 702.65a, 702.65b: with an Aura card in hand, both or neither.
     if a.zone_of(card) == k::hand {
         let host = a.g.o(id).attached_to.and_then(|r| a.g.at(r)).map(|h| h.id);
@@ -3125,8 +3144,25 @@ pub fn conjure(a: &mut Act, e: &Node) -> R<Done> {
     Ok(Done::Yes)
 }
 /// Garth One-Eye: "Choose a card name that hasn't been chosen from among …. Create a copy of the card with the chosen name. You may cast the copy."
+/// Jund 'Em Out: one of them at random, cast without paying; `to: battlefield`: a token that's a copy of it (CR 707.2).
 pub fn copy_named(a: &mut Act, e: &Node) -> R<Done> {
     let cards = named_cards(a, e);
+    if e[k::random].t() && !cards.is_empty() {
+        let card = cards[if cards.len() > 1 { a.g.random_below(cards.len()) } else { 0 }];
+        if !e[k::to].is(k::battlefield) {
+            return Ok(Done::Expand(vec![node! { type_: k::cast_copy_of, ofCard: card, face: 0, mandatory: e[k::mandatory].clone() }]));
+        }
+        let opts = TokenOptions { by: Some(a.me()), ..d() };
+        let mut made = Vec::new();
+        for p in a.players(&e[k::who]) {
+            made.extend(create_token_copies(a.g, p, CardFace { card, face: 0 }, 1, a.ev, &opts, None)?);
+        }
+        let created = a.refs(&made);
+        if let Some(r) = a.res() {
+            r.created = created;
+        }
+        return Ok(Done::Yes);
+    }
     let had = a.src().and_then(|s| s.chosen.as_ref()).map_or(vec![], |c| c.noted_types.to_vec());
     let name = |a: &Act, key: &Atom| a.g.card(*key).map_or(*key, |c| c.faces[0].name);
     let options: Vec<Atom> = cards.iter().map(|key| name(a, key)).filter(|n| !had.contains(n)).collect();

@@ -405,11 +405,12 @@ pub fn turned_up(g: &mut Game, id: Oid, how: TurnedUp, ev: &mut Events) {
     g.om(id).face_down = None;
     let face = own_side(g, g.o(id));
     // CR 702.37b, 708.8, 122.6.
-    let mega = face.keywords.iter().any(|x| how.paid && x.tag == k::megamorph);
+    // (Negamorph: a -1/-1 counter.)
+    let mega = face.keywords.iter().find(|x| how.paid && x.tag == k::megamorph).map(|x| x[k::counter].word().unwrap_or(a!("+1/+1")));
     // CR 708.11: "As this is turned face up, …"
     let as_it_is: Vec<Node> = statics(face, k::as_enters).filter(|e| e[k::turnedUp].t()).map(|e| e.with(k::now, true)).collect();
-    if mega && !counter_blocked(g, g.o(id), a!("+1/+1")) {
-        put_counters(g, id, player, a!("+1/+1"), 1, Some(ev));
+    if let Some(counter) = mega.filter(|c| !counter_blocked(g, g.o(id), *c)) {
+        put_counters(g, id, player, counter, 1, Some(ev));
     }
     for e in as_it_is {
         queue_as_enters(g, id, &e);
@@ -463,12 +464,14 @@ fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) ->
         Some(key) => play_pass(g, player, o, true).filter(|p| p.0 == key).map(|p| (p.1, pass_source(g, key))),
         None => given_pass(g, player, o).map(|p| (p, given_by(g, player, o))),
     };
+    // Fetching Garden: "enters the battlefield tapped if it was played from your hand."
+    let slow = printed_statics(face, k::enters_tapped).iter().any(|a| a[k::effect][k::from].is(from));
     g.pm(player).lands_played_this_turn += 1;
     g.turn_log.graveyard_casts.extend(key);
     one_was_played(g, player, id);
     // CR 116.2a. ("If you do, it enters tapped.")
     let how: Vec<Node> = pass.iter().flat_map(|p| p.0[k::rider].to_nodes()).filter(|e| e.tag == k::spell_enter_counters).collect();
-    let tapped = how.iter().any(|e| e[k::tapped].t());
+    let tapped = slow || how.iter().any(|e| e[k::tapped].t());
     let counters = how.iter().filter(|e| e.has(k::counter)).map(|e| (e[k::counter].a(), e[k::amount].n_or(1))).collect();
     let with = g.o(id).exiled_by;
     move_object(g, id, k::battlefield, ev, MoveOptions { controller: Some(player), face: Some(index), tapped, counters, ..d() })?;

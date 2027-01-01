@@ -752,6 +752,8 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
         let Some(x) = cast_answer(a) else {
             return ask_cast(a, id, f!("Cast a copy of {}{}?", name_of(a.g, a.g.o(id)), if paid { ", paying for it" } else { " without paying its mana cost" }));
         };
+        // (The Heron Moon: "Cast it without paying its mana cost.")
+        let x = if e[k::mandatory].t() && !x.cast { forced_cast(a, id).unwrap_or(x) } else { x };
         if x.cast {
             cast_now(a, id, x, CastNow { pay: paid, ..d() })?;
         }

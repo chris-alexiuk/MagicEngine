@@ -815,6 +815,16 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
             (names, "Choose one of the names.")
         }
         k::card_name => (card_names(a.g, e[k::filter].opt()), "Choose a card name."),
+        // Aswan Jaguar: "a random creature type from those in target opponent's deck".
+        k::creature_type if e.has(k::among) => {
+            let there = a.objects(&e[k::among]);
+            let mut types = uniq(there.iter().flat_map(|id| creature_types_of(chars(a.g, a.g.o(*id))).into_owned()));
+            types.sort_by_key(|t| t.s());
+            if types.is_empty() {
+                return Ok(Done::Yes);
+            }
+            (types, "Choose one of the creature types.")
+        }
         k::color | k::creature_type if e.has(k::options) => (e[k::options].to_atoms(), "Choose one."),
         k::color => (COLORS.to_vec(), "Choose a color."),
         // March from Velis Vel: "a nonbasic land type".
@@ -840,6 +850,7 @@ pub fn choose_value(a: &mut Act, e: &Node) -> R<Done> {
     }
     // (Sarpadian Empires: what goes with the choice made.)
     let said = said.or_else(|| options.first().copied().filter(|_| e.has(k::options) && options.len() == 1));
+    let said = said.or_else(|| e[k::random].t().then(|| options[a.g.random_below(options.len())]));
     let secret = e[k::secret].t();
     let Some(said) = said else { return ask(AskChooseOption { player: you, options, text: text.into(), source_name: a.source_name(), secret, ..d() }) };
     if !options.contains(&said) {

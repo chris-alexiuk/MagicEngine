@@ -195,6 +195,8 @@ pub fn lethal_stat(g: &Game, o: &GameObject) -> i32 {
 fn combat_damage_of(g: &Game, o: &GameObject) -> i32 {
     if has_rule(g, o, k::assigns_no_combat_damage) {
         0
+    } else if has_rule(g, o, k::damage_by_mana_value) {
+        mana_value_of(g, o)
     } else if has_rule(g, o, k::damage_by_toughness) {
         toughness(g, o)
     } else if has_rule(g, o, k::negative_power_assigned) {
@@ -1362,14 +1364,18 @@ fn damage_to_ask(g: &Game, dealers: &[Oid]) -> Vec<CombatDamageQueue> {
             }
         }
         // CR 510.1d.
-        if let Some(b) = c.blockers.get(o.id).filter(|b| !b.also_blocking.is_empty()) {
+        // (Toddler's Rage: with tantrum, what is past lethal may go to the attacking player.)
+        let tantrum = has_keyword(g, o, k::tantrum);
+        if let Some(b) = c.blockers.get(o.id).filter(|b| tantrum || !b.also_blocking.is_empty()) {
             let blocked = blocked_attackers(g, b);
-            if blocked.len() > 1 {
+            if blocked.len() > 1 || (tantrum && !blocked.is_empty()) {
+                let through = tantrum.then(|| DamageRecipient::Player { player: blocked[0].controller });
                 let choice = DamageChoice {
                     attacker: o.id,
                     power: amount,
                     blockers: blocked.iter().map(|b| b.id).collect(),
-                    suggested: suggest_assignment(g, o, &blocked, None, None, amount),
+                    trample_target: through,
+                    suggested: suggest_assignment(g, o, &blocked, through, None, amount),
                     ..d()
                 };
                 if banding(&blocked) { choices.push(choice) } else { give(&mut theirs, o.controller, choice) }
@@ -1533,6 +1539,7 @@ fn deal_combat_damage(g: &mut Game, plan: Vec<PlannedDamage>, ev: &mut Events) -
                     None => gain.push((source.controller, dealt)),
                 }
             }
+            proliferate_link(g, x.source, dealt);
         }
         Ok(())
     })?;
@@ -1563,7 +1570,7 @@ pub fn needs_second_damage_step(g: &GameState) -> bool {
 /// CR 508.4, 506.3b: it is put onto the battlefield attacking.
 /// CR 509.4, 509.4a, 506.3e: put onto the battlefield blocking that creature.
 pub fn enter_blocking(g: &mut Game, id: Oid, attacker: ObjectRef, ev: &mut Events) {
-    block_with(g, id, attacker, true, ev);
+    block_with(g, id, attacker, false, true, ev);
 }
 /// False Orders: "remove [it] from combat. Creatures it was blocking that had become blocked by only that creature this combat become unblocked."
 pub fn stop_blocking(g: &mut Game, id: Oid, ev: &mut Events) {
@@ -1632,7 +1639,7 @@ pub fn trade_blocks(g: &mut Game, one: Oid, other: Oid, attackers: bool, ev: &mu
     }
 }
 /// `put`: it comes to the battlefield so (CR 509.4), and never "blocks" (CR 509.3a).
-pub fn block_with(g: &mut Game, id: Oid, attacker: ObjectRef, put: bool, ev: &mut Events) {
+pub fn block_with(g: &mut Game, id: Oid, attacker: ObjectRef, more: bool, put: bool, ev: &mut Events) {
     let o = g.o(id);
     let (zcc, player) = (o.zcc, o.controller);
     let at = g.combat.as_ref().and_then(|c| c.attackers.get(attacker.id)).filter(|a| a.zcc == attacker.zcc);
@@ -1640,7 +1647,10 @@ pub fn block_with(g: &mut Game, id: Oid, attacker: ObjectRef, put: bool, ev: &mu
     // CR 702.22h.
     let others = band_of(combat(g), attacker.id);
     let c = combat_mut(g);
-    c.blockers.set(id, CombatBlocker { zcc, blocking: attacker.id, also_blocking: others.clone(), ..d() });
+    match c.blockers.get_mut(id).filter(|b| more && b.zcc == zcc) {
+        Some(b) => b.also_blocking.extend([attacker.id].into_iter().chain(others.iter().copied())),
+        None => c.blockers.set(id, CombatBlocker { zcc, blocking: attacker.id, also_blocking: others.clone(), ..d() }),
+    }
     let all: Vec<Oid> = std::iter::once(attacker.id).chain(others).collect();
     for x in &all {
         let a = c.attackers.get_mut(*x).expect("it attacks");
