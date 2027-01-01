@@ -71,6 +71,8 @@ pub const CONDITION_TYPES: &[&str] = &[
     "cast_in_main_phase",
     "cast_off_sorcery_timing",
     "chosen_word",
+    "draft_noted",
+    "whole_pool",
     "most_of",
     "entry_is",
     "lki_was",
@@ -144,6 +146,14 @@ pub fn eval_condition(c: &Node, cx: &Cx) -> bool {
         }
         // CR 614.12.
         k::chosen_word => chosen_for(g, source).and_then(|x| x.word).is_some_and(|w| c[k::word].is(w)),
+        // Spire Phantasm: "if you guessed correctly for a card named ~"; Animus of Predation: "if you removed a creature card with flying from the
+        // draft with cards named ~".
+        k::draft_noted => yes({
+            let notes = notes_for(g, you, c[k::named].a());
+            c[k::word].word().map_or(!notes.is_empty(), |w| notes.contains(&w))
+        }),
+        // Worldknit: "as long as every card in your card pool started the game in your library or in the command zone".
+        k::whole_pool => yes(me.is_some_and(|p| !p.left_out)),
         // CR 307.5; CR 707.10: a copy wasn't cast.
         k::cast_off_sorcery_timing => how_cast(cx, None).is_some_and(|h| h.off_sorcery_timing && !h.copy && h.by == you),
         k::cast_in_main_phase => how_cast(cx, None).is_some_and(|h| h.main_phase && !h.copy && h.by == you),

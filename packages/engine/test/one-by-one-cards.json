@@ -41569,5 +41569,604 @@
 "mana_cost": "{1}",
 "oracle_text": "{X}, {T}: Untap X target lands.",
 "cmc": 1
+},
+{
+"name": "Adriana's Valor",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nWhenever a creature you control with the chosen name attacks, you may pay {W}. If you do, that creature gains indestructible until end of turn. (Damage and effects that say \"destroy\" don't destroy it.)",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Advantageous Proclamation",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "(Start the game with this conspiracy face up in the command zone.)\nYour minimum deck size is reduced by five.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Aether Searcher",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{7}",
+"oracle_text": "Reveal this card as you draft it. Reveal the next card you draft and note its name.\nWhen this creature enters, you may search your hand and/or library for a card with a name noted as you drafted cards named Aether Searcher. You may cast it without paying its mana cost. If you search your library this way, shuffle.",
+"power": "6",
+"toughness": "4",
+"cmc": 7
+},
+{
+"name": "Agent of Acquisitions",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{2}",
+"oracle_text": "Draft this card face up.\nInstead of drafting a card from a booster pack, you may draft each card in that booster pack, one at a time. If you do, turn this card face down and you can't draft cards for the rest of this draft round. (You may look at booster packs passed to you.)",
+"power": "2",
+"toughness": "1",
+"cmc": 2
+},
+{
+"name": "Amulet of Quoz",
+"type_line": "Artifact",
+"mana_cost": "{6}",
+"oracle_text": "Remove this card from your deck before playing if you're not playing for ante.\n{T}, Sacrifice this artifact: Target opponent may ante the top card of their library. If they don't, you flip a coin. If you win the flip, that player loses the game. If you lose the flip, you lose the game. Activate only during your upkeep.",
+"cmc": 6
+},
+{
+"name": "Animus of Predation",
+"type_line": "Creature — Avatar",
+"mana_cost": "{4}{G}",
+"oracle_text": "Draft this card face up.\nAs you draft a card, you may remove it from the draft face up. (It isn't in your card pool.)\nIf you removed a creature card with flying from the draft with cards named Animus of Predation, this creature has flying. The same is true for first strike, double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, reach, and vigilance.",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Arcane Savant",
+"type_line": "Creature — Human Wizard",
+"mana_cost": "{3}{U}{U}",
+"oracle_text": "Before you shuffle your deck to start the game, you may reveal this card from your deck and exile an instant or sorcery card you drafted that isn't in your deck.\nWhen this creature enters, copy a card you exiled with cards named Arcane Savant. You may cast the copy without paying its mana cost.",
+"power": "3",
+"toughness": "3",
+"cmc": 5
+},
+{
+"name": "Archdemon of Paliano",
+"type_line": "Creature — Demon",
+"mana_cost": "{2}{B}{B}",
+"oracle_text": "Draft this card face up.\nAs long as this card is face up during the draft, you can't look at booster packs and must draft cards at random. After you draft three cards this way, turn this card face down. (You may look at cards as you draft them.)\nFlying",
+"power": "5",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Assemble the Rank and Vile",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nCreatures you control with the chosen name have \"When this creature dies, you may pay {B}. If you do, create a tapped 2/2 black Zombie creature token.\"",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Backup Plan",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "(Start the game with this conspiracy face up in the command zone.)\nDraw an additional hand of seven cards as the game begins. Before taking mulligans, shuffle all but one of your hands into your library.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Brago's Favor",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nSpells with the chosen name you cast cost {1} less to cast.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Bronze Tablet",
+"type_line": "Artifact",
+"mana_cost": "{6}",
+"oracle_text": "Remove this card from your deck before playing if you're not playing for ante.\nThis artifact enters tapped.\n{4}, {T}: Exile this artifact and target nontoken permanent an opponent owns. That player may pay 10 life. If they do, put this card into its owner's graveyard. Otherwise, that player owns this card and you own the other exiled card.",
+"cmc": 6
+},
+{
+"name": "Caller of the Untamed",
+"type_line": "Creature — Elf Shaman",
+"mana_cost": "{3}{G}",
+"oracle_text": "Before you shuffle your deck to start the game, you may reveal this card from your deck and exile a creature card you drafted that isn't in your deck.\n{X}, {T}: Create a token that's a copy of a card you exiled with cards named Caller of the Untamed. X is the mana value of that card.",
+"power": "2",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Canal Dredger",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{4}",
+"oracle_text": "Draft this card face up.\nEach player passes the last card from each booster pack to a player who drafted a card named Canal Dredger.\n{T}: Put target card from your graveyard on the bottom of your library.",
+"power": "1",
+"toughness": "5",
+"cmc": 4
+},
+{
+"name": "Cogwork Grinder",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{6}",
+"oracle_text": "Draft this card face up.\nAs you draft a card, you may remove it from the draft face down. (Those cards aren't in your card pool.)\nThis creature enters with X +1/+1 counters on it, where X is the number of cards you removed from the draft with cards named Cogwork Grinder.",
+"power": "0",
+"toughness": "0",
+"cmc": 6
+},
+{
+"name": "Cogwork Librarian",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{4}",
+"oracle_text": "Draft this card face up.\nAs you draft a card, you may draft an additional card from that booster pack. If you do, put this card into that booster pack.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Cogwork Spy",
+"type_line": "Artifact Creature — Bird Construct",
+"mana_cost": "{3}",
+"oracle_text": "Reveal this card as you draft it. You may look at the next card drafted from this booster pack.\nFlying",
+"power": "2",
+"toughness": "1",
+"cmc": 3
+},
+{
+"name": "Cogwork Tracker",
+"type_line": "Artifact Creature — Dog Construct",
+"mana_cost": "{4}",
+"oracle_text": "Reveal this card as you draft it and note the player who passed it to you.\nThis creature attacks each combat if able.\nThis creature attacks a player you noted for cards named Cogwork Tracker each combat if able.",
+"power": "4",
+"toughness": "4",
+"cmc": 4
+},
+{
+"name": "Contract from Below",
+"type_line": "Sorcery",
+"mana_cost": "{B}",
+"oracle_text": "Remove this card from your deck before playing if you're not playing for ante.\nDiscard your hand, ante the top card of your library, then draw seven cards.",
+"cmc": 1
+},
+{
+"name": "Custodi Peacekeeper",
+"type_line": "Creature — Human Cleric",
+"mana_cost": "{2}{W}",
+"oracle_text": "Reveal this card as you draft it and note how many cards you've drafted this draft round, including this card.\n{W}, {T}: Tap target creature with power less than or equal to the highest number you noted for cards named Custodi Peacekeeper.",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Darkpact",
+"type_line": "Sorcery",
+"mana_cost": "{B}{B}{B}",
+"oracle_text": "Remove this card from your deck before playing if you're not playing for ante.\nYou own target card in the ante. Exchange that card with the top card of your library.",
+"cmc": 3
+},
+{
+"name": "Deal Broker",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{3}",
+"oracle_text": "Draft this card face up.\nImmediately after the draft, you may reveal a card in your card pool. Each other player may offer you one card in their card pool in exchange. You may accept any one offer.\n{T}: Draw a card, then discard a card.",
+"power": "2",
+"toughness": "3",
+"cmc": 3
+},
+{
+"name": "Demonic Attorney",
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}{B}",
+"oracle_text": "Remove this card from your deck before playing if you're not playing for ante.\nEach player antes the top card of their library.",
+"cmc": 3
+},
+{
+"name": "Double Stroke",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nWhenever you cast an instant or sorcery spell with the chosen name, you may copy it. You may choose new targets for the copy.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Echoing Boon",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nWhenever you cast an instant or sorcery spell, if it targets a creature you control with the chosen name, you may copy that spell and may choose new targets for the copy.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Emissary's Ploy",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "(Start the game with this conspiracy face up in the command zone.)\nBefore drawing your opening hand, choose 1, 2, or 3.\nYou may spend mana as though it were mana of any color to cast creature spells with mana value equal to the chosen number.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Extrapolate the Impossible",
+"type_line": "Sorcery",
+"mana_cost": "{1}{B}",
+"oracle_text": "You may reveal exactly two cards you own with different names from outside the game. An opponent chooses one of them. You put that card into your hand.",
+"cmc": 2
+},
+{
+"name": "Garbage Fire",
+"type_line": "Instant",
+"mana_cost": "{2}{R}",
+"oracle_text": "Reveal this card as you draft it and note how many cards you've drafted this draft round, including this card.\nGarbage Fire deals damage to target creature equal to the highest number you noted for cards named Garbage Fire.",
+"cmc": 3
+},
+{
+"name": "Hired Heist",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nWhenever a creature you control with the chosen name deals combat damage to a player, you may pay {U}. If you do, draw a card.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Hold the Perimeter",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "(Start the game with this conspiracy face up in the command zone.)\nAt the beginning of your first upkeep, create a 1/2 white Soldier creature token with defender.\nAt the beginning of each other player's first upkeep, that player creates a 1/1 red Goblin creature token with \"This token can't block.\"",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Illusionary Informant",
+"type_line": "Creature — Bird Illusion",
+"mana_cost": "{1}{U}",
+"oracle_text": "Draft this card face up.\nDuring the draft, you may turn this card face down. If you do, look at the next card drafted by a player of your choice.\nFlying",
+"power": "1",
+"toughness": "3",
+"cmc": 2
+},
+{
+"name": "Immediate Action",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nCreatures you control with the chosen name have haste.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Incendiary Dissent",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nCreatures you control with the chosen name have \"{R}: This creature gets +1/+0 until end of turn.\"",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Iterative Analysis",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nWhenever you cast an instant or sorcery spell with the chosen name, you may draw a card.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Jeweled Bird",
+"type_line": "Artifact",
+"mana_cost": "{1}",
+"oracle_text": "Remove this card from your deck before playing if you're not playing for ante.\n{T}: Ante this artifact. If you do, put all other cards you own from the ante into your graveyard, then draw a card.",
+"cmc": 1
+},
+{
+"name": "Leovold's Operative",
+"type_line": "Creature — Elf Rogue",
+"mana_cost": "{2}{G}",
+"oracle_text": "Draft this card face up.\nAs you draft a card, you may draft an additional card from that booster pack. If you do, turn this card face down, then pass the next booster pack without drafting a card from it. (You may look at that booster pack.)",
+"power": "3",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Lore Seeker",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{2}",
+"oracle_text": "Reveal this card as you draft it. After you draft this card, you may add a booster pack to the draft. (Your next pick is from that booster pack. Pass it to the next player and it's drafted this draft round.)",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Lurking Automaton",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{5}",
+"oracle_text": "Reveal this card as you draft it and note how many cards you've drafted this draft round, including this card.\nThis creature enters with X +1/+1 counters on it, where X is the highest number you noted for cards named Lurking Automaton.",
+"power": "0",
+"toughness": "0",
+"cmc": 5
+},
+{
+"name": "Marchesa's Surprise Party",
+"type_line": "Conspiracy — Secret Mission",
+"mana_cost": "",
+"oracle_text": "(Start the game with this conspiracy face up in the command zone. Before the game, secretly choose one of the following. During your end step, if you meet the condition, you may reveal your choice and turn this card face down. When you do, collect the reward.)\n• You've cast three or more spells this turn.\n• An opponent lost 6 or more life this turn.\n• There are nine or more cards in your graveyard.\nReward — Draw a card.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Muzzio's Preparations",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nEach creature you control with the chosen name enters with an additional +1/+1 counter on it.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Natural Unity",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nCreatures you control with the chosen name have \"At the beginning of combat on your turn, you may pay {G}. If you do, put a +1/+1 counter on this creature.\"",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Noble Banneret",
+"type_line": "Creature — Human Knight",
+"mana_cost": "{2}{W}{W}",
+"oracle_text": "Draft this card face up.\nAs you draft a creature card, you may reveal it, note its name, then turn this card face down.\nAs long as you control one or more creatures with a name you noted for cards named Noble Banneret, this creature and those creatures get +1/+1 and have lifelink.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "Paliano Vanguard",
+"type_line": "Creature — Human Soldier",
+"mana_cost": "{1}{W}",
+"oracle_text": "Draft this card face up.\nAs you draft a creature card, you may reveal it, note its creature types, then turn this card face down.\nOther creatures you control of a type you noted for cards named Paliano Vanguard get +1/+1.",
+"power": "2",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Paliano, the High City",
+"type_line": "Legendary Land",
+"mana_cost": "",
+"oracle_text": "Reveal this card as you draft it. The player to your right chooses a color, you choose another color, then the player to your left chooses a third color.\n{T}: Add one mana of any color chosen as you drafted cards named Paliano, the High City.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Power Play",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "(Start the game with this conspiracy face up in the command zone.)\nYou are the starting player. If multiple players would be the starting player, one of those players is chosen at random.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Pyretic Hunter",
+"type_line": "Creature — Elemental Cat",
+"mana_cost": "{4}{R}",
+"oracle_text": "Reveal this card as you draft it and note how many cards you've drafted this draft round, including this card.\nMenace (This creature can't be blocked except by two or more creatures.)\nThis creature enters with X +1/+1 counters on it, where X is the highest number you noted for cards named Pyretic Hunter.",
+"power": "0",
+"toughness": "0",
+"cmc": 5
+},
+{
+"name": "Rebirth",
+"type_line": "Sorcery",
+"mana_cost": "{3}{G}{G}{G}",
+"oracle_text": "Remove this card from your deck before playing if you're not playing for ante.\nEach player may ante the top card of their library. If a player does, that player's life total becomes 20.",
+"cmc": 6
+},
+{
+"name": "Regicide",
+"type_line": "Instant",
+"mana_cost": "{B}",
+"oracle_text": "Reveal this card as you draft it. The player to your right chooses a color, you choose another color, then the player to your left chooses a third color.\nDestroy target creature that's one or more of the colors chosen as you drafted cards named Regicide.",
+"cmc": 1
+},
+{
+"name": "Rule with an Even Hand",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "(Start the game with this conspiracy face up in the command zone.)\nYou can't attack with an odd number of creatures.\nWhenever you attack, double target creature's power until end of turn.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Secret Summoning",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nWhenever a creature you control with the chosen name enters, you may search your library for any number of cards with that name, reveal them, put them into your hand, then shuffle.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Secrets of Paradise",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nCreatures you control with the chosen name have \"{T}: Add one mana of any color.\"",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Sentinel Dispatch",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "(Start the game with this conspiracy face up in the command zone.)\nAt the beginning of the first upkeep, create a 1/1 colorless Construct artifact creature token with defender.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Smuggler Captain",
+"type_line": "Creature — Human Pirate",
+"mana_cost": "{3}{B}",
+"oracle_text": "Draft this card face up.\nAs you draft a card, you may reveal it, note its name, then turn this card face down.\nWhen this creature enters, you may search your library for a card with a name you noted for cards named Smuggler Captain, reveal it, put it into your hand, then shuffle.",
+"power": "2",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Sovereign's Realm",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "(Start the game with this conspiracy face up in the command zone.)\nYour starting deck can't have basic land cards and your starting hand size is five.\nExile a card from your hand: This turn, you may play basic lands from outside the game.\nBasic lands you control have \"{T}: Add one mana of any color.\"",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Spawnsire of Ulamog",
+"type_line": "Creature — Eldrazi",
+"mana_cost": "{10}",
+"oracle_text": "Annihilator 1 (Whenever this creature attacks, defending player sacrifices a permanent of their choice.)\n{4}: Create two 0/1 colorless Eldrazi Spawn creature tokens. They have \"Sacrifice this token: Add {C}.\"\n{20}: Cast any number of Eldrazi spells from among cards you own outside the game without paying their mana costs.",
+"power": "7",
+"toughness": "11",
+"cmc": 10
+},
+{
+"name": "Spire Phantasm",
+"type_line": "Creature — Gargoyle Illusion",
+"mana_cost": "{2}{U}{U}",
+"oracle_text": "Reveal this card as you draft it. The next time a player drafts a card from this booster pack, guess that card's name. Then that player reveals the drafted card.\nFlying\nWhen this creature enters, if you guessed correctly for a card named Spire Phantasm, draw a card.",
+"power": "3",
+"toughness": "2",
+"cmc": 4
+},
+{
+"name": "Summoner's Bond",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Double agenda (Start the game with this conspiracy face down in the command zone and secretly choose two different card names. You may turn this conspiracy face up any time and reveal those names.)\nWhenever you cast a creature spell with one of the chosen names, you may search your library for a creature card with the other chosen name, reveal it, put it into your hand, then shuffle.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Tempest Efreet",
+"type_line": "Creature — Efreet",
+"mana_cost": "{1}{R}{R}{R}",
+"oracle_text": "Remove this card from your deck before playing if you're not playing for ante.\n{T}, Sacrifice this creature: Target opponent may pay 10 life. If that player doesn't, they reveal a card at random from their hand. Exchange ownership of the revealed card and Tempest Efreet. Put the revealed card into your hand and Tempest Efreet from anywhere into that player's graveyard. This change in ownership is permanent.",
+"power": "3",
+"toughness": "3",
+"cmc": 4
+},
+{
+"name": "The Holodeck",
+"type_line": "Legendary Artifact",
+"mana_cost": "{7}",
+"oracle_text": "Once during each of your turns, you may play a permanent card you own from outside the game or from your graveyard.",
+"cmc": 7
+},
+{
+"name": "Timmerian Fiends",
+"type_line": "Creature — Horror",
+"mana_cost": "{1}{B}{B}",
+"oracle_text": "Remove this card from your deck before playing if you're not playing for ante.\n{B}{B}{B}, Sacrifice this creature: The owner of target artifact may ante the top card of their library. If that player doesn't, exchange ownership of that artifact and Timmerian Fiends. Put the artifact card into your graveyard and Timmerian Fiends from anywhere into that player's graveyard. This change in ownership is permanent.",
+"power": "1",
+"toughness": "1",
+"cmc": 3
+},
+{
+"name": "Turtles Forever",
+"type_line": "Instant",
+"mana_cost": "{3}{W}",
+"oracle_text": "Search your library and/or outside the game for exactly four legendary creature cards you own with different names, then reveal those cards. An opponent chooses two of them. Put the chosen cards into your hand and shuffle the rest into your library.",
+"cmc": 4
+},
+{
+"name": "Unexpected Potential",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "Hidden agenda (Start the game with this conspiracy face down in the command zone and secretly choose a card name. You may turn this conspiracy face up any time and reveal that name.)\nYou may spend mana as though it were mana of any color to cast spells with the chosen name.",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Volatile Chimera",
+"type_line": "Creature — Elemental Chimera",
+"mana_cost": "{2}{R}",
+"oracle_text": "Before you shuffle your deck to start the game, you may reveal this card from your deck and exile three or more creature cards you drafted that aren't in your deck.\n{1}{R}: Choose a card at random you exiled with cards named Volatile Chimera. This creature becomes a copy of that card, except it has this ability.",
+"power": "3",
+"toughness": "2",
+"cmc": 3
+},
+{
+"name": "Whispergear Sneak",
+"type_line": "Artifact Creature — Construct",
+"mana_cost": "{1}",
+"oracle_text": "Draft this card face up.\nDuring the draft, you may turn this card face down. If you do, look at any unopened booster pack in the draft or any booster pack not being looked at by another player.",
+"power": "1",
+"toughness": "1",
+"cmc": 1
+},
+{
+"name": "Wish",
+"type_line": "Sorcery",
+"mana_cost": "{2}{R}",
+"oracle_text": "You may play a card you own from outside the game this turn.",
+"cmc": 3
+},
+{
+"name": "Worldknit",
+"type_line": "Conspiracy",
+"mana_cost": "",
+"oracle_text": "(Start the game with this conspiracy face up in the command zone.)\nAs long as every card in your card pool started the game in your library or in the command zone, lands you control have \"{T}: Add one mana of any color.\"",
+"colors": [],
+"cmc": 0
+},
+{
+"name": "Deadly Recluse",
+"type_line": "Creature — Spider",
+"mana_cost": "{1}{G}",
+"oracle_text": "Reach (This creature can block creatures with flying.)\nDeathtouch (Any amount of damage this deals to a creature is enough to destroy it.)",
+"power": "1",
+"toughness": "2",
+"cmc": 2
+},
+{
+"name": "Serra Angel",
+"type_line": "Creature — Angel",
+"mana_cost": "{3}{W}{W}",
+"oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+"power": "4",
+"toughness": "4",
+"cmc": 5
+},
+{
+"name": "Guardian of the Great Door",
+"type_line": "Creature — Angel",
+"mana_cost": "{W}{W}",
+"oracle_text": "As an additional cost to cast this spell, tap four untapped artifacts, creatures, and/or lands you control.\nFlying",
+"power": "4",
+"toughness": "4",
+"cmc": 2
+},
+{
+"name": "Kazandu Mammoth // Kazandu Valley",
+"layout": "modal_dfc",
+"cmc": 3,
+"type_line": "Creature — Elephant // Land",
+"card_faces": [
+{
+"name": "Kazandu Mammoth",
+"type_line": "Creature — Elephant",
+"mana_cost": "{1}{G}{G}",
+"oracle_text": "Landfall — Whenever a land you control enters, this creature gets +2/+2 until end of turn.",
+"power": "3",
+"toughness": "3"
+},
+{
+"name": "Kazandu Valley",
+"type_line": "Land",
+"mana_cost": "",
+"oracle_text": "This land enters tapped.\n{T}: Add {G}.",
+"colors": []
+}
+]
+},
+{
+"name": "Journey for the Elixir",
+"type_line": "Sorcery",
+"mana_cost": "{2}{G}",
+"oracle_text": "Search your library and graveyard for a basic land card and a card named Jiang Yanggu, reveal them, put them into your hand, then shuffle.",
+"cmc": 3
 }
 ]

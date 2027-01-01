@@ -59,6 +59,7 @@ Bramble Familiar // Fetch Quest [cast face 1] reanimate: says 0, was 1
 Burst of Energy [cast] untap: says 0, was 1
 Calamitous Cave-In [cast] none: damage
 Caller of the Claw [cast] none: tokens
+Caller of the Untamed [ability 0] tokens: says 1, was 0
 Candles' Glow [cast] none: gain
 Captain N'ghathrod [it blocks a flyer] triggered 0, should 1
 Captain N'ghathrod [it blocks] triggered 0, should 1

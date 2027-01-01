@@ -441,7 +441,9 @@ fn answer_pending(g: &Game, p: &PendingChoice, by: &mut Asker) -> R<ChoiceAnswer
             let now: Vec<String> = p.current.iter().flatten().map(|t| target_text(g, t)).collect();
             let now = if now.is_empty() { "nothing".to_string() } else { now.join(", ") };
             let text = format!("{}{} It is aimed at {now}. Choose new targets?", from(p.source_name), p.text);
-            if !p.must_change && !by.yes(kind, text, YES, NO)? {
+            // CR 115.7d: where there aren't enough others, they stay as they are.
+            let enough = p.prompts.iter().all(|pr| pr.candidates.len() as i32 >= prompt_range(pr).0);
+            if !enough || (!p.must_change && !by.yes(kind, text, YES, NO)?) {
                 return Ok(AnsCopyTargets::default().into());
             }
             AnsCopyTargets { targets: pick_targets(g, &p.prompts, by)? }.into()

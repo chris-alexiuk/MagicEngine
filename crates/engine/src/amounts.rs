@@ -225,7 +225,7 @@ pub fn ref_objects<'a>(cx: &Cx<'a>, r: &Node) -> Vec<&'a GameObject> {
             for zone in filter_zones(Some(f)) {
                 match zone {
                     k::stack => ids.extend(g.stack.iter().filter_map(|e| e.object)),
-                    k::battlefield | k::exile | k::command => ids.extend(zone_list(g, zone, Atom::NONE)),
+                    k::battlefield | k::exile | k::command | k::ante => ids.extend(zone_list(g, zone, Atom::NONE)),
                     _ => g.order.iter().for_each(|p| ids.extend(zone_list(g, zone, *p))),
                 }
             }
@@ -402,6 +402,8 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
         k::together => uniq(r[k::of].nodes().flat_map(|x| ref_players(cx, x))),
         k::each_player => live(cx.each_player),
         k::caster => live(r[k::player].word()),
+        // Cogwork Tracker: "a player you noted for cards named ~".
+        k::noted_players => notes_for(g, cx.controller, r[k::named].a()).iter().flat_map(|p| live(Some(*p))).collect(),
         // Suffocation: "the controller of the last red instant or sorcery spell that dealt damage to you this turn".
         k::last_to_hurt => {
             let hurt = |d: &Dealt| d.amount > 0 && matches!(d.to, DamageRecipient::Player { player } if player == cx.controller);
@@ -732,6 +734,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "noted_this_turn",
     "countered_this_way",
     "chosen_number",
+    "highest_noted",
     "devoured",
     "dice_rolled_this_turn",
     "mana_symbols",
@@ -1112,6 +1115,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         // Goblin Game: "equal to the number of items they revealed".
         k::chosen_number if e.has(k::of) => ref_players(cx, e[k::of].node()).first().and_then(|p| res?.numbers.get(*p).copied()).unwrap_or(0),
         k::chosen_number => chosen_for(g, cx.source).and_then(|c| c.number).or_else(|| res?.noted_number).unwrap_or(-1),
+        // CR 905.2b: "the highest number you noted for cards named ~".
+        k::highest_noted => notes_for(g, you, e[k::named].a()).iter().filter_map(|n| n.s().parse().ok()).max().unwrap_or(0),
         k::devoured => cx.source.map_or(0, |s| match e[k::subtype].word() {
             // Voracious Dragon: "the number of Goblins it devoured".
             Some(w) => len(s.devoured_kinds.iter().filter(|x| **x == w).count()),

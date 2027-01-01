@@ -266,6 +266,7 @@ pub fn describe_effects(list: &[Node]) -> String {
         k::choose_among if e[k::then].l().iter().any(|x| x.node().tag == k::remove_counters) => {
             format!("remove a counter from {}", some(e[k::from].node(), &e[k::amount], permanents))
         }
+        k::ante if !e.has(k::what) => "ante the top card of your library".into(),
         k::manual => format!("by hand: “{}”", e[k::text].a()),
         k::move_ => match e[k::to].a() {
             k::exile => "exile it".into(),
@@ -374,6 +375,8 @@ pub fn feasible(a: &mut Act, e: &Node, chooser: Pid) -> bool {
         }
         // CR 119.4, 119.8.
         k::lose_life if e[k::paid].t() => a.g.players.get(chooser).map_or(0, |p| p.life) >= a.amount(&e[k::amount]) && player_rule(a.g, chooser, k::life_cant_change) == 0,
+        // CR 407.4.
+        k::ante => !to_ante(a, e).is_empty(),
         // CR 701.17b.
         k::mill => zone_list(a.g, k::library, chooser).len() as i32 >= a.amount(&e[k::amount]),
         // CR 701.68b.

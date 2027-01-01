@@ -493,7 +493,7 @@ pub fn target_candidates(a: &Aim, spec: &Node) -> Vec<Target> {
         for zone in filter_zones(Some(filter)) {
             let ids: Vec<Oid> = match zone {
                 k::stack => g.stack.iter().filter_map(|e| e.object).collect(),
-                k::battlefield | k::exile | k::command => zone_list(g, zone, Atom::NONE).to_vec(),
+                k::battlefield | k::exile | k::command | k::ante => zone_list(g, zone, Atom::NONE).to_vec(),
                 _ => g.order.iter().flat_map(|p| zone_list(g, zone, *p)).copied().collect(),
             };
             for id in ids {

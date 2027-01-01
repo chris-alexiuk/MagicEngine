@@ -19,6 +19,10 @@ pub struct PlayerSetup {
     pub orders_triggers: Flag,
     /// CR 717.2: their Attraction deck.
     pub attractions: Vec<Atom>,
+    /// CR 905.4: the conspiracies they put into the command zone.
+    pub conspiracies: Vec<Atom>,
+    /// CR 905.2b: what they noted as they drafted cards of a name.
+    pub drafted: Vec<(Atom, Vec<Atom>)>,
 }
 pub struct NewGame<'a> {
     pub players: Vec<PlayerSetup>,
@@ -27,10 +31,12 @@ pub struct NewGame<'a> {
     /// Words, or a number for the short sequence tests use.
     pub seed: Val,
     pub first_player: Option<Pid>,
+    /// CR 407.1.
+    pub ante: bool,
 }
 pub fn default_config(format: Atom, players: usize, seed: Val) -> GameConfig {
     // CR 103.4, 903.7, 402.2, 103.5c.
-    GameConfig { format, starting_life: if format == k::commander { 40 } else { 20 }, starting_hand_size: 7, max_hand_size: 7, free_mulligan: players > 2, seed }
+    GameConfig { format, starting_life: if format == k::commander { 40 } else { 20 }, starting_hand_size: 7, max_hand_size: 7, free_mulligan: players > 2, seed, ..d() }
 }
 pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
     if o.players.len() < 2 {
@@ -41,10 +47,12 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
         bail!("Player ids must be unique.");
     }
     let mut cards = Cards::default();
-    for key in uniq(o.players.iter().flat_map(|p| p.deck.iter().chain(&p.companion).chain(&p.outside).copied())) {
+    for key in uniq(o.players.iter().flat_map(|p| p.deck.iter().chain(&p.companion).chain(&p.outside).chain(&p.conspiracies).copied())) {
         let Some(def) = o.cards.get(key) else { bail!("Unknown card {key}.") };
         cards.add(key, def.clone());
     }
+    // CR 407.3.
+    let plays = |key: &Atom| o.ante || o.cards.get(*key).is_none_or(|c| !only_for_ante(c));
     // CR 717.2.
     let opens = |p: &PlayerSetup| p.deck.iter().chain(&p.outside).any(|key| o.cards.get(*key).is_some_and(|c| opens_attractions(c)));
     let rides = o.players.iter().any(|p| !p.attractions.is_empty() || opens(p));
@@ -68,24 +76,40 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
         }
     }
     let rng = if o.seed.is_num() { Rng::One(o.seed.n()) } else { rng_from(o.seed.a().s()) };
-    let config = default_config(o.format.unwrap_or(k::constructed), ids.len(), o.seed.clone());
+    let config = GameConfig { ante: o.ante, ..default_config(o.format.unwrap_or(k::constructed), ids.len(), o.seed.clone()) };
     let life = config.starting_life;
     let mut game = Game::new(GameState { config, cards: Arc::new(cards), order: ids.clone(), active: ids[0], first_player: ids[0], step: k::untap, rng, next_id: 1, ..d() });
     let g = &mut game;
     let mut ev = Events::default();
+    // (Everybody sits down before anybody puts a commander or a conspiracy on the table: what those say may look at the others.)
     for p in &o.players {
         g.players.set(p.id, PlayerState { id: p.id, name: p.name, life, passes: p.passes, orders_triggers: p.orders_triggers, ..d() });
         g.zones.library.set(p.id, vec![]);
         g.zones.hand.set(p.id, vec![]);
         g.zones.graveyard.set(p.id, vec![]);
+    }
+    for p in &o.players {
         // CR 108.3.
-        g.pm(p.id).deck_size = Some(p.deck.len() as i32);
-        let mut list = p.deck.clone();
+        let mut list: Vec<Atom> = p.deck.iter().copied().filter(plays).collect();
+        g.pm(p.id).deck_size = Some(list.len() as i32);
         if !o.seed.is_num() {
             shuffle(g, &mut list);
         }
         for key in list {
+            // CR 315.3.
+            if g.card(key).is_some_and(conspiracy) {
+                bail!("A conspiracy can’t be in a deck: {key}.");
+            }
             create_object(g, key, p.id, k::library);
+        }
+        // CR 315.2, 905.4.
+        deal_conspiracies(g, p.id, &p.conspiracies)?;
+        take_notes(g, p, o.cards)?;
+        // Sovereign's Realm: "Your starting deck can't have basic land cards."
+        for f in schemes(g, p.id, k::deck_without).map(|e| e[k::filter].node()) {
+            if let Some(x) = in_zone(g, k::library, p.id).find(|x| matches_filter(g, x, f, &Fx::new(p.id, None).anywhere(), None)) {
+                bail!("{}’s starting deck can’t have {} in it.", p.name, name_of(g, x));
+            }
         }
         if let Some(key) = p.companion {
             if let Some(problem) = companion_problem(g, p.id, key) {
@@ -95,7 +119,7 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
         }
         // CR 903.11.
         if g.config.format != k::commander {
-            g.pm(p.id).outside = p.outside.clone();
+            g.pm(p.id).outside = p.outside.iter().copied().filter(plays).collect();
         }
         for key in &p.commanders {
             let Some(id) = in_zone(g, k::library, p.id).find(|x| x.card == *key && !x.commander).map(|x| x.id) else {
@@ -106,8 +130,10 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
             move_object(g, id, k::command, &mut ev, d())?;
         }
     }
-    // CR 103.1.
+    // CR 103.1. Power Play: "You are the starting player. If multiple players would be the starting player, one of those players is chosen at random."
+    let starts: Vec<Pid> = ids.iter().copied().filter(|p| schemes(g, *p, k::starting_player).next().is_some()).collect();
     let first = match o.first_player {
+        _ if !starts.is_empty() => starts[g.random_below(starts.len())],
         Some(p) => p,
         None => ids[g.random_below(ids.len())],
     };
@@ -129,16 +155,30 @@ pub fn create_game(o: &NewGame) -> R<(Game, Events)> {
     for p in o.players.iter().filter(|_| rides) {
         deal_attractions(g, p.id, &p.attractions, opens(p))?;
     }
-    deal_hands(g, &mut ev, vec![])?;
+    if o.ante {
+        put_up_ante(g, &mut ev)?;
+    }
+    begin_hands(g, &mut ev, vec![])?;
     Ok((game, ev))
+}
+/// CR 702.106a: what is chosen in secret is chosen before anybody draws a card.
+fn begin_hands(g: &mut Game, ev: &mut Events, then: Vec<Oid>) -> R {
+    if first_question(g).is_none() {
+        return deal_hands(g, ev, then);
+    }
+    g.opening = Some(Opening { before: true, first: then, ..d() });
+    prompt_opening(g, false);
+    Ok(())
 }
 /// CR 103.5: everybody draws their opening hand, and looks at it.
 fn deal_hands(g: &mut Game, ev: &mut Events, then: Vec<Oid>) -> R {
     let first = g.first_player;
+    let mut hands = Vec::new();
     for p in live_players(g) {
-        for _ in 0..g.config.starting_hand_size {
+        for _ in 0..opening_hand_size(g, p) {
             draw_card(g, p, ev)?;
         }
+        hands.extend(more_hands(g, p, ev)?);
     }
     let colored = |id: &Oid| opening_static(g, *id, k::commander_color).next().is_some();
     let mut colors: Vec<Oid> =
@@ -153,15 +193,19 @@ fn deal_hands(g: &mut Game, ev: &mut Events, then: Vec<Oid>) -> R {
             colors.extend(there);
         }
     }
-    g.opening = Some(Opening { undecided: turn_order_from(g, first), colors, first: then, ..d() });
+    g.opening = Some(Opening { undecided: turn_order_from(g, first), hands, colors, first: then, ..d() });
     prompt_opening(g, false);
     Ok(())
 }
 /// CR 727.1, 727.2: this game ends, and the players still in it begin another with all of its cards; `by` goes first.
 /// `stays`: the cards that are left in exile, for them to put onto the battlefield as that game begins (CR 727.4, 727.5).
 pub fn restart_game(g: &mut Game, by: Pid, stays: &[Oid], ev: &mut Events) -> R {
-    let all: Vec<GameObject> = g.objects.values().filter(|o| !o.spell_copy && !o.emblem && o.prepare_of.is_none() && !g.p(o.owner).lost).map(|o| (**o).clone()).collect();
+    let there = |o: &GameObject| !o.spell_copy && !o.emblem && o.prepare_of.is_none() && !g.p(o.owner).lost && !matches!(o.zone, k::ante | k::outside);
+    let all: Vec<GameObject> = g.objects.values().filter(|o| there(o)).map(|o| (**o).clone()).collect();
+    // CR 315.3: conspiracies stay.
+    let schemes: Vec<(Pid, Atom)> = g.objects.values().filter(|o| o.emblem && !g.p(o.owner).lost && g.card(o.card).is_some_and(conspiracy)).map(|o| (o.owner, o.card)).collect();
     let live = live_players(g);
+    live.iter().for_each(|p| pack_up(g, *p));
     let old = std::mem::take(&mut g.s);
     let (config, cards, order) = (old.config.clone(), old.cards.clone(), old.order.clone());
     let fresh = GameState { config, cards, order, active: by, first_player: by, step: k::untap, rng: old.rng, next_id: old.next_id, clock: old.clock, ..d() };
@@ -180,9 +224,14 @@ pub fn restart_game(g: &mut Game, by: Pid, stays: &[Oid], ev: &mut Events) -> R 
             outside: was.outside.clone(),
             stickers: was.stickers.clone(),
             attractions: was.attractions.clone(),
+            drafted: was.drafted.clone(),
+            left_out: was.left_out,
             ..d()
         };
         g.players.set(p, if was.lost { was.clone() } else { new });
+    }
+    for (p, key) in schemes {
+        deal_conspiracies(g, p, &[key])?;
     }
     let mut then = Vec::new();
     for o in all {
@@ -222,7 +271,7 @@ pub fn restart_game(g: &mut Game, by: Pid, stays: &[Oid], ev: &mut Events) -> R 
         g.pm(p).attractions = rides;
         shuffle_library(g, p, ev);
     }
-    deal_hands(g, ev, then)
+    begin_hands(g, ev, then)
 }
 /// CR 702.139a, 702.139b: why this card can't be the companion of a player's starting deck (their library, before the game begins).
 pub fn companion_problem(g: &Game, player: Pid, key: Atom) -> Option<String> {
@@ -237,11 +286,13 @@ pub fn companion_problem(g: &Game, player: Pid, key: Atom) -> Option<String> {
     let deck: Vec<&GameObject> = in_zone(g, k::library, player).collect();
     let about: Vec<&GameObject> = deck.iter().copied().filter(|o| c[k::filter].opt().is_none_or(|f| fits(o, f))).collect();
     let types = |o: &GameObject| chars(g, o).types.clone();
+    // Advantageous Proclamation: "Your minimum deck size is reduced by five."
+    let less: i32 = schemes(g, player, k::min_deck_size).map(|e| e[k::amount].n()).sum();
     let ok = c[k::all].opt().is_none_or(|f| about.iter().all(|o| fits(o, f)))
         && (!c[k::distinct].is(k::name) || distinct(&about.iter().map(|o| face0_name(g, o)).collect::<Vec<_>>()))
         && (c[k::by].none() || about.first().is_none_or(|first| types(first).iter().any(|t| about.iter().all(|o| types(o).has(*t)))))
         // CR 100.2a, 903.5a: sixty cards, and in Commander exactly a hundred.
-        && (c[k::min].none() || (g.config.format != k::commander && deck.len() as i32 >= 60 + c[k::min].n()));
+        && (c[k::min].none() || (g.config.format != k::commander && deck.len() as i32 >= 60 + less + c[k::min].n()));
     (!ok).then(|| format!("{name} can’t be the companion of {}’s deck.", g.p(player).name))
 }
 fn face0_name(g: &Game, o: &GameObject) -> Atom {
@@ -277,7 +328,7 @@ fn swap_hand(g: &mut Game, player: Pid, ev: &mut Events) -> R {
     }
     Ok(())
 }
-fn opening_static(g: &Game, id: Oid, kind: Atom) -> impl Iterator<Item = &Node> {
+pub fn opening_static(g: &Game, id: Oid, kind: Atom) -> impl Iterator<Item = &Node> {
     g.card(g.o(id).card)
         .and_then(|c| c.faces.first())
         .into_iter()
@@ -316,6 +367,14 @@ fn circled_face(face: &Node, two: &[Atom]) -> Node {
 /// `acted`: a player has just acted with their opening hand; the others go on from there.
 fn prompt_opening(g: &mut Game, acted: bool) {
     let o = g.opening.clone().expect("opening hands");
+    if let Some((_, q)) = first_question(g).filter(|_| o.before) {
+        g.pending = Some(q.into());
+        return;
+    }
+    if let Some(h) = o.hands.first() {
+        g.pending = Some(which_hand(g, h).into());
+        return;
+    }
     // The Prismatic Piper: "if ~ is your commander, choose a color before the game begins".
     if let Some(id) = o.colors.first() {
         let (player, name) = (g.o(*id).owner, name_of(g, g.o(*id)));
@@ -353,8 +412,19 @@ fn prompt_opening(g: &mut Game, acted: bool) {
 /// CR 103.5.
 pub fn answer_opening(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut Events) -> R {
     let Some(mut o) = g.opening.clone() else { bail!("The opening-hand process is over.") };
-    let size = g.config.starting_hand_size;
+    let size = opening_hand_size(g, player);
     match answer {
+        ChoiceAnswer::ChooseOption(a) if o.before => {
+            answer_first(g, player, a.choice, ev)?;
+            return begin_hands(g, ev, o.first);
+        }
+        ChoiceAnswer::ChooseOption(a) if !o.hands.is_empty() => {
+            let h = o.hands.remove(0);
+            if h.player != player {
+                bail!("It isn’t yours to choose.");
+            }
+            keep_hand(g, &h, a.choice, ev)?;
+        }
         ChoiceAnswer::ChooseOption(a) => {
             let Some(id) = o.colors.first().copied().filter(|id| g.o(*id).owner == player && colors_to_choose(g, *id).contains(&a.choice)) else { bail!("Choose one of those.") };
             // (It is that color wherever it is from now on: a card like it, but for the color.)
@@ -399,7 +469,7 @@ pub fn answer_opening(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut
                         move_object(g, id, k::library, ev, d())?;
                     }
                     shuffle_library(g, p, ev);
-                    for _ in 0..size {
+                    for _ in 0..opening_hand_size(g, p) {
                         draw_card(g, p, ev)?;
                     }
                     g.pm(p).mulligans += 1;

@@ -79,6 +79,10 @@ pub fn any_color_choices(g: &Game, player: Pid, identity: bool, effect: Option<&
                 g.order.iter().flat_map(|p| in_zone(g, k::exile, *p)).filter(|o| o.exiled_by == by).filter_map(|o| g.card(o.card)).flat_map(|c| c.faces[0].colors.iter().copied()),
             );
         }
+        // Paliano, the High City: "any color chosen as you drafted cards named ~".
+        if let Some(name) = e[k::named].word() {
+            return COLORS.into_iter().filter(|c| notes_for(g, player, name).contains(c)).collect();
+        }
         if let Some(f) = e[k::colorsAmong].opt() {
             return colors_among(g, player, f, source);
         }

@@ -52,8 +52,8 @@ export function start(opts: StartOptions = {}): GameState {
   const cards = { ...CARDS };
   for (const c of opts.extra ?? []) cards[c.name] = c;
   // Every card a test might give() has to be in the game's card table, so pad decks with one copy each.
-  // (Dungeon cards start outside the game, CR 309.2, and sticker sheets aren't cards, CR 123.2.)
-  const extras = (opts.extra ?? []).filter((c) => !c.faces[0]!.types.some((t) => t === 'Dungeon' || t === 'Stickers')).map((c) => c.name);
+  // (Dungeon cards start outside the game, CR 309.2, conspiracies can't be in a deck, CR 315.3, and sticker sheets aren't cards, CR 123.2.)
+  const extras = (opts.extra ?? []).filter((c) => !c.faces[0]!.types.some((t) => t === 'Dungeon' || t === 'Stickers' || t === 'Conspiracy')).map((c) => c.name);
   const { state } = createGame({
     players: ids.map((id) => ({
       id,

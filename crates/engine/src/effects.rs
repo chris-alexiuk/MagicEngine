@@ -238,6 +238,9 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::give_gift => fx_choice::give_gift(a, e),
         k::goad => fx_board::goad(a, e),
         k::attacks_player => fx_board::attacks_player(a, e),
+        k::ante => ante(a, e),
+        k::own => own(a, e),
+        k::mission_done => mission_done(a),
         k::grant_graveyard_cast => fx_spells::grant_graveyard_cast(a, e),
         k::grant_play => fx_spells::grant_play(a, e),
         k::grant_rebound => fx_spells::grant_rebound(a, e),
@@ -572,7 +575,8 @@ fn add_mana(a: &mut Act, e: &Node) -> R<Done> {
         let Some(color) = choice.as_ref().and_then(Val::word).filter(|c| MANA.contains(c) && (*c != k::C || e[k::anyType].t())) else { return Ok(Done::No) };
         let legal = |identity: bool, of: Option<&Node>| any_color_choices(a.g, you, identity, of, a.src()).contains(&color);
         // CR 106.7, 903.4f.
-        if ((e.has(k::couldProduce) || e.has(k::colorsAmong) || e.has(k::exiledColors)) && !legal(false, Some(e))) || (e[k::identity].t() && !legal(true, None)) {
+        if ((e.has(k::couldProduce) || e.has(k::colorsAmong) || e.has(k::named) || e.has(k::exiledColors)) && !legal(false, Some(e))) || (e[k::identity].t() && !legal(true, None))
+        {
             return Ok(Done::No);
         }
         mana = vec![color; any as usize];

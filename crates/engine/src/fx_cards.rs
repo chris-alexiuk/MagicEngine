@@ -2145,7 +2145,7 @@ pub fn search(a: &mut Act, e: &Node) -> R<Done> {
         }
         let mut chosen = answer.objects;
         if let Some(l) = &descriptions {
-            let one_each = each_assignable(&|id, i| fits(a, id, &l[i], k::library), l.len(), &chosen, &mut vec![]);
+            let one_each = each_assignable(&|id, i| fits(a, id, &l[i], a.zone_of(id)), l.len(), &chosen, &mut vec![]);
             if chosen.len() > l.len() || !all_of(&chosen, &candidates) || !one_each {
                 bail!("Choose at most one card for each description.");
             }
@@ -3004,6 +3004,7 @@ pub fn wish(a: &mut Act, e: &Node) -> R<Done> {
     let n = if e.has(k::amount) { a.amount(&e[k::amount]) } else { 1 };
     let mut got = a.memo.get(k::taken).map_or(vec![], Val::to_atoms);
     let filter = a.filter(&e[k::filter]);
+    pack_up(a.g, you);
     let mut left = a.g.p(you).outside.to_vec();
     for key in &got {
         if let Some(i) = left.iter().position(|x| x == key) {

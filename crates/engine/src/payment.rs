@@ -1100,7 +1100,12 @@ pub fn default_cost_choices(g: &Game, player: Pid, source: &GameObject, other: &
                     l.sort_by_key(|id| -power(g, g.o(*id)));
                     let _ = take(l, n, &mut out.crew);
                 } else {
-                    l.sort_by_key(|id| !mana_abilities(g, g.o(*id)).is_empty());
+                    // (Last what makes mana, of a color the spell itself asks for last of all.)
+                    let asks = ManaCost::parse(face_of(g, source).mana_cost).specific;
+                    l.sort_by_key(|id| {
+                        let makes = land_produces(g, g.o(*id));
+                        (!mana_abilities(g, g.o(*id)).is_empty(), makes.iter().any(|c| asks[*c] > 0))
+                    });
                     take(l, n, &mut out.crew)?;
                 }
             }

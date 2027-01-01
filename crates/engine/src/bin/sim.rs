@@ -78,7 +78,7 @@ fn main() {
             }
             let cards = Arc::new(cards);
             let first = players[0].id;
-            let new = NewGame { players, cards: &cards, format: Some(k::commander), seed: spec[k::seed].clone(), first_player: Some(first) };
+            let new = NewGame { players, cards: &cards, format: Some(k::commander), seed: spec[k::seed].clone(), first_player: Some(first), ante: false };
             // (A player of the same name in two seats is one player: its dice go on from one to the other.)
             let names = uniq(spec[k::seats].nodes().map(|s| s[k::agent].a()));
             let who: Vec<usize> = spec[k::seats].nodes().map(|s| names.iter().position(|n| *n == s[k::agent].a()).unwrap()).collect();

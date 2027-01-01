@@ -336,6 +336,8 @@ pub struct MoveOptions {
     pub discard: bool,
     /// Whose spell or ability has it discarded (none: a cost, or the hand size).
     pub by: Option<Pid>,
+    /// CR 407.3: it is this player's from now on.
+    pub owner: Option<Pid>,
 }
 struct SettledMove {
     from: Atom,
@@ -498,6 +500,8 @@ pub fn zone_list_mut(g: &mut Game, zone: Atom, owner: Pid) -> &mut Vec<Oid> {
         k::battlefield => &mut z.battlefield,
         k::exile => &mut z.exile,
         k::command => &mut z.command,
+        k::ante => &mut z.ante,
+        k::outside => z.outside.at(owner),
         z => panic!("no list for {z}"),
     }
 }
@@ -655,8 +659,8 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     *g.om(id) = GameObject {
         id,
         card: was.card,
-        owner: was.owner,
-        controller: if on_board { opts.controller.unwrap_or(was.controller) } else { was.owner },
+        owner: opts.owner.unwrap_or(was.owner),
+        controller: if on_board { opts.controller.unwrap_or(was.controller) } else { opts.owner.unwrap_or(was.owner) },
         zone: to,
         zcc,
         face: opts.face.unwrap_or(if on_board { was.face } else { 0 }),

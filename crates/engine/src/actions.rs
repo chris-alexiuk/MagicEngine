@@ -142,7 +142,7 @@ fn choose(g: &mut Game, player: Pid, answer: &ChoiceAnswer, ev: &mut Events) -> 
     match (answer, p) {
         (ChoiceAnswer::Mulligan(_) | ChoiceAnswer::BottomCards(_) | ChoiceAnswer::OpeningBattlefield(_), _) => answer_opening(g, player, answer, ev)?,
         (ChoiceAnswer::ChooseOption(a), _) if g.trigger_order.is_some() => answer_trigger_order(g, player, a.choice)?,
-        (ChoiceAnswer::ChooseOption(_), _) if g.opening.as_ref().is_some_and(|o| !o.colors.is_empty()) => answer_opening(g, player, answer, ev)?,
+        (ChoiceAnswer::ChooseOption(_), _) if g.opening.as_ref().is_some_and(|o| o.before || !o.hands.is_empty() || !o.colors.is_empty()) => answer_opening(g, player, answer, ev)?,
         (ChoiceAnswer::DiscardToHandSize(a), PendingChoice::DiscardToHandSize(p)) => {
             if a.objects.len() as i32 != p.count || !all_of(&a.objects, zone_list(g, k::hand, player)) {
                 bail!("Choose exactly {} card(s) from your hand to discard.", p.count);
@@ -357,6 +357,11 @@ pub fn face_up_mana(g: &Game, cost: &Node, morph: bool) -> ManaCost {
 fn turn_face_up(g: &mut Game, player: Pid, a: &ActTurnFaceUp, ev: &mut Events) -> R {
     let id = a.object;
     let o = there(g, id)?;
+    if can_reveal(g, player, o) {
+        reveal_conspiracy(g, player, id, ev);
+        give_priority(g, player);
+        return Ok(());
+    }
     if o.face_down.is_none() || o.zone != k::battlefield || o.controller != player {
         bail!("You can only turn a face-down permanent you control face up.");
     }
@@ -423,7 +428,7 @@ fn play_land(g: &mut Game, player: Pid, id: Oid, index: i32, ev: &mut Events) ->
     let def = g.card(o.card).unwrap();
     let Some(face) = def.faces.get(index as usize) else { bail!("That card has no such face.") };
     let from = o.zone;
-    let by_permission = (matches!(from, k::exile | k::library | k::graveyard) || (from == k::hand && o.owner != player)) && may_play_from(g, player, o, true);
+    let by_permission = (matches!(from, k::exile | k::library | k::graveyard | k::outside) || (from == k::hand && o.owner != player)) && may_play_from(g, player, o, true);
     let from_graveyard = from == k::graveyard && o.owner == player && rule_allows(g, player, k::lands_from_graveyard, o);
     let key = if from_graveyard || g.may_play.iter().any(|p| p.player == player && p.object.id == id && p.mode == k::play && permission_live(g, p)) {
         None

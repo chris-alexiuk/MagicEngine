@@ -43,8 +43,8 @@ pub fn with_text<'a>(g: &'a Game, face: &'a Arc<FaceDef>, text: Option<CardFace>
 }
 fn own_face_arc<'a>(g: &'a Game, o: &GameObject) -> &'a Arc<FaceDef> {
     let showing = o.zone == k::battlefield || o.zone == k::stack;
-    // CR 708.2: face down, it is a 2/2 creature with nothing else to it.
-    if o.face_down.is_some() && (showing || o.half) {
+    // CR 708.2: face down, it is a 2/2 creature with nothing else to it. (CR 315.5b: and a conspiracy nothing at all.)
+    if o.face_down.is_some() && (showing || o.half || o.zone == k::command) {
         return face_down_face(o);
     }
     // CR 707.2.
@@ -385,7 +385,7 @@ fn printed_mana_value(g: &Game, o: &GameObject) -> i32 {
 
 /// CR 400.2.
 pub fn hidden_zone(z: Atom) -> bool {
-    z == k::library || z == k::hand
+    matches!(z, k::library | k::hand | k::outside)
 }
 /// The cards of a player's library, hand or graveyard; of a shared zone, all of them.
 pub fn zone_list(g: &Game, zone: Atom, owner: Pid) -> &[Oid] {
@@ -397,6 +397,8 @@ pub fn zone_list(g: &Game, zone: Atom, owner: Pid) -> &[Oid] {
         k::battlefield => &z.battlefield,
         k::exile => &z.exile,
         k::command => &z.command,
+        k::ante => &z.ante,
+        k::outside => z.outside.get(owner).map_or(&[], |l| l),
         _ => panic!("{zone} holds no plain list of objects"),
     }
 }

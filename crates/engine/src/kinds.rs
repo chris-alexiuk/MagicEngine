@@ -74,6 +74,13 @@ pub fn gives_away(affected: &Node) -> bool {
     affected.tag == k::all && (away(affected[k::filter].node()) || affected[k::filter][k::anyOf].nodes().any(away))
 }
 pub fn of_card(def: &CardDef) -> Vec<Atom> {
+    fn reaches_out(v: &Val) -> bool {
+        match v {
+            Val::List(l) => l.iter().any(reaches_out),
+            Val::Node(n) => n.fields.iter().any(|(key, v)| (matches!(*key, k::zone | k::zones) && (v.is(k::outside) || v.lists(k::outside))) || reaches_out(v)),
+            _ => false,
+        }
+    }
     fn any_player(v: &Val) -> bool {
         match v {
             Val::List(l) => l.iter().any(any_player),
@@ -195,6 +202,9 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
     );
     if asks_excess(&def.raw[k::faces]) {
         out.push(a!("when:excess"));
+    }
+    if reaches_out(&def.raw[k::faces]) {
+        out.push(k::outside);
     }
     if asks_power_then(&def.raw[k::faces]) {
         out.push(a!("was:power"));

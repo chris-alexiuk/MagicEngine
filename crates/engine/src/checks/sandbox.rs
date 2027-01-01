@@ -262,7 +262,7 @@ fn attack(attackers: &[Oid], at: Pid) -> ChoiceAnswer {
 pub fn build_boards(props: &Props) -> Vec<Scene> {
     let named = [(ME, "You"), (P2, "Opponent"), (P3, "Other opponent")];
     let seat = |(id, name): (Pid, &str)| PlayerSetup { id, name: Atom::new(name), deck: deck(), commanders: vec![a!("Sandbox Commander")], ..d() };
-    let new = NewGame { players: named.map(seat).into(), cards: &props.cards, format: Some(k::commander), seed: Val::Int(20261114), first_player: Some(ME) };
+    let new = NewGame { players: named.map(seat).into(), cards: &props.cards, format: Some(k::commander), seed: Val::Int(20261114), first_player: Some(ME), ante: false };
     let g = create_game(&new).unwrap_or_else(|e| panic!("sandbox setup: {e}")).0;
     let nothing: Script = &|_| None;
     let quiet = |g: &Game| g.pending.is_none() && g.stack.is_empty();

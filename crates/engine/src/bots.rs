@@ -722,6 +722,14 @@ impl Computer {
     /// Who to attack with what: where nothing stops it, where it survives or trades well, or for the win; but not so that the
     /// others could kill it back.
     fn attack(&mut self, q: &Question, g: &Game, me: Pid) -> Reply {
+        let mut all = self.attack_freely(q, g, me);
+        // Rule with an Even Hand.
+        if all.len() % 2 == 1 && player_rule(g, me, k::attack_in_twos) > 0 {
+            all.pop();
+        }
+        all
+    }
+    fn attack_freely(&mut self, q: &Question, g: &Game, me: Pid) -> Reply {
         struct Offer {
             i: i32,
             foe: Pid,

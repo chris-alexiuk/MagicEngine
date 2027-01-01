@@ -445,7 +445,7 @@ describe('copy effects (CR 707)', () => {
       effect: { copyExcept: { keywords: [{ id: 'haste' }, { id: 'dethrone', abilities: [{ kind: 'triggered', trigger: { type: 'attacks' } }] }] } },
     });
     // A keyword the engine can't run at all leaves the line unread.
-    expect(parse('You may have this creature enter as a copy of any creature on the battlefield, except it has hidden agenda.', 'Creature — Shapeshifter').abilities.every((a) => a.kind !== 'static' || (a.effect as { copyExcept?: unknown }).copyExcept === undefined)).toBe(true);
+    expect(parse('You may have this creature enter as a copy of any creature on the battlefield, except it has space sculptor.', 'Creature — Shapeshifter').abilities.every((a) => a.kind !== 'static' || (a.effect as { copyExcept?: unknown }).copyExcept === undefined)).toBe(true);
   });
 
   it('an exception the grammar can’t read whole: it still enters as a copy, and the rest is left by hand (the line counts as unread)', () => {
@@ -1458,7 +1458,7 @@ describe('slice 129', () => {
 describe('slices 130–131', () => {
   it('grants keywords honestly and reads flashback grants', () => {
     // A granted keyword the engine can't apply leaves the line unread; one defined by its CR text carries its abilities.
-    expect(parse('Creatures you control have hidden agenda.', 'Enchantment', 'B').unparsed).toHaveLength(1);
+    expect(parse('Creatures you control have space sculptor.', 'Enchantment', 'B').unparsed).toHaveLength(1);
     expect(parse('Creatures you control have exalted.', 'Enchantment', 'E').abilities[0]).toMatchObject({ effect: { keywords: [{ id: 'exalted', abilities: [{ kind: 'triggered' }] }] } });
     expect(parse('Nontoken creatures you control have riot.', 'Enchantment', 'R').abilities[0]).toMatchObject({ effect: { affected: { filter: { token: false } }, keywords: [{ id: 'riot', abilities: [{ effect: { type: 'as_enters' } }] }] } });
     expect(parse('Creature spells of the chosen type cost {2} less to cast.', 'Artifact', 'I').abilities[0]).toMatchObject({ effect: { type: 'cost_modifier', filter: { chosenType: true }, amount: 2 } });
@@ -2703,8 +2703,8 @@ describe('keywords: one place builds them, and none that would do nothing', () =
     const line = (kw: string) => `During turns other than yours, this artifact is a 2/3 Gargoyle artifact creature with ${kw}.`;
     expect(kws(one(line('flying'), 'Artifact'))).toEqual([['flying', false]]);
     expect(kws(one(line('prowess'), 'Artifact'))).toEqual([['prowess', true]]);
-    // Hidden agenda: the engine can't run it. Not a keyword in the card's data that does nothing.
-    expect(parse(line('hidden agenda'), 'Artifact').unparsed).toEqual([line('hidden agenda')]);
+    // Space sculptor: the engine can't run it. Not a keyword in the card's data that does nothing.
+    expect(parse(line('space sculptor'), 'Artifact').unparsed).toEqual([line('space sculptor')]);
   });
 
   it('"loses flying", "can\'t have hexproof": the keywords are named, not built', () => {

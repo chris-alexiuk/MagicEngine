@@ -2186,7 +2186,8 @@ fn of_any_color(g: &Game, land: &GameObject, all: &mut [Node]) {
             // "… and amount": one in all.
             let first = !std::mem::replace(&mut made, true);
             let n = e[k::options].l().first().map_or_else(|| e[k::anyColor].n_or(1), |l| l.l().len() as i32).max(1);
-            let kept = e.without(&[k::anyColor, k::anyType, k::couldProduce, k::couldProduceFilter, k::combination, k::colorsAmong, k::eachColor, k::identity, k::produced]);
+            let kept =
+                e.without(&[k::anyColor, k::anyType, k::couldProduce, k::couldProduceFilter, k::combination, k::colorsAmong, k::named, k::eachColor, k::identity, k::produced]);
             let kept = if one { kept.without(&[k::times]) } else { kept };
             (first || !one).then(|| kept.with(k::options, any(if one { 1 } else { n as usize })))
         });

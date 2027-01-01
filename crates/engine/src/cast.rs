@@ -582,7 +582,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
             || (is_alt(k::plot) && o.plotted.is_some_and(|t| t < g.turn) && main_phase_now(g, player))
             || is_alt(k::flashforward));
     let permitted = o.zone == k::graveyard && !escape && may_play_from(g, player, o, false);
-    let elsewhere = matches!(o.zone, k::exile | k::library) && during.is_none() && !from_exile_alt;
+    let elsewhere = matches!(o.zone, k::exile | k::library | k::outside) && during.is_none() && !from_exile_alt;
     let paying = if is_alt(k::pass) { pay_pass(g, player, o) } else { None };
     let graveyard_key = if during.is_none() && (permitted || elsewhere) { graveyard_permission_used(g, player, o) } else { None };
     let pass = match graveyard_key {
@@ -608,12 +608,13 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     let flashback = if o.zone == k::graveyard && own && !escape && !permitted && during.is_none() { flashback_cost_of(g, o, face) } else { None };
     // CR 702.127a.
     let aftermath = face.keywords.iter().any(|x| x.tag == k::aftermath);
-    let from_exile = ((o.zone == k::exile || o.zone == k::library || (o.zone == k::hand && !own)) && may_play_from(g, player, o, false)) || permitted;
+    let from_exile = ((matches!(o.zone, k::exile | k::library | k::outside) || (o.zone == k::hand && !own)) && may_play_from(g, player, o, false)) || permitted;
     // CR 118.9, 107.3b.
     let plain = during.is_none() && alt.is_none();
     let by_life = pass.as_ref().is_some_and(|p| p[k::life].t());
     let life_instead = (plain && from_exile && (life_only(g, player, o) || by_life)) || (paying.is_some() && by_life);
-    let free_from_exile = plain && from_exile && ((matches!(o.zone, k::exile | k::library) && free_permission(g, player, o)) || pass.as_ref().is_some_and(|p| p[k::free].t()));
+    let free_from_exile =
+        plain && from_exile && ((matches!(o.zone, k::exile | k::library | k::outside) && free_permission(g, player, o)) || pass.as_ref().is_some_and(|p| p[k::free].t()));
     // CR 701.65a.
     let airbent = if plain && !free_from_exile && from_exile && o.zone == k::exile { permission_cost(g, player, o) } else { None };
     if life_instead || free_from_exile || airbent.is_some() {

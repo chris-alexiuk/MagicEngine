@@ -83,12 +83,18 @@ impl<'a> Lister<'a> {
         let land_drop = main && g.p(player).lands_played_this_turn < lands_allowed(g, player);
         let play_land = |object: Oid, face: usize| Action::PlayLand(ActPlayLand { player, object, face: (face > 0).then_some(face as i32) });
         if land_drop {
-            for o in in_zone(g, k::graveyard, player).filter(|o| face0(o).types.has(k::Land)) {
-                if (rule_allows(g, player, k::lands_from_graveyard, o) || graveyard_land_permission(g, player, o).is_some())
-                    && !entering_banned(g, o, k::graveyard)
-                    && !land_banned(g, player, o, 0)
-                {
-                    self.out.push(play_land(o.id, 0));
+            for card in in_zone(g, k::graveyard, player) {
+                let def = g.card(card.card).unwrap();
+                // CR 712.11: the face that is a land, of a card with one on its back too.
+                let faces = def.faces.iter().enumerate().filter(|(i, f)| f.types.has(k::Land) && (*i == 0 || def.layout == k::modal_dfc));
+                for i in faces.map(|x| x.0) {
+                    let o = as_cast(g, card, i as i32);
+                    if (rule_allows(g, player, k::lands_from_graveyard, o) || graveyard_land_permission(g, player, o).is_some())
+                        && !entering_banned(g, o, k::graveyard)
+                        && !land_banned(g, player, card, i as i32)
+                    {
+                        self.out.push(play_land(card.id, i));
+                    }
                 }
             }
         }
@@ -99,6 +105,7 @@ impl<'a> Lister<'a> {
             .copied()
             .chain(playable_from_hands(g, player))
             .chain(playable_from_exile(g, player))
+            .chain(playable_from_outside(g, player))
             .chain(playable_from_top(g, player))
             .chain(playable_from_graveyard(g, player))
             .chain(commanders)
@@ -114,7 +121,7 @@ impl<'a> Lister<'a> {
                         continue;
                     }
                 } else {
-                    if matches!(o.zone, k::exile | k::library | k::graveyard) && !may_play_from(g, player, as_cast(g, o, i as i32), land) {
+                    if matches!(o.zone, k::exile | k::library | k::graveyard | k::outside) && !may_play_from(g, player, as_cast(g, o, i as i32), land) {
                         continue;
                     }
                     if i > 0 && !matches!(def.layout, k::split | k::modal_dfc | k::adventure) {
@@ -212,6 +219,10 @@ impl<'a> Lister<'a> {
                     }
                 }
             }
+        }
+        // CR 116.2j.
+        for o in g.zones.command.iter().filter_map(|id| g.get(*id)).filter(|o| can_reveal(g, player, o)) {
+            self.out.push(Action::TurnFaceUp(ActTurnFaceUp { player, object: o.id, ..d() }));
         }
         // CR 702.37e.
         for o in g.board().filter(|o| o.face_down.is_some() && o.controller == player) {

@@ -88,6 +88,8 @@ fn shown_to_all(e: &GameEvent) -> &[Oid] {
     match e {
         GameEvent::Revealed(e) => &e.objects,
         GameEvent::Milled(e) => &e.objects,
+        // (A card with miracle, its own or given, is revealed as it is drawn.)
+        GameEvent::Drew(e) if e.revealed => std::slice::from_ref(&e.object),
         // (Exiled from a library and put back into it as one ability resolves: everyone saw it on its way.)
         GameEvent::Moved(e) if ![k::hand, k::library].contains(&e.to) => std::slice::from_ref(&e.object),
         _ => &[],

@@ -5,6 +5,7 @@ add_mana
 add_mana_cost
 airbend
 amass
+ante
 attach
 attacks_player
 become_blocked
@@ -147,6 +148,7 @@ may_pay
 meld
 mill
 miracle_cast
+mission_done
 modify
 monstrosity
 move
@@ -165,6 +167,7 @@ note_type
 now_attacking
 open_attraction
 opponents_may
+own
 paradigm
 pay_any_life
 pay_energy

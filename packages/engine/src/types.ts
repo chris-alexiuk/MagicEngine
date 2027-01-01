@@ -60,6 +60,8 @@ export interface GameConfig {
   /** First mulligan doesn't reduce hand size (multiplayer). */
   freeMulligan: boolean;
   seed: Seed;
+  /** CR 407.1: this game is played for ante. */
+  ante?: true;
 }
 
 export interface RestrictedMana {
@@ -105,6 +107,10 @@ export interface PlayerState {
   outside?: string[];
   /** CR 717.2: their Attraction deck, from the top (in a view, only how many cards there are). */
   attractions?: string[];
+  /** CR 905.2b: what they noted as they drafted cards of a name: numbers, names, creature types, colors, keywords, players. */
+  drafted?: Record<string, string[]>;
+  /** A card of their card pool started the game neither in their library nor in the command zone. */
+  leftOut?: true;
   landsPlayedThisTurn: number;
   /** How many combat phases of theirs have begun. */
   combats?: number;
@@ -221,6 +227,8 @@ export interface GameObject {
   attachedTo?: ObjectRef;
   /** CR 114.1: an emblem in the command zone (not a card or a permanent). */
   emblem?: true;
+  /** Exiled before the game "with cards named" this (Arcane Savant). */
+  setAside?: string;
   /** Not an emblem but a rule in force for a while ("Until your next turn, …"), kept beside them: what ends it (duration.ts). */
   stands?: Pick<ContinuousEffect, 'until' | 'untilTurnOf' | 'throughTurn'>;
   /** CR 701.15: the players who goaded it (until each one's next turn). */
@@ -1313,6 +1321,10 @@ export interface GameState {
     battlefield: ObjectId[];
     exile: ObjectId[];
     command: ObjectId[];
+    /** CR 407: what is played for. */
+    ante?: ObjectId[];
+    /** CR 400.11a: the cards each player owns outside the game, in a game with cards that reach for one there. */
+    outside?: Record<PlayerId, ObjectId[]>;
   };
   /** Last entry is the top of the stack. */
   stack: StackEntry[];
@@ -1328,7 +1340,12 @@ export interface GameState {
   started: boolean;
   /** Progress of the London mulligan (CR 103.5) while hands are being decided. */
   /** `actions`: players still to take opening-hand actions (CR 103.6), in turn order. */
-  opening: { /** Commanders whose color is chosen first (The Prismatic Piper). */ colors?: ObjectId[]; undecided: PlayerId[]; mulligans: PlayerId[]; bottoms: { player: PlayerId; count: number }[]; actions?: PlayerId[] } | null;
+  opening: {
+    /** CR 702.106a: nobody has drawn a card yet: what conspiracies ask for first. */ before?: true;
+    /** Backup Plan: the hands a player drew, to keep one of (in a view, only the viewer's). */ hands?: { player: PlayerId; hands: ObjectId[][] }[];
+    /** Commanders whose color is chosen first (The Prismatic Piper). */ colors?: ObjectId[];
+    undecided: PlayerId[]; mulligans: PlayerId[]; bottoms: { player: PlayerId; count: number }[]; actions?: PlayerId[];
+  } | null;
   /** A cleanup step in which SBAs happened gets another cleanup step. */
   extraCleanup: boolean;
   /** CR 723.1: a resolving "End the turn." — done once the spell or ability has finished resolving. */

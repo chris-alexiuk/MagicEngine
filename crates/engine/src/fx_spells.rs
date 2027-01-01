@@ -826,7 +826,7 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
 }
 pub fn cast_among_free(a: &mut Act, e: &Node) -> R<Done> {
     let you = a.controller;
-    let there = |z: Atom| matches!(z, k::exile | k::graveyard | k::hand | k::library | k::command);
+    let there = |z: Atom| matches!(z, k::exile | k::graveyard | k::hand | k::library | k::command | k::outside);
     let how = |a: &Act, id: Oid| CastNow {
         exile_on_leave: exiles_it(a.g, you, a.g.o(id), &e[k::exileOnLeave]),
         life: e[k::pay].is(k::life),

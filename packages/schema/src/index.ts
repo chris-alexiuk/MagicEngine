@@ -445,7 +445,7 @@ export interface TargetSpec {
   text: string;
 }
 
-export type ZoneWord = 'battlefield' | 'stack' | 'graveyard' | 'hand' | 'library' | 'exile' | 'command';
+export type ZoneWord = 'battlefield' | 'stack' | 'graveyard' | 'hand' | 'library' | 'exile' | 'command' | 'ante' | 'outside';
 
 /** Describes a set of objects. Relative words ("you", "another") are relative to the ability's source. */
 export interface ObjectFilter {
@@ -716,6 +716,10 @@ export interface ObjectFilter {
   chosenColor?: true;
   /** "with the chosen name": the name chosen as the source entered (CR 201.3). */
   chosenName?: true;
+  /** CR 905.2b: "a name you noted for cards named ~", "a type you noted …", "the colors chosen as you drafted cards named ~". */
+  draftNoted?: { named: string; what: 'name' | 'creature_type' | 'color' };
+  /** "A card you exiled with cards named ~" before the game began. */
+  setAside?: string;
   /** Path of Ancestry: "a creature spell that shares a creature type with your commander". */
   sharesTypeWithCommander?: true;
   /** "that shares a creature type with a creature you control", "that shares a color with a legendary creature you control". */
@@ -971,6 +975,8 @@ export type Ref =
   /** Archfiend of Despair: "each opponent loses life equal to the life that player lost this turn" — each of them in turn. */
   /** The player who gave it (Hellish Rebuke: "the player who cast Hellish Rebuke"). */
   | { ref: 'caster' }
+  /** Cogwork Tracker: "a player you noted for cards named ~". */
+  | { ref: 'noted_players'; named: string }
   /** Suffocation: the controller of the last source like that to deal damage to you this turn. */
   | { ref: 'last_to_hurt'; filter?: ObjectFilter }
   | { ref: 'each_player' }
@@ -1272,6 +1278,8 @@ export type AmountExpr = (
   | { kind: 'life_as_turn_began' }
   /** CR 701.52a: "the number of Attractions you've visited this turn". */
   | { kind: 'attractions_visited' }
+  /** "The highest number you noted for cards named ~" as you drafted them. */
+  | { kind: 'highest_noted'; named: string }
   /** Riku of Many Paths: "the number of times you chose a mode for that spell" (CR 700.2). */
   | { kind: 'modes_chosen'; of?: Ref }
   /** Mindstorm Crown: how many cards you had in hand at the beginning of this turn. */
@@ -1444,6 +1452,8 @@ export interface AddManaEffect extends EffectNode {
   anyType?: true;
   /** Mox Amber: "any color among legendary creatures and planeswalkers you control"; with `eachColor`, Bloom Tender's "For each color among permanents you control, add one mana of that color". */
   colorsAmong?: ObjectFilter;
+  /** Paliano, the High City: "any color chosen as you drafted cards named ~". */
+  named?: string;
   eachColor?: true;
   /** Chrome Mox: "one mana of any of the exiled card's colors" — cards exiled with the source (CR 607.2a). */
   exiledColors?: true;
@@ -2169,6 +2179,8 @@ export const PLAYER_RULES = [
   'ignores_sorcery_words',
   /** You Compleat Me: "your maximum life total is 10" (`amount`). */
   'max_life',
+  /** Rule with an Even Hand: "You can't attack with an odd number of creatures." */
+  'attack_in_twos',
   /** Thick-Skinned Goblin: "You may pay {0} rather than pay the echo cost". */
   'free_echo',
   /** Invasion Plans: the active player chooses how creatures block. */
@@ -2357,6 +2369,7 @@ export interface TokenSpec {
  */
 export const CORE_NODES = {
   effects: [
+    'ante', 'own', 'mission_done', 
     'add_mana', 'deal_damage', 'draw', 'gain_life', 'lose_life', 'set_life', 'exile_until', 'tap_choice', 'destroy', 'move', 'counter', 'tap', 'untap',
     'put_from_milled', 'grant_play', 'grant_graveyard_cast', 'return_chosen', 'add_counters', 'modify', 'create_token', 'scry', 'surveil', 'mill', 'discard', 'regenerate', 'attach',
     'sacrifice', 'may', 'transform', 'incubate', 'reveal_top_card', 'spell_enter_counters', 'choose_number', 'skip_next', 'monstrosity', 'may_pay', 'unless_pays', 'join_forces', 'search', 'sacrifice_choice', 'if', 'may_do',
@@ -2368,6 +2381,7 @@ export const CORE_NODES = {
     'harness', 'haunt', 'ring_tempts', 'venture', 'take_initiative', 'reveal_until', 'give_gift', 'become_blocked', 'become_copy', 'extra_combat', 'pay_energy', 'phase_out', 'phase_out_proliferated', 'return_from_each_graveyard', 'chain_copy', 'lock_untap', 'unlock', 'must_block', 'unattach', 'end_aura', 'collect_evidence', 'planeswalk', 'ignore_this', 'remove_from_combat', 'prevent_chosen_source', 'cant_block_attacker', 'untap_chosen', 'craft_return', 'damage_unpreventable', 'roll_die', 'vote', 'wish', 'repeat', 'process_steps', 'repeat_process', 'flip', 'prohibit_casting', 'retarget', 'player_effect', 'choose_one', 'blight', 'forage', 'reflexive', 'next_spell', 'double_counters', 'swap_graveyard', 'next_draw_instead', 'sylvan_library', 'cast_from_hand', 'reveal_top', 'wheel', 'each_deals', 'keep_choose', 'turn_trigger', 'cast_paid', 'reanimate_attach', 'sacrifice_linked', 'delayed_leave', 'airbend', 'tempting_offer', 'exchange_with_card', 'exile_chosen', 'control_player', 'adapt', 'adapt_freely', 'end_combat', 'secret_numbers', 'note_mana', 'encode', 'put_sticker', 'doesnt_enter', 'spare', 'trade_blocks',
   ],
   conditions: [
+    'draft_noted', 'whole_pool', 
     'made_aura', 'ignored', 'exploited',
     'extra_turn', 'greatest_power', 'kicked', 'cast_by_you', 'self_tapped', 'your_turn', 'count', 'life', 'hand', 'graveyard', 'this_turn', 'happened', 'spells_last_turn',
     'counters', 'is', 'has_attached', 'monstrous', 'harnessed', 'and', 'opponents', 'monarch', 'class_level', 'paid', 'arrived_since_upkeep', 'renowned', 'day_night', 'saddled', 'max_speed', 'extra_turn', 'solved', 'paired', 'has_designation', 'compare_stats', 'won_flip', 'cast_this_way', 'first_step', 'step', 'prepared', 'won_clash', 'ring_bearer', 'chose_other_ring_bearer', 'completed_dungeon', 'initiative',
@@ -2375,6 +2389,7 @@ export const CORE_NODES = {
     'as_player', 'player_is_you', 'caused', 'damaged', 'came_from', 'revealed', 'cards_above', 'alike', 'attacked_last_turn', 'just',
   ],
   statics: [
+    'drafted', 'ante_only', 'min_deck_size', 'starting_hand', 'deck_without', 'extra_opening_hand', 'starting_player', 'choose_before_game', 
     'after_roll', 'spend_only', 'keeps_counters', 'host_spared', 'untap_instead', 'counter_limit', 'life_per_target', 'ability_extra_cost', 'counted_as',
     'look_exiled', 'cast_target', 'cost_ban', 'ignore_hexproof', 'attack_direction', 'mode_cost', 'starting_deck',
     'enters_copying', 'as_attached', 'commander_color', 'circled_colors',
@@ -2392,9 +2407,10 @@ export const CORE_NODES = {
   ],
   costs: ['reveal_chosen', 'exert_self', 'tap_self', 'sacrifice_self', 'pay_life', 'discard_self', 'sacrifice', 'discard', 'exile_self', 'pay_energy', 'crew', 'exile_cards', 'remove_counters_self', 'station', 'return_unblocked', 'tap_creatures', 'craft', 'collect_evidence', 'return_permanents', 'reveal_from_hand', 'behold', 'blight', 'forage', 'exile_self_hand', 'discard_hand', 'exile_self_battlefield', 'put_counters_self', 'mill', 'return_self', 'remove_counters', 'process', 'exile_top', 'unattach_self', 'gain_life_others', 'put_cards', 'put_self', 'reveal_self', 'roll_die'],
   /** Counted amounts (AmountExpr kinds). */
-  amounts: ['stickers', 'spent_on_x', 'modes_chosen', 'lost_mana', 'noted_this_turn', 'noted_types', 'starting_deck', 'grouped_this_turn', 'ability_mana', 'life_as_turn_began', 'hand_as_turn_began', 'bends_this_turn', 'attractions_visited', 'untapped_lands_as_turn_began', 'excess_this_turn', 'sharing_mana_value', 'regenerated_this_turn', 'dilemmas_faced', 'controlled_at_cast', 'cycled_this_game', 'damage_sources', 'dungeons_completed', 'energy_spent_this_turn', 'counters_you_put', 'chosen_number', 'dice_rolled_this_turn', 'fewest', 'least', 'mana_symbols', 'distinct_mana_costs', 'counters_put_this_way', 'spells_cast_this_game', 'starting_life', 'power_of_two', 'count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'types_in_common', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words', 'ring_tempted'],
+  amounts: ['highest_noted', 'stickers', 'spent_on_x', 'modes_chosen', 'lost_mana', 'noted_this_turn', 'noted_types', 'starting_deck', 'grouped_this_turn', 'ability_mana', 'life_as_turn_began', 'hand_as_turn_began', 'bends_this_turn', 'attractions_visited', 'untapped_lands_as_turn_began', 'excess_this_turn', 'sharing_mana_value', 'regenerated_this_turn', 'dilemmas_faced', 'controlled_at_cast', 'cycled_this_game', 'damage_sources', 'dungeons_completed', 'energy_spent_this_turn', 'counters_you_put', 'chosen_number', 'dice_rolled_this_turn', 'fewest', 'least', 'mana_symbols', 'distinct_mana_costs', 'counters_put_this_way', 'spells_cast_this_game', 'starting_life', 'power_of_two', 'count', 'happened', 'cards', 'stat', 'life', 'counters', 'players', 'devotion', 'x', 'event', 'cast_before', 'commander_casts', 'kicks', 'party', 'life_lost', 'opponents_attacked', 'colors_spent', 'cost_lki', 'paid_times', 'domain', 'card_types', 'blockers', 'die_result', 'votes', 'count_of', 'mana_from', 'greatest', 'discarded_this_way', 'types_in_common', 'spells_cast_this_turn', 'colors_among', 'commander_colors', 'total_power', 'moved_this_way', 'damage_this_way', 'life_this_turn', 'excess_this_way', 'mana_spent', 'sum', 'max', 'unspent_mana', 'attackers_this_turn', 'distinct_mana_values', 'drawn_this_turn', 'tapped_this_way', 'counters_among', 'counters_removed', 'attacks_this_turn', 'convoked', 'sacrificed_to_cast', 'discover_shortfall', 'source_damage_this_turn', 'entered_this_turn', 'discarded_this_turn', 'distinct_names', 'flips_won', 'speed', 'drawn_this_way', 'creature_types_among', 'distinct_powers', 'most_sharing_type', 'ability_resolutions', 'countered_this_way', 'devoured', 'accepted_this_way', 'highest_chosen', 'sticker_vowels', 'mutations', 'revealed', 'damage_taken', 'unlocked_doors', 'keywords_among', 'color_pairs_among', 'type_words', 'ring_tempted'],
   /** Keyword abilities (CR 702) the engine applies. Others are recorded but resolved by players. */
   keywords: [
+    'hidden_agenda', 'double_agenda', 
     'flying', 'first_strike', 'double_strike', 'deathtouch', 'defender', 'flash', 'haste', 'hexproof', 'hexproof_from',
     // Vines of Vastwood, Canopy Cover: "can't be the target of spells or abilities your opponents control" — `you` is the
     // granting effect's controller.

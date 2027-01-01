@@ -291,7 +291,8 @@ impl Tester {
                     fresh.push(self.some(&free, pr.count));
                 }
                 let ok = p.prompts.iter().zip(&fresh).all(|(pr, f)| f.len() as i32 == pr.count || (pr.up_to && f.len() as i32 <= pr.count));
-                let new = p.must_change || (ok && self.coin(0.5, true));
+                // (CR 115.7d: where there aren't enough others, they stay as they are.)
+                let new = ok && (p.must_change || self.coin(0.5, true));
                 AnsCopyTargets { targets: if new { fresh } else { d() } }.into()
             }
             // "You may pay {X}": a small X (no more than it allows).
@@ -482,6 +483,15 @@ impl Tester {
         let exert: Vec<Oid> = attacks.iter().map(|a| a.attacker).filter(|id| p.exertable.contains(id) && self.coin(0.6, true)).collect();
         // CR 702.154a: enlist a creature that stays home, sometimes.
         let home: Vec<Oid> = p.enlistable.iter().copied().filter(|id| !attacks.iter().any(|a| a.attacker == *id)).collect();
+        // Rule with an Even Hand: one that doesn't have to attack stays home, or else another goes with them that can.
+        if attacks.len() % 2 == 1 && player_rule(g, p.player, k::attack_in_twos) > 0 {
+            let friend = p.attackers.iter().filter(|id| !attacks.iter().any(|a| a.attacker == **id)).find_map(|id| Some((*id, *open(*id, true).first()?)));
+            match (attacks.iter().rposition(|a| !must(a.attacker)), friend) {
+                (Some(i), _) => _ = attacks.remove(i),
+                (None, Some((attacker, target))) => attacks.push(AttackDecl { attacker, target }),
+                (None, None) => _ = attacks.pop(),
+            }
+        }
         let willing: Vec<Oid> = attacks.iter().map(|a| a.attacker).filter(|id| p.enlisters.contains(id) && self.coin(0.5, true)).collect();
         let enlist: Vec<Enlist> = willing.into_iter().zip(home).map(|(attacker, tap)| Enlist { attacker, tap }).collect();
         // CR 702.22c: a band of one with banding and another that attacks the same.

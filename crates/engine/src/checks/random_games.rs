@@ -114,6 +114,10 @@ struct Decks<'a> {
     focus: Vec<&'a Arc<CardDef>>,
     /// CR 712.5: each meld card's counterpart, so that a deck with one has the other.
     meld: Vec<(Atom, Atom)>,
+    /// What these games are about, of what isn't in a deck: conspiracies; cards played for ante, or that reach outside the game.
+    conspiracies: Vec<&'a Arc<CardDef>>,
+    ante: bool,
+    reaches_out: bool,
 }
 const BASICS: [(Atom, Atom); 5] = [(k::W, a!("Plains")), (k::U, a!("Island")), (k::B, a!("Swamp")), (k::R, a!("Mountain")), (k::G, a!("Forest"))];
 /// A spell for a random deck: one that can be cast with two colors of basic lands.
@@ -123,6 +127,7 @@ fn fits_in(c: &CardDef) -> bool {
         sym.contains(['P', 'S', 'H', 'X']) || sym.contains("C/") || sym.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && w[1] == b'/' && b"WUBRG".contains(&w[2]))
     };
     if f.types.has(k::Land)
+        || conspiracy(c)
         || attraction(c)
         || c.cmc > 6
         || c.raw[k::automation].is(k::manual)
@@ -159,8 +164,53 @@ impl Decks<'_> {
         Decks {
             by_name: cards().map(|c| (c.name, c)).collect(),
             spells: cards().filter(|c| fits_in(c)).collect(),
-            focus: cards().filter(|c| wanted.contains(&c.id) && (fits_in(c) || land(c))).collect(),
+            focus: cards().filter(|c| wanted.contains(&c.id) && !conspiracy(c) && (fits_in(c) || land(c))).collect(),
             meld,
+            conspiracies: cards().filter(|c| wanted.contains(&c.id) && conspiracy(c)).collect(),
+            ante: cards().any(|c| wanted.contains(&c.id) && only_for_ante(c)),
+            reaches_out: cards().any(|c| wanted.contains(&c.id) && kinds::of_card(c).contains(&k::outside)),
+        }
+    }
+    /// Conspiracies, what was noted in the draft there wasn't, and a sideboard.
+    fn variants(&self, players: &mut [PlayerSetup], cards: &mut Cards, dice: &mut Tester) {
+        let ids: Vec<Atom> = players.iter().map(|p| p.id).collect();
+        for p in players {
+            let own: Vec<Atom> = p.deck.clone();
+            let mut schemes = dice.shuffle(self.conspiracies.clone());
+            schemes.retain(|c| !(c.faces[0].abilities.iter().any(|a| a[k::effect].node().tag == k::deck_without)));
+            schemes.truncate(3);
+            p.conspiracies = schemes.iter().map(|c| c.name).collect();
+            let mut more = schemes;
+            if self.reaches_out {
+                let mut side = dice.shuffle(self.spells.clone());
+                side.truncate(6);
+                side.extend(["Forest", "Island"].iter().filter_map(|n| self.by_name.get(&Atom::new(n)).copied()));
+                p.outside = side.iter().map(|c| c.name).collect();
+                more.extend(side);
+            }
+            for name in uniq(own.iter().copied()) {
+                let Some(e) = self.by_name.get(&name).and_then(|c| c.faces[0].abilities.iter().map(|a| a[k::effect].node()).find(|e| e.tag == k::drafted && e.has(k::notes)))
+                else {
+                    continue;
+                };
+                let such = |c: &&Arc<CardDef>| e[k::filter].none() || e[k::filter][k::types].atoms().any(|t| c.faces[0].types.has(t));
+                let those = || self.spells.iter().copied().filter(such).collect::<Vec<_>>();
+                let notes = match e[k::notes].a() {
+                    k::number => vec![f!("{}", 1 + (dice.roll() * 14.) as i32)],
+                    k::color => dice.shuffle(COLORS.to_vec())[..3].to_vec(),
+                    k::player => dice.shuffle(ids.clone())[..1].to_vec(),
+                    k::creature_type => vec![k::Human, k::Elf],
+                    k::name | k::yes => dice.shuffle(own.clone())[..3].to_vec(),
+                    _ => {
+                        let mut l = dice.shuffle(those());
+                        l.truncate(e[k::amount].n_or(1) as usize);
+                        more.extend(l.iter().copied());
+                        l.iter().map(|c| c.name).collect()
+                    }
+                };
+                p.drafted.push((name, notes));
+            }
+            more.iter().for_each(|c| cards.add(c.name, Arc::clone(c)));
         }
     }
     fn deck(&self, colors: &[Atom], dice: &mut Tester) -> Vec<Atom> {
@@ -185,10 +235,9 @@ impl Decks<'_> {
         lands
     }
     /// The players of a game and their cards.
-    fn table(&self, o: &Games, game: usize, dice: &mut Tester) -> (Vec<PlayerSetup>, Cards) {
+    fn table(&self, players: usize, commander: bool, game: usize, dice: &mut Tester) -> (Vec<PlayerSetup>, Cards) {
         let mut cards = Cards::default();
-        o.dungeons.iter().for_each(|c| cards.add(c.name, c.clone()));
-        let count = if o.players == 0 { 2 + game % 3 } else { o.players };
+        let count = if players == 0 { 2 + game % 3 } else { players };
         let mut seat = |id: Pid| {
             let mut colors = dice.shuffle(COLORS.to_vec());
             colors.truncate(2);
@@ -197,11 +246,11 @@ impl Decks<'_> {
                 let f = &c.faces[0];
                 f.supertypes.has(k::Legendary) && f.types.has(k::Creature) && c.color_identity.iter().all(|x| colors.contains(x)) && !deck.contains(&c.name)
             };
-            let legends: Vec<Atom> = if o.commander { self.spells.iter().filter(leads).map(|c| c.name).collect() } else { vec![] };
-            let commander = if legends.is_empty() { None } else { dice.pick(&legends).copied() };
-            deck.extend(commander);
+            let legends: Vec<Atom> = if commander { self.spells.iter().filter(leads).map(|c| c.name).collect() } else { vec![] };
+            let leader = if legends.is_empty() { None } else { dice.pick(&legends).copied() };
+            deck.extend(leader);
             deck.iter().for_each(|n| cards.add(*n, self.by_name.get(n).map(|c| Arc::clone(c)).unwrap_or_else(|| panic!("the pool has no {n}"))));
-            PlayerSetup { id, name: id, deck, commanders: commander.into_iter().collect(), companion: None, stickers: vec![], passes: None, orders_triggers: true, ..d() }
+            PlayerSetup { id, name: id, deck, commanders: leader.into_iter().collect(), companion: None, stickers: vec![], passes: None, orders_triggers: true, ..d() }
         };
         ([a!("p1"), a!("p2"), a!("p3"), a!("p4")][..count].iter().map(|id| seat(*id)).collect(), cards)
     }
@@ -407,9 +456,20 @@ fn play_one(decks: &Decks, o: &Games, game: usize, t: &mut Tally, here: &mut (us
     let mut dice = Tester::random(Dice::from(seed));
     // The search for unlisted actions and leaks has its own dice, so that how often it runs doesn't change the games played.
     let mut second = Tester::random(Dice::from(seed ^ 0x9e3779b9));
-    let (players, cards) = decks.table(o, game, &mut dice);
+    // (Cards outside the game are for other games than Commander: CR 903.11.)
+    let commander = o.commander && !(decks.reaches_out && game % 4 == 3);
+    let (mut players, mut cards) = decks.table(o.players, commander, game, &mut dice);
+    o.dungeons.iter().for_each(|c| cards.add(c.name, c.clone()));
+    decks.variants(&mut players, &mut cards, &mut dice);
     let ids: Vec<Pid> = players.iter().map(|p| p.id).collect();
-    let new = NewGame { players, cards: &Arc::new(cards), format: Some(if o.commander { k::commander } else { k::constructed }), seed: Val::Int(seed as i32), first_player: None };
+    let new = NewGame {
+        players,
+        cards: &Arc::new(cards),
+        format: Some(if commander { k::commander } else { k::constructed }),
+        seed: Val::Int(seed as i32),
+        first_player: None,
+        ante: decks.ante && game.is_multiple_of(2),
+    };
     let fail = |t: &mut Tally, step: usize, kind: &'static str, detail: String, action: String| t.failures.push(Failure { game, step, kind, detail, action });
     let mut g = match create_game(&new) {
         Ok(r) => r.0,

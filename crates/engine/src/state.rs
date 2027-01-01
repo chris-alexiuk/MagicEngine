@@ -71,6 +71,8 @@ pub struct GameConfig {
     /// First mulligan doesn't reduce hand size (multiplayer).
     pub free_mulligan: bool,
     pub seed: Val,
+    /// CR 407.1: this game is played for ante.
+    pub ante: Flag,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -214,6 +216,10 @@ pub struct PlayerState {
     pub outside: OptVec<Atom>,
     /// CR 717.2: their Attraction deck, from the top.
     pub attractions: OptVec<Atom>,
+    /// CR 905.2b: what they noted as they drafted cards of a name: numbers, names, creature types, colors, keywords, players.
+    pub drafted: OptMap<Atom, Vec<Atom>>,
+    /// Worldknit: a card of their card pool started the game neither in their library nor in the command zone.
+    pub left_out: Flag,
     /// How many cards were in their starting deck (CR 103.2a), commanders and all.
     pub deck_size: Option<i32>,
     pub mulligans: i32,
@@ -432,8 +438,10 @@ pub struct GameObject {
     pub counter_stamps: OptMap<Atom, i32>,
     /// The object an Aura or Equipment is attached to (CR 701.3).
     pub attached_to: Option<ObjectRef>,
-    /// CR 114.1: an emblem in the command zone (not a card or a permanent).
+    /// CR 114.1: an emblem in the command zone (not a card or a permanent); or a conspiracy card, whose abilities work there as an emblem's do (CR 113.6p).
     pub emblem: Flag,
+    /// Arcane Savant: "a card you exiled with cards named ~", before the game: the name.
+    pub set_aside: Option<Atom>,
     /// Not an emblem but a rule in force for a while ("Until your next turn, …"), kept beside them: what ends it (duration.ts).
     pub stands: Option<Stands>,
     /// CR 701.15: the players who goaded it (until each one's next turn).
@@ -633,6 +641,10 @@ pub struct Zones {
     pub battlefield: Vec<Oid>,
     pub exile: Vec<Oid>,
     pub command: Vec<Oid>,
+    /// CR 407: what is played for, if anything.
+    pub ante: OptVec<Oid>,
+    /// CR 400.11a: the cards each player owns outside the game, in a game with cards that reach for one there (else `PlayerState::outside`).
+    pub outside: OptMap<Pid, Vec<Oid>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1536,8 +1548,18 @@ pub struct OpeningBottom {
     pub powder: Option<Oid>,
 }
 
+/// Backup Plan: the hands a player drew, to keep one of.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpeningHands {
+    pub player: Pid,
+    pub hands: Vec<Vec<Oid>>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Opening {
+    /// CR 702.106a: nobody has drawn a card yet: what conspiracies ask for first.
+    pub before: Flag,
+    pub hands: OptVec<OpeningHands>,
     /// Commanders whose color is chosen before the game begins.
     pub colors: OptVec<Oid>,
     pub undecided: Vec<Pid>,

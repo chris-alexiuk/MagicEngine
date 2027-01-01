@@ -65,10 +65,14 @@ fn visible(g: &Game, eyes: Eyes, hand: &mut Vec<(Pid, HandSeen)>, tops: &mut Vec
         if !open && !g.player_effects.is_empty() {
             seen.extend(h.iter().filter(|id| shown_in_hand(g, *p, g.o(**id))));
         }
+        // (Anybody may look through their own sideboard.)
+        if eyes.has(*p) {
+            seen.extend(zone_list(g, k::outside, *p));
+        }
         hand.push((*p, if open { HandSeen::Cards(h.to_vec()) } else { HandSeen::Count(h.len() as i32) }));
         seen.extend(zone_list(g, k::graveyard, *p));
     }
-    seen.extend(g.zones.battlefield.iter().chain(&g.zones.exile).chain(&g.zones.command));
+    seen.extend(g.zones.battlefield.iter().chain(&g.zones.exile).chain(&g.zones.command).chain(&g.zones.ante));
     seen.extend(g.stack.iter().filter_map(|e| e.object));
     // CR 701.22a, 701.25a.
     let looked = match g.pending.as_ref() {
@@ -119,7 +123,8 @@ fn is_hidden(g: &Game, o: &GameObject, eyes: Eyes) -> bool {
     if o.zone == k::exile && o.hidden_for.is_some_and(|p| !eyes.has(p)) && !told_of(g, o, eyes) {
         return true;
     }
-    let down = (o.face_down.is_some() && matches!(o.zone, k::battlefield | k::stack)) || (o.foretold.is_some() && o.zone == k::exile);
+    // (CR 315.7: a conspiracy, too.)
+    let down = (o.face_down.is_some() && matches!(o.zone, k::battlefield | k::stack | k::command)) || (o.foretold.is_some() && o.zone == k::exile);
     if !down || eyes.has(if o.zone == k::exile { o.owner } else { o.controller }) {
         return false;
     }
@@ -135,12 +140,13 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
     objects.reserve(g.next_id as usize + ROOM);
     for id in seen {
         let Some(o) = g.s.objects.get(id).filter(|_| !objects.has(id)) else { continue };
+        // "Secretly choose an opponent."
+        let secret = o.chosen.as_ref().is_some_and(|c| c.secret) && !eyes.has(o.controller);
+        let chosen = || if secret { o.chosen.clone().map(|c| Chosen { numbers: c.numbers, secret: true, ..d() }) } else { o.chosen.clone() };
         let shown = if is_hidden(g, o, eyes) {
-            Arc::new(GameObject { card: face_down_key(o), face: 0, copy_of: None, text_box: None, cast: None, commander: false, ..(**o).clone() })
-        } else if o.chosen.as_ref().is_some_and(|c| c.secret) && !eyes.has(o.controller) {
-            // "Secretly choose an opponent."
-            let chosen = o.chosen.clone().map(|c| Chosen { numbers: c.numbers, secret: true, ..d() });
-            Arc::new(GameObject { chosen, ..(**o).clone() })
+            Arc::new(GameObject { card: face_down_key(o), face: 0, copy_of: None, text_box: None, cast: None, commander: false, chosen: chosen(), ..(**o).clone() })
+        } else if secret {
+            Arc::new(GameObject { chosen: chosen(), ..(**o).clone() })
         } else {
             o.clone()
         };
@@ -211,13 +217,34 @@ pub fn view_for(g: &Game, viewer: Option<Pid>) -> PlayerView {
         let n = g.p(*p).attractions.len();
         players.get_mut(*p).unwrap().attractions = vec![a!("?"); n];
     }
+    let mut outside = z.outside.clone();
+    outside.0.retain(|(p, _)| eyes.has(*p));
+    // (Wish: everybody knows that they may play a card from there; not which there are.)
+    let mut may_play = g.may_play.clone();
+    may_play.retain(|m| g.get(m.object.id).is_none_or(|o| o.zone != k::outside || eyes.has(o.owner)));
+    // (Backup Plan: nobody knows what is in the hands another player has to choose from.)
+    let mut opening = g.opening.clone();
+    if let Some(o) = opening.as_mut().filter(|o| o.hands.iter().any(|h| !eyes.has(h.player))) {
+        o.hands.retain(|h| eyes.has(h.player));
+    }
     let s = GameState {
         players,
+        may_play,
+        opening,
         delayed,
         stack,
         triggers,
         objects,
-        zones: Zones { library: d(), hand: d(), graveyard: z.graveyard.clone(), battlefield: z.battlefield.clone(), exile: z.exile.clone(), command: z.command.clone() },
+        zones: Zones {
+            library: d(),
+            hand: d(),
+            graveyard: z.graveyard.clone(),
+            battlefield: z.battlefield.clone(),
+            exile: z.exile.clone(),
+            command: z.command.clone(),
+            ante: z.ante.clone(),
+            outside,
+        },
         resolving,
         turn_log: own_draws(&g.turn_log),
         last_turn_log: g.last_turn_log.as_ref().map(own_draws),
@@ -292,6 +319,14 @@ impl PlayerView {
         for (key, l) in [("battlefield", &z.battlefield), ("exile", &z.exile), ("command", &z.command)] {
             w.key(key);
             l.write(w);
+        }
+        if !z.ante.is_empty() {
+            w.key("ante");
+            z.ante.write(w);
+        }
+        if !z.outside.is_empty() {
+            w.key("outside");
+            z.outside.write(w);
         }
         w.close();
     }

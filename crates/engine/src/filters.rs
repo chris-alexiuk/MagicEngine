@@ -915,6 +915,9 @@ impl Ask<'_> {
             k::chosenColor => !v.t() || chosen_for(g, src).and_then(|x| x.color).is_some_and(|x| c.colors.has(x)),
             // CR 707.2: a copy has the name of what it copies.
             k::chosenName => !v.t() || chosen_for(g, src).is_some_and(|x| [x.card_name, x.second_name].into_iter().flatten().any(|n| has_name(g, o, n))),
+            // "… a name you noted for cards named ~"; "a card you exiled with cards named ~".
+            k::draftNoted => fits_notes(g, o, c, cx.controller, v.node()),
+            k::setAside => o.set_aside.is_some_and(|n| v.is(n)),
             // Giant Turtle: during its controller's last turn, which in their own turn is the one before.
             k::attackedLastTurn => {
                 let last = g.players.get(o.controller).and_then(|p| if g.active == o.controller { p.own_turns.iter().rev().nth(1) } else { p.own_turns.last() });

@@ -257,20 +257,7 @@ fn main() {
                 Some(s) => apply(&Game::new(s), &Action::read(action)),
                 None => {
                     let o = &v[a!("o")];
-                    let players = o[k::players].l().iter().map(|p| PlayerSetup {
-                        companion: p[k::companion].word(),
-                        outside: p[k::outside].to_atoms(),
-                        id: p[k::id].a(),
-                        name: p[k::name].a(),
-                        deck: p[k::deck].to_atoms(),
-                        commanders: p[k::commanders].to_atoms(),
-                        stickers: p[k::stickers].to_atoms(),
-                        passes: p[k::passes].word(),
-                        orders_triggers: p[k::ordersTriggers].t(),
-                        attractions: p[k::attractions].to_atoms(),
-                    });
-                    let cards = &seen.tables[v[k::cards].a().s()];
-                    let new = NewGame { players: players.collect(), cards, format: o[k::format].word(), seed: o[k::seed].clone(), first_player: o[k::firstPlayer].word() };
+                    let new = api::new_game(o, &seen.tables[v[k::cards].a().s()]);
                     create_game(&new).map(|(g, ev)| (g, ev.list)).map_err(|e| e.to_string())
                 }
             }));

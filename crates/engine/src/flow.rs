@@ -1525,6 +1525,9 @@ pub fn check_state_based_actions(g: &mut Game, ev: &mut Events) -> R<bool> {
 /// CR 104.2b, 104.3, 704.5a–c, 704.6c.
 fn losers(g: &mut Game, f: &mut Found) {
     let live = live_players(g);
+    if in_game(g, k::outside) {
+        live.iter().for_each(|p| lay_out(g, *p));
+    }
     if let Some(winner) = live.iter().copied().find(|p| g.p(*p).won_by_effect == Some(true)) {
         g.pm(winner).won_by_effect = None;
         if !cant_win(g, winner) {
@@ -1734,7 +1737,8 @@ pub fn player_loses(g: &mut Game, player: Pid, reason: Atom, ev: &mut Events) ->
     g.pm(player).lost = true;
     ev.push(EvPlayerLost { player, reason });
     // CR 800.4a.
-    let theirs: Vec<Oid> = g.objects.values().filter(|o| o.owner == player).map(|o| o.id).collect();
+    // CR 800.4n: all but what they put up for ante.
+    let theirs: Vec<Oid> = g.objects.values().filter(|o| o.owner == player && o.zone != k::ante).map(|o| o.id).collect();
     for id in theirs {
         remove_object_entirely(g, id);
     }
@@ -1773,6 +1777,11 @@ pub fn player_loses(g: &mut Game, player: Pid, reason: Atom, ev: &mut Events) ->
         // CR 104.2a.
         g.winner = remaining.first().copied();
         g.over = true;
+        // CR 407.2.
+        let (stakes, winner) = (g.zones.ante.clone(), g.winner);
+        for id in stakes.iter() {
+            g.om(*id).owner = winner.unwrap_or(g.o(*id).owner);
+        }
         g.priority = None;
         ev.push(EvGameOver { winner: g.winner });
         return Ok(());

@@ -154,8 +154,9 @@ fn mana_cost(v: &Val) -> ManaCost {
         phyrexian: Js::read(&v[k::phyrexian]),
     }
 }
-fn new_game<'a>(o: &Val, cards: &'a Arc<Cards>) -> NewGame<'a> {
-    let player = |p: &Val| PlayerSetup {
+/// One player, as the options of a new game give them.
+pub fn player_setup(p: &Val) -> PlayerSetup {
+    PlayerSetup {
         id: p[k::id].a(),
         name: p[k::name].a(),
         deck: p[k::deck].to_atoms(),
@@ -166,8 +167,19 @@ fn new_game<'a>(o: &Val, cards: &'a Arc<Cards>) -> NewGame<'a> {
         passes: p[k::passes].word(),
         orders_triggers: p[k::ordersTriggers].t(),
         attractions: p[k::attractions].to_atoms(),
-    };
-    NewGame { players: o[k::players].l().iter().map(player).collect(), cards, format: o[k::format].word(), seed: o[k::seed].clone(), first_player: o[k::firstPlayer].word() }
+        conspiracies: p[k::conspiracies].to_atoms(),
+        drafted: p[k::drafted].opt().map_or(vec![], |n| n.fields.iter().map(|(name, l)| (*name, l.to_atoms())).collect()),
+    }
+}
+pub fn new_game<'a>(o: &Val, cards: &'a Arc<Cards>) -> NewGame<'a> {
+    NewGame {
+        players: o[k::players].l().iter().map(player_setup).collect(),
+        cards,
+        format: o[k::format].word(),
+        seed: o[k::seed].clone(),
+        first_player: o[k::firstPlayer].word(),
+        ante: o[k::ante].t(),
+    }
 }
 fn mana_cost_node(c: &ManaCost) -> Node {
     let groups = |l: &[Vec<Atom>]| l.iter().map(|x| Val::from(x.clone())).collect::<Vec<Val>>();

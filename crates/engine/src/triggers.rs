@@ -572,7 +572,11 @@ fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 k::attached_controller => c.source.attached_to.and_then(|r| g.at(r)).is_some_and(|h| h.controller == active),
                 _ => true,
             };
-            if theirs { one(of_player(active)) } else { none() }
+            // Hold the Perimeter: "each other player's first upkeep"; Sentinel Dispatch: "the first upkeep" of the game. (The list goes back no further
+            // than the last two.)
+            let earlier = |p: Pid| g.p(p).upkeeps.len() > (p == active) as usize;
+            let late = t[k::first].t() && (earlier(active) || (t[k::whose].is(k::each) && g.order.iter().any(|p| earlier(*p))));
+            if theirs && !late { one(of_player(active)) } else { none() }
         }
         // CR 506.3.
         (k::player_attacked, GameEvent::AttacksDeclared(x)) => {

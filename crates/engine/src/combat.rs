@@ -586,6 +586,12 @@ fn unmet_attacker<'a>(g: &'a Game, attacks: &[AttackDecl]) -> Option<&'a GameObj
         if !attacks.is_empty() && (alone(o) || attacks.iter().any(|a| alone(g.o(a.attacker)))) {
             return false;
         }
+        // Rule with an Even Hand: it goes with another one, or in the place of one that doesn't have to attack.
+        if player_rule(g, o.controller, k::attack_in_twos) > 0 {
+            let swap = attacks.iter().any(|a| !must_attack(g, g.o(a.attacker)));
+            let goes = |id: Oid| id == o.id || attacks.iter().any(|a| a.attacker == id);
+            return swap || g.board().any(|x| !goes(x.id) && !free_attacks(g, x, attacks).is_empty());
+        }
         !(has_rule(g, o, k::cant_attack_alone) && attacks.is_empty() && !g.board().any(|x| x.id != o.id && !free_attacks(g, x, attacks).is_empty()))
     })
 }
@@ -737,6 +743,9 @@ fn check_attack(g: &Game, a: &AnsDeclareAttackers) -> R {
     let limits = combat_limits(g);
     if attacks.len() > limits.attack {
         bail!("No more than {} can attack each combat.", creatures(limits.attack));
+    }
+    if attacks.len() % 2 == 1 && player_rule(g, g.active, k::attack_in_twos) > 0 {
+        bail!("{} can’t attack with an odd number of creatures.", player_name(g, g.active));
     }
     for (p, n) in limits.attack_player {
         if at_player(attacks, p) > n {

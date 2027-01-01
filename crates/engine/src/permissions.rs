@@ -83,6 +83,7 @@ fn passes<'a>(g: &'a Game, player: Pid, o: &'a GameObject, land: bool) -> impl I
             // Sen Triplets: "You may play lands and cast spells from that player's hand this turn."
             k::hand => o.owner == player || e[k::owner].is(k::any),
             k::graveyard => o.owner == player || e[k::owner].is(k::any),
+            k::outside => o.owner == player,
             _ => true,
         };
         let mut key = f!("{}:{}:pass{nth}", src.id, src.zcc);
@@ -288,6 +289,8 @@ pub fn may_play_from(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool 
         {
             return true;
         }
+        // The Holodeck: "you may play a permanent card you own from outside the game".
+        k::outside if play_pass(g, player, o, land).is_some() => return true,
         _ => {}
     }
     effect_permission(g, player, o, land)
@@ -331,11 +334,17 @@ pub fn castable_for_its_costs(g: &Game, player: Pid, o: &GameObject) -> bool {
         _ => {}
     }
     given(g, player, o).any(|p| !p.free && !p.life && p.cost.is_none())
-        || (o.zone == k::exile && given(g, player, o).next().is_none() && play_pass(g, player, o, false).is_some_and(|(_, e)| !e[k::free].t() && !e[k::life].t()))
+        || (matches!(o.zone, k::exile | k::outside)
+            && given(g, player, o).next().is_none()
+            && play_pass(g, player, o, false).is_some_and(|(_, e)| !e[k::free].t() && !e[k::life].t()))
 }
 /// CR 609.4b.
 pub fn any_color_permission(g: &Game, player: Pid, o: &GameObject) -> AnyColor {
-    let pass = if matches!(o.zone, k::graveyard | k::exile | k::library) { graveyard_permission_used(g, player, o).and_then(|_| play_pass(g, player, o, false)) } else { None };
+    let pass = if matches!(o.zone, k::graveyard | k::exile | k::library | k::outside) {
+        graveyard_permission_used(g, player, o).and_then(|_| play_pass(g, player, o, false))
+    } else {
+        None
+    };
     let how: Vec<&Val> = given(g, player, o).filter_map(|p| p.any_color.as_ref()).chain(pass.iter().map(|(_, e)| &e[k::anyColor])).filter(|v| v.t()).collect();
     if how.iter().any(|v| v.is(k::type_)) {
         AnyColor::Type
@@ -440,6 +449,10 @@ pub fn playable_from_exile(g: &Game, player: Pid) -> Vec<Oid> {
         }
     };
     in_zone(g, k::exile, player).filter(|o| may(o)).map(|o| o.id).collect()
+}
+pub fn playable_from_outside(g: &Game, player: Pid) -> Vec<Oid> {
+    let there = in_zone(g, k::outside, player);
+    there.filter(|o| any_way(g, o, |x| may_play_from(g, player, x, false) || may_play_from(g, player, x, true))).map(|o| o.id).collect()
 }
 pub fn playable_from_graveyard(g: &Game, player: Pid) -> Vec<Oid> {
     let statics = g.graveyard_grants.iter().any(|p| p.player == player && p.turn == g.turn) || statics_of(g, k::graveyard_cast).iter().any(|(s, _)| s.controller == player);

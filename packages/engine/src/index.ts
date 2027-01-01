@@ -35,6 +35,13 @@ export interface PlayerSetup {
   ordersTriggers?: true;
   /** CR 717.2: their Attraction deck, ten or more with different names; if none is said, a deck that opens Attractions has every one among `cards`. */
   attractions?: string[];
+  /** CR 315.2, 905.4: the conspiracies they put into the command zone; what hidden agenda asks for is their first choice in the game. */
+  conspiracies?: string[];
+  /**
+   * CR 905.2b: what they noted as they drafted cards of a name: `{ 'Lurking Automaton': ['7'], Regicide: ['W', 'U', 'B'] }`; for Arcane Savant and its
+   * kind the cards exiled with it, for Animus of Predation the cards removed from the draft.
+   */
+  drafted?: Record<string, string[]>;
 }
 export interface NewGameOptions {
   players: PlayerSetup[];
@@ -42,6 +49,8 @@ export interface NewGameOptions {
   format?: 'commander' | 'constructed';
   seed: Seed;
   firstPlayer?: PlayerId;
+  /** CR 407.1: each player's ante is a random card of their deck. Otherwise cards for such games only are left out of decks. */
+  ante?: true;
 }
 
 export const createGame = ({ cards, ...options }: NewGameOptions): { state: GameState; events: GameEvent[] } => {
