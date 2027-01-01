@@ -152,6 +152,13 @@ pub fn banded(g: &Game, a: &GameObject, b: &GameObject) -> bool {
     let of = |o: &GameObject| g.combat.as_ref()?.attackers.get(o.id).filter(|x| x.zcc == o.zcc)?.band;
     of(a).is_some() && of(a) == of(b)
 }
+/// Shape of the Wiitigo: it attacked, blocked or became blocked, just now.
+fn fought(g: &mut Game, id: Oid, how: Atom) {
+    if in_game(g, k::foughtSinceUpkeep) && g.get(id).is_some() {
+        let at = g.clock;
+        g.om(id).fought.set(how, at);
+    }
+}
 /// An effect makes this attacker blocked, and with it its band (CR 509.1h, 702.22i).
 pub fn become_blocked(g: &mut Game, id: Oid, ev: &mut Events) {
     let Some(c) = g.combat.as_ref() else { return };
@@ -164,6 +171,7 @@ pub fn become_blocked(g: &mut Game, id: Oid, ev: &mut Events) {
         a.blocked = true;
         a.blocked_by.push(*x);
     }
+    open.iter().for_each(|x| fought(g, *x, k::was_blocked));
     ev.push(EvBlocksDeclared { player, put: true, unblocked: true, by_effect: open, ..d() });
 }
 /// CR 702.154a.
@@ -752,7 +760,7 @@ pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events)
     let attacks = &a.attacks;
     check_attack(g, a)?;
     // CR 702.20b.
-    let stay: Vec<Oid> = attacks.iter().map(|a| a.attacker).filter(|id| has_keyword(g, g.o(*id), k::vigilance)).collect();
+    let stay: Vec<Oid> = attacks.iter().map(|a| a.attacker).filter(|id| has_keyword(g, g.o(*id), k::vigilance) || has_rule(g, g.o(*id), k::attacks_untapped)).collect();
     for a in attacks {
         let zcc = g.o(a.attacker).zcc;
         // CR 508.1f, 702.20b.
@@ -762,6 +770,7 @@ pub fn declare_attackers(g: &mut Game, a: &AnsDeclareAttackers, ev: &mut Events)
                 x.attacking = true;
             }
         }
+        fought(g, a.attacker, k::attacked);
         g.om(a.attacker).attacked_on = Some(g.turn);
         if let AttackTarget::Player { player } = a.target {
             let combat = g.p(g.active).combats.or0();
@@ -1198,6 +1207,10 @@ pub fn declare_blockers(g: &mut Game, player: Pid, blocks: &[BlockDecl], ev: &mu
         a.blocked_by.push(x.blocker);
         a.blocked = true;
     }
+    for x in blocks {
+        fought(g, x.blocker, k::blocked);
+        fought(g, x.attacker, k::was_blocked);
+    }
     ev.push(EvBlocksDeclared { player, blocks: blocks.to_vec(), ..d() });
     combat_mut(g).to_declare_blockers.remove(0);
     Ok(())
@@ -1559,6 +1572,8 @@ pub fn block_with(g: &mut Game, id: Oid, attacker: ObjectRef, put: bool, ev: &mu
         a.blocked_by.push(id);
         a.blocked = true;
     }
+    fought(g, id, k::blocked);
+    all.iter().for_each(|x| fought(g, *x, k::was_blocked));
     let blocks = all.into_iter().map(|attacker| BlockDecl { blocker: id, attacker }).collect();
     ev.push(EvBlocksDeclared { player, blocks, put, unblocked, late: !put, ..d() });
 }

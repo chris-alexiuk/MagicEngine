@@ -17,6 +17,8 @@ fn still_held(g: &Game, p: &MayPlay) -> bool {
     match p.held {
         k::controlled => source().is_some_and(|o| o.controller == p.player),
         k::here => source().is_some(),
+        // Temporal Aperture: "for as long as that card remains on top of your library".
+        k::on_top => g.at(p.object).is_some_and(|o| o.zone == k::library && zone_list(g, k::library, o.owner).first() == Some(&o.id)),
         _ => true,
     }
 }
@@ -273,7 +275,8 @@ fn any_way(g: &Game, o: &GameObject, may: impl Fn(&GameObject) -> bool) -> bool 
 /// May the player play this card (as a land, or as a spell) from where it is?
 pub fn may_play_from(g: &Game, player: Pid, o: &GameObject, land: bool) -> bool {
     match o.zone {
-        k::library => return from_top(g, player, o, land),
+        // (Temporal Aperture: "for as long as that card remains on top of your library".)
+        k::library => return from_top(g, player, o, land) || effect_permission(g, player, o, land),
         k::hand if o.owner != player => return play_pass(g, player, o, land).is_some(),
         k::graveyard if !land && graveyard_permission(g, player, o).is_some() => return true,
         // (Lands in your own graveyard: `graveyard_land_permission`.)
@@ -417,7 +420,7 @@ pub fn playable_from_top(g: &Game, player: Pid) -> Vec<Oid> {
     // (Another player's only by a permission that says so: Xanathar, Guild Kingpin.)
     let whose = g.order.iter().filter(|p| **p == player || !statics_of(g, k::play_pass).is_empty());
     let top = whose.filter_map(|p| zone_list(g, k::library, *p).first().and_then(|id| g.get(*id)));
-    top.filter(|o| any_way(g, o, |x| from_top(g, player, x, true) || from_top(g, player, x, false))).map(|o| o.id).collect()
+    top.filter(|o| any_way(g, o, |x| may_play_from(g, player, x, true) || may_play_from(g, player, x, false))).map(|o| o.id).collect()
 }
 /// Cards in other players' hands, where something lets them be played from there.
 pub fn playable_from_hands(g: &Game, player: Pid) -> Vec<Oid> {

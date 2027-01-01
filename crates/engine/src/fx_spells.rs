@@ -743,9 +743,12 @@ pub fn cast_copy_of(a: &mut Act, e: &Node) -> R<Done> {
         if a.g.get(id).is_none() {
             return Ok(Done::Yes);
         }
-        let Some(x) = cast_answer(a) else { return ask_cast(a, id, f!("Cast a copy of {} without paying its mana cost?", name_of(a.g, a.g.o(id)))) };
+        let paid = e[k::pay].is(k::costs);
+        let Some(x) = cast_answer(a) else {
+            return ask_cast(a, id, f!("Cast a copy of {}{}?", name_of(a.g, a.g.o(id)), if paid { ", paying for it" } else { " without paying its mana cost" }));
+        };
         if x.cast {
-            cast_now(a, id, x, d())?;
+            cast_now(a, id, x, CastNow { pay: paid, ..d() })?;
         }
         return Ok(Done::Yes);
     }
@@ -1035,7 +1038,7 @@ pub fn grant_play(a: &mut Act, e: &Node) -> R<Done> {
         k::controlled | k::here | k::another => i32::MAX,
         _ => a.g.turn,
     };
-    let held = if matches!(until, k::controlled | k::here | k::another) { until } else { Atom::NONE };
+    let held = if matches!(until, k::controlled | k::here | k::another | k::on_top) { until } else { Atom::NONE };
     let by = a.source.map(|id| ObjectRef::new(id, a.source_zcc.or0()));
     if held == k::another {
         a.g.may_play.retain(|p| p.held != k::another || p.by != by);

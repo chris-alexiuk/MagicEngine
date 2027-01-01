@@ -318,6 +318,7 @@ fn bans(g: &Game, e: &Node, source: &GameObject, player: Pid) -> bool {
     match e[k::who].a() {
         k::you => player == source.controller,
         k::opponents => player != source.controller,
+        k::most_permanents => has_most_permanents(g, player),
         k::each => true,
         // "As long as ~ is attacking, defending player can't cast spells" (CR 508.5).
         k::defending => g.combat.as_ref().and_then(|c| c.attackers.get(source.id)).and_then(|a| defender_of(g, a.target)) == Some(player),

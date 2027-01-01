@@ -138,6 +138,12 @@ pub struct InDungeon {
     pub room: Atom,
 }
 
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct TappedFor {
+    pub for_: ObjectRef,
+    pub object: ObjectRef,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TurnCount {
     pub turn: i32,
@@ -599,6 +605,12 @@ pub struct GameObject {
     pub mutated: i32,
     /// CR 730.3c: what else the merged permanent it was became as it left the battlefield.
     pub left_with: OptVec<ObjectRef>,
+    /// The Fallen: the players and planeswalkers it has dealt damage to; only in a game where a card asks.
+    pub hurt: OptVec<Atom>,
+    /// Shape of the Wiitigo: when (by the clock) it last attacked, blocked and became blocked; only in a game where a card asks.
+    pub fought: OptMap<Atom, i32>,
+    /// Bell Borca: the greatest mana value noted for it, and in which turn.
+    pub noted_mv: Option<TurnCount>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2219,6 +2231,8 @@ pub struct LastKnown {
     pub silenced: Option<bool>,
     /// It had the greatest power among its controller's creatures; only in a game where a card asks.
     pub greatest: Flag,
+    /// What it had dealt damage to.
+    pub hurt: OptVec<Atom>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -3077,6 +3091,10 @@ pub struct TurnLog {
     /// Darksteel Monolith: the once-each-turn free-cast permissions used this turn (source id:zcc).
     pub free_once: OptVec<Atom>,
     /// CR 116.2d: who ignores the effect of which permanent's static ability until end of turn.
+    /// What was tapped to pay for an ability, and of what; only in a game where a card asks.
+    pub tapped_for: OptVec<TappedFor>,
+    /// Melira: who can't get any more poison counters this turn.
+    pub poison_capped: OptVec<Pid>,
     pub ignoring: OptVec<Atom>,
     /// Alliance-style "if this is the second time this ability has resolved this turn": resolutions so far, by ability (source id:zcc:text).
     pub ability_resolutions: OptMap<Atom, i32>,

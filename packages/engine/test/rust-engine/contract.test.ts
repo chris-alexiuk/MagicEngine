@@ -23,6 +23,7 @@ const NO_USE: Record<string, string> = {
   dungeon_entry: 'a line on a dungeon card, whose rooms the compiler gives with where they lead',
   devoid: 'the card’s colors are printed data, and come without any',
   assist: 'another player may help pay: never required',
+  named: 'the names of cards an effect makes: the compiler puts the cards themselves in with them (`linkNamed`)',
 };
 
 describe('the card language, in the Rust engine', () => {

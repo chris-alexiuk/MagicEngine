@@ -13,7 +13,7 @@ import { act, give, makeCard, start, toStep } from './helpers.js';
 const CARDS = [
   makeCard({ name: 'Stream', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: 'Target player mills four cards. You shuffle up to four cards with five-letter names from your graveyard into your library.' }),
   makeCard({ name: 'Fire', type_line: 'Sorcery', mana_cost: '{0}', oracle_text: "Exile all permanents. Exile all cards with five-letter names from all hands and graveyards. Each player's life total becomes 1." }),
-  makeCard({ name: 'Conduit', type_line: 'Creature — Werewolf', mana_cost: '{0}', power: '2', toughness: '3', oracle_text: 'Whenever this creature attacks, conjure a card named Probe into your hand.' }),
+  makeCard({ name: 'Conduit', type_line: 'Creature — Werewolf', mana_cost: '{0}', power: '2', toughness: '3', oracle_text: 'Whenever this creature attacks, conjure a random card with a purple border into your hand.' }),
   makeCard({ name: 'Season', type_line: 'Enchantment', mana_cost: '{0}', oracle_text: 'At the beginning of the end step, destroy all creatures with five-letter names.' }),
   makeCard({ name: 'Charm', type_line: 'Instant', mana_cost: '{0}', oracle_text: 'Choose one or both —\n• You gain 3 life.\n• Roll a d20 and subtract the number of cards in your hand.' }),
   makeCard({ name: 'Aimed Charm', type_line: 'Instant', mana_cost: '{0}', oracle_text: 'Choose one or both —\n• You gain 3 life.\n• Target creature phases out until its controller rolls a 20 on a d20.' }),
@@ -94,7 +94,7 @@ describe('a triggered ability whose trigger reads and whose effect doesn\'t', ()
   it('the line stays an unread one; the ability knows only when it triggers', () => {
     const face = card('Conduit').faces[0]!;
     expect(card('Conduit').automation).toBe('manual');
-    expect(face.unparsed).toEqual(['Whenever this creature attacks, conjure a card named Probe into your hand.']);
+    expect(face.unparsed).toEqual(['Whenever this creature attacks, conjure a random card with a purple border into your hand.']);
     expect(face.abilities).toMatchObject([{ kind: 'triggered', trigger: { type: 'attacks', subject: { ref: 'self' } }, effects: [], manual: true }]);
     expect(card('Season').faces[0]!.abilities).toMatchObject([{ kind: 'triggered', trigger: { type: 'phase', step: 'end', whose: 'each' }, manual: true }]);
   });
@@ -107,7 +107,7 @@ describe('a triggered ability whose trigger reads and whose effect doesn\'t', ()
     g = act(g, { type: 'choose', player: 'alice', answer: { kind: 'declare_attackers', attacks: [{ attacker: conduit, target: { kind: 'player', player: 'bob' } }] } });
     expect(g.stack).toMatchObject([{ kind: 'ability', sourceName: 'Conduit' }]);
     g = settle(g);
-    expect(g.pending).toMatchObject({ kind: 'manual_resolution', player: 'alice', text: 'Whenever this creature attacks, conjure a card named Probe into your hand.' });
+    expect(g.pending).toMatchObject({ kind: 'manual_resolution', player: 'alice', text: 'Whenever this creature attacks, conjure a random card with a purple border into your hand.' });
     expect((g.pending as { step?: true }).step).toBeUndefined();
     g = done(g);
     expect([g.pending, g.stack.length]).toEqual([null, 0]);

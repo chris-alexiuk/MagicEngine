@@ -534,6 +534,7 @@ fn as_it_leaves(g: &Game, o: &GameObject) -> LastKnown {
         granted,
         face_down: o.face_down,
         chosen: o.chosen.clone(),
+        hurt: o.hurt.clone(),
         cast: o.cast.clone(),
         mutated: o.mutated,
         silenced: None,
@@ -722,6 +723,15 @@ fn make_move(g: &mut Game, id: Oid, settled: SettledMove, ev: &mut Events) -> R<
     // CR 714.3a.
     if arrives {
         add_lore(g, id, ev, true);
+    }
+    // Bell Borca: "Note the mana value of each card as it's put into exile."
+    if to == k::exile && in_game(g, k::notes_exiled) && g.get(id).is_some_and(|o| !o.token && !o.spell_copy) {
+        let (turn, mv) = (g.turn, mana_value_of(g, g.o(id)));
+        let who: Vec<Oid> = statics_of(g, k::notes_exiled).iter().map(|(s, _)| s.id).collect();
+        for x in who {
+            let before = g.o(x).noted_mv.as_ref().filter(|n| n.turn == turn).map_or(0, |n| n.n);
+            g.om(x).noted_mv = Some(TurnCount { turn, n: before.max(mv) });
+        }
     }
     run_also(g, id, &mv.also, When::Late, ev)?;
     Ok(mv)
@@ -1291,6 +1301,14 @@ fn rules_of_others(g: &Game, o: &GameObject) -> Vec<Replacement<Enter>> {
                         ..d()
                     },
                 );
+                Ok(())
+            }));
+        }
+        // Storyweave: "The next time one or more enchantment creatures you control enter this turn, …".
+        if e[k::doOnce].t() {
+            let rule = s.id;
+            change.also.push(Also::new(Atom::NONE, When::Now, move |g, _, _| {
+                g.copied_by.note(rule);
                 Ok(())
             }));
         }

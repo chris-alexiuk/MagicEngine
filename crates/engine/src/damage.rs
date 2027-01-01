@@ -264,8 +264,21 @@ fn damage_rules(g: &Game, a: About, h: &Damage) -> Vec<Replacement<Damage>> {
                     by: Some(holder.controller),
                 });
                 let key = if may.is_some() { f!("{key}:{}:{whom}", source.id) } else { key };
-                if n > 0 || may.is_none() {
-                    out.push(Replacement { may, ..Replacement::new(key, label, move |h: &Damage| less(from, h, (h.amount - n).max(0), &[])) });
+                // Rock Hydra: "For each 1 damage that would be dealt to this creature, if it has a +1/+1 counter on it, remove [one] and prevent that 1 damage."
+                let then = e.has(k::then).then(|| FollowUp {
+                    effects: e[k::then].to_nodes(),
+                    controller: holder.controller,
+                    source: Some(ObjectRef::new(holder.id, holder.zcc)),
+                    about: Some(k::recipient),
+                    ..d()
+                });
+                if n > 0 || (may.is_none() && then.is_none()) {
+                    let prevent = move |h: &Damage| {
+                        let (stopped, to) = (n.min(h.amount), h.to);
+                        let more = then.clone().map(|t| Also::new(Atom::NONE, When::Now, move |g, id, ev| follow_up(g, &t, stopped, id, to, ev)));
+                        less(from, h, h.amount - stopped, more.as_slice())
+                    };
+                    out.push(Replacement { may, ..Replacement::new(key, label, prevent) });
                 }
             } else if !e.has(k::then) {
                 out.push(Replacement::new(key, label, move |h: &Damage| less(from, h, 0, &[])));
@@ -366,6 +379,14 @@ fn static_unpreventable(g: &Game, about: &DamageAbout) -> bool {
     (about.source.zone == k::stack && has_rule(g, about.source, k::damage_unpreventable))
         || statics_of(g, k::unpreventable).iter().any(|(s, a)| s.zone == k::battlefield && fits_damage(g, a[k::effect][k::damage].opt(), s, about))
 }
+/// A permanent as what has damaged it remembers it.
+pub fn hurt_key(o: &GameObject) -> Atom {
+    f!("{}:{}", o.id, o.zcc)
+}
+/// The Fallen: "each opponent and planeswalker it has dealt damage to this game".
+pub fn has_hurt<'a>(g: &'a Game, source: Option<&'a GameObject>, whom: Atom) -> bool {
+    source.is_some_and(|s| s.hurt.contains(&whom) || (s.zone != k::battlefield && just_left(g, s).is_some_and(|l| l.hurt.contains(&whom))))
+}
 /// Damage from a source to a player or permanent; how much was dealt (CR 120.3).
 pub fn deal_damage(g: &mut Game, source: Oid, to: DamageRecipient, amount: i32, combat: bool, ev: &mut Events, cant_be_prevented: bool) -> R<i32> {
     let last = g.o(source).clone();
@@ -413,6 +434,13 @@ pub fn deal_damage_from(g: &mut Game, source: &GameObject, to: DamageRecipient, 
     // Palladia-Mors, the Ruiner: "if it hasn't dealt damage yet".
     if g.get(id).is_some_and(|o| o.zcc == zcc && !o.dealt_damage) {
         g.om(id).dealt_damage = true;
+    }
+    if in_game(g, k::hurtThisGame) && g.get(id).is_some_and(|o| o.zcc == zcc) {
+        let whom = match to {
+            DamageRecipient::Player { player } => player,
+            DamageRecipient::Permanent { object } => hurt_key(g.o(object)),
+        };
+        g.om(id).hurt.note(whom);
     }
     if combat && g.get(id).is_some_and(|o| o.zcc == zcc && !o.dealt_combat_damage) {
         g.om(id).dealt_combat_damage = true;

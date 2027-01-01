@@ -65,7 +65,7 @@ describe('one sentence left to the player', () => {
 
 describe('a triggered ability the engine knows only the trigger of', () => {
   it('the trigger is compiled, what it does is its controller\'s, and the line stays an unread one', () => {
-    const text = 'Whenever this creature attacks, conjure a card named Probe into your hand.';
+    const text = 'Whenever this creature attacks, conjure a random card with a purple border into your hand.';
     const r = read(text, 'Creature — Werewolf');
     expect([r.grade, r.unread]).toEqual(['manual', [text]]);
     expect(r.abilities).toMatchObject([{ kind: 'triggered', text, trigger: { type: 'attacks', subject: { ref: 'self' } }, effects: [], manual: true }]);
@@ -73,7 +73,7 @@ describe('a triggered ability the engine knows only the trigger of', () => {
   });
 
   it('with the rest of the card read as before', () => {
-    const r = read('Flying\nAt the beginning of your end step, conjure a card named Probe into your hand.', 'Creature — Bird');
+    const r = read('Flying\nAt the beginning of your end step, conjure a random card with a purple border into your hand.', 'Creature — Bird');
     expect(r.grade).toBe('partial');
     expect(r.abilities).toMatchObject([{ kind: 'triggered', trigger: { type: 'phase', step: 'end', whose: 'you' }, manual: true }]);
   });
@@ -84,15 +84,15 @@ describe('a triggered ability the engine knows only the trigger of', () => {
   });
 
   it('the whole trigger, where it has commas of its own', () => {
-    const r = read('Whenever you cast an instant, sorcery, or Wizard spell, conjure a card named Probe into your hand.', 'Enchantment');
+    const r = read('Whenever you cast an instant, sorcery, or Wizard spell, conjure a random card with a purple border into your hand.', 'Enchantment');
     expect(r.abilities).toMatchObject([{ manual: true, trigger: { type: 'cast', who: 'you', filter: { anyOf: [{ types: ['Instant'] }, { types: ['Sorcery'] }, { subtypes: ['Wizard'] }] } } }]);
   });
 
   it('a trigger that is a list is read whole, or not at all', () => {
     // "Whenever this creature attacks" alone would trigger for less than the card says.
-    const r = read('Whenever this creature attacks, blocks, or becomes the target of a spell or ability, conjure a card named Probe into your hand.', 'Creature — Bird');
+    const r = read('Whenever this creature attacks, blocks, or becomes the target of a spell or ability, conjure a random card with a purple border into your hand.', 'Creature — Bird');
     expect(r.abilities).toMatchObject([{ manual: true, trigger: { type: 'either', of: [{ type: 'attacks' }, { type: 'blocks' }, { type: 'becomes_target' }] } }]);
-    const part = read('Whenever this creature attacks, blocks, or becomes renowned by an opponent, conjure a card named Probe into your hand.', 'Creature — Bird');
+    const part = read('Whenever this creature attacks, blocks, or becomes renowned by an opponent, conjure a random card with a purple border into your hand.', 'Creature — Bird');
     expect([part.abilities, part.unread.length]).toEqual([[], 1]);
   });
 
@@ -102,7 +102,7 @@ describe('a triggered ability the engine knows only the trigger of', () => {
   });
 
   it('not inside a quoted ability: what a card gives is all read, or the line isn\'t', () => {
-    const r = read('Creatures you control have "Whenever this creature attacks, conjure a card named Probe into your hand."', 'Enchantment');
+    const r = read('Creatures you control have "Whenever this creature attacks, conjure a random card with a purple border into your hand."', 'Enchantment');
     expect([r.abilities, r.unread.length, r.grade]).toEqual([[], 1, 'manual']);
   });
 });

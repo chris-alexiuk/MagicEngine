@@ -3,8 +3,15 @@
 
 use crate::*;
 
-fn rules_for(who: &Val, source: &GameObject, player: Pid) -> bool {
+/// Damping Engine: "a player who controls more permanents than each other player".
+pub fn has_most_permanents(g: &Game, player: Pid) -> bool {
+    let n = |p: Pid| g.board().filter(|o| o.controller == p).count();
+    let mine = n(player);
+    live_players(g).into_iter().all(|p| p == player || n(p) < mine)
+}
+fn rules_for(g: &Game, who: &Val, source: &GameObject, player: Pid) -> bool {
     match who.a() {
+        k::most_permanents => has_most_permanents(g, player),
         k::each => true,
         k::enchanted => source.attached_to_player == Some(player),
         k::you => player == source.controller,
@@ -25,7 +32,7 @@ fn rules<'a>(g: &'a Game, player: Pid, rule: Atom) -> impl Iterator<Item = (&'a 
     let all: Working = if g.cards.has_rule(rule) { statics_of(g, k::player_rule) } else { &[] };
     all.iter()
         .map(|(s, a)| (*s, a[k::effect].node()))
-        .filter(move |(s, e)| e[k::rule].is(rule) && rules_for(&e[k::who], s, player) && static_condition_holds(g, e, s) && !ignores(g, player, s))
+        .filter(move |(s, e)| e[k::rule].is(rule) && rules_for(g, &e[k::who], s, player) && static_condition_holds(g, e, s) && !ignores(g, player, s))
 }
 /// The permanent that says so.
 pub fn who_says(g: &Game, player: Pid, rule: Atom) -> Option<Oid> {

@@ -253,7 +253,7 @@ pub fn shortfall(pool: &Pool, cost: &ManaCost, x: i32) -> Option<(Vec<Atom>, i32
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Paying(u16);
 impl Paying {
-    const WORDS: [Atom; 10] = [k::x, k::kicked, k::equip, k::power_up, k::face_down, k::disturb, k::class_level, k::any_color, k::U, k::C];
+    const WORDS: [Atom; 11] = [k::x, k::kicked, k::equip, k::power_up, k::face_down, k::disturb, k::class_level, k::any_color, k::U, k::C, k::alternative];
     pub fn of(marks: &[(Atom, bool)]) -> Paying {
         Paying(marks.iter().filter(|m| m.1).map(|m| 1 << Self::WORDS.iter().position(|w| *w == m.0).unwrap()).sum())
     }
@@ -309,12 +309,14 @@ pub fn maker(g: &Game, o: &GameObject) -> ManaMaker {
 }
 /// "Spend only mana produced by creatures to cast this spell." (Without `from`: "You can't spend mana to cast this spell.")
 pub fn spend_only(g: &Game, purpose: Purpose) -> Option<&Node> {
-    let Purpose::Spell(id, _) = purpose else { return None };
+    let Purpose::Spell(id, how) = purpose else { return None };
     if !in_game(g, k::spend_only) {
         return None;
     }
     let face = face_of(g, g.get(id)?);
-    face.index().all.iter().map(|a| a[k::effect].node()).find(|e| e.tag == k::spend_only)
+    // Security Rhox: "Spend only mana produced by Treasures to cast it this way."
+    let asks = |e: &&Node| e.tag == k::spend_only && (!e[k::castAs].t() || how.has(k::alternative));
+    face.index().all.iter().map(|a| a[k::effect].node()).find(asks)
 }
 /// Is this mana of the only kind that may be spent on it?
 pub fn made_as_asked(only: Option<&Node>, made: Option<&ManaMaker>) -> bool {

@@ -246,7 +246,8 @@ pub fn can_attach(g: &Game, attachment: &GameObject, target: &GameObject) -> boo
     }
     let me = ObjectRef::new(attachment.id, attachment.zcc);
     let aura = chars(g, attachment).subtypes.has(k::Aura);
-    let kept = |t: &GameObject| if aura { enchanted_by_none_but(g, t).is_some_and(|by| by != attachment.id) } else { has_rule(g, t, k::cant_be_equipped) };
+    // (Tetravus' tokens say it of themselves: no Aura at all.)
+    let kept = |t: &GameObject| if aura { has_rule(g, t, k::cant_be_enchanted) && enchanted_by_none_but(g, t) != Some(attachment.id) } else { has_rule(g, t, k::cant_be_equipped) };
     // Guardian Beast: "can't be enchanted … This effect doesn't remove Auras already attached".
     let new = |t: &GameObject| aura && attachment.attached_to != Some(ObjectRef::new(t.id, t.zcc)) && has_rule(g, t, k::cant_become_enchanted);
     let safe = |t: &GameObject| protected_from_attachment(g, t, attachment) || kept(t) || new(t);

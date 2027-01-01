@@ -231,6 +231,18 @@ pub fn put_player_counters(g: &mut Game, by: Pid, player: Pid, counter: Atom, n:
     if !g.players.has(player) || n <= 0 || (counter == k::poison && player_rule(g, player, k::no_poison) > 0) || player_rule(g, player, k::no_counters) > 0 {
         return;
     }
+    // Melira: "instead you get one poison counter and you can't get additional poison counters this turn".
+    if counter == k::poison {
+        if g.turn_log.poison_capped.contains(&player) {
+            return;
+        }
+        if player_rule(g, player, k::one_poison) > 0 {
+            g.turn_log.poison_capped.push(player);
+            g.pm(player).poison += 1;
+            ev.push(EvPlayerCounters { player, counter, delta: 1, by: Some(by) });
+            return;
+        }
+    }
     let delta = replace_quantity(g, k::counters, n, &Subject { player: Some(by), on_player: Some(player), counter: Some(counter), ..d() });
     if delta <= 0 {
         return;

@@ -63,6 +63,7 @@ export function compileCards(input: ScryfallCard[], opts: CompileOptions = {}): 
   }
 
   linkMelds([...cards.values()]);
+  linkNamed([...cards.values()]);
   // The tokens cards make are drawn with the printed tokens' scans.
   linkTokenArt([...cards.values(), ...tokens.values()], [...tokens.values()]);
   // The names each card is also printed under.
@@ -195,6 +196,7 @@ export function reparseDB(db: CardDB, registry: ParserRegistry = defaultRegistry
   const cards = db.cards.map(reparse);
   const tokens = db.tokens.map(reparse);
   linkMelds(cards);
+  linkNamed(cards);
   linkTokenArt([...cards, ...tokens], tokens);
   return { ...db, schema: SCHEMA_VERSION, cards, tokens };
 }
@@ -229,6 +231,44 @@ export function linkMelds(cards: CardDef[]): void {
           if (!result || result.layout !== 'meld' || result.automation !== 'full' || !partner) return false;
           node.partner = partner;
           node.result = { face: result.faces[0], cmc: result.cmc };
+          return true;
+        });
+        if (!ok) face.unparsed.push(a.text);
+        return ok;
+      });
+      if (kept.length !== face.abilities.length) {
+        face.abilities = kept;
+        changed = true;
+      }
+    }
+    if (changed) card.automation = automationOf(card.faces);
+  }
+}
+
+/**
+ * Garth One-Eye, "conjure a card named Midnight Clock": an ability that makes cards it names carries them, each written out as
+ * one string, so that a game knows them whatever decks are in it. An ability that names a card that is missing, or isn't
+ * fully automated itself, is left unparsed.
+ */
+export function linkNamed(cards: CardDef[]): void {
+  const byName = new Map(cards.map((c) => [c.name, c]));
+  const naming = (v: unknown, out: Record<string, unknown>[] = []): Record<string, unknown>[] => {
+    if (Array.isArray(v)) for (const x of v) naming(x, out);
+    else if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      if ((o.type === 'conjure' || o.type === 'copy_named') && Array.isArray(o.named)) out.push(o);
+      for (const x of Object.values(o)) naming(x, out);
+    }
+    return out;
+  };
+  for (const card of cards) {
+    let changed = false;
+    for (const face of card.faces) {
+      const kept = face.abilities.filter((a) => {
+        const ok = naming(a).every((node) => {
+          const defs = (node.named as string[]).map((n) => (n === '~' || n === card.name ? 'self' : byName.get(n)));
+          if (!defs.every((d) => d === 'self' || d?.automation === 'full')) return false;
+          node.defs = defs.map((d) => (d === 'self' ? d : JSON.stringify(d)));
           return true;
         });
         if (!ok) face.unparsed.push(a.text);

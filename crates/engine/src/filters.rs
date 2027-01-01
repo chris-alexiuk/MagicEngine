@@ -127,7 +127,7 @@ fn of_source<'a>(g: &'a Game, s: &'a GameObject, attached: bool) -> Option<&'a G
     if attached { host_of(g, Some(s)).and_then(|r| g.at(r)) } else { Some(s) }
 }
 /// CR 608.2h: what a permanent was that has just left (it is one object on).
-fn just_left<'a>(g: &'a Game, s: &GameObject) -> Option<&'a LastKnown> {
+pub fn just_left<'a>(g: &'a Game, s: &GameObject) -> Option<&'a LastKnown> {
     if s.zone == k::battlefield || s.zone == k::stack { None } else { g.lk_at(s.id, s.zcc - 1) }
 }
 pub fn host_of(g: &Game, s: Option<&GameObject>) -> Option<ObjectRef> {
@@ -440,6 +440,22 @@ impl Ask<'_> {
             k::kicked => !v.t() || o.cast.as_ref().is_some_and(|x| x.kicked),
             // CR 700.2.
             k::modal => !v.t() || face_of(g, o).abilities.iter().any(|a| a.tag == k::spell && a.has(k::modes)),
+            k::hurtThisGame => !v.t() || has_hurt(g, src, hurt_key(o)),
+            // Shape of the Wiitigo: "if it attacked or blocked since your last upkeep".
+            k::foughtSinceUpkeep => {
+                let ups = g.players.get(cx.controller).map_or(&[][..], |p| &p.upkeeps);
+                let previous = if ups.len() >= 2 { ups[ups.len() - 2] } else { -1 };
+                v.atoms().any(|w| o.fought.get(w).is_some_and(|at| *at >= previous))
+            }
+            // Vodalian War Machine: "all Merfolk tapped this turn to pay for its abilities".
+            k::tappedToPayFor => {
+                let me = |r: ObjectRef| src.is_some_and(|s| r.id == s.id && (r.zcc == s.zcc || (s.zone != k::battlefield && r.zcc + 1 == s.zcc)));
+                !v.t() || g.turn_log.tapped_for.iter().any(|t| me(t.for_) && t.object == ObjectRef::new(o.id, o.zcc))
+            }
+            // Bösium Strip: "from the top of your graveyard" (CR 404.2).
+            k::onTop => !v.t() || (o.zone == k::graveyard && zone_list(g, k::graveyard, o.owner).last() == Some(&o.id)),
+            // Musician: "if it doesn't have “At the beginning of …”".
+            k::abilityText => chars(g, o).keywords.iter().any(|x| x.tag == k::ability && x[k::text].is(v.a())),
             k::beganTurnUntapped => !v.t() || g.turn_log.untapped_objects.contains(&ObjectRef::new(o.id, o.zcc)),
             // Become the Pilot.
             k::attackingOwner => {
@@ -834,6 +850,11 @@ impl Ask<'_> {
                     })
             }
             // Kraven the Hunter: "with the greatest power among creatures that player controls", as it died.
+            // Juxtapose: "the creature you each control with the greatest mana value", "artifacts the same way".
+            k::greatestManaValueTheirs => {
+                let mine = mana_value_of(g, o);
+                !g.board().any(|x| x.controller == o.controller && has_type(g, x, v.a()) && mana_value_of(g, x) > mine)
+            }
             k::greatestPowerTheirs => !v.t() || if o.zone == k::battlefield { greatest_power_theirs(g, o) } else { g.lk(o.id).is_some_and(|l| l.greatest) },
             // Vizier of Many Faces: a token made by its own embalm ability (CR 702.128a), so without a mana cost.
             k::embalmed => v.t() == (o.token && !face_of(g, o).mana_cost.some() && face_of(g, o).subtypes.has(k::Zombie) && face_of(g, o).colors.has(k::W)),

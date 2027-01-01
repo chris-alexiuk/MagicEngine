@@ -205,6 +205,11 @@ pub fn prompt_as_enters(g: &mut Game, ev: &mut Events) -> R<bool> {
                 continue;
             }
             k::number => AskAsEnters { text: a!("Choose a number."), options: given, ..ask },
+            // Illusionary Terrain: "choose two basic land types", the first and the second.
+            k::land_type if n == 2 => {
+                let pairs = BASIC_TYPES.iter().flat_map(|x| BASIC_TYPES.iter().filter(move |y| *y != x).map(move |y| f!("{x}, then {y}"))).collect();
+                AskAsEnters { text: a!("Choose two basic land types: the first becomes the second."), options: pairs, ..ask }
+            }
             // CR 205.3i: Shimmer names any of them.
             k::land_type if !given.is_empty() => AskAsEnters { text: a!("Choose a land type."), options: given, ..ask },
             k::land_type => AskAsEnters { text: a!("Choose a basic land type."), options: BASIC_TYPES.to_vec(), ..ask },
@@ -559,7 +564,9 @@ pub fn answer_as_enters(g: &mut Game, player: Pid, a: &AnsAsEnters, ev: &mut Eve
                 k::land_type => &mut c.land_type,
                 _ => &mut c.creature_type,
             };
-            if p.choice == k::number {
+            if let Some((one, other)) = choice.s().split_once(", then ").filter(|_| p.choice == k::land_type) {
+                (c.land_type, c.word) = (Some(Atom::new(one)), Some(Atom::new(other)));
+            } else if p.choice == k::number {
                 c.number = choice.s().parse().ok()
             } else if let Some([one, other]) = pair {
                 (c.player, c.second_player) = (Some(one), Some(other));

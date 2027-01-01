@@ -590,7 +590,7 @@ pub fn pay_loyalty(g: &mut Game, player: Pid, id: Oid, paid: i32, ev: &mut Event
     ev.push(EvCounters { object: id, counter: k::loyalty, delta, by: Some(player), ..d() });
 }
 /// CR 702.29: "Cycling {2}", "Basic landcycling {1}".
-fn is_cycling(text: Atom) -> bool {
+pub fn is_cycling(text: Atom) -> bool {
     let t = text.s().to_ascii_lowercase();
     let head = &t[..t.find(|c: char| !(c.is_ascii_lowercase() || c == ' ' || c == '-')).unwrap_or(t.len())];
     // (The word may be followed by anything that isn't part of a word.)

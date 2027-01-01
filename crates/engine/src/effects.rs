@@ -292,6 +292,8 @@ pub fn run_effect(g: &mut Game, e: &Node, fx: &mut Doing, ev: &mut Events) -> R<
         k::paradigm => fx_spells::paradigm(a, e),
         k::double_x => fx_spells::double_x(a, e),
         k::double_mana => double_mana(a),
+        k::conjure => fx_cards::conjure(a, e),
+        k::copy_named => fx_cards::copy_named(a, e),
         k::learn => fx_cards::learn(a, e),
         k::lose_mana => lose_mana(a, e),
         k::pay_energy => fx_choice::pay_energy(a, e),

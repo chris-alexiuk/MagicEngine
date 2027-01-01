@@ -47,6 +47,13 @@ pub fn draw(a: &mut Act, e: &Node) -> R<Done> {
             return Ok(Done::Expand(players.iter().zip(&counts).map(one).collect()));
         }
         if let ([p], [n]) = (&players[..], &counts[..]) {
+            // Unpredictable Cyclone: "If a cycling ability of another nonland card would cause you to draw a card".
+            let cycled = a.g.resolving.as_ref().filter(|r| r.entry.text.is_some_and(is_cycling)).and(a.source);
+            if let Some(card) = cycled.filter(|_| *n > 0) {
+                if let Some(done) = acts::acts_instead(a, k::cycling_draw, *p, Some(card), *n)? {
+                    return Ok(done);
+                }
+            }
             if let Some(done) = acts::acts_instead(a, k::draw, *p, None, *n)? {
                 return Ok(done);
             }
@@ -3040,4 +3047,77 @@ pub fn learn(a: &mut Act, e: &Node) -> R<Done> {
         bail!("Choose one of those cards.");
     }
     Ok(Done::Expand(vec![node! { type_: k::move_, what: that_very(refer(a.g.o(id))), to: k::battlefield }]))
+}
+
+/// The cards an ability names, as they were compiled with it: this game knows them from now on.
+fn named_cards(a: &mut Act, e: &Node) -> Vec<Atom> {
+    let own = a.src().map(|s| s.card);
+    let defs: Vec<Atom> = e[k::defs].to_atoms();
+    let read = |w: &Atom| -> Option<Atom> {
+        // (Sigardian Evangel names itself.)
+        if *w == k::self_ {
+            return own;
+        }
+        let def = parse(w.s()).ok()?.node().clone();
+        let key = def[k::id].a();
+        made_card(a.g, key, || def);
+        Some(key)
+    };
+    defs.iter().filter_map(read).collect()
+}
+/// "Conjure a card named Midnight Clock onto the battlefield": a card of its own, no token, that wasn't there before.
+pub fn conjure(a: &mut Act, e: &Node) -> R<Done> {
+    let you = a.controller;
+    let mut cards = named_cards(a, e);
+    if e[k::random].t() && cards.len() > 1 {
+        let i = a.g.random_below(cards.len());
+        cards = vec![cards[i]];
+    }
+    let n = if e.has(k::amount) { a.amount(&e[k::amount]).max(0) } else { 1 };
+    let to = e[k::to].a();
+    // Perforator Crocodile: "for each creature your opponents control, … attached to that creature".
+    let hosts: Vec<Option<Oid>> = if e.has(k::attachTo) { a.here(&e[k::attachTo]).into_iter().map(Some).collect() } else { vec![None] };
+    let mut made = Vec::new();
+    for host in hosts {
+        for key in &cards {
+            for _ in 0..n {
+                let id = create_object(a.g, *key, you, k::command);
+                if to == k::battlefield {
+                    a.onto_board(id, MoveOptions { controller: Some(you), attached: host.is_some(), ..d() })?;
+                    if let Some(h) = host.filter(|h| a.on_board(*h) && a.on_board(id)) {
+                        attach(a.g, id, h, a.ev);
+                    }
+                } else {
+                    a.move_to(id, to)?;
+                }
+                made.push(id);
+            }
+        }
+    }
+    made.retain(|id| a.zone_of(*id) == to);
+    if e[k::reveal].t() && !made.is_empty() {
+        a.ev.push(EvRevealed { player: you, objects: made.clone(), ..d() });
+    }
+    let created = a.refs(&made);
+    if let Some(r) = a.res() {
+        r.created = created;
+    }
+    Ok(Done::Yes)
+}
+/// Garth One-Eye: "Choose a card name that hasn't been chosen from among …. Create a copy of the card with the chosen name. You may cast the copy."
+pub fn copy_named(a: &mut Act, e: &Node) -> R<Done> {
+    let cards = named_cards(a, e);
+    let had = a.src().and_then(|s| s.chosen.as_ref()).map_or(vec![], |c| c.noted_types.to_vec());
+    let name = |a: &Act, key: &Atom| a.g.card(*key).map_or(*key, |c| c.faces[0].name);
+    let options: Vec<Atom> = cards.iter().map(|key| name(a, key)).filter(|n| !had.contains(n)).collect();
+    if options.is_empty() {
+        return Ok(Done::Yes);
+    }
+    let Some(said) = a.said() else { return a.ask_option(a.controller, options, a!("Choose a card name that hasn’t been chosen.")) };
+    let Some(key) = cards.iter().copied().find(|key| name(a, key) == said && options.contains(&said)) else { bail!("Choose one of those names.") };
+    if let Some(me) = a.source.filter(|_| a.src().is_some()) {
+        a.g.om(me).chosen.get_or_insert_default().noted_types.push(said);
+    }
+    a.ev.push(EvChosen { object: a.source.unwrap_or(Oid::new("")), choice: said });
+    Ok(Done::Expand(vec![node! { type_: k::cast_copy_of, ofCard: key, face: 0, pay: k::costs }]))
 }

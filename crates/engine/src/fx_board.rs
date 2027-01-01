@@ -2915,6 +2915,10 @@ pub fn exchange_control(a: &mut Act, e: &Node) -> R<Done> {
     if e[k::batch].t() {
         let those: Vec<(Oid, Pid)> =
             uniq(crate::fx_kit::refs_of(&e[k::what]).iter().flat_map(|r| a.objects(r))).into_iter().filter(|id| a.on_board(*id)).map(|id| (id, a.g.o(id).controller)).collect();
+        // (What is chosen for the next exchange is chosen anew.)
+        if let Some(r) = a.res().filter(|_| e[k::what].node().tag == k::picked) {
+            r.picked.clear();
+        }
         let who = uniq(those.iter().map(|x| x.1));
         let [one, two] = who[..] else { return Ok(Done::Yes) };
         let other = |p: Pid| if p == one { two } else { one };

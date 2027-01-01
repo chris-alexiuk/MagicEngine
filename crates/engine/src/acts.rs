@@ -16,7 +16,10 @@ fn insteads(g: &Game, action: Atom, player: Pid, object: Option<Oid>, n: i32) ->
                 k::each => true,
                 _ => s.controller == player,
             };
-            let fits = |f: &Node| object.and_then(|id| g.get(id)).is_some_and(|o| matches_filter(g, o, f, &Fx::new(s.controller, Some(s)), None));
+            // (A cycled card is wherever it went.)
+            let fx = Fx::new(s.controller, Some(s));
+            let fx = if action == k::cycling_draw { fx.anywhere() } else { fx };
+            let fits = |f: &Node| object.and_then(|id| g.get(id)).is_some_and(|o| matches_filter(g, o, f, &fx, None));
             e[k::action].is(action) && theirs && n >= e[k::min].n_or(1) && e[k::filter].opt().is_none_or(fits) && !applied.contains(key)
         })
         .map(|(s, e, text, key)| {

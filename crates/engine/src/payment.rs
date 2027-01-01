@@ -1303,6 +1303,11 @@ pub fn pay_other_costs(g: &mut Game, player: Pid, id: Oid, cost: &Node, ev: &mut
                 });
                 for x in chosen {
                     set_tapped(g, x, !c[k::untap].t(), ev);
+                    if in_game(g, k::tappedToPayFor) {
+                        let here = |id: Oid| ObjectRef::new(id, g.o(id).zcc);
+                        let (for_, object) = (here(id), here(x));
+                        g.turn_log.tapped_for.push(TappedFor { for_, object });
+                    }
                     if let Some(what) = does {
                         did(g, what, x, Some(id), ev);
                     }

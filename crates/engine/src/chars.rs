@@ -414,7 +414,12 @@ fn static_effect(e: &Node, source: &GameObject) -> Active {
     let one = |t: Atom| if t == k::chosen { chosen.and_then(|c| c.creature_type) } else { Some(t) };
     x.creature_types = list(&e[k::creatureTypes]).map(|l| l.into_iter().filter_map(one).collect());
     // Convincing Mirage: the basic land type chosen as it entered; with none chosen the land stays what it is.
-    let basic = |t: Atom| if t == k::chosen { chosen.and_then(|c| c.land_type) } else { Some(t) };
+    let basic = |t: Atom| match t {
+        k::chosen => chosen.and_then(|c| c.land_type),
+        // Illusionary Terrain: "the second chosen type".
+        k::chosen_word => chosen.and_then(|c| c.word),
+        t => Some(t),
+    };
     x.land_types = list(&e[k::landTypes]).and_then(|l| l.into_iter().map(basic).collect());
     if e.has(k::colors) {
         x.colors = Some(e[k::colors].atoms().filter_map(|c| if c == k::chosen { chosen.and_then(|c| c.color) } else { Some(c) }).collect());
@@ -2048,6 +2053,8 @@ pub struct LandMakes {
     /// Hall of Gemstone: "instead of any other color": colorless mana stays what it is.
     pub colored: bool,
     pub at_least: usize,
+    /// "… instead of white mana": only that.
+    pub of: Option<Atom>,
 }
 pub fn land_makes(g: &Game, land: &GameObject) -> Vec<LandMakes> {
     if statics_of(g, k::lands_make).is_empty() || !has_type(g, land, k::Land) {
@@ -2061,7 +2068,7 @@ pub fn land_makes(g: &Game, land: &GameObject) -> Vec<LandMakes> {
         let by_type = || e[k::byType].node().fields.iter().find(|(t, _)| chars(g, land).subtypes.has(*t)).map(|(_, c)| c.a());
         let colored = e[k::mana].is(k::chosen_color);
         let mana = if colored { s.chosen.as_ref()?.color? } else { e[k::mana].word().or_else(by_type)? };
-        Some(LandMakes { mana, colored, one: e[k::one].t(), at_least: e[k::atLeast].n_or(1) as usize })
+        Some(LandMakes { mana, colored, one: e[k::one].t(), at_least: e[k::atLeast].n_or(1) as usize, of: e[k::color].word() })
     };
     in_force(g, k::lands_make).filter_map(makes).collect()
 }
@@ -2073,7 +2080,10 @@ pub fn as_made(makes: &[LandMakes], mana: &[Atom], times: usize) -> Vec<Atom> {
         if m.at_least > all.len() {
             continue;
         }
-        if m.colored {
+        if let Some(of) = m.of {
+            // Quarum Trench Gnomes: "it produces colorless mana instead of white mana".
+            each.iter_mut().chain(&mut all).filter(|c| **c == of).for_each(|c| *c = m.mana);
+        } else if m.colored {
             each.iter_mut().chain(&mut all).filter(|c| **c != k::C).for_each(|c| *c = m.mana);
         } else if !m.one {
             each.fill(m.mana);

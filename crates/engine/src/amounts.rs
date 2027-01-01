@@ -147,6 +147,8 @@ pub fn ref_copiables(cx: &Cx, r: &Node, card: bool) -> Vec<(CardFace, Pid)> {
         }
         k::target => target_refs(cx, index_of(r)).filter_map(|t| copiable_then(g, t).or_else(|| g.get(t.id).filter(|o| found_now(cx, o)).map(one))).collect(),
         k::attached => attached_ref(cx).and_then(|r| copiable_then(g, r)).into_iter().collect(),
+        // Metamorphic Alteration: wherever that is by now.
+        k::chosen_permanent => known_to(g, cx.source).and_then(|r| copiable_then(g, r)).into_iter().collect(),
         k::created => created(cx).iter().filter_map(|r| copiable_then(g, *r)).collect(),
         // "For each artifact destroyed this way, create a token that's a copy of it": as it last was.
         k::destroyed_this_way => {
@@ -444,6 +446,7 @@ pub fn ref_players(cx: &Cx, r: &Node) -> Vec<Pid> {
                         casts(g, false, cx.fresh).iter().any(|c| c.player == p && c.spell.is_some_and(|s| names.contains(&s.name)))
                     })
                     && (r[k::poisonAtLeast].none() || g.p(p).poison >= r[k::poisonAtLeast].n())
+                    && (!r[k::hurtThisGame].t() || has_hurt(g, cx.source, p))
                     && r[k::lifeIs].num().is_none_or(|n| g.p(p).life == n)
                     && (!r[k::monarch].t() || g.monarch.flatten() == Some(p))
                     && r[k::controlsSome].opt().is_none_or(|f| controlled_count(cx, p, f) > 0)
@@ -716,6 +719,7 @@ pub const AMOUNT_KINDS: &[&str] = &[
     "most_sharing_type",
     "ability_resolutions",
     "counters_put_this_way",
+    "noted_this_turn",
     "countered_this_way",
     "chosen_number",
     "devoured",
@@ -1079,6 +1083,8 @@ fn count(cx: &Cx, e: &Node) -> i32 {
         k::dice_rolled_this_turn => g.turn_log.dice.n(you),
         // Nyota Uhura: "equal to the chosen number".
         // (Cosima, God of the Voyage: noted by what has moved since.)
+        // Bell Borca: "the greatest number noted for it this turn".
+        k::noted_this_turn => cx.source.and_then(|s| s.noted_mv.as_ref()).filter(|n| n.turn == g.turn).map_or(0, |n| n.n),
         // Goblin Game: "equal to the number of items they revealed".
         k::chosen_number if e.has(k::of) => ref_players(cx, e[k::of].node()).first().and_then(|p| res?.numbers.get(*p).copied()).unwrap_or(0),
         k::chosen_number => chosen_for(g, cx.source).and_then(|c| c.number).or_else(|| res?.noted_number).unwrap_or(-1),

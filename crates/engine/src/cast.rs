@@ -427,6 +427,7 @@ impl CastWay {
             (k::kicked, self.kicked || self.extras.contains(&k::kicker)),
             (k::face_down, self.face_down.is_some()),
             (k::disturb, self.alt_is(k::disturb)),
+            (k::alternative, self.alt_is(k::alt)),
         ];
         Purpose::Spell(self.id, Paying::of(&marks))
     }
@@ -600,7 +601,7 @@ pub fn cast_way(g: &Game, a: &CastArgs) -> R<CastWay> {
     let plain = during.is_none() && alt.is_none();
     let by_life = pass.as_ref().is_some_and(|p| p[k::life].t());
     let life_instead = (plain && from_exile && (life_only(g, player, o) || by_life)) || (paying.is_some() && by_life);
-    let free_from_exile = plain && from_exile && ((o.zone == k::exile && free_permission(g, player, o)) || pass.as_ref().is_some_and(|p| p[k::free].t()));
+    let free_from_exile = plain && from_exile && ((matches!(o.zone, k::exile | k::library) && free_permission(g, player, o)) || pass.as_ref().is_some_and(|p| p[k::free].t()));
     // CR 701.65a.
     let airbent = if plain && !free_from_exile && from_exile && o.zone == k::exile { permission_cost(g, player, o) } else { None };
     if life_instead || free_from_exile || airbent.is_some() {

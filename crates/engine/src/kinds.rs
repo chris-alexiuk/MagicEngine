@@ -168,9 +168,19 @@ pub fn of_card(def: &CardDef) -> Vec<Atom> {
         out.push(HEARD);
     }
     out.extend(
-        [k::greatestPowerTheirs, k::couldHaveAttacked, k::lastDrawnThisTurn, k::tappedLandForMana, k::beganTurnUntapped, k::controllerSaid]
-            .into_iter()
-            .filter(|w| has_key(&def.raw[k::faces], *w)),
+        [
+            k::greatestPowerTheirs,
+            k::couldHaveAttacked,
+            k::lastDrawnThisTurn,
+            k::tappedLandForMana,
+            k::hurtThisGame,
+            k::foughtSinceUpkeep,
+            k::tappedToPayFor,
+            k::beganTurnUntapped,
+            k::controllerSaid,
+        ]
+        .into_iter()
+        .filter(|w| has_key(&def.raw[k::faces], *w)),
     );
     if asks_excess(&def.raw[k::faces]) {
         out.push(a!("when:excess"));

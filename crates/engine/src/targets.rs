@@ -322,6 +322,8 @@ fn can_target_object(a: &Aim, filter: &Node, o: &GameObject) -> bool {
         && !(theirs && (c.has_keyword(k::hexproof) || a.source.is_some_and(|s| has_hexproof_from(g, o, s, a.by_ability))) && !hexproof_ignored(a, Some(o)))
         && !c.keywords.iter().any(|x| match x.tag {
             k::untargetable_by_opponents => x[k::you].some() && !x[k::you].is(a.controller),
+            // Wall of Shadows: "spells that can target only Walls or abilities that can target only Walls".
+            k::untargetable if x.has(k::only) => filter[k::subtypes].l().len() == 1 && filter[k::subtypes].lists(x[k::only].a()),
             k::untargetable => untargetable_by(a, x),
             _ => false,
         })

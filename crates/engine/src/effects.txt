@@ -44,8 +44,10 @@ claim_prize
 clash
 class_level
 collect_evidence
+conjure
 connive
 control_player
+copy_named
 copy_spell
 counter
 craft_return

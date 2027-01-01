@@ -332,6 +332,9 @@ fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
             if c.not_by(&t[k::by], x.controller)
                 || (t[k::targetedBy].is(k::spell) && x.spell.is_none())
                 || (t[k::targetedBy].is(k::ability) && x.entry.is_none())
+                // (CR 702.165a.)
+                || (t[k::targetedBy].is(k::backup)
+                    && !g.stack.iter().any(|s| s.id.is_some() && s.id == x.entry && s.text.is_some_and(|w| ability_of_keyword(w, k::backup))))
                 || (t[k::targetedBy].is(k::activated_ability) && !g.stack.iter().any(|s| s.id.is_some() && s.id == x.entry && s.trigger.is_none()))
                 || (t[k::firstEachTurn].t() && !x.first)
                 || (t[k::by].opt().is_some()
@@ -541,7 +544,8 @@ fn matched(t: &Node, c: &Check) -> Vec<TriggerInfo> {
                 let much = |n: i32| !t[k::atMost].is_num() || n <= t[k::atMost].n();
                 return if c.first_of(|y| matches!(y, GameEvent::Life(y) if y.delta < 0 && much(-y.delta) && y.player != you)).is_some() { one(d()) } else { none() };
             }
-            if wrong || (t[k::firstEachTurn].t() && !x.first_loss) { none() } else { one(TriggerInfo { amount: Some(-x.delta), ..of_player(x.player) }) }
+            let not_so_much = (t[k::atLeast].is_num() && -x.delta < t[k::atLeast].n()) || (t[k::atMost].is_num() && -x.delta > t[k::atMost].n());
+            if wrong || not_so_much || (t[k::firstEachTurn].t() && !x.first_loss) { none() } else { one(TriggerInfo { amount: Some(-x.delta), ..of_player(x.player) }) }
         }
         (k::gain_life, GameEvent::Life(x)) if x.delta > 0 => {
             let who = &t[k::who];
