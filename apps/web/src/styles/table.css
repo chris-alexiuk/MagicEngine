@@ -1384,8 +1384,21 @@ button.pile:hover .pile-name {
   cursor: default;
 }
 .pick-card {
+  position: relative;
   display: block;
   width: 78px;
+}
+/* So many of the same card, drawn once */
+.pick-n {
+  position: absolute;
+  top: 26%;
+  right: 7%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eef1f5;
+  color: #0b0f16;
+  font-size: 13px;
+  font-weight: 700;
 }
 .pick-tile:not(:disabled):hover .card {
   box-shadow: 0 0 0 2px rgba(255, 200, 100, 0.6);
@@ -1533,6 +1546,14 @@ button.pile:hover .pile-name {
 .overlay .pick-name {
   display: none;
 }
+/* (16 pixels: a phone zooms in on a box with smaller letters.) */
+.overlay .filter-input {
+  width: min(100%, 420px);
+  margin: 2px auto 10px;
+  padding: 8px 12px;
+  font-size: 16px;
+  border-radius: 9px;
+}
 /* Cards shown for information beside the ones to choose from: smaller. */
 .overlay .tile-row.seen .pick-card {
   width: clamp(84px, min(9vw, 14vh), 150px);
@@ -1588,6 +1609,13 @@ button.pile:hover .pile-name {
   max-width: 100%;
 }
 @media (max-width: 760px) {
+  /* Three across a phone. */
+  .overlay .tile-row {
+    gap: 9px;
+  }
+  .overlay .pick-card {
+    width: clamp(96px, calc((100vw - 64px) / 3), 150px);
+  }
   .kind-mulligan .tile-row,
   .kind-bottom_cards .tile-row {
     flex-wrap: wrap;

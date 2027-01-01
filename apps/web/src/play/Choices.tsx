@@ -30,13 +30,13 @@ import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { RulesText } from '../components/bits';
 import { CardBackFace } from '../components/Card';
 import { Actions, PlanArrows } from './actionbar';
-import { TableCard } from './cards';
+import { shownCard, TableCard } from './cards';
 import { needsChoices, openCostPrompts, targeting, type Choosing, type Targeting } from '@mtg/host';
 import { actionLabel, counterWord, sameTarget, targetLabel } from '@mtg/host';
 
 export { needsChoices, type Choosing, type Targeting };
 import { publicName } from '@mtg/host';
-import { liveCandidates, pickOf, promptRange, type Pick } from './pick';
+import { liveCandidates, lookedThrough, pickOf, promptRange, type Pick } from './pick';
 
 type SetPick = (p: Pick | null) => void;
 
@@ -61,12 +61,15 @@ function accepts(g: GameState, player: PlayerId, answer: ChoiceAnswer): boolean 
 // Small pieces
 // ---------------------------------------------------------------------------
 
-export function ObjectTile({ view, id, selected, onClick, note, disabled }: { view: PlayerView; id: string; selected?: boolean; onClick?: () => void; note?: string; disabled?: boolean }) {
+export function ObjectTile({ view, id, selected, onClick, note, copies, disabled }: { view: PlayerView; id: string; selected?: boolean; onClick?: () => void; note?: string; copies?: number; disabled?: boolean }) {
   const o = view.objects[id];
   const name = o ? publicName(id, view as unknown as GameState) : 'Hidden card';
   return (
     <button type="button" className={selected ? 'pick-tile selected' : 'pick-tile'} onClick={onClick} disabled={disabled || !onClick} aria-pressed={selected}>
-      <span className="pick-card">{o ? <TableCard cards={view.cards} o={o} sizes="240px" /> : <CardBackFace />}</span>
+      <span className="pick-card">
+        {o ? <TableCard cards={view.cards} o={o} sizes="240px" /> : <CardBackFace />}
+        {copies !== undefined && copies > 1 && <span className="pick-n">×{copies}</span>}
+      </span>
       <span className="pick-name">{note ? `${note} · ${name}` : name}</span>
     </button>
   );
@@ -523,6 +526,7 @@ export function ObjectPicker({
   onDone,
   extraOk,
   initial,
+  library,
   children,
 }: {
   view: PlayerView;
@@ -539,8 +543,11 @@ export function ObjectPicker({
   extraOk?: (ids: string[]) => string | null;
   /** What is chosen to begin with (a default the player may change). */
   initial?: string[];
+  /** A library is searched: by name, with one tile for cards that are the same, and a box to find one in. */
+  library?: boolean;
   children?: React.ReactNode;
 }) {
+  const [q, setQ] = useState('');
   const [chosen, setChosen] = useState<string[]>(initial ?? []);
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : max === 1 ? [id] : c.length < max ? [...c, id] : c));
   // Keyed on the candidates' contents: callers may pass a new array each render.
@@ -550,6 +557,14 @@ export function ObjectPicker({
     return () => setPick(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, chosen]);
+  const face = (id: string) => {
+    const o = view.objects[id];
+    const shown = o ? shownCard(view.cards, o) : null;
+    return { name: shown?.card.name ?? id, zone: o?.zone ?? '', text: (shown?.card.faces ?? []).map((f) => `${f.name}\n${f.typeLine}\n${f.oracle}`).join('\n') };
+  };
+  const all = library ? lookedThrough(candidates, max, face) : candidates.map((id) => ({ id, copies: 1 }));
+  const finds = library && all.length > 12;
+  const tiles = finds && q.trim() ? all.filter((t) => chosen.includes(t.id) || face(t.id).text.toLowerCase().includes(q.trim().toLowerCase())) : all;
   const problem = chosen.length < min ? `Choose ${min === max ? min : `at least ${min}`}.` : (extraOk?.(chosen) ?? null);
   const most = Math.min(max, candidates.length);
   // Nothing chosen where nothing has to be: the button says so, and isn't the main one (Space mustn't skip the choice).
@@ -566,9 +581,11 @@ export function ObjectPicker({
           {`${ordered ? ' (in order: the first you pick comes first)' : ''}.${most > 1 ? ` ${chosen.length} chosen.` : ''}`}
         </p>
       )}
+      {finds && <input className="filter-input" type="search" placeholder="Find by name, type or text" aria-label="Find a card by name, type or text" value={q} onChange={(e) => setQ(e.target.value)} />}
+      {finds && !tiles.length && <p className="hint">No card among these has that.</p>}
       <div className="tile-row">
-        {candidates.map((id) => (
-          <ObjectTile key={id} view={view} id={id} selected={chosen.includes(id)} onClick={() => toggle(id)} {...(ordered && chosen.includes(id) ? { note: `#${chosen.indexOf(id) + 1}` } : {})} />
+        {tiles.map(({ id, copies }) => (
+          <ObjectTile key={id} view={view} id={id} copies={copies} selected={chosen.includes(id)} onClick={() => toggle(id)} {...(ordered && chosen.includes(id) ? { note: `#${chosen.indexOf(id) + 1}` } : {})} />
         ))}
       </div>
       {children}
@@ -1221,6 +1238,7 @@ export function ChoicePanel({ g, view, pending, me, answer, act, setPick }: { g:
       return (
         <ObjectPicker
           key="search"
+          library
           view={view}
           candidates={p.candidates}
           min={p.mustFind ? Math.min(p.count, p.candidates.length) : 0}

@@ -27,6 +27,24 @@ export function pickOf(candidates: readonly Target[], chosen: readonly Target[],
 }
 
 /**
+ * A library as one looks through it for a card: by name, and of a card with several copies no more of them than can be
+ * taken, the first with how many there are. What the search takes from another zone comes after.
+ */
+export function lookedThrough(ids: readonly string[], max: number, of: (id: string) => { name: string; zone: string }): { id: string; copies: number }[] {
+  const groups = new Map<string, { name: string; zone: string; ids: string[] }>();
+  for (const id of ids) {
+    const o = of(id);
+    const key = `${o.zone}|${o.name}`;
+    const g = groups.get(key);
+    if (g) g.ids.push(id);
+    else groups.set(key, { ...o, ids: [id] });
+  }
+  return [...groups.values()]
+    .sort((a, b) => Number(a.zone !== 'library') - Number(b.zone !== 'library') || a.name.localeCompare(b.name))
+    .flatMap((g) => g.ids.slice(0, Math.max(1, max)).map((id, i) => ({ id, copies: i ? 1 : g.ids.length })));
+}
+
+/**
  * Where the things to pick are, as classes of the table: on a small screen that part of it gets the room (table.css), so
  * that none of them is out of sight.
  */

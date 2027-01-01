@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { OtherHand, type BoardHandlers } from './Board';
-import { pickOf, pickPlaces } from './pick';
+import { lookedThrough, pickOf, pickPlaces } from './pick';
 import { card, compiled, scene, soloSetup } from './testkit';
 
 // Every way a card can be cast is in its menu, and called something a player would call it; and what was chosen for a
@@ -139,5 +139,15 @@ describe('what can be picked', () => {
     const [bear, forest, breath] = [s.id('Test Bear'), s.id('Forest'), s.inHand('Breath')];
     g.objects[forest]!.controller = 'p2';
     expect([at([bear]), at([forest]), at([bear, forest]), at([breath]), at([bear, breath]), at([], ['a1']), pickPlaces(g, 'p1', null)]).toEqual([' picking pick-mine', ' picking pick-theirs', ' picking', ' picking pick-hand', ' picking pick-mine pick-hand', ' picking pick-stack', '']);
+  });
+});
+
+describe('a library one searches', () => {
+  it('is by name, with cards that are the same together, and what is elsewhere after it', () => {
+    const of = (id: string) => ({ name: { f: 'Forest', b: 'Bear', s: 'Swamp' }[id[0]!]!, zone: id[1] === 'g' ? 'graveyard' : 'library' });
+    const ids = ['s1', 'f1', 'bg1', 'f2', 'b1', 'f3'];
+    expect(lookedThrough(ids, 1, of)).toEqual([{ id: 'b1', copies: 1 }, { id: 'f1', copies: 3 }, { id: 's1', copies: 1 }, { id: 'bg1', copies: 1 }]);
+    // Two may be taken: two of them can be picked.
+    expect(lookedThrough(ids, 2, of).map((x) => [x.id, x.copies])).toEqual([['b1', 1], ['f1', 3], ['f2', 1], ['s1', 1], ['bg1', 1]]);
   });
 });

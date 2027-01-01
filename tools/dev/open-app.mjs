@@ -153,7 +153,8 @@ async function next() {
   if (row.length) return { ...now, ...(await press(row[0])) };
   const done = on('.overlay .primary:not(:disabled), .action-bar .primary:not(:disabled), .prompt-panel .primary:not(:disabled)')[0];
   if (document.querySelector('.prompt-panel, .overlay')) {
-    const pick = inReach(on('.play .pickable'));
+    // (What is picked already would be put back.)
+    const pick = inReach(on('.play .pickable, .overlay .pick-tile:not(:disabled)').filter((e) => !e.matches('.picked, .selected')));
     if (pick.length && (!done || Math.random() < 0.6)) return { ...now, ...(await press(any(pick), 'a thing to pick')) };
     if (done) return { ...now, ...(await press(done)) };
     const other = inReach(on('.prompt-panel button:not(:disabled), .overlay button:not(:disabled), .action-bar button:not(:disabled)'));
